@@ -66,7 +66,8 @@ typedef enum {
     GPR_NEB_STANDARD = 0,  /**< All images, no GP acceleration */
     GPR_NEB_AIE      = 1,  /**< Legacy AIE (oracle every image, every iter) */
     GPR_NEB_OIE      = 2,  /**< One Image Evaluated per outer iteration */
-    GPR_NEB_GP_AIE   = 3   /**< Real GP-accelerated AIE (default in modern gprn) */
+    GPR_NEB_GP_AIE   = 3,  /**< Compatibility spelling for GP-OIE */
+    GPR_NEB_GP_OIE   = 4   /**< GP-relaxed one-image evaluation */
 } gpr_neb_mode_t;
 
 /** OIE acquisition strategy for image selection. */
@@ -324,10 +325,12 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * The layered-chain knobs (uncertainty_mode, use_psis_laplace,
  * use_psis_deterministic, use_delta_method, rff_features,
  * hyperparameter_mode, max_inner_iter_gp, inner_conv_tol) only matter
- * for mode == GPR_NEB_MODE_GP_AIE. Standard / AIE / OIE ignore them.
+     * for mode == GPR_NEB_GP_OIE / GPR_NEB_GP_AIE when a GP setup is supplied.
+     * The high-level C entry point does not carry GP setup state, so it uses
+     * the non-GP OIE branch by default.
  */
 typedef struct {
-    gpr_neb_mode_t mode;           /**< Evaluation mode. Default: GP_AIE */
+    gpr_neb_mode_t mode;           /**< Evaluation mode. Default: OIE */
     double conv_tol;               /**< Max force convergence. Default: 0.05 */
     int max_outer_iter;            /**< Default: 50 */
     int max_inner_iter;            /**< Legacy AIE inner step count. Default: 100 */
@@ -344,7 +347,7 @@ typedef struct {
     unsigned int seed;             /**< RNG seed. Default: 42 */
     int verbose;                   /**< Default: 1 */
 
-    /* ---- Layered-chain knobs (GP_AIE mode only) ----------------- */
+    /* ---- Layered-chain knobs (GP-OIE modes only) ---------------- */
     gpr_uncertainty_mode_t uncertainty_mode;     /**< Default: GPR_UQ_MAP */
     int use_psis_laplace;                        /**< 0=off, 1=on. Default: 0 */
     int use_psis_deterministic;                  /**< Axial-grid sampler. Default: 1 */

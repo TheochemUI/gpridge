@@ -180,6 +180,27 @@ class GaussianProcess(_CALC_BASE):
         self._gp = gp
         self._is_fit = True
 
+    def to_observation(self):
+        """Materialise accumulated training rows as a core Observation."""
+        from gpr_optim._core import Observation
+
+        if not self._positions:
+            obs = Observation()
+            n_coords = 0
+            if self._template_atoms is not None:
+                n_coords = 3 * len(self._template_atoms)
+            obs.R = np.zeros((0, n_coords), dtype=np.float64)
+            obs.E = np.zeros((0, 1), dtype=np.float64)
+            obs.G = np.zeros((0, n_coords), dtype=np.float64)
+            return obs
+
+        n_obs = len(self._positions)
+        obs = Observation()
+        obs.R = np.array(self._positions, dtype=np.float64)
+        obs.E = np.array(self._energies, dtype=np.float64).reshape(n_obs, 1)
+        obs.G = np.array(self._gradients, dtype=np.float64)
+        return obs
+
     # ---- Prediction API --------------------------------------------
 
     def predict(self, atoms) -> Tuple[float, np.ndarray]:

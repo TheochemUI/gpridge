@@ -521,6 +521,9 @@ NB_MODULE(_core, m) {
            "Potential energy at the converged saddle point.")
       .def("get_final_curvature", &atmd::AtomicDimer::getFinalCurvature,
            "Curvature along the dimer axis at convergence.")
+      .def("get_gpr_model", &atmd::AtomicDimer::getGPRModel,
+           nb::rv_policy::reference_internal,
+           "Internal GaussianProcessRegression model owned by the dimer.")
       .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
               "Read/write access to the atomic configuration.");
 
@@ -679,7 +682,8 @@ NB_MODULE(_core, m) {
       .value("Standard", gpr::neb::NEBMode::Standard)
       .value("AIE", gpr::neb::NEBMode::AIE)
       .value("OIE", gpr::neb::NEBMode::OIE)
-      .value("GP_AIE", gpr::neb::NEBMode::GP_AIE);
+      .value("GP_AIE", gpr::neb::NEBMode::GP_AIE)
+      .value("GP_OIE", gpr::neb::NEBMode::GP_OIE);
 
   nb::enum_<gpr::neb::AcquisitionType>(m, "AcquisitionType",
                                        nb::is_arithmetic(),
@@ -693,7 +697,7 @@ NB_MODULE(_core, m) {
   nb::class_<gpr::neb::GPNEBConfig>(
       m, "GPNEBConfig",
       "Configuration for gp_neb. Defaults match the gprn binary; layered\n"
-      "chain knobs (uncertainty_mode etc.) only matter for mode = GP_AIE.")
+      "chain knobs (uncertainty_mode etc.) only matter for GP-OIE modes.")
       .def(nb::init<>())
       .def_rw("mode", &gpr::neb::GPNEBConfig::mode)
       .def_rw("conv_tol", &gpr::neb::GPNEBConfig::conv_tol)
@@ -712,6 +716,8 @@ NB_MODULE(_core, m) {
       .def_rw("use_triplet", &gpr::neb::GPNEBConfig::use_triplet)
       .def_rw("seed", &gpr::neb::GPNEBConfig::seed)
       .def_rw("verbose", &gpr::neb::GPNEBConfig::verbose)
+      .def_rw("has_initial_path", &gpr::neb::GPNEBConfig::has_initial_path)
+      .def_rw("initial_path", &gpr::neb::GPNEBConfig::initial_path)
       // Layered-chain knobs (post Stream A)
       .def_rw("uncertainty_mode",
               &gpr::neb::GPNEBConfig::uncertainty_mode)
@@ -727,12 +733,25 @@ NB_MODULE(_core, m) {
       .def_rw("max_inner_iter_gp",
               &gpr::neb::GPNEBConfig::max_inner_iter_gp)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
+      .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
+      .def_rw("use_adaptive_trust",
+              &gpr::neb::GPNEBConfig::use_adaptive_trust)
+      .def_rw("trust_radius", &gpr::neb::GPNEBConfig::trust_radius)
+      .def_rw("trust_adaptive_A",
+              &gpr::neb::GPNEBConfig::trust_adaptive_A)
+      .def_rw("trust_adaptive_floor",
+              &gpr::neb::GPNEBConfig::trust_adaptive_floor)
+      .def_rw("trust_t_min", &gpr::neb::GPNEBConfig::trust_t_min)
+      .def_rw("trust_delta_explore",
+              &gpr::neb::GPNEBConfig::trust_delta_explore)
+      .def_rw("trust_half_life", &gpr::neb::GPNEBConfig::trust_half_life)
+      .def_rw("trust_ratio_at_limit",
+              &gpr::neb::GPNEBConfig::trust_ratio_at_limit)
       .def_rw("gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
               "Callback void(InputParameters&, AtomsConfiguration&) that "
               "populates the (parameters, atoms_config) pair gpNEB needs to "
-              "initialize() the GP for the GP_AIE branch. When unset (None), "
-              "GP_AIE falls back to legacy AIE (oracle-eval every image "
-              "every iter; no GP).");
+              "initialize() the GP for the GP-OIE branch. When unset (None), "
+              "GP-OIE uses the acquisition branch without an internal GP.");
 
   // Image and NEBPath are returned by reference inside GPNEBResult.path;
   // we expose just enough API for users to extract per-image energies +
@@ -754,6 +773,8 @@ NB_MODULE(_core, m) {
                     int, double>(),
            "initial"_a, "final_state"_a, "n_images"_a,
            "spring_constant"_a = 0.1)
+      .def(nb::init<const EigenMatrix&, double>(),
+           "image_positions"_a, "spring_constant"_a = 0.1)
       .def("num_images", &gpr::neb::NEBPath::numImages)
       .def("num_intermediate", &gpr::neb::NEBPath::numIntermediate)
       .def("image",
@@ -820,9 +841,8 @@ NB_MODULE(_core, m) {
            nb::object atoms_config)
             -> gpr::neb::GPNEBResult {
             // Synthesize gp_setup callback when params + atoms_config
-            // are supplied; required for the GP_AIE branch (without it
-            // gpNEB falls back to legacy AIE which evaluates every
-            // image every iter).
+            // are supplied; required for the GP-OIE branch to build its
+            // internal surrogate.
             if (!gp_params.is_none() && !atoms_config.is_none()) {
                 auto p_dict = nb::cast<nb::dict>(gp_params);
                 auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);

@@ -368,7 +368,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
 gpr_neb_config_t gpr_neb_config_defaults(void)
 {
     gpr_neb_config_t c;
-    c.mode = GPR_NEB_GP_AIE;        /* matches gprn binary's default */
+    c.mode = GPR_NEB_OIE;           /* high-level C API has no GP setup hook */
     c.conv_tol = 0.05;              /* eV/A; standard NEB tolerance */
     c.max_outer_iter = 50;
     c.max_inner_iter = 100;
@@ -384,10 +384,8 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.use_triplet = 0;
     c.seed = 42;
     c.verbose = 1;
-    /* Layered-chain defaults match the gprd defaults so gpr_neb_search
-     * with mode=GPR_NEB_GP_AIE + uncertainty_mode=GPR_UQ_MAP is the
-     * "vanilla GP-NEB" entrypoint; flip individual flags to step
-     * through the chain. */
+    /* Layered-chain defaults match the gprd defaults for callers that provide
+     * a GP setup path through the C++ or Python APIs. */
     c.uncertainty_mode = GPR_UQ_MAP;
     c.use_psis_laplace = 0;
     c.use_psis_deterministic = 1;
@@ -1108,9 +1106,10 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.use_triplet = (config->use_triplet != 0);
     neb_cfg.seed = config->seed;
     neb_cfg.verbose = (config->verbose != 0);
-    /* Layered-chain knobs (only honoured for mode == GP_AIE; the
-     * legacy AIE / OIE / Standard branches in gpr::neb::gpNEB ignore
-     * them). The cast from the plain C enums to the C++ scoped enums
+    /* Layered-chain knobs require a GP setup callback. The high-level C NEB
+     * entry point has no GP setup hook, so GP_AIE / GP_OIE route through the
+     * acquisition branch without an internal GP. The cast from the plain C enums
+     * to the C++ scoped enums
      * relies on the value layouts being identical, which is enforced
      * by the comments next to the enum decls in this header. */
     neb_cfg.uncertainty_mode =

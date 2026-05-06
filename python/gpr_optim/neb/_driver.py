@@ -105,6 +105,12 @@ class GPNEB:
                       method="improvedtangent")
         ase_neb.interpolate(method=method)
 
+    def _initial_path_matrix(self) -> np.ndarray:
+        return np.vstack([
+            atoms.get_positions().reshape(-1).astype(np.float64)
+            for atoms in self.images
+        ])
+
     def run(
         self,
         fmax: float = 0.05,
@@ -143,14 +149,16 @@ class GPNEB:
             return e, (-forces).reshape(-1).astype(np.float64)
 
         cfg = GPNEBConfig()
-        cfg.mode = NEBMode.GP_AIE
+        cfg.mode = NEBMode.GP_OIE
         cfg.conv_tol = float(fmax)
         cfg.max_outer_iter = int(steps)
         cfg.max_inner_iter_gp = int(max_inner_iter_gp)
         cfg.inner_conv_tol = float(inner_conv_tol)
         cfg.spring_constant = self.spring_constant
         cfg.climbing_image = self.climb
-        cfg.use_idpp = self.use_idpp
+        cfg.has_initial_path = True
+        cfg.initial_path = self._initial_path_matrix()
+        cfg.use_idpp = False
         cfg.n_atoms = n_atoms
         cfg.seed = self.seed
         cfg.verbose = self.verbose
@@ -163,7 +171,7 @@ class GPNEB:
             np.float64
         )
 
-        # Build the (gp_params, atoms_config) pair the GP_AIE branch
+        # Build the (gp_params, atoms_config) pair the GP-OIE branch
         # needs for its internal GP. Without these the C++ gpNEB falls
         # back to legacy AIE (oracle every image every iter, no GP).
         gp_params = default_gpr_parameters()

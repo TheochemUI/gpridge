@@ -7,9 +7,10 @@
  * @brief Trust radius for GP surrogate validity.
  *
  * Controls how far the GP surrogate can be trusted by measuring
- * the Euclidean distance from a candidate point to the nearest
- * training point and clipping displacements that exceed the
- * trust boundary.
+ * the distance from a candidate point to the nearest training point and
+ * clipping displacements that exceed the trust boundary. Atomic callers can
+ * switch the distance metric to EMD/RMSD/MAX_1D_LOG with an
+ * AtomsConfiguration.
  *
  * Ported from ChemGP (Rust) trust.rs.
  */
@@ -20,6 +21,8 @@
 #include <Eigen/Dense>
 
 #include "../../backend/Macros.h"
+#include "../Enums.h"
+#include "../../structures/Structures.h"
 
 namespace gpr {
 
@@ -40,6 +43,18 @@ public:
      *                Each row is one training point.
      */
     void setTrainingData(const EigenMatrix& R_train);
+
+    /**
+     * @brief Store atomic metadata for permutation-aware distance metrics.
+     */
+    void setAtomsConfiguration(const AtomsConfiguration& atoms_config);
+
+    /**
+     * @brief Select the atomic distance metric for trust checks.
+     *
+     * Calling this switches distanceToTraining away from Euclidean vector norm.
+     */
+    void setDistanceMetric(DistanceMetricType metric);
 
     /**
      * @brief Minimum Euclidean distance from x_new to any training point.
@@ -79,6 +94,10 @@ public:
 
 private:
     EigenMatrix R_train_;  // (n_samples x dim)
+    AtomsConfiguration atoms_config_;
+    DistanceMetricType metric_ = DistanceMetricType::EMD;
+    bool use_atomic_metric_ = false;
+    bool has_atoms_config_ = false;
 };
 
 }  // namespace gpr
