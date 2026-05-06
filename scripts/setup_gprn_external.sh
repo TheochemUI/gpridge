@@ -11,16 +11,35 @@ if [[ -z "${CONDA_PREFIX:-}" ]]; then
 fi
 
 site_packages="$(python3 -c 'import site; print(site.getsitepackages()[0])')"
+torch_tag="$(python3 -c 'import torch; version = torch.__version__.split("+")[0].split("."); print(f"torch-{version[0]}.{version[1]}")')"
+metatensor_dir="$site_packages/metatensor"
+metatensor_torch_dir="$metatensor_dir/torch/$torch_tag"
+metatomic_torch_dir="$site_packages/metatomic/torch/$torch_tag"
+vesin_dir="$site_packages/vesin"
+
+for required_path in \
+    "$metatensor_dir/lib" \
+    "$metatensor_torch_dir/lib" \
+    "$metatomic_torch_dir/lib" \
+    "$vesin_dir/lib"; do
+    if [[ ! -d "$required_path" ]]; then
+        echo "required external-potential path not found: $required_path" >&2
+        exit 2
+    fi
+done
+
 mkdir -p "$(dirname "$native_file")"
 
 cat > "$native_file" <<EOF
 [built-in options]
-cmake_prefix_path = ['$site_packages/torch/share/cmake', '$site_packages/metatensor/lib/cmake', '$site_packages/metatensor/torch/torch-2.7/lib/cmake', '$site_packages/metatomic/torch/torch-2.7/lib/cmake']
-cpp_args = ['-I$site_packages/metatensor/include', '-I$site_packages/metatensor/torch/torch-2.7/include', '-I$site_packages/metatomic/torch/torch-2.7/include', '-I$site_packages/vesin/include']
+cmake_prefix_path = ['$site_packages/torch/share/cmake', '$metatensor_dir/lib/cmake', '$metatensor_torch_dir/lib/cmake', '$metatomic_torch_dir/lib/cmake']
+cpp_args = ['-I$metatensor_dir/include', '-I$metatensor_torch_dir/include', '-I$metatomic_torch_dir/include', '-I$vesin_dir/include']
+cpp_link_args = ['-L$metatensor_dir/lib', '-Wl,-rpath,$metatensor_dir/lib', '-L$metatensor_torch_dir/lib', '-Wl,-rpath,$metatensor_torch_dir/lib', '-L$metatomic_torch_dir/lib', '-Wl,-rpath,$metatomic_torch_dir/lib', '-L$vesin_dir/lib', '-Wl,-rpath,$vesin_dir/lib']
 EOF
 
-export LIBRARY_PATH="$site_packages/vesin/lib:${LIBRARY_PATH:-}"
-export LD_LIBRARY_PATH="$site_packages/vesin/lib:${LD_LIBRARY_PATH:-}"
+external_lib_dirs="$metatensor_dir/lib:$metatensor_torch_dir/lib:$metatomic_torch_dir/lib:$vesin_dir/lib"
+export LIBRARY_PATH="$external_lib_dirs:${LIBRARY_PATH:-}"
+export LD_LIBRARY_PATH="$external_lib_dirs:${LD_LIBRARY_PATH:-}"
 
 setup_args=()
 if [[ -d "$build_dir/meson-info" ]]; then

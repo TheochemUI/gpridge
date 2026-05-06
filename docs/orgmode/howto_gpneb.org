@@ -130,7 +130,9 @@ pixi run -e scalapack build-gprn-external
 
 The task writes a native file under =.pixi/= with the torch,
 metatensor, metatomic, and vesin include/CMake paths from the active
-pixi environment. Override =GPR_GPRN_BUILD_DIR= or
+pixi environment. It derives the =torch-X.Y= extension directory from
+the PyTorch version loaded in that environment, so the task follows the
+resolved pixi lock rather than a hard-coded ABI directory. Override =GPR_GPRN_BUILD_DIR= or
 =GPR_GPRN_NATIVE_FILE= to choose different paths.
 
 Run NEB against built-in and external potentials:
