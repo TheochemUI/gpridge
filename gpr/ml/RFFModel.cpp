@@ -32,6 +32,7 @@ void RFFModel::build(SexpatCF& kernel,
                      const Observation& training_data, int D_rff,
                      double noise_var, double grad_noise_var) {
     D_rff_ = D_rff;
+    normal_equation_backend_ = NormalEquationBackend::Eigen;
     conf_info_.copy(conf_info);
 
     int d_feat = InverseDistanceDescriptor::featureDimension(conf_info);
@@ -212,6 +213,7 @@ void RFFModel::build(SexpatCF& kernel,
                 linalg::cutlass::gemm_nn(ZtP_loc, y_mat);
             rhs_loc = rhs_mat.col(0);
             used_cutlass = true;
+            normal_equation_backend_ = NormalEquationBackend::Cutlass;
         }
 #endif
         if (!used_cutlass) {
