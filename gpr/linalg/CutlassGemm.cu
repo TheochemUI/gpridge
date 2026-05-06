@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-#include "CutlassGemm.h"
-
 #include <cuda_runtime_api.h>
 
 #include <cutlass/cutlass.h>
@@ -11,13 +9,20 @@
 #include <cutlass/gemm/device/gemm.h>
 #include <cutlass/layout/matrix.h>
 
+#include <algorithm>
+#include <cstring>
 #include <stdexcept>
 #include <string>
 
-namespace gpr {
-namespace linalg {
-namespace cutlass {
 namespace {
+
+void writeError(char* buffer, std::size_t buffer_len, const std::string& msg)
+{
+    if (buffer == nullptr || buffer_len == 0) return;
+    const std::size_t n = std::min(buffer_len - 1, msg.size());
+    std::memcpy(buffer, msg.data(), n);
+    buffer[n] = '\0';
+}
 
 void checkCuda(cudaError_t status, const char* where)
 {
@@ -79,9 +84,9 @@ private:
 
 }  // namespace
 
-bool compiled() noexcept { return true; }
+extern "C" bool gpr_cutlass_compiled() noexcept { return true; }
 
-bool available() noexcept
+extern "C" bool gpr_cutlass_available() noexcept
 {
     int device_count = 0;
     const cudaError_t status = cudaGetDeviceCount(&device_count);
@@ -104,62 +109,71 @@ bool available() noexcept
     return cc >= CutlassArchTag::kMinComputeCapability;
 }
 
-EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B)
+extern "C" int gpr_cutlass_gemm_nn(int m, int n, int k,
+                                   const double* A, int lda,
+                                   const double* B, int ldb,
+                                   double* C, int ldc,
+                                   char* error, std::size_t error_len) noexcept
 {
-    if (A.cols() != B.rows()) {
-        throw std::invalid_argument(
-            "CUTLASS GEMM dimension mismatch: A.cols() != B.rows()");
+    try {
+        if (m < 0 || n < 0 || k < 0 || lda < std::max(1, m) ||
+            ldb < std::max(1, k) || ldc < std::max(1, m)) {
+            throw std::invalid_argument("invalid CUTLASS GEMM dimensions");
+        }
+        if (m == 0 || n == 0 || k == 0) return 0;
+
+        if (!gpr_cutlass_available()) {
+            throw std::runtime_error(
+                "CUTLASS GEMM requested without a CUDA device");
+        }
+
+        DeviceBuffer<double> d_A(static_cast<std::size_t>(lda) * k);
+        DeviceBuffer<double> d_B(static_cast<std::size_t>(ldb) * n);
+        DeviceBuffer<double> d_C(static_cast<std::size_t>(ldc) * n);
+
+        checkCuda(cudaMemcpy(d_A.get(), A,
+                             static_cast<std::size_t>(lda) * k *
+                                 sizeof(double),
+                             cudaMemcpyHostToDevice),
+                  "cudaMemcpy(A)");
+        checkCuda(cudaMemcpy(d_B.get(), B,
+                             static_cast<std::size_t>(ldb) * n *
+                                 sizeof(double),
+                             cudaMemcpyHostToDevice),
+                  "cudaMemcpy(B)");
+        checkCuda(cudaMemset(d_C.get(), 0,
+                             static_cast<std::size_t>(ldc) * n *
+                                 sizeof(double)),
+                  "cudaMemset(C)");
+
+        using Gemm = ::cutlass::gemm::device::Gemm<
+            double, ::cutlass::layout::ColumnMajor,
+            double, ::cutlass::layout::ColumnMajor,
+            double, ::cutlass::layout::ColumnMajor,
+            double, ::cutlass::arch::OpClassSimt, CutlassArchTag>;
+
+        typename Gemm::Arguments args(
+            {m, n, k},
+            {d_A.get(), lda},
+            {d_B.get(), ldb},
+            {d_C.get(), ldc},
+            {d_C.get(), ldc},
+            {1.0, 0.0});
+
+        Gemm gemm;
+        checkCutlass(gemm.can_implement(args),
+                     "cutlass::gemm::device::Gemm::can_implement");
+        checkCutlass(gemm(args), "cutlass::gemm::device::Gemm");
+        checkCuda(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
+
+        checkCuda(cudaMemcpy(C, d_C.get(),
+                             static_cast<std::size_t>(ldc) * n *
+                                 sizeof(double),
+                             cudaMemcpyDeviceToHost),
+                  "cudaMemcpy(C)");
+        return 0;
+    } catch (const std::exception& exc) {
+        writeError(error, error_len, exc.what());
+        return 1;
     }
-
-    const int m = static_cast<int>(A.rows());
-    const int n = static_cast<int>(B.cols());
-    const int k = static_cast<int>(A.cols());
-    EigenMatrix C = EigenMatrix::Zero(m, n);
-    if (m == 0 || n == 0 || k == 0) return C;
-
-    if (!available()) {
-        throw std::runtime_error("CUTLASS GEMM requested without a CUDA device");
-    }
-
-    DeviceBuffer<double> d_A(static_cast<std::size_t>(A.size()));
-    DeviceBuffer<double> d_B(static_cast<std::size_t>(B.size()));
-    DeviceBuffer<double> d_C(static_cast<std::size_t>(C.size()));
-
-    checkCuda(cudaMemcpy(d_A.get(), A.data(), A.size() * sizeof(double),
-                         cudaMemcpyHostToDevice),
-              "cudaMemcpy(A)");
-    checkCuda(cudaMemcpy(d_B.get(), B.data(), B.size() * sizeof(double),
-                         cudaMemcpyHostToDevice),
-              "cudaMemcpy(B)");
-    checkCuda(cudaMemset(d_C.get(), 0, C.size() * sizeof(double)),
-              "cudaMemset(C)");
-
-    using Gemm = ::cutlass::gemm::device::Gemm<
-        double, ::cutlass::layout::ColumnMajor,
-        double, ::cutlass::layout::ColumnMajor,
-        double, ::cutlass::layout::ColumnMajor,
-        double, ::cutlass::arch::OpClassSimt, CutlassArchTag>;
-
-    typename Gemm::Arguments args(
-        {m, n, k},
-        {d_A.get(), m},
-        {d_B.get(), k},
-        {d_C.get(), m},
-        {d_C.get(), m},
-        {1.0, 0.0});
-
-    Gemm gemm;
-    checkCutlass(gemm.can_implement(args),
-                 "cutlass::gemm::device::Gemm::can_implement");
-    checkCutlass(gemm(args), "cutlass::gemm::device::Gemm");
-    checkCuda(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
-
-    checkCuda(cudaMemcpy(C.data(), d_C.get(), C.size() * sizeof(double),
-                         cudaMemcpyDeviceToHost),
-              "cudaMemcpy(C)");
-    return C;
 }
-
-}  // namespace cutlass
-}  // namespace linalg
-}  // namespace gpr

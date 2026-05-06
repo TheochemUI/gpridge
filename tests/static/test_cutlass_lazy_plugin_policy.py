@@ -1,0 +1,50 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _cutlass_option_block() -> str:
+    meson = (ROOT / "meson.build").read_text()
+    return meson.split("if get_option('use_cutlass')", 1)[1].split(
+        "# MPI link gate.", 1
+    )[0]
+
+
+def test_cutlass_build_does_not_link_cuda_into_core_library():
+    block = _cutlass_option_block()
+
+    assert "gpr_optim_deps += dependency('cuda'" not in block
+    assert "gpr_optim_deps += gpulite_dep" in block
+    assert "gpr_optim_sources += gpr_optim_cutlass_sources" not in (
+        ROOT / "meson.build"
+    ).read_text()
+
+
+def test_cutlass_build_uses_lazy_plugin_library():
+    block = _cutlass_option_block()
+
+    assert "shared_library(" in block
+    assert "'gpr_cutlass_gemm'" in block
+    assert "gpr/linalg/CutlassGemm.cpp" in block
+    assert "gpr/linalg/CutlassGemm.cu" in block
+
+
+def test_cutlass_facade_uses_gpulite_runtime_loader():
+    cutlass = (ROOT / "gpr/linalg/CutlassGemm.cpp").read_text()
+
+    assert "#include <gpulite/gpulite.hpp>" in cutlass
+    assert "#include <cuda_runtime_api.h>" not in cutlass
+    assert "CUDART_INSTANCE.loaded()" in cutlass
+    assert "CUDART_INSTANCE.cudaGetDeviceCount" in cutlass
+    assert "cudaGetDeviceCount(&" not in cutlass.replace(
+        "CUDART_INSTANCE.cudaGetDeviceCount(&", ""
+    )
+
+
+def test_cutlass_petmad_bench_requires_active_rff_log_entry():
+    script = (ROOT / "scripts/bench_cutlass_rff_petmad.sh").read_text()
+
+    assert "GPR_CUTLASS_REQUIRE_ACTIVE_RFF:=1" in script
+    assert "RFF layered predict: built D_rff=" in script
+    assert "CUTLASS PET-MAD benchmark did not exercise active RFF" in script

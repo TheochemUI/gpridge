@@ -9,8 +9,14 @@ set -euo pipefail
 : "${GPR_SCALAPACK_SYNTH_RANKS:=}"
 : "${GPR_SCALAPACK_CUH2_RANKS:=}"
 : "${GPR_UNCERTAINTY_MODE:=laplace-slice}"
+: "${GPR_CUTLASS_REQUIRE_ACTIVE_RFF:=1}"
 : "${GPR_SCALAPACK_EXTRA_MESON_ARGS:=-Duse_cutlass=true -Dcutlass_include_dir=${CUDA_PATH}/include -Dcutlass_cuda_arch=${GPR_CUTLASS_CUDA_ARCH}}"
 : "${GPR_SCALAPACK_GPRD_EXTRA_ARGS:=--use-psis-laplace true --use-delta-method true --rff-features ${GPR_CUTLASS_RFF_FEATURES}}"
+
+ROOT="$(
+    git rev-parse --show-toplevel 2>/dev/null ||
+        pwd
+)"
 
 export CUDA_PATH
 export GPR_SCALAPACK_REAL_BUILD_DIR
@@ -20,4 +26,14 @@ export GPR_UNCERTAINTY_MODE
 export GPR_SCALAPACK_EXTRA_MESON_ARGS
 export GPR_SCALAPACK_GPRD_EXTRA_ARGS
 
-exec bash scripts/bench_scalapack_real_scaling.sh
+bash scripts/bench_scalapack_real_scaling.sh
+
+if [[ "${GPR_CUTLASS_REQUIRE_ACTIVE_RFF}" == "1" ]]; then
+    log_path="${GPR_SCALAPACK_REAL_OUT_DIR:-${ROOT}/bench_data/scalapack_scaling/raw}/petmad.log"
+    if [[ -s "${log_path}" ]] &&
+        ! grep -q "RFF layered predict: built D_rff=" "${log_path}"; then
+        echo "CUTLASS PET-MAD benchmark did not exercise active RFF" >&2
+        echo "log: ${log_path}" >&2
+        exit 2
+    fi
+fi

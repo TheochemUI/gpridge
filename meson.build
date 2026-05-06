@@ -9,7 +9,7 @@ cmake = import('cmake')
 
 gpr_optim_deps = []
 gpr_optim_args = []
-gpr_optim_cutlass_sources = []
+gpr_optim_extra_sources = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 
 # Handle Eigen dependencies gracefully
@@ -78,8 +78,11 @@ if get_option('use_cutlass')
     add_languages('cuda', native: false, required: true)
     cpp_compiler = meson.get_compiler('cpp')
     gpr_optim_args += ['-DGPR_HAVE_CUTLASS']
-    gpr_optim_deps += dependency('cuda', version: '>=10',
-                                  required: true, static: false)
+    cuda_dep = dependency('cuda', version: '>=10',
+                          required: true, static: false)
+    gpulite_dep = subproject('gpulite').get_variable('gpulite_dep')
+    gpr_optim_deps += gpulite_dep
+    gpr_optim_extra_sources += files('gpr/linalg/CutlassGemm.cpp')
     add_project_arguments('-DGPR_HAVE_CUTLASS', language: 'cuda')
     add_project_arguments('-std=c++17', language: 'cuda')
     add_project_arguments('--expt-relaxed-constexpr', language: 'cuda')
@@ -125,7 +128,12 @@ if get_option('use_cutlass')
         endif
     endif
 
-    gpr_optim_cutlass_sources += files('gpr/linalg/CutlassGemm.cu')
+    shared_library(
+        'gpr_cutlass_gemm',
+        files('gpr/linalg/CutlassGemm.cu'),
+        dependencies: [cuda_dep],
+        install: get_option('do_install'),
+    )
 endif
 
 # MPI link gate. ScaLAPACK already pulls MPI in above; use_mpi=true is
@@ -189,7 +197,7 @@ gpr_optim_sources = files(
     'managers/io/FileManager.cpp',
     'managers/io/ReadConLoader.cpp',
 )
-gpr_optim_sources += gpr_optim_cutlass_sources
+gpr_optim_sources += gpr_optim_extra_sources
 
 if linalg_backend == 'scalapack'
     # ScalapackPDPotrfInverse routes KernelInverse ops through distributed
