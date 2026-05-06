@@ -192,7 +192,7 @@ void AtomicDimerTest::setObservedDataAndFitGPR(
     dimer.all_obs = observed_data;
     dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config,
                                          true, true, true);
-    dimer.optimizeGPRModel();
+    dimer.gpr_model->updateModelWithFullData(dimer.all_obs);
 }
 
 double AtomicDimerTest::performRotationAndTranslationWithGPR(
