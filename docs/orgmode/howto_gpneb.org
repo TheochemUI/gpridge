@@ -60,6 +60,34 @@ The OIE mode selects which image to evaluate next. Four strategies:
 from exploration (early, high uncertainty) to exploitation (late, low
 uncertainty).
 
+** GP-OIE trust controls
+
+=GP_OIE= and =GP_AIE= relax intermediate images on the GP mean surface
+between oracle calls. Each inner step is accepted only when every
+intermediate image remains inside the atomic trust set measured against
+the oracle-evaluated training geometries. The default metric is
+permutation-aware EMD, matching the GPRD/ChemGP trust-region path.
+
+The =gprn= CLI exposes the trust knobs directly:
+
+#+BEGIN_SRC bash
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential lj --nebmode gp_oie \
+    --trust-metric emd \
+    --use-adaptive-trust true \
+    --trust-t-min 0.15 \
+    --trust-delta-explore 0.35 \
+    --trust-half-life 50 \
+    --trust-adaptive-A 1.3 \
+    --trust-adaptive-floor 0.25
+#+END_SRC
+
+With adaptive trust enabled, the threshold is capped by
+=max(trust_adaptive_floor, trust_adaptive_A / sqrt(n_atoms))= and grows
+from =trust_t_min= by =trust_delta_explore= with the configured
+training-data half-life. =--trust-metric max1dlog= uses
+=abs(log(trust_ratio_at_limit))= as the threshold.
+
 ** IDPP path initialization
 
 For molecular systems, use IDPP instead of linear interpolation:
@@ -153,3 +181,26 @@ Available =gprn= potential names are =lj=, =cuh2=, =xtb=, =gfn2=,
 =gfnff=, and =metatomic=. =metatomic= requires =--model=; =xtb=,
 =gfn2=, and =gfnff= require the =scalapack= pixi environment or an
 equivalent build environment with the rgpot xTB backend available.
+
+** CUTLASS RFF normal equations
+
+The optional CUTLASS build compiles a CUDA GEMM wrapper and routes the
+rank-local RFF normal-equation products through it when =use_cutlass=true=.
+The default CPU/Eigen build keeps the same public headers without CUDA
+includes.
+
+#+BEGIN_SRC bash
+pixi install -e cutlass
+pixi run -e cutlass test-cutlass-gemm
+#+END_SRC
+
+The Meson switches are:
+
+| Option | Meaning |
+|--------+---------|
+| =use_cutlass= | Compile the CUDA/CUTLASS GEMM translation unit |
+| =cutlass_include_dir= | CUTLASS include directory, e.g. =$CONDA_PREFIX/include= |
+| =cutlass_cuda_arch= | nvcc SM suffix, e.g. =80=, =89=, =90a= |
+
+Use =--rff-features N= with =--nebmode gp_oie= to select the RFF BLR
+surrogate path that consumes the CUTLASS GEMM backend.

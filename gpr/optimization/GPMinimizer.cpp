@@ -4,6 +4,7 @@
 
 #include "GPMinimizer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 
@@ -34,6 +35,9 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
     train_G.push_back(g_init);
     result.energy_trajectory.push_back(e_init);
     result.oracle_calls = 1;
+    result.e_final = e_init;
+    result.g_final = g_init;
+    double best_observed_energy = e_init;
 
     // Perturb initial point for GP diversity
     std::mt19937 rng(config.seed);
@@ -49,6 +53,12 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             train_E.push_back(e_p);
             train_G.push_back(g_p);
             result.oracle_calls++;
+            if (e_p < best_observed_energy) {
+                best_observed_energy = e_p;
+                result.x_final = x_p;
+                result.e_final = e_p;
+                result.g_final = g_p;
+            }
         }
     }
 
@@ -126,35 +136,34 @@ MinimizationResult gp_minimize(OracleFn oracle, const Eigen::VectorXd& x_init,
             min_dist = std::min(min_dist, d_t);
         }
 
-        if (min_dist > config.trust_radius || true) {
-            // Outside trust region or first iteration: evaluate oracle
-            auto [e_new, g_new] = oracle(x_new);
-            train_R.push_back(x_new);
-            train_E.push_back(e_new);
-            train_G.push_back(g_new);
-            result.oracle_calls++;
-            result.energy_trajectory.push_back(e_new);
+        result.total_iterations = outer + 1;
 
-            // Accept if energy decreased
-            if (e_new < train_E[0]) {
-                x_curr = x_new;
-                result.x_final = x_new;
-                result.e_final = e_new;
-                result.g_final = g_new;
-            }
+        if (min_dist <= config.trust_radius) {
+            x_curr = x_new;
+            result.x_final = x_curr;
+            Observation accepted_query;
+            accepted_query.R.resize(1, d);
+            accepted_query.R.row(0) = x_curr.transpose();
+            gp.calculatePotential(accepted_query);
+            result.e_final = accepted_query.E(0, 0);
+            result.g_final = accepted_query.G.row(0).transpose();
+            continue;
         }
 
-        result.total_iterations = outer + 1;
-    }
+        auto [e_new, g_new] = oracle(x_new);
+        train_R.push_back(x_new);
+        train_E.push_back(e_new);
+        train_G.push_back(g_new);
+        result.oracle_calls++;
+        result.energy_trajectory.push_back(e_new);
 
-    // Final state
-    if (result.e_final == 0.0 && !train_E.empty()) {
-        // Find best point
-        auto it = std::min_element(train_E.begin(), train_E.end());
-        int idx = static_cast<int>(std::distance(train_E.begin(), it));
-        result.x_final = train_R[idx];
-        result.e_final = train_E[idx];
-        result.g_final = train_G[idx];
+        if (e_new <= best_observed_energy) {
+            best_observed_energy = e_new;
+            x_curr = x_new;
+            result.x_final = x_new;
+            result.e_final = e_new;
+            result.g_final = g_new;
+        }
     }
 
     return result;

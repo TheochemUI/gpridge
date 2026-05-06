@@ -69,4 +69,18 @@ TEST(CapiUqDispatch, UncertaintyModeEnumIncludesLaplaceSlice)
     EXPECT_EQ(static_cast<int>(GPR_UQ_LAPLACE_SLICE), 5);
 }
 
+TEST(CapiUqDispatch, NebConfigDefaultsUseAdaptiveEmdTrust)
+{
+    const gpr_neb_config_t c = gpr_neb_config_defaults();
+    EXPECT_EQ(c.trust_metric, GPR_DIST_EMD);
+    EXPECT_EQ(c.use_adaptive_trust, 1);
+    EXPECT_DOUBLE_EQ(c.trust_radius, 0.5);
+    EXPECT_DOUBLE_EQ(c.trust_adaptive_A, 1.3);
+    EXPECT_DOUBLE_EQ(c.trust_adaptive_floor, 0.25);
+    EXPECT_DOUBLE_EQ(c.trust_t_min, 0.15);
+    EXPECT_DOUBLE_EQ(c.trust_delta_explore, 0.35);
+    EXPECT_EQ(c.trust_half_life, 50);
+    EXPECT_DOUBLE_EQ(c.trust_ratio_at_limit, 0.4);
+}
+
 }  // namespace

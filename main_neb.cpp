@@ -93,6 +93,15 @@ struct CliArgs {
     bool use_psis_deterministic = true;         // --use-psis-deterministic
     bool use_delta_method = false;              // --use-delta-method
     int rff_features = 0;                       // --rff-features
+    std::string trust_metric = "emd";           // --trust-metric
+    bool use_adaptive_trust = true;             // --use-adaptive-trust
+    double trust_radius = 0.5;                  // --trust-radius
+    double trust_adaptive_A = 1.3;              // --trust-adaptive-A
+    double trust_adaptive_floor = 0.25;         // --trust-adaptive-floor
+    double trust_t_min = 0.15;                  // --trust-t-min
+    double trust_delta_explore = 0.35;          // --trust-delta-explore
+    int trust_half_life = 50;                   // --trust-half-life
+    double trust_ratio_at_limit = 0.4;          // --trust-ratio-at-limit
     bool use_prune = true;                      // --use-prune (forwarded
                                                 // into InputParameters via
                                                 // the gp_setup callback)
@@ -162,6 +171,27 @@ CliArgs parseCli(int argc, char** argv)
             a.use_delta_method = bopt(next("--use-delta-method"));
         else if (std::strcmp(argv[i], "--rff-features") == 0)
             a.rff_features = std::atoi(next("--rff-features"));
+        else if (std::strcmp(argv[i], "--trust-metric") == 0)
+            a.trust_metric = next("--trust-metric");
+        else if (std::strcmp(argv[i], "--use-adaptive-trust") == 0)
+            a.use_adaptive_trust = bopt(next("--use-adaptive-trust"));
+        else if (std::strcmp(argv[i], "--trust-radius") == 0)
+            a.trust_radius = std::atof(next("--trust-radius"));
+        else if (std::strcmp(argv[i], "--trust-adaptive-A") == 0)
+            a.trust_adaptive_A = std::atof(next("--trust-adaptive-A"));
+        else if (std::strcmp(argv[i], "--trust-adaptive-floor") == 0)
+            a.trust_adaptive_floor =
+                std::atof(next("--trust-adaptive-floor"));
+        else if (std::strcmp(argv[i], "--trust-t-min") == 0)
+            a.trust_t_min = std::atof(next("--trust-t-min"));
+        else if (std::strcmp(argv[i], "--trust-delta-explore") == 0)
+            a.trust_delta_explore =
+                std::atof(next("--trust-delta-explore"));
+        else if (std::strcmp(argv[i], "--trust-half-life") == 0)
+            a.trust_half_life = std::atoi(next("--trust-half-life"));
+        else if (std::strcmp(argv[i], "--trust-ratio-at-limit") == 0)
+            a.trust_ratio_at_limit =
+                std::atof(next("--trust-ratio-at-limit"));
         else if (std::strcmp(argv[i], "--use-prune") == 0)
             a.use_prune = bopt(next("--use-prune"));
         else if (std::strcmp(argv[i], "--no-prune") == 0)
@@ -304,6 +334,15 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
         return gpr::HyperparameterOptimizationMode::INLA;
     }
     return gpr::HyperparameterOptimizationMode::SCG;
+}
+
+DistanceMetricType parseTrustMetric(const std::string& s)
+{
+    if (s == "max1dlog" || s == "max_1d_log") {
+        return DistanceMetricType::MAX_1D_LOG;
+    }
+    if (s == "rmsd") return DistanceMetricType::RMSD;
+    return DistanceMetricType::EMD;
 }
 
 // Build the gp_setup callback that GPNEB will invoke once on entry to
@@ -500,6 +539,15 @@ int main(int argc, char** argv)
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
     config.hyperparameter_mode = parseHyperparameterMode(cli.hyperparameter_mode);
+    config.trust_metric = parseTrustMetric(cli.trust_metric);
+    config.use_adaptive_trust = cli.use_adaptive_trust;
+    config.trust_radius = cli.trust_radius;
+    config.trust_adaptive_A = cli.trust_adaptive_A;
+    config.trust_adaptive_floor = cli.trust_adaptive_floor;
+    config.trust_t_min = cli.trust_t_min;
+    config.trust_delta_explore = cli.trust_delta_explore;
+    config.trust_half_life = cli.trust_half_life;
+    config.trust_ratio_at_limit = cli.trust_ratio_at_limit;
 
     // Build the GP-setup callback only when a GP-OIE spelling is requested.
     // Standard / AIE / OIE legacy branches don't touch the GP and

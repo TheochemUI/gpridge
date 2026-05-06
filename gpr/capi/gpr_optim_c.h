@@ -85,6 +85,13 @@ typedef enum {
     GPR_NORM_MAX_ATOM = 2   /**< Max per-atom force magnitude */
 } gpr_conv_norm_t;
 
+/** Atomic trust distance metric. Values mirror DistanceMetricType. */
+typedef enum {
+    GPR_DIST_MAX_1D_LOG = 0,
+    GPR_DIST_RMSD       = 1,
+    GPR_DIST_EMD        = 2
+} gpr_distance_metric_t;
+
 /** Model type tag. */
 typedef enum {
     GPR_MODEL_GP = 0,  /**< Gaussian Process */
@@ -388,6 +395,17 @@ typedef struct {
     gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
     int max_inner_iter_gp;                       /**< GP-only inner steps. Default: 50 */
     double inner_conv_tol;                       /**< Inner GP-force tol. Default: 1e-3 */
+
+    /* GPRD/ChemGP-style atomic trust region for GP inner steps. */
+    gpr_distance_metric_t trust_metric;          /**< Default: GPR_DIST_EMD */
+    int use_adaptive_trust;                      /**< 0=fixed, 1=adaptive. Default: 1 */
+    double trust_radius;                         /**< Fixed radius. Default: 0.5 */
+    double trust_adaptive_A;                     /**< A/sqrt(N) cap. Default: 1.3 */
+    double trust_adaptive_floor;                 /**< Cap floor. Default: 0.25 */
+    double trust_t_min;                          /**< Adaptive floor. Default: 0.15 */
+    double trust_delta_explore;                  /**< Adaptive span. Default: 0.35 */
+    int trust_half_life;                         /**< Training half-life. Default: 50 */
+    double trust_ratio_at_limit;                 /**< MAX_1D_LOG ratio. Default: 0.4 */
 } gpr_neb_config_t;
 
 gpr_neb_config_t gpr_neb_config_defaults(void);
