@@ -115,12 +115,15 @@ The first RFF CUTLASS slice is the BLR normal-equation builder:
    descriptor/Jacobian and precision-scaling code.
 2. Run CUTLASS GEMM for =A_loc = ZtP_loc * Z_loc=.
 3. Run CUTLASS GEMM for =rhs_loc = ZtP_loc * y_loc=.
-4. Copy =A_loc= and =rhs_loc= back to the existing MPI Allreduce and
-   =KernelInverse= flow.
+4. Use a rank 0 reduce for =A_loc= and =rhs_loc=, then use BLACS scatter
+   for the normal matrix before =ScalapackPDPotrfInverse= owns the
+   factorisation and solve path.
 
-This keeps MPI semantics unchanged: ranks still own contiguous training
-slabs, and the reduction volume remains =O(D_rff^2)=.  The device path
-only replaces rank-local dense products.
+This keeps MPI semantics aligned with the ScaLAPACK backend: ranks own
+contiguous training slabs, rank 0 receives only the compact normal
+equations, and the factorisation is distributed through the BLACS grid.
+Non-ScaLAPACK multi-rank RFF builds are rejected rather than converting
+the BLR solve back to a rank-local dense path.
 
 The active CUTLASS path uses FP64 SIMT kernels. Tensor-core FP32/TF32
 variants need explicit tolerance and acceptance benchmarks because the

@@ -105,11 +105,9 @@ void RFFModel::build(SexpatCF& kernel,
     // [my_lo, my_hi) slab. Each rank assembles its local Z_loc
     // (n_loc_rows x D_eff with n_loc_rows = (my_hi - my_lo) * (1 + D)),
     // forms its partial A_loc = Z_loc^T diag(prec_loc) Z_loc and
-    // rhs_loc = Z_loc^T diag(prec_loc) y_loc. ScaLAPACK builds reduce
+    // rhs_loc = Z_loc^T diag(prec_loc) y_loc. Multi-rank builds reduce
     // the compact normal equations to rank 0, scatter A into the BLACS
     // grid, and factor the distributed matrix through KernelInverse.
-    // Non-ScaLAPACK MPI builds use a compact Allreduce fallback because
-    // DenseLLTInverse is rank-local by construction.
     //
     // Why collect A + rhs rather than Z: the global Z is
     // n_obs x D_eff = O(N * D * D_rff) entries, vs A which is fixed at
@@ -242,12 +240,9 @@ void RFFModel::build(SexpatCF& kernel,
                    static_cast<int>(D_eff), MPI_DOUBLE, MPI_SUM, 0,
                    MPI_COMM_WORLD);
 #else
-        MPI_Allreduce(MPI_IN_PLACE, A.data(),
-                      static_cast<int>(D_eff * D_eff),
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        MPI_Allreduce(MPI_IN_PLACE, rhs.data(),
-                      static_cast<int>(D_eff),
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        throw std::runtime_error(
+            "RFFModel::build: multi-rank MPI RFF requires "
+            "linalg_backend=scalapack");
 #endif
     }
 #endif
