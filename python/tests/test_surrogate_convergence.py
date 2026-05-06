@@ -304,17 +304,16 @@ class TestSurrogateConvergenceToTrueSaddle:
             n = len(x_train)
             x_arr = np.array(x_train)
 
-            # Energy-only kernel matrix
             K = np.array([[s2 * np.exp(-0.5 * np.sum((x_arr[i] - x_arr[j])**2) / l**2)
                            for j in range(n)] for i in range(n)])
             K += noise * np.eye(n)
-            K_inv = np.linalg.inv(K)
 
-            # k* vector at the saddle
             k_star = np.array([s2 * np.exp(-0.5 * np.sum((true_saddle - x_arr[j])**2) / l**2)
                                for j in range(n)])
 
-            var_saddle = s2 - k_star @ K_inv @ k_star
+            L = np.linalg.cholesky(K)
+            v = np.linalg.solve(L, k_star)
+            var_saddle = s2 - v @ v
             variances.append(var_saddle)
 
             # Add observation near saddle
