@@ -49,7 +49,7 @@ void appendObservation(gpr::Observation& obs,
     for (Eigen::Index j = 0; j < D; ++j) obs.G(k, j) = gradient(j);
 }
 
-// Wire the layered-chain knobs from a GPNEBConfig onto a freshly built
+// Wire the layered-chain knobs from a GPNEBConfig onto a constructed
 // GaussianProcessRegression. Mirrors main.cpp's applyHyperparameterMode +
 // the uncertainty-mode dispatch in main() lines 387-441 exactly so the
 // gprn binary exposes the same layered semantics as gprd.
@@ -241,8 +241,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // GP-OIE branch: GP inner relaxation with one oracle acquisition.
     //
     // Outer iter:
-    //   1. Build a fresh GP (no across-iter cache state per the cache-
-    //      free post-PR-redesign rule); apply layered-chain knobs;
+    //   1. Build a GP with no across-iteration cache state; apply
+    //      layered-chain knobs;
     //      train on accumulated obs.
     //   2. Inner GP-relaxation loop: predict (E, G) at each
     //      intermediate image's current position from the GP, recompute
@@ -252,8 +252,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     //      GP force otherwise), oracle-eval it, append to the training
     //      set, then check the oracle-force convergence condition.
     //
-    // Falls back to the legacy AIE loop if the caller didn't supply
-    // gp_setup (in-process unit tests, callers without a .con frame).
+    // Callers without gp_setup use the acquisition branch below.
     // ------------------------------------------------------------------
     if (isGpOieMode(config.mode) && config.gp_setup) {
         gpr::InputParameters parameters;
@@ -278,10 +277,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         gp.optimize(training_obs);
 
         // Per-image QuickMin velocity buffer. Reset to zero at the start
-        // of every outer iter (the GP surrogate just changed; carrying
-        // velocity from the previous surrogate's fixed-point search would
-        // overshoot the new surface). Allocated once outside the outer
-        // loop to avoid per-iter heap traffic.
+        // of every outer iter because each surrogate has its own fixed
+        // point and momentum state. Allocated once outside the outer loop
+        // to avoid per-iter heap traffic.
         std::vector<Eigen::VectorXd> velocities(path.numImages());
         for (auto& v : velocities) {
             v = Eigen::VectorXd::Zero(initial.size());
@@ -386,22 +384,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // surrogate AND the oracle agrees at the worst image. The
             // first half is the inner-loop tolerance (max GP NEB-force <
             // inner_conv_tol). The second half is the worst-image oracle
-            // NEB-force at the position where the oracle was just called.
-            //
-            // The previous semantics mixed stale `evaluated` flags with
-            // freshly overwritten GP gradients, so the gate compared
-            // GP-predicted forces (from the inner loop) at images that
-            // happened to have evaluated == true, plus the freshly
-            // oracle-eval'd one image. Two failure modes: (a) the GP
-            // forces sat below inner_conv_tol << conv_tol so the gate
-            // collapsed to "single oracle force at worst image", which
-            // chases the worst-image label round-robin and never
-            // converges; (b) the gate also relied on stale gradients
-            // from cold-start positions for any image that had
-            // evaluated == true but was never re-touched. Both fixed
-            // by computing the worst-image NEB-force *with the fresh
-            // oracle gradient* at the relaxed position and gating on
-            // (inner converged) AND (oracle force small).
+            // NEB-force at the oracle-evaluated position.
             path.computeNEBForces();
             double max_oracle_force = path.nebForce(worst_idx).norm();
             result.max_force_history.push_back(max_oracle_force);
@@ -447,7 +430,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         return result;
     }
     // ------------------------------------------------------------------
-    // Legacy Standard / AIE / OIE branches (unchanged behaviour).
+    // Standard / AIE / OIE branches.
     // ------------------------------------------------------------------
 
     // Main outer loop
@@ -508,7 +491,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // Pull posterior variance from the caller's estimator when
                 // supplied (wired to GaussianProcessRegression::calculateVarianceDispatched
                 // by gprd/GPR consumers). Fall back to 1.0 to preserve
-                // the legacy MaxForce-equivalent behaviour for acquisition
+                // MaxForce-equivalent behaviour for acquisition
                 // strategies that don't otherwise know about the GP.
                 std::vector<double> variances(n_int, 1.0);
                 const bool have_variance_estimator =

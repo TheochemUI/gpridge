@@ -136,6 +136,11 @@ public:
     [[nodiscard]] inline double getFinalCurvature() const;
 
     /**
+     * @brief Return true when the final force convergence criterion is met.
+     */
+    [[nodiscard]] inline bool getConverged() const;
+
+    /**
      * @brief Return final orientation of the dimer.
      */
     [[nodiscard]] inline const gpr::Coord& getFinalOrientation() const;
@@ -407,6 +412,7 @@ private:
     gpr::Observation middle_point_final;
     double curvature_final;
     gpr::Coord orient_final;
+    bool final_converged_ = false;
 
     /**
      * @brief Number of initial observations (used to compute how many
