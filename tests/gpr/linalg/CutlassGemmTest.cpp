@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Core>
+#include <climits>
 #include <stdexcept>
 
 #include "../../../gpr/linalg/CutlassGemm.h"
@@ -14,6 +15,7 @@ TEST(CutlassGemmTest, DefaultBuildReportsCutlassUnavailable)
 #ifndef GPR_HAVE_CUTLASS
     EXPECT_FALSE(gpr::linalg::cutlass::compiled());
     EXPECT_FALSE(gpr::linalg::cutlass::available());
+    EXPECT_FALSE(gpr::linalg::cutlass::availableForLocalRank(0, 1));
 
     const gpr::EigenMatrix A = gpr::EigenMatrix::Identity(2, 2);
     const gpr::EigenMatrix B = gpr::EigenMatrix::Identity(2, 2);
@@ -22,6 +24,13 @@ TEST(CutlassGemmTest, DefaultBuildReportsCutlassUnavailable)
 #else
     GTEST_SKIP() << "CUTLASS-enabled builds exercise the CUDA path.";
 #endif
+}
+
+TEST(CutlassGemmTest, LocalRankGateRejectsInvalidOrOversubscribedRanks)
+{
+    EXPECT_FALSE(gpr::linalg::cutlass::availableForLocalRank(-1, 1));
+    EXPECT_FALSE(gpr::linalg::cutlass::availableForLocalRank(0, 0));
+    EXPECT_FALSE(gpr::linalg::cutlass::availableForLocalRank(0, INT_MAX));
 }
 
 TEST(CutlassGemmTest, GemmMatchesEigenWhenCutlassIsAvailable)
