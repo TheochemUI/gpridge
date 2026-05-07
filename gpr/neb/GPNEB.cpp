@@ -6,6 +6,10 @@
 #include "IDPP.h"
 #include "TrustGuard.h"
 
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -19,6 +23,72 @@ namespace gpr {
 namespace neb {
 
 namespace {
+
+// Helper: evaluate a set of images in parallel across MPI ranks to avoid
+// rank replication. Returns a vector of results (E, G) for all requested
+// images on all ranks.
+struct EvalResult {
+    double energy;
+    Eigen::VectorXd gradient;
+};
+
+std::vector<EvalResult> parallelEvaluate(
+    const std::vector<Eigen::VectorXd>& points,
+    NEBOracle& oracle)
+{
+    const int n_pts = static_cast<int>(points.size());
+    std::vector<EvalResult> results(n_pts);
+    if (n_pts == 0) return results;
+
+    int rank = 0, nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    }
+#endif
+
+    const int D = static_cast<int>(points[0].size());
+
+    // 1. Local evaluations
+    for (int i = 0; i < n_pts; ++i) {
+        if (i % nprocs == rank) {
+            auto [e, g] = oracle(points[i]);
+            results[i].energy = e;
+            results[i].gradient = g;
+        } else {
+            results[i].energy = 0.0;
+            results[i].gradient = Eigen::VectorXd::Zero(D);
+        }
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (mpi_up && nprocs > 1) {
+        // 2. Synchronize energies
+        std::vector<double> energies(n_pts);
+        for (int i = 0; i < n_pts; ++i) energies[i] = results[i].energy;
+        std::vector<double> all_energies(n_pts);
+        MPI_Allreduce(energies.data(), all_energies.data(), n_pts,
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        for (int i = 0; i < n_pts; ++i) results[i].energy = all_energies[i];
+
+        // 3. Synchronize gradients
+        Eigen::VectorXd grads = Eigen::VectorXd::Zero(n_pts * D);
+        for (int i = 0; i < n_pts; ++i) {
+            grads.segment(i * D, D) = results[i].gradient;
+        }
+        Eigen::VectorXd all_grads = Eigen::VectorXd::Zero(n_pts * D);
+        MPI_Allreduce(grads.data(), all_grads.data(), n_pts * D,
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        for (int i = 0; i < n_pts; ++i) {
+            results[i].gradient = all_grads.segment(i * D, D);
+        }
+    }
+#endif
+    return results;
+}
 
 // Append one (positions, energy, gradient) triple to a growing
 // Observation. Each row of obs.R holds positions for one image; obs.E
@@ -206,32 +276,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     std::mt19937 rng(config.seed);
     bool ci_active = false;
 
-    // Evaluate endpoints (always needed)
+    // Evaluate endpoints (always needed) - parallelized to avoid replication
     {
-        auto [e0, g0] = oracle(initial);
-        path.image(0).energy = e0;
-        path.image(0).gradient = g0;
-        path.image(0).evaluated = true;
-        result.oracle_calls++;
+        std::vector<Eigen::VectorXd> endpoints = {initial, final_state};
+        auto res = parallelEvaluate(endpoints, oracle);
 
-        auto [ef, gf] = oracle(final_state);
-        path.image(path.numImages() - 1).energy = ef;
-        path.image(path.numImages() - 1).gradient = gf;
+        path.image(0).energy = res[0].energy;
+        path.image(0).gradient = res[0].gradient;
+        path.image(0).evaluated = true;
+
+        path.image(path.numImages() - 1).energy = res[1].energy;
+        path.image(path.numImages() - 1).gradient = res[1].gradient;
         path.image(path.numImages() - 1).evaluated = true;
-        result.oracle_calls++;
+
+        // Oracle calls are distributed; we increment by the number of points
+        // evaluated across all ranks.
+        result.oracle_calls += 2;
     }
 
     const bool uses_one_image_eval =
         config.mode == NEBMode::OIE || isGpOieMode(config.mode);
 
     if (!uses_one_image_eval) {
+        std::vector<Eigen::VectorXd> intermediates;
         for (int i = 1; i < path.numImages() - 1; ++i) {
-            auto [e, g] = oracle(path.image(i).positions);
-            path.image(i).energy = e;
-            path.image(i).gradient = g;
-            path.image(i).evaluated = true;
-            result.oracle_calls++;
+            intermediates.push_back(path.image(i).positions);
         }
+        auto res = parallelEvaluate(intermediates, oracle);
+        for (int i = 0; i < static_cast<int>(intermediates.size()); ++i) {
+            path.image(i + 1).energy = res[i].energy;
+            path.image(i + 1).gradient = res[i].gradient;
+            path.image(i + 1).evaluated = true;
+        }
+        result.oracle_calls += static_cast<int>(intermediates.size());
     }
 
     // Compute initial NEB forces
@@ -413,12 +490,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // outer iter accumulated across the run, and it's the only way
         // to make the reported barrier comparable to the reference eOn
         // / classical-NEB number on the same fixture.
-        for (int i = 1; i < path.numImages() - 1; ++i) {
-            auto [e_final, g_final] = oracle(path.image(i).positions);
-            path.image(i).energy = e_final;
-            path.image(i).gradient = g_final;
-            path.image(i).evaluated = true;
-            result.oracle_calls++;
+        {
+            std::vector<Eigen::VectorXd> final_pts;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                final_pts.push_back(path.image(i).positions);
+            }
+            auto res = parallelEvaluate(final_pts, oracle);
+            for (int i = 0; i < static_cast<int>(final_pts.size()); ++i) {
+                path.image(i + 1).energy = res[i].energy;
+                path.image(i + 1).gradient = res[i].gradient;
+                path.image(i + 1).evaluated = true;
+            }
+            result.oracle_calls += static_cast<int>(final_pts.size());
         }
         path.computeNEBForces();
 
@@ -473,12 +556,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         switch (config.mode) {
             case NEBMode::Standard:
             case NEBMode::AIE: {
+                std::vector<Eigen::VectorXd> pts;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    auto [e, g] = oracle(path.image(i).positions);
-                    path.image(i).energy = e;
-                    path.image(i).gradient = g;
-                    result.oracle_calls++;
+                    pts.push_back(path.image(i).positions);
                 }
+                auto res = parallelEvaluate(pts, oracle);
+                for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
+                    path.image(i + 1).energy = res[i].energy;
+                    path.image(i + 1).gradient = res[i].gradient;
+                }
+                result.oracle_calls += static_cast<int>(pts.size());
                 break;
             }
 
@@ -539,12 +626,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
 
                 // Evaluate selected images
+                std::vector<Eigen::VectorXd> pts_to_eval;
                 for (int idx : to_eval) {
-                    auto [e, g] = oracle(path.image(idx).positions);
-                    path.image(idx).energy = e;
-                    path.image(idx).gradient = g;
-                    result.oracle_calls++;
+                    pts_to_eval.push_back(path.image(idx).positions);
                 }
+                auto res = parallelEvaluate(pts_to_eval, oracle);
+                for (int i = 0; i < static_cast<int>(to_eval.size()); ++i) {
+                    int idx = to_eval[i];
+                    path.image(idx).energy = res[i].energy;
+                    path.image(idx).gradient = res[i].gradient;
+                }
+                result.oracle_calls += static_cast<int>(to_eval.size());
                 break;
             }
         }
