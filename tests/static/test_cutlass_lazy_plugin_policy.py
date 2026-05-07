@@ -68,12 +68,12 @@ def test_cutlass_docs_record_gpulite_and_no_rank_replication_policy():
     assert "replicating ranks onto one GPU" in howto
 
 
-def test_cutlass_petmad_bench_requires_active_rff_log_entry():
+def test_cutlass_petmad_bench_can_require_active_cutlass_backend():
     script = (ROOT / "scripts/bench_cutlass_rff_petmad.sh").read_text()
     gpr = (ROOT / "gpr/ml/GaussianProcessRegression.cpp").read_text()
     rff = (ROOT / "gpr/ml/RFFModel.h").read_text()
 
-    assert "GPR_CUTLASS_REQUIRE_ACTIVE_RFF:=1" in script
+    assert "GPR_CUTLASS_REQUIRE_ACTIVE_RFF:=0" in script
     assert "RFF layered predict: built D_rff=" in script
     assert "CUTLASS PET-MAD benchmark did not exercise active RFF" in script
     assert "GPR_CUTLASS_REQUIRE_BACKEND:=0" in script

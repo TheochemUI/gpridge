@@ -145,11 +145,11 @@ The active CUTLASS path uses FP64 SIMT kernels. Tensor-core FP32/TF32
 variants need explicit tolerance and acceptance benchmarks because the
 BLR solve feeds forces and curvature estimates.
 
-The PET-MAD d016 CUTLASS benchmark defaults to =--rff-features 64= so
-the fixture crosses the RFF build guard (=n_design >= 2 * D_rff=) and
-measures the CUTLASS normal-equation path. Larger sweeps remain useful
-for accuracy studies, but =--rff-features 512= leaves this fixture on
-the MAP cross-covariance fallback path through the measured row counts.
+The PET-MAD d016 CUTLASS wrapper defaults to =--rff-features 512=, the
+same feature scale used by the layered RFF profiling scripts.  Low
+feature counts such as =64= are useful only for backend smoke tests:
+they can force the active RFF build guard (=n_design >= 2 * D_rff=) on a
+small fixture, but they are not PET-MAD-quality predictor settings.
 For multi-rank PET-MAD runs, the benchmark is a CUTLASS timing only when
 the node has at least as many visible CUDA devices as local MPI ranks;
 otherwise the logged RFF build remains a CPU normal-equation timing by
