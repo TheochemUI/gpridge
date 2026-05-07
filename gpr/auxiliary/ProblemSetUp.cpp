@@ -19,6 +19,10 @@
 
 #include "../potentials/PotentialWrapper.h"
 
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
+
 namespace aux {
 
 ProblemSetUp::ProblemSetUp() { }
@@ -295,7 +299,20 @@ void ProblemSetUp::calculateGeneralPotential(
 
     G_local.resize(coord_atom_new.rows(), coord_atom_new.cols());
 
+    int rank = 0, nprocs = 1;
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    }
+#endif
+
+    // Distribute images across ranks
     for (Eigen::Index n = 0; n < num_im; ++n) {
+        if (n % nprocs != rank) continue;
+
         general_potential.force(num_atoms, coord_atom_new.data(),
                                 atoms_config.atomicNrs.data(), G_local.data(),
                                 &E_local, nullptr /*variance*/, box);
@@ -311,10 +328,43 @@ void ProblemSetUp::calculateGeneralPotential(
                 if (!((counter) % (dim / 3))) counter = 0;
             }
         }
-        middle_point.G *= -1.;
+        middle_point.G.row(n) *= -1.;
 
         ++num_of_calls;
     }
+
+#ifdef GPR_HAVE_MPI
+    if (mpi_up && nprocs > 1) {
+        // Collect results from all ranks. Since each rank owns specific rows,
+        // we can use MPI_Allreduce with MPI_SUM if we zero out other rows.
+        // Or better, use a loop with MPI_Bcast if the number of images is small,
+        // but MPI_Allreduce is more generic.
+        gpr::FieldMatrixd E_all = middle_point.E;
+        gpr::Coord G_all = middle_point.G;
+
+        // Zero out rows not owned by this rank to use Allreduce SUM
+        for (Eigen::Index n = 0; n < num_im; ++n) {
+            if (n % nprocs != rank) {
+                E_all(n, 0) = 0.0;
+                G_all.row(n).setZero();
+            }
+        }
+
+        MPI_Allreduce(E_all.data(), middle_point.E.data(),
+                      static_cast<int>(num_im), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+        MPI_Allreduce(G_all.data(), middle_point.G.data(),
+                      static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+
+        // Update num_of_calls to be consistent across ranks (not strictly
+        // necessary for correctness but good for reporting)
+        gpr::Index_t total_calls = 0;
+        MPI_Allreduce(&num_of_calls, &total_calls, 1, MPI_LONG_LONG, MPI_MAX,
+                      MPI_COMM_WORLD);
+        num_of_calls = total_calls;
+    }
+#endif
 }
 
 void ProblemSetUp::initializeEnergyAndGradient(

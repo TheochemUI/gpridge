@@ -943,43 +943,16 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 {
     aux::ProblemSetUp problem_setup;
 
-    // Helper: call potential on rank 0 only, broadcast result
-    auto callPotentialBcast = [&](gpr::Observation& obs) {
-#ifdef GPR_LINALG_SCALAPACK
-        int rank = 0, nprocs = 1;
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) {
-            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        }
-        if (mpi_up && nprocs > 1) {
-            if (rank == 0) {
-                problem_setup.calculateGeneralPotential(
-                    atoms_config, cell_dimensions, obs, general_potential,
-                    num_of_gen_potential_calls);
-            } else {
-                Eigen::Index nr = obs.R.rows(), nc = obs.R.cols();
-                obs.E.resize(nr, 1);
-                obs.G.resize(nr, nc);
-                ++num_of_gen_potential_calls;
-            }
-            MPI_Bcast(obs.E.data(), static_cast<int>(obs.E.size()),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
-            MPI_Bcast(obs.G.data(), static_cast<int>(obs.G.size()),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
-        } else
-#endif
-        {
-            problem_setup.calculateGeneralPotential(
-                atoms_config, cell_dimensions, obs, general_potential,
-                num_of_gen_potential_calls);
-        }
+    // Helper: call potential (MPI distribution handled in calculateGeneralPotential)
+    auto callPotential = [&](gpr::Observation& obs) {
+        problem_setup.calculateGeneralPotential(
+            atoms_config, cell_dimensions, obs, general_potential,
+            num_of_gen_potential_calls);
     };
 
     if (middle_point_init.E.size() == 0) {
         const auto start = std::chrono::steady_clock::now();
-        callPotentialBcast(middle_point);
+        callPotential(middle_point);
         if (profile_phase_timing_) {
             accurate_potential_seconds_ +=
                 std::chrono::duration<double>(std::chrono::steady_clock::now() -
@@ -1000,7 +973,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         E_zero_level = middle_point_init.E;
 
         const auto start = std::chrono::steady_clock::now();
-        callPotentialBcast(middle_point);
+        callPotential(middle_point);
         if (profile_phase_timing_) {
             accurate_potential_seconds_ +=
                 std::chrono::duration<double>(std::chrono::steady_clock::now() -
