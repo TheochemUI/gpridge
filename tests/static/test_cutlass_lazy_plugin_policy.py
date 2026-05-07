@@ -55,6 +55,19 @@ def test_rff_cutlass_path_is_gated_by_local_mpi_rank_capacity():
     assert "linalg::cutlass::available()" not in rff
 
 
+def test_cutlass_docs_record_gpulite_and_no_rank_replication_policy():
+    design = (
+        ROOT / "docs/orgmode/design/cutlass_rff_kernelinverse.org"
+    ).read_text()
+    howto = (ROOT / "docs/orgmode/howto_gpneb.org").read_text()
+
+    assert "availableForLocalRank" in design
+    assert "gpulite" in design
+    assert "replicating multiple ranks onto one device" in design
+    assert "hard =libcudart= dependency" in howto
+    assert "replicating ranks onto one GPU" in howto
+
+
 def test_cutlass_petmad_bench_requires_active_rff_log_entry():
     script = (ROOT / "scripts/bench_cutlass_rff_petmad.sh").read_text()
 

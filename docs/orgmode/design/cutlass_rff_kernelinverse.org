@@ -69,6 +69,7 @@ namespace gpr::linalg::cutlass {
 
 bool compiled() noexcept;
 bool available() noexcept;
+bool availableForLocalRank(int local_rank, int local_nprocs) noexcept;
 EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B);
 
 }
@@ -86,6 +87,12 @@ facade uses =gpulite= to probe the CUDA runtime lazily, then opens the
 project-local =libgpr_cutlass_gemm= plugin only when an active RFF build
 actually requests a GEMM.  This prevents ScaLAPACK/MPI paths that skip
 RFF from paying CUDA runtime load/context overhead.
+
+The RFF caller passes the shared-memory MPI local rank and local size
+into =availableForLocalRank=.  CUTLASS is enabled only when =gpulite=
+sees at least one visible CUDA device per local MPI rank.  GPU-less and
+oversubscribed node layouts use the Eigen/BLAS normal-equation path for
+all ranks, rather than replicating multiple ranks onto one device.
 
 * Build integration
 
@@ -143,6 +150,10 @@ the fixture crosses the RFF build guard (=n_design >= 2 * D_rff=) and
 measures the CUTLASS normal-equation path. Larger sweeps remain useful
 for accuracy studies, but =--rff-features 512= leaves this fixture on
 the MAP cross-covariance fallback path through the measured row counts.
+For multi-rank PET-MAD runs, the benchmark is a CUTLASS timing only when
+the node has at least as many visible CUDA devices as local MPI ranks;
+otherwise the logged RFF build remains a CPU normal-equation timing by
+construction.
 
 * KernelInverse integration
 
