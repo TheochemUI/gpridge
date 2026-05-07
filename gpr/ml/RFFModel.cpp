@@ -118,6 +118,8 @@ void RFFModel::build(SexpatCF& kernel,
     // sizes (~200 obs * 15 dim * 256 features vs 257^2).
     int mpi_nprocs = 1;
     int mpi_rank = 0;
+    int mpi_local_nprocs = 1;
+    int mpi_local_rank = 0;
 #ifdef GPR_HAVE_MPI
     {
         int mpi_up = 0;
@@ -125,6 +127,15 @@ void RFFModel::build(SexpatCF& kernel,
         if (mpi_up) {
             MPI_Comm_size(MPI_COMM_WORLD, &mpi_nprocs);
             MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
+            MPI_Comm local_comm = MPI_COMM_NULL;
+            if (MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED,
+                                    mpi_rank, MPI_INFO_NULL,
+                                    &local_comm) == MPI_SUCCESS &&
+                local_comm != MPI_COMM_NULL) {
+                MPI_Comm_size(local_comm, &mpi_local_nprocs);
+                MPI_Comm_rank(local_comm, &mpi_local_rank);
+                MPI_Comm_free(&local_comm);
+            }
         }
     }
 #endif
@@ -201,11 +212,13 @@ void RFFModel::build(SexpatCF& kernel,
         }
 
         // GEMM the local contributions.  CUTLASS builds route the dense
-        // rank-local products through CUDA when a device is visible; CPU
-        // builds and GPU-less runs keep the existing Eigen/BLAS path.
+        // rank-local products through CUDA when the node has enough visible
+        // devices for its local MPI ranks; CPU builds and GPU-less or
+        // oversubscribed runs keep the existing Eigen/BLAS path.
         bool used_cutlass = false;
 #ifdef GPR_HAVE_CUTLASS
-        if (linalg::cutlass::available()) {
+        if (linalg::cutlass::availableForLocalRank(mpi_local_rank,
+                                                   mpi_local_nprocs)) {
             A_loc = linalg::cutlass::gemm_nn(ZtP_loc, Z_loc);
             EigenMatrix y_mat(y_loc.rows(), 1);
             y_mat.col(0) = y_loc;

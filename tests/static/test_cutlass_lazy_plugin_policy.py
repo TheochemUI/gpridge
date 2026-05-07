@@ -43,6 +43,18 @@ def test_cutlass_facade_uses_gpulite_runtime_loader():
     )
 
 
+def test_rff_cutlass_path_is_gated_by_local_mpi_rank_capacity():
+    header = (ROOT / "gpr/linalg/CutlassGemm.h").read_text()
+    rff = (ROOT / "gpr/ml/RFFModel.cpp").read_text()
+    compact_rff = "".join(rff.split())
+
+    assert "availableForLocalRank" in header
+    assert "MPI_Comm_split_type" in rff
+    assert "MPI_COMM_TYPE_SHARED" in rff
+    assert "availableForLocalRank(mpi_local_rank,mpi_local_nprocs)" in compact_rff
+    assert "linalg::cutlass::available()" not in rff
+
+
 def test_cutlass_petmad_bench_requires_active_rff_log_entry():
     script = (ROOT / "scripts/bench_cutlass_rff_petmad.sh").read_text()
 

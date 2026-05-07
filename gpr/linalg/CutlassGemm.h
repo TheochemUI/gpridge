@@ -27,6 +27,8 @@ namespace cutlass {
 
 [[nodiscard]] bool compiled() noexcept;
 [[nodiscard]] bool available() noexcept;
+[[nodiscard]] bool availableForLocalRank(int local_rank,
+                                         int local_nprocs) noexcept;
 [[nodiscard]] EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B);
 
 #else
@@ -34,6 +36,14 @@ namespace cutlass {
 [[nodiscard]] inline bool compiled() noexcept { return false; }
 
 [[nodiscard]] inline bool available() noexcept { return false; }
+
+[[nodiscard]] inline bool availableForLocalRank(int local_rank,
+                                                int local_nprocs) noexcept
+{
+    (void)local_rank;
+    (void)local_nprocs;
+    return false;
+}
 
 [[nodiscard]] inline EigenMatrix gemm_nn(const EigenMatrix& A,
                                          const EigenMatrix& B)
