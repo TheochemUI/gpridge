@@ -93,6 +93,16 @@ public:
     {
         return normal_equation_backend_;
     }
+    [[nodiscard]] const char* normalEquationBackendName() const noexcept
+    {
+        switch (normal_equation_backend_) {
+            case NormalEquationBackend::Eigen:
+                return "eigen";
+            case NormalEquationBackend::Cutlass:
+                return "cutlass";
+        }
+        return "unknown";
+    }
 
 private:
     bool built_ = false;

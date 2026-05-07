@@ -5319,6 +5319,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                             << rff_features_requested_
                             << " features on " << n_obs
                             << " observations (n_design=" << n_design
+                            << ", backend="
+                            << rff_model_.normalEquationBackendName()
                             << ").\n";
                 }
             } catch (const std::exception& ex) {
