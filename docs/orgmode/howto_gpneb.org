@@ -182,7 +182,9 @@ pixi run -e scalapack smoke-gprn-xtb
 The optional CUTLASS build compiles a CUDA GEMM wrapper and routes the
 rank-local RFF normal-equation products through it when =use_cutlass=true=.
 The default CPU/Eigen build keeps the same public headers without CUDA
-includes.
+includes. The core library uses =gpulite= for CUDA runtime discovery and
+loads the CUTLASS GEMM plugin lazily, so =gprd= and =libgpr_optim= do not
+gain a hard =libcudart= dependency.
 
 #+BEGIN_SRC bash
 pixi install -e cutlass
@@ -198,4 +200,7 @@ The Meson switches are:
 | =cutlass_cuda_arch= | nvcc SM suffix, e.g. =80=, =89=, =90a= |
 
 Use =--rff-features N= with =--nebmode gp_oie= to select the RFF BLR
-surrogate path that consumes the CUTLASS GEMM backend.
+surrogate path that consumes the CUTLASS GEMM backend. Multi-rank runs
+use CUTLASS only when each shared-memory MPI rank has a visible CUDA
+device; oversubscribed ranks use the existing Eigen/BLAS path instead of
+replicating ranks onto one GPU.
