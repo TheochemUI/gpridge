@@ -337,8 +337,8 @@ void ProblemSetUp::calculateGeneralPotential(
     if (mpi_up && nprocs > 1) {
         // Collect results from all ranks. Since each rank owns specific rows,
         // we can use MPI_Allreduce with MPI_SUM if we zero out other rows.
-        // Or better, use a loop with MPI_Bcast if the number of images is small,
-        // but MPI_Allreduce is more generic.
+        // Or better, use a loop with MPI_Bcast if the number of images is
+        // small, but MPI_Allreduce is more generic.
         gpr::FieldMatrixd E_all = middle_point.E;
         gpr::Coord G_all = middle_point.G;
 

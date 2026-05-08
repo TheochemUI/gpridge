@@ -3,6 +3,7 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+
 #include "IDPP.h"
 #include "TrustGuard.h"
 
@@ -33,8 +34,7 @@ struct EvalResult {
 };
 
 std::vector<EvalResult> parallelEvaluate(
-    const std::vector<Eigen::VectorXd>& points,
-    NEBOracle& oracle)
+    const std::vector<Eigen::VectorXd>& points, NEBOracle& oracle)
 {
     const int n_pts = static_cast<int>(points.size());
     std::vector<EvalResult> results(n_pts);
@@ -68,11 +68,13 @@ std::vector<EvalResult> parallelEvaluate(
     if (mpi_up && nprocs > 1) {
         // 2. Synchronize energies
         std::vector<double> energies(n_pts);
-        for (int i = 0; i < n_pts; ++i) energies[i] = results[i].energy;
+        for (int i = 0; i < n_pts; ++i)
+            energies[i] = results[i].energy;
         std::vector<double> all_energies(n_pts);
-        MPI_Allreduce(energies.data(), all_energies.data(), n_pts,
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-        for (int i = 0; i < n_pts; ++i) results[i].energy = all_energies[i];
+        MPI_Allreduce(energies.data(), all_energies.data(), n_pts, MPI_DOUBLE,
+                      MPI_SUM, MPI_COMM_WORLD);
+        for (int i = 0; i < n_pts; ++i)
+            results[i].energy = all_energies[i];
 
         // 3. Synchronize gradients
         Eigen::VectorXd grads = Eigen::VectorXd::Zero(n_pts * D);
@@ -80,8 +82,8 @@ std::vector<EvalResult> parallelEvaluate(
             grads.segment(i * D, D) = results[i].gradient;
         }
         Eigen::VectorXd all_grads = Eigen::VectorXd::Zero(n_pts * D);
-        MPI_Allreduce(grads.data(), all_grads.data(), n_pts * D,
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        MPI_Allreduce(grads.data(), all_grads.data(), n_pts * D, MPI_DOUBLE,
+                      MPI_SUM, MPI_COMM_WORLD);
         for (int i = 0; i < n_pts; ++i) {
             results[i].gradient = all_grads.segment(i * D, D);
         }
@@ -94,10 +96,8 @@ std::vector<EvalResult> parallelEvaluate(
 // Observation. Each row of obs.R holds positions for one image; obs.E
 // is shaped (n_obs, 1) and obs.G is shaped (n_obs, D). Layout matches
 // AtomicDimer's all_obs accumulation pattern (gpr::field::appendRows).
-void appendObservation(gpr::Observation& obs,
-                       const Eigen::VectorXd& positions,
-                       double energy,
-                       const Eigen::VectorXd& gradient)
+void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
+                       double energy, const Eigen::VectorXd& gradient)
 {
     const Eigen::Index D = positions.size();
     const Eigen::Index n0 = obs.R.rows();
@@ -114,9 +114,11 @@ void appendObservation(gpr::Observation& obs,
         obs.G.conservativeResize(n0 + 1, D);
     }
     const Eigen::Index k = obs.R.rows() - 1;
-    for (Eigen::Index j = 0; j < D; ++j) obs.R(k, j) = positions(j);
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.R(k, j) = positions(j);
     obs.E(k, 0) = energy;
-    for (Eigen::Index j = 0; j < D; ++j) obs.G(k, j) = gradient(j);
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.G(k, j) = gradient(j);
 }
 
 // Wire the layered-chain knobs from a GPNEBConfig onto a constructed
@@ -149,8 +151,7 @@ void applyConfigToGP(const GPNEBConfig& config,
 // reset invalid momentum with one `velocities[i].setZero()` call. The
 // QuickMin step damps narrow-valley oscillations while preserving the
 // max_step displacement bound.
-void applyQuickMinStep(NEBPath& path,
-                       std::vector<Eigen::VectorXd>& velocities,
+void applyQuickMinStep(NEBPath& path, std::vector<Eigen::VectorXd>& velocities,
                        double dt, double max_step)
 {
     for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -185,8 +186,7 @@ void applyQuickMinStep(NEBPath& path,
 // each intermediate image's GP-relaxed position and pick max-variance.
 // Otherwise fall back to max-NEB-force on the GP-predicted forces --
 // the same heuristic the plain OIE branch uses without an estimator.
-int pickWorstImage(NEBPath& path,
-                   const GPNEBConfig& config,
+int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
                    gpr::GaussianProcessRegression& gp)
 {
     const int n_im = path.numImages();
@@ -227,8 +227,7 @@ bool isGpOieMode(NEBMode mode)
     return mode == NEBMode::GP_AIE || mode == NEBMode::GP_OIE;
 }
 
-double gpOieTrustThreshold(const GPNEBConfig& config,
-                           int n_training,
+double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
                            int n_atoms)
 {
     if (config.trust_metric == DistanceMetricType::MAX_1D_LOG) {
@@ -241,8 +240,8 @@ double gpOieTrustThreshold(const GPNEBConfig& config,
     const double n = std::max(0, n_training);
     const double adaptive =
         config.trust_t_min +
-        config.trust_delta_explore * (1.0 - std::exp(-std::log(2.0) * n /
-                                                     half_life));
+        config.trust_delta_explore *
+            (1.0 - std::exp(-std::log(2.0) * n / half_life));
     const double physical_limit =
         std::max(config.trust_adaptive_floor,
                  config.trust_adaptive_A /
@@ -346,8 +345,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         for (int i = 0; i < path.numImages(); ++i) {
             if (path.image(i).evaluated) {
                 appendObservation(training_obs, path.image(i).positions,
-                                  path.image(i).energy,
-                                  path.image(i).gradient);
+                                  path.image(i).energy, path.image(i).gradient);
             }
         }
         gp.setHyperparameters(training_obs, atoms_config);
@@ -358,7 +356,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // point and momentum state. Allocated once outside the outer loop
         // to avoid per-iter heap traffic.
         std::vector<Eigen::VectorXd> velocities(path.numImages());
-        for (auto& v : velocities) {
+        for (auto& v: velocities) {
             v = Eigen::VectorXd::Zero(initial.size());
         }
         const double quickmin_dt = 0.02;
@@ -369,7 +367,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         trust.setDistanceMetric(config.trust_metric);
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            for (auto& v : velocities) v.setZero();
+            for (auto& v: velocities)
+                v.setZero();
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
@@ -394,8 +393,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     gpr::Observation single_pt;
                     single_pt.R.resize(1, path.image(i).positions.size());
-                    for (Eigen::Index j = 0;
-                         j < path.image(i).positions.size(); ++j) {
+                    for (Eigen::Index j = 0; j < path.image(i).positions.size();
+                         ++j) {
                         single_pt.R(0, j) = path.image(i).positions(j);
                     }
                     gp.calculatePotentialDispatched(single_pt);
@@ -408,8 +407,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         break;
                     }
                     path.image(i).energy = single_pt.E(0, 0);
-                    path.image(i).gradient =
-                        single_pt.G.row(0).transpose();
+                    path.image(i).gradient = single_pt.G.row(0).transpose();
                 }
                 if (gp_failed) {
                     inner = config.max_inner_iter_gp;
@@ -418,8 +416,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.computeNEBForces();
                 max_inner = 0.0;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    max_inner =
-                        std::max(max_inner, path.nebForce(i).norm());
+                    max_inner = std::max(max_inner, path.nebForce(i).norm());
                 }
                 if (max_inner < config.inner_conv_tol) {
                     inner_converged = true;
@@ -432,8 +429,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
-                trust_stop_idx = rejectUntrustedStep(
-                    path, pre_step_positions, trust, trust_threshold);
+                trust_stop_idx = rejectUntrustedStep(path, pre_step_positions,
+                                                     trust, trust_threshold);
                 if (trust_stop_idx > 0) break;
             }
 
@@ -441,8 +438,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // worst_idx is selected at the GP-relaxed positions: max
             // posterior variance with a calibrated estimator (LAPLACE /
             // LAPLACE_SLICE), max GP NEB-force otherwise.
-            int worst_idx = trust_stop_idx > 0 ? trust_stop_idx
-                                               : pickWorstImage(path, config, gp);
+            int worst_idx = trust_stop_idx > 0
+                                ? trust_stop_idx
+                                : pickWorstImage(path, config, gp);
             const Eigen::VectorXd worst_positions =
                 path.image(worst_idx).positions;
             auto [e_oracle, g_oracle] = oracle(worst_positions);
@@ -467,8 +465,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
-            const bool oracle_force_ok =
-                max_oracle_force < config.conv_tol;
+            const bool oracle_force_ok = max_oracle_force < config.conv_tol;
             if (inner_converged && oracle_force_ok) {
                 result.converged = true;
                 break;
@@ -506,9 +503,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         path.computeNEBForces();
 
         result.max_energy_image = path.highestEnergyImageIndex();
-        result.barrier_energy = path.image(result.max_energy_image).energy -
-                                std::min(path.image(0).energy,
-                                         path.image(path.numImages() - 1).energy);
+        result.barrier_energy =
+            path.image(result.max_energy_image).energy -
+            std::min(path.image(0).energy,
+                     path.image(path.numImages() - 1).energy);
         result.path = std::move(path_ptr);
         return result;
     }
@@ -576,8 +574,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 int n_int = path.numIntermediate();
                 std::vector<Eigen::VectorXd> forces(n_int);
                 // Pull posterior variance from the caller's estimator when
-                // supplied (wired to GaussianProcessRegression::calculateVarianceDispatched
-                // by gprd/GPR consumers). Fall back to 1.0 to preserve
+                // supplied (wired to
+                // GaussianProcessRegression::calculateVarianceDispatched by
+                // gprd/GPR consumers). Fall back to 1.0 to preserve
                 // MaxForce-equivalent behaviour for acquisition
                 // strategies that don't otherwise know about the GP.
                 std::vector<double> variances(n_int, 1.0);
@@ -589,15 +588,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 0; i < n_int; ++i) {
                     forces[i] = path.nebForce(i + 1);
                     // Tangent at image i+1
-                    Eigen::VectorXd tau = path.image(i + 2).positions -
-                                          path.image(i).positions;
+                    Eigen::VectorXd tau =
+                        path.image(i + 2).positions - path.image(i).positions;
                     double tn = tau.norm();
                     if (tn > 1e-10) tau /= tn;
                     tangents[i] = tau;
 
                     if (have_variance_estimator) {
-                        const double v =
-                            config.variance_estimator(path.image(i + 1).positions);
+                        const double v = config.variance_estimator(
+                            path.image(i + 1).positions);
                         variances[i] = std::isfinite(v) && v >= 0.0 ? v : 0.0;
                     }
                 }
@@ -606,13 +605,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::vector<int> to_eval;
                 for (int ev = 0; ev < config.evals_per_iter; ++ev) {
                     int sel = selectNextImage(forces, variances, tangents,
-                                             evaluated, config.acquisition,
-                                             config.ucb_kappa, &rng);
+                                              evaluated, config.acquisition,
+                                              config.ucb_kappa, &rng);
                     if (sel >= 0) {
                         if (config.use_triplet) {
-                            auto triplet = expandToTriplet(sel + 1,
-                                                          path.numImages());
-                            for (int idx : triplet) {
+                            auto triplet =
+                                expandToTriplet(sel + 1, path.numImages());
+                            for (int idx: triplet) {
                                 if (idx > 0 && idx < path.numImages() - 1) {
                                     to_eval.push_back(idx);
                                     evaluated[idx - 1] = true;
@@ -627,7 +626,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
                 // Evaluate selected images
                 std::vector<Eigen::VectorXd> pts_to_eval;
-                for (int idx : to_eval) {
+                for (int idx: to_eval) {
                     pts_to_eval.push_back(path.image(idx).positions);
                 }
                 auto res = parallelEvaluate(pts_to_eval, oracle);
@@ -648,9 +647,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     // Find barrier
     result.max_energy_image = path.highestEnergyImageIndex();
-    result.barrier_energy = path.image(result.max_energy_image).energy -
-                            std::min(path.image(0).energy,
-                                     path.image(path.numImages() - 1).energy);
+    result.barrier_energy =
+        path.image(result.max_energy_image).energy -
+        std::min(path.image(0).energy, path.image(path.numImages() - 1).energy);
     result.path = std::move(path_ptr);
 
     return result;

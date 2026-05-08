@@ -169,9 +169,9 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
 {
     if (!profile_phase_timing_) return;
 
-    const double other_seconds = std::max(
-        0.0, elapsed_seconds - accurate_potential_seconds_ -
-                 gp_optimize_seconds_ - gp_predict_seconds_);
+    const double other_seconds =
+        std::max(0.0, elapsed_seconds - accurate_potential_seconds_ -
+                          gp_optimize_seconds_ - gp_predict_seconds_);
 
     log_man << "Phase timing summary:\n";
     log_man << " Accurate potential: " << accurate_potential_seconds_ << "s"
@@ -466,8 +466,7 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
         const int num_data_points = static_cast<int>(all_obs.E.size());
 
         const double t_min = early_params._adaptive_t_min;
-        const double delta_t_explore =
-            early_params._adaptive_delta_explore;
+        const double delta_t_explore = early_params._adaptive_delta_explore;
         const int n_half = std::max(1, early_params._adaptive_half_life);
 
         const double k = std::log(2.0) / n_half;
@@ -532,14 +531,11 @@ void AtomicDimer::checkIfMaxIterReachedAndPrintWarning(
     }
 }
 
-void AtomicDimer::defineStartPath(const gpr::Coord& R_latest_conv,
-                                  const gpr::Coord& orient_latest_conv,
-                                  const gpr::Coord& orient_init_gpr,
-                                  const gpr::Index_t outer_iter_idx,
-                                  gpr::Coord& R_previous,
-                                  gpr::Coord& orient_previous,
-                                  gpr::Observation& middle_point,
-                                  gpr::Coord& orient)
+void AtomicDimer::defineStartPath(
+    const gpr::Coord& R_latest_conv, const gpr::Coord& orient_latest_conv,
+    const gpr::Coord& orient_init_gpr, const gpr::Index_t outer_iter_idx,
+    gpr::Coord& R_previous, gpr::Coord& orient_previous,
+    gpr::Observation& middle_point, gpr::Coord& orient)
 {
     if (outer_iter_idx < num_bigiter_initloc) {
         middle_point.R = middle_point_init.R;
@@ -644,7 +640,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // the relaxation phase reached its iteration cap.
         if (!std::isfinite(curvature) || !R_new.allFinite()) {
             log_man << "Stopped relaxation phase: non-finite curvature ("
-                    << curvature << ") or non-finite step from the GP "
+                    << curvature
+                    << ") or non-finite step from the GP "
                        "surrogate after "
                     << inner_iter + 1 << " inner iterations.\n";
             if (!assume_many_iterations) {
@@ -732,8 +729,7 @@ void AtomicDimer::writeHDF5(const gpr::Observation& middle_point,
               middle_point.R.size());
     file.dump(base + "/gradients", middle_point.G.data(),
               middle_point.G.size());
-    file.dump(base + "/energy", middle_point.E.data(),
-              middle_point.E.size());
+    file.dump(base + "/energy", middle_point.E.data(), middle_point.E.size());
 }
 #endif
 
@@ -943,11 +939,12 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 {
     aux::ProblemSetUp problem_setup;
 
-    // Helper: call potential (MPI distribution handled in calculateGeneralPotential)
+    // Helper: call potential (MPI distribution handled in
+    // calculateGeneralPotential)
     auto callPotential = [&](gpr::Observation& obs) {
-        problem_setup.calculateGeneralPotential(
-            atoms_config, cell_dimensions, obs, general_potential,
-            num_of_gen_potential_calls);
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
+                                                obs, general_potential,
+                                                num_of_gen_potential_calls);
     };
 
     if (middle_point_init.E.size() == 0) {
@@ -1054,9 +1051,9 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(
     // calculateGeneralPotential. All ranks must enter the call so the
     // collective Allreduce there sees every rank.
     auto callPotential = [&](gpr::Observation& o) {
-        problem_setup.calculateGeneralPotential(
-            atoms_config, cell_dimensions, o, general_potential,
-            num_of_gen_potential_calls);
+        problem_setup.calculateGeneralPotential(atoms_config, cell_dimensions,
+                                                o, general_potential,
+                                                num_of_gen_potential_calls);
     };
 
     const auto start = std::chrono::steady_clock::now();
