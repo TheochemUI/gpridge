@@ -1,0 +1,1 @@
+LAPLACE-SLICE, PSIS, and INLA-Delta uncertainty-quantification modes are now selectable from the C-API (`gpr_optim_c.{h,cpp}`) and exercised by `tests/gpr/capi/CapiUqDispatchTest.cpp`. Downstream callers can pick any combination of the three without rebuilding.
