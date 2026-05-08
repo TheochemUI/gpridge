@@ -1050,42 +1050,17 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(
 {
     aux::ProblemSetUp problem_setup;
 
-    // Force eval: rank 0 only, broadcast to all ranks
-    auto callPotBcast = [&](gpr::Observation& o) {
-#ifdef GPR_LINALG_SCALAPACK
-        int rank = 0, nprocs = 1;
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) {
-            MPI_Comm_rank(MPI_COMM_WORLD, &rank);
-            MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        }
-        if (mpi_up && nprocs > 1) {
-            if (rank == 0) {
-                problem_setup.calculateGeneralPotential(
-                    atoms_config, cell_dimensions, o, general_potential,
-                    num_of_gen_potential_calls);
-            } else {
-                Eigen::Index nr = o.R.rows(), nc = o.R.cols();
-                o.E.resize(nr, 1);
-                o.G.resize(nr, nc);
-                ++num_of_gen_potential_calls;
-            }
-            MPI_Bcast(o.E.data(), static_cast<int>(o.E.size()),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
-            MPI_Bcast(o.G.data(), static_cast<int>(o.G.size()),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
-        } else
-#endif
-        {
-            problem_setup.calculateGeneralPotential(
-                atoms_config, cell_dimensions, o, general_potential,
-                num_of_gen_potential_calls);
-        }
+    // Force eval: MPI image-wise distribution lives inside
+    // calculateGeneralPotential. All ranks must enter the call so the
+    // collective Allreduce there sees every rank.
+    auto callPotential = [&](gpr::Observation& o) {
+        problem_setup.calculateGeneralPotential(
+            atoms_config, cell_dimensions, o, general_potential,
+            num_of_gen_potential_calls);
     };
 
     const auto start = std::chrono::steady_clock::now();
-    callPotBcast(obs);
+    callPotential(obs);
     if (profile_phase_timing_) {
         accurate_potential_seconds_ +=
             std::chrono::duration<double>(std::chrono::steady_clock::now() -
