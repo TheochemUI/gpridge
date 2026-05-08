@@ -357,10 +357,12 @@ void ProblemSetUp::calculateGeneralPotential(
                       static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
                       MPI_COMM_WORLD);
 
-        // Update num_of_calls to be consistent across ranks (not strictly
-        // necessary for correctness but good for reporting)
+        // Each rank counted its share (n % nprocs == rank). Sum across
+        // ranks so the global counter reflects the total potential calls,
+        // matching pre-MPI semantics. gpr::Index_t is uint32_t.
+        gpr::Index_t local_calls = num_of_calls;
         gpr::Index_t total_calls = 0;
-        MPI_Allreduce(&num_of_calls, &total_calls, 1, MPI_LONG_LONG, MPI_MAX,
+        MPI_Allreduce(&local_calls, &total_calls, 1, MPI_UINT32_T, MPI_SUM,
                       MPI_COMM_WORLD);
         num_of_calls = total_calls;
     }
