@@ -11,7 +11,7 @@ Run: pixi run -e python python scripts/bench_vs_catlearn.py
 Compare against: builddir/benchmarks/bench_sexpatcf --benchmark_format=console
 """
 import sys
-sys.path.insert(0, "/home/rgoswami/Git/Github/Python/dtu_catlearn")
+sys.path.insert(0, "/home/rgoswami/Git/Github/Python/CatLearn")
 
 import time
 import numpy as np
