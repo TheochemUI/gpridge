@@ -1,0 +1,1 @@
+The `num_of_calls` reduction inside `aux::ProblemSetUp::calculateGeneralPotential` now uses `MPI_SUM` with the matching `MPI_UINT32_T` datatype (since `gpr::Index_t` is `uint32_t`). The previous `MPI_MAX` reduction reported only one rank's share of work, breaking parity with the pre-MPI single-rank counter and under-counting potential calls on uneven partitions.

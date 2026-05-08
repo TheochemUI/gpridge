@@ -1,0 +1,1 @@
+Profiling wrappers for the layered RFF chain: mpiP, TAU, flamegraph (perf + stackcollapse), cachegrind, and roofline scripts under `scripts/profile_rff_*`. Companion `scripts/fig_rff_layered.py` produces the paper figures. Pixi tasks (`profile-rff-mpip`, `profile-rff-tau`, `profile-rff-flamegraph`, `profile-cachegrind`) live in the `scalapack` feature.

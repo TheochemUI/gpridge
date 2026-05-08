@@ -1,0 +1,1 @@
+Random-Fourier-Features SE-kernel approximation as the third layer in the EMD + LAPLACE-SLICE INLA-Delta + RFF chain. Adds `gpr::ml::RFFModel`, `gpr::auxiliary::InverseDistanceDescriptor`, the constant-feature column for ChemGP parity (`D_eff = D_rff + 1`), and a normal-equation backend selector exposed through the public model API.
