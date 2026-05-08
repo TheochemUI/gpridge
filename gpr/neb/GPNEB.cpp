@@ -6,7 +6,7 @@
 #include "IDPP.h"
 #include "TrustGuard.h"
 
-#ifdef GPR_LINALG_SCALAPACK
+#ifdef GPR_HAVE_MPI
 #include <mpi.h>
 #endif
 
@@ -41,7 +41,7 @@ std::vector<EvalResult> parallelEvaluate(
     if (n_pts == 0) return results;
 
     int rank = 0, nprocs = 1;
-#ifdef GPR_LINALG_SCALAPACK
+#ifdef GPR_HAVE_MPI
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
     if (mpi_up) {
@@ -64,7 +64,7 @@ std::vector<EvalResult> parallelEvaluate(
         }
     }
 
-#ifdef GPR_LINALG_SCALAPACK
+#ifdef GPR_HAVE_MPI
     if (mpi_up && nprocs > 1) {
         // 2. Synchronize energies
         std::vector<double> energies(n_pts);
