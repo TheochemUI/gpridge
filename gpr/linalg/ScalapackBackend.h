@@ -436,6 +436,12 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
 
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
+    if (info != 0) {
+        // pdpotri failed (info < 0: bad arg, info > 0: zero pivot). Do
+        // NOT cache an invalid inverse; return empty so callers see the
+        // same shape as a non-PD Cholesky failure upstream.
+        return EigenMatrix{};
+    }
     st.cache_inv(std::move(work), desc, n);
 
     EigenMatrix invC = st.gather(st.cached_inv(), st.cached_inv_desc(), n, n, true);
@@ -466,6 +472,12 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
 
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
+    if (info != 0) {
+        // pdpotri failed; do not cache a bogus inverse. The callers
+        // (laplace + variance paths) inspect has_cached_inv() before
+        // reading, so leaving the cache empty fails closed.
+        return;
+    }
     st.cache_inv(std::move(work), desc, n);
 }
 
@@ -487,6 +499,12 @@ inline EigenMatrix cholesky_inverse_root(const EigenMatrix& L)
 
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
+    if (info != 0) {
+        // pdpotri failed; mirror the empty-return shape used by the
+        // other cholesky_inverse variants above so the caller's
+        // invC.size() == 0 sentinel triggers the same fall-back.
+        return EigenMatrix{};
+    }
     EigenMatrix invC = st.gather(work.data(), desc, n, n, false);
     if (invC.size() != 0) {
         for (int j = 0; j < n; ++j)
