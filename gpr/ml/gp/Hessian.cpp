@@ -11,6 +11,8 @@
 #include "../GaussianProcessRegression.h"
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/MpiContext.h"
+#include "../../linalg/ProbeExecutor.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -24,8 +26,9 @@
 
 namespace gpr {
 
-using detail::symmetrizeObservedInformation;
+using detail::localTraceProduct;
 using detail::priorParametersVector;
+using detail::symmetrizeObservedInformation;
 
 bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
