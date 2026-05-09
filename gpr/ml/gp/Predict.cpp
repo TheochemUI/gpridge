@@ -56,21 +56,15 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // Distributed-K PCG with replicated vectors.
+    // Distributed PCG with rank-local block-Jacobi preconditioner.
+    // Real HPC shape: K is block-cyclic on the BLACS grid (no
+    // replication), apply_K is pdgemv (distributed matvec), the
+    // preconditioner is per-rank only (no MPI inside apply_M_inv).
+    // PCG state vectors live in the same descriptor as K's row layout.
     //
-    // K is block-cyclic on the 2D BLACS grid (one strip per rank, no
-    // replication of the m x m matrix -- the actual HPC win).
-    // PCG state vectors x, p, r, z are small (m doubles) and
-    // replicated on every rank for simplicity. Each apply_K does
-    // scatter the replicated input to a (m x 1) distributed vector,
-    // pdgemv with K_dist, gather the result back to replicated.
-    //
-    // Memory: K_dist is N^2/p per rank vs replicated O(N^2). Vectors
-    // are O(N) per rank either way (negligible).
-    //
-    // Per-iter cost: 1 scatter + 1 pdgemv + 1 gather + 1 rank-local
-    // preconditioner apply + replicated dot products via pcg_dot
-    // (already uses ordered_sum_bcast).
+    // Per iter cost: pdgemv O(N^2/p) flops + comm + a per-rank
+    // diagonal-block solve. Setup: build_distributed_covariance
+    // O(N^2/p) flops per rank.
     const int m = static_cast<int>(y.size());
 
     auto& st = linalg::ScalapackState::instance();
@@ -81,6 +75,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         return;
     }
 
+    // Build K as a block-cyclic distributed matrix (obs-major).
     int desc_K[9];
     std::vector<double> K_dist;
     if (!assembleRegularisedDistributedCovariance(R_matrix, R_indices,
@@ -90,69 +85,100 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         return;
     }
 
+    const int local_rows_K = st.local_rows(m);
+    const int local_cols_K = st.local_cols(m);
+
+    // Vectors in this PCG live as block-cyclic (m x 1) distributed on
+    // the same 2D grid; rows of the column descriptor mirror the row
+    // distribution of K. Each rank's local segment has length
+    // local_rows_K (for ranks with mycol == 0; others have lc == 0).
     int desc_v[9];
     st.make_desc(m, 1, desc_v);
 
-    // y_obs is replicated on every rank; map dim-major -> obs-major.
-    Eigen::VectorXd y_obs = hasTrainingPermutation()
-                                ? permuteTrainingVector(y)
-                                : y;
+    // Scatter y (in dim-major) into obs-major distributed layout.
+    EigenMatrix y_obs_mat(m, 1);
+    y_obs_mat.col(0) = hasTrainingPermutation()
+                           ? permuteTrainingVector(y)
+                           : y;
+    std::vector<double> b_dist = st.scatter(y_obs_mat, m, 1, desc_v);
 
-    // Diagonal Jacobi preconditioner (every rank holds the full
-    // diagonal of K, gathered from K_dist via Allreduce). Each entry
-    // K[i,i] is owned by exactly one rank in 2D block-cyclic, so a
-    // simple Allreduce(SUM) over zero-padded local copies recovers
-    // the full diagonal everywhere.
-    Eigen::VectorXd K_diag = Eigen::VectorXd::Zero(m);
-    {
-        const int local_rows_K = st.local_rows(m);
+    // Rank-local block-Jacobi preconditioner: extract the diagonal
+    // sub-block of K corresponding to rows AND columns this rank owns
+    // (where (myrow, mycol) covers both axes -- only on the BLACS
+    // diagonal does a rank own both row and column for a given index).
+    // For non-diagonal ranks the local block is empty; the
+    // preconditioner reduces to identity for those rows.
+    // Keep simple: apply_M_inv = diagonal-Jacobi on K's local diagonal
+    // entries (entries the rank owns on both axes).
+    Eigen::VectorXd local_diag = Eigen::VectorXd::Ones(local_rows_K);
+    if (local_rows_K > 0 && local_cols_K > 0) {
         for (int i = 0; i < m; ++i) {
             if (!st.owns_global_entry(i, i)) continue;
             const int li = st.local_index_for_global(
                 i, st.block_size(), st.myrow(), st.nprow());
             const int lj = st.local_index_for_global(
                 i, st.block_size(), st.mycol(), st.npcol());
-            K_diag(i) = K_dist[
+            local_diag(li) = K_dist[
                 static_cast<size_t>(li) +
                 static_cast<size_t>(lj) * local_rows_K];
         }
-        if (st.nprocs() > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, K_diag.data(), m, MPI_DOUBLE,
-                          MPI_SUM, st.world_comm());
-        }
     }
+    // For ranks that do not own entries of K (mycol != 0 in our
+    // 2D grid for vector layout), the diagonal stays at 1.0 -- the
+    // PCG state is zero on those ranks anyway since b_dist is zero
+    // for non-mycol-0 ranks.
 
-    // apply_K: scatter replicated x to distributed (m x 1), pdgemv
-    // against K_dist, gather distributed result back to replicated.
-    const auto apply_K = [&](const Eigen::VectorXd& x_repl) -> Eigen::VectorXd {
-        EigenMatrix x_mat(m, 1);
-        x_mat.col(0) = x_repl;
-        std::vector<double> x_dist = st.scatter(x_mat, m, 1, desc_v);
-        std::vector<double> y_dist(x_dist.size(), 0.0);
+    // Distributed matvec: y_dist = K * x_dist, both on desc_v.
+    const auto apply_K = [&](const Eigen::VectorXd& x_local) -> Eigen::VectorXd {
+        std::vector<double> x_buf(static_cast<size_t>(local_rows_K), 0.0);
+        std::vector<double> y_buf(static_cast<size_t>(local_rows_K), 0.0);
+        if (x_local.size() == local_rows_K) {
+            std::copy_n(x_local.data(), local_rows_K, x_buf.data());
+        }
         const int one = 1;
         const double alpha = 1.0;
         const double beta = 0.0;
         pdgemv_("N", &m, &m, &alpha,
                 K_dist.data(), &one, &one, desc_K,
-                x_dist.data(), &one, &one, desc_v, &one,
+                x_buf.data(), &one, &one, desc_v, &one,
                 &beta,
-                y_dist.data(), &one, &one, desc_v, &one);
-        EigenMatrix y_mat = st.gather(y_dist.data(), desc_v, m, 1);
-        return y_mat.col(0);
+                y_buf.data(), &one, &one, desc_v, &one);
+        Eigen::VectorXd y_local(local_rows_K);
+        if (local_rows_K > 0) {
+            std::copy_n(y_buf.data(), local_rows_K, y_local.data());
+        }
+        return y_local;
     };
 
     const auto apply_M_inv =
         [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
-        return r.cwiseQuotient(K_diag);
+        return r.cwiseQuotient(local_diag);
     };
+
+    // PCG: state vectors are (local_rows_K x 1) -- the rank's slice of
+    // the global m-vector. Inner products via pcg_dot use
+    // ordered_sum_bcast, so the local-slice-only contributions sum
+    // to the global value deterministically.
+    Eigen::VectorXd b_local(local_rows_K);
+    if (local_rows_K > 0) {
+        std::copy_n(b_dist.data(), local_rows_K, b_local.data());
+    }
 
     linalg::PCGSettings pcg_settings;
     pcg_settings.rtol = 1e-12;
     pcg_settings.max_iterations = static_cast<int>(4 * m);
     auto pcg_result =
-        linalg::preconditioned_cg(apply_K, apply_M_inv, y_obs,
+        linalg::preconditioned_cg(apply_K, apply_M_inv, b_local,
                                   pcg_settings);
-    a = pcg_result.x;  // already obs-major; downstream consumers permute
+
+    // Gather the distributed alpha back to all ranks (in obs-major),
+    // then permute back to dim-major to match downstream expectations.
+    std::vector<double> alpha_buf(static_cast<size_t>(local_rows_K), 0.0);
+    if (pcg_result.x.size() == local_rows_K) {
+        std::copy_n(pcg_result.x.data(), local_rows_K, alpha_buf.data());
+    }
+    EigenMatrix alpha_obs = st.gather(alpha_buf.data(), desc_v, m, 1);
+    a = alpha_obs.col(0);  // already obs-major; the existing predict path expects this
     b.resize(0);
 #else
     calculateMeanPrediction(y);
