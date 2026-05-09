@@ -106,62 +106,52 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         std::vector<double> cov_dist(static_cast<size_t>(local_rows) *
                                          st.local_cols(n),
                                      0.0);
+        EigenMatrix tile_cov;
+        EigenMatrix tile_temp;
+        FieldMatrixd C_lik;
 
-        // BLAS-style batched kernel evaluation: one call to
-        // applyCrossCovarianceFunction on the FULL (n x n) input
-        // replaces ~n_obs * (n_obs+1) / 2 per-tile dispatches. The
-        // kernel work is the same N^2 in either form; what changes is
-        // dispatch + Eigen-allocation overhead per call.
-        //
-        // Each rank still writes only its BLACS-owned tiles into
-        // cov_dist below, so the parallel layout is unchanged. The
-        // owned-tile filter moves from "skip the kernel work" to "skip
-        // the copy" -- the redundant kernel work per rank is the
-        // trade-off for collapsing the dispatch chain.
-        Eigen::VectorXd full_uDdim;
-        extractUniqueIndices(x_ind_tiled, full_uDdim);
-
-        EigenMatrix K_full = EigenMatrix::Zero(n, n);
-        EigenMatrix K_temp;
-        applyCrossCovarianceFunction(x_tiled, x_tiled, x_ind_tiled, full_uDdim,
-                                     x_ind_tiled, full_uDdim,
-                                     *sexpat_cov_func, K_temp, false);
-        K_full.noalias() += K_temp;
-        applyCrossCovarianceFunction(x_tiled, x_tiled, x_ind_tiled, full_uDdim,
-                                     x_ind_tiled, full_uDdim,
-                                     *const_cov_fun, K_temp, false);
-        K_full.noalias() += K_temp;
-
-        // The likelihood term in the per-tile loop was sigma2*I per
-        // diagonal tile; cumulatively this is sigma2 added to every
-        // diagonal entry of K_full. Equivalent and cheaper to add it
-        // once on the full diagonal.
-        if (lik_gaussian) {
-            const double lik_sigma2 = lik_gaussian->getSigma2();
-            if (lik_sigma2 != 0.0) {
-                K_full.diagonal().array() += lik_sigma2;
-            }
-        }
-
-        // Copy owned tiles from K_full into the rank's BLACS slab.
         for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
             const int row_start = static_cast<int>(obs_i * tile_size);
+            const EigenMatrix x_tile_i =
+                x_tiled.middleRows(row_start, tile_size);
+
             for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
                 const int col_start = static_cast<int>(obs_j * tile_size);
                 if (!st.owns_global_entry(row_start, col_start)) continue;
 
-                const int local_row_start = st.local_index_for_global(
-                    row_start, st.block_size(), st.myrow(), st.nprow());
-                const int local_col_start = st.local_index_for_global(
-                    col_start, st.block_size(), st.mycol(), st.npcol());
+                const EigenMatrix x_tile_j =
+                    x_tiled.middleRows(col_start, tile_size);
+                tile_cov.resize(tile_size, tile_size);
+                tile_cov.setZero();
+
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *sexpat_cov_func, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *const_cov_fun, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+
+                if (obs_i == obs_j) {
+                    lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
+                                                                   C_lik);
+                    tile_cov += C_lik;
+                }
+
+                const int local_row_start =
+                    st.local_index_for_global(row_start, st.block_size(),
+                                              st.myrow(), st.nprow());
+                const int local_col_start =
+                    st.local_index_for_global(col_start, st.block_size(),
+                                              st.mycol(), st.npcol());
                 for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
                     const size_t col_offset =
                         static_cast<size_t>(local_col_start + local_j) *
                         local_rows;
                     for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
                         cov_dist[static_cast<size_t>(local_row_start + local_i) +
-                                 col_offset] = K_full(row_start + local_i,
-                                                       col_start + local_j);
+                                 col_offset] = tile_cov(local_i, local_j);
                     }
                 }
             }
