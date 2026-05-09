@@ -21,6 +21,9 @@
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/ScalapackState.h"
+#endif
 #endif
 
 namespace aux {
@@ -306,6 +309,9 @@ void ProblemSetUp::calculateGeneralPotential(
     if (mpi_up) {
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
         MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        // Trigger ScalapackState::initialize() so the dup'd gpr_comm_ is
+        // valid before any subsequent collective in this function uses it.
+        gpr::linalg::ScalapackState::instance().initialize();
     }
 #endif
 
@@ -345,13 +351,13 @@ void ProblemSetUp::calculateGeneralPotential(
 #ifdef GPR_HAVE_MPI
         if (mpi_up && nprocs > 1) {
             MPI_Bcast(middle_point.E.data(), static_cast<int>(num_im),
-                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+                      MPI_DOUBLE, 0, gpr::linalg::ScalapackState::instance().world_comm());
             MPI_Bcast(middle_point.G.data(),
                       static_cast<int>(num_im * dim), MPI_DOUBLE, 0,
-                      MPI_COMM_WORLD);
+                      gpr::linalg::ScalapackState::instance().world_comm());
             // Keep num_of_calls consistent across ranks. Bcast is enough
             // (rank 0 owns the truth) and avoids the SUM datatype dance.
-            MPI_Bcast(&num_of_calls, 1, MPI_UINT32_T, 0, MPI_COMM_WORLD);
+            MPI_Bcast(&num_of_calls, 1, MPI_UINT32_T, 0, gpr::linalg::ScalapackState::instance().world_comm());
         }
 #endif
         return;
@@ -397,15 +403,15 @@ void ProblemSetUp::calculateGeneralPotential(
 
         MPI_Allreduce(E_all.data(), middle_point.E.data(),
                       static_cast<int>(num_im), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
+                      gpr::linalg::ScalapackState::instance().world_comm());
         MPI_Allreduce(G_all.data(), middle_point.G.data(),
                       static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
+                      gpr::linalg::ScalapackState::instance().world_comm());
 
         gpr::Index_t local_calls = num_of_calls;
         gpr::Index_t total_calls = 0;
         MPI_Allreduce(&local_calls, &total_calls, 1, MPI_UINT32_T, MPI_SUM,
-                      MPI_COMM_WORLD);
+                      gpr::linalg::ScalapackState::instance().world_comm());
         num_of_calls = total_calls;
     }
 #endif

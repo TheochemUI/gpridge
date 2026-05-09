@@ -173,7 +173,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
         if (do_reduce && !serial_per_rank && _mpi_np > 1)
             MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
                           static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
+                          linalg::ScalapackState::instance().world_comm());
 #else
         (void)do_reduce;
 #endif
@@ -299,7 +299,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     if (do_reduce && _mpi_np > 1)
         MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
                       static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
+                      linalg::ScalapackState::instance().world_comm());
 #endif
 #undef GPR_OWN_BLOCK
 }
@@ -1051,10 +1051,10 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && _mpi_np > 1) {
         MPI_Allreduce(MPI_IN_PLACE, first.data(), static_cast<int>(first.size()),
-                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+                      MPI_DOUBLE, MPI_SUM, linalg::ScalapackState::instance().world_comm());
         MPI_Allreduce(MPI_IN_PLACE, second.data(),
                       static_cast<int>(second.size()), MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
+                      linalg::ScalapackState::instance().world_comm());
     }
 #endif
 #undef GPR_OWN_BLOCK
