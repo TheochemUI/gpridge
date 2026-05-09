@@ -151,6 +151,10 @@ if linalg_backend == 'scalapack' or get_option('use_mpi')
     endif
 endif
 
+if get_option('gp_predict_via_pcg')
+    gpr_optim_args += ['-DGPR_PREDICT_VIA_PCG']
+endif
+
 gpr_optim_sources = files(
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
