@@ -187,6 +187,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/Hessian.cpp',
     'gpr/ml/gp/INLA.cpp',
     'gpr/ml/gp/LaplacePosterior.cpp',
+    'gpr/ml/gp/LaplaceSlice.cpp',
     'gpr/ml/gp/Optimize.cpp',
     'gpr/ml/gp/RFF.cpp',
     'gpr/ml/gp/SVGD.cpp',
