@@ -22,6 +22,7 @@
 #include "FactorizedLikelihood.h"
 #include "LaplaceINLA.h"
 #include "NoiseGridSearch.h"
+#include "gp/LaplacePosteriorTypes.h"
 #include "laplace/ScopedKernelState.h"
 #include "laplace/SliceSampler.h"
 #include "laplace/SteinVariational.h"
@@ -145,14 +146,6 @@ void appendScalarColumn(FieldMatrixd& row, const double value)
     row(0, old_cols) = value;
 }
 
-template <typename Lhs, typename Rhs>
-bool matrixExactlyEqual(const Lhs& lhs, const Rhs& rhs)
-{
-    if (lhs.rows() != rhs.rows() || lhs.cols() != rhs.cols()) return false;
-    if (lhs.size() == 0) return true;
-    return (lhs.array() == rhs.array()).all();
-}
-
 Eigen::Vector3d priorParametersVector(const PriorBase& prior)
 {
     Eigen::Vector3d out;
@@ -216,193 +209,10 @@ bool reduce_laplace_factor_vectors_in_grid_order(
 
 }  // namespace
 
-struct GaussianProcessRegression::LaplacePosteriorStamp {
-    std::uint64_t model_revision = 0;
-    int mpi_rank = 0;
-    int mpi_size = 1;
-    bool theta_includes_likelihood_noise = false;
-    double sigma2_value = 0.0;
-    double likelihood_sigma2 = 0.0;
-    double jitter_sigma2_value = 0.0;
-    Index_t atom_n_pt = 0;
-    Eigen::Index R_rows = 0;
-    Eigen::Index R_cols = 0;
-    Eigen::Index R_indices_size = 0;
-    Eigen::Index y_train_size = 0;
-    Eigen::VectorXd theta_star;
-    Eigen::VectorXd const_parameters;
-    Eigen::VectorXd lik_parameters;
-    Eigen::Vector3d sexpat_gaussian_prior = Eigen::Vector3d::Zero();
-    Eigen::Vector3d sexpat_sqrtt_prior = Eigen::Vector3d::Zero();
+// Definitions of LaplacePosteriorStamp, LaplacePosteriorSignature,
+// LaplacePosteriorState, and SliceLaplaceState live in
+// gp/LaplacePosteriorTypes.h (included above).
 
-    [[nodiscard]] bool validForPosterior() const noexcept
-    {
-        return theta_star.size() > 0 && R_rows > 0 && R_cols > 0 &&
-               R_indices_size > 0 && y_train_size > 0;
-    }
-
-    [[nodiscard]] bool matches(const LaplacePosteriorStamp& other) const
-    {
-        return model_revision == other.model_revision &&
-               mpi_rank == other.mpi_rank && mpi_size == other.mpi_size &&
-               theta_includes_likelihood_noise ==
-                   other.theta_includes_likelihood_noise &&
-               sigma2_value == other.sigma2_value &&
-               likelihood_sigma2 == other.likelihood_sigma2 &&
-               jitter_sigma2_value == other.jitter_sigma2_value &&
-               atom_n_pt == other.atom_n_pt &&
-               R_rows == other.R_rows && R_cols == other.R_cols &&
-               R_indices_size == other.R_indices_size &&
-               y_train_size == other.y_train_size &&
-               matrixExactlyEqual(theta_star, other.theta_star) &&
-               matrixExactlyEqual(const_parameters, other.const_parameters) &&
-               matrixExactlyEqual(lik_parameters, other.lik_parameters) &&
-               matrixExactlyEqual(sexpat_gaussian_prior,
-                                  other.sexpat_gaussian_prior) &&
-               matrixExactlyEqual(sexpat_sqrtt_prior,
-                                  other.sexpat_sqrtt_prior);
-    }
-};
-
-struct GaussianProcessRegression::LaplacePosteriorSignature {
-    LaplacePosteriorStamp stamp;
-    int mpi_rank = 0;
-    int mpi_size = 1;
-    bool theta_includes_likelihood_noise = false;
-    double sigma2_value = 0.0;
-    double likelihood_sigma2 = 0.0;
-    double jitter_sigma2_value = 0.0;
-    Index_t atom_n_pt = 0;
-    Eigen::VectorXd theta_star;
-    Eigen::VectorXd const_parameters;
-    Eigen::VectorXd lik_parameters;
-    Eigen::Vector3d sexpat_gaussian_prior = Eigen::Vector3d::Zero();
-    Eigen::Vector3d sexpat_sqrtt_prior = Eigen::Vector3d::Zero();
-    EigenMatrix R_matrix_snapshot;
-    Eigen::VectorXd R_indices_snapshot;
-    Eigen::VectorXd y_train;
-    Coord atom_positions;
-    FieldMatrixU8 atom_is_frozen;
-    FieldMatrixIdx atom_id;
-    FieldMatrixi atom_atomic_nrs;
-    FieldMatrixIdx atom_type;
-    FieldMatrixi atom_pairtype;
-    Coord atoms_froz_active_positions;
-    FieldMatrixIdx atoms_froz_active_type;
-    Coord atoms_froz_inactive_positions;
-    FieldMatrixIdx atoms_froz_inactive_type;
-    Coord atoms_mov_positions;
-    FieldMatrixIdx atoms_mov_type;
-
-    [[nodiscard]] bool matches(const LaplacePosteriorSignature& other) const
-    {
-        return stamp.matches(other.stamp) && mpi_rank == other.mpi_rank &&
-               mpi_size == other.mpi_size &&
-               theta_includes_likelihood_noise ==
-                   other.theta_includes_likelihood_noise &&
-               sigma2_value == other.sigma2_value &&
-               likelihood_sigma2 == other.likelihood_sigma2 &&
-               jitter_sigma2_value == other.jitter_sigma2_value &&
-               atom_n_pt == other.atom_n_pt &&
-               matrixExactlyEqual(theta_star, other.theta_star) &&
-               matrixExactlyEqual(const_parameters, other.const_parameters) &&
-               matrixExactlyEqual(lik_parameters, other.lik_parameters) &&
-               matrixExactlyEqual(sexpat_gaussian_prior,
-                                  other.sexpat_gaussian_prior) &&
-               matrixExactlyEqual(sexpat_sqrtt_prior,
-                                  other.sexpat_sqrtt_prior) &&
-               matrixExactlyEqual(R_matrix_snapshot,
-                                  other.R_matrix_snapshot) &&
-               matrixExactlyEqual(R_indices_snapshot,
-                                  other.R_indices_snapshot) &&
-               matrixExactlyEqual(y_train, other.y_train) &&
-               matrixExactlyEqual(atom_positions, other.atom_positions) &&
-               matrixExactlyEqual(atom_is_frozen, other.atom_is_frozen) &&
-               matrixExactlyEqual(atom_id, other.atom_id) &&
-               matrixExactlyEqual(atom_atomic_nrs, other.atom_atomic_nrs) &&
-               matrixExactlyEqual(atom_type, other.atom_type) &&
-               matrixExactlyEqual(atom_pairtype, other.atom_pairtype) &&
-               matrixExactlyEqual(atoms_froz_active_positions,
-                                  other.atoms_froz_active_positions) &&
-               matrixExactlyEqual(atoms_froz_active_type,
-                                  other.atoms_froz_active_type) &&
-               matrixExactlyEqual(atoms_froz_inactive_positions,
-                                  other.atoms_froz_inactive_positions) &&
-               matrixExactlyEqual(atoms_froz_inactive_type,
-                                  other.atoms_froz_inactive_type) &&
-               matrixExactlyEqual(atoms_mov_positions,
-                                  other.atoms_mov_positions) &&
-               matrixExactlyEqual(atoms_mov_type, other.atoms_mov_type);
-    }
-};
-
-struct GaussianProcessRegression::LaplacePosteriorState {
-    LaplacePosteriorSignature signature;
-    LaplaceINLA laplace;
-    std::vector<LaplacePosteriorFactor> factors;
-    bool valid = false;
-};
-
-struct GaussianProcessRegression::SliceLaplaceState {
-    // Stamp used for cache-validity checks. Defined out of line because
-    // LaplacePosteriorStamp is private to the .cpp.
-    LaplacePosteriorStamp stamp;
-    // M = slice_laplace_opts_.n_samples posterior samples drawn by the
-    // doubling slice (Neal 2003) on the GP NLML target. theta_samples[k]
-    // is the hyperparameter sample, alpha_samples[k] = K(theta_k)^-1 y
-    // is the cached predict-side coefficient.
-    std::vector<Eigen::VectorXd> theta_samples;
-    std::vector<Eigen::VectorXd> alpha_samples;
-    // Lower-triangular Cholesky factor of K(theta_k) + jitter, cached
-    // per accepted sample (Commit S, vissue GPOptim-z1r2). Used by the
-    // proper law-of-total-variance estimator in
-    // calculateVarianceLaplaceSlice: each per-sample within-sample
-    // variance sigma^2_k(x*) = k_diag - k_cross^T K(theta_k)^-1 k_cross
-    // is computed via two triangular solves on L_k -- O(n^2) per query
-    // per sample vs O(n^3) full Cholesky if we recomputed.
-    //
-    // Memory: M * n^2 * 8B doubles. At PET-MAD M = 16, n_eff ~ 1080
-    // this is ~150 MB; bounded by the per-fit cache lifetime (cleared
-    // when the LaplacePosteriorStamp invalidates).
-    std::vector<EigenMatrix> L_samples;
-    // Per-sample posterior weights, summing to 1. The slice arm leaves
-    // this empty (uniform 1/M is implied); the PSIS-Laplace arm
-    // populates it with the self-normalised importance weights from
-    // q = N(theta_MAP, H^{-1}) so the predict path forms the weighted
-    // LOTV (sympy proof: python/tests/test_sympy_psis_laplace.py).
-    std::vector<double> sample_weights;
-    // Pareto k_hat diagnostic from the PSIS arm (Vehtari 2024). 0 for
-    // the slice arm. > 0.7 means the proposal under-covers the
-    // posterior tails and the predict should fall back to MAP.
-    double k_hat = 0.0;
-    bool psis_reliable = true;
-    // Delta-method INLA cache (Rue 2009 sec 3.2; GPstuff INLA mode 0
-    // 'gaussian'). Populated by ensureLaplaceDeltaCache when the
-    // delta_method flag is set; replaces the LOTV sampling loop with
-    // the analytical formula
-    //   Var[mu(x*) | y] = Var_MAP(x*) + g(x*)^T H^{-1} g(x*),
-    //   g(x*)_j = k_cross^T * dalpha/dtheta_j  (j = 1..p)
-    // SymPy proof D1-D7 in python/tests/test_sympy_inla_delta.py.
-    bool delta_method = false;
-    // Upper-triangular Cholesky factor U of the Hessian H = U^T U at
-    // theta_MAP. The between-sample variance per query x* is
-    // ||U^{-T} g(x*)||^2; precomputing U avoids per-query Cholesky.
-    EigenMatrix hessian_chol_U;
-    // dalpha/dtheta_j = -K^{-1} (dK/dtheta_j) alpha for j = 1..p,
-    // computed once at theta_MAP via the cached training-cov
-    // Cholesky L. Per-query g_j = k_cross^T dalpha_dtheta[j] is a
-    // single matvec, so per-call delta-method cost is O(p N n_q)
-    // (no per-call Cholesky, no per-call sampling loop).
-    std::vector<Eigen::VectorXd> dalpha_dtheta;
-    // Sampling diagnostics (target-eval count, accepted/stuck counts,
-    // total slice steps). Surfaced via getter for the test harness; not
-    // load-bearing for predict correctness.
-    int n_target_evals = 0;
-    int n_accepted = 0;
-    int n_stuck = 0;
-    int n_steps = 0;
-    bool valid = false;
-};
 
 GaussianProcessRegression::GaussianProcessRegression()
 {
