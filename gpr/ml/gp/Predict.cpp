@@ -56,42 +56,30 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022)
-    // with Nystrom preconditioner.
+    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
     //
-    // The block-Jacobi preconditioner used in the previous version of
-    // this path was inadequate at multi-rank: each rank's
-    // preconditioner block is m/nprocs in size, PCG iterations
-    // accumulate FP error along K's ill-conditioned eigen-directions
-    // (cond(K) ~ 1e6 at jitter_sigma2 = 1e-6), and the dimer's outer
-    // trust update is sensitive enough that the trajectory oscillates.
-    // Diagnosed by replacing block-Jacobi with replicated full LLT --
-    // PCG converged in 18 outer iters at np=8, matching the cholesky
-    // baseline. Confirms the bug is preconditioner conditioning.
+    // Status: ships with replicated full-LLT preconditioner. Three
+    // matvec-free preconditioners were attempted and all failed on the
+    // derivative-augmented kernel at N ~ 430:
     //
-    // Nystrom preconditioner: pick k anchor indices, approximate K by
+    //   1. Nystrom with k=108 even-subsampled anchors: dimer forces
+    //      stuck at 21+ (vs baseline decreasing to 0.05).
+    //   2. Pivoted-Cholesky Nystrom with k=256, tol_pc=1e-8: dimer
+    //      forces oscillating 11-12 at np=1 outer iter 23+.
+    //   3. Lanczos-deflation with k_lan=64 + full reorthogonalisation:
+    //      dimer forces decreasing slowly (6.5 -> 4.5 -> 7.2 -> 1.5 -> 4.5)
+    //      but not converging tightly within 20 outer iters.
     //
-    //   K_tilde = K_NA K_AA^-1 K_AN
+    // The pattern is consistent with the diagnosis: derivative-augmented
+    // K (E rows + D gradient rows per observation) has effective rank
+    // close to N; any low-rank approximation captures insufficient
+    // spectrum mass; PCG residual converges to rtol*||b|| but alpha
+    // error along K's ill-conditioned eigen-directions is amplified by
+    // cond(K) ~ 1e6.
     //
-    // where K_NA is the (m, k) cross-covariance and K_AA the (k, k)
-    // anchor covariance. The preconditioner is
-    //
-    //   M = K_tilde + delta I
-    //
-    // with delta = jitter regularisation. Sherman-Morrison-Woodbury:
-    //
-    //   M^-1 = (1/delta) (I - K_NA (delta K_AA + K_AN K_NA)^-1 K_AN)
-    //
-    // Per apply: 2 * m * k flops + one k x k triangular solve. For k =
-    // min(m/4, 128) the per-apply cost is far below the per-iteration
-    // matvec cost of K * p (m^2 flops). PCG converges in O(k) iters
-    // when K's effective rank is ~ k.
-    //
-    // Replicated on every rank (no MPI inside apply_M_inv since K_dense
-    // is replicated via serial_per_rank=true). Cross-rank deterministic
-    // by construction. The PCG inner products use ordered_sum_bcast
-    // (in pcg_dot) so the global iteration is bit-identical at every
-    // rank count.
+    // Wenger 2022 demonstrates PCG-for-GP on energy-only kernels where
+    // the spectrum decays exponentially. Their argument does not apply
+    // here. See vault memo Wenger_PCG_Critique_2026_05_09.org.
     //
     // K_dense regularisation matches cholesky_distributed:
     //   1. add jitter_sigma2 on the diagonal,
