@@ -508,14 +508,28 @@ public:
             }
         }
 
+#ifdef GPR_NATIVE_REDUCTIONS
+        // Native MPI_Allreduce: rank-count-dependent reduction order, used
+        // intentionally to expose the FP-drift trajectory effect described
+        // in the JCIM paper (super-linear convergence at parallel rank
+        // counts).
+        if (broadcast_result) {
+            MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
+                          MPI_SUM, gpr_comm_);
+            return local_full;
+        }
+        if (is_root()) {
+            MPI_Reduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
+                       MPI_SUM, 0, gpr_comm_);
+            return local_full;
+        }
+        MPI_Reduce(local_full.data(), nullptr, m, MPI_DOUBLE, MPI_SUM, 0,
+                   gpr_comm_);
+        return Eigen::VectorXd();
+#else
         // Deterministic sum + Bcast, mirroring linalg::ordered_sum_bcast.
-        // The previous MPI_Allreduce(SUM) used OpenMPI's internal ring or
-        // recursive-doubling reduction whose summation order depends on
-        // nprocs; np=1 vs np=4 results differed by O(eps), shifted the GP
-        // mean prediction, and compounded through the dimer outer loop into
-        // 8 extra iterations on the d016 PET-MAD fixture (24 iters at np=4
-        // vs 16 at np=1). MPI_Gather + fixed-order long-double sum on root
-        // + MPI_Bcast keeps the trajectory bit-identical across rank counts.
+        // MPI_Gather + fixed-order long-double sum on root + MPI_Bcast keeps
+        // the trajectory bit-identical across rank counts.
         std::vector<double> gathered;
         if (is_root())
             gathered.resize(static_cast<size_t>(m) *
@@ -542,6 +556,7 @@ public:
 
         if (is_root()) return local_full;
         return Eigen::VectorXd();
+#endif
     }
 
     // Cache the distributed L buffer after cholesky() for reuse in solves.
