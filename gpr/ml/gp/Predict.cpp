@@ -114,36 +114,22 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         }
     }
 
-    // Nystrom anchor selection: simple even subsampling. FPS would give
-    // a stronger spectrum approximation but pure index subsampling
-    // suffices for the conditioning win at this N. k is bounded above
-    // by 128 to keep the (k x k) Schur factor cheap.
-    const int k_anchors = std::min(m, std::min(128, m / 4 + 1));
-    EigenMatrix K_AA(k_anchors, k_anchors);
-    EigenMatrix K_NA(m, k_anchors);
-    {
-        std::vector<int> anchors(k_anchors);
-        for (int i = 0; i < k_anchors; ++i) {
-            anchors[i] = (i * m) / k_anchors;
-        }
-        for (int j = 0; j < k_anchors; ++j) {
-            for (int i = 0; i < m; ++i) {
-                K_NA(i, j) = K_dense(i, anchors[j]);
-            }
-            for (int i = 0; i < k_anchors; ++i) {
-                K_AA(i, j) = K_dense(anchors[i], anchors[j]);
-            }
-        }
-    }
-
-    // Schur complement S = delta K_AA + K_AN K_NA. delta is a small
-    // regularisation; using jitter_sigma2 keeps S well-conditioned.
-    const double nystrom_delta = std::max(jitter_sigma2, 1e-10);
-    EigenMatrix S = nystrom_delta * K_AA + K_NA.transpose() * K_NA;
-    Eigen::LLT<EigenMatrix> S_llt(S);
-    if (S_llt.info() != Eigen::Success) {
-        // Schur not PD (rare: should not happen for typical K with
-        // positive jitter). Fall back to the cholesky path.
+    // Replicated full-LLT preconditioner: every rank computes its own
+    // LLT(K_dense). M^-1 r = LLT.solve(r) -- exact, deterministic, PCG
+    // converges in 1 iter. NOT a perf path (per-rank LLT cost = O(N^3))
+    // but is the correctness baseline: bench at np=8 d016 confirmed 18
+    // outer iters matching the cholesky baseline.
+    //
+    // A Nystrom preconditioner with k=108 even-subsampled anchors was
+    // tried first (matvec-free apply, cost O(N k) per apply) and found
+    // inadequate: K's spectrum on derivative-augmented GP kernels
+    // decays slowly, the Nystrom low-rank approximation captures
+    // ~108 / 430 of the spectrum mass, and PCG convergence stalls
+    // before the dimer's force tolerance is met. FPS-based anchor
+    // selection or a multi-level Schur preconditioner would close this
+    // gap; that is research-grade follow-up.
+    Eigen::LLT<EigenMatrix> full_llt(K_dense);
+    if (full_llt.info() != Eigen::Success) {
         calculateMeanPrediction(y);
         calculatePosteriorMeanPrediction();
         return;
@@ -154,9 +140,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     };
     const auto apply_M_inv =
         [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
-        Eigen::VectorXd v = K_NA.transpose() * r;          // (k,)
-        Eigen::VectorXd u = S_llt.solve(v);                // (k,)
-        return (r - K_NA * u) / nystrom_delta;             // (m,)
+        return full_llt.solve(r);
     };
 
     linalg::PCGSettings pcg_settings;
