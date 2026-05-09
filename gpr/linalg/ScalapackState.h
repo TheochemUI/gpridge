@@ -197,7 +197,8 @@ public:
 
     // Scatter a global ColMajor matrix (root-only) onto the linear
     // (nprocs x 1) grid. Returns the local block-cyclic buffer and fills
-    // desc.
+    // desc. nprocs == 1 collapses to a Cpdgemr2d 1x1 -> 1x1 redistribution
+    // which is a memcpy on root with the same descriptor on both sides.
     std::vector<double> scatter_lin(const EigenMatrix& global,
                                     int m, int n, int* desc) const
     {
@@ -205,14 +206,6 @@ public:
         const int lr = lin_local_rows(m);
         const int lc = lin_local_cols(n);
         std::vector<double> local(static_cast<size_t>(lr) * lc, 0.0);
-
-        if (nprocs_ == 1) {
-            assert(lr == m && lc == n);
-            if (global.size() > 0)
-                std::copy_n(global.data(), static_cast<size_t>(m) * n,
-                            local.data());
-            return local;
-        }
 
         int desc_g[9];
         int lld_g = std::max(1, m);
@@ -234,8 +227,10 @@ public:
     }
 
     // Scatter a (m x 1) column vector replicated on rank 0 onto the linear
-    // grid. With a (nprocs x 1) layout, the single column lives on every
-    // rank's mycol=0; rows are partitioned across ranks by myrow.
+    // (nprocs x 1) grid. The single column lives on every rank's mycol=0;
+    // rows are partitioned across ranks by myrow. nprocs == 1 collapses
+    // to a single rank owning all m rows -- the same code path runs
+    // without special casing.
     std::vector<double> scatter_lin_colvector_root(
         const Eigen::VectorXd& global, int m, int* desc) const
     {
@@ -243,18 +238,12 @@ public:
         const int lr = lin_local_rows(m);
         std::vector<double> local(static_cast<size_t>(lr), 0.0);
 
-        if (nprocs_ == 1) {
-            assert(lr == m);
-            if (global.size() > 0)
-                std::copy_n(global.data(), static_cast<size_t>(m),
-                            local.data());
-            return local;
-        }
-
         Eigen::VectorXd replicated =
             is_root() ? global : Eigen::VectorXd::Zero(m);
         if (replicated.size() != m) replicated.resize(m);
-        MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        if (nprocs_ > 1) {
+            MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        }
 
         for (int i = 0; i < m; ++i) {
             const int owner_row = (i / mb_) % nprocs_;
@@ -268,19 +257,14 @@ public:
 
     // Gather a (m x 1) result on the linear grid back to a replicated
     // VectorXd on every rank. With (nprocs x 1) layout, ranks own disjoint
-    // row slices. Use MPI_Allgatherv-equivalent (Gather + Bcast) to
-    // reconstitute. Bit-deterministic since each row entry is owned by
-    // exactly one rank (no summation).
+    // row slices; sum-reduce over disjoint one-hot contributions
+    // reconstitutes the full vector. The FP sum is bit-trivial because at
+    // each index exactly one rank holds a non-zero value -- reduction
+    // order does not matter.
     Eigen::VectorXd gather_lin_colvector_root(const double* local,
                                               const int* desc, int m) const
     {
         (void)desc;
-        if (nprocs_ == 1) {
-            Eigen::VectorXd global(m);
-            std::copy_n(local, static_cast<size_t>(m), global.data());
-            return global;
-        }
-
         Eigen::VectorXd result = Eigen::VectorXd::Zero(m);
         for (int i = 0; i < m; ++i) {
             const int owner_row = (i / mb_) % nprocs_;
@@ -289,12 +273,10 @@ public:
                 i, mb_, lin_myrow_, nprocs_);
             result(i) = local[static_cast<size_t>(local_i)];
         }
-        // Each row entry is owned by exactly one rank; sum-reduce over
-        // disjoint contributions reconstitutes the full vector. Use Allreduce
-        // SUM here -- the input is a one-hot distribution (single rank per
-        // index), so the FP sum is bit-trivial regardless of reduction order.
-        MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE, MPI_SUM,
-                      MPI_COMM_WORLD);
+        if (nprocs_ > 1) {
+            MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
+        }
         return result;
     }
 
