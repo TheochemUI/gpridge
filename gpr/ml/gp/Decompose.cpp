@@ -106,82 +106,53 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         std::vector<double> cov_dist(static_cast<size_t>(local_rows) *
                                          st.local_cols(n),
                                      0.0);
+        EigenMatrix tile_cov;
+        EigenMatrix tile_temp;
+        FieldMatrixd C_lik;
 
-        // Phase 1: collect (obs_i, obs_j) tile pairs this rank owns. The
-        // ownership predicate is fixed per call (depends on st's BLACS
-        // grid + block size), so collecting into a vector lets the
-        // assembly phase run thread-parallel without a critical section
-        // around the predicate check.
-        std::vector<std::pair<Index_t, Index_t>> owned_pairs;
-        owned_pairs.reserve(static_cast<size_t>(n_obs) *
-                            (static_cast<size_t>(n_obs) + 1) / 2);
         for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
             const int row_start = static_cast<int>(obs_i * tile_size);
+            const EigenMatrix x_tile_i =
+                x_tiled.middleRows(row_start, tile_size);
+
             for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
                 const int col_start = static_cast<int>(obs_j * tile_size);
                 if (!st.owns_global_entry(row_start, col_start)) continue;
-                owned_pairs.emplace_back(obs_i, obs_j);
-            }
-        }
 
-        // Phase 2: thread-parallel kernel evaluation over owned tile
-        // pairs. Each iter writes to a disjoint slab of cov_dist (the
-        // (local_row_start, local_col_start) target of distinct
-        // (obs_i, obs_j) pairs is unique on this rank), so there is no
-        // race on cov_dist. Per-iter scratch (tile_cov, tile_temp,
-        // C_lik) lives on the iteration stack. The kernel objects
-        // (*sexpat_cov_func, *const_cov_fun, *lik_gaussian) are read
-        // concurrently; their distance cache is not populated on the
-        // training-Cholesky path (cacheDistances is only called on the
-        // SCG-side optimisation subset, not here), so the kernel
-        // methods compute distances from inputs each call without
-        // shared mutable state.
-        const Index_t pair_count =
-            static_cast<Index_t>(owned_pairs.size());
-#ifdef _OPENMP
-#pragma omp parallel for schedule(dynamic)
-#endif
-        for (Index_t k = 0; k < pair_count; ++k) {
-            const auto [obs_i, obs_j] = owned_pairs[k];
-            const int row_start = static_cast<int>(obs_i * tile_size);
-            const int col_start = static_cast<int>(obs_j * tile_size);
+                const EigenMatrix x_tile_j =
+                    x_tiled.middleRows(col_start, tile_size);
+                tile_cov.resize(tile_size, tile_size);
+                tile_cov.setZero();
 
-            const EigenMatrix x_tile_i =
-                x_tiled.middleRows(row_start, tile_size);
-            const EigenMatrix x_tile_j =
-                x_tiled.middleRows(col_start, tile_size);
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *sexpat_cov_func, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *const_cov_fun, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
 
-            EigenMatrix tile_cov(tile_size, tile_size);
-            tile_cov.setZero();
-            EigenMatrix tile_temp;
-            FieldMatrixd C_lik;
+                if (obs_i == obs_j) {
+                    lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
+                                                                   C_lik);
+                    tile_cov += C_lik;
+                }
 
-            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
-                                         tile_uDdim, tile_ind, tile_uDdim,
-                                         *sexpat_cov_func, tile_temp, false);
-            tile_cov.noalias() += tile_temp;
-            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
-                                         tile_uDdim, tile_ind, tile_uDdim,
-                                         *const_cov_fun, tile_temp, false);
-            tile_cov.noalias() += tile_temp;
-
-            if (obs_i == obs_j) {
-                lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
-                                                               C_lik);
-                tile_cov += C_lik;
-            }
-
-            const int local_row_start = st.local_index_for_global(
-                row_start, st.block_size(), st.myrow(), st.nprow());
-            const int local_col_start = st.local_index_for_global(
-                col_start, st.block_size(), st.mycol(), st.npcol());
-            for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
-                const size_t col_offset =
-                    static_cast<size_t>(local_col_start + local_j) *
-                    local_rows;
-                for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
-                    cov_dist[static_cast<size_t>(local_row_start + local_i) +
-                             col_offset] = tile_cov(local_i, local_j);
+                const int local_row_start =
+                    st.local_index_for_global(row_start, st.block_size(),
+                                              st.myrow(), st.nprow());
+                const int local_col_start =
+                    st.local_index_for_global(col_start, st.block_size(),
+                                              st.mycol(), st.npcol());
+                for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
+                    const size_t col_offset =
+                        static_cast<size_t>(local_col_start + local_j) *
+                        local_rows;
+                    for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
+                        cov_dist[static_cast<size_t>(local_row_start + local_i) +
+                                 col_offset] = tile_cov(local_i, local_j);
+                    }
                 }
             }
         }
