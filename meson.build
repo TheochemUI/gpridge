@@ -181,6 +181,7 @@ gpr_optim_sources = files(
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
     'gpr/ml/GaussianProcessRegression.cpp',
+    'gpr/ml/gp/BMA.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/ml/BayesianModelAveraging.cpp',
