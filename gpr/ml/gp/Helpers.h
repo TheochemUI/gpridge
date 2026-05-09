@@ -134,6 +134,22 @@ inline void writePredictionVectorToObservation(const Observation& query,
         values.data() + n, n, D);
 }
 
+// In-place variant used by the BMA and PSIS predict paths: image1 is
+// the destination for a flattened (N_im * (D + 1)) prediction vector.
+// Differs from writePredictionVectorToObservation in that it does not
+// reset image1 from a separate query (the caller already has the query
+// shape on image1).
+inline void writeBMAOutput(const Eigen::VectorXd& flat, Index_t N_im,
+                           Index_t D, Observation& image1)
+{
+    image1.E.resize(1, N_im);
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(flat.data(), N_im);
+    image1.G.resize(N_im, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        flat.data() + N_im, N_im, D);
+}
+
 template <typename EigenObject>
 inline bool reduce_laplace_factor_vectors_in_grid_order(
     std::vector<EigenObject>& factor_values)
