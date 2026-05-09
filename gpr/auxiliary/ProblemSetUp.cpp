@@ -309,7 +309,55 @@ void ProblemSetUp::calculateGeneralPotential(
     }
 #endif
 
-    // Distribute images across ranks
+    // Single-image fast path: rank 0 computes, broadcasts. Multi-image
+    // partition-then-Allreduce path below only earns its keep when
+    // num_im > 1, which the dimer call sites never produce. Keeping the
+    // collective Allreduce-with-zeros for num_im == 1 added ~1 ms of
+    // wait time per outer iteration on np=4 with no compute amortisation
+    // (only rank 0 had work; other ranks zero-filled and waited).
+    const bool partition_images =
+        nprocs > 1 && static_cast<int>(num_im) >= nprocs;
+
+    if (!partition_images) {
+        if (rank == 0) {
+            for (Eigen::Index n = 0; n < num_im; ++n) {
+                general_potential.force(
+                    num_atoms, coord_atom_new.data(),
+                    atoms_config.atomicNrs.data(), G_local.data(), &E_local,
+                    nullptr /*variance*/, box);
+
+                middle_point.E(n, 0) = E_local;
+
+                gpr::Index_t counter = 0;
+                for (Eigen::Index m = 0; m < num_atoms; ++m) {
+                    if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
+                        gpr::coord::set(middle_point.G, n, counter,
+                                        gpr::coord::at(G_local, n, m));
+                        counter++;
+                        if (!((counter) % (dim / 3))) counter = 0;
+                    }
+                }
+                middle_point.G.row(n) *= -1.;
+
+                ++num_of_calls;
+            }
+        }
+#ifdef GPR_HAVE_MPI
+        if (mpi_up && nprocs > 1) {
+            MPI_Bcast(middle_point.E.data(), static_cast<int>(num_im),
+                      MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(middle_point.G.data(),
+                      static_cast<int>(num_im * dim), MPI_DOUBLE, 0,
+                      MPI_COMM_WORLD);
+            // Keep num_of_calls consistent across ranks. Bcast is enough
+            // (rank 0 owns the truth) and avoids the SUM datatype dance.
+            MPI_Bcast(&num_of_calls, 1, MPI_UINT32_T, 0, MPI_COMM_WORLD);
+        }
+#endif
+        return;
+    }
+
+    // num_im >= nprocs: image-wise partition is worth the collective overhead.
     for (Eigen::Index n = 0; n < num_im; ++n) {
         if (n % nprocs != rank) continue;
 
@@ -335,14 +383,11 @@ void ProblemSetUp::calculateGeneralPotential(
 
 #ifdef GPR_HAVE_MPI
     if (mpi_up && nprocs > 1) {
-        // Collect results from all ranks. Since each rank owns specific rows,
-        // we can use MPI_Allreduce with MPI_SUM if we zero out other rows.
-        // Or better, use a loop with MPI_Bcast if the number of images is
-        // small, but MPI_Allreduce is more generic.
+        // Collect partitioned rows. Owners hold the computed values; non-
+        // owners zero-fill so Allreduce SUM concatenates cleanly.
         gpr::FieldMatrixd E_all = middle_point.E;
         gpr::Coord G_all = middle_point.G;
 
-        // Zero out rows not owned by this rank to use Allreduce SUM
         for (Eigen::Index n = 0; n < num_im; ++n) {
             if (n % nprocs != rank) {
                 E_all(n, 0) = 0.0;
@@ -357,9 +402,6 @@ void ProblemSetUp::calculateGeneralPotential(
                       static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
                       MPI_COMM_WORLD);
 
-        // Each rank counted its share (n % nprocs == rank). Sum across
-        // ranks so the global counter reflects the total potential calls,
-        // matching pre-MPI semantics. gpr::Index_t is uint32_t.
         gpr::Index_t local_calls = num_of_calls;
         gpr::Index_t total_calls = 0;
         MPI_Allreduce(&local_calls, &total_calls, 1, MPI_UINT32_T, MPI_SUM,
