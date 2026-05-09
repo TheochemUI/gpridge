@@ -1,0 +1,191 @@
+#+TITLE: gpr/ml/gp/ module layout
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:nil
+
+The =gpr::GaussianProcessRegression= class spans seventeen translation
+units: the public-API definition file =gpr/ml/GaussianProcessRegression.cpp=
+plus fifteen carved files under =gpr/ml/gp/= that hold one concern each.
+This split is mechanical (no behaviour change) but is structural for
+future work; all sixteen files still implement the same
+=GaussianProcessRegression= class, sharing private members through
+inclusion of the public header.
+
+* What lives where
+
+#+begin_src dot :file gp_module_layout.dot :exports results
+digraph gp_module {
+    graph [rankdir=LR fontname="Jost" fontsize=12 nodesep=0.3 ranksep=0.7];
+    node  [shape=box style=filled fillcolor=white fontname="Jost"
+           fontsize=12 color="#004D40" fontcolor="#004D40"];
+    edge  [color="#004D40" fontname="Jost" fontsize=11 arrowsize=0.7];
+
+    subgraph cluster_core {
+        label = "GaussianProcessRegression.cpp (core)";
+        color = "#004D40";
+        fontcolor = "#004D40";
+        Constructor [label="Constructor + ~Dtor"];
+        Initialize  [label="initialize / setHyperparameters"];
+        Permute     [label="prepareTrainingPermutation /\npermuteTraining* / hyperparam helpers"];
+        Stamps      [label="LaplacePosteriorStamp /\nSignature builders"];
+        Dispatchers [label="calculateVarianceDispatched /\nsetParameters"];
+        Local       [label="evaluateEnergyLocalOnly"];
+    }
+
+    subgraph cluster_predict {
+        label = "Predict path";
+        color = "#FF655D";
+        fontcolor = "#004D40";
+        Predict   [label="Predict.cpp\nrefreshPosteriorWeights\ncalculateMeanPrediction\ncalculatePotential\ncalculatePotentialDispatched"
+                   fillcolor="#FF655D" fontcolor=white];
+        Variance  [label="Variance.cpp\ncalculateVariance\ncalculatePotentialLocal\ncalculateVarianceLocal"
+                   fillcolor="#FF655D" fontcolor=white];
+    }
+
+    subgraph cluster_lin {
+        label = "Linear algebra entry";
+        color = "#004D40";
+        fontcolor = "#004D40";
+        Decompose [label="Decompose.cpp\ndecomposeCovarianceMatrix*\ndecomposeCovarianceMatrixScalapack"];
+        Cov       [label="CovarianceAssembly.cpp\nevaluateTrainingCovarianceMatrix\nevaluateCovarianceMatrix\nassembleCrossCovarianceDistributed"];
+    }
+
+    subgraph cluster_laplace {
+        label = "Laplace branch";
+        color = "#004D40";
+        fontcolor = "#004D40";
+        LapPost  [label="LaplacePosterior.cpp\nensureLaplacePosterior + factor builders"];
+        LapSlice [label="LaplaceSlice.cpp\nensureSliceLaplacePosterior\nensurePsisLaplacePosterior\nINLA-Delta cache + predict"];
+        INLA     [label="INLA.cpp\noptimizeLaplaceINLA + log-box mode finder"];
+    }
+
+    subgraph cluster_misc {
+        label = "Other arms";
+        color = "#004D40";
+        fontcolor = "#004D40";
+        Optimize  [label="Optimize.cpp\noptimize / monitorAndAdaptHyperparameters /\nupdateModelWithFullData / optimizeFactorized"];
+        Energy    [label="EnergyGradient.cpp\nevaluateEnergy / evaluateGradient /\nevaluateEnergyAndGradient"];
+        Hess      [label="Hessian.cpp\nevaluateDirectionalCurvature\nassembleExactHessian"];
+        BMA       [label="BMA.cpp\nrunBMAGrid + BMA predict / variance"];
+        SVGD      [label="SVGD.cpp\nfitSVGDFromScratch + SVGD predict"];
+        RFF       [label="RFF.cpp\nbuildRFFModel + RFF predict / variance"];
+    }
+
+    subgraph cluster_priv {
+        label = "TU-private headers";
+        style = dashed;
+        color = "#FF655D";
+        fontcolor = "#004D40";
+        Helpers   [label="gp/Helpers.h\ngpr::detail leaf functions"
+                   shape=note fillcolor="#F1DB4B"];
+        Types     [label="gp/LaplacePosteriorTypes.h\nLaplacePosteriorStamp/Signature/State\nSliceLaplaceState"
+                   shape=note fillcolor="#F1DB4B"];
+    }
+
+    Dispatchers -> Predict;
+    Dispatchers -> Variance;
+    Dispatchers -> Optimize;
+
+    Predict   -> Decompose;
+    Predict   -> Cov;
+    Variance  -> Cov;
+
+    Optimize  -> Energy;
+    Energy    -> Cov;
+
+    Predict   -> LapPost   [label="Laplace mode"];
+    Variance  -> LapPost   [label="Laplace mode"];
+    LapPost   -> LapSlice  [label="slice / PSIS / Delta"];
+    LapPost   -> INLA      [label="INLA arm"];
+    Optimize  -> INLA      [label="if INLA mode"];
+    LapPost   -> Hess      [label="exact H for CCD grid"];
+    LapPost   -> SVGD      [label="SVGD particles"];
+
+    Predict   -> RFF       [label="if RFF mode"];
+    Variance  -> RFF       [label="if RFF mode"];
+    Predict   -> BMA       [label="if BMA mode"];
+    Variance  -> BMA       [label="if BMA mode"];
+
+    Stamps -> Types  [arrowhead=none];
+    Constructor -> Helpers [arrowhead=none];
+}
+#+end_src
+
+* Why the split exists
+
+Before the split, =GaussianProcessRegression.cpp= was 6002 lines and
+84 methods. Adding a new uncertainty arm (BMA, SVGD, INLA-Delta) required
+finding the right band of the file to edit; reviewing a one-method change
+forced a 6000-line context. After the split:
+
+| file                     | lines |
+|--------------------------+-------|
+| GaussianProcessRegression.cpp | 571 |
+| BMA.cpp                  |   157 |
+| CovarianceAssembly.cpp   |   324 |
+| Decompose.cpp            |   249 |
+| EnergyGradient.cpp       |   444 |
+| Helpers.h                |   178 |
+| Hessian.cpp              |   375 |
+| INLA.cpp                 |   327 |
+| LaplacePosterior.cpp     |   943 |
+| LaplacePosteriorTypes.h  |   197 |
+| LaplaceSlice.cpp         |  1087 |
+| Optimize.cpp             |   743 |
+| Predict.cpp              |   293 |
+| RFF.cpp                  |    66 |
+| SVGD.cpp                 |   249 |
+| Variance.cpp             |   219 |
+
+Each .cpp owns one concern. The header
+=gpr/ml/GaussianProcessRegression.h= is the single point of truth for the
+class shape; out-of-class definitions across the carved .cpps share
+private members through ordinary C++ rules.
+
+* Cross-TU primitives
+
+The two TU-private headers are not part of the public API and live next
+to the carved .cpps:
+
+- =gp/Helpers.h= -- inline leaf functions in =gpr::detail=:
+  =parseScgCurvatureMode=, =localTraceProduct=,
+  =leadingDerivativeBlockSize=, =addConstantCovarianceBlock=,
+  =symmetrizeObservedInformation=, =inlaClipToLogBox=,
+  =appendScalarColumn=, =priorParametersVector=,
+  =writePredictionVectorToObservation=, =writeBMAOutput=,
+  =reduce_laplace_factor_vectors_in_grid_order=, plus the
+  =kInlaMaxLogMagnSigma2= constant.
+- =gp/LaplacePosteriorTypes.h= -- out-of-class definitions of
+  =LaplacePosteriorStamp=, =LaplacePosteriorSignature=,
+  =LaplacePosteriorState=, =SliceLaplaceState=. Forward-declared in the
+  public header; the full definitions live here so all the Laplace
+  carves share one struct body.
+
+Each carve includes the headers it needs (most do not need the Laplace
+types). =using namespace gpr::detail;= inside =GaussianProcessRegression.cpp=
+makes the helper names available without prefix; carved .cpps add
+explicit =using detail::X;= for the helpers they call.
+
+* How to add a new uncertainty arm
+
+1. Add the public method declaration to =GaussianProcessRegression.h=
+   (typically near =calculatePotentialBMA= / =calculatePotentialSVGD=
+   for parity).
+2. Create a new .cpp under =gpr/ml/gp/= named after the arm.
+3. Include =../GaussianProcessRegression.h= and any Helpers.h /
+   LaplacePosteriorTypes.h dependencies.
+4. Define the methods at namespace scope as
+   =void GaussianProcessRegression::calculatePotentialFOO(...)=.
+5. Add the .cpp to =meson.build= alongside the other =gpr/ml/gp/= entries.
+6. Add the dispatcher entry in =calculatePotentialDispatched=
+   (=Predict.cpp=) and =calculateVarianceDispatched= (in the main .cpp).
+
+The bench round-trip on cosmolab d016 must show identical iteration
+count and wall time within 1% of the prior baseline.
+
+* History
+
+Sixteen sequential carves landed under =feat/gprn-neb-driver= between
+2026-05-09 and the same day. Each commit was bench-verified on
+=rg.cosmolab= (PET-MAD d016 saddle search, np=8) before the next carve.
+See =Refactor_Roadmap_JCIM_CPC_2026_05_09.org= in the obsidian-notes
+vault for the full plan.
