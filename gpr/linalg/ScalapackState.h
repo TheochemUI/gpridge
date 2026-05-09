@@ -105,6 +105,7 @@ public:
 
         int next_nprocs = 1;
         int next_myrank = 0;
+        // Bootstrap: read world size/rank before gpr_comm_ is dup'd.
         MPI_Comm_size(MPI_COMM_WORLD, &next_nprocs);
         MPI_Comm_rank(MPI_COMM_WORLD, &next_myrank);
 
@@ -149,6 +150,18 @@ public:
         mb_ = block_size;
         nprow_ = next_nprow;
         npcol_ = next_npcol;
+
+        // Pre-dup'd communicator. Every collective in the gpr search uses
+        // this comm instead of MPI_COMM_WORLD so OpenMPI's internal
+        // sub-communicator caching can reuse the same shape across calls.
+        // Without this every distinct (algorithm, shape) tuple of
+        // MPI_Bcast / MPI_Allreduce derives its own subcomm via
+        // MPI_Comm_create, paying ~30 ms each. mpiP at np=4 attributed
+        // ~6.6 s of the 22.6 s end-to-end search wall to that overhead.
+        if (gpr_comm_ != MPI_COMM_NULL) {
+            MPI_Comm_free(&gpr_comm_);
+        }
+        MPI_Comm_dup(MPI_COMM_WORLD, &gpr_comm_);
 
         Cblacs_get(-1, 0, &ictxt_);
         Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
@@ -242,7 +255,7 @@ public:
             is_root() ? global : Eigen::VectorXd::Zero(m);
         if (replicated.size() != m) replicated.resize(m);
         if (nprocs_ > 1) {
-            MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, gpr_comm_);
         }
 
         for (int i = 0; i < m; ++i) {
@@ -275,7 +288,7 @@ public:
         }
         if (nprocs_ > 1) {
             MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
+                          MPI_SUM, gpr_comm_);
         }
         return result;
     }
@@ -411,7 +424,7 @@ public:
         Eigen::VectorXd replicated =
             is_root() ? global : Eigen::VectorXd::Zero(m);
         if (replicated.size() != m) replicated.resize(m);
-        MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+        MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, gpr_comm_);
 
         if (lc == 0 || mycol_ != 0) return local;
 
@@ -463,7 +476,7 @@ public:
                   ictxt_);
 
         if (broadcast_result) {
-            MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, gpr_comm_);
         } else if (!is_root()) {
             global.resize(0, 0);
         }
@@ -509,7 +522,7 @@ public:
                             static_cast<size_t>(nprocs_));
         MPI_Gather(local_full.data(), m, MPI_DOUBLE,
                    is_root() ? gathered.data() : nullptr, m, MPI_DOUBLE, 0,
-                   MPI_COMM_WORLD);
+                   gpr_comm_);
 
         if (is_root()) {
             for (int i = 0; i < m; ++i) {
@@ -523,7 +536,7 @@ public:
         }
 
         if (broadcast_result) {
-            MPI_Bcast(local_full.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+            MPI_Bcast(local_full.data(), m, MPI_DOUBLE, 0, gpr_comm_);
             return local_full;
         }
 
@@ -601,6 +614,7 @@ public:
     // Accessors
     int context() const { return ictxt_; }
     int lin_context() const { return lin_ictxt_; }
+    MPI_Comm world_comm() const { return gpr_comm_; }
     int lin_myrow() const { return lin_myrow_; }
     int lin_mycol() const { return lin_mycol_; }
     int nprocs() const { return nprocs_; }
@@ -644,6 +658,9 @@ private:
     int L_lin_desc_[9] = {};
     int L_lin_n_ = 0;
     bool has_L_lin_ = false;
+
+    // Pre-dup'd communicator reused for every collective.
+    MPI_Comm gpr_comm_ = MPI_COMM_NULL;
 
     // Cached Cholesky factor (distributed layout)
     std::vector<double> L_cache_;

@@ -45,7 +45,7 @@ inline void ordered_sum_bcast(double* data, int count)
 
     MPI_Gather(data, count, MPI_DOUBLE,
                st.is_root() ? gathered.data() : nullptr, count, MPI_DOUBLE, 0,
-               MPI_COMM_WORLD);
+               st.world_comm());
 
     if (st.is_root()) {
         for (int i = 0; i < count; ++i) {
@@ -58,7 +58,7 @@ inline void ordered_sum_bcast(double* data, int count)
         }
     }
 
-    MPI_Bcast(data, count, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(data, count, MPI_DOUBLE, 0, st.world_comm());
 }
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
@@ -225,7 +225,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 
     Eigen::VectorXd global_sq = Eigen::VectorXd::Zero(ncols);
     MPI_Allreduce(local_sq.data(), global_sq.data(), ncols, MPI_DOUBLE, MPI_SUM,
-                  MPI_COMM_WORLD);
+                  st.world_comm());
     return global_sq;
 }
 
@@ -271,7 +271,7 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
 
     Eigen::VectorXd global_sq = Eigen::VectorXd::Zero(ncols);
     MPI_Allreduce(local_sq.data(), global_sq.data(), ncols, MPI_DOUBLE, MPI_SUM,
-                  MPI_COMM_WORLD);
+                  st.world_comm());
     return global_sq;
 }
 
@@ -544,7 +544,7 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
 
     double result = 0.0;
     if (st.is_root()) result = sum;
-    MPI_Bcast(&result, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(&result, 1, MPI_DOUBLE, 0, st.world_comm());
     return result;
 }
 
