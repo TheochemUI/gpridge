@@ -106,77 +106,52 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         std::vector<double> cov_dist(static_cast<size_t>(local_rows) *
                                          st.local_cols(n),
                                      0.0);
+        EigenMatrix tile_cov;
+        EigenMatrix tile_temp;
+        FieldMatrixd C_lik;
 
-        // BLAS-style batched kernel evaluation: replace the per-tile
-        // dispatch loop with one full-matrix call to
-        // applyCrossCovarianceFunction. The dispatch chain drops from
-        // ~n_obs * (n_obs+1) / 2 invocations per build to two calls
-        // (sexpat + const).
-        //
-        // assignBlockToMatrix inside applyCrossCovarianceFunction
-        // assumes the BLOCKED layout: ind_Ddim must be sorted
-        // contiguously by derivative dim ([0,..,0, 1,..,1, ..., D,..,D])
-        // so num_rep_Ddim = n / (max(ind)+1) gives the row position
-        // multiplier. The training data here lives in observation-tiled
-        // layout ([obs0_e, obs0_d1, ..., obs_{n-1}_dD]) where ind cycles
-        // through [0,..,D] per observation. Permute to blocked layout
-        // before the kernel call, then permute back.
-        const StructuredPermutation block_perm =
-            buildStructuredPermutation(x_ind_tiled);
-        const EigenMatrix x_blocked =
-            permuteMatrixRows(x_tiled, block_perm);
-        const Eigen::VectorXd ind_blocked =
-            permuteVector(x_ind_tiled, block_perm);
-        Eigen::VectorXd uDdim_blocked;
-        extractUniqueIndices(ind_blocked, uDdim_blocked);
-
-        EigenMatrix K_blocked = EigenMatrix::Zero(n, n);
-        EigenMatrix K_temp;
-        applyCrossCovarianceFunction(x_blocked, x_blocked, ind_blocked,
-                                     uDdim_blocked, ind_blocked, uDdim_blocked,
-                                     *sexpat_cov_func, K_temp, false);
-        K_blocked.noalias() += K_temp;
-        applyCrossCovarianceFunction(x_blocked, x_blocked, ind_blocked,
-                                     uDdim_blocked, ind_blocked, uDdim_blocked,
-                                     *const_cov_fun, K_temp, false);
-        K_blocked.noalias() += K_temp;
-
-        EigenMatrix K_full =
-            unpermuteSymmetricMatrix(K_blocked, block_perm);
-
-        // Likelihood term: per-tile loop added sigma2*I to each diagonal
-        // tile; cumulatively that's sigma2 added to every diagonal entry
-        // of K_full. Equivalent and cheaper to add it once on the full
-        // diagonal.
-        if (lik_gaussian) {
-            const double lik_sigma2 = lik_gaussian->getSigma2();
-            if (lik_sigma2 != 0.0) {
-                K_full.diagonal().array() += lik_sigma2;
-            }
-        }
-
-        // Copy owned tiles from K_full into the rank's BLACS slab. The
-        // owned-tile filter changed from "skip the kernel work" to
-        // "skip the copy"; the redundant kernel work per rank is the
-        // trade-off for collapsing the dispatch chain.
         for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
             const int row_start = static_cast<int>(obs_i * tile_size);
+            const EigenMatrix x_tile_i =
+                x_tiled.middleRows(row_start, tile_size);
+
             for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
                 const int col_start = static_cast<int>(obs_j * tile_size);
                 if (!st.owns_global_entry(row_start, col_start)) continue;
 
-                const int local_row_start = st.local_index_for_global(
-                    row_start, st.block_size(), st.myrow(), st.nprow());
-                const int local_col_start = st.local_index_for_global(
-                    col_start, st.block_size(), st.mycol(), st.npcol());
+                const EigenMatrix x_tile_j =
+                    x_tiled.middleRows(col_start, tile_size);
+                tile_cov.resize(tile_size, tile_size);
+                tile_cov.setZero();
+
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *sexpat_cov_func, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *const_cov_fun, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+
+                if (obs_i == obs_j) {
+                    lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
+                                                                   C_lik);
+                    tile_cov += C_lik;
+                }
+
+                const int local_row_start =
+                    st.local_index_for_global(row_start, st.block_size(),
+                                              st.myrow(), st.nprow());
+                const int local_col_start =
+                    st.local_index_for_global(col_start, st.block_size(),
+                                              st.mycol(), st.npcol());
                 for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
                     const size_t col_offset =
                         static_cast<size_t>(local_col_start + local_j) *
                         local_rows;
                     for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
                         cov_dist[static_cast<size_t>(local_row_start + local_i) +
-                                 col_offset] = K_full(row_start + local_i,
-                                                       col_start + local_j);
+                                 col_offset] = tile_cov(local_i, local_j);
                     }
                 }
             }
