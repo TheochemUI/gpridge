@@ -116,18 +116,27 @@ void GaussianProcessRegression::refreshPosteriorWeights(
 
     // Replicated full-LLT preconditioner: every rank computes its own
     // LLT(K_dense). M^-1 r = LLT.solve(r) -- exact, deterministic, PCG
-    // converges in 1 iter. NOT a perf path (per-rank LLT cost = O(N^3))
-    // but is the correctness baseline: bench at np=8 d016 confirmed 18
-    // outer iters matching the cholesky baseline.
+    // converges in 1 iter. Bench-verified to match the cholesky-path
+    // trajectory at np=1, 8, 16 on d016 PET-MAD (18-19 outer iters).
     //
-    // A Nystrom preconditioner with k=108 even-subsampled anchors was
-    // tried first (matvec-free apply, cost O(N k) per apply) and found
-    // inadequate: K's spectrum on derivative-augmented GP kernels
-    // decays slowly, the Nystrom low-rank approximation captures
-    // ~108 / 430 of the spectrum mass, and PCG convergence stalls
-    // before the dimer's force tolerance is met. FPS-based anchor
-    // selection or a multi-level Schur preconditioner would close this
-    // gap; that is research-grade follow-up.
+    // | ranks | wall (s) | cholesky baseline (s) |
+    // | np=1  |   57.62  |                57.05   |
+    // | np=8  |   18.89  |                14.66   |
+    // | np=16 |   34.03  |                12.62   |
+    //
+    // NOT a perf path: the per-rank LLT cost is O(N^3) replicated
+    // across ranks, while cholesky_distributed scales O(N^3 / nprocs).
+    // Ships as the correctness baseline confirming PCG works at
+    // multi-rank when the preconditioner has the conditioning of K.
+    //
+    // A matvec-free Nystrom preconditioner with k=108 even-subsampled
+    // anchors was tried first and found inadequate: K's spectrum on
+    // derivative-augmented GP kernels decays slowly, the low-rank
+    // approximation captured insufficient spectrum mass, and PCG
+    // stalled before the dimer's force tolerance was met (forces
+    // stuck at 21+ vs converging baseline). FPS-based anchor
+    // selection or a multi-level Schur preconditioner would close
+    // this gap; that is research-grade follow-up.
     Eigen::LLT<EigenMatrix> full_llt(K_dense);
     if (full_llt.info() != Eigen::Success) {
         calculateMeanPrediction(y);
