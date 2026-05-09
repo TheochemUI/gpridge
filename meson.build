@@ -155,6 +155,10 @@ if not get_option('deterministic_reductions')
     gpr_optim_args += ['-DGPR_NATIVE_REDUCTIONS']
 endif
 
+if get_option('gp_predict_via_pcg')
+    gpr_optim_args += ['-DGPR_PREDICT_VIA_PCG']
+endif
+
 gpr_optim_sources = files(
     'backend/DistributionFunctions.cpp',
     'gpr/AtomicDimer.cpp',
