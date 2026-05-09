@@ -1,0 +1,100 @@
+#+TITLE: First GP-accelerated dimer search
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:nil
+
+Run a complete GP-accelerated dimer saddle-point search on a small
+analytical potential in eight Python lines. By the end of this
+tutorial you will have a working baseline you can swap the oracle on.
+
+* What you need
+
+- =gpr_optim= installed with at least the =eigen= linalg backend.
+- =numpy= and =ase= already pulled in by the wheel.
+- A terminal in any directory; the tutorial uses the bundled Muller-Brown
+  potential, no input files.
+
+* The eight lines
+
+#+begin_src python
+import numpy as np
+from ase import Atoms
+from gpr_optim import GaussianProcess
+from gpr_optim.dimer import GPDimer
+from gpr_optim.surrogate import Surrogate
+
+# Two-atom toy with a Muller-Brown reduced surface
+atoms = Atoms("HH", positions=[[0.0, 0.0, 0.0], [0.7, 0.4, 0.0]])
+gp = GaussianProcess(chain=Surrogate.map())
+dimer = GPDimer(atoms, oracle="muller_brown", gp=gp)
+dimer.run(fmax=0.05, steps=200)
+print(dimer.atoms.positions)
+#+end_src
+
+That's it. =GaussianProcess= is the surrogate; =GPDimer= is the
+saddle search driver; =Surrogate.map()= picks the MAP predict-mean
+arm.
+
+* Reading what happened
+
+The dimer reports its trajectory through the surrogate API:
+
+- =dimer.atoms= -- the converged geometry. Same =ase.Atoms= shape as
+  the input, mutated in place.
+- =gp.training_observations= -- list of (positions, energy, forces)
+  triples actually evaluated by the oracle. Length is the number of
+  oracle calls, NOT the number of predicted calls.
+- =gp.predicted_calls= -- counter of cheap surrogate predicts; the
+  ratio =predicted_calls / len(training_observations)= is how much
+  oracle-time the surrogate saved you.
+
+* What changes if you swap the oracle
+
+Replace the =oracle="muller_brown"= argument with any
+=ase.calculators.calculator.Calculator= instance:
+
+#+begin_src python
+from metatomic.torch.ase_calculator import MetatomicCalculator
+oracle = MetatomicCalculator("pet-mad-s-v1.5.0.pt")
+
+dimer = GPDimer(atoms, oracle=oracle, gp=gp)
+dimer.run(fmax=0.05, steps=200)
+#+end_src
+
+The dimer pattern is identical; only the oracle changes. PET-MAD is
+the published benchmark target; the surrogate keeps every PET-MAD
+evaluation as a training observation.
+
+* Switching the predict arm
+
+The =Surrogate= builder is fluent: each call returns a new immutable
+config you can hand to a fresh =GaussianProcess=.
+
+#+begin_src python
+chain = Surrogate.laplace_slice().delta().rff(512)
+gp_full = GaussianProcess(chain=chain)
+#+end_src
+
+This picks the slice-Laplace posterior cache (16 hyperparameter
+samples), uses the INLA-Delta variance estimator (analytical, no
+per-query sampling loop), and routes the predict-mean through a
+512-feature Random Fourier Feature approximation. Each =Surrogate=
+factory and modifier is documented in =surrogate.py=.
+
+* If something goes wrong
+
+- =dimer.run= reports =Stopped relaxation phase: converged after N
+  inner iterations= per outer iteration. If you see the dimer hit the
+  step cap with no progress, the trust radius is too tight; try
+  passing =trust_radius=0.5= to =GPDimer=.
+- =gpr_optim= raises =RuntimeError= if the oracle returns NaN forces.
+  Check that the analytical potential is being asked at finite
+  positions (the toy potential is undefined at the origin).
+
+* Where to go next
+
+- =docs/orgmode/howto/add_uncertainty_arm.org= -- if you want to
+  contribute a new uncertainty arm.
+- =docs/orgmode/explanation/surrogate_loop.org= -- the math behind why
+  this works.
+- =docs/orgmode/design/gp_module_layout.org= -- the C++ module
+  structure if you want to step into the underlying implementation.
