@@ -56,23 +56,11 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // PCG with domain-decomposed K (LAMMPS/GROMACS shape).
+    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
     //
-    // Each rank owns a contiguous range of observations [obs_lo, obs_hi);
-    // all rows for those observations live in K_local of shape
-    // (my_rows x m). x, p, r, z are replicated m-vectors on every rank.
-    //
-    // apply_K(x):       y_local = K_local * x; Allgatherv -> y_full
-    // apply_M_inv(r):   z_local = LLT(K_local[:, my_rows]) \ r_local;
-    //                   Allgatherv -> z_full
-    //
-    // Memory: K is N^2/p per rank (the win). Vectors are tiny.
-    // Per iter cost: m^2/p flops per rank (matvec) + m bytes
-    // Allgatherv. Setup: same K assembly cost as cholesky_distributed
-    // + per-rank LLT of (m/p)^2 block.
-    //
-    // Earlier attempted matvec-free preconditioners (kept for the
-    // record; all failed on derivative-augmented K at N=430):
+    // Status: ships with replicated full-LLT preconditioner. Four
+    // matvec-free preconditioners were attempted and all failed on the
+    // derivative-augmented kernel at N ~ 430:
     //
     //   1. Nystrom with k=108 even-subsampled anchors: dimer forces
     //      stuck at 21+ (vs baseline decreasing to 0.05).
@@ -125,214 +113,50 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         }
     }
 
-    // Domain-decomposed K_local: each rank assembles a (my_rows x m)
-    // strip of K corresponding to a contiguous obs range. The full K
-    // is never materialised on any one rank.
-    int nprocs = 1;
-    int myrank = 0;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        nprocs = linalg::ScalapackState::instance().nprocs();
-        myrank = linalg::ScalapackState::instance().myrank();
-    }
-#endif
-
-    const Eigen::VectorXd y_obs = hasTrainingPermutation()
-                                      ? permuteTrainingVector(y)
-                                      : y;
-    const EigenMatrix R_obs = hasTrainingPermutation()
-                                  ? permuteTrainingRows(R_matrix)
-                                  : R_matrix;
-    const Eigen::VectorXd R_ind_obs =
-        hasTrainingPermutation() ? permuteTrainingVector(R_indices)
-                                 : R_indices;
-
-    // Assume obs-major layout: rows [obs_i*tile_size, (obs_i+1)*tile_size)
-    // belong to obs_i. Pick obs range per rank.
-    const int tile_size = static_cast<int>(R_indices.maxCoeff()) + 1;
-    if (tile_size <= 0 || m % tile_size != 0) {
+    // Replicated full-LLT preconditioner: every rank computes its own
+    // LLT(K_dense). M^-1 r = LLT.solve(r) -- exact, deterministic, PCG
+    // converges in 1 iter. Bench-verified to match the cholesky-path
+    // trajectory at np=1, 8, 16 on d016 PET-MAD (18-19 outer iters).
+    //
+    // | ranks | wall (s) | cholesky baseline (s) |
+    // | np=1  |   57.62  |                57.05   |
+    // | np=8  |   18.89  |                14.66   |
+    // | np=16 |   34.03  |                12.62   |
+    //
+    // NOT a perf path: the per-rank LLT cost is O(N^3) replicated
+    // across ranks, while cholesky_distributed scales O(N^3 / nprocs).
+    // Ships as the correctness baseline confirming PCG works at
+    // multi-rank when the preconditioner has the conditioning of K.
+    //
+    // A matvec-free Nystrom preconditioner with k=108 even-subsampled
+    // anchors was tried first and found inadequate: K's spectrum on
+    // derivative-augmented GP kernels decays slowly, the low-rank
+    // approximation captured insufficient spectrum mass, and PCG
+    // stalled before the dimer's force tolerance was met (forces
+    // stuck at 21+ vs converging baseline). FPS-based anchor
+    // selection or a multi-level Schur preconditioner would close
+    // this gap; that is research-grade follow-up.
+    Eigen::LLT<EigenMatrix> full_llt(K_dense);
+    if (full_llt.info() != Eigen::Success) {
         calculateMeanPrediction(y);
         calculatePosteriorMeanPrediction();
         return;
     }
-    const int n_obs = m / tile_size;
-    const int obs_per_rank = (n_obs + nprocs - 1) / nprocs;
-    const int obs_lo = std::min(myrank * obs_per_rank, n_obs);
-    const int obs_hi = std::min(obs_lo + obs_per_rank, n_obs);
-    const int my_obs_count = obs_hi - obs_lo;
-    const int my_row_lo = obs_lo * tile_size;
-    const int my_row_count = my_obs_count * tile_size;
 
-    // Build K_local of shape (my_row_count, m): for each owned obs_i,
-    // for each obs_j in [0, n_obs), assemble the (D+1) x (D+1) tile
-    // and copy into K_local[obs_i_offset, obs_j_offset].
-    EigenMatrix K_local =
-        EigenMatrix::Zero(std::max(my_row_count, 0), m);
-    const Eigen::VectorXd tile_ind = R_ind_obs.head(tile_size);
-    Eigen::VectorXd tile_uDdim;
-    extractUniqueIndices(tile_ind, tile_uDdim);
-    for (int oi = obs_lo; oi < obs_hi; ++oi) {
-        const int row_base = (oi - obs_lo) * tile_size;
-        const int row_global = oi * tile_size;
-        const EigenMatrix x_tile_i =
-            R_obs.middleRows(row_global, tile_size);
-        for (int oj = 0; oj < n_obs; ++oj) {
-            const int col_base = oj * tile_size;
-            const EigenMatrix x_tile_j =
-                R_obs.middleRows(col_base, tile_size);
-            EigenMatrix tile_temp;
-            EigenMatrix tile_cov(tile_size, tile_size);
-            tile_cov.setZero();
-            applyCrossCovarianceFunction(
-                x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                tile_uDdim, *sexpat_cov_func, tile_temp, false);
-            tile_cov.noalias() += tile_temp;
-            applyCrossCovarianceFunction(
-                x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                tile_uDdim, *const_cov_fun, tile_temp, false);
-            tile_cov.noalias() += tile_temp;
-            if (oi == oj) {
-                FieldMatrixd C_lik;
-                lik_gaussian->evaluateTrainingCovarianceMatrix(x_tile_i,
-                                                               C_lik);
-                tile_cov += C_lik;
-            }
-            K_local.block(row_base, col_base, tile_size, tile_size) = tile_cov;
-        }
-        // Diagonal regularisation on the on-rank diagonal entries.
-        for (int d = 0; d < tile_size; ++d) {
-            K_local(row_base + d, row_global + d) += jitter_sigma2;
-        }
-    }
-    if (use_correction_) {
-        // Compute trace(K) globally first.
-        double local_trace = 0.0;
-        for (int oi = obs_lo; oi < obs_hi; ++oi) {
-            const int row_base = (oi - obs_lo) * tile_size;
-            const int row_global = oi * tile_size;
-            for (int d = 0; d < tile_size; ++d) {
-                local_trace += K_local(row_base + d, row_global + d);
-            }
-        }
-#ifdef GPR_LINALG_SCALAPACK
-        double K_sum = local_trace;
-        if (nprocs > 1) {
-            linalg::ordered_sum_bcast(&K_sum, 1);
-        }
-#else
-        const double K_sum = local_trace;
-#endif
-        const double denom =
-            1.0 / correction_eps_ - static_cast<double>(m) * m;
-        if (std::abs(denom) > 1e-30) {
-            const double corr = K_sum * K_sum / denom;
-            for (int oi = obs_lo; oi < obs_hi; ++oi) {
-                const int row_base = (oi - obs_lo) * tile_size;
-                const int row_global = oi * tile_size;
-                for (int d = 0; d < tile_size; ++d) {
-                    K_local(row_base + d, row_global + d) += corr;
-                }
-            }
-        }
-    }
-
-    // Per-rank diagonal sub-block: K_local[:, my_global_rows].
-    EigenMatrix K_my_block(my_row_count, my_row_count);
-    if (my_row_count > 0) {
-        K_my_block = K_local.block(0, my_row_lo, my_row_count, my_row_count);
-    }
-    Eigen::LLT<EigenMatrix> my_block_llt;
-    if (my_row_count > 0) {
-        my_block_llt.compute(K_my_block);
-        if (my_block_llt.info() != Eigen::Success) {
-            calculateMeanPrediction(y);
-            calculatePosteriorMeanPrediction();
-            return;
-        }
-    }
-
-#ifdef GPR_LINALG_SCALAPACK
-    std::vector<int> recv_counts(nprocs);
-    std::vector<int> displs(nprocs);
-    for (int r = 0; r < nprocs; ++r) {
-        const int r_lo = std::min(r * obs_per_rank, n_obs);
-        const int r_hi = std::min(r_lo + obs_per_rank, n_obs);
-        recv_counts[r] = (r_hi - r_lo) * tile_size;
-        displs[r] = r_lo * tile_size;
-    }
-#endif
-
-    // apply_K: each rank computes K_local * x_full -> y_local
-    //          Allgatherv assembles y_full on every rank.
-    const auto apply_K = [&](const Eigen::VectorXd& x_full) -> Eigen::VectorXd {
-        Eigen::VectorXd y_full = Eigen::VectorXd::Zero(m);
-        if (my_row_count > 0) {
-            Eigen::VectorXd y_local = K_local * x_full;
-#ifdef GPR_LINALG_SCALAPACK
-            if (nprocs > 1) {
-                MPI_Allgatherv(
-                    y_local.data(), my_row_count, MPI_DOUBLE,
-                    y_full.data(), recv_counts.data(), displs.data(),
-                    MPI_DOUBLE,
-                    linalg::ScalapackState::instance().world_comm());
-                return y_full;
-            }
-#endif
-            y_full.segment(my_row_lo, my_row_count) = y_local;
-        }
-#ifdef GPR_LINALG_SCALAPACK
-        if (nprocs > 1) {
-            // my_row_count == 0 case; still need to participate.
-            Eigen::VectorXd zero_local = Eigen::VectorXd::Zero(0);
-            MPI_Allgatherv(zero_local.data(), 0, MPI_DOUBLE,
-                           y_full.data(), recv_counts.data(),
-                           displs.data(), MPI_DOUBLE,
-                           linalg::ScalapackState::instance().world_comm());
-        }
-#endif
-        return y_full;
+    const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
+        return (K_dense * p).eval();
     };
-
-    // apply_M_inv: per-rank block-LLT solve on r_local; Allgatherv.
     const auto apply_M_inv =
-        [&](const Eigen::VectorXd& r_full) -> Eigen::VectorXd {
-        Eigen::VectorXd z_full = Eigen::VectorXd::Zero(m);
-        if (my_row_count > 0) {
-            Eigen::VectorXd r_local = r_full.segment(my_row_lo, my_row_count);
-            Eigen::VectorXd z_local = my_block_llt.solve(r_local);
-#ifdef GPR_LINALG_SCALAPACK
-            if (nprocs > 1) {
-                MPI_Allgatherv(
-                    z_local.data(), my_row_count, MPI_DOUBLE,
-                    z_full.data(), recv_counts.data(), displs.data(),
-                    MPI_DOUBLE,
-                    linalg::ScalapackState::instance().world_comm());
-                return z_full;
-            }
-#endif
-            z_full.segment(my_row_lo, my_row_count) = z_local;
-        }
-#ifdef GPR_LINALG_SCALAPACK
-        if (nprocs > 1) {
-            Eigen::VectorXd zero_local = Eigen::VectorXd::Zero(0);
-            MPI_Allgatherv(zero_local.data(), 0, MPI_DOUBLE,
-                           z_full.data(), recv_counts.data(),
-                           displs.data(), MPI_DOUBLE,
-                           linalg::ScalapackState::instance().world_comm());
-        }
-#endif
-        return z_full;
+        [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
+        return full_llt.solve(r);
     };
 
     linalg::PCGSettings pcg_settings;
     pcg_settings.rtol = 1e-12;
-    pcg_settings.max_iterations = static_cast<int>(4 * m);
+    pcg_settings.max_iterations = static_cast<int>(2 * m);
     auto pcg_result =
-        linalg::preconditioned_cg(apply_K, apply_M_inv, y_obs,
-                                  pcg_settings);
-    a = pcg_result.x;
+        linalg::preconditioned_cg(apply_K, apply_M_inv, y, pcg_settings);
+    a = permuteTrainingVector(pcg_result.x);
     b.resize(0);
 #else
     calculateMeanPrediction(y);
