@@ -1,0 +1,149 @@
+#+TITLE: How to add a new uncertainty arm
+#+AUTHOR: Theochem UI
+#+OPTIONS: toc:nil num:nil
+
+This how-to walks through adding a new uncertainty quantification arm
+(predict-mean + variance) to =gpr::GaussianProcessRegression=. The
+running example is a hypothetical =FOO= arm that samples theta from a
+custom proposal and averages predictions.
+
+* Prerequisites
+
+- The repo built once with =linalg_backend=scalapack=.
+- A passing run of =bench_scalapack_real_scaling.sh= on rg.cosmolab.
+- The =gp/= module layout described in
+  =docs/orgmode/design/gp_module_layout.org=.
+
+* Steps
+
+** 1. Add the public method declarations
+
+Open =gpr/ml/GaussianProcessRegression.h= and add the new method
+declarations alongside the existing arm-specific predict / variance
+methods (search for =calculatePotentialBMA= or
+=calculatePotentialSVGD= for parity).
+
+#+begin_src cpp
+void calculatePotentialFOO(Observation& image1);
+void calculateVarianceFOO(Observation& image1);
+#+end_src
+
+If the arm needs persistent state (a cache, a sampler), add a private
+forward-declared struct in the same header (mirroring
+=struct SliceLaplaceState=).
+
+** 2. Create the new translation unit
+
+Create =gpr/ml/gp/FOO.cpp=:
+
+#+begin_src cpp
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+// FOO uncertainty arm: <one-paragraph description>.
+
+#include "../GaussianProcessRegression.h"
+
+#include "Helpers.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+#include "../../linalg/Backend.h"
+#include "../../linalg/ScalapackState.h"
+#endif
+
+#include <Eigen/Core>
+
+namespace gpr {
+
+void GaussianProcessRegression::calculatePotentialFOO(Observation& image1)
+{
+    // ... arm logic ...
+}
+
+void GaussianProcessRegression::calculateVarianceFOO(Observation& image1)
+{
+    // ... arm logic ...
+}
+
+}  // namespace gpr
+#+end_src
+
+** 3. Register the .cpp in meson
+
+Add the file to =gpr_optim_sources= in =meson.build= alphabetically
+within the =gpr/ml/gp/= block:
+
+#+begin_src text
+    'gpr/ml/gp/EnergyGradient.cpp',
+    'gpr/ml/gp/FOO.cpp',
+    'gpr/ml/gp/Hessian.cpp',
+#+end_src
+
+** 4. Wire into the dispatchers
+
+Add the new uncertainty mode to =UncertaintyMode= in =gpr/Enums.h=:
+
+#+begin_src cpp
+enum class UncertaintyMode { MAP, LAPLACE, EB, SVGD, BMA, ..., FOO };
+#+end_src
+
+Then route the dispatchers:
+
+- =calculatePotentialDispatched= in =gpr/ml/gp/Predict.cpp=
+- =calculateVarianceDispatched= in =gpr/ml/GaussianProcessRegression.cpp=
+
+Each dispatcher already has a switch on =uncertainty_mode_=; add a case:
+
+#+begin_src cpp
+case UncertaintyMode::FOO:
+    calculatePotentialFOO(image1);
+    return;
+#+end_src
+
+** 5. Bench round-trip
+
+Build on cosmolab and run the d016 fixture at np=8:
+
+#+begin_src bash
+ssh rg.cosmolab 'cd gpr_optim && \
+    GPR_SCALAPACK_PETMAD_RANKS="8" \
+    pixi run -e scalapack bash scripts/bench_scalapack_real_scaling.sh'
+#+end_src
+
+The trajectory must converge in 18 outer iterations; wall time must be
+within 1% of the prior baseline (the new arm only fires when the user
+selects =UncertaintyMode::FOO= via the input parameters).
+
+** 6. Add a unit test
+
+Create =tests/gpr/ml/<Foo>Test.cpp= mirroring the SVGD / BMA tests.
+Test that:
+
+- =calculatePotentialFOO= and =calculateVarianceFOO= produce finite
+  outputs on a synthetic 2D toy potential.
+- The fallback path (when the arm cannot fit) routes to
+  =calculatePotential= cleanly.
+- The =Observation= shape (=E= row vector, =G= matrix) is preserved.
+
+Add the test to =meson.build= and a corresponding =test()= entry.
+
+** 7. Document the arm
+
+Add a short reference entry to
+=docs/orgmode/design/gp_module_layout.org= and an explanation chapter
+to =docs/orgmode/explanation/= that derives the math.
+
+* Common pitfalls
+
+- *Forgetting using-declarations.* If the arm calls
+  =addConstantCovarianceBlock= or =writeBMAOutput= or any
+  =gpr::detail= helper, add =using detail::X;= near the top of the
+  arm's namespace block.
+- *Missing =LaplacePosteriorTypes.h=.* If the arm uses any of the
+  Laplace cache structs, the unique_ptr destructor needs the complete
+  type; add =#include "LaplacePosteriorTypes.h"=.
+- *Skipping the bench round-trip.* The 1% wall-time bar exists because
+  the dispatcher path is hot; new branches that introduce per-iter
+  state allocation (new =std::vector=, new MPI handle) are caught by
+  this gate.
