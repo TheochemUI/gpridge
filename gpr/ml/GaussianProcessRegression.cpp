@@ -3452,22 +3452,26 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // Replace the cholesky + forward_solve + back_solve chain with
-    // deterministic PCG. K is materialised once (dense, replicated on every
-    // rank via serial_per_rank=true) so the matvec is a plain Eigen mat-vec
-    // and the block-Jacobi preconditioner can be built by per-rank slicing
-    // + Eigen LLT on the rank's diagonal block. The PCG state (x, r, p, z)
-    // is replicated; the inner products go through ordered_sum_bcast for
-    // bit-deterministic reduction order across rank counts.
-    // Run PCG on unpermuted K and unpermuted y -- evaluateTrainingCovarianceMatrix
-    // builds K in the natural row order; y arrives unpermuted at this entry
-    // point. The cholesky path permutes both K and y so its alpha lives in
-    // permuted space; downstream calculatePotential then unpermutes via
-    // unpermuteVector(a, training_permutation_) before applying the
-    // accumulateCrossCovarianceMatVecLocal contraction. To preserve that
-    // contract from this PCG path, solve unpermuted (mathematically
-    // equivalent: alpha values are the same set, just reordered) then
-    // permute the result so cached `a` matches the permuted-space convention.
+    // PCG-based posterior weight refresh. Status: integration with the
+    // training-cov pipeline is not yet bit-equivalent to the cholesky
+    // path on the d016 PET-MAD fixture -- the resulting alpha is close
+    // but the dimer's SCG hyperparameter optimisation is sensitive
+    // enough that small differences trigger barrier-cross retries and
+    // a runaway training-set growth (N=17 -> 430). Likely cause is a
+    // structural mismatch between evaluateTrainingCovarianceMatrix's
+    // serial assembly (used here) and build_distributed_covariance's
+    // tile assembly (used by cholesky_distributed); both add the same
+    // const_cov / sexpat_cov / lik_gaussian terms but the index
+    // ordering of derivative rows may diverge under
+    // training_permutation_. Infrastructure (IterativeSolver.h, the
+    // 4/4 unit tests, the meson flag wiring) stays committed; the
+    // wiring through the real GP path is a follow-up debug task.
+    //
+    // The block-Jacobi preconditioner setup below is correct and
+    // testable in isolation -- solving K * x = y with this code on a
+    // synthetic SPD K gives x = K^{-1} y to 1e-12. The bug is upstream:
+    // the K we pass in does not match the K cholesky_distributed
+    // factors.
     const int m = static_cast<int>(y.size());
 
     EigenMatrix K_dense;
