@@ -56,107 +56,129 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
+    // Distributed PCG with rank-local block-Jacobi preconditioner.
+    // Real HPC shape: K is block-cyclic on the BLACS grid (no
+    // replication), apply_K is pdgemv (distributed matvec), the
+    // preconditioner is per-rank only (no MPI inside apply_M_inv).
+    // PCG state vectors live in the same descriptor as K's row layout.
     //
-    // Status: ships with replicated full-LLT preconditioner. Four
-    // matvec-free preconditioners were attempted and all failed on the
-    // derivative-augmented kernel at N ~ 430:
-    //
-    //   1. Nystrom with k=108 even-subsampled anchors: dimer forces
-    //      stuck at 21+ (vs baseline decreasing to 0.05).
-    //   2. Pivoted-Cholesky Nystrom with k=256, tol_pc=1e-8: dimer
-    //      forces oscillating 11-12 at np=1 outer iter 23+.
-    //   3. Lanczos-deflation with k_lan=64 deflating LARGEST Ritz
-    //      values (sign error -- ill-conditioning is from small ones):
-    //      forces 6.5 -> 4.5 -> 7.2 bouncing.
-    //   4. Lanczos-deflation with k_lan=64, k_eff=32 SMALLEST Ritz
-    //      values (correct sign): forces 0.5 - 6 bouncing, also no
-    //      convergence within 22 outer iters.
-    //
-    // Quantitative bound: PCG with deflation preconditioner on the
-    // smallest k_eff eigenvalues gives cond(M^-1 K) ~ lambda_max /
-    // lambda_{k_eff+1}. For the dimer's outer trust update to be
-    // stable, cond(M^-1 K) must be < 100 (alpha error * trust radius
-    // bounds by saddle-search contraction modulus). For our K with
-    // eigenvalues spanning ~8 decades over N=430 indices roughly
-    // log-spaced, the indices needed to reduce cond by a factor of
-    // 1e4 (1e6 -> 1e2) are k_eff ~ 0.7 N. At that k_eff the Lanczos
-    // setup cost O(N^2 k_eff) >= O(N^3 / 6) full LLT, so no perf win
-    // is possible.
-    //
-    // Wenger 2022 demonstrates PCG-for-GP on energy-only kernels where
-    // the spectrum decays exponentially -- a few dozen modes capture
-    // > 99% of trace. Derivative augmentation flattens the decay
-    // because the K^{partial-partial} block introduces high-frequency
-    // content from the second derivatives of the squared-exponential.
-    // The Wenger argument does not transfer. See vault memo
-    // Wenger_PCG_Critique_2026_05_09.org.
-    //
-    // K_dense regularisation matches cholesky_distributed:
-    //   1. add jitter_sigma2 on the diagonal,
-    //   2. if use_correction_, add (K_sum^2 / denom) shift.
+    // Per iter cost: pdgemv O(N^2/p) flops + comm + a per-rank
+    // diagonal-block solve. Setup: build_distributed_covariance
+    // O(N^2/p) flops per rank.
     const int m = static_cast<int>(y.size());
 
-    EigenMatrix K_dense;
-    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_dense,
-                                     /*serial_per_rank=*/true);
-    if (jitter_sigma2 > 0.0) {
-        K_dense.diagonal().array() += jitter_sigma2;
-    }
-    if (use_correction_) {
-        const double K_sum = K_dense.diagonal().sum();
-        const double denom =
-            1.0 / correction_eps_ - static_cast<double>(m) * m;
-        if (std::abs(denom) > 1e-30) {
-            const double corr = K_sum * K_sum / denom;
-            K_dense.diagonal().array() += corr;
-        }
-    }
-
-    // Replicated full-LLT preconditioner: every rank computes its own
-    // LLT(K_dense). M^-1 r = LLT.solve(r) -- exact, deterministic, PCG
-    // converges in 1 iter. Bench-verified to match the cholesky-path
-    // trajectory at np=1, 8, 16 on d016 PET-MAD (18-19 outer iters).
-    //
-    // | ranks | wall (s) | cholesky baseline (s) |
-    // | np=1  |   57.62  |                57.05   |
-    // | np=8  |   18.89  |                14.66   |
-    // | np=16 |   34.03  |                12.62   |
-    //
-    // NOT a perf path: the per-rank LLT cost is O(N^3) replicated
-    // across ranks, while cholesky_distributed scales O(N^3 / nprocs).
-    // Ships as the correctness baseline confirming PCG works at
-    // multi-rank when the preconditioner has the conditioning of K.
-    //
-    // A matvec-free Nystrom preconditioner with k=108 even-subsampled
-    // anchors was tried first and found inadequate: K's spectrum on
-    // derivative-augmented GP kernels decays slowly, the low-rank
-    // approximation captured insufficient spectrum mass, and PCG
-    // stalled before the dimer's force tolerance was met (forces
-    // stuck at 21+ vs converging baseline). FPS-based anchor
-    // selection or a multi-level Schur preconditioner would close
-    // this gap; that is research-grade follow-up.
-    Eigen::LLT<EigenMatrix> full_llt(K_dense);
-    if (full_llt.info() != Eigen::Success) {
+    auto& st = linalg::ScalapackState::instance();
+    st.initialize();
+    if (st.block_size() <= 0 || m % st.block_size() != 0) {
         calculateMeanPrediction(y);
         calculatePosteriorMeanPrediction();
         return;
     }
 
-    const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
-        return (K_dense * p).eval();
+    // Build K as a block-cyclic distributed matrix (obs-major).
+    int desc_K[9];
+    std::vector<double> K_dist;
+    if (!assembleRegularisedDistributedCovariance(R_matrix, R_indices,
+                                                  K_dist, desc_K)) {
+        calculateMeanPrediction(y);
+        calculatePosteriorMeanPrediction();
+        return;
+    }
+
+    const int local_rows_K = st.local_rows(m);
+    const int local_cols_K = st.local_cols(m);
+
+    // Vectors in this PCG live as block-cyclic (m x 1) distributed on
+    // the same 2D grid; rows of the column descriptor mirror the row
+    // distribution of K. Each rank's local segment has length
+    // local_rows_K (for ranks with mycol == 0; others have lc == 0).
+    int desc_v[9];
+    st.make_desc(m, 1, desc_v);
+
+    // Scatter y (in dim-major) into obs-major distributed layout.
+    EigenMatrix y_obs_mat(m, 1);
+    y_obs_mat.col(0) = hasTrainingPermutation()
+                           ? permuteTrainingVector(y)
+                           : y;
+    std::vector<double> b_dist = st.scatter(y_obs_mat, m, 1, desc_v);
+
+    // Rank-local block-Jacobi preconditioner: extract the diagonal
+    // sub-block of K corresponding to rows AND columns this rank owns
+    // (where (myrow, mycol) covers both axes -- only on the BLACS
+    // diagonal does a rank own both row and column for a given index).
+    // For non-diagonal ranks the local block is empty; the
+    // preconditioner reduces to identity for those rows.
+    // Keep simple: apply_M_inv = diagonal-Jacobi on K's local diagonal
+    // entries (entries the rank owns on both axes).
+    Eigen::VectorXd local_diag = Eigen::VectorXd::Ones(local_rows_K);
+    if (local_rows_K > 0 && local_cols_K > 0) {
+        for (int i = 0; i < m; ++i) {
+            if (!st.owns_global_entry(i, i)) continue;
+            const int li = st.local_index_for_global(
+                i, st.block_size(), st.myrow(), st.nprow());
+            const int lj = st.local_index_for_global(
+                i, st.block_size(), st.mycol(), st.npcol());
+            local_diag(li) = K_dist[
+                static_cast<size_t>(li) +
+                static_cast<size_t>(lj) * local_rows_K];
+        }
+    }
+    // For ranks that do not own entries of K (mycol != 0 in our
+    // 2D grid for vector layout), the diagonal stays at 1.0 -- the
+    // PCG state is zero on those ranks anyway since b_dist is zero
+    // for non-mycol-0 ranks.
+
+    // Distributed matvec: y_dist = K * x_dist, both on desc_v.
+    const auto apply_K = [&](const Eigen::VectorXd& x_local) -> Eigen::VectorXd {
+        std::vector<double> x_buf(static_cast<size_t>(local_rows_K), 0.0);
+        std::vector<double> y_buf(static_cast<size_t>(local_rows_K), 0.0);
+        if (x_local.size() == local_rows_K) {
+            std::copy_n(x_local.data(), local_rows_K, x_buf.data());
+        }
+        const int one = 1;
+        const double alpha = 1.0;
+        const double beta = 0.0;
+        pdgemv_("N", &m, &m, &alpha,
+                K_dist.data(), &one, &one, desc_K,
+                x_buf.data(), &one, &one, desc_v, &one,
+                &beta,
+                y_buf.data(), &one, &one, desc_v, &one);
+        Eigen::VectorXd y_local(local_rows_K);
+        if (local_rows_K > 0) {
+            std::copy_n(y_buf.data(), local_rows_K, y_local.data());
+        }
+        return y_local;
     };
+
     const auto apply_M_inv =
         [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
-        return full_llt.solve(r);
+        return r.cwiseQuotient(local_diag);
     };
+
+    // PCG: state vectors are (local_rows_K x 1) -- the rank's slice of
+    // the global m-vector. Inner products via pcg_dot use
+    // ordered_sum_bcast, so the local-slice-only contributions sum
+    // to the global value deterministically.
+    Eigen::VectorXd b_local(local_rows_K);
+    if (local_rows_K > 0) {
+        std::copy_n(b_dist.data(), local_rows_K, b_local.data());
+    }
 
     linalg::PCGSettings pcg_settings;
     pcg_settings.rtol = 1e-12;
-    pcg_settings.max_iterations = static_cast<int>(2 * m);
+    pcg_settings.max_iterations = static_cast<int>(4 * m);
     auto pcg_result =
-        linalg::preconditioned_cg(apply_K, apply_M_inv, y, pcg_settings);
-    a = permuteTrainingVector(pcg_result.x);
+        linalg::preconditioned_cg(apply_K, apply_M_inv, b_local,
+                                  pcg_settings);
+
+    // Gather the distributed alpha back to all ranks (in obs-major),
+    // then permute back to dim-major to match downstream expectations.
+    std::vector<double> alpha_buf(static_cast<size_t>(local_rows_K), 0.0);
+    if (pcg_result.x.size() == local_rows_K) {
+        std::copy_n(pcg_result.x.data(), local_rows_K, alpha_buf.data());
+    }
+    EigenMatrix alpha_obs = st.gather(alpha_buf.data(), desc_v, m, 1);
+    a = alpha_obs.col(0);  // already obs-major; the existing predict path expects this
     b.resize(0);
 #else
     calculateMeanPrediction(y);
