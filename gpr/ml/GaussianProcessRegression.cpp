@@ -3452,39 +3452,71 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // Replace the cholesky+forward_solve+back_solve chain with deterministic
-    // PCG. The matvec K @ p is computed matrix-free via
-    // accumulateCrossCovarianceMatVecLocal for both the constant and SE
-    // covariance terms (Schmitz eq-6 contraction), plus the diagonal jitter.
-    // Identity preconditioner is the floor; richer preconditioners are a
-    // separate task. The CG state is replicated on every rank; only the
-    // matvec inner products invoke MPI via ordered_sum_bcast for fixed-tree
-    // determinism.
+    // Replace the cholesky + forward_solve + back_solve chain with
+    // deterministic PCG. K is materialised once (dense, replicated on every
+    // rank via serial_per_rank=true) so the matvec is a plain Eigen mat-vec
+    // and the block-Jacobi preconditioner can be built by per-rank slicing
+    // + Eigen LLT on the rank's diagonal block. The PCG state (x, r, p, z)
+    // is replicated; the inner products go through ordered_sum_bcast for
+    // bit-deterministic reduction order across rank counts.
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-    Eigen::VectorXd uDdim;
-    extractUniqueIndices(R_indices, uDdim);
+    const int m = static_cast<int>(y_perm.size());
+
+    EigenMatrix K_dense;
+    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_dense,
+                                     /*serial_per_rank=*/true);
+    // Add jitter on the diagonal (matches what cholesky_distributed sees).
+    if (jitter_sigma2 > 0.0) {
+        K_dense.diagonal().array() += jitter_sigma2;
+    }
+
+    // Block-Jacobi preconditioner: each rank owns a contiguous row-block of
+    // K and factors it locally with Eigen LLT. Block boundaries divide m
+    // evenly; the last rank picks up any remainder.
+    int nprocs = 1;
+    int myrank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
+    }
+#endif
+    const int block_size = (m + nprocs - 1) / nprocs;
+    const int block_start = std::min(myrank * block_size, m);
+    const int block_end = std::min(block_start + block_size, m);
+    const int my_block = block_end - block_start;
+    Eigen::LLT<EigenMatrix> block_llt;
+    if (my_block > 0) {
+        block_llt.compute(
+            K_dense.block(block_start, block_start, my_block, my_block));
+    }
 
     const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
-        Eigen::VectorXd Kp = Eigen::VectorXd::Zero(p.size());
-        accumulateCrossCovarianceMatVecLocal(
-            R_matrix, R_matrix, R_indices, uDdim, R_indices, uDdim,
-            *const_cov_fun, p, Kp, /*do_reduce=*/true);
-        Eigen::VectorXd tmp = Eigen::VectorXd::Zero(p.size());
-        accumulateCrossCovarianceMatVecLocal(
-            R_matrix, R_matrix, R_indices, uDdim, R_indices, uDdim,
-            *sexpat_cov_func, p, tmp, /*do_reduce=*/true);
-        Kp += tmp;
-        // Diagonal jitter (matches the +jitter*I added to K before factor).
-        Kp += jitter_sigma2 * p;
-        return Kp;
+        return (K_dense * p).eval();
     };
-    const auto apply_M_inv = [](const Eigen::VectorXd& v) {
-        return v;  // Identity preconditioner; richer M^{-1} is a follow-up task.
+    const auto apply_M_inv =
+        [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
+        Eigen::VectorXd z = Eigen::VectorXd::Zero(m);
+        if (my_block > 0) {
+            z.segment(block_start, my_block) =
+                block_llt.solve(r.segment(block_start, my_block));
+        }
+#ifdef GPR_LINALG_SCALAPACK
+        if (nprocs > 1) {
+            // Each rank's segment is one-hot; sum-reduce reconstitutes z.
+            // Reduction order does not matter for one-hot contributions.
+            MPI_Allreduce(MPI_IN_PLACE, z.data(), m, MPI_DOUBLE, MPI_SUM,
+                          MPI_COMM_WORLD);
+        }
+#endif
+        return z;
     };
 
     linalg::PCGSettings pcg_settings;
-    pcg_settings.rtol = 1e-10;
-    pcg_settings.max_iterations = static_cast<int>(4 * y_perm.size());
+    pcg_settings.rtol = 1e-12;
+    pcg_settings.max_iterations = static_cast<int>(2 * m);
     auto pcg_result =
         linalg::preconditioned_cg(apply_K, apply_M_inv, y_perm, pcg_settings);
     a = pcg_result.x;
