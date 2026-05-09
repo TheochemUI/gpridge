@@ -38,6 +38,10 @@ inline void ordered_sum_bcast(double* data, int count)
     auto& st = ScalapackState::instance();
     if (st.nprocs() == 1) return;
 
+#ifdef GPR_NATIVE_REDUCTIONS
+    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM,
+                  st.world_comm());
+#else
     std::vector<double> gathered;
     if (st.is_root())
         gathered.resize(static_cast<size_t>(count) *
@@ -59,6 +63,7 @@ inline void ordered_sum_bcast(double* data, int count)
     }
 
     MPI_Bcast(data, count, MPI_DOUBLE, 0, st.world_comm());
+#endif
 }
 
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
