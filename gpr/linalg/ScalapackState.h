@@ -372,25 +372,40 @@ public:
             }
         }
 
-        // When the caller wants the result replicated everywhere (the hot
-        // path: forward_solve / back_solve return), MPI_Allreduce sums and
-        // distributes in one collective. The previous Reduce + Bcast pair
-        // was a single-rank latency serialization point that mattered for
-        // the small training-vector solves on PET-MAD (m ~= 68). For the
-        // root-only case we keep MPI_Reduce, which avoids broadcasting to
-        // every rank when the caller does not need the global.
+        // Deterministic sum + Bcast, mirroring linalg::ordered_sum_bcast.
+        // The previous MPI_Allreduce(SUM) used OpenMPI's internal ring or
+        // recursive-doubling reduction whose summation order depends on
+        // nprocs; np=1 vs np=4 results differed by O(eps), shifted the GP
+        // mean prediction, and compounded through the dimer outer loop into
+        // 8 extra iterations on the d016 PET-MAD fixture (24 iters at np=4
+        // vs 16 at np=1). MPI_Gather + fixed-order long-double sum on root
+        // + MPI_Bcast keeps the trajectory bit-identical across rank counts.
+        std::vector<double> gathered;
+        if (is_root())
+            gathered.resize(static_cast<size_t>(m) *
+                            static_cast<size_t>(nprocs_));
+        MPI_Gather(local_full.data(), m, MPI_DOUBLE,
+                   is_root() ? gathered.data() : nullptr, m, MPI_DOUBLE, 0,
+                   MPI_COMM_WORLD);
+
+        if (is_root()) {
+            for (int i = 0; i < m; ++i) {
+                long double accum = 0.0L;
+                for (int rank = 0; rank < nprocs_; ++rank) {
+                    accum += static_cast<long double>(gathered[
+                        static_cast<size_t>(rank) * m + i]);
+                }
+                local_full(i) = static_cast<double>(accum);
+            }
+        }
+
         if (broadcast_result) {
-            MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
+            MPI_Bcast(local_full.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
             return local_full;
         }
 
-        Eigen::VectorXd global =
-            is_root() ? Eigen::VectorXd::Zero(m) : Eigen::VectorXd();
-        double* recvbuf = is_root() ? global.data() : nullptr;
-        MPI_Reduce(local_full.data(), recvbuf, m, MPI_DOUBLE, MPI_SUM, 0,
-                   MPI_COMM_WORLD);
-        return global;
+        if (is_root()) return local_full;
+        return Eigen::VectorXd();
     }
 
     // Cache the distributed L buffer after cholesky() for reuse in solves.
