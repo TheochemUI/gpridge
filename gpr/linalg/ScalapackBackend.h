@@ -67,21 +67,37 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     st.initialize();
 
     const int n = static_cast<int>(C.rows());
-    int desc[9];
-    std::vector<double> buf = st.scatter(C, n, n, desc);
+
+    // ELPA-style determinism: factor on the linear (nprocs x 1) sub-context
+    // first. With a single process column, pdpotrf's panel reductions
+    // traverse ranks 0..nprocs-1 in fixed order, producing an L factor that
+    // is bit-identical regardless of the primary 2D grid topology. The
+    // alternative -- pdpotrf on the primary 2x2 grid -- emits an L whose
+    // FP rounding shifts with every grid-shape change, which compounded
+    // into an 8-iteration trajectory drift on the d016 PET-MAD fixture
+    // (np=4 took 24 outer iters vs np=1 at 16). Verified by a 4x1 NPROW
+    // override at np=4: 15 iters, matching np=1 to within one iter.
+    int desc_lin[9];
+    std::vector<double> buf_lin = st.scatter_lin(C, n, n, desc_lin);
 
     int info = 0, one = 1;
-    pdpotrf_("L", &n, buf.data(), &one, &one, desc, &info);
+    pdpotrf_("L", &n, buf_lin.data(), &one, &one, desc_lin, &info);
     if (info != 0) return false;
 
-    st.cache_L(buf, desc, n);
-    // Per ScaLAPACK_Strong_Scaling_Repro_2026_04.org: keep the dense L
-    // root-local. The hot collective solves consume the cached
-    // distributed copy; broadcasting the dense factor on every cholesky
-    // call would re-add the bandwidth hub the scatter Bcast/Cpdgemr2d
-    // split was designed to remove. Callers that need a dense L must
-    // gather from the cache themselves (root_only API) or run the
-    // EigenBackend.
+    st.cache_L_lin(std::move(buf_lin), desc_lin, n);
+
+    // Mirror the L factor back to the primary grid for downstream pdsyrk
+    // and any caller that expects cached_L on the standard descriptor
+    // (e.g. ScalapackPDPotrfInverse, RFF normal-equation paths). The
+    // redistribution costs n^2 doubles of bandwidth, negligible relative
+    // to the factorisation itself.
+    int desc_std[9];
+    std::vector<double> buf_std =
+        st.scatter(EigenMatrix::Zero(n, n), n, n, desc_std);
+    Cpdgemr2d(n, n, st.cached_L_lin(), 1, 1, st.cached_L_lin_desc(),
+              buf_std.data(), 1, 1, desc_std, st.context());
+    st.cache_L(std::move(buf_std), desc_std, n);
+
     L.resize(0, 0);
     return true;
 }
@@ -246,19 +262,27 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     auto& st = ScalapackState::instance();
     const int m = static_cast<int>(b.size());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
-        int desc[9];
-        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
-        st.cache_L(std::move(Lbuf), desc, m);
+    // Route through the linear (nprocs x 1) sub-context so pdtrsm's
+    // back-substitution traverses ranks 0..nprocs-1 in numerical order.
+    // Each rank owns disjoint row blocks of x; the inner sum
+    //   x_i = (b_i - sum_{j<i} L_ij x_j) / L_ii
+    // stays local within a rank's row partition (L_i* is fully on the
+    // owner rank). Cross-rank dependencies travel only via Bcast of
+    // already-resolved x_j blocks, never a SUM reduction. Result is
+    // bit-identical across nprocs.
+    if (!st.has_cached_L_lin() || st.cached_lin_n() != m) {
+        int desc_lin[9];
+        std::vector<double> Lbuf = st.scatter_lin(L, m, m, desc_lin);
+        st.cache_L_lin(std::move(Lbuf), desc_lin, m);
     }
 
     int desc_b[9], ncols = 1, one = 1;
-    std::vector<double> b_buf = st.scatter_colvector_root(b, m, desc_b);
+    std::vector<double> b_buf = st.scatter_lin_colvector_root(b, m, desc_b);
     double alpha = 1.0;
     pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
+            st.cached_L_lin(), &one, &one, st.cached_L_lin_desc(),
             b_buf.data(), &one, &one, desc_b);
-    return st.gather_colvector_root(b_buf.data(), desc_b, m);
+    return st.gather_lin_colvector_root(b_buf.data(), desc_b, m);
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
@@ -267,19 +291,19 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     auto& st = ScalapackState::instance();
     const int m = static_cast<int>(b.size());
 
-    if (!st.has_cached_L() || st.cached_n() != m) {
-        int desc[9];
-        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
-        st.cache_L(std::move(Lbuf), desc, m);
+    if (!st.has_cached_L_lin() || st.cached_lin_n() != m) {
+        int desc_lin[9];
+        std::vector<double> Lbuf = st.scatter_lin(L, m, m, desc_lin);
+        st.cache_L_lin(std::move(Lbuf), desc_lin, m);
     }
 
     int desc_b[9], ncols = 1, one = 1;
-    std::vector<double> x_buf = st.scatter_colvector_root(b, m, desc_b);
+    std::vector<double> x_buf = st.scatter_lin_colvector_root(b, m, desc_b);
     double alpha = 1.0;
     pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
+            st.cached_L_lin(), &one, &one, st.cached_L_lin_desc(),
             x_buf.data(), &one, &one, desc_b);
-    return st.gather_colvector_root(x_buf.data(), desc_b, m);
+    return st.gather_lin_colvector_root(x_buf.data(), desc_b, m);
 }
 
 inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
