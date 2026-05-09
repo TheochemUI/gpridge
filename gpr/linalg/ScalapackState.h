@@ -154,7 +154,148 @@ public:
         Cblacs_gridinit(&ictxt_, "Row-major", nprow_, npcol_);
         Cblacs_gridinfo(ictxt_, &nprow_, &npcol_, &myrow_, &mycol_);
 
+        // Linear (nprocs x 1) sub-context for deterministic distributed
+        // factorisations. With a single process column, pdpotrf / pdtrsm
+        // partition matrix rows across ranks in numerical order; column-wise
+        // sums stay local to one rank, and cross-rank reductions traverse
+        // ranks 0..nprocs-1 in fixed order. The dense factor / solve output
+        // is bit-stable across primary-grid topology choices, satisfying
+        // the ELPA-style invariant.
+        Cblacs_get(-1, 0, &lin_ictxt_);
+        Cblacs_gridinit(&lin_ictxt_, "Row-major", nprocs_, 1);
+        int lin_nprow = 0, lin_npcol = 0;
+        Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol,
+                        &lin_myrow_, &lin_mycol_);
+
         initialized_ = true;
+    }
+
+    // Linear-grid descriptor (nprocs x 1 distribution). Used for
+    // deterministic Cholesky / triangular solve.
+    void make_lin_desc(int m, int n, int* desc) const
+    {
+        int lld = std::max(1, lin_local_rows(m));
+        int info = 0;
+        int zero = 0;
+        descinit_(desc, &m, &n, &mb_, &mb_, &zero, &zero, &lin_ictxt_, &lld,
+                  &info);
+        assert(info == 0);
+    }
+
+    int lin_local_rows(int m) const
+    {
+        int zero = 0;
+        return numroc_(&m, &mb_, &lin_myrow_, &zero, &nprocs_);
+    }
+
+    int lin_local_cols(int n) const
+    {
+        // Single column on the linear grid: every rank owns all n columns.
+        (void)n;
+        return n;
+    }
+
+    // Scatter a global ColMajor matrix (root-only) onto the linear
+    // (nprocs x 1) grid. Returns the local block-cyclic buffer and fills
+    // desc.
+    std::vector<double> scatter_lin(const EigenMatrix& global,
+                                    int m, int n, int* desc) const
+    {
+        make_lin_desc(m, n, desc);
+        const int lr = lin_local_rows(m);
+        const int lc = lin_local_cols(n);
+        std::vector<double> local(static_cast<size_t>(lr) * lc, 0.0);
+
+        if (nprocs_ == 1) {
+            assert(lr == m && lc == n);
+            if (global.size() > 0)
+                std::copy_n(global.data(), static_cast<size_t>(m) * n,
+                            local.data());
+            return local;
+        }
+
+        int desc_g[9];
+        int lld_g = std::max(1, m);
+        int zero = 0;
+        int info = 0;
+        descinit_(desc_g, &m, &n, &m, &n, &zero, &zero, &lin_ictxt_, &lld_g,
+                  &info);
+        assert(info == 0);
+
+        double dummy = 0.0;
+        const double* global_data =
+            (lin_myrow_ == 0 && lin_mycol_ == 0 &&
+             global.size() == static_cast<Eigen::Index>(m) * n)
+                ? global.data()
+                : &dummy;
+        Cpdgemr2d(m, n, global_data, 1, 1, desc_g,
+                  local.data(), 1, 1, desc, lin_ictxt_);
+        return local;
+    }
+
+    // Scatter a (m x 1) column vector replicated on rank 0 onto the linear
+    // grid. With a (nprocs x 1) layout, the single column lives on every
+    // rank's mycol=0; rows are partitioned across ranks by myrow.
+    std::vector<double> scatter_lin_colvector_root(
+        const Eigen::VectorXd& global, int m, int* desc) const
+    {
+        make_lin_desc(m, 1, desc);
+        const int lr = lin_local_rows(m);
+        std::vector<double> local(static_cast<size_t>(lr), 0.0);
+
+        if (nprocs_ == 1) {
+            assert(lr == m);
+            if (global.size() > 0)
+                std::copy_n(global.data(), static_cast<size_t>(m),
+                            local.data());
+            return local;
+        }
+
+        Eigen::VectorXd replicated =
+            is_root() ? global : Eigen::VectorXd::Zero(m);
+        if (replicated.size() != m) replicated.resize(m);
+        MPI_Bcast(replicated.data(), m, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+
+        for (int i = 0; i < m; ++i) {
+            const int owner_row = (i / mb_) % nprocs_;
+            if (owner_row != lin_myrow_) continue;
+            const int local_i = local_index_for_global(
+                i, mb_, lin_myrow_, nprocs_);
+            local[static_cast<size_t>(local_i)] = replicated(i);
+        }
+        return local;
+    }
+
+    // Gather a (m x 1) result on the linear grid back to a replicated
+    // VectorXd on every rank. With (nprocs x 1) layout, ranks own disjoint
+    // row slices. Use MPI_Allgatherv-equivalent (Gather + Bcast) to
+    // reconstitute. Bit-deterministic since each row entry is owned by
+    // exactly one rank (no summation).
+    Eigen::VectorXd gather_lin_colvector_root(const double* local,
+                                              const int* desc, int m) const
+    {
+        (void)desc;
+        if (nprocs_ == 1) {
+            Eigen::VectorXd global(m);
+            std::copy_n(local, static_cast<size_t>(m), global.data());
+            return global;
+        }
+
+        Eigen::VectorXd result = Eigen::VectorXd::Zero(m);
+        for (int i = 0; i < m; ++i) {
+            const int owner_row = (i / mb_) % nprocs_;
+            if (owner_row != lin_myrow_) continue;
+            const int local_i = local_index_for_global(
+                i, mb_, lin_myrow_, nprocs_);
+            result(i) = local[static_cast<size_t>(local_i)];
+        }
+        // Each row entry is owned by exactly one rank; sum-reduce over
+        // disjoint contributions reconstitutes the full vector. Use Allreduce
+        // SUM here -- the input is a one-hot distribution (single rank per
+        // index), so the FP sum is bit-trivial regardless of reduction order.
+        MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+        return result;
     }
 
     // Fill a 9-element ScaLAPACK descriptor for an (m x n) distributed matrix.
@@ -423,7 +564,22 @@ public:
     double* cached_L_mut() { return L_cache_.data(); }
     const int* cached_L_desc() const { return L_desc_; }
     int cached_n() const { return L_n_; }
-    void invalidate_L() { has_L_ = false; }
+    void invalidate_L() { has_L_ = false; has_L_lin_ = false; }
+
+    // Linear-context (1 x nprocs) cached L for deterministic solves.
+    void cache_L_lin(std::vector<double> L_dist, const int* desc, int n)
+    {
+        L_lin_cache_ = std::move(L_dist);
+        std::copy_n(desc, 9, L_lin_desc_);
+        L_lin_n_ = n;
+        has_L_lin_ = true;
+    }
+
+    bool has_cached_L_lin() const { return has_L_lin_; }
+    const double* cached_L_lin() const { return L_lin_cache_.data(); }
+    double* cached_L_lin_mut() { return L_lin_cache_.data(); }
+    const int* cached_L_lin_desc() const { return L_lin_desc_; }
+    int cached_lin_n() const { return L_lin_n_; }
 
     void cache_inv(std::vector<double> inv_dist, const int* desc, int n)
     {
@@ -462,6 +618,9 @@ public:
 
     // Accessors
     int context() const { return ictxt_; }
+    int lin_context() const { return lin_ictxt_; }
+    int lin_myrow() const { return lin_myrow_; }
+    int lin_mycol() const { return lin_mycol_; }
     int nprocs() const { return nprocs_; }
     int myrank() const { return myrank_; }
     int myrow() const { return myrow_; }
@@ -493,6 +652,16 @@ private:
     int mb_ = 64;
     bool initialized_ = false;
     bool owns_mpi_ = false;
+
+    // Linear (1 x nprocs) sub-context for deterministic factorisations.
+    int lin_ictxt_ = -1;
+    int lin_myrow_ = 0;
+    int lin_mycol_ = 0;
+
+    std::vector<double> L_lin_cache_;
+    int L_lin_desc_[9] = {};
+    int L_lin_n_ = 0;
+    bool has_L_lin_ = false;
 
     // Cached Cholesky factor (distributed layout)
     std::vector<double> L_cache_;
