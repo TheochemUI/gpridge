@@ -619,7 +619,14 @@ public:
         bool serial_per_rank = false) const;
 
 public:
-    bool failedOptimizer;
+    /// True after the most recent optimize() / optimizeFactorized() call
+    /// failed to converge. Set by the SCG / Ceres / INLA paths and
+    /// inspected by the dimer's monitorAndAdaptHyperparameters loop.
+    [[nodiscard]] bool failedOptim() const noexcept
+    {
+        return failedOptimizer;
+    }
+
     /**
      * @brief Extract coordinates from \e x using value \e ind from \e
      * ind_Ddim.
@@ -1070,6 +1077,13 @@ protected:
         double tolerance = 1e-12);
 
 private:
+
+    // Set true on convergence failure inside optimize() /
+    // optimizeFactorized() / optimizeLaplaceINLA(); read via the public
+    // failedOptim() getter and by the SCG / FPS retry loop in
+    // optimize(). Default-initialised to false so a fresh model reads
+    // as "no prior failure".
+    bool failedOptimizer = false;
 
     Index_t num_of_potential_calls;
 

@@ -10,6 +10,7 @@
 #include "../RFFModel.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace gpr {
 
@@ -34,8 +35,17 @@ void GaussianProcessRegression::buildRFFModel(
     // GP's own noise estimate is larger (rare), use that.
     constexpr double kRFFNoiseEFloor = 1e-6;
     constexpr double kRFFNoiseGFloor = 1e-4;
-    const double rff_noise_e = std::max(sigma2, kRFFNoiseEFloor);
-    const double rff_noise_g = std::max(jitter_sigma2, kRFFNoiseGFloor);
+    // Defensive: if SCG drifted sigma2 / jitter_sigma2 to non-finite or
+    // negative values, std::max(NaN, x) returns NaN under libstdc++ and
+    // bakes the NaN into the BLR posterior. Substitute the floor before
+    // taking max so the floor is the worst case.
+    const double sigma2_safe =
+        (std::isfinite(sigma2) && sigma2 >= 0.0) ? sigma2 : kRFFNoiseEFloor;
+    const double jitter_safe =
+        (std::isfinite(jitter_sigma2) && jitter_sigma2 >= 0.0) ? jitter_sigma2
+                                                                : kRFFNoiseGFloor;
+    const double rff_noise_e = std::max(sigma2_safe, kRFFNoiseEFloor);
+    const double rff_noise_g = std::max(jitter_safe, kRFFNoiseGFloor);
     rff_model_.build(*sexpat_cov_func, atoms_config, training_data, D_rff,
                      rff_noise_e, rff_noise_g);
     rff_features_ = D_rff;
