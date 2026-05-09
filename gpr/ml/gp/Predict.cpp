@@ -80,9 +80,25 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     EigenMatrix K_dense;
     evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_dense,
                                      /*serial_per_rank=*/true);
-    // Add jitter on the diagonal (matches what cholesky_distributed sees).
+    // Match the regularisation chain that decomposeCovarianceMatrixScalapack
+    // applies to base_covariance before pdpotrf:
+    //   1. add jitter_sigma2 on the diagonal,
+    //   2. if use_correction_, add the (K_sum^2 / denom) shift on the
+    //      diagonal.
+    // Without (2) the K passed to PCG diverges from the K cholesky_distributed
+    // factors, and the resulting alpha shifts the dimer trajectory enough
+    // to trigger the SCG barrier-cross retry path.
     if (jitter_sigma2 > 0.0) {
         K_dense.diagonal().array() += jitter_sigma2;
+    }
+    if (use_correction_) {
+        const double K_sum = K_dense.diagonal().sum();
+        const double denom =
+            1.0 / correction_eps_ - static_cast<double>(m) * m;
+        if (std::abs(denom) > 1e-30) {
+            const double corr = K_sum * K_sum / denom;
+            K_dense.diagonal().array() += corr;
+        }
     }
 
     // Block-Jacobi preconditioner: each rank owns a contiguous row-block of
