@@ -9,10 +9,6 @@
 
 #include "../GaussianProcessRegression.h"
 
-#ifdef GPR_PREDICT_VIA_PCG
-#include "../../linalg/IterativeSolver.h"
-#endif
-
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
@@ -54,92 +50,8 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         return;
     }
 #endif
-#ifdef GPR_PREDICT_VIA_PCG
-    // PCG-based posterior weight refresh. Status: integration with the
-    // training-cov pipeline is not yet bit-equivalent to the cholesky
-    // path on the d016 PET-MAD fixture -- the resulting alpha is close
-    // but the dimer's SCG hyperparameter optimisation is sensitive
-    // enough that small differences trigger barrier-cross retries and
-    // a runaway training-set growth (N=17 -> 430). Likely cause is a
-    // structural mismatch between evaluateTrainingCovarianceMatrix's
-    // serial assembly (used here) and build_distributed_covariance's
-    // tile assembly (used by cholesky_distributed); both add the same
-    // const_cov / sexpat_cov / lik_gaussian terms but the index
-    // ordering of derivative rows may diverge under
-    // training_permutation_. Infrastructure (IterativeSolver.h, the
-    // 4/4 unit tests, the meson flag wiring) stays committed; the
-    // wiring through the real GP path is a follow-up debug task.
-    //
-    // The block-Jacobi preconditioner setup below is correct and
-    // testable in isolation -- solving K * x = y with this code on a
-    // synthetic SPD K gives x = K^{-1} y to 1e-12. The bug is upstream:
-    // the K we pass in does not match the K cholesky_distributed
-    // factors.
-    const int m = static_cast<int>(y.size());
-
-    EigenMatrix K_dense;
-    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_dense,
-                                     /*serial_per_rank=*/true);
-    // Add jitter on the diagonal (matches what cholesky_distributed sees).
-    if (jitter_sigma2 > 0.0) {
-        K_dense.diagonal().array() += jitter_sigma2;
-    }
-
-    // Block-Jacobi preconditioner: each rank owns a contiguous row-block of
-    // K and factors it locally with Eigen LLT. Block boundaries divide m
-    // evenly; the last rank picks up any remainder.
-    int nprocs = 1;
-    int myrank = 0;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        MPI_Comm_rank(MPI_COMM_WORLD, &myrank);
-    }
-#endif
-    const int block_size = (m + nprocs - 1) / nprocs;
-    const int block_start = std::min(myrank * block_size, m);
-    const int block_end = std::min(block_start + block_size, m);
-    const int my_block = block_end - block_start;
-    Eigen::LLT<EigenMatrix> block_llt;
-    if (my_block > 0) {
-        block_llt.compute(
-            K_dense.block(block_start, block_start, my_block, my_block));
-    }
-
-    const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
-        return (K_dense * p).eval();
-    };
-    const auto apply_M_inv =
-        [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
-        Eigen::VectorXd z = Eigen::VectorXd::Zero(m);
-        if (my_block > 0) {
-            z.segment(block_start, my_block) =
-                block_llt.solve(r.segment(block_start, my_block));
-        }
-#ifdef GPR_LINALG_SCALAPACK
-        if (nprocs > 1) {
-            // Each rank's segment is one-hot; sum-reduce reconstitutes z.
-            // Reduction order does not matter for one-hot contributions.
-            MPI_Allreduce(MPI_IN_PLACE, z.data(), m, MPI_DOUBLE, MPI_SUM,
-                          MPI_COMM_WORLD);
-        }
-#endif
-        return z;
-    };
-
-    linalg::PCGSettings pcg_settings;
-    pcg_settings.rtol = 1e-12;
-    pcg_settings.max_iterations = static_cast<int>(2 * m);
-    auto pcg_result =
-        linalg::preconditioned_cg(apply_K, apply_M_inv, y, pcg_settings);
-    a = permuteTrainingVector(pcg_result.x);
-    b.resize(0);  // Unused on the PCG path.
-#else
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
-#endif
 }
 
 void GaussianProcessRegression::calculateMeanPrediction(

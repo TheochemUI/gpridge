@@ -151,10 +151,6 @@ if linalg_backend == 'scalapack' or get_option('use_mpi')
     endif
 endif
 
-if get_option('gp_predict_via_pcg')
-    gpr_optim_args += ['-DGPR_PREDICT_VIA_PCG']
-endif
-
 if not get_option('deterministic_reductions')
     gpr_optim_args += ['-DGPR_NATIVE_REDUCTIONS']
 endif
