@@ -9,12 +9,17 @@
 
 #include "../GaussianProcessRegression.h"
 
+#ifdef GPR_PREDICT_VIA_PCG
+#include "../../linalg/IterativeSolver.h"
+#endif
+
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #include "../../linalg/Backend.h"
+#include "../../linalg/ScalapackBackend.h"
 #include "../../linalg/ScalapackState.h"
 #endif
 
@@ -50,8 +55,88 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         return;
     }
 #endif
+#ifdef GPR_PREDICT_VIA_PCG
+    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
+    //
+    // Two divergence sources resolved compared to the original PCG
+    // integration commit:
+    //   1. K_dense regularisation: the cholesky path adds jitter_sigma2 +
+    //      use_correction_ * (K_sum^2 / denom) on the diagonal before
+    //      pdpotrf. PCG must replicate the same shift for the K it solves.
+    //   2. apply_M_inv reduction: the block-Jacobi preconditioner sums per-
+    //      rank one-hot z segments. The original code used MPI_Allreduce
+    //      whose reduction order is implementation-dependent and drifts
+    //      in the last bits across PCG iterations, causing alpha to
+    //      diverge across ranks after enough iters. ordered_sum_bcast
+    //      (Gather + fixed-order long-double sum + Bcast) keeps the
+    //      reduction bit-deterministic.
+    const int m = static_cast<int>(y.size());
+
+    EigenMatrix K_dense;
+    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_dense,
+                                     /*serial_per_rank=*/true);
+    if (jitter_sigma2 > 0.0) {
+        K_dense.diagonal().array() += jitter_sigma2;
+    }
+    if (use_correction_) {
+        const double K_sum = K_dense.diagonal().sum();
+        const double denom =
+            1.0 / correction_eps_ - static_cast<double>(m) * m;
+        if (std::abs(denom) > 1e-30) {
+            const double corr = K_sum * K_sum / denom;
+            K_dense.diagonal().array() += corr;
+        }
+    }
+
+    int nprocs = 1;
+    int myrank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        nprocs = linalg::ScalapackState::instance().nprocs();
+        myrank = linalg::ScalapackState::instance().myrank();
+    }
+#endif
+    const int block_size = (m + nprocs - 1) / nprocs;
+    const int block_start = std::min(myrank * block_size, m);
+    const int block_end = std::min(block_start + block_size, m);
+    const int my_block = block_end - block_start;
+    Eigen::LLT<EigenMatrix> block_llt;
+    if (my_block > 0) {
+        block_llt.compute(
+            K_dense.block(block_start, block_start, my_block, my_block));
+    }
+
+    const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
+        return (K_dense * p).eval();
+    };
+    const auto apply_M_inv =
+        [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
+        Eigen::VectorXd z = Eigen::VectorXd::Zero(m);
+        if (my_block > 0) {
+            z.segment(block_start, my_block) =
+                block_llt.solve(r.segment(block_start, my_block));
+        }
+#ifdef GPR_LINALG_SCALAPACK
+        if (nprocs > 1) {
+            gpr::linalg::ordered_sum_bcast(z.data(), m);
+        }
+#endif
+        return z;
+    };
+
+    linalg::PCGSettings pcg_settings;
+    pcg_settings.rtol = 1e-12;
+    pcg_settings.max_iterations = static_cast<int>(2 * m);
+    auto pcg_result =
+        linalg::preconditioned_cg(apply_K, apply_M_inv, y, pcg_settings);
+    a = permuteTrainingVector(pcg_result.x);
+    b.resize(0);
+#else
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
+#endif
 }
 
 void GaussianProcessRegression::calculateMeanPrediction(
