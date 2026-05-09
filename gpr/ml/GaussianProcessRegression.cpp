@@ -3459,8 +3459,16 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     // + Eigen LLT on the rank's diagonal block. The PCG state (x, r, p, z)
     // is replicated; the inner products go through ordered_sum_bcast for
     // bit-deterministic reduction order across rank counts.
-    const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-    const int m = static_cast<int>(y_perm.size());
+    // Run PCG on unpermuted K and unpermuted y -- evaluateTrainingCovarianceMatrix
+    // builds K in the natural row order; y arrives unpermuted at this entry
+    // point. The cholesky path permutes both K and y so its alpha lives in
+    // permuted space; downstream calculatePotential then unpermutes via
+    // unpermuteVector(a, training_permutation_) before applying the
+    // accumulateCrossCovarianceMatVecLocal contraction. To preserve that
+    // contract from this PCG path, solve unpermuted (mathematically
+    // equivalent: alpha values are the same set, just reordered) then
+    // permute the result so cached `a` matches the permuted-space convention.
+    const int m = static_cast<int>(y.size());
 
     EigenMatrix K_dense;
     evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_dense,
@@ -3518,8 +3526,8 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     pcg_settings.rtol = 1e-12;
     pcg_settings.max_iterations = static_cast<int>(2 * m);
     auto pcg_result =
-        linalg::preconditioned_cg(apply_K, apply_M_inv, y_perm, pcg_settings);
-    a = pcg_result.x;
+        linalg::preconditioned_cg(apply_K, apply_M_inv, y, pcg_settings);
+    a = permuteTrainingVector(pcg_result.x);
     b.resize(0);  // Unused on the PCG path.
 #else
     calculateMeanPrediction(y);
