@@ -192,6 +192,7 @@ gpr_optim_sources = files(
     'gpr/ml/gp/Optimize.cpp',
     'gpr/ml/gp/RFF.cpp',
     'gpr/ml/gp/SVGD.cpp',
+    'gpr/ml/gp/Variance.cpp',
     'gpr/ml/NoiseGridSearch.cpp',
     'gpr/ml/SCG.cpp',
     'gpr/ml/BayesianModelAveraging.cpp',
