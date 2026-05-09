@@ -11,6 +11,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../LaplaceINLA.h"
+#include "../laplace/ScopedKernelState.h"
 #include "Helpers.h"
 
 #include <Eigen/Core>
