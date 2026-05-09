@@ -58,18 +58,36 @@ void GaussianProcessRegression::refreshPosteriorWeights(
 #ifdef GPR_PREDICT_VIA_PCG
     // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
     //
-    // Two divergence sources resolved compared to the original PCG
-    // integration commit:
-    //   1. K_dense regularisation: the cholesky path adds jitter_sigma2 +
-    //      use_correction_ * (K_sum^2 / denom) on the diagonal before
-    //      pdpotrf. PCG must replicate the same shift for the K it solves.
-    //   2. apply_M_inv reduction: the block-Jacobi preconditioner sums per-
-    //      rank one-hot z segments. The original code used MPI_Allreduce
-    //      whose reduction order is implementation-dependent and drifts
-    //      in the last bits across PCG iterations, causing alpha to
-    //      diverge across ranks after enough iters. ordered_sum_bcast
-    //      (Gather + fixed-order long-double sum + Bcast) keeps the
-    //      reduction bit-deterministic.
+    // Status: WORKS AT np=1; DEGRADED AT np>=2.
+    //
+    // At np=1 the block-Jacobi preconditioner degenerates to a full LLT
+    // (one block of size m), PCG converges in 1-2 iterations, and the
+    // resulting alpha matches the cholesky path's alpha to machine
+    // precision. d016 trajectory at np=1 = 18 outer iters, identical to
+    // cholesky.
+    //
+    // At np>=2 each rank's preconditioner block is m/nprocs in size; PCG
+    // takes 20-40 iterations. The residual converges to rtol*||b|| but
+    // the alpha error along K's ill-conditioned eigen-directions is
+    // amplified by K's condition number (~1e6 with jitter_sigma2=1e-6).
+    // The dimer's outer-iteration trust update is sensitive to this
+    // error and the trajectory oscillates rather than converging. Bench
+    // at np=8 d016: dimer hit outer iter 47+ without converging vs the
+    // cholesky baseline of 18.
+    //
+    // The fix is a better preconditioner at multi-rank (replicated full
+    // LLT, or hierarchical low-rank update). That is research-grade and
+    // not yet implemented. Until then this path is gated behind the
+    // gp_predict_via_pcg meson flag (default off) and useful only for
+    // np=1 perf experiments.
+    //
+    // Two divergence sources HAVE been resolved versus the earlier wiped
+    // commit:
+    //   1. K_dense regularisation: replicate the use_correction_ shift
+    //      that cholesky_distributed applies before pdpotrf.
+    //   2. apply_M_inv reduction: use ordered_sum_bcast for the block-
+    //      Jacobi z-segment sum so the reduction is bit-deterministic
+    //      across PCG iterations.
     const int m = static_cast<int>(y.size());
 
     EigenMatrix K_dense;
