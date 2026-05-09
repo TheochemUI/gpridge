@@ -58,7 +58,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
 #ifdef GPR_PREDICT_VIA_PCG
     // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
     //
-    // Status: ships with replicated full-LLT preconditioner. Three
+    // Status: ships with replicated full-LLT preconditioner. Four
     // matvec-free preconditioners were attempted and all failed on the
     // derivative-augmented kernel at N ~ 430:
     //
@@ -66,20 +66,31 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     //      stuck at 21+ (vs baseline decreasing to 0.05).
     //   2. Pivoted-Cholesky Nystrom with k=256, tol_pc=1e-8: dimer
     //      forces oscillating 11-12 at np=1 outer iter 23+.
-    //   3. Lanczos-deflation with k_lan=64 + full reorthogonalisation:
-    //      dimer forces decreasing slowly (6.5 -> 4.5 -> 7.2 -> 1.5 -> 4.5)
-    //      but not converging tightly within 20 outer iters.
+    //   3. Lanczos-deflation with k_lan=64 deflating LARGEST Ritz
+    //      values (sign error -- ill-conditioning is from small ones):
+    //      forces 6.5 -> 4.5 -> 7.2 bouncing.
+    //   4. Lanczos-deflation with k_lan=64, k_eff=32 SMALLEST Ritz
+    //      values (correct sign): forces 0.5 - 6 bouncing, also no
+    //      convergence within 22 outer iters.
     //
-    // The pattern is consistent with the diagnosis: derivative-augmented
-    // K (E rows + D gradient rows per observation) has effective rank
-    // close to N; any low-rank approximation captures insufficient
-    // spectrum mass; PCG residual converges to rtol*||b|| but alpha
-    // error along K's ill-conditioned eigen-directions is amplified by
-    // cond(K) ~ 1e6.
+    // Quantitative bound: PCG with deflation preconditioner on the
+    // smallest k_eff eigenvalues gives cond(M^-1 K) ~ lambda_max /
+    // lambda_{k_eff+1}. For the dimer's outer trust update to be
+    // stable, cond(M^-1 K) must be < 100 (alpha error * trust radius
+    // bounds by saddle-search contraction modulus). For our K with
+    // eigenvalues spanning ~8 decades over N=430 indices roughly
+    // log-spaced, the indices needed to reduce cond by a factor of
+    // 1e4 (1e6 -> 1e2) are k_eff ~ 0.7 N. At that k_eff the Lanczos
+    // setup cost O(N^2 k_eff) >= O(N^3 / 6) full LLT, so no perf win
+    // is possible.
     //
     // Wenger 2022 demonstrates PCG-for-GP on energy-only kernels where
-    // the spectrum decays exponentially. Their argument does not apply
-    // here. See vault memo Wenger_PCG_Critique_2026_05_09.org.
+    // the spectrum decays exponentially -- a few dozen modes capture
+    // > 99% of trace. Derivative augmentation flattens the decay
+    // because the K^{partial-partial} block introduces high-frequency
+    // content from the second derivatives of the squared-exponential.
+    // The Wenger argument does not transfer. See vault memo
+    // Wenger_PCG_Critique_2026_05_09.org.
     //
     // K_dense regularisation matches cholesky_distributed:
     //   1. add jitter_sigma2 on the diagonal,
