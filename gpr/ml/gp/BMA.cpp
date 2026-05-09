@@ -11,6 +11,7 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../BayesianModelAveraging.h"
 #include "../laplace/ScopedKernelState.h"
+#include "Helpers.h"
 
 #include <Eigen/Core>
 #include <cmath>
@@ -18,23 +19,7 @@
 
 namespace gpr {
 
-namespace {
-
-// Pack an (N_im * (D + 1)) flattened prediction vector into the
-// (E row vector, G matrix) layout that Observation expects, matching
-// the ColMajor reshape used elsewhere for MAP / Laplace outputs.
-void writeBMAOutput(const Eigen::VectorXd& flat, Index_t N_im, Index_t D,
-                    Observation& image1)
-{
-    image1.E.resize(1, N_im);
-    image1.E = Eigen::Map<const Eigen::RowVectorXd>(flat.data(), N_im);
-    image1.G.resize(N_im, D);
-    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
-                                              Eigen::Dynamic, Eigen::ColMajor>>(
-        flat.data() + N_im, N_im, D);
-}
-
-}  // namespace
+using detail::writeBMAOutput;
 
 bool GaussianProcessRegression::runBMAGrid(Observation& image1,
                                            BMAPrediction& pred_out)
