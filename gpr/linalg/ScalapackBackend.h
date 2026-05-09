@@ -123,14 +123,46 @@ inline bool cholesky_distributed(std::vector<double> C_dist, const int* desc,
     auto& st = ScalapackState::instance();
     st.initialize();
 
-    int info = 0;
-    int one = 1;
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
-    pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
+
+    // nprocs == 1: degenerate 1x1 grid; factor in place and clone to both
+    // caches.
+    if (st.nprocs() == 1) {
+        int info = 0;
+        int one = 1;
+        pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
+        if (info != 0) return false;
+        std::vector<double> buf_lin = C_dist;
+        st.cache_L(std::move(C_dist), local_desc, n);
+        st.cache_L_lin(std::move(buf_lin), local_desc, n);
+        L.resize(0, 0);
+        return true;
+    }
+
+    // ELPA-style determinism: redistribute the standard-grid C onto the
+    // linear (nprocs x 1) sub-context, factor there (pdpotrf reductions
+    // traverse ranks in fixed numerical order), then redistribute L back
+    // to the standard grid for downstream pdsyrk / inverse paths.
+    int desc_lin[9];
+    const int lr_lin = st.lin_local_rows(n);
+    const int lc_lin = st.lin_local_cols(n);
+    std::vector<double> buf_lin(
+        static_cast<size_t>(lr_lin) * lc_lin, 0.0);
+    st.make_lin_desc(n, n, desc_lin);
+    Cpdgemr2d(n, n, C_dist.data(), 1, 1, local_desc,
+              buf_lin.data(), 1, 1, desc_lin, st.context());
+
+    int info = 0;
+    int one = 1;
+    pdpotrf_("L", &n, buf_lin.data(), &one, &one, desc_lin, &info);
     if (info != 0) return false;
 
+    // Redistribute the deterministic L back to the standard grid.
+    Cpdgemr2d(n, n, buf_lin.data(), 1, 1, desc_lin,
+              C_dist.data(), 1, 1, local_desc, st.context());
     st.cache_L(std::move(C_dist), local_desc, n);
+    st.cache_L_lin(std::move(buf_lin), desc_lin, n);
     L.resize(0, 0);
     return true;
 }
