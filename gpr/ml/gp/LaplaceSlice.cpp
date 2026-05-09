@@ -36,6 +36,8 @@ namespace gpr {
 
 using detail::addConstantCovarianceBlock;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
+using detail::symmetrizeObservedInformation;
+using detail::writeBMAOutput;
 using detail::writePredictionVectorToObservation;
 
 bool GaussianProcessRegression::ensureSliceLaplacePosterior()
