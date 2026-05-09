@@ -13,12 +13,15 @@
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../FactorizedLikelihood.h"
 #include "../NoiseGridSearch.h"
+#include "LaplacePosteriorTypes.h"
 
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <unordered_set>
 #include <utility>
 
 namespace gpr {
@@ -735,9 +738,5 @@ void GaussianProcessRegression::optimizeFactorized(
     // Rebuild the model with optimal parameters using the full dataset
     updateModelWithFullData(observation);
 }
-
-
-
-} /* namespace gpr */
 
 }  // namespace gpr
