@@ -578,6 +578,16 @@ private:
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
                                             const Eigen::VectorXd& x_ind);
 
+    /// Assemble the regularised training covariance into a 2D
+    /// block-cyclic distributed buffer. Mirrors the K used by
+    /// decomposeCovarianceMatrixScalapack: per-tile cross-covariance +
+    /// jitter_sigma2 + (optional) use_correction_ shift on the
+    /// diagonal. Returns false if the assembly cannot run (size
+    /// mismatch with block_size, etc.). Used by the PCG predict path.
+    bool assembleRegularisedDistributedCovariance(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        std::vector<double>& cov_dist, int* desc);
+
     void assembleCrossCovarianceDistributed(const EigenMatrix& x1,
                                             const EigenMatrix& x2,
                                             const Eigen::VectorXd& x1_ind,
