@@ -183,6 +183,7 @@ gpr_optim_sources = files(
     'gpr/ml/GaussianProcessRegression.cpp',
     'gpr/ml/gp/BMA.cpp',
     'gpr/ml/gp/CovarianceAssembly.cpp',
+    'gpr/ml/gp/Decompose.cpp',
     'gpr/ml/gp/EnergyGradient.cpp',
     'gpr/ml/gp/Hessian.cpp',
     'gpr/ml/gp/INLA.cpp',
