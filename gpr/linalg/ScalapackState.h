@@ -12,6 +12,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdlib>
+#include <mutex>
 #include <vector>
 
 #include <mpi.h>
@@ -303,6 +304,17 @@ public:
     // call there).
     void make_desc(int m, int n, int* desc) const
     {
+        // desc_cache_ is mutable and shared across threads on this
+        // singleton state. Today's call sites are all outside any
+        // OpenMP region, but since the kernel-assembly hot path could
+        // legitimately be wrapped in #pragma omp parallel for in the
+        // future (per the day-1 par_unseq target), guard the cache
+        // read/write with a mutex so the latent hazard cannot
+        // silently corrupt the descriptor vector. The lock is
+        // uncontended on the serial path (one acquire per descinit_
+        // call, ~10 ns); under multi-threaded callers it serialises
+        // cache access without affecting the cached descinit_ output.
+        std::lock_guard<std::mutex> guard(desc_cache_mutex_);
         for (const auto& entry : desc_cache_) {
             if (entry.m == m && entry.n == n) {
                 std::copy_n(entry.desc, 9, desc);
@@ -699,6 +711,7 @@ private:
         int desc[9];
     };
     mutable std::vector<DescCacheEntry> desc_cache_;
+    mutable std::mutex desc_cache_mutex_;
 };
 
 }  // namespace linalg

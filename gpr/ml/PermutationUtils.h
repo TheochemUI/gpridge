@@ -60,6 +60,19 @@ inline StructuredPermutation buildObservationTiledPermutation(
     const Index_t n_blocks = static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
     const Index_t block_rows = n / n_blocks;
 
+    // Structural invariant: ind_Ddim is the augmented training-row index
+    // vector, so n = n_obs * (D + 1) and is exactly divisible by
+    // n_blocks = D + 1. If the caller passes a malformed vector
+    // (n % n_blocks != 0) the inner-loop count truncates and the
+    // subsequent inv_perm fill reads beyond p.perm; return an empty
+    // permutation so the caller's permute*/unpermute* path falls back
+    // to identity instead of touching uninitialised inv_perm slots.
+    if (block_rows * n_blocks != n) {
+        p.perm.clear();
+        p.inv_perm.assign(static_cast<size_t>(n), -1);
+        return p;
+    }
+
     for (Index_t row = 0; row < block_rows; ++row) {
         for (Index_t block = 0; block < n_blocks; ++block) {
             p.perm.push_back(block * block_rows + row);
