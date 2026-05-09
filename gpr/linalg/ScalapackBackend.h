@@ -84,20 +84,29 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     pdpotrf_("L", &n, buf_lin.data(), &one, &one, desc_lin, &info);
     if (info != 0) return false;
 
-    st.cache_L_lin(std::move(buf_lin), desc_lin, n);
-
     // Mirror the L factor back to the primary grid for downstream pdsyrk
     // and any caller that expects cached_L on the standard descriptor
-    // (e.g. ScalapackPDPotrfInverse, RFF normal-equation paths). The
-    // redistribution costs n^2 doubles of bandwidth, negligible relative
-    // to the factorisation itself.
+    // (e.g. ScalapackPDPotrfInverse, RFF normal-equation paths). At
+    // nprocs == 1 the linear and standard grids are identical 1x1
+    // layouts; cloning the buffer keeps both caches consistent without
+    // a Cpdgemr2d round-trip.
     int desc_std[9];
-    std::vector<double> buf_std =
-        st.scatter(EigenMatrix::Zero(n, n), n, n, desc_std);
-    Cpdgemr2d(n, n, st.cached_L_lin(), 1, 1, st.cached_L_lin_desc(),
-              buf_std.data(), 1, 1, desc_std, st.context());
-    st.cache_L(std::move(buf_std), desc_std, n);
+    if (st.nprocs() == 1) {
+        st.make_desc(n, n, desc_std);
+        std::vector<double> buf_std_copy = buf_lin;
+        st.cache_L(std::move(buf_std_copy), desc_std, n);
+    } else {
+        const int lr_std = st.local_rows(n);
+        const int lc_std = st.local_cols(n);
+        std::vector<double> buf_std(
+            static_cast<size_t>(lr_std) * lc_std, 0.0);
+        st.make_desc(n, n, desc_std);
+        Cpdgemr2d(n, n, buf_lin.data(), 1, 1, desc_lin,
+                  buf_std.data(), 1, 1, desc_std, st.context());
+        st.cache_L(std::move(buf_std), desc_std, n);
+    }
 
+    st.cache_L_lin(std::move(buf_lin), desc_lin, n);
     L.resize(0, 0);
     return true;
 }
