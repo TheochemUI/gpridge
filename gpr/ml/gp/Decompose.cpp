@@ -28,6 +28,7 @@
 
 namespace gpr {
 
+#ifdef GPR_LINALG_SCALAPACK
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {

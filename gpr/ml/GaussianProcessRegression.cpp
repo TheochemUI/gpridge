@@ -701,9 +701,6 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     }
 }
 
-#ifdef GPR_LINALG_SCALAPACK
-
-
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
