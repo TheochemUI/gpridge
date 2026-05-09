@@ -68,10 +68,25 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 
     const int n = static_cast<int>(C.rows());
 
-    // ELPA-style determinism: factor on the linear (nprocs x 1) sub-context
-    // first. With a single process column, pdpotrf's panel reductions
-    // traverse ranks 0..nprocs-1 in fixed order, producing an L factor that
-    // is bit-identical regardless of the primary 2D grid topology. The
+    // nprocs == 1: factor on the primary 1x1 grid. The linear sub-context
+    // is also 1x1, so determinism is automatic; skip the cross-context
+    // dance to avoid a buggy Cpdgemr2d round-trip on a degenerate grid.
+    if (st.nprocs() == 1) {
+        int desc[9];
+        std::vector<double> buf = st.scatter(C, n, n, desc);
+        int info = 0, one = 1;
+        pdpotrf_("L", &n, buf.data(), &one, &one, desc, &info);
+        if (info != 0) return false;
+        st.cache_L(buf, desc, n);
+        st.cache_L_lin(std::move(buf), desc, n);
+        L.resize(0, 0);
+        return true;
+    }
+
+    // ELPA-style determinism: factor on the linear (nprocs x 1) sub-context.
+    // With a single process column, pdpotrf's panel reductions traverse
+    // ranks 0..nprocs-1 in fixed order, producing an L factor that is
+    // bit-identical regardless of the primary 2D grid topology. The
     // alternative -- pdpotrf on the primary 2x2 grid -- emits an L whose
     // FP rounding shifts with every grid-shape change, which compounded
     // into an 8-iteration trajectory drift on the d016 PET-MAD fixture
@@ -84,28 +99,19 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     pdpotrf_("L", &n, buf_lin.data(), &one, &one, desc_lin, &info);
     if (info != 0) return false;
 
-    // Mirror the L factor back to the primary grid for downstream pdsyrk
-    // and any caller that expects cached_L on the standard descriptor
-    // (e.g. ScalapackPDPotrfInverse, RFF normal-equation paths). At
-    // nprocs == 1 the linear and standard grids are identical 1x1
-    // layouts; cloning the buffer keeps both caches consistent without
-    // a Cpdgemr2d round-trip.
+    // Mirror the L factor onto the primary grid for downstream pdsyrk and
+    // any caller that expects cached_L on the standard descriptor
+    // (ScalapackPDPotrfInverse, RFF normal-equation paths). The
+    // redistribution costs n^2 doubles of bandwidth, negligible relative
+    // to the factorisation itself.
+    const int lr_std = st.local_rows(n);
+    const int lc_std = st.local_cols(n);
+    std::vector<double> buf_std(static_cast<size_t>(lr_std) * lc_std, 0.0);
     int desc_std[9];
-    if (st.nprocs() == 1) {
-        st.make_desc(n, n, desc_std);
-        std::vector<double> buf_std_copy = buf_lin;
-        st.cache_L(std::move(buf_std_copy), desc_std, n);
-    } else {
-        const int lr_std = st.local_rows(n);
-        const int lc_std = st.local_cols(n);
-        std::vector<double> buf_std(
-            static_cast<size_t>(lr_std) * lc_std, 0.0);
-        st.make_desc(n, n, desc_std);
-        Cpdgemr2d(n, n, buf_lin.data(), 1, 1, desc_lin,
-                  buf_std.data(), 1, 1, desc_std, st.context());
-        st.cache_L(std::move(buf_std), desc_std, n);
-    }
-
+    st.make_desc(n, n, desc_std);
+    Cpdgemr2d(n, n, buf_lin.data(), 1, 1, desc_lin,
+              buf_std.data(), 1, 1, desc_std, st.context());
+    st.cache_L(std::move(buf_std), desc_std, n);
     st.cache_L_lin(std::move(buf_lin), desc_lin, n);
     L.resize(0, 0);
     return true;
@@ -271,6 +277,24 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     auto& st = ScalapackState::instance();
     const int m = static_cast<int>(b.size());
 
+    // nprocs == 1: linear and standard contexts are both 1x1; use the
+    // standard cache to avoid mismatched descriptors at the degenerate
+    // grid.
+    if (st.nprocs() == 1) {
+        if (!st.has_cached_L() || st.cached_n() != m) {
+            int desc[9];
+            std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+            st.cache_L(std::move(Lbuf), desc, m);
+        }
+        int desc_b[9], ncols = 1, one = 1;
+        std::vector<double> b_buf = st.scatter_colvector_root(b, m, desc_b);
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
+                st.cached_L(), &one, &one, st.cached_L_desc(),
+                b_buf.data(), &one, &one, desc_b);
+        return st.gather_colvector_root(b_buf.data(), desc_b, m);
+    }
+
     // Route through the linear (nprocs x 1) sub-context so pdtrsm's
     // back-substitution traverses ranks 0..nprocs-1 in numerical order.
     // Each rank owns disjoint row blocks of x; the inner sum
@@ -299,6 +323,21 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
 {
     auto& st = ScalapackState::instance();
     const int m = static_cast<int>(b.size());
+
+    if (st.nprocs() == 1) {
+        if (!st.has_cached_L() || st.cached_n() != m) {
+            int desc[9];
+            std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+            st.cache_L(std::move(Lbuf), desc, m);
+        }
+        int desc_b[9], ncols = 1, one = 1;
+        std::vector<double> x_buf = st.scatter_colvector_root(b, m, desc_b);
+        double alpha = 1.0;
+        pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
+                st.cached_L(), &one, &one, st.cached_L_desc(),
+                x_buf.data(), &one, &one, desc_b);
+        return st.gather_colvector_root(x_buf.data(), desc_b, m);
+    }
 
     if (!st.has_cached_L_lin() || st.cached_lin_n() != m) {
         int desc_lin[9];
