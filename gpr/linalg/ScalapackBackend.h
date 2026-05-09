@@ -252,15 +252,18 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
+    // Use the Bcast+pack scatter and Gather+sum gather helpers instead
+    // of Cpdgemr2d for the (m x 1) RHS. mpiP at np=16 showed the round
+    // trip Cpdgemr2d for a single-column matrix descriptor was the
+    // dominant Recv-count contributor; the lighter helpers replace one
+    // many-to-many redistribute with one Bcast + one Gather.
     int desc_b[9], ncols = 1, one = 1;
-    EigenMatrix B = b;
-    std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
+    std::vector<double> b_buf = st.scatter_colvector_root(b, m, desc_b);
     double alpha = 1.0;
     pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
             st.cached_L(), &one, &one, st.cached_L_desc(),
             b_buf.data(), &one, &one, desc_b);
-    EigenMatrix X = st.gather(b_buf.data(), desc_b, m, ncols);
-    return X.col(0);
+    return st.gather_colvector_root(b_buf.data(), desc_b, m);
 }
 
 inline Eigen::VectorXd back_solve(const EigenMatrix& L,
@@ -276,14 +279,12 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     }
 
     int desc_b[9], ncols = 1, one = 1;
-    EigenMatrix B = b;
-    std::vector<double> x_buf = st.scatter(B, m, ncols, desc_b);
+    std::vector<double> x_buf = st.scatter_colvector_root(b, m, desc_b);
     double alpha = 1.0;
     pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
             st.cached_L(), &one, &one, st.cached_L_desc(),
             x_buf.data(), &one, &one, desc_b);
-    EigenMatrix X = st.gather(x_buf.data(), desc_b, m, ncols);
-    return X.col(0);
+    return st.gather_colvector_root(x_buf.data(), desc_b, m);
 }
 
 inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
