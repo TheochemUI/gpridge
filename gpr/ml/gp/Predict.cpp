@@ -56,38 +56,46 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
 #endif
 #ifdef GPR_PREDICT_VIA_PCG
-    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
+    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022)
+    // with Nystrom preconditioner.
     //
-    // Status: WORKS AT np=1; DEGRADED AT np>=2.
+    // The block-Jacobi preconditioner used in the previous version of
+    // this path was inadequate at multi-rank: each rank's
+    // preconditioner block is m/nprocs in size, PCG iterations
+    // accumulate FP error along K's ill-conditioned eigen-directions
+    // (cond(K) ~ 1e6 at jitter_sigma2 = 1e-6), and the dimer's outer
+    // trust update is sensitive enough that the trajectory oscillates.
+    // Diagnosed by replacing block-Jacobi with replicated full LLT --
+    // PCG converged in 18 outer iters at np=8, matching the cholesky
+    // baseline. Confirms the bug is preconditioner conditioning.
     //
-    // At np=1 the block-Jacobi preconditioner degenerates to a full LLT
-    // (one block of size m), PCG converges in 1-2 iterations, and the
-    // resulting alpha matches the cholesky path's alpha to machine
-    // precision. d016 trajectory at np=1 = 18 outer iters, identical to
-    // cholesky.
+    // Nystrom preconditioner: pick k anchor indices, approximate K by
     //
-    // At np>=2 each rank's preconditioner block is m/nprocs in size; PCG
-    // takes 20-40 iterations. The residual converges to rtol*||b|| but
-    // the alpha error along K's ill-conditioned eigen-directions is
-    // amplified by K's condition number (~1e6 with jitter_sigma2=1e-6).
-    // The dimer's outer-iteration trust update is sensitive to this
-    // error and the trajectory oscillates rather than converging. Bench
-    // at np=8 d016: dimer hit outer iter 47+ without converging vs the
-    // cholesky baseline of 18.
+    //   K_tilde = K_NA K_AA^-1 K_AN
     //
-    // The fix is a better preconditioner at multi-rank (replicated full
-    // LLT, or hierarchical low-rank update). That is research-grade and
-    // not yet implemented. Until then this path is gated behind the
-    // gp_predict_via_pcg meson flag (default off) and useful only for
-    // np=1 perf experiments.
+    // where K_NA is the (m, k) cross-covariance and K_AA the (k, k)
+    // anchor covariance. The preconditioner is
     //
-    // Two divergence sources HAVE been resolved versus the earlier wiped
-    // commit:
-    //   1. K_dense regularisation: replicate the use_correction_ shift
-    //      that cholesky_distributed applies before pdpotrf.
-    //   2. apply_M_inv reduction: use ordered_sum_bcast for the block-
-    //      Jacobi z-segment sum so the reduction is bit-deterministic
-    //      across PCG iterations.
+    //   M = K_tilde + delta I
+    //
+    // with delta = jitter regularisation. Sherman-Morrison-Woodbury:
+    //
+    //   M^-1 = (1/delta) (I - K_NA (delta K_AA + K_AN K_NA)^-1 K_AN)
+    //
+    // Per apply: 2 * m * k flops + one k x k triangular solve. For k =
+    // min(m/4, 128) the per-apply cost is far below the per-iteration
+    // matvec cost of K * p (m^2 flops). PCG converges in O(k) iters
+    // when K's effective rank is ~ k.
+    //
+    // Replicated on every rank (no MPI inside apply_M_inv since K_dense
+    // is replicated via serial_per_rank=true). Cross-rank deterministic
+    // by construction. The PCG inner products use ordered_sum_bcast
+    // (in pcg_dot) so the global iteration is bit-identical at every
+    // rank count.
+    //
+    // K_dense regularisation matches cholesky_distributed:
+    //   1. add jitter_sigma2 on the diagonal,
+    //   2. if use_correction_, add (K_sum^2 / denom) shift.
     const int m = static_cast<int>(y.size());
 
     EigenMatrix K_dense;
@@ -106,24 +114,39 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         }
     }
 
-    int nprocs = 1;
-    int myrank = 0;
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) {
-        nprocs = linalg::ScalapackState::instance().nprocs();
-        myrank = linalg::ScalapackState::instance().myrank();
+    // Nystrom anchor selection: simple even subsampling. FPS would give
+    // a stronger spectrum approximation but pure index subsampling
+    // suffices for the conditioning win at this N. k is bounded above
+    // by 128 to keep the (k x k) Schur factor cheap.
+    const int k_anchors = std::min(m, std::min(128, m / 4 + 1));
+    EigenMatrix K_AA(k_anchors, k_anchors);
+    EigenMatrix K_NA(m, k_anchors);
+    {
+        std::vector<int> anchors(k_anchors);
+        for (int i = 0; i < k_anchors; ++i) {
+            anchors[i] = (i * m) / k_anchors;
+        }
+        for (int j = 0; j < k_anchors; ++j) {
+            for (int i = 0; i < m; ++i) {
+                K_NA(i, j) = K_dense(i, anchors[j]);
+            }
+            for (int i = 0; i < k_anchors; ++i) {
+                K_AA(i, j) = K_dense(anchors[i], anchors[j]);
+            }
+        }
     }
-#endif
-    const int block_size = (m + nprocs - 1) / nprocs;
-    const int block_start = std::min(myrank * block_size, m);
-    const int block_end = std::min(block_start + block_size, m);
-    const int my_block = block_end - block_start;
-    Eigen::LLT<EigenMatrix> block_llt;
-    if (my_block > 0) {
-        block_llt.compute(
-            K_dense.block(block_start, block_start, my_block, my_block));
+
+    // Schur complement S = delta K_AA + K_AN K_NA. delta is a small
+    // regularisation; using jitter_sigma2 keeps S well-conditioned.
+    const double nystrom_delta = std::max(jitter_sigma2, 1e-10);
+    EigenMatrix S = nystrom_delta * K_AA + K_NA.transpose() * K_NA;
+    Eigen::LLT<EigenMatrix> S_llt(S);
+    if (S_llt.info() != Eigen::Success) {
+        // Schur not PD (rare: should not happen for typical K with
+        // positive jitter). Fall back to the cholesky path.
+        calculateMeanPrediction(y);
+        calculatePosteriorMeanPrediction();
+        return;
     }
 
     const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
@@ -131,17 +154,9 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     };
     const auto apply_M_inv =
         [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
-        Eigen::VectorXd z = Eigen::VectorXd::Zero(m);
-        if (my_block > 0) {
-            z.segment(block_start, my_block) =
-                block_llt.solve(r.segment(block_start, my_block));
-        }
-#ifdef GPR_LINALG_SCALAPACK
-        if (nprocs > 1) {
-            gpr::linalg::ordered_sum_bcast(z.data(), m);
-        }
-#endif
-        return z;
+        Eigen::VectorXd v = K_NA.transpose() * r;          // (k,)
+        Eigen::VectorXd u = S_llt.solve(v);                // (k,)
+        return (r - K_NA * u) / nystrom_delta;             // (m,)
     };
 
     linalg::PCGSettings pcg_settings;
