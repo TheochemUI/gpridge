@@ -15,8 +15,11 @@
 #include "DistanceHwy.h"
 #endif
 
+#include <atomic>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <map>
 
 #ifdef USE_OPENMP
@@ -26,6 +29,37 @@
 #ifdef USE_HIGHS
 #include "Highs.h"
 #endif
+
+namespace {
+struct DistCacheCounters {
+    std::atomic<long long> sq_calls{0};
+    std::atomic<long long> sq_hits{0};
+    std::atomic<long long> sq_misses_cache_invalid{0};
+    std::atomic<long long> sq_misses_shape{0};
+    std::atomic<long long> slice_calls{0};
+    std::atomic<long long> slice_invalid{0};
+    std::atomic<long long> cache_builds{0};
+
+    ~DistCacheCounters()
+    {
+        if (std::getenv("GPR_DIST_CACHE_STATS")) {
+            std::fprintf(
+                stderr,
+                "[dist-cache] builds=%lld sq_calls=%lld sq_hits=%lld "
+                "sq_invalid=%lld sq_shape_miss=%lld slice_calls=%lld "
+                "slice_invalid=%lld\n",
+                cache_builds.load(), sq_calls.load(), sq_hits.load(),
+                sq_misses_cache_invalid.load(), sq_misses_shape.load(),
+                slice_calls.load(), slice_invalid.load());
+        }
+    }
+};
+DistCacheCounters& dist_counters()
+{
+    static DistCacheCounters c;
+    return c;
+}
+}
 
 namespace aux {
 
@@ -777,6 +811,7 @@ void Distance::cacheInverseDistances(const gpr::Coord& x1,
                                      const gpr::Coord& x2,
                                      const gpr::AtomsConfiguration& conf_info)
 {
+    dist_counters().cache_builds.fetch_add(1, std::memory_order_relaxed);
     cache_.clear();
     cache_.n1 = x1.rows();
     cache_.n2 = x2.rows();
@@ -912,12 +947,21 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
                                   const gpr::FieldMatrixd& lengthscale,
                                   gpr::FieldMatrixd& dist_sq)
 {
+    dist_counters().sq_calls.fetch_add(1, std::memory_order_relaxed);
     if (!cache_.valid || cache_.n1 != x1.rows() || cache_.n2 != x2.rows()) {
+        if (!cache_.valid) {
+            dist_counters().sq_misses_cache_invalid.fetch_add(
+                1, std::memory_order_relaxed);
+        } else {
+            dist_counters().sq_misses_shape.fetch_add(
+                1, std::memory_order_relaxed);
+        }
         // Fallback: compute via dist_at then square
         dist_at(x1, x2, conf_info, lengthscale, dist_sq);
         dist_sq.array() *= dist_sq.array();
         return;
     }
+    dist_counters().sq_hits.fetch_add(1, std::memory_order_relaxed);
 
     Eigen::Index n1 = cache_.n1;
     Eigen::Index n2 = cache_.n2;
@@ -990,10 +1034,12 @@ void Distance::dist_at_cached_sq_slice(Eigen::Index r1_offset,
     // indices identify what the caller wants and require the cache to be
     // in scope. Bench-then-keep gate; revert if the cache invariant is
     // violated.
+    dist_counters().slice_calls.fetch_add(1, std::memory_order_relaxed);
     if (!cache_.valid || r1_offset < 0 || r2_offset < 0 ||
         r1_offset + r1_count > cache_.n1 ||
         r2_offset + r2_count > cache_.n2 ||
         cache_.pair_types.empty()) {
+        dist_counters().slice_invalid.fetch_add(1, std::memory_order_relaxed);
         // Conservative empty fill: callers can detect via dist_sq.size()==0
         // and fall back to the full dist_at_cached_sq (which itself
         // handles cache-invalid by recomputing).
