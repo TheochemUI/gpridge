@@ -534,7 +534,7 @@ TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
     const std::string stderr_output = testing::internal::GetCapturedStderr();
 
     EXPECT_TRUE(stderr_output.empty()) << stderr_output;
-    EXPECT_FALSE(gpr_model.failedOptimizer);
+    EXPECT_FALSE(gpr_model.failedOptim());
 }
 
 TEST(ScalapackScalingEnvTest, BenchmarkUncertaintyModeParsesLaplace)

@@ -515,7 +515,7 @@ TEST_F(GaussianProcessRegressionTest,
 
     final_parameters = reg.getSexpAtCovarianceFunction().combineParameters();
 
-    EXPECT_TRUE(reg.failedOptimizer);
+    EXPECT_TRUE(reg.failedOptim());
     ASSERT_EQ(initial_parameters.size(), final_parameters.size());
     for (Eigen::Index i = 0; i < initial_parameters.size(); ++i) {
         EXPECT_DOUBLE_EQ(initial_parameters(i), final_parameters(i));
