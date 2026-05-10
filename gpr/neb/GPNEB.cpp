@@ -243,9 +243,15 @@ void applyQuickMinStep(NEBPath& path, std::vector<Eigen::VectorXd>& velocities,
 
 // Pick the oracle-eval target. With a calibrated variance estimator
 // (LAPLACE / LAPLACE_SLICE / EB / SVGD with non-MAP variance) probe
-// each intermediate image's GP-relaxed position and pick max-variance.
-// Otherwise fall back to max-NEB-force on the GP-predicted forces --
-// the same heuristic the plain OIE branch uses without an estimator.
+// each intermediate image's GP-relaxed position. With a calibrated
+// variance estimator, use Upper Confidence Bound (UCB) acquisition:
+//   score(i) = |F_NEB(i)| + ucb_kappa * sqrt(var(i))
+// which balances exploitation (force magnitude favours the saddle
+// region) against exploration (variance favours unsampled regions).
+// Pure variance picks the most-uncertain image regardless of where
+// the saddle is, which leaves the algorithm exploring forever in
+// small training sets where every unsampled image looks uncertain.
+// Without a variance estimator (MAP mode) fall back to max-NEB-force.
 int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
                    gpr::GaussianProcessRegression& gp)
 {
@@ -256,23 +262,21 @@ int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
     int best = 1;
     double best_score = -std::numeric_limits<double>::infinity();
     for (int i = 1; i < n_im - 1; ++i) {
-        double score;
+        const double force_mag = path.nebForce(i).norm();
+        double score = force_mag;
         if (use_variance) {
-            // Single-image probe: 1xD positions in, variance in
-            // probe.E(0,0). calculateVarianceDispatched falls back to
-            // MAP variance when LAPLACE preconditions fail, so this
-            // path is always safe.
             gpr::Observation probe;
             probe.R.resize(1, path.image(i).positions.size());
             for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
                 probe.R(0, j) = path.image(i).positions(j);
             }
             gp.calculateVarianceDispatched(probe);
-            score = (probe.E.size() > 0) ? std::abs(probe.E(0, 0))
-                                         : path.nebForce(i).norm();
-            if (!std::isfinite(score)) score = path.nebForce(i).norm();
-        } else {
-            score = path.nebForce(i).norm();
+            const double var =
+                (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
+            const double sigma =
+                (std::isfinite(var) && var > 0.0) ? std::sqrt(var) : 0.0;
+            score = force_mag + config.ucb_kappa * sigma;
+            if (!std::isfinite(score)) score = force_mag;
         }
         if (score > best_score) {
             best_score = score;
