@@ -992,7 +992,7 @@ private:
     // failedOptimizer with the cap active we drop the cap once and
     // retry with the full max_iter budget; persistent failure flows to
     // the existing FPS-history retry loop.
-    int warm_start_max_iter_ = 3;
+    int warm_start_max_iter_ = 2;
     bool warm_start_recently_failed_ = false;
     bool prev_optimization_succeeded_ = false;
 
