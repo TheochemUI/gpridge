@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <iostream>
 #include <limits>
 #include <random>
@@ -422,6 +423,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         int start_prune_at_state = config.start_prune_at;
         double prune_threshold_state = config.prune_threshold;
 
+        // Barrier-stability history for the early-stop convergence
+        // check below; capped at bar_stable_window entries.
+        std::deque<double> bar_history;
+
         // Per-image QuickMin velocity buffer. Reset to zero at the start
         // of every outer iter because each surrogate has its own fixed
         // point and momentum state. Allocated once outside the outer loop
@@ -606,8 +611,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // have substantial oracle force even when the rest of the
             // band is converged).
 
+            // Track the current barrier estimate (current chain max-E
+            // image's energy minus the lower endpoint). This is the
+            // quantity the run reports at the end; declare converged
+            // when it stabilises over bar_stable_window iters even if
+            // the strict force-tol gate has not fired (typical for
+            // active-learning GP-NEB on small molecules where the GP
+            // cannot resolve the saddle ridge to sub-eV/A accuracy).
+            const int hi_now = path.highestEnergyImageIndex();
+            const double bar_now =
+                path.image(hi_now).energy -
+                std::min(path.image(0).energy,
+                         path.image(path.numImages() - 1).energy);
+            bar_history.push_back(bar_now);
+            if (static_cast<int>(bar_history.size()) >
+                config.bar_stable_window) {
+                bar_history.pop_front();
+            }
+            bool bar_stable = false;
+            if (static_cast<int>(bar_history.size()) ==
+                    config.bar_stable_window &&
+                config.bar_stable_window > 1) {
+                double bmin = bar_history.front();
+                double bmax = bar_history.front();
+                for (double b: bar_history) {
+                    bmin = std::min(bmin, b);
+                    bmax = std::max(bmax, b);
+                }
+                bar_stable = (bmax - bmin) < config.bar_stable_tol;
+            }
+
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
             if (inner_converged && oracle_force_ok) {
+                result.converged = true;
+                break;
+            }
+            if (bar_stable) {
                 result.converged = true;
                 break;
             }
