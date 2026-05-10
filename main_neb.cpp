@@ -26,6 +26,8 @@
 
 #include "gpr/Enums.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/Session.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/H5Dump.h"
@@ -83,6 +85,10 @@ struct CliArgs {
     double spring_constant_min = -1.0;     // --spring-constant-min
                                            // (k_min for variable spring;
                                            //  < 0 = derive 0.1 * k_max)
+    bool use_mmf = false;                  // --use-mmf  (run dimer-style
+                                           //  refinement on the climbing
+                                           //  image after the NEB phase)
+    int mmf_max_phases = 20;               // --mmf-max-phases
     bool use_idpp = true;                  // --idpp
     int evals_per_iter = 1;                // --oie-evals
     unsigned int seed = 42;                // --seed
@@ -159,6 +165,10 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--spring-constant-min") == 0)
             a.spring_constant_min =
                 std::atof(next("--spring-constant-min"));
+        else if (std::strcmp(argv[i], "--use-mmf") == 0)
+            a.use_mmf = bopt(next("--use-mmf"));
+        else if (std::strcmp(argv[i], "--mmf-max-phases") == 0)
+            a.mmf_max_phases = std::atoi(next("--mmf-max-phases"));
         else if (std::strcmp(argv[i], "--idpp") == 0)
             a.use_idpp = bopt(next("--idpp"));
         else if (std::strcmp(argv[i], "--oie-evals") == 0)
@@ -577,18 +587,38 @@ int main(int argc, char** argv)
     (void)cli.variance_accept_tau_relative;
 
     auto t_start = std::chrono::steady_clock::now();
-    auto result = gpr::neb::gpNEB(oracle, reactant.positions,
-                                  product.positions, cli.n_images, config);
+
+    // OCINEB controller: NEB + optional dimer refinement on the
+    // climbing image, sharing a single ActiveLearningSession so the
+    // dimer phase warm-starts on the NEB's accumulated training_obs.
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = config.gp_setup;
+
+    gpr::neb::OCINEBConfig oci_config;
+    oci_config.use_mmf = cli.use_mmf;
+    oci_config.dimer_max_phases = cli.mmf_max_phases;
+
+    auto oci = gpr::neb::runOCINEB(oracle, reactant.positions,
+                                   product.positions, cli.n_images, config,
+                                   oci_config, session);
+    auto& result = oci.neb_result;
     auto t_end = std::chrono::steady_clock::now();
     double elapsed_s = std::chrono::duration<double>(t_end - t_start).count();
 
     std::cout << "Elapsed time: " << elapsed_s << "s\n";
     std::cout << "Outer relaxation iteration: " << result.outer_iterations
               << "\n";
-    std::cout << "Oracle calls: " << result.oracle_calls << "\n";
-    std::cout << "Barrier energy (eV): " << result.barrier_energy << "\n";
+    const int total_oracle =
+        result.oracle_calls + oci.dimer_oracle_calls;
+    std::cout << "Oracle calls: " << total_oracle
+              << "  (neb=" << result.oracle_calls
+              << ", dimer=" << oci.dimer_oracle_calls << ")\n";
+    std::cout << "Barrier energy (eV): " << oci.barrier_energy << "\n";
     std::cout << "Max-energy image index: " << result.max_energy_image << "\n";
-    std::cout << "Converged: " << (result.converged ? "yes" : "no") << "\n";
+    const bool overall_converged =
+        oci.dimer_ran ? oci.dimer_converged : result.converged;
+    std::cout << "Converged: " << (overall_converged ? "yes" : "no")
+              << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
 
     // HDF5 single-writer: only rank 0 performs the filesystem side effect.
     // Other MPI ranks wait below before finalizing MPI.
