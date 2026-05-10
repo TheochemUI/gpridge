@@ -7,7 +7,14 @@ channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 [pypi-options]
+# Default CPU torch; the gpu-cuda feature overrides this with cu121
+# wheels for the A100 GPU runs.
 extra-index-urls = ["https://download.pytorch.org/whl/cpu"]
+# Allow the resolver to pick between PyPI / CPU index / CUDA index
+# packages by best version match, not by index order. Required for
+# the gpu-cuda feature's cu121 torch to override the default CPU
+# torch in the gpu-scalapack solve group.
+index-strategy = "unsafe-best-match"
 
 [tasks]
 apalache-scg-curvature = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/scg_curvature_mode.cfg docs/verification/scg_curvature_mode.tla" }
@@ -38,6 +45,9 @@ python = {features = ["python"]}
 proofs = {features = ["proofs"]}
 scalapack = {features = ["scalapack"], solve-group = "default"}
 scalapack-cutlass = {features = ["scalapack", "cutlass"], solve-group = "default"}
+# scalapack + CUDA-built torch wheels, separate solve group so the
+# CPU torch (default scalapack) can coexist on the same checkout.
+gpu-scalapack = {features = ["scalapack", "gpu-cuda"], solve-group = "gpu"}
 symbolic = {features = ["sympy_derivation"]}
 
 [feature.analysis.dependencies]
@@ -130,6 +140,24 @@ bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 cutlass = ">=4.4.2,<5"
 cuda-nvcc = ">=13,<14"
 ninja = ">=1.13,<2"
+
+# Bring CUDA wheels of torch / metatomic-torch / metatensor-torch /
+# vesin-torch into a scalapack-superset env. Combine with feature
+# .scalapack via the `gpu-scalapack` env entry. The pypi-options
+# block on this feature overrides the default CPU index.
+[feature.gpu-cuda.pypi-options]
+extra-index-urls = ["https://download.pytorch.org/whl/cu121"]
+
+[feature.gpu-cuda.pypi-dependencies]
+torch = ">=2.7.1, <3"
+# metatomic / metatensor / vesin redeclare here to make the resolver
+# pick CUDA-compatible wheels at the same version pin as feature
+# .scalapack uses.
+metatomic-torch = ">=0.1.2, <0.2"
+metatensor-torch = ">=0.8.4, <0.9"
+metatensor = ">=0.2.0, <0.3"
+vesin-torch = ">=0.3.7, <0.4"
+vesin = ">=0.3.7, <0.4"
 
 [feature.cutlass.tasks]
 test-cutlass-gemm = { cmd = "CUDA_PATH=$CONDA_PREFIX meson setup bld-cutlass-gemm --wipe -Dwith_tests=true -Duse_hdf5=false -Duse_capnp=false -Ddo_install=false -Duse_cutlass=true -Dcutlass_include_dir=$CONDA_PREFIX/include -Dcutlass_cuda_arch=89 && meson compile -C bld-cutlass-gemm test_cutlass_gemm && meson test -C bld-cutlass-gemm test_cutlass_gemm --print-errorlogs" }
