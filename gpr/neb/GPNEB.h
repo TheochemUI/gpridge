@@ -77,7 +77,22 @@ struct GPNEBConfig {
     double inner_step_size = 0.01;    // steepest descent step on GP surface
     double spring_constant = 0.1;
     bool climbing_image = true;
-    double ci_activation_tol = 0.5;   // activate CI when max_f < this
+    double ci_activation_tol = 0.5;   // legacy force-gate (unused now)
+
+    // Uncertainty-convergence threshold (variance, eV^2). Drives
+    // the Acq. 2 phase switch:
+    //   Phase 1 (max chain variance > unc_convergence): the
+    //     picker selects the image with highest GP posterior
+    //     variance ("explore"). Oracle evaluations drive variance
+    //     down across the chain.
+    //   Phase 2 (max chain variance <= unc_convergence): the
+    //     picker locks onto the current highest-energy image, the
+    //     climbing-image flag is on at that image, and the
+    //     oracle's job is to drive the force at that single image
+    //     below conv_tol ("exploit").
+    // Default 0.0025 eV^2 ~ 0.05 eV posterior std, the standard
+    // chemical-accuracy uncertainty band.
+    double unc_convergence = 0.0025;
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
