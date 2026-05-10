@@ -84,6 +84,7 @@ struct CliArgs {
     int evals_per_iter = 1;                // --oie-evals
     unsigned int seed = 42;                // --seed
     const char* output = "gpr_neb_out.h5"; // --output
+    std::string device = "cpu";            // --device cpu|cuda  (metatomic)
 
     // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
     // The gprn binary forwards each of these onto the GP-OIE GPNEBConfig
@@ -160,6 +161,8 @@ CliArgs parseCli(int argc, char** argv)
             a.seed = static_cast<unsigned int>(std::atoi(next("--seed")));
         else if (std::strcmp(argv[i], "--output") == 0)
             a.output = next("--output");
+        else if (std::strcmp(argv[i], "--device") == 0)
+            a.device = next("--device");
         // --- Mirror of gprd CLI flags (see main.cpp parseCli) ----------
         else if (std::strcmp(argv[i], "--uncertainty-mode") == 0)
             a.uncertainty_mode = next("--uncertainty-mode");
@@ -509,7 +512,7 @@ int main(int argc, char** argv)
             configureMetatomicTorchThreads();
             rgpot::MetatomicConfig mcfg;
             mcfg.model_path = cli.model_path;
-            mcfg.device = "cpu";
+            mcfg.device = cli.device;
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::MetatomicPot>(mcfg));
         }

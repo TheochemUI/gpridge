@@ -269,6 +269,7 @@ struct CliArgs {
     const char* orient_file = nullptr; // --orient direction.dat
     const char* model_path = nullptr;  // --model path/to/model.pt
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
+    std::string device = "cpu";        // --device cpu|cuda  (metatomic backend)
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
@@ -344,6 +345,8 @@ CliArgs parseCli(int argc, char** argv)
             args.model_path = argv[++i];
         else if (std::strcmp(argv[i], "--potential") == 0 && i + 1 < argc)
             args.potential = argv[++i];
+        else if (std::strcmp(argv[i], "--device") == 0 && i + 1 < argc)
+            args.device = argv[++i];
         else if (std::strcmp(argv[i], "--curvature-mode") == 0 && i + 1 < argc)
             args.curvature_mode = argv[++i];
         else if (std::strcmp(argv[i], "--uncertainty-mode") == 0 && i + 1 < argc)
@@ -619,7 +622,7 @@ int main(int argc, char** argv)
             configureMetatomicTorchThreads();
             rgpot::MetatomicConfig mcfg;
             mcfg.model_path = cli.model_path;
-            mcfg.device = "cpu";
+            mcfg.device = args.device;
             rgpot::MetatomicPot mpot(mcfg);
             auto potential = pot::PotentialWrapper::from_rgpot(mpot);
             atomic_dimer.execute(potential);
