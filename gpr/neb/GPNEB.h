@@ -78,6 +78,16 @@ struct GPNEBConfig {
     double spring_constant = 0.1;
     bool climbing_image = true;
     double ci_activation_tol = 0.5;   // activate CI when max_f < this
+    int ci_activation_min_iter = 10;  // OR after this many outer iters
+                                      // (whichever comes first). The
+                                      // force-tol gate alone never
+                                      // fires for small-system GP-NEB
+                                      // because the GP cannot resolve
+                                      // the saddle ridge to sub-eV/A
+                                      // accuracy without a CI-driven
+                                      // sample there first; the time
+                                      // gate guarantees the chain
+                                      // eventually climbs.
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
