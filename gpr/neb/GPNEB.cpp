@@ -595,31 +595,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
-            // Chain-wide max NEB force after the GP relaxation step.
-            // This is the proxy "the band as a whole is relaxed" that
-            // drives climbing-image activation. Using only the worst-
-            // picked image's oracle force biases against activation
-            // when the picker is exploring (UCB picks high-uncertainty
-            // images that always have non-trivial force).
-            double max_chain_force = 0.0;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                max_chain_force =
-                    std::max(max_chain_force, path.nebForce(i).norm());
-            }
+            // max_inner is the max GP NEB-force across all
+            // intermediate images on the GP-relaxed chain at the end
+            // of the inner loop (every image's force computed from
+            // the GP surrogate). It is the right proxy for "the band
+            // as a whole has relaxed on the surrogate", which is when
+            // climbing should kick in. Using the worst-PICKED image's
+            // oracle force biases against activation when the picker
+            // is exploring (UCB picks high-variance images that still
+            // have substantial oracle force even when the rest of the
+            // band is converged).
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
             if (inner_converged && oracle_force_ok) {
                 result.converged = true;
                 break;
             }
-            // Climbing image: activate once the relaxed chain's max NEB
-            // force drops below ci_activation_tol; thereafter reassign
-            // the marker to the current max-energy image at every outer
-            // iter. Locking the marker at activation lets the climb
-            // force keep inverting parallel force on an image that the
-            // path has since left behind, which destabilises the path.
+            // Climbing image: activate once the GP-relaxed chain's max
+            // NEB force (across all images, GP-predicted) drops below
+            // ci_activation_tol; thereafter reassign the marker to the
+            // current max-energy image at every outer iter.
             if (config.climbing_image && !ci_active &&
-                max_chain_force < config.ci_activation_tol) {
+                std::isfinite(max_inner) &&
+                max_inner < config.ci_activation_tol) {
                 ci_active = true;
             }
             if (config.climbing_image && ci_active) {
@@ -641,7 +639,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::cout << "[gp_oie] outer=" << outer
                           << " inner=" << inner
                           << " max_gp_F=" << max_inner
-                          << " max_chain_F=" << max_chain_force
                           << " max_oracle_F=" << max_oracle_force
                           << " worst=" << worst_idx
                           << " ci=" << (ci_active ? 1 : 0)
