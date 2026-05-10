@@ -107,6 +107,21 @@ struct GPNEBConfig {
     int max_inner_iter_gp = 50;       // GP-OIE inner relaxation steps
     double inner_conv_tol = 1e-3;     // GP-OIE inner-loop GP-force tolerance
 
+    // Inner-loop uncertainty abort gate. CatLearn's ML-NEB
+    // (catlearn/optimizer/local.py:194-200) breaks the inner GP
+    // relaxation when max GP uncertainty across the chain exceeds a
+    // threshold. The displacement-based trust radius alone is not
+    // enough: a chain image can stay within trust distance of the
+    // training set but still land in a region where the GP variance
+    // is large (e.g. between two well-sampled clusters), and the
+    // QuickMin step will follow a meaningless mean gradient. Without
+    // this gate the HCN gp_aie 200-iter bench oscillated between two
+    // configurations with max_gp_F swinging 0.01 -> 278 -> 0.05.
+    // Threshold in the same units as `calculateVarianceDispatched`
+    // output (energy variance, eV^2). Default 0.5 eV^2 ~ 0.7 eV std.
+    // Set to a non-positive value to disable.
+    double unc_inner_abort = 0.5;
+
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
     // num_bigiter_initparam: number of outer iters where the GP
     // hyperparameter seeds are re-derived from data statistics
