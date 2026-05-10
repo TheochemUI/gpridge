@@ -577,9 +577,9 @@ NB_MODULE(_core, m) {
       .def("calculate_variance",
            &gpr::GaussianProcessRegression::calculateVariance, "observation"_a,
            "Predict variance for the given observation (in-place).")
-      .def_ro("failed_optimizer",
-              &gpr::GaussianProcessRegression::failedOptimizer,
-              "True if the hyperparameter optimizer failed to converge.")
+      .def_prop_ro("failed_optimizer",
+                   &gpr::GaussianProcessRegression::failedOptim,
+                   "True if the hyperparameter optimizer failed to converge.")
       .def("get_num_potential_calls",
            &gpr::GaussianProcessRegression::getNumberOfPotentialCalls,
            "Return the number of potential evaluations during optimization.")
