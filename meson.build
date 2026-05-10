@@ -177,6 +177,7 @@ gpr_optim_sources = files(
     'gpr/neb/GPNEB.cpp',
     'gpr/neb/IDPP.cpp',
     'gpr/neb/NEBPath.cpp',
+    'gpr/neb/OCINEBController.cpp',
     'gpr/neb/TrustGuard.cpp',
     'gpr/ml/ARDGridSearch.cpp',
     'gpr/ml/FactorizedLikelihood.cpp',
