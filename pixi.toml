@@ -185,6 +185,13 @@ python = ">=3.11,<3.13"
 curl = ">=8.14,<9"
 make = ">=4.4,<5"
 libunwind = ">=1.8,<2"
+# Conda-forge C/C++ toolchain. Without an explicit gxx the env relies
+# on the system g++, which exists on cosmolab (Arch login) but not on
+# stripped HPC compute nodes (e.g. elja's any_cpu Slurm partition).
+# Pin the runtime gcc the conda-forge openmpi feature was built
+# against, then install the matching C and C++ frontends.
+gcc_linux-64 = ">=14"
+gxx_linux-64 = ">=14"
 
 [feature.scalapack.pypi-dependencies]
 torch = ">=2.7.1, <3"
