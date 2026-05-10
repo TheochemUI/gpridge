@@ -225,6 +225,11 @@ vesin = ">=0.3.7, <0.4"
 # the firetask shells into mpirun -- the worker is already activated).
 fireworks = ">=2.1.3, <3"
 huggingface-hub = ">=0.26, <1"
+# upet 0.2.1+ depends on metatrain 2026.2 which requires vesin>=0.5.2,
+# clashing with this env's vesin<0.4 pin (gpr_optim's C++ binding is
+# linked against the older vesin ABI). Stage models from a sister
+# pixi env (feature.petmad_assets has upet 0.2.1) -- the FW prep
+# firetask now expects a pre-staged .pt at PETMAD_MODEL_DIR.
 
 [feature.scalapack.tasks]
 install-cbindgen = { cmd = "test -x \"$CONDA_PREFIX/bin/cbindgen\" || cargo install cbindgen --version 0.29.2 --root \"$CONDA_PREFIX\"" }
