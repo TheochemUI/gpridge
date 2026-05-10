@@ -78,33 +78,6 @@ struct GPNEBConfig {
     double spring_constant = 0.1;
     bool climbing_image = true;
     double ci_activation_tol = 0.5;   // activate CI when max_f < this
-    int ci_activation_min_iter = 1000;  // alternative time gate (OR
-                                        // condition with the force
-                                        // gate above). Defaults to a
-                                        // very large value so the
-                                        // force gate is the live one;
-                                        // setting this lower forces
-                                        // CI on after that many outer
-                                        // iters regardless of the GP
-                                        // surface state. Use with care:
-                                        // CI on a sparse GP overshoots
-                                        // (the climb pushes the max-E
-                                        // image into territory the GP
-                                        // cannot resolve and the chain
-                                        // oscillates between climb
-                                        // overshoot and untrained
-                                        // relaxation).
-
-    // Uncertainty-based convergence: declare converged when the max
-    // GP posterior variance across all intermediate images drops
-    // below unc_convergence (in addition to the strict force-tol
-    // criterion). This is the right criterion for active-learning
-    // GP-NEB: when the surrogate is everywhere-confident the chain
-    // is informationally converged and additional oracle calls
-    // would not change the result. Default 0.0025 eV^2 (~0.05 eV
-    // posterior std), matching the chemical-accuracy band. Set to
-    // a non-positive value to disable the uncertainty gate.
-    double unc_convergence = 0.0025;
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;

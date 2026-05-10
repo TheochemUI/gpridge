@@ -543,9 +543,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
-            // worst_idx is selected at the GP-relaxed positions: max
-            // posterior variance with a calibrated estimator (LAPLACE /
-            // LAPLACE_SLICE), max GP NEB-force otherwise.
+            // worst_idx is selected at the GP-relaxed positions: UCB
+            // acquisition (max-force + ucb_kappa*sqrt(variance)) when
+            // a calibrated variance estimator is wired, max GP NEB-
+            // force otherwise.
             int worst_idx = trust_stop_idx > 0
                                 ? trust_stop_idx
                                 : pickWorstImage(path, config, gp);
@@ -583,76 +584,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   reinit_hyperparams);
             gp.optimize(training_obs);
 
-            // ---- Convergence check (Garrido Torres 2019, cheap proxy) ---
+            // ---- Convergence check (force-based) -----------------------
             //
-            // True saddle <=> the GP-relaxed path is a fixed point of the
-            // surrogate AND the oracle agrees at the worst image. The
-            // first half is the inner-loop tolerance (max GP NEB-force <
-            // inner_conv_tol). The second half is the worst-image oracle
-            // NEB-force at the oracle-evaluated position.
+            // Standard GP-NEB convergence: chain is a fixed point of
+            // the surrogate (max GP NEB-force < inner_conv_tol) AND
+            // oracle force at the worst-picked image < conv_tol.
             path.computeNEBForces();
             double max_oracle_force = path.nebForce(worst_idx).norm();
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
-            // max_inner is the max GP NEB-force across all
-            // intermediate images on the GP-relaxed chain at the end
-            // of the inner loop (every image's force computed from
-            // the GP surrogate). It is the right proxy for "the band
-            // as a whole has relaxed on the surrogate", which is when
-            // climbing should kick in. Using the worst-PICKED image's
-            // oracle force biases against activation when the picker
-            // is exploring (UCB picks high-variance images that still
-            // have substantial oracle force even when the rest of the
-            // band is converged).
-
-            // Compute max GP posterior variance across all
-            // intermediate images on the just-refit GP. This is the
-            // uncertainty-convergence proxy: when the surrogate is
-            // confident everywhere on the chain, additional oracle
-            // calls cannot meaningfully refine the barrier.
-            double max_chain_var = 0.0;
-            if (config.unc_convergence > 0.0) {
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    gpr::Observation probe;
-                    probe.R.resize(1, path.image(i).positions.size());
-                    for (Eigen::Index j = 0;
-                         j < path.image(i).positions.size(); ++j) {
-                        probe.R(0, j) = path.image(i).positions(j);
-                    }
-                    gp.calculateVarianceDispatched(probe);
-                    const double v =
-                        (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
-                    if (std::isfinite(v)) {
-                        max_chain_var = std::max(max_chain_var, v);
-                    }
-                }
-            }
-            const bool unc_ok =
-                (config.unc_convergence <= 0.0) ||
-                (max_chain_var < config.unc_convergence);
-
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
-            if (inner_converged && oracle_force_ok && unc_ok) {
+            if (inner_converged && oracle_force_ok) {
                 result.converged = true;
                 break;
             }
-            // Climbing image: activate when EITHER the GP-relaxed
-            // chain's max NEB force drops below ci_activation_tol OR
-            // ci_activation_min_iter outer iters have passed. The
-            // force-tol alone rarely fires for small-system GP-NEB
-            // because the GP cannot resolve the saddle ridge to sub-
-            // eV/A accuracy without a CI-driven sample there first;
-            // the time gate guarantees the chain eventually climbs.
-            // Thereafter reassign the marker to the current max-E
-            // image at every outer iter.
-            const bool ci_force_ok =
-                std::isfinite(max_inner) &&
-                max_inner < config.ci_activation_tol;
-            const bool ci_time_ok =
-                outer >= config.ci_activation_min_iter;
+            // Climbing image: activate when the GP-relaxed chain's max
+            // NEB force drops below ci_activation_tol; reassign the
+            // marker to the current max-E image at every outer iter.
             if (config.climbing_image && !ci_active &&
-                (ci_force_ok || ci_time_ok)) {
+                std::isfinite(max_inner) &&
+                max_inner < config.ci_activation_tol) {
                 ci_active = true;
             }
             if (config.climbing_image && ci_active) {
