@@ -196,6 +196,10 @@ gxx_linux-64 = ">=14"
 # main.cpp references CuH2Pot unconditionally so the gprd binary
 # fails to link when fortran is absent.
 gfortran_linux-64 = ">=14"
+# Google Highway: SIMD-portable kernels for the Distance::dist_at
+# inner accumulate loop. Bench script passes -Duse_highway=true to
+# meson; libhwy.pc must be on PKG_CONFIG_PATH at meson setup time.
+libhwy = ">=1.3,<2"
 
 [feature.scalapack.pypi-dependencies]
 torch = ">=2.7.1, <3"

@@ -218,9 +218,18 @@ configure_build() {
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
         meson_args+=(--native-file "${TORCH_NATIVE_FILE}")
     fi
-    local extra_meson_args=()
+    local extra_meson_args=("-Duse_highway=true")
     if [[ -n "${GPR_SCALAPACK_EXTRA_MESON_ARGS:-}" ]]; then
-        read -r -a extra_meson_args <<< "${GPR_SCALAPACK_EXTRA_MESON_ARGS}"
+        local _user_extra=()
+        read -r -a _user_extra <<< "${GPR_SCALAPACK_EXTRA_MESON_ARGS}"
+        extra_meson_args+=("${_user_extra[@]}")
+    fi
+    # Highway needs pkg-config to find libhwy.pc inside the pixi env.
+    # The conda env's lib/pkgconfig is not on PKG_CONFIG_PATH by default
+    # under `pixi run`, so prepend it before meson setup.
+    local _pixi_pkgconfig="${ROOT}/.pixi/envs/scalapack/lib/pkgconfig"
+    if [[ -d "${_pixi_pkgconfig}" ]]; then
+        export PKG_CONFIG_PATH="${_pixi_pkgconfig}${PKG_CONFIG_PATH:+:${PKG_CONFIG_PATH}}"
     fi
 
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
