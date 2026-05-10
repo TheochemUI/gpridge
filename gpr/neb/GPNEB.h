@@ -106,6 +106,29 @@ struct GPNEBConfig {
         gpr::HyperparameterOptimizationMode::SCG;
     int max_inner_iter_gp = 50;       // GP-OIE inner relaxation steps
     double inner_conv_tol = 1e-3;     // GP-OIE inner-loop GP-force tolerance
+
+    // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
+    // num_bigiter_initparam: number of outer iters where the GP
+    // hyperparameter seeds are re-derived from data statistics
+    // (mean_y, range_y, range_x). After this, setHyperparameters is
+    // called with update_*_param=false so SCG warm-starts from the
+    // previous fit instead of re-seeding. Without warm-start, every
+    // outer iter blows away the previous fit and SCG lands in a
+    // different local minimum, producing wildly different GP forces
+    // across iters (max_gp_F observed swinging 0.05 -> 173 -> 0.28).
+    // Default 1: re-init only at outer=0; warm-start from then on.
+    int num_bigiter_initparam = 1;
+
+    // use_prune + prune knobs: drop training points whose max gradient
+    // exceeds prune_threshold once training size grows past
+    // start_prune_at. Without this the active-learning acquisition can
+    // add unphysical positions to the training set (worst-image picker
+    // selects high-variance images that turned out to have crashed
+    // geometries), poisoning the GP fit.
+    bool use_prune = true;
+    int start_prune_at = 16;     // start pruning once N_train > this
+    int nprune_vals = 1;         // attempt to drop this many per call
+    double prune_threshold = 10.0;  // eV/A: gradient magnitude cutoff
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
     bool use_adaptive_trust = true;
     double trust_radius = 0.5;
