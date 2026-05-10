@@ -110,18 +110,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     if (init_orient_vec.size() == 0) return result;  // degenerate
     gpr::Coord init_orient = flatToCoord1xD(init_orient_vec);
 
-    // Cap the dimer's outer iteration budget per controller config.
-    // AtomicDimer reads max_iter_new_pairs / max_iter_init_rot /
-    // max_iter_relax_rot from parameters; override here.
-    parameters.outer_iterations_init_rot.value = oci_config.dimer_max_phases;
-    parameters.inner_iterations_init_rot.value = oci_config.dimer_max_rot_iter;
-    parameters.outer_iterations_new_pairs.value = oci_config.dimer_max_phases;
-    parameters.inner_iterations_new_pairs.value =
-        oci_config.dimer_max_trans_iter;
-    parameters.outer_iterations_relax_rot.value =
-        oci_config.dimer_max_phases;
-    parameters.inner_iterations_relax_rot.value =
-        oci_config.dimer_max_rot_iter;
+    // Cap the dimer's outer-iteration budget. AtomicDimer reads
+    // num_bigiter (outer cap) and num_iter (inner cap) from
+    // parameters; the controller's dimer_max_phases maps to outer,
+    // dimer_max_rot_iter / dimer_max_trans_iter share the inner cap
+    // (we take the larger).
+    parameters.num_bigiter.value = oci_config.dimer_max_phases;
+    parameters.num_iter.value =
+        std::max(oci_config.dimer_max_rot_iter,
+                 oci_config.dimer_max_trans_iter);
 
     atmd::AtomicDimer dimer;
     dimer.initialize(parameters, init_observations, middle_point, init_orient,
