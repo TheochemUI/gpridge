@@ -62,28 +62,48 @@ void Gradient::calculateGradientBetweenMovingAtoms(
                                 : *(lengthScale.data() + pt);
     double lengtScale2_rec = 1. / (length_scale * length_scale);
 
+    // Direct pointer arithmetic instead of gpr::coord::at-returns-
+    // Vector3d-by-value chains; mirrors the Distance::dist_at rewrite
+    // (commit 4e1a48ae). gpr::coord storage is row-major-of-packed-3D,
+    // so &mat.data()[row * mat.cols() + 3 * col] points at the (x, y,
+    // z) triple for row=row, atom=col.
+    const double* const x1_data = x1.data();
+    const Eigen::Index x1_cols = x1.cols();
+    const double* const x2_data = x2.data();
+    const Eigen::Index x2_cols = x2.cols();
+    const Eigen::Index x2_off_j = 3 * static_cast<Eigen::Index>(ind.j);
+    const Eigen::Index x2_off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const Eigen::Index x1_off_j = 3 * static_cast<Eigen::Index>(ind.j);
+    const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const int dx2 = static_cast<int>(direction_x2);
+    const int dx1 = static_cast<int>(direction_x1);
+
     // Pre-compute x2-dependent quantities outside the n-loop
     invr2.resize(n2);
     deriv2.resize(n2);
     for (Eigen::Index m = 0; m < n2; ++m) {
-        double r_ij_2 =
-            (gpr::coord::at(x2, m, ind.j) - gpr::coord::at(x2, m, ind.i))
-                .norm();
-        double r_ij_2_inv = 1.0 / r_ij_2;
+        const double* p2j = x2_data + m * x2_cols + x2_off_j;
+        const double* p2i = x2_data + m * x2_cols + x2_off_i;
+        const double dx = p2j[0] - p2i[0];
+        const double dy = p2j[1] - p2i[1];
+        const double dz = p2j[2] - p2i[2];
+        const double r_ij_2 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double r_ij_2_inv = 1.0 / r_ij_2;
         invr2[m] = r_ij_2_inv;
-        deriv2[m] = (gpr::coord::at(x2, m, ind.i)(direction_x2) -
-                     gpr::coord::at(x2, m, ind.j)(direction_x2)) *
-                    r_ij_2_inv * r_ij_2_inv * r_ij_2_inv;
+        deriv2[m] = (p2i[dx2] - p2j[dx2]) * r_ij_2_inv * r_ij_2_inv *
+                    r_ij_2_inv;
     }
 
     for (Eigen::Index n = 0; n < n1; ++n) {
-        double r_ij_1 =
-            (gpr::coord::at(x1, n, ind.j) - gpr::coord::at(x1, n, ind.i))
-                .norm();
-        double invr1 = 1.0 / r_ij_1;
-        double deriv_x1 = (gpr::coord::at(x1, n, ind.i)(direction_x1) -
-                           gpr::coord::at(x1, n, ind.j)(direction_x1)) *
-                          invr1 * invr1 * invr1;
+        const double* p1j = x1_data + n * x1_cols + x1_off_j;
+        const double* p1i = x1_data + n * x1_cols + x1_off_i;
+        const double dx = p1j[0] - p1i[0];
+        const double dy = p1j[1] - p1i[1];
+        const double dz = p1j[2] - p1i[2];
+        const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double invr1 = 1.0 / r_ij_1;
+        const double deriv_x1 =
+            (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 
@@ -126,29 +146,51 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
                                 : *(lengthScale.data() + pt);
     double lengtScale2_rec = 1. / (length_scale * length_scale);
 
-    Eigen::Vector3d froz_active_pos =
-        gpr::coord::at(conf_info.atoms_froz_active.positions, 0, ind.j);
-    double coord_x1 = froz_active_pos(direction_x1);
-    double coord_x2 = froz_active_pos(direction_x2);
+    // Direct pointer arithmetic; matches the Distance::dist_at /
+    // calculateGradientBetweenMovingAtoms rewrite. Frozen position is
+    // taken from atoms_froz_active.positions at row 0, column ind.j.
+    const double* const x1_data = x1.data();
+    const Eigen::Index x1_cols = x1.cols();
+    const double* const x2_data = x2.data();
+    const Eigen::Index x2_cols = x2.cols();
+    const double* const froz_pos =
+        conf_info.atoms_froz_active.positions.data() +
+        3 * static_cast<Eigen::Index>(ind.j);
+    const double fx = froz_pos[0];
+    const double fy = froz_pos[1];
+    const double fz = froz_pos[2];
+    const int dx1 = static_cast<int>(direction_x1);
+    const int dx2 = static_cast<int>(direction_x2);
+    const double coord_x1 = froz_pos[dx1];
+    const double coord_x2 = froz_pos[dx2];
+
+    const Eigen::Index x2_off_i = 3 * static_cast<Eigen::Index>(ind.i);
+    const Eigen::Index x1_off_i = 3 * static_cast<Eigen::Index>(ind.i);
 
     // Pre-compute x2-dependent quantities outside the n-loop
     invr2.resize(n2);
     deriv2.resize(n2);
     for (Eigen::Index m = 0; m < n2; ++m) {
-        Eigen::Vector3d x2_vec = gpr::coord::at(x2, m, ind.i);
-        double r_ij_2 = (x2_vec - froz_active_pos).norm();
-        double r_ij_2_rec = 1. / r_ij_2;
+        const double* p2 = x2_data + m * x2_cols + x2_off_i;
+        const double dx = p2[0] - fx;
+        const double dy = p2[1] - fy;
+        const double dz = p2[2] - fz;
+        const double r_ij_2 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double r_ij_2_rec = 1.0 / r_ij_2;
         invr2[m] = r_ij_2_rec;
-        deriv2[m] = (x2_vec(direction_x2) - coord_x2) * r_ij_2_rec *
-                    r_ij_2_rec * r_ij_2_rec;
+        deriv2[m] = (p2[dx2] - coord_x2) * r_ij_2_rec * r_ij_2_rec *
+                    r_ij_2_rec;
     }
 
     for (Eigen::Index n = 0; n < n1; ++n) {
-        Eigen::Vector3d x1_vec = gpr::coord::at(x1, n, ind.i);
-        double r_ij_1 = (x1_vec - froz_active_pos).norm();
-        double r_ij_1_rec = 1. / r_ij_1;
-        double deriv_x1 = (x1_vec(direction_x1) - coord_x1) * r_ij_1_rec *
-                          r_ij_1_rec * r_ij_1_rec;
+        const double* p1 = x1_data + n * x1_cols + x1_off_i;
+        const double dx = p1[0] - fx;
+        const double dy = p1[1] - fy;
+        const double dz = p1[2] - fz;
+        const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
+        const double r_ij_1_rec = 1.0 / r_ij_1;
+        const double deriv_x1 = (p1[dx1] - coord_x1) * r_ij_1_rec *
+                                 r_ij_1_rec * r_ij_1_rec;
 
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = r_ij_1_rec - invr2[m];
