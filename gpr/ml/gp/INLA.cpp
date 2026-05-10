@@ -149,11 +149,12 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         [&](const Eigen::VectorXd& theta_current, const double phi_current,
             const Eigen::VectorXd& gradient,
             const Eigen::VectorXd& proposed_step,
+            const double initial_alpha,
             Eigen::VectorXd& accepted_theta, double& accepted_phi) -> bool {
         if (proposed_step.size() != p || !proposed_step.allFinite()) {
             return false;
         }
-        double alpha = 1.0;
+        double alpha = initial_alpha;
         for (int ls = 0; ls < kMaxLineSearch; ++ls) {
             const Eigen::VectorXd candidate =
                 clip_to_bounds(theta_current + alpha * proposed_step);
@@ -241,11 +242,48 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
             step *= trust_radius / step_norm;
         }
 
+        // Barzilai-Borwein-initialised line search. The classical
+        // Wolfe / Armijo BFGS line search starts at alpha=1.0 (the
+        // unit Newton step). When the BFGS Hessian estimate is still
+        // converging on the local curvature, alpha=1.0 frequently
+        // overshoots and the line search rejects then halves; each
+        // rejection costs one evaluateEnergyLocalOnly. Barzilai-
+        // Borwein (1988) computes a scalar step size from the
+        // previous (s, y) = (theta_k - theta_{k-1}, grad_k -
+        // grad_{k-1}) pair: alpha_BB1 = ||s||^2 / s^T y. That alpha
+        // is the secant-equation-consistent scalar that aligns with
+        // the local curvature without the BFGS rank-2 update's
+        // history-warmup. Use BB alpha as the initial line-search
+        // alpha (rather than replacing the BFGS direction); the
+        // line search's existing Armijo guard preserves monotone
+        // descent if BB over-predicts. Falls back to alpha=1.0 when
+        // the BB ratio is undefined or out of the safe range.
+        double initial_alpha = 1.0;
+        if (has_pending_bfgs_update) {
+            const Eigen::VectorXd y_for_bb =
+                gradient_iter - pending_gradient;
+            const double sy = pending_step.dot(y_for_bb);
+            const double ss = pending_step.squaredNorm();
+            if (std::isfinite(sy) && std::isfinite(ss) && sy > 0.0 &&
+                ss > 0.0) {
+                const double bb_alpha = ss / sy;
+                // Clamp to a safe range. BB ratios outside [0.05, 5]
+                // imply either a near-stationary gradient (bb_alpha
+                // -> 0) or a near-zero curvature (bb_alpha -> inf);
+                // both are tail cases where alpha=1.0 is the safer
+                // anchor.
+                if (std::isfinite(bb_alpha) && bb_alpha >= 0.05 &&
+                    bb_alpha <= 5.0) {
+                    initial_alpha = bb_alpha;
+                }
+            }
+        }
+
         Eigen::VectorXd accepted_theta = theta;
         double accepted_phi = phi_iter;
         const bool accepted =
             bounded_line_search(theta, phi_iter, gradient_iter, step,
-                                accepted_theta, accepted_phi);
+                                initial_alpha, accepted_theta, accepted_phi);
         if (!accepted) break;
 
         const double actual_step_norm = (accepted_theta - theta).norm();
