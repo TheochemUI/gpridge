@@ -978,8 +978,20 @@ private:
                                      Observation& mean_out,
                                      Observation* variance_out);
     UncertaintyMode uncertainty_mode_ = UncertaintyMode::MAP;
+    // INLA is the default hyperparameter optimiser: BFGS-Newton with
+    // a warm-started inverse Hessian inside a rank-local inner loop,
+    // which keeps the dimer trajectory rank-count-deterministic and
+    // converges in roughly half the outer iterations of SCG on the
+    // d016 cyclopentadienyl PET-MAD bench (15 vs 19-22 phases at
+    // np=1/8/16; 8.81 s vs 18.73 s wall at np=16; 11.8x speedup vs
+    // SCG-at-np=1). SCG remains available via setHyperparameter
+    // OptimizationMode / --hyperparameter-mode scg for backwards
+    // comparison and for systems where the BFGS Newton mode-finder
+    // diverges (rare; falls back automatically on
+    // computeInlaPosteriorMode failure). Vault note
+    // INLA_Mode_Bench_Win_2026_05_10.org for the full bench.
     HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
-        HyperparameterOptimizationMode::SCG;
+        HyperparameterOptimizationMode::INLA;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
 
