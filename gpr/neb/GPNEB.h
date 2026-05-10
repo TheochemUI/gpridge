@@ -132,15 +132,22 @@ struct GPNEBConfig {
     int rff_features = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
-    int max_inner_iter_gp = 10;       // GP-OIE inner relaxation steps:
-                                      // bounded low so the chain cannot
-                                      // slide off the saddle ridge on
-                                      // the GP surface during one outer
-                                      // iter. The uncertainty inner-
-                                      // abort gate handles early exit
-                                      // when the GP cannot resolve the
-                                      // current chain region.
-    double inner_conv_tol = 1e-3;     // GP-OIE inner-loop GP-force tolerance
+    int max_inner_iter_gp = 200;      // GP-OIE inner relaxation steps:
+                                      // upper bound on QuickMin steps
+                                      // per outer iter. Phase 1
+                                      // (explore) exits early on the
+                                      // unc gate or trust rejection so
+                                      // the cap rarely binds. Phase 2
+                                      // (CI active) needs many steps
+                                      // to refine the climb-driven
+                                      // saddle estimate to the GP
+                                      // surface fixed point; the unc
+                                      // gate is disabled in Phase 2.
+    double inner_conv_tol = 0.05;     // GP-OIE inner-loop GP-force tol:
+                                      // matches the outer fmax so the
+                                      // inner relaxation does not run
+                                      // tighter than the outer
+                                      // convergence requires.
 
     // Inner-loop uncertainty abort gate: break the inner GP
     // relaxation when max GP posterior variance across the chain
