@@ -538,13 +538,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // based trust catches "stepped too far from a training
                 // point"; this gate catches "stepped into a low-density
                 // region where the GP mean gradient is meaningless".
-                // Compute max GP posterior variance across the chain;
-                // if it exceeds unc_inner_abort the inner loop exits
-                // and the aborted image is picked as worst_idx for
-                // oracle evaluation. Required for stable convergence
-                // when training data leaves low-density gaps that
-                // QuickMin can drift into despite trust passing.
-                if (config.unc_inner_abort > 0.0) {
+                // Required in Phase 1 (explore) where the picker may
+                // chase variance into unphysical regions. DISABLED in
+                // Phase 2 (ci_active): the inner loop must run to
+                // convergence on the GP surface so the climb force
+                // can refine the CI image to the GP saddle; oracle
+                // data at that saddle is the only signal that drives
+                // force-at-CI-image below conv_tol. With this gate on
+                // in Phase 2 the inner loop exited at step 0 every
+                // iter (max chain variance > unc_inner_abort) and the
+                // CI image was never GP-relaxed, leaving oracle force
+                // stuck at O(few eV/A) throughout Phase 2.
+                if (!ci_active && config.unc_inner_abort > 0.0) {
                     double max_var = 0.0;
                     int max_var_idx = -1;
                     for (int i = 1; i < path.numImages() - 1; ++i) {
