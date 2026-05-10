@@ -121,14 +121,21 @@ struct GPNEBConfig {
 
     // use_prune + prune knobs: drop training points whose max gradient
     // exceeds prune_threshold once training size grows past
-    // start_prune_at. Without this the active-learning acquisition can
-    // add unphysical positions to the training set (worst-image picker
-    // selects high-variance images that turned out to have crashed
-    // geometries), poisoning the GP fit.
-    bool use_prune = true;
+    // start_prune_at. AtomicDimer's defaults
+    // (start_prune_at=10, nprune_vals=4, prune_threshold=0.5) are
+    // calibrated for dimer sampling near a stationary point where
+    // forces should be small. For NEB, the oracle samples along a
+    // reaction path where forces are naturally O(1-10) eV/A even at a
+    // converged image, so the dimer defaults would prune every point
+    // we just added; we observed ntrain stuck at 32 with prune+append
+    // cancelling each iter. Default off; the warm-start fix below is
+    // what stabilises the GP for NEB. Callers can opt in via
+    // --use-prune true with a NEB-appropriate prune_threshold (>= 100
+    // eV/A) when sampling explicitly crashed geometries.
+    bool use_prune = false;
     int start_prune_at = 16;     // start pruning once N_train > this
     int nprune_vals = 1;         // attempt to drop this many per call
-    double prune_threshold = 10.0;  // eV/A: gradient magnitude cutoff
+    double prune_threshold = 100.0;  // eV/A: gradient magnitude cutoff
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
     bool use_adaptive_trust = true;
     double trust_radius = 0.5;
