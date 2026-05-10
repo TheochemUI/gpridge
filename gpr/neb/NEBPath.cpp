@@ -157,6 +157,9 @@ void NEBPath::computeNEBForces()
 
 void NEBPath::enableClimbingImage()
 {
+    for (auto& img: images_) {
+        img.is_climbing = false;
+    }
     int hi = highestEnergyImageIndex();
     if (hi > 0 && hi < numImages() - 1) {
         images_[hi].is_climbing = true;
