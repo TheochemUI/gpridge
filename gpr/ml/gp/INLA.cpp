@@ -307,9 +307,32 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
 
+    // The BFGS-Newton mode-finder (computeInlaPosteriorMode) walks
+    // through ~5-15 NLML evaluations per outer dimer iter on the
+    // optimisation subset. Each evaluateEnergyLocalOnly rebuilds the
+    // training covariance matrix; without a distance cache, every
+    // rebuild recomputes the per-pair inverse distances even though
+    // the subset coordinates are fixed across the inner loop. Mirror
+    // the SCG path's cacheDistances / clearDistanceCache discipline
+    // (see performHyperparameterOptimization in Optimize.cpp) so the
+    // inner NLML evals hit the dist_calculator_ cache. Only the
+    // hyperparameters change between inner iters; positions are
+    // constant.
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->cacheDistances(optimization_observation.R,
+                                        optimization_observation.R);
+    }
+
     Eigen::VectorXd theta_mode;
-    if (!computeInlaPosteriorMode(opt_R_matrix, opt_R_indices,
-                                  opt_energy_and_gradient, theta_mode)) {
+    const bool mode_ok = computeInlaPosteriorMode(opt_R_matrix, opt_R_indices,
+                                                  opt_energy_and_gradient,
+                                                  theta_mode);
+
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->clearDistanceCache();
+    }
+
+    if (!mode_ok) {
         failedOptimizer = true;
         setParameters(fallback_parameters);
         updateModelWithFullData(observation);
