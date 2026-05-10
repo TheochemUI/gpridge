@@ -289,6 +289,28 @@ public:
                            const gpr::FieldMatrixd& lengthscale,
                            gpr::FieldMatrixd& dist_sq);
 
+    /**
+     * @brief Like dist_at_cached_sq but reads a contiguous (r1_count, r2_count)
+     *        sub-block out of the cached full-N inverse-distance vectors at
+     *        offsets (r1_offset, r2_offset).
+     *
+     * Caller is responsible for the slice being valid: r1_offset + r1_count
+     * <= cache.n1, r2_offset + r2_count <= cache.n2, and the cache must
+     * have been populated via cacheInverseDistances() with the same
+     * full-N x1 / x2 the slice is taken from. Falls back to dist_at on a
+     * cached x1 / x2 sub-slice when the cache is invalid (NOT to
+     * dist_at on the full input -- the slice indices uniquely identify
+     * the wanted block).
+     *
+     * Returns squared distances (skip the final sqrt) so the caller can
+     * compose with se_kernel_exp_truncate_sq without the
+     * sqrt+square round-trip.
+     */
+    void dist_at_cached_sq_slice(Eigen::Index r1_offset, Eigen::Index r1_count,
+                                 Eigen::Index r2_offset, Eigen::Index r2_count,
+                                 const gpr::FieldMatrixd& lengthscale,
+                                 gpr::FieldMatrixd& dist_sq) const;
+
     bool hasCachedDistances() const { return cache_.valid; }
     void clearCache() { cache_.clear(); }
 

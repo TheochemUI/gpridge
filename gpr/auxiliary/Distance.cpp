@@ -970,4 +970,93 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
     // No sqrt -- returns squared distances
 }
 
+void Distance::dist_at_cached_sq_slice(Eigen::Index r1_offset,
+                                        Eigen::Index r1_count,
+                                        Eigen::Index r2_offset,
+                                        Eigen::Index r2_count,
+                                        const gpr::FieldMatrixd& lengthscale,
+                                        gpr::FieldMatrixd& dist_sq) const
+{
+    // Slice path: per-tile callers (Decompose's build_distributed_covariance
+    // tile loop, INLA-side kernel-block builders) populate the cache once
+    // for the full-N training matrix via cacheInverseDistances, then call
+    // this method to read a contiguous (r1_count, r2_count) sub-block at
+    // offsets (r1_offset, r2_offset). Saves the .norm() -computation pass
+    // that the un-sliced dist_at_cached_sq would do as a fallback when its
+    // (n1, n2) check rejects the per-tile shapes.
+    //
+    // Caller MUST have called cacheInverseDistances before; this method
+    // does not fall back to a fresh dist_at recompute because the slice
+    // indices identify what the caller wants and require the cache to be
+    // in scope. Bench-then-keep gate; revert if the cache invariant is
+    // violated.
+    if (!cache_.valid || r1_offset < 0 || r2_offset < 0 ||
+        r1_offset + r1_count > cache_.n1 ||
+        r2_offset + r2_count > cache_.n2 ||
+        cache_.pair_types.empty()) {
+        // Conservative empty fill: callers can detect via dist_sq.size()==0
+        // and fall back to the full dist_at_cached_sq (which itself
+        // handles cache-invalid by recomputing).
+        dist_sq.resize(0, 0);
+        return;
+    }
+
+    Eigen::Index size_s2 = lengthscale.size();
+    gpr::FieldMatrixd s2;
+    s2.resize(1, size_s2);
+    for (Eigen::Index n = 0; n < s2.size(); ++n)
+        *(s2.data() + n) =
+            1. / (*(lengthscale.data() + n) * *(lengthscale.data() + n));
+
+    // ARD broadcast: if a single lengthscale is given, every cached pair-
+    // type uses the same s2; expand to cache_.pair_types.size() entries
+    // so the loop can index s2 by pair-type id.
+    Eigen::Index s2_pt_count = size_s2;
+    if (size_s2 == 1) {
+        const double ref_s2 = s2(0, 0);
+        // Find the max pair type index in the cache so we size s2 correctly.
+        Eigen::Index max_pt = 0;
+        for (gpr::Index_t pt : cache_.pair_types) {
+            if (static_cast<Eigen::Index>(pt) > max_pt) {
+                max_pt = static_cast<Eigen::Index>(pt);
+            }
+        }
+        s2_pt_count = max_pt + 1;
+        s2.resize(1, s2_pt_count);
+        for (Eigen::Index n = 0; n < s2_pt_count; ++n) s2(0, n) = ref_s2;
+    }
+
+    dist_sq.resize(r1_count, r2_count);
+    dist_sq.setZero();
+
+    for (size_t p = 0; p < cache_.pair_types.size(); ++p) {
+        const gpr::Index_t pt = cache_.pair_types[p];
+        const double two_s2 = 2.0 * s2(0, pt);
+        const double* ir1 = cache_.invr_x1[p].data() + r1_offset;
+        const double* ir2 = cache_.invr_x2[p].data() + r2_offset;
+
+#ifdef USE_OPENMP
+        #pragma omp parallel for schedule(static)
+#endif
+        for (Eigen::Index n = 0; n < r1_count; ++n) {
+            const double invr_ij_1 = ir1[n];
+#ifdef USE_HIGHWAY
+            if (r2_count >= 8) {
+                gpr::hwy_kernels::accumulate_invr_diff_sq(
+                    dist_sq.data() + n * r2_count, ir2, invr_ij_1, two_s2,
+                    r2_count);
+            } else {
+#endif
+            for (Eigen::Index m = 0; m < r2_count; ++m) {
+                const double invr_diff = invr_ij_1 - ir2[m];
+                dist_sq(n, m) += two_s2 * invr_diff * invr_diff;
+            }
+#ifdef USE_HIGHWAY
+            }
+#endif
+        }
+    }
+    // No sqrt -- returns squared distances, matching dist_at_cached_sq.
+}
+
 } /* namespace aux */
