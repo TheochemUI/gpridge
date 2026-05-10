@@ -106,9 +106,18 @@ struct GPNEBConfig {
     // sampling, drifts the chain off the saddle, and degrades the
     // best barrier estimate that was already in hand at iter ~10.
     int bar_stable_window = 5;
-    double bar_stable_tol = 0.02;     // eV: tightest realistic chemical
-                                      // accuracy band for an SCF-based
-                                      // surrogate barrier.
+    double bar_stable_tol = 0.05;     // eV: chemical accuracy band for
+                                      // an SCF-based surrogate barrier.
+                                      // 0.02 was too tight: even when
+                                      // the chain has locked into the
+                                      // saddle basin the oracle samples
+                                      // it acquires per outer iter jog
+                                      // the GP-predicted energy at the
+                                      // max-E image by O(0.03 eV), so
+                                      // a 5-iter window misses 0.02 by
+                                      // a hair on PET-MAD HCN. 0.05
+                                      // matches the standard "1 kcal/mol"
+                                      // chemical-accuracy band.
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
