@@ -95,29 +95,16 @@ struct GPNEBConfig {
                                         // overshoot and untrained
                                         // relaxation).
 
-    // Early-stopping convergence on barrier stability. If the last
-    // bar_stable_window oracle-pass barrier estimates fall within
-    // bar_stable_tol eV of each other, declare converged. This is
-    // the right convergence criterion for active-learning GP-NEB
-    // when the GP cannot resolve the saddle to sub-eV/A force
-    // tolerance (typical for small molecules without a CI sample):
-    // the barrier estimate locks well before the strict force-tol
-    // criterion. Without early stop the active learning keeps
-    // sampling, drifts the chain off the saddle, and degrades the
-    // best barrier estimate that was already in hand at iter ~10.
-    int bar_stable_window = 5;
-    double bar_stable_tol = 0.05;     // eV: chemical accuracy band for
-                                      // an SCF-based surrogate barrier.
-                                      // 0.02 was too tight: even when
-                                      // the chain has locked into the
-                                      // saddle basin the oracle samples
-                                      // it acquires per outer iter jog
-                                      // the GP-predicted energy at the
-                                      // max-E image by O(0.03 eV), so
-                                      // a 5-iter window misses 0.02 by
-                                      // a hair on PET-MAD HCN. 0.05
-                                      // matches the standard "1 kcal/mol"
-                                      // chemical-accuracy band.
+    // Uncertainty-based convergence: declare converged when the max
+    // GP posterior variance across all intermediate images drops
+    // below unc_convergence (in addition to the strict force-tol
+    // criterion). This is the right criterion for active-learning
+    // GP-NEB: when the surrogate is everywhere-confident the chain
+    // is informationally converged and additional oracle calls
+    // would not change the result. Default 0.0025 eV^2 (~0.05 eV
+    // posterior std), matching the chemical-accuracy band. Set to
+    // a non-positive value to disable the uncertainty gate.
+    double unc_convergence = 0.0025;
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
