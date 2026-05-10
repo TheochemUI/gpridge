@@ -611,13 +611,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 result.converged = true;
                 break;
             }
-            // Climbing image: activate once the GP-relaxed chain's max
-            // NEB force (across all images, GP-predicted) drops below
-            // ci_activation_tol; thereafter reassign the marker to the
-            // current max-energy image at every outer iter.
-            if (config.climbing_image && !ci_active &&
+            // Climbing image: activate when EITHER the GP-relaxed
+            // chain's max NEB force drops below ci_activation_tol OR
+            // ci_activation_min_iter outer iters have passed. The
+            // force-tol alone rarely fires for small-system GP-NEB
+            // because the GP cannot resolve the saddle ridge to sub-
+            // eV/A accuracy without a CI-driven sample there first;
+            // the time gate guarantees the chain eventually climbs.
+            // Thereafter reassign the marker to the current max-E
+            // image at every outer iter.
+            const bool ci_force_ok =
                 std::isfinite(max_inner) &&
-                max_inner < config.ci_activation_tol) {
+                max_inner < config.ci_activation_tol;
+            const bool ci_time_ok =
+                outer >= config.ci_activation_min_iter;
+            if (config.climbing_image && !ci_active &&
+                (ci_force_ok || ci_time_ok)) {
                 ci_active = true;
             }
             if (config.climbing_image && ci_active) {
