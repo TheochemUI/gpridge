@@ -131,7 +131,56 @@ Eigen::VectorXd NEBPath::tangent(int i) const
 
 void NEBPath::computeNEBForces()
 {
-    for (int i = 1; i < numImages() - 1; ++i) {
+    // Energy-weighted variable spring constants. The constant-k
+    // formulation lets images bunch together in low-energy basins
+    // (the spring contracts equally everywhere; near the saddle the
+    // chain is stretched by the climb force without compensating
+    // stiffening). With variable k tied to image energy the springs
+    // stiffen where the band needs cohesion (around high-energy
+    // images, i.e. the saddle region) and slacken in the basins.
+    //
+    // Per-spring k between adjacent images j-1 and j:
+    //   E_pair = max(E_j, E_{j-1})
+    //   energy_range = E_max - E_ref
+    //   if energy_range < 1e-10 or E_pair <= E_ref:
+    //     k_pair = k_min
+    //   else:
+    //     alpha   = clamp((E_max - E_pair) / energy_range, 0, 1)
+    //     k_pair  = (1 - alpha) * k_max + alpha * k_min
+    // with k_max = spring_constant_, k_min = 0.1 * k_max,
+    // E_ref = min(reactant.E, product.E), E_max = max over the path
+    // including endpoints. Saddle-adjacent springs get k_max (alpha
+    // = 0); basin-adjacent springs collapse to k_min (alpha = 1).
+    //
+    // Per-image NEB spring force with two distinct adjacent k's:
+    //   F_spring(i) = (k_+ * d_+ - k_- * d_-) * tau
+    // where k_+ is the spring between images i and i+1, k_- between
+    // images i-1 and i.
+    const int n = numImages();
+    const double E_ref =
+        std::min(images_[0].energy, images_[n - 1].energy);
+    double E_max = E_ref;
+    for (int i = 0; i < n; ++i) {
+        E_max = std::max(E_max, images_[i].energy);
+    }
+    const double k_max = spring_constant_;
+    const double k_min = 0.1 * k_max;
+    const double energy_range = E_max - E_ref;
+
+    auto kSpring = [&](int j) -> double {
+        // Spring between images j-1 and j; j is the "upper" image
+        // for index purposes. Valid for j in [1, n-1].
+        const double E_pair =
+            std::max(images_[j].energy, images_[j - 1].energy);
+        if (energy_range < 1e-10) return k_min;
+        if (E_pair <= E_ref) return k_min;
+        double alpha = (E_max - E_pair) / energy_range;
+        if (alpha < 0.0) alpha = 0.0;
+        if (alpha > 1.0) alpha = 1.0;
+        return (1.0 - alpha) * k_max + alpha * k_min;
+    };
+
+    for (int i = 1; i < n - 1; ++i) {
         Eigen::VectorXd tau = tangent(i);
         const Eigen::VectorXd& grad = images_[i].gradient;
 
@@ -145,10 +194,13 @@ void NEBPath::computeNEBForces()
             double grad_parallel = grad.dot(tau);
             Eigen::VectorXd F_perp = -grad + grad_parallel * tau;
 
-            // Spring force (parallel component only)
-            double d_plus = (images_[i + 1].positions - images_[i].positions).norm();
-            double d_minus = (images_[i].positions - images_[i - 1].positions).norm();
-            double F_spring = spring_constant_ * (d_plus - d_minus);
+            const double k_plus = kSpring(i + 1);
+            const double k_minus = kSpring(i);
+            const double d_plus =
+                (images_[i + 1].positions - images_[i].positions).norm();
+            const double d_minus =
+                (images_[i].positions - images_[i - 1].positions).norm();
+            const double F_spring = k_plus * d_plus - k_minus * d_minus;
 
             neb_forces_[i] = F_perp + F_spring * tau;
         }
