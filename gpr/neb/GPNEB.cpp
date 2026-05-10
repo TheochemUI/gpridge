@@ -534,22 +534,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                      trust, trust_threshold);
                 if (trust_stop_idx > 0) break;
 
-                // Uncertainty-based inner abort gate. Displacement-
-                // based trust catches "stepped too far from a training
-                // point"; this gate catches "stepped into a low-density
-                // region where the GP mean gradient is meaningless".
-                // Required in Phase 1 (explore) where the picker may
-                // chase variance into unphysical regions. DISABLED in
-                // Phase 2 (ci_active): the inner loop must run to
-                // convergence on the GP surface so the climb force
-                // can refine the CI image to the GP saddle; oracle
-                // data at that saddle is the only signal that drives
-                // force-at-CI-image below conv_tol. With this gate on
-                // in Phase 2 the inner loop exited at step 0 every
-                // iter (max chain variance > unc_inner_abort) and the
-                // CI image was never GP-relaxed, leaving oracle force
-                // stuck at O(few eV/A) throughout Phase 2.
-                if (!ci_active && config.unc_inner_abort > 0.0) {
+                // Uncertainty-based inner abort gate. Active in BOTH
+                // phases: in Phase 2 the climb force can push the CI
+                // image far from training in a few QuickMin steps,
+                // and without this gate the GP predicts garbage
+                // gradient at the climbed position (variance shoots
+                // to O(100 eV^2)) and the chain runs away. The gate
+                // breaks the inner loop the moment any image's
+                // variance crosses unc_inner_abort; the aborted
+                // image becomes worst_idx for oracle evaluation.
+                if (config.unc_inner_abort > 0.0) {
                     double max_var = 0.0;
                     int max_var_idx = -1;
                     for (int i = 1; i < path.numImages() - 1; ++i) {
