@@ -132,17 +132,18 @@ struct GPNEBConfig {
     int rff_features = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
-    int max_inner_iter_gp = 200;      // GP-OIE inner relaxation steps:
+    int max_inner_iter_gp = 20;       // GP-OIE inner relaxation steps:
                                       // upper bound on QuickMin steps
-                                      // per outer iter. Phase 1
-                                      // (explore) exits early on the
-                                      // unc gate or trust rejection so
-                                      // the cap rarely binds. Phase 2
-                                      // (CI active) needs many steps
-                                      // to refine the climb-driven
-                                      // saddle estimate to the GP
-                                      // surface fixed point; the unc
-                                      // gate is disabled in Phase 2.
+                                      // per outer iter. Both phases
+                                      // typically exit early on the
+                                      // unc gate or trust rejection,
+                                      // so the cap is the safety
+                                      // ceiling that prevents an
+                                      // un-anchored inner loop from
+                                      // drifting the chain far from
+                                      // training in one outer iter
+                                      // (20 steps * 0.04 max_step =
+                                      // 0.8 A movement upper bound).
     double inner_conv_tol = 0.05;     // GP-OIE inner-loop GP-force tol:
                                       // matches the outer fmax so the
                                       // inner relaxation does not run
