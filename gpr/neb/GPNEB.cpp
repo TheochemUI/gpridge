@@ -368,6 +368,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
     bool ci_active = false;
+    int ci_image_idx = -1;  // latched at Phase 1->2 transition
 
     // Evaluate endpoints (always needed) - parallelized to avoid replication
     {
@@ -621,6 +622,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_chain_var > 0.0 &&
                 max_chain_var <= config.unc_convergence) {
                 ci_active = true;
+                // Latch the CI image at activation. After Phase 1 the
+                // chain is GP-relaxed; the current highest-energy
+                // intermediate is the right climb target. Latching
+                // (instead of dynamically reassigning each iter)
+                // means oracle samples accumulate at one image and
+                // the force at that image lowers monotonically.
+                // Dynamic reassignment in Phase 2 moves the oracle
+                // pivot around the saddle ridge and prevents any
+                // single image's force from converging.
+                ci_image_idx = path.highestEnergyImageIndex();
+                // Set the is_climbing marker once at the transition.
+                // enableClimbingImage clears all flags then sets
+                // is_climbing=true on the current max-E image, which
+                // is ci_image_idx at this point. The marker stays on
+                // ci_image_idx for the rest of the run.
+                path.enableClimbingImage();
             }
 
             // worst_idx by phase. Trust-radius rejection from the
@@ -630,14 +647,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (trust_stop_idx > 0) {
                 worst_idx = trust_stop_idx;
             } else if (ci_active) {
-                // Phase 2: max-energy image (CI target)
-                worst_idx = 1;
-                double best_E = -std::numeric_limits<double>::infinity();
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (path.image(i).energy > best_E) {
-                        best_E = path.image(i).energy;
-                        worst_idx = i;
-                    }
+                // Phase 2: latched CI image. ci_image_idx was fixed
+                // at Phase-1->2 transition and stays put so the
+                // force at that single image can monotonically lower.
+                worst_idx = ci_image_idx;
+                if (!(worst_idx > 0 && worst_idx < path.numImages() - 1)) {
+                    worst_idx = path.highestEnergyImageIndex();
                 }
             } else if (use_variance) {
                 // Phase 1: max-variance image
@@ -712,12 +727,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 result.converged = true;
                 break;
             }
-            // Reassign the climb marker every iter once ci_active so
-            // computeNEBForces inverts the parallel gradient on the
-            // current max-E image.
-            if (config.climbing_image && ci_active) {
-                path.enableClimbingImage();
-            }
+            // Climb marker latched at Phase-1->2 transition (see
+            // ci_active activation block above). Do NOT reassign
+            // per outer iter: in Phase 2 the oracle pivot must stay
+            // on a single image so its force can monotonically
+            // lower; reassigning each iter moves the target image
+            // around the saddle ridge and prevents convergence.
 
             int log_rank = 0;
 #ifdef GPR_HAVE_MPI
