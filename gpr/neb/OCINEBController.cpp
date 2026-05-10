@@ -80,12 +80,58 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     const int ci_idx = path.highestEnergyImageIndex();
     if (!(ci_idx > 0 && ci_idx < path.numImages() - 1)) return result;
 
-    // Build the dimer's parameters from the same gp_setup callback
-    // the session used. We re-run it to get a fresh
-    // gpr::InputParameters; atoms_config is the session's.
+    // Build the dimer's parameters. The session's gp_setup callback
+    // only seeds the GP-side fields; the dimer also needs its own
+    // method / threshold / iteration knobs that the NEB does not use.
+    // Mirror the gprd binary's setUpProblemFromCon defaults
+    // (main.cpp:525-590).
     gpr::InputParameters parameters;
     gpr::AtomsConfiguration tmp_atoms_config;  // discarded; session owns one
     neb_config.gp_setup(parameters, tmp_atoms_config);
+
+    parameters.dimer_sep.value = 0.01;
+    parameters.method_rot.value = "LBFGS_alg";
+    parameters.method_trans.value = "LBFGS_alg";
+    parameters.param_trans.value[0] = 0.1;
+    parameters.param_trans.value[1] = 0.05;
+    parameters.T_dimer.value = neb_config.conv_tol;       // saddle force tol
+    parameters.T_anglerot_init.value = 0.0873;             // ~5 deg
+    parameters.T_anglerot_gp.value = 0.01;
+    parameters.initrot_nogp.value = 0;                     // USE GP for init rot
+    parameters.num_iter_initrot.value = 6;
+    parameters.num_iter_rot_gp.value = 10;
+    parameters.divisor_T_dimer_gp.value = 10;
+    parameters.disp_max.value = 0.5;
+    parameters.ratio_at_limit.value = 0.666666666666667;
+    parameters.islarge_num_iter.value = 2;
+    parameters.eval_image1.value = 0;
+    parameters.load_file.value = "none";
+    parameters.save_file.value = "none";
+    parameters.debug_level.value = 0;
+    parameters.report_level.value = 1;
+    parameters.debug_output_dir.value = "output";
+    parameters.debug_output_file_R.value = "position";
+    parameters.debug_output_file_E.value = "energy";
+    parameters.debug_output_file_G.value = "gradient";
+    parameters.debug_output_file_extension.value = "dat";
+    parameters.debug_offset_from_mid_point.value = 3.0;
+    parameters.debug_dy.value = 0.1;
+    parameters.debug_dz.value = 0.1;
+    parameters.check_derivative.value = "false";
+    parameters.i_dist.value = 0;
+    parameters.i_run.value = 0;
+    parameters.dist_sp.value[0] = 0.02;
+    parameters.actdist_fro.value = 30.3;
+    parameters.es_threshold.value = 1.2;
+    parameters.es_dist_metric.value = DistanceMetricType::EMD;
+    parameters.fps_metric.value = DistanceMetricType::EMD;
+    parameters.fps_history.value = 10;
+    parameters.rot_opt.value = "lbfgs";
+    parameters.use_prune.value = false;
+    parameters.start_prune_at.value = 10;
+    parameters.nprune_vals.value = 4;
+    parameters.prune_threshold.value = 0.5;
+    parameters.rotation_removal_projection_threshold.value = 50000;
 
     // Hand the dimer the same training data the NEB built up. The
     // dimer's setup() will combine this with its starting
