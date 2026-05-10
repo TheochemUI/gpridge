@@ -499,6 +499,41 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 trust_stop_idx = rejectUntrustedStep(path, pre_step_positions,
                                                      trust, trust_threshold);
                 if (trust_stop_idx > 0) break;
+
+                // CatLearn-style uncertainty abort
+                // (catlearn/optimizer/local.py:194-200). Compute max GP
+                // posterior variance across the chain after the step;
+                // abort the inner loop if any image is in a region the
+                // GP cannot resolve. Displacement-based trust catches
+                // only "stepped too far"; this gate catches "stepped
+                // somewhere the GP doesn't know about". The aborted
+                // image becomes the worst_idx for oracle evaluation.
+                if (config.unc_inner_abort > 0.0) {
+                    double max_var = 0.0;
+                    int max_var_idx = -1;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        gpr::Observation probe;
+                        probe.R.resize(1, path.image(i).positions.size());
+                        for (Eigen::Index j = 0;
+                             j < path.image(i).positions.size(); ++j) {
+                            probe.R(0, j) = path.image(i).positions(j);
+                        }
+                        gp.calculateVarianceDispatched(probe);
+                        const double v =
+                            (probe.E.size() > 0)
+                                ? std::abs(probe.E(0, 0))
+                                : 0.0;
+                        if (std::isfinite(v) && v > max_var) {
+                            max_var = v;
+                            max_var_idx = i;
+                        }
+                    }
+                    if (max_var_idx > 0 &&
+                        max_var > config.unc_inner_abort) {
+                        trust_stop_idx = max_var_idx;
+                        break;
+                    }
+                }
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
