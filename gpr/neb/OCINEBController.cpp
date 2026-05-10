@@ -195,25 +195,38 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         static_cast<int>(dimer.getTotalForceCalls()) -
         static_cast<int>(dimer.getTotalGPRForceCalls());
 
-    // Harvest: pull the final CI position + energy from the dimer.
+    // Harvest: pull the final CI position from the dimer. The
+    // dimer's getFinalEnergy() returns a zero-level-shifted value
+    // (AtomicDimer.cpp:963 subtracts E_zero_level when its
+    // middle_point_init.E was non-empty, which our seeding makes
+    // it). To report an absolute barrier, oracle the dimer's
+    // final coordinate one more time and use that energy directly.
     Eigen::VectorXd final_pos = dimer.getFinalCoordOfMidPoint();
+    double final_E = 0.0;
     if (final_pos.size() > 0) {
         result.ci_final_position = final_pos;
+        auto [e_final, g_final] = oracle(final_pos);
+        final_E = e_final;
+        result.dimer_oracle_calls += 1;
+        // Append this oracle observation to the session too so a
+        // subsequent NEB/Dimer cycle picks it up.
+        session.appendObservation(final_pos, e_final, g_final);
+    } else {
+        // Degenerate: fall back to NEB-reported barrier.
+        result.barrier_energy = result.neb_result.barrier_energy;
+        return result;
     }
-    const double final_E = dimer.getFinalEnergy();
 
-    // Update the reported barrier from the dimer's final energy
-    // (more accurate than the GP-predicted one).
     const double endpoint_min = std::min(path.image(0).energy,
                                          path.image(path.numImages() - 1).energy);
     result.barrier_energy = final_E - endpoint_min;
 
-    // Update the session's training_obs from the dimer's final
-    // observation set. The dimer keeps its accumulated samples in
-    // its all_obs accessors.
-    session.training_obs.R = dimer.getMidPointCoordForAllObservationPointsRef();
-    session.training_obs.E = dimer.getEnergyForAllObservationPointsRef();
-    session.training_obs.G = dimer.getGradientForAllObservationPointsRef();
+    // Do NOT copy dimer.all_obs back into session.training_obs:
+    // the dimer keeps a zero-level-shifted energy scale internally
+    // (E_zero_level subtraction in evaluateAccurateEnergyAndForce
+    // AtMidPoint), so its energies are not absolute. The dimer's
+    // final-coord oracle call above is the absolute-energy point
+    // that we appended to session.training_obs explicitly.
 
     if (log_rank == 0) {
         std::cout << "[ocineb] dimer done: converged="
