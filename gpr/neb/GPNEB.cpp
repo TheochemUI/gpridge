@@ -640,20 +640,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
-            // worst_idx by phase. Trust-radius rejection from the
-            // inner loop takes priority (those images need an oracle
-            // sample by construction).
+            // worst_idx by phase.
+            //   Phase 2 (ci_active): latched ci_image_idx ONLY. The
+            //     trust/unc inner-loop abort does NOT override the
+            //     CI image -- in Phase 2 the oracle pivot must stay
+            //     on the climbing image so its force can lower
+            //     monotonically; redirecting the oracle to whatever
+            //     trust-rejected image scatters samples across the
+            //     saddle ridge and prevents convergence.
+            //   Phase 1 (explore): trust rejection takes priority
+            //     (the inner loop reached a region the GP cannot
+            //     resolve, sample there). Otherwise max-variance
+            //     image (use_variance) or max-NEB-force (MAP).
             int worst_idx;
-            if (trust_stop_idx > 0) {
-                worst_idx = trust_stop_idx;
-            } else if (ci_active) {
-                // Phase 2: latched CI image. ci_image_idx was fixed
-                // at Phase-1->2 transition and stays put so the
-                // force at that single image can monotonically lower.
+            if (ci_active) {
                 worst_idx = ci_image_idx;
                 if (!(worst_idx > 0 && worst_idx < path.numImages() - 1)) {
                     worst_idx = path.highestEnergyImageIndex();
                 }
+            } else if (trust_stop_idx > 0) {
+                worst_idx = trust_stop_idx;
             } else if (use_variance) {
                 // Phase 1: max-variance image
                 worst_idx = max_var_idx;
