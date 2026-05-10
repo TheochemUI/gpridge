@@ -347,7 +347,8 @@ double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
 
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
-                  const GPNEBConfig& config)
+                  const GPNEBConfig& config,
+                  ActiveLearningSession* session)
 {
     GPNEBResult result;
 
@@ -430,26 +431,62 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // Callers without gp_setup use the acquisition branch below.
     // ------------------------------------------------------------------
     if (isGpOieMode(config.mode) && config.gp_setup) {
+        // Routing: if the caller supplied an ActiveLearningSession,
+        // use its gp / training_obs / atoms_config (shared across NEB
+        // + Dimer phases). Otherwise allocate local stack copies and
+        // keep today's behaviour.
         gpr::InputParameters parameters;
-        gpr::AtomsConfiguration atoms_config;
-        config.gp_setup(parameters, atoms_config);
+        gpr::AtomsConfiguration local_atoms_config;
+        gpr::AtomsConfiguration& atoms_config =
+            session ? session->atoms_config : local_atoms_config;
 
-        gpr::GaussianProcessRegression gp;
-        gp.initialize(parameters, atoms_config);
-        applyConfigToGP(config, gp);
+        gpr::GaussianProcessRegression local_gp;
+        gpr::GaussianProcessRegression& gp = session ? session->gp : local_gp;
 
-        // Initial training set: evaluated path images.
-        gpr::Observation training_obs;
-        training_obs.clear();
-        for (int i = 0; i < path.numImages(); ++i) {
-            if (path.image(i).evaluated) {
-                appendObservation(training_obs, path.image(i).positions,
-                                  path.image(i).energy, path.image(i).gradient);
+        gpr::Observation local_training_obs;
+        gpr::Observation& training_obs =
+            session ? session->training_obs : local_training_obs;
+
+        if (session) {
+            // Session owns gp_setup; ensure it has run once. If the
+            // caller's session.gp_setup is empty, fall back to the
+            // config's gp_setup so a freshly-constructed session can
+            // still bootstrap.
+            if (!session->gp_setup) session->gp_setup = config.gp_setup;
+            session->initialise();
+            applyConfigToGP(config, gp);
+        } else {
+            config.gp_setup(parameters, local_atoms_config);
+            gp.initialize(parameters, atoms_config);
+            applyConfigToGP(config, gp);
+            local_training_obs.clear();
+        }
+
+        // Initial training set: include the just-evaluated endpoints
+        // (and any pre-existing intermediates marked evaluated).
+        // With a session that already carries observations from a
+        // previous phase, skip if those positions are already in the
+        // training set. Simplest correct check: if training_obs is
+        // already non-empty, leave it; the outer loop will add new
+        // oracle observations as they come in. Cold-start sessions
+        // (empty training_obs) get seeded here.
+        if (training_obs.R.rows() == 0) {
+            for (int i = 0; i < path.numImages(); ++i) {
+                if (path.image(i).evaluated) {
+                    appendObservation(training_obs, path.image(i).positions,
+                                      path.image(i).energy,
+                                      path.image(i).gradient);
+                }
             }
         }
-        // Initial training fit: always reinitialize hyperparam seeds
-        // from data statistics (cold start, no warm-start state yet).
-        gp.setHyperparameters(training_obs, atoms_config, true, true, true);
+
+        // Initial training fit: cold start re-derives hyperparam
+        // seeds from data statistics. With a session that already
+        // has fitted hyperparams from a previous phase, warm-start
+        // instead.
+        const bool cold_start = (training_obs.R.rows() <= path.numImages());
+        gp.setHyperparameters(training_obs, atoms_config, cold_start,
+                              cold_start, cold_start);
         gp.optimize(training_obs);
 
         // Prune state mirrors AtomicDimer's; tightens as the training
