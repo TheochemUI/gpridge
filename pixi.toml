@@ -192,6 +192,10 @@ libunwind = ">=1.8,<2"
 # against, then install the matching C and C++ frontends.
 gcc_linux-64 = ">=14"
 gxx_linux-64 = ">=14"
+# rgpot's CuH2 potential is conditionally compiled on has_fortran;
+# main.cpp references CuH2Pot unconditionally so the gprd binary
+# fails to link when fortran is absent.
+gfortran_linux-64 = ">=14"
 
 [feature.scalapack.pypi-dependencies]
 torch = ">=2.7.1, <3"
