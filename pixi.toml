@@ -185,6 +185,11 @@ python = ">=3.11,<3.13"
 curl = ">=8.14,<9"
 make = ">=4.4,<5"
 libunwind = ">=1.8,<2"
+# ASE is needed by the gpr_optim.{neb,dimer} Python drivers for the
+# Atoms-level read/write/copy that the GPNEB / GPDimer entry points
+# perform, and by metatomic.torch.ase_calculator (the PET-MAD oracle
+# wrapper). Same version range as feature.python.
+ase = ">=3.27.0,<4"
 # Conda-forge C/C++ toolchain. Without an explicit gxx the env relies
 # on the system g++, which exists on cosmolab (Arch login) but not on
 # stripped HPC compute nodes (e.g. elja's any_cpu Slurm partition).
