@@ -12,7 +12,10 @@
  * 3. Relax images on GP surface
  * 4. Repeat until convergence
  *
- * From ChemGP neb.rs (standard + AIE) and neb_oie.rs (OIE).
+ * Standard / AIE / OIE branches plus a GP-accelerated OIE branch
+ * with QuickMin inner relaxation, posterior-variance acquisition,
+ * and an oracle-eval per outer iter (Garrido Torres / Koistinen
+ * style).
  *
  * @see NEBPath, AcquisitionStrategy, GaussianProcessRegression
  */
@@ -107,16 +110,14 @@ struct GPNEBConfig {
     int max_inner_iter_gp = 50;       // GP-OIE inner relaxation steps
     double inner_conv_tol = 1e-3;     // GP-OIE inner-loop GP-force tolerance
 
-    // Inner-loop uncertainty abort gate. CatLearn's ML-NEB
-    // (catlearn/optimizer/local.py:194-200) breaks the inner GP
-    // relaxation when max GP uncertainty across the chain exceeds a
-    // threshold. The displacement-based trust radius alone is not
-    // enough: a chain image can stay within trust distance of the
-    // training set but still land in a region where the GP variance
-    // is large (e.g. between two well-sampled clusters), and the
-    // QuickMin step will follow a meaningless mean gradient. Without
-    // this gate the HCN gp_aie 200-iter bench oscillated between two
-    // configurations with max_gp_F swinging 0.01 -> 278 -> 0.05.
+    // Inner-loop uncertainty abort gate: break the inner GP
+    // relaxation when max GP posterior variance across the chain
+    // exceeds this threshold. The displacement-based trust radius
+    // catches "stepped too far from a training point"; this gate
+    // catches "stepped into a low-density region where the GP mean
+    // gradient is meaningless". Required for stable convergence on
+    // small training sets where QuickMin can drift between well-
+    // sampled clusters even while staying within trust distance.
     // Threshold in the same units as `calculateVarianceDispatched`
     // output (energy variance, eV^2). Default 0.5 eV^2 ~ 0.7 eV std.
     // Set to a non-positive value to disable.

@@ -500,14 +500,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                      trust, trust_threshold);
                 if (trust_stop_idx > 0) break;
 
-                // CatLearn-style uncertainty abort
-                // (catlearn/optimizer/local.py:194-200). Compute max GP
-                // posterior variance across the chain after the step;
-                // abort the inner loop if any image is in a region the
-                // GP cannot resolve. Displacement-based trust catches
-                // only "stepped too far"; this gate catches "stepped
-                // somewhere the GP doesn't know about". The aborted
-                // image becomes the worst_idx for oracle evaluation.
+                // Uncertainty-based inner abort gate. Displacement-
+                // based trust catches "stepped too far from a training
+                // point"; this gate catches "stepped into a low-density
+                // region where the GP mean gradient is meaningless".
+                // Compute max GP posterior variance across the chain;
+                // if it exceeds unc_inner_abort the inner loop exits
+                // and the aborted image is picked as worst_idx for
+                // oracle evaluation. Required for stable convergence
+                // when training data leaves low-density gaps that
+                // QuickMin can drift into despite trust passing.
                 if (config.unc_inner_abort > 0.0) {
                     double max_var = 0.0;
                     int max_var_idx = -1;
@@ -596,11 +598,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             // Climbing image: activate once oracle force drops below
             // ci_activation_tol; thereafter reassign the marker to the
-            // current max-energy image at every outer iter. The Rust
-            // ChemGP reference recomputes this dynamically per force
-            // call; locking the marker at activation lets the climb
-            // force keep inverting parallel force on an image that the
-            // path has since left behind, which destabilises the path.
+            // current max-energy image at every outer iter. Locking the
+            // marker at activation lets the climb force keep inverting
+            // parallel force on an image that the path has since left
+            // behind, which destabilises the path.
             if (config.climbing_image && !ci_active &&
                 max_oracle_force < config.ci_activation_tol) {
                 ci_active = true;
@@ -692,9 +693,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
         // Climbing image activation. Once activated, the marker is
         // reassigned each outer iter to the current highest-energy
-        // intermediate, matching the Rust ChemGP / MATLAB reference
-        // behaviour. A fixed marker locks the climb force onto an image
-        // that may no longer be near the saddle as the path relaxes.
+        // intermediate. A fixed marker locks the climb force onto an
+        // image that may no longer be near the saddle as the path
+        // relaxes.
         if (config.climbing_image && !ci_active &&
             max_force < config.ci_activation_tol) {
             ci_active = true;
