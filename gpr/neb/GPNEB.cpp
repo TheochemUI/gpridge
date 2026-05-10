@@ -576,18 +576,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
             //
-            // Compute max GP posterior variance across the chain
-            // first; this is the Phase-1/2 transition signal AND
-            // the uncertainty convergence gate below. Computed
-            // independently of trust_stop_idx so the value is
-            // always available for logging + convergence even when
-            // the trust check intercepted worst_idx.
+            // Compute per-image GP posterior variance, then derive
+            // triplet-aggregated variance for the acquisition:
+            //   var_triplet(i) = var(i-1) + var(i) + var(i+1)
+            //   (endpoints contribute 0 since they are evaluated)
+            // The Phase-1 picker chooses argmax var_triplet, which
+            // sends the oracle to the image whose neighbourhood is
+            // most uncertain rather than the single most-uncertain
+            // point. Reduces "lonely spike" oracle waste: a tall
+            // single-point variance with low-variance neighbours
+            // is usually a numerical artefact; a triplet-wide
+            // variance plateau is a genuine GP weakness.
+            // max_chain_var (= max single-point variance) is still
+            // used as the Phase-1/2 transition signal and unc-
+            // convergence gate -- those criteria are about absolute
+            // confidence, not relative.
+            // SKIPPED in Phase 2: picker is latched on ci_image_idx,
+            // transition fired, and the per-iter variance probe is
+            // O(n_images * n_train) Cholesky work that would
+            // dominate wall time for no algorithmic effect.
             double max_chain_var = 0.0;
             int max_var_idx = 1;
             const bool use_variance =
                 (config.uncertainty_mode != gpr::UncertaintyMode::MAP);
-            if (use_variance) {
-                for (int i = 1; i < path.numImages() - 1; ++i) {
+            if (use_variance && !ci_active) {
+                const int n_im = path.numImages();
+                std::vector<double> per_image_var(n_im, 0.0);
+                for (int i = 1; i < n_im - 1; ++i) {
                     gpr::Observation probe;
                     probe.R.resize(1, path.image(i).positions.size());
                     for (Eigen::Index j = 0;
@@ -599,8 +614,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         (probe.E.size() > 0)
                             ? std::abs(probe.E(0, 0))
                             : 0.0;
-                    if (std::isfinite(v) && v > max_chain_var) {
-                        max_chain_var = v;
+                    per_image_var[i] = std::isfinite(v) ? v : 0.0;
+                    if (per_image_var[i] > max_chain_var) {
+                        max_chain_var = per_image_var[i];
+                    }
+                }
+                double best_triplet = -1.0;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    const double v_minus =
+                        (i - 1 >= 1) ? per_image_var[i - 1] : 0.0;
+                    const double v_plus =
+                        (i + 1 <= n_im - 2) ? per_image_var[i + 1] : 0.0;
+                    const double v_triplet =
+                        per_image_var[i] + v_minus + v_plus;
+                    if (v_triplet > best_triplet) {
+                        best_triplet = v_triplet;
                         max_var_idx = i;
                     }
                 }
@@ -677,46 +705,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
-            // In Phase 2 oracle the TRIPLET (i-1, i, i+1) around the
-            // CI image. The CI image alone at a GP fixed point keeps
-            // returning the same oracle gradient every iter (same
-            // position -> same observation); the GP cannot move
-            // the fixed point without new information about the
-            // saddle's local geometry. Sampling neighbours gives
-            // the GP the curvature information it needs to update
-            // its fixed-point position, letting force-at-CI drop
-            // below conv_tol. In Phase 1 oracle only the picked
-            // image (single-image acquisition as before).
-            std::vector<int> oracle_idxs;
-            if (ci_active) {
-                const int n_int = path.numImages();
-                for (int di = -1; di <= 1; ++di) {
-                    int j = worst_idx + di;
-                    if (j > 0 && j < n_int - 1) {
-                        oracle_idxs.push_back(j);
-                    }
-                }
-            } else {
-                oracle_idxs.push_back(worst_idx);
-            }
-
-            std::vector<Eigen::VectorXd> oracle_pts;
-            oracle_pts.reserve(oracle_idxs.size());
-            for (int j: oracle_idxs) {
-                oracle_pts.push_back(path.image(j).positions);
-            }
-            auto oracle_res = parallelEvaluate(oracle_pts, oracle);
-            for (size_t k = 0; k < oracle_idxs.size(); ++k) {
-                const int j = oracle_idxs[k];
-                const double e_j = oracle_res[k].energy;
-                const Eigen::VectorXd& g_j = oracle_res[k].gradient;
-                path.image(j).energy = e_j;
-                path.image(j).gradient = g_j;
-                path.image(j).evaluated = true;
-                appendObservation(training_obs, path.image(j).positions,
-                                  e_j, g_j);
-            }
-            result.oracle_calls += static_cast<int>(oracle_idxs.size());
+            // OIE: one image evaluated per outer iter (no triplet at
+            // the eval stage; the triplet shape lives in the
+            // acquisition function above, where we pick the image
+            // whose neighborhood has the highest summed variance).
+            // The energy-weighted variable-spring chain propagates
+            // the new oracle data to neighbours over subsequent
+            // inner relaxations.
+            const Eigen::VectorXd worst_positions =
+                path.image(worst_idx).positions;
+            auto [e_oracle, g_oracle] = oracle(worst_positions);
+            result.oracle_calls++;
+            path.image(worst_idx).energy = e_oracle;
+            path.image(worst_idx).gradient = g_oracle;
+            path.image(worst_idx).evaluated = true;
+            appendObservation(training_obs, worst_positions, e_oracle,
+                              g_oracle);
 
             // Drop high-gradient training points before retraining.
             // Without this the variance-driven worst-image picker can
