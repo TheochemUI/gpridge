@@ -75,7 +75,12 @@ struct GPNEBConfig {
     int max_inner_iter = 100;         // GP inner relaxation iterations
                                       // (legacy AIE branch only)
     double inner_step_size = 0.01;    // steepest descent step on GP surface
-    double spring_constant = 0.1;
+    double spring_constant = 0.1;        // = k_max for the energy-
+                                          // weighted variable spring
+    double spring_constant_min = -1.0;   // k_min for the variable
+                                          // spring. Negative => derive
+                                          // as 0.1 * spring_constant
+                                          // at NEBPath construction.
     bool climbing_image = true;
     double ci_activation_tol = 0.5;   // legacy force-gate (unused now)
 

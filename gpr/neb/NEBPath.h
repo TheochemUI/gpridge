@@ -127,10 +127,31 @@ public:
      */
     void setFromObservation(const Observation& obs, int start_image = 1);
 
+    /**
+     * @brief Set the spring constant bounds for the energy-weighted
+     * variable-spring force computation.
+     *
+     * Mirrors the eOn ~WeightedSpring~ parameters
+     * (~neb_options.spring.weighting.k_min~ and ~.k_max~). Springs in
+     * the saddle region (E_pair near E_max) approach ~k_max~; springs
+     * in the basins (E_pair near or below E_ref) drop to ~k_min~. See
+     * ~computeNEBForces~ for the alpha-blend formula.
+     *
+     * Default ~k_min~ derived from the constructor's spring_constant
+     * as ~0.1 * spring_constant~ for backwards compatibility; the
+     * spring_constant ctor parameter is the k_max value.
+     */
+    void setSpringBounds(double k_max, double k_min) {
+        spring_constant_ = k_max;
+        spring_constant_min_ = k_min;
+    }
+
 private:
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;
-    double spring_constant_;
+    double spring_constant_;     // k_max for the energy-weighted spring
+    double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
+                                         // to 0.1 * spring_constant_
 
     /**
      * @brief Compute normalized tangent at image i.

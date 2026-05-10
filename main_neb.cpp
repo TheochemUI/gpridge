@@ -79,7 +79,10 @@ struct CliArgs {
     bool climbing_image = true;            // --climbing-image
     double converged_force = 0.05;         // --converged-force eV/A
     int max_iterations = 200;              // --max-iterations
-    double spring_constant = 0.1;          // --spring-constant
+    double spring_constant = 0.1;          // --spring-constant (k_max)
+    double spring_constant_min = -1.0;     // --spring-constant-min
+                                           // (k_min for variable spring;
+                                           //  < 0 = derive 0.1 * k_max)
     bool use_idpp = true;                  // --idpp
     int evals_per_iter = 1;                // --oie-evals
     unsigned int seed = 42;                // --seed
@@ -153,6 +156,9 @@ CliArgs parseCli(int argc, char** argv)
             a.max_iterations = std::atoi(next("--max-iterations"));
         else if (std::strcmp(argv[i], "--spring-constant") == 0)
             a.spring_constant = std::atof(next("--spring-constant"));
+        else if (std::strcmp(argv[i], "--spring-constant-min") == 0)
+            a.spring_constant_min =
+                std::atof(next("--spring-constant-min"));
         else if (std::strcmp(argv[i], "--idpp") == 0)
             a.use_idpp = bopt(next("--idpp"));
         else if (std::strcmp(argv[i], "--oie-evals") == 0)
@@ -531,6 +537,7 @@ int main(int argc, char** argv)
     config.conv_tol = cli.converged_force;
     config.max_outer_iter = cli.max_iterations;
     config.spring_constant = cli.spring_constant;
+    config.spring_constant_min = cli.spring_constant_min;
     config.climbing_image = cli.climbing_image;
     config.use_idpp = cli.use_idpp;
     config.evals_per_iter = cli.evals_per_iter;
