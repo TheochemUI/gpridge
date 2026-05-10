@@ -573,29 +573,77 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
-            // worst_idx is selected at the GP-relaxed positions via
-            // the Acq. 2 phase switch:
-            //   Phase 1 (max chain variance > unc_convergence): max-
-            //     uncertainty image (explore).
-            //   Phase 2: highest-energy image (= CI target, exploit).
-            // max_chain_var is the max GP posterior variance across
-            // the chain and is the Phase-1->2 transition signal AND
-            // a convergence gate below.
+            //
+            // Compute max GP posterior variance across the chain
+            // first; this is the Phase-1/2 transition signal AND
+            // the uncertainty convergence gate below. Computed
+            // independently of trust_stop_idx so the value is
+            // always available for logging + convergence even when
+            // the trust check intercepted worst_idx.
             double max_chain_var = 0.0;
-            int worst_idx = trust_stop_idx > 0
-                                ? trust_stop_idx
-                                : pickWorstImage(path, config, gp,
-                                                 max_chain_var);
-            // Phase: ci_active flips once max chain variance is
-            // below unc_convergence. From this iter onward the
-            // picker selects the max-E image and the climb force
-            // is applied.
+            int max_var_idx = 1;
+            const bool use_variance =
+                (config.uncertainty_mode != gpr::UncertaintyMode::MAP);
+            if (use_variance) {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    gpr::Observation probe;
+                    probe.R.resize(1, path.image(i).positions.size());
+                    for (Eigen::Index j = 0;
+                         j < path.image(i).positions.size(); ++j) {
+                        probe.R(0, j) = path.image(i).positions(j);
+                    }
+                    gp.calculateVarianceDispatched(probe);
+                    const double v =
+                        (probe.E.size() > 0)
+                            ? std::abs(probe.E(0, 0))
+                            : 0.0;
+                    if (std::isfinite(v) && v > max_chain_var) {
+                        max_chain_var = v;
+                        max_var_idx = i;
+                    }
+                }
+            }
+            // Phase transition: ci_active flips once max chain
+            // variance is below unc_convergence. From this iter on
+            // the picker selects the max-E image and CI is applied.
             if (config.climbing_image && !ci_active &&
-                config.uncertainty_mode != gpr::UncertaintyMode::MAP &&
+                use_variance &&
                 config.unc_convergence > 0.0 &&
                 max_chain_var > 0.0 &&
                 max_chain_var <= config.unc_convergence) {
                 ci_active = true;
+            }
+
+            // worst_idx by phase. Trust-radius rejection from the
+            // inner loop takes priority (those images need an oracle
+            // sample by construction).
+            int worst_idx;
+            if (trust_stop_idx > 0) {
+                worst_idx = trust_stop_idx;
+            } else if (ci_active) {
+                // Phase 2: max-energy image (CI target)
+                worst_idx = 1;
+                double best_E = -std::numeric_limits<double>::infinity();
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (path.image(i).energy > best_E) {
+                        best_E = path.image(i).energy;
+                        worst_idx = i;
+                    }
+                }
+            } else if (use_variance) {
+                // Phase 1: max-variance image
+                worst_idx = max_var_idx;
+            } else {
+                // MAP mode: fall back to max-NEB-force
+                worst_idx = 1;
+                double best_F = -std::numeric_limits<double>::infinity();
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const double f = path.nebForce(i).norm();
+                    if (f > best_F) {
+                        best_F = f;
+                        worst_idx = i;
+                    }
+                }
             }
             const Eigen::VectorXd worst_positions =
                 path.image(worst_idx).positions;
