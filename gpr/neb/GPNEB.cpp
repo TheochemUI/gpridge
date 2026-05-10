@@ -122,6 +122,65 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
         obs.G(k, j) = gradient(j);
 }
 
+// Drop high-force training points so the active-learning loop does not
+// poison the GP fit with crashed geometries. Mirror of
+// AtomicDimer.cpp::pruneObservedData: once the training set exceeds
+// start_prune_at, attempt to drop up to nprune_vals points whose max
+// gradient component exceeds prune_threshold, picking the worst first.
+// The threshold halves (geometrically) each time the set doubles past
+// start_prune_at, so the prune gets tighter as the active set grows.
+// Mutates training_obs in place.
+void pruneTrainingObservations(gpr::Observation& training_obs,
+                               const gpr::neb::GPNEBConfig& config,
+                               int& start_prune_at, double& prune_threshold)
+{
+    if (!config.use_prune) return;
+    const Eigen::Index n = training_obs.E.size();
+    if (n <= start_prune_at) return;
+
+    if (n > start_prune_at * 2) {
+        prune_threshold /= 10.0;
+        start_prune_at *= 2;
+    }
+
+    // Compute per-row max |gradient|, find the largest, drop if above
+    // threshold. Repeat up to nprune_vals times (typically 1 per call).
+    for (int k = 0; k < config.nprune_vals; ++k) {
+        const Eigen::Index sz = training_obs.E.size();
+        if (sz <= 1) break;
+        Eigen::Index worst_row = -1;
+        double worst_val = prune_threshold;
+        for (Eigen::Index r = 0; r < sz - 1; ++r) {
+            const double v = training_obs.G.row(r).cwiseAbs().maxCoeff();
+            if (v > worst_val) {
+                worst_val = v;
+                worst_row = r;
+            }
+        }
+        if (worst_row < 0) break;  // nothing exceeds threshold
+
+        // Remove worst_row from E ((n,1) matrix), R + G ((n,D) matrices).
+        // obs.R/E/G are gpr::Coord/FieldMatrixd (RowMajor); use the same
+        // type for the temporaries so assignment is a memcpy not a
+        // storage-order conversion.
+        const Eigen::Index new_sz = sz - 1;
+        gpr::FieldMatrixd new_E(new_sz, 1);
+        gpr::FieldMatrixd new_R(new_sz, training_obs.R.cols());
+        gpr::FieldMatrixd new_G(new_sz, training_obs.G.cols());
+        Eigen::Index w = 0;
+        for (Eigen::Index r = 0; r < sz; ++r) {
+            if (r == worst_row) continue;
+            new_E(w, 0) = training_obs.E(r, 0);
+            new_R.row(w) = training_obs.R.row(r);
+            new_G.row(w) = training_obs.G.row(r);
+            ++w;
+        }
+        training_obs.E = new_E;
+        training_obs.R = new_R;
+        training_obs.G = new_G;
+    }
+}
+
 // Wire the layered-chain knobs from a GPNEBConfig onto a constructed
 // GaussianProcessRegression. Mirrors main.cpp's applyHyperparameterMode +
 // the uncertainty-mode dispatch in main() lines 387-441 exactly so the
@@ -349,8 +408,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   path.image(i).energy, path.image(i).gradient);
             }
         }
-        gp.setHyperparameters(training_obs, atoms_config);
+        // Initial training fit: always reinitialize hyperparam seeds
+        // from data statistics (cold start, no warm-start state yet).
+        gp.setHyperparameters(training_obs, atoms_config, true, true, true);
         gp.optimize(training_obs);
+
+        // Prune state mirrors AtomicDimer's; tightens as the training
+        // set grows past start_prune_at_state (doubles each tightening).
+        int start_prune_at_state = config.start_prune_at;
+        double prune_threshold_state = config.prune_threshold;
 
         // Per-image QuickMin velocity buffer. Reset to zero at the start
         // of every outer iter because each surrogate has its own fixed
@@ -451,7 +517,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.image(worst_idx).evaluated = true;
             appendObservation(training_obs, worst_positions, e_oracle,
                               g_oracle);
-            gp.setHyperparameters(training_obs, atoms_config);
+
+            // Drop high-gradient training points before retraining.
+            // Without this the variance-driven worst-image picker can
+            // pile crashed geometries onto the training set, poisoning
+            // the GP fit. Mirrors AtomicDimer::pruneObservedData (the
+            // dimer applies prune before every retrain).
+            pruneTrainingObservations(training_obs, config,
+                                      start_prune_at_state,
+                                      prune_threshold_state);
+
+            // Warm-start the hyperparam optimizer after the first
+            // num_bigiter_initparam outer iters. Re-seeding from data
+            // every iter blows away the previous fit and lets SCG land
+            // in a different local minimum, producing wildly different
+            // GP gradients across iters. AtomicDimer.cpp:1218-1233
+            // does this for the dimer; without it the gprn NEB chain
+            // oscillates between unrelated configurations even when
+            // climbing-image marker reassignment is correct.
+            const bool reinit_hyperparams =
+                (outer < config.num_bigiter_initparam);
+            gp.setHyperparameters(training_obs, atoms_config,
+                                  reinit_hyperparams, reinit_hyperparams,
+                                  reinit_hyperparams);
             gp.optimize(training_obs);
 
             // ---- Convergence check (Garrido Torres 2019, cheap proxy) ---
