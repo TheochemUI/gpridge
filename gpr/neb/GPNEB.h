@@ -81,15 +81,17 @@ struct GPNEBConfig {
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
-    // phase1_min_iter). The canonical 0.0025 eV^2 (~0.05 eV
-    // posterior std) targets EMT-scale benches where the GP
-    // variance lands in O(1e-3 eV^2) territory after a handful of
-    // oracle samples. PET-MAD HCN runs land in O(0.5-10 eV^2)
-    // variance because the per-image energy scale is much larger;
-    // 0.5 eV^2 (~0.7 eV posterior std) is the empirical phase-
-    // transition floor for that setup. Tune downward as you scale
-    // to bench cases with tighter convergence requirements.
-    double unc_convergence = 0.5;
+    // phase1_min_iter). Tighter is better when combined with
+    // warm-start hyperparam optimization: Phase 1 explores until
+    // the GP is genuinely confident across the chain (max chain
+    // variance < unc_convergence) before CI activation. Looser
+    // thresholds let CI start while the GP still has high
+    // variance at the saddle region, leaving Phase 2 oracle
+    // samples chasing a GP that has not yet learned the saddle.
+    // 0.05 eV^2 (~0.22 eV posterior std) is the empirically right
+    // setting for PET-MAD HCN; tune to 0.0025 (canonical, 0.05 eV
+    // std) for EMT-scale benches where variance lands in 1e-3 eV^2.
+    double unc_convergence = 0.05;
 
     // Minimum number of outer iters of pure exploration before the
     // phase-2 (CI) transition is allowed to fire. The Acq. 2
