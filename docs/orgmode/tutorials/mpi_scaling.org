@@ -201,26 +201,32 @@ The =gprd= binary on the hardcoded CuH2 system shows near-linear scaling:
 |     4 |           8.3 |    3.1x |
 |     8 |           4.7 |    5.6x |
 
-** Cyclopentadienyl radical (14 atoms, PET-MAD-xs-v1.5.0)
+** Cyclopentadienyl radical (14 atoms, PET-MAD-s-v1.5.0)
 
 A real saddle point search on a hydrocarbon radical. The GP training set
 grows from 86 to 500+ data points as the dimer converges. With PET-MAD as
-the potential:
+the potential, on the elja =any_cpu= partition under a clean
+=salloc --ntasks=16 --mem=120G= allocation, single-thread libtorch
+(=at::set_num_threads(1)=, deterministic across CPU thread schedulers):
 
-| Ranks | Wall time (s) | Speedup | Outer iterations | Force evals |
-|-------+---------------+---------+------------------+-------------|
-|     1 |        4829.5 |    1.0x |               17 |          23 |
-|     4 |         558.7 |    8.6x |               13 |          19 |
-|    16 |         263.8 |   18.3x |               13 |          19 |
+| Ranks | SCG (s) | INLA (s) | INLA speedup vs SCG np=1 | INLA iters |
+|-------+---------+----------+--------------------------+------------|
+|     1 |  103.99 |    25.10 |             4.14x        |   15 / 17  |
+|     8 |   26.23 |     9.57 |            10.9x         |   15 / 17  |
+|    16 |   18.73 |     8.81 |            11.8x         |   15 / 17  |
 
-All multi-rank runs use =OMP_NUM_THREADS=2= to control torch thread
-contention. The np=16 run uses rank-0-only force evaluation with
-=MPI_Bcast=, eliminating 15 redundant ML inference calls.
+INLA mode (=--hyperparameter-mode inla=) replaces the SCG inner loop
+with a BFGS-Newton step using a warm-started inverse Hessian. The
+inner loop converges in 1-3 quasi-Newton iterations per outer dimer
+step, with the warm-started Hessian making the iteration count
+rank-count-independent. The dimer trajectory under INLA takes
+exactly 15 relaxation phases (17 image evaluations) at every rank
+count -- determinism is unaffected by the rank-count-dependent
+floating-point reduction order that perturbs SCG's per-iteration
+line search.
 
-The np=4 run converges in 9.3 minutes with the dimer finding a saddle point
-at energy -6.952 eV. The observation count grows to 500+ during the search,
-giving kernel matrices of dimension 500 x 43 = 21,500 -- well into the
-regime where distributed linear algebra matters.
+SCG remains the default for backwards compatibility; INLA is the
+recommended path for speed-sensitive workloads.
 
 * Convergence path
 
