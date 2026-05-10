@@ -138,7 +138,14 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     bool has_pending_bfgs_update = false;
     double trust_radius = 3.0;
     constexpr int kMaxIterations = 10;
-    constexpr int kMaxLineSearch = 12;
+    // Line-search cap: a 12-rejection scan means the alpha-halving has
+    // shrunk to (0.5)^12 = 2.4e-4 of the BFGS step, which is below the
+    // step tolerance for any non-pathological theta. If the direction
+    // is bad enough to reject 6 times, the trust-region shrink in the
+    // outer BFGS loop is the right escape, not more line-search NLML
+    // evaluations on the same direction. Drop from 12 to 6 to bail
+    // earlier on bad directions.
+    constexpr int kMaxLineSearch = 6;
     constexpr double kArmijo = 1.0e-4;
     constexpr double kGradientTolerance = 1.0e-4;
     constexpr double kStepTolerance = 1.0e-6;
