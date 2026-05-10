@@ -107,7 +107,14 @@ struct GPNEBConfig {
     int rff_features = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
-    int max_inner_iter_gp = 50;       // GP-OIE inner relaxation steps
+    int max_inner_iter_gp = 10;       // GP-OIE inner relaxation steps:
+                                      // bounded low so the chain cannot
+                                      // slide off the saddle ridge on
+                                      // the GP surface during one outer
+                                      // iter. The uncertainty inner-
+                                      // abort gate handles early exit
+                                      // when the GP cannot resolve the
+                                      // current chain region.
     double inner_conv_tol = 1e-3;     // GP-OIE inner-loop GP-force tolerance
 
     // Inner-loop uncertainty abort gate: break the inner GP
