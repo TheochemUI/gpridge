@@ -243,43 +243,73 @@ void applyQuickMinStep(NEBPath& path, std::vector<Eigen::VectorXd>& velocities,
 
 // Pick the oracle-eval target. With a calibrated variance estimator
 // (LAPLACE / LAPLACE_SLICE / EB / SVGD with non-MAP variance) probe
-// each intermediate image's GP-relaxed position. With a calibrated
-// variance estimator, use Upper Confidence Bound (UCB) acquisition:
-//   score(i) = |F_NEB(i)| + ucb_kappa * sqrt(var(i))
-// which balances exploitation (force magnitude favours the saddle
-// region) against exploration (variance favours unsampled regions).
-// Pure variance picks the most-uncertain image regardless of where
-// the saddle is, which leaves the algorithm exploring forever in
-// small training sets where every unsampled image looks uncertain.
-// Without a variance estimator (MAP mode) fall back to max-NEB-force.
+// each intermediate image's GP-relaxed position. Phase-aware
+// (Acq. 2 strategy):
+//   * Phase 1 (max chain variance > unc_convergence): pick the
+//     image with highest GP posterior variance. Each oracle call
+//     reduces variance across the chain.
+//   * Phase 2 (max chain variance <= unc_convergence): pick the
+//     current max-energy image. The oracle's job in this phase
+//     is to drive the force at that single image (which is
+//     climbing) below conv_tol. Each oracle on the climbed
+//     image refines the saddle estimate; max NEB force at that
+//     image lowers monotonically.
+// Returns the chosen image index in [1, n-2] and writes the max
+// chain variance back through `max_var_out`.
 int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
-                   gpr::GaussianProcessRegression& gp)
+                   gpr::GaussianProcessRegression& gp,
+                   double& max_var_out)
 {
     const int n_im = path.numImages();
     const bool use_variance =
         (config.uncertainty_mode != gpr::UncertaintyMode::MAP);
 
-    int best = 1;
-    double best_score = -std::numeric_limits<double>::infinity();
-    for (int i = 1; i < n_im - 1; ++i) {
-        const double force_mag = path.nebForce(i).norm();
-        double score = force_mag;
-        if (use_variance) {
+    double max_var = 0.0;
+    int max_var_idx = 1;
+    if (use_variance) {
+        for (int i = 1; i < n_im - 1; ++i) {
             gpr::Observation probe;
             probe.R.resize(1, path.image(i).positions.size());
-            for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
+            for (Eigen::Index j = 0; j < path.image(i).positions.size();
+                 ++j) {
                 probe.R(0, j) = path.image(i).positions(j);
             }
             gp.calculateVarianceDispatched(probe);
-            const double var =
+            const double v =
                 (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
-            const double sigma =
-                (std::isfinite(var) && var > 0.0) ? std::sqrt(var) : 0.0;
-            score = force_mag + config.ucb_kappa * sigma;
-            if (!std::isfinite(score)) score = force_mag;
+            if (std::isfinite(v) && v > max_var) {
+                max_var = v;
+                max_var_idx = i;
+            }
         }
-        if (score > best_score) {
-            best_score = score;
+    }
+    max_var_out = max_var;
+
+    const bool unc_phase = !use_variance || max_var > config.unc_convergence;
+    if (unc_phase) {
+        // Explore: oracle the image with highest posterior
+        // variance. Fall back to max NEB-force if no variance
+        // estimator (MAP mode) -- the chain max-force image is the
+        // best proxy for "least relaxed".
+        if (use_variance) return max_var_idx;
+        int best = 1;
+        double best_score = -std::numeric_limits<double>::infinity();
+        for (int i = 1; i < n_im - 1; ++i) {
+            const double f = path.nebForce(i).norm();
+            if (f > best_score) {
+                best_score = f;
+                best = i;
+            }
+        }
+        return best;
+    }
+    // Exploit: oracle the highest-energy image (climbing target).
+    int best = 1;
+    double best_E = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < n_im - 1; ++i) {
+        const double E = path.image(i).energy;
+        if (E > best_E) {
+            best_E = E;
             best = i;
         }
     }
@@ -543,13 +573,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
-            // worst_idx is selected at the GP-relaxed positions: UCB
-            // acquisition (max-force + ucb_kappa*sqrt(variance)) when
-            // a calibrated variance estimator is wired, max GP NEB-
-            // force otherwise.
+            // worst_idx is selected at the GP-relaxed positions via
+            // the Acq. 2 phase switch:
+            //   Phase 1 (max chain variance > unc_convergence): max-
+            //     uncertainty image (explore).
+            //   Phase 2: highest-energy image (= CI target, exploit).
+            // max_chain_var is the max GP posterior variance across
+            // the chain and is the Phase-1->2 transition signal AND
+            // a convergence gate below.
+            double max_chain_var = 0.0;
             int worst_idx = trust_stop_idx > 0
                                 ? trust_stop_idx
-                                : pickWorstImage(path, config, gp);
+                                : pickWorstImage(path, config, gp,
+                                                 max_chain_var);
+            // Phase: ci_active flips once max chain variance is
+            // below unc_convergence. From this iter onward the
+            // picker selects the max-E image and the climb force
+            // is applied.
+            if (config.climbing_image && !ci_active &&
+                config.uncertainty_mode != gpr::UncertaintyMode::MAP &&
+                config.unc_convergence > 0.0 &&
+                max_chain_var > 0.0 &&
+                max_chain_var <= config.unc_convergence) {
+                ci_active = true;
+            }
             const Eigen::VectorXd worst_positions =
                 path.image(worst_idx).positions;
             auto [e_oracle, g_oracle] = oracle(worst_positions);
@@ -584,29 +631,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   reinit_hyperparams);
             gp.optimize(training_obs);
 
-            // ---- Convergence check (force-based) -----------------------
+            // ---- Convergence check (Acq. 2: variance + force) -----------
             //
-            // Standard GP-NEB convergence: chain is a fixed point of
-            // the surrogate (max GP NEB-force < inner_conv_tol) AND
-            // oracle force at the worst-picked image < conv_tol.
+            // Two simultaneous gates:
+            //   1. max chain GP posterior variance < unc_convergence
+            //      (the surrogate is everywhere-confident on the
+            //      relaxed chain),
+            //   2. max oracle NEB-force at the just-evaluated image
+            //      < conv_tol (in Phase 2 this image is the CI
+            //      target so the gate is the saddle-point force
+            //      criterion).
             path.computeNEBForces();
             double max_oracle_force = path.nebForce(worst_idx).norm();
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
-            if (inner_converged && oracle_force_ok) {
+            const bool unc_ok =
+                (config.uncertainty_mode == gpr::UncertaintyMode::MAP) ||
+                (config.unc_convergence <= 0.0) ||
+                (max_chain_var > 0.0 && max_chain_var <= config.unc_convergence);
+            if (unc_ok && oracle_force_ok) {
                 result.converged = true;
                 break;
             }
-            // Climbing image: activate when the GP-relaxed chain's max
-            // NEB force drops below ci_activation_tol; reassign the
-            // marker to the current max-E image at every outer iter.
-            if (config.climbing_image && !ci_active &&
-                std::isfinite(max_inner) &&
-                max_inner < config.ci_activation_tol) {
-                ci_active = true;
-            }
+            // Reassign the climb marker every iter once ci_active so
+            // computeNEBForces inverts the parallel gradient on the
+            // current max-E image.
             if (config.climbing_image && ci_active) {
                 path.enableClimbingImage();
             }
@@ -627,6 +678,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " inner=" << inner
                           << " max_gp_F=" << max_inner
                           << " max_oracle_F=" << max_oracle_force
+                          << " max_var=" << max_chain_var
                           << " worst=" << worst_idx
                           << " ci=" << (ci_active ? 1 : 0)
                           << " hi=" << hi
