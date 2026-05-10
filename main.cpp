@@ -70,14 +70,27 @@ namespace {
 
 void configureMetatomicTorchThreads()
 {
-    int intra_threads = 1;
-    if (const char* env = std::getenv("OMP_NUM_THREADS"); env != nullptr) {
-        const int parsed = std::atoi(env);
-        if (parsed > 0) intra_threads = parsed;
-    }
-
-    // Align libtorch pools with the per-process thread budget under MPI.
-    at::set_num_threads(intra_threads);
+    // Force libtorch single-threaded regardless of OMP_NUM_THREADS.
+    //
+    // Multi-threaded libtorch on CPU is non-deterministic for the
+    // index_add_-shaped accumulations PET-MAD's message-passing layers
+    // emit: thread scheduling order varies, FP addition is non-
+    // associative, the model's forward-pass output drifts by ~1e-3 to
+    // 1e-5 across consecutive runs. That FP drift compounds through
+    // SCG -> dimer-trajectory iter count, so the wall-time bench shape
+    // becomes a function of the thread scheduler rather than the
+    // algorithm. This is the same mechanism documented in the metatrain
+    // PhACE regression note (vault: Software/Metatrain/
+    // phace_regression_determinism.org). The fix mirrors that note's
+    // prescription: at::set_num_threads(1) makes the model evaluator
+    // deterministic on any x86-64 host given a fixed wheel.
+    //
+    // OMP_NUM_THREADS still flows through to Eigen, OpenBLAS, and
+    // Distance.cpp's #pragma omp parallel for blocks; those paths are
+    // deterministic at >1 threads (independent loop iterations, no
+    // index_add_-shaped reductions), so they retain the threading
+    // benefit without breaking trajectory reproducibility.
+    at::set_num_threads(1);
     at::set_num_interop_threads(1);
 }
 
