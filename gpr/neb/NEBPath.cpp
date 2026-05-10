@@ -164,7 +164,9 @@ void NEBPath::computeNEBForces()
         E_max = std::max(E_max, images_[i].energy);
     }
     const double k_max = spring_constant_;
-    const double k_min = 0.1 * k_max;
+    const double k_min = (spring_constant_min_ >= 0.0)
+                             ? spring_constant_min_
+                             : 0.1 * k_max;
     const double energy_range = E_max - E_ref;
 
     auto kSpring = [&](int j) -> double {

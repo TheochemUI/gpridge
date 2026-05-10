@@ -356,9 +356,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     if (config.has_initial_path) {
         path_ptr = std::make_unique<NEBPath>(config.initial_path,
                                              config.spring_constant);
+        path_ptr->setSpringBounds(config.spring_constant,
+                                  config.spring_constant_min);
     } else {
         path_ptr = std::make_unique<NEBPath>(initial, final_state, n_images,
                                              config.spring_constant);
+        path_ptr->setSpringBounds(config.spring_constant,
+                                  config.spring_constant_min);
     }
     NEBPath& path = *path_ptr;
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
