@@ -191,9 +191,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     result.dimer_ran = true;
     result.dimer_converged = dimer.getConverged();
+    // getTotalForceCalls is the general-potential (oracle) count;
+    // that IS the oracle-call count we want to report.
     result.dimer_oracle_calls =
-        static_cast<int>(dimer.getTotalForceCalls()) -
-        static_cast<int>(dimer.getTotalGPRForceCalls());
+        static_cast<int>(dimer.getTotalForceCalls());
 
     // Harvest: pull the final CI position from the dimer. The
     // dimer's getFinalEnergy() returns a zero-level-shifted value
