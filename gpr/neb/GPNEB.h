@@ -79,20 +79,24 @@ struct GPNEBConfig {
     bool climbing_image = true;
     double ci_activation_tol = 0.5;   // legacy force-gate (unused now)
 
-    // Uncertainty-convergence threshold (variance, eV^2). Drives
-    // the Acq. 2 phase switch:
-    //   Phase 1 (max chain variance > unc_convergence): the
-    //     picker selects the image with highest GP posterior
-    //     variance ("explore"). Oracle evaluations drive variance
-    //     down across the chain.
-    //   Phase 2 (max chain variance <= unc_convergence): the
-    //     picker locks onto the current highest-energy image, the
-    //     climbing-image flag is on at that image, and the
-    //     oracle's job is to drive the force at that single image
-    //     below conv_tol ("exploit").
-    // Default 0.0025 eV^2 ~ 0.05 eV posterior std, the standard
-    // chemical-accuracy uncertainty band.
+    // Uncertainty-convergence threshold (variance, eV^2). One of
+    // the two gates for the Acq. 2 phase switch (the other is
+    // phase1_min_iter). Default 0.0025 eV^2 ~ 0.05 eV posterior
+    // std, the standard chemical-accuracy uncertainty band.
     double unc_convergence = 0.0025;
+
+    // Minimum number of outer iters of pure exploration before the
+    // phase-2 (CI) transition is allowed to fire. The Acq. 2
+    // variance gate alone is unsafe in practice: at iter 0 the GP
+    // posterior variance can be degenerately small (sparse data +
+    // broad data-driven length scale -> kernel decays slowly ->
+    // posterior variance near magnSigma2_prior ~ 0). Without a
+    // floor on iter count, ci_active flips at iter 0 and the
+    // climb force is applied while the GP has no oracle data on
+    // any intermediate image, blowing up the chain. The variance
+    // gate AND outer >= phase1_min_iter must both hold for the
+    // phase transition.
+    int phase1_min_iter = 10;
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
