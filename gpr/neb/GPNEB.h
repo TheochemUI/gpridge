@@ -81,9 +81,15 @@ struct GPNEBConfig {
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
-    // phase1_min_iter). Default 0.0025 eV^2 ~ 0.05 eV posterior
-    // std, the standard chemical-accuracy uncertainty band.
-    double unc_convergence = 0.0025;
+    // phase1_min_iter). The canonical 0.0025 eV^2 (~0.05 eV
+    // posterior std) targets EMT-scale benches where the GP
+    // variance lands in O(1e-3 eV^2) territory after a handful of
+    // oracle samples. PET-MAD HCN runs land in O(0.5-10 eV^2)
+    // variance because the per-image energy scale is much larger;
+    // 0.5 eV^2 (~0.7 eV posterior std) is the empirical phase-
+    // transition floor for that setup. Tune downward as you scale
+    // to bench cases with tighter convergence requirements.
+    double unc_convergence = 0.5;
 
     // Minimum number of outer iters of pure exploration before the
     // phase-2 (CI) transition is allowed to fire. The Acq. 2
