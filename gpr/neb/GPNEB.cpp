@@ -470,10 +470,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 result.converged = true;
                 break;
             }
+            // Climbing image: activate once oracle force drops below
+            // ci_activation_tol; thereafter reassign the marker to the
+            // current max-energy image at every outer iter. The Rust
+            // ChemGP reference recomputes this dynamically per force
+            // call; locking the marker at activation lets the climb
+            // force keep inverting parallel force on an image that the
+            // path has since left behind, which destabilises the path.
             if (config.climbing_image && !ci_active &&
                 max_oracle_force < config.ci_activation_tol) {
-                path.enableClimbingImage();
                 ci_active = true;
+            }
+            if (config.climbing_image && ci_active) {
+                path.enableClimbingImage();
             }
         }
 
@@ -533,11 +542,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             break;
         }
 
-        // Climbing image activation
+        // Climbing image activation. Once activated, the marker is
+        // reassigned each outer iter to the current highest-energy
+        // intermediate, matching the Rust ChemGP / MATLAB reference
+        // behaviour. A fixed marker locks the climb force onto an image
+        // that may no longer be near the saddle as the path relaxes.
         if (config.climbing_image && !ci_active &&
             max_force < config.ci_activation_tol) {
-            path.enableClimbingImage();
             ci_active = true;
+        }
+        if (config.climbing_image && ci_active) {
+            path.enableClimbingImage();
         }
 
         // Step on the surface (steepest descent along NEB forces)
