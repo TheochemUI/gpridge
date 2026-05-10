@@ -541,7 +541,7 @@ TEST_F(SCGTest, inlaOptimizerModeBuildsFiniteModelWithZeroScgIterations)
     EXPECT_EQ(data.model.getHyperparameterOptimizationMode(),
               gpr::HyperparameterOptimizationMode::INLA);
     EXPECT_TRUE(data.model.hasBeenOptimized());
-    EXPECT_FALSE(data.model.failedOptimizer);
+    EXPECT_FALSE(data.model.failedOptim());
 
     gpr::Observation query;
     query.R = data.x.topRows(2);
@@ -587,7 +587,7 @@ void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
 
     model.optimize(obs_train);
 
-    EXPECT_FALSE(model.failedOptimizer);
+    EXPECT_FALSE(model.failedOptim());
     EXPECT_NEAR(model.getLikGaussian().getSigma2(), initial_noise,
                 10.0 * std::numeric_limits<double>::epsilon());
     const auto final_lengths =
