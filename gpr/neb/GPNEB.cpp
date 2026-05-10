@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <limits>
 #include <random>
 
@@ -483,6 +484,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             if (config.climbing_image && ci_active) {
                 path.enableClimbingImage();
+            }
+
+            int log_rank = 0;
+#ifdef GPR_HAVE_MPI
+            int log_mpi_up = 0;
+            MPI_Initialized(&log_mpi_up);
+            if (log_mpi_up)
+                MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
+#endif
+            if (config.verbose && log_rank == 0) {
+                int hi = path.highestEnergyImageIndex();
+                double bar = path.image(hi).energy -
+                             std::min(path.image(0).energy,
+                                      path.image(path.numImages() - 1).energy);
+                std::cout << "[gp_oie] outer=" << outer
+                          << " inner=" << inner
+                          << " max_gp_F=" << max_inner
+                          << " max_oracle_F=" << max_oracle_force
+                          << " worst=" << worst_idx
+                          << " ci=" << (ci_active ? 1 : 0)
+                          << " hi=" << hi
+                          << " bar=" << bar
+                          << " ntrain=" << training_obs.R.rows()
+                          << std::endl;
             }
         }
 
