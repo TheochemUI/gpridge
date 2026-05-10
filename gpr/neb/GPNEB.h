@@ -78,16 +78,37 @@ struct GPNEBConfig {
     double spring_constant = 0.1;
     bool climbing_image = true;
     double ci_activation_tol = 0.5;   // activate CI when max_f < this
-    int ci_activation_min_iter = 10;  // OR after this many outer iters
-                                      // (whichever comes first). The
-                                      // force-tol gate alone never
-                                      // fires for small-system GP-NEB
-                                      // because the GP cannot resolve
-                                      // the saddle ridge to sub-eV/A
-                                      // accuracy without a CI-driven
-                                      // sample there first; the time
-                                      // gate guarantees the chain
-                                      // eventually climbs.
+    int ci_activation_min_iter = 1000;  // alternative time gate (OR
+                                        // condition with the force
+                                        // gate above). Defaults to a
+                                        // very large value so the
+                                        // force gate is the live one;
+                                        // setting this lower forces
+                                        // CI on after that many outer
+                                        // iters regardless of the GP
+                                        // surface state. Use with care:
+                                        // CI on a sparse GP overshoots
+                                        // (the climb pushes the max-E
+                                        // image into territory the GP
+                                        // cannot resolve and the chain
+                                        // oscillates between climb
+                                        // overshoot and untrained
+                                        // relaxation).
+
+    // Early-stopping convergence on barrier stability. If the last
+    // bar_stable_window oracle-pass barrier estimates fall within
+    // bar_stable_tol eV of each other, declare converged. This is
+    // the right convergence criterion for active-learning GP-NEB
+    // when the GP cannot resolve the saddle to sub-eV/A force
+    // tolerance (typical for small molecules without a CI sample):
+    // the barrier estimate locks well before the strict force-tol
+    // criterion. Without early stop the active learning keeps
+    // sampling, drifts the chain off the saddle, and degrades the
+    // best barrier estimate that was already in hand at iter ~10.
+    int bar_stable_window = 5;
+    double bar_stable_tol = 0.02;     // eV: tightest realistic chemical
+                                      // accuracy band for an SCF-based
+                                      // surrogate barrier.
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
