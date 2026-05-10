@@ -603,10 +603,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
-            // Phase transition: ci_active flips once max chain
-            // variance is below unc_convergence. From this iter on
-            // the picker selects the max-E image and CI is applied.
+            // Phase transition: ci_active flips when BOTH gates
+            // hold:
+            //   (a) outer >= phase1_min_iter -- the chain has had
+            //       at least phase1_min_iter explore samples and
+            //       the GP has enough data for posterior variance
+            //       to mean something
+            //   (b) max chain variance <= unc_convergence -- the
+            //       surrogate is everywhere-confident
+            // Either alone is unsafe: the variance gate alone fires
+            // spuriously on degenerate sparse-data variance at
+            // iter 0; the time gate alone fires while the GP still
+            // has not learned the saddle region.
             if (config.climbing_image && !ci_active &&
+                outer >= config.phase1_min_iter &&
                 use_variance &&
                 config.unc_convergence > 0.0 &&
                 max_chain_var > 0.0 &&
