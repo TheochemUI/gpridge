@@ -677,15 +677,46 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
-            const Eigen::VectorXd worst_positions =
-                path.image(worst_idx).positions;
-            auto [e_oracle, g_oracle] = oracle(worst_positions);
-            result.oracle_calls++;
-            path.image(worst_idx).energy = e_oracle;
-            path.image(worst_idx).gradient = g_oracle;
-            path.image(worst_idx).evaluated = true;
-            appendObservation(training_obs, worst_positions, e_oracle,
-                              g_oracle);
+            // In Phase 2 oracle the TRIPLET (i-1, i, i+1) around the
+            // CI image. The CI image alone at a GP fixed point keeps
+            // returning the same oracle gradient every iter (same
+            // position -> same observation); the GP cannot move
+            // the fixed point without new information about the
+            // saddle's local geometry. Sampling neighbours gives
+            // the GP the curvature information it needs to update
+            // its fixed-point position, letting force-at-CI drop
+            // below conv_tol. In Phase 1 oracle only the picked
+            // image (single-image acquisition as before).
+            std::vector<int> oracle_idxs;
+            if (ci_active) {
+                const int n_int = path.numImages();
+                for (int di = -1; di <= 1; ++di) {
+                    int j = worst_idx + di;
+                    if (j > 0 && j < n_int - 1) {
+                        oracle_idxs.push_back(j);
+                    }
+                }
+            } else {
+                oracle_idxs.push_back(worst_idx);
+            }
+
+            std::vector<Eigen::VectorXd> oracle_pts;
+            oracle_pts.reserve(oracle_idxs.size());
+            for (int j: oracle_idxs) {
+                oracle_pts.push_back(path.image(j).positions);
+            }
+            auto oracle_res = parallelEvaluate(oracle_pts, oracle);
+            for (size_t k = 0; k < oracle_idxs.size(); ++k) {
+                const int j = oracle_idxs[k];
+                const double e_j = oracle_res[k].energy;
+                const Eigen::VectorXd& g_j = oracle_res[k].gradient;
+                path.image(j).energy = e_j;
+                path.image(j).gradient = g_j;
+                path.image(j).evaluated = true;
+                appendObservation(training_obs, path.image(j).positions,
+                                  e_j, g_j);
+            }
+            result.oracle_calls += static_cast<int>(oracle_idxs.size());
 
             // Drop high-gradient training points before retraining.
             // Without this the variance-driven worst-image picker can
