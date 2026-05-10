@@ -190,6 +190,13 @@ libunwind = ">=1.8,<2"
 # perform, and by metatomic.torch.ase_calculator (the PET-MAD oracle
 # wrapper). Same version range as feature.python.
 ase = ">=3.27.0,<4"
+# Python build deps so the scalapack env can `pip install -e .` the
+# gpr_optim package (its C++ extension is nanobind + meson-python).
+# Without this, the GPNEB / GPDimer Python drivers cannot be imported
+# from the scalapack env even after ase lands.
+nanobind = ">=2.10.2,<3"
+meson-python = ">=0.19.0,<0.20"
+pip = ">=26.0.1,<27"
 # Conda-forge C/C++ toolchain. Without an explicit gxx the env relies
 # on the system g++, which exists on cosmolab (Arch login) but not on
 # stripped HPC compute nodes (e.g. elja's any_cpu Slurm partition).
