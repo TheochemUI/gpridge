@@ -57,12 +57,14 @@ namespace {
 #ifdef RGPOT_HAS_METATOMIC
 void configureMetatomicTorchThreads()
 {
-    int intra_threads = 1;
-    if (const char* env = std::getenv("OMP_NUM_THREADS"); env != nullptr) {
-        const int parsed = std::atoi(env);
-        if (parsed > 0) intra_threads = parsed;
-    }
-    at::set_num_threads(intra_threads);
+    // Force libtorch single-threaded regardless of OMP_NUM_THREADS;
+    // multi-threaded torch CPU is non-deterministic for index_add_-
+    // shaped reductions inside PET-MAD's message-passing layers and
+    // breaks the dimer / NEB trajectory reproducibility. See
+    // main.cpp::configureMetatomicTorchThreads for the full rationale
+    // and the metatrain PhACE regression-determinism vault note.
+    // OMP_NUM_THREADS still threads Eigen / OpenBLAS / Distance.cpp.
+    at::set_num_threads(1);
     at::set_num_interop_threads(1);
 }
 #endif
