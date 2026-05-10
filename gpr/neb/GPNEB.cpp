@@ -535,16 +535,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                      trust, trust_threshold);
                 if (trust_stop_idx > 0) break;
 
-                // Uncertainty-based inner abort gate. Active in BOTH
-                // phases: in Phase 2 the climb force can push the CI
-                // image far from training in a few QuickMin steps,
-                // and without this gate the GP predicts garbage
-                // gradient at the climbed position (variance shoots
-                // to O(100 eV^2)) and the chain runs away. The gate
-                // breaks the inner loop the moment any image's
-                // variance crosses unc_inner_abort; the aborted
-                // image becomes worst_idx for oracle evaluation.
-                if (config.unc_inner_abort > 0.0) {
+                // Uncertainty-based inner abort gate. ACTIVE in
+                // Phase 1 only: the explore picker may chase
+                // variance into unphysical regions, this gate
+                // aborts when any image's variance crosses
+                // unc_inner_abort. DISABLED in Phase 2 because the
+                // climbed CI image is naturally in a high-variance
+                // region (the saddle ridge is where the GP is
+                // least certain) and aborting there leaves the
+                // chain frozen; the conservative max_inner_iter_gp
+                // cap (20 steps * 0.04 max step = 0.8 A) bounds
+                // the per-outer drift.
+                if (!ci_active && config.unc_inner_abort > 0.0) {
                     double max_var = 0.0;
                     int max_var_idx = -1;
                     for (int i = 1; i < path.numImages() - 1; ++i) {
