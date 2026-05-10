@@ -333,10 +333,15 @@ gpr::UncertaintyMode parseUncertaintyMode(const char* s)
 
 gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
 {
-    if (s != nullptr && std::strcmp(s, "inla") == 0) {
-        return gpr::HyperparameterOptimizationMode::INLA;
+    // Default + every input that is not the literal "scg" maps to INLA;
+    // INLA is the project default per the bench in
+    // INLA_Mode_Bench_Win_2026_05_10.org (4-12x faster than SCG with
+    // rank-count-deterministic trajectory). SCG remains available for
+    // backwards comparison.
+    if (s != nullptr && std::strcmp(s, "scg") == 0) {
+        return gpr::HyperparameterOptimizationMode::SCG;
     }
-    return gpr::HyperparameterOptimizationMode::SCG;
+    return gpr::HyperparameterOptimizationMode::INLA;
 }
 
 DistanceMetricType parseTrustMetric(const std::string& s)
