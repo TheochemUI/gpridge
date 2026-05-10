@@ -30,6 +30,7 @@
 
 #include "AcquisitionStrategy.h"
 #include "NEBPath.h"
+#include "Session.h"                 // gpr::neb::ActiveLearningSession
 #include "gpr/Enums.h"               // gpr::HyperparameterOptimizationMode
 #include "structures/Structures.h"   // gpr::UncertaintyMode
 
@@ -258,7 +259,8 @@ using NEBOracle = std::function<std::pair<double, Eigen::VectorXd>(
  */
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
-                  const GPNEBConfig& config = {});
+                  const GPNEBConfig& config = {},
+                  ActiveLearningSession* session = nullptr);
 
 }  // namespace neb
 }  // namespace gpr
