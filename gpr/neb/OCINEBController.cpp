@@ -160,13 +160,18 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     if (oci_config.perturb_along_tangent != 0.0) {
         ci_pos += oci_config.perturb_along_tangent * init_orient_vec;
     }
+    // Oracle the (possibly-perturbed) position so middle_point.E
+    // and .G are properly sized and filled before the dimer's
+    // ELSE branch in evaluateAccurateEnergyAndForceAtMidPoint
+    // (AtomicDimer.cpp:969) reads them as middle_point_init.
+    auto [e_seed, g_seed] = oracle(ci_pos);
+    result.dimer_oracle_calls += 1;
+    session.appendObservation(ci_pos, e_seed, g_seed);
     gpr::Observation middle_point;
     middle_point.R = flatToCoord1xD(ci_pos);
-    // Leave E empty so the dimer takes the cold-start branch in
-    // evaluateAccurateEnergyAndForceAtMidPoint (oracles the kick'd
-    // position to compute its actual energy + gradient).
-    middle_point.E.resize(0, 0);
-    middle_point.G.resize(0, 0);
+    middle_point.E.resize(1, 1);
+    middle_point.E(0, 0) = e_seed;
+    middle_point.G = flatToCoord1xD(g_seed);
 
     // Cap the dimer's outer-iteration budget. AtomicDimer reads
     // num_bigiter (outer cap) and num_iter (inner cap) from
