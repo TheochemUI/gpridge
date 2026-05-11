@@ -4,19 +4,22 @@
 
 /**
  * @file OCINEBController.h
- * @brief GP-OCINEB controller: NEB then dimer-style refinement on
- *        the climbing image, sharing a single ~ActiveLearningSession~.
+ * @brief GP-OCINEB controller -- faithful port of the eOn
+ *        ~NEBOcinebController~ pattern (eOn/client/
+ *        NEBOcinebController.{h,cpp}, formerly RONEB, renamed in
+ *        eOn commit ~ca5173ce~).
  *
- * Minimal first cut. Runs ~gpNEB~ with the session; if the chain
- * comes back un-converged with a stable climbing image, hands the
- * CI image position to ~AtomicDimer~ pre-seeded with the session's
- * training_obs, executes the dimer to drive force-at-CI below
- * conv_tol, and harvests the result back into the session.
+ * Drives interleaved NEB + MMF (Modified Mode Following / dimer)
+ * iterations sharing a single ~ActiveLearningSession~: short MMF
+ * bursts on the climbing image fire WITHIN the NEB outer loop,
+ * with the dimer's translated CI position written back into the
+ * chain so the next NEB inner relaxation refines around the new
+ * point. Stable CI tracking, adaptive trigger threshold,
+ * Helped / MaxIterations / Skipped / PositiveCurvature status
+ * feedback, and converged-eigenvector caching all match the eOn
+ * controller.
  *
- * Future iterations will interleave NEB <-> Dimer multiple times
- * with the adaptive trigger threshold from the eOn ~OCINEBController~.
- *
- * @see ActiveLearningSession, AtomicDimer, NEBOraclePotential
+ * @see ActiveLearningSession, AtomicDimer, GPNEB.
  */
 
 #ifndef GPR_NEB_OCINEB_CONTROLLER_H_
@@ -30,88 +33,169 @@
 namespace gpr {
 namespace neb {
 
-/// Controller config. The MVP just exposes the on/off switch + the
-/// dimer-side caps; the adaptive trigger machinery lives in a
-/// follow-up.
-struct OCINEBConfig {
-    /// Master switch. If false, ~runWithCI~ degenerates to ~gpNEB~.
-    bool use_mmf = false;
-
-    /// Cap on dimer relaxation phases inside ~execute~. Smaller
-    /// values trade saddle-search accuracy for wall time. Default
-    /// 20 is enough to converge HCN PET-MAD class systems.
-    int dimer_max_phases = 20;
-
-    /// Per-phase cap on dimer rotation iterations. Default 25.
-    int dimer_max_rot_iter = 25;
-
-    /// Per-phase cap on dimer translation iterations. Default 25.
-    int dimer_max_trans_iter = 25;
-
-    /// Initial dimer axis seed. If empty, the tangent at the CI
-    /// image (= ~image[i+1].positions - image[i-1].positions~,
-    /// normalised) is used.
-    Eigen::VectorXd initial_orient;
-
-    /// Perturb the CI image position by this fraction of the path
-    /// tangent before each MMF burst. Required to escape the
-    /// chain's GP+oracle joint fixed point (where the gradient
-    /// is essentially zero and the dimer cannot find a mode to
-    /// follow). 0.05 Angstrom is enough on HCN PET-MAD class
-    /// systems. Set to 0 to disable.
-    double perturb_along_tangent = 0.05;
-
-    /// Number of consecutive NEB outer iters with the same CI
-    /// image required before an MMF burst fires. Mirrors eOn
-    /// ~NEBOcinebController::ci_stability_count~. Default 3.
-    int ci_stability_count = 3;
-
-    /// Once stability is met, fire MMF every ~mmf_stride~ outer
-    /// iters. Default 5 means: NEB runs ~5~ outer iters,
-    /// MMF burst, NEB ~5~ more, MMF, ... The interleaved pattern
-    /// lets the dimer-translated CI position feed back into the
-    /// next NEB inner relaxation instead of being absorbed back
-    /// into the chain's GP fixed point (the failure mode of the
-    /// post-NEB one-shot dimer).
-    int mmf_stride = 5;
-
-    /// Phase 1 length hint used to align the mmf_stride boundary.
-    /// Should match ~GPNEBConfig::phase1_min_iter~. Default 10.
-    int phase1_min_iter_hint = 10;
+/// Outcome of one MMF burst, mirroring eOn's enum class.
+enum class MMFStatus : int {
+    Helped = 0,            ///< Mode converged, alignment in tol.
+    MaxIterations = 1,     ///< Hit dimer iter cap; usable but no signal.
+    Skipped = -1,          ///< Invalid input or mode drifted outside tol.
+    PositiveCurvature = -2,///< CI was a minimum; restore position.
 };
 
+/// Result of one ~OCINEBController::run~ invocation.
+struct MMFRunResult {
+    /// Oracle force at CI image AFTER MMF (= conv_force input if
+    /// MMF was Skipped / PositiveCurvature).
+    double newForce = 0.0;
+    /// True iff newForce < force_tolerance.
+    bool convergedAfterMMF = false;
+    /// Whether the caller should reset its outer optimiser state
+    /// (the chain moved more than max_move * image_count during
+    /// MMF, so QuickMin momentum / LBFGS history is stale).
+    bool shouldResetOptimizer = false;
+    /// Number of oracle calls the dimer made (added to the
+    /// session's running total).
+    int oracle_calls = 0;
+    /// Final dimer-status for reporting / accounting.
+    MMFStatus status = MMFStatus::Skipped;
+    /// Alignment of final mode to current path tangent.
+    double alignment = 0.0;
+};
+
+/// OCINEB controller config. All fields match the eOn
+/// ~OCINEBController::Config~ shape so existing parameter
+/// sweeps over there transfer.
+struct OCINEBConfig {
+    /// Master switch. False -> ~runOCINEB~ degenerates to bare NEB.
+    bool use_mmf = false;
+
+    /// Absolute trigger threshold. If conv_force < trigger_force,
+    /// MMF fires regardless of the adaptive ~current_threshold~.
+    /// Default 0.5 eV/A.
+    double trigger_force = 0.5;
+
+    /// Initial adaptive trigger threshold = trigger_factor *
+    /// baseline_force where baseline_force is the conv_force at
+    /// the first MMF-eligible NEB outer iter. Default 3.0.
+    double trigger_factor = 3.0;
+
+    /// Max dimer iters per MMF burst. Default 20.
+    long max_steps = 20;
+
+    /// Number of consecutive NEB outer iters the CI image must
+    /// stay on the same index BEFORE MMF can fire (eOn's
+    /// ciStabilityCounter compares with > not >=, so this is the
+    /// number of confirmation iters after the first one). Default 3.
+    long ci_stability_count = 3;
+
+    /// Mode-alignment tolerance: if the dimer's converged
+    /// eigenvector and the current path tangent have
+    /// |dot product| < angle_tol, treat as Skipped (mode drifted).
+    /// Default 0.5.
+    double angle_tol = 0.5;
+
+    /// Force tolerance used for the "already converged, no need
+    /// to fire MMF" gate inside ~shouldTrigger~. Default mirrors
+    /// the NEB's ~conv_tol~.
+    double force_tolerance = 0.05;
+
+    /// Per-burst dimer outer-iter cap (passes through to
+    /// AtomicDimer's ~num_bigiter~). Default 20.
+    int dimer_max_phases = 20;
+
+    /// Per-burst dimer inner-iter cap (passes through to
+    /// AtomicDimer's ~num_iter~). Default 25.
+    int dimer_max_inner_iter = 25;
+
+    /// Optional override for the initial dimer axis. If empty,
+    /// uses the cached mode if available, otherwise the path's
+    /// improved (energy-weighted) tangent at the CI image.
+    Eigen::VectorXd initial_orient;
+
+    /// Perturbation along the initial mode applied to the CI
+    /// position before each MMF burst. Required for the dimer to
+    /// have non-zero starting gradient on systems where the
+    /// chain has already converged to a GP+oracle fixed point.
+    /// 0 disables.
+    double perturb_along_tangent = 0.05;
+};
+
+/// Stateful controller. Persistent state (current_threshold,
+/// cached_mode, ci_stability_counter, ...) lives across calls so
+/// adaptive logic actually adapts.
+class OCINEBController {
+public:
+    explicit OCINEBController(OCINEBConfig cfg);
+
+    /// Seed the adaptive threshold from the first MMF-eligible
+    /// conv_force. Must be called once before ~shouldTrigger~.
+    void initBaseline(double baseline_force);
+    bool baselineSet() const { return baseline_force_ > 0.0; }
+
+    /// True iff the trigger conditions are met for the current
+    /// NEB state. Mirrors eOn's
+    /// ~OCINEBController::shouldTrigger~ exactly.
+    bool shouldTrigger(double convForce, bool ci_active,
+                       long climbingImage, long numImages) const;
+
+    /// Update the stability counter for the current climbing
+    /// image. Reset on CI-index change; also invalidates the
+    /// cached mode in that case.
+    void updateStability(long climbingImage);
+
+    /// Run one MMF burst on the CI image: kick along the seed
+    /// mode, instantiate AtomicDimer, execute up to max_steps,
+    /// harvest result + status + alignment. Writes the
+    /// dimer-translated coord into ~path.image(ci_image_idx)~
+    /// on Helped; restores pre-kick coord on PositiveCurvature.
+    MMFRunResult run(NEBPath& path, int ci_image_idx,
+                     NEBOracle& oracle,
+                     const GPNEBConfig& neb_config,
+                     ActiveLearningSession& session);
+
+    /// Current adaptive trigger threshold (eOn ~current_threshold_~).
+    double threshold() const { return current_threshold_; }
+    long stabilityCount() const { return ciStabilityCounter_; }
+
+private:
+    OCINEBConfig cfg_;
+
+    // Adaptive trigger state (matches eOn members).
+    double current_threshold_ = -1.0;
+    double baseline_force_ = -1.0;
+
+    // Stability counter.
+    long previousClimbingImage_ = -1;
+    long ciStabilityCounter_ = 0;
+    long mmf_iterations_used_ = 0;
+
+    // Mode caching: previous burst's converged eigenvector seeds
+    // the next, dramatically cuts rotation cost when the CI
+    // image is moving along a stable reaction coordinate.
+    bool has_cached_mode_ = false;
+    Eigen::VectorXd cached_mode_;
+
+    void updateThresholdSuccess(double convForce, double newForce);
+    void updateThresholdBackoff(double alignment);
+};
+
+/// OCINEB result: NEB summary + dimer accounting + final CI
+/// position. Same shape as before but populated from the
+/// interleaved NEB+MMF run, not a one-shot post-NEB dimer.
 struct OCINEBResult {
-    /// The NEB result (path, oracle calls, barrier, etc.) before
-    /// the dimer phase.
     GPNEBResult neb_result;
-
-    /// Whether the dimer phase ran. False if the NEB already
-    /// converged or use_mmf was off.
     bool dimer_ran = false;
-
-    /// Whether the dimer reported convergence (force-at-CI <
-    /// force_tolerance).
     bool dimer_converged = false;
-
-    /// Oracle calls inside the dimer phase. Added on top of
-    /// ~neb_result.oracle_calls~ for the total.
     int dimer_oracle_calls = 0;
-
-    /// Final barrier estimate after the dimer phase (or
-    /// ~neb_result.barrier_energy~ if the dimer did not run).
+    int mmf_bursts = 0;
     double barrier_energy = 0.0;
-
-    /// Final CI image position after the dimer phase.
     Eigen::VectorXd ci_final_position;
 };
 
-/// Run NEB then (optionally) dimer-refine the climbing image. The
-/// caller-owned ~session~ carries the GP + training_obs across both
-/// phases so no oracle calls are wasted.
-///
-/// Requires ~neb_config.gp_setup~ and ~oci_config.use_mmf == true~
-/// for the dimer to fire. Without either, returns the bare
-/// ~gpNEB~ result wrapped in an ~OCINEBResult~.
+/// Entry point. Builds a stateful ~OCINEBController~, installs
+/// its run-method as the NEB's per-outer-iter hook, then calls
+/// ~gpNEB~ with the session. The hook fires after every NEB
+/// outer iter once CI is active, drives MMF bursts via the
+/// controller, and writes results back into the chain.
 OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                        const Eigen::VectorXd& final_state, int n_images,
                        const GPNEBConfig& neb_config,
