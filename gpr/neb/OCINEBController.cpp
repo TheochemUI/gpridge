@@ -55,8 +55,19 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.num_iter_initrot.value = 6;
     parameters.num_iter_rot_gp.value = 10;
     parameters.divisor_T_dimer_gp.value = 10;
-    parameters.disp_max.value = 0.5;
+    // Tight translation cap for MMF bursts. The standalone dimer
+    // uses disp_max = 0.5 A on a from-scratch saddle search; an
+    // OCINEB burst is meant to *refine* a near-saddle CI image,
+    // not start a new saddle search, so the cap shrinks by ~10x
+    // to keep the dimer near the chain's CI position. Similarly
+    // tighten actdist_fro (the "active distance for FRO" trigger
+    // used by the early-stop gate) -- the standalone 30.3 lets
+    // the dimer wander dozens of Angstroms; for OCINEB we cap at
+    // 1 A so any rotation/translation that runs that far away
+    // triggers an early stop.
+    parameters.disp_max.value = 0.05;
     parameters.ratio_at_limit.value = 0.666666666666667;
+    parameters.actdist_fro.value = 1.0;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
     parameters.islarge_num_iter.value = 2;
@@ -78,7 +89,10 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.i_run.value = 0;
     parameters.dist_sp.value[0] = 0.02;
     parameters.actdist_fro.value = 30.3;
-    parameters.es_threshold.value = 1.2;
+    // Early-stop threshold tightened too: the eOn standalone
+    // dimer uses 1.2 (in EMD units) but OCINEB bursts should
+    // stay tight on the CI image; 0.3 EMD ~ a localized refine.
+    parameters.es_threshold.value = 0.3;
     parameters.es_dist_metric.value = DistanceMetricType::EMD;
     parameters.fps_metric.value = DistanceMetricType::EMD;
     parameters.fps_history.value = 10;
@@ -236,6 +250,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             ? std::abs(finalMode.dot(currentTangent))
             : 0.0;
 
+    // Displacement-cap check: if the dimer walked further than
+    // cfg_.max_burst_displacement from the pre-burst CI position,
+    // it landed in a different basin (not a refinement of the
+    // current saddle). Treat as Skipped + restore.
+    const double burst_displacement =
+        (dimer_final_pos.size() == savedPositions.size() &&
+         dimer_final_pos.size() > 0)
+            ? (dimer_final_pos - savedPositions).norm()
+            : 0.0;
+    const bool walked_too_far =
+        (cfg_.max_burst_displacement > 0.0 &&
+         burst_displacement > cfg_.max_burst_displacement);
+
     if (eigenvalue > 0.0) {
         // PositiveCurvature: CI was a minimum, not a saddle.
         // Restore the pre-MMF position; do NOT cache the mode.
@@ -248,6 +275,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             std::cout << "[ocineb] burst @ outer hook: PositiveCurvature "
                       << "(eig=" << eigenvalue << "), restored CI position"
                       << std::endl;
+        }
+    } else if (walked_too_far) {
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: walked too far ("
+                      << burst_displacement << " > "
+                      << cfg_.max_burst_displacement
+                      << " A), restored CI position" << std::endl;
         }
     } else if (dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps)) {
         // Hit max iterations: keep the dimer's translated coord
