@@ -54,12 +54,30 @@ struct OCINEBConfig {
     Eigen::VectorXd initial_orient;
 
     /// Perturb the CI image position by this fraction of the path
-    /// tangent before handing to the dimer. Required to escape
-    /// the chain's GP+oracle joint fixed point (where the gradient
+    /// tangent before each MMF burst. Required to escape the
+    /// chain's GP+oracle joint fixed point (where the gradient
     /// is essentially zero and the dimer cannot find a mode to
     /// follow). 0.05 Angstrom is enough on HCN PET-MAD class
     /// systems. Set to 0 to disable.
     double perturb_along_tangent = 0.05;
+
+    /// Number of consecutive NEB outer iters with the same CI
+    /// image required before an MMF burst fires. Mirrors eOn
+    /// ~NEBOcinebController::ci_stability_count~. Default 3.
+    int ci_stability_count = 3;
+
+    /// Once stability is met, fire MMF every ~mmf_stride~ outer
+    /// iters. Default 5 means: NEB runs ~5~ outer iters,
+    /// MMF burst, NEB ~5~ more, MMF, ... The interleaved pattern
+    /// lets the dimer-translated CI position feed back into the
+    /// next NEB inner relaxation instead of being absorbed back
+    /// into the chain's GP fixed point (the failure mode of the
+    /// post-NEB one-shot dimer).
+    int mmf_stride = 5;
+
+    /// Phase 1 length hint used to align the mmf_stride boundary.
+    /// Should match ~GPNEBConfig::phase1_min_iter~. Default 10.
+    int phase1_min_iter_hint = 10;
 };
 
 struct OCINEBResult {
