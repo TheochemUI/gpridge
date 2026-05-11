@@ -117,6 +117,17 @@ struct OCINEBConfig {
     /// chain has already converged to a GP+oracle fixed point.
     /// 0 disables.
     double perturb_along_tangent = 0.05;
+
+    /// Hard cap on per-burst CI image displacement (in Angstroms).
+    /// If the dimer's translated coord ends up further than this
+    /// from the pre-burst CI position, treat the burst as Skipped:
+    /// restore the pre-burst coord, invalidate the cached mode,
+    /// loosen the adaptive threshold. Prevents the dimer from
+    /// wandering into a distant local minimum that is not the
+    /// reaction-coordinate saddle. Default 0.5 A is enough room
+    /// for a meaningful refinement on a near-saddle CI image
+    /// while ruling out walk-aways into other basins.
+    double max_burst_displacement = 0.5;
 };
 
 /// Stateful controller. Persistent state (current_threshold,
