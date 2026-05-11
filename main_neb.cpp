@@ -85,10 +85,18 @@ struct CliArgs {
     double spring_constant_min = -1.0;     // --spring-constant-min
                                            // (k_min for variable spring;
                                            //  < 0 = derive 0.1 * k_max)
-    bool use_mmf = false;                  // --use-mmf  (run dimer-style
-                                           //  refinement on the climbing
-                                           //  image after the NEB phase)
-    int mmf_max_phases = 20;               // --mmf-max-phases
+    // OCINEB: interleaved NEB + MMF dimer bursts on the CI image.
+    // Faithful port of the eOn OCINEBController; every state knob
+    // present in eOn is exposed.
+    bool use_mmf = false;                  // --use-mmf
+    double mmf_trigger_force = 0.5;        // --mmf-trigger-force
+    double mmf_trigger_factor = 3.0;       // --mmf-trigger-factor
+    long mmf_max_steps = 20;               // --mmf-max-steps
+    long mmf_ci_stability = 3;             // --mmf-ci-stability-count
+    double mmf_angle_tol = 0.5;            // --mmf-angle-tol
+    int mmf_max_phases = 20;               // --mmf-max-phases (dimer outer)
+    int mmf_max_inner_iter = 25;           // --mmf-max-inner-iter (dimer inner)
+    double mmf_perturb = 0.05;             // --mmf-perturb (A along mode)
     bool use_idpp = true;                  // --idpp
     int evals_per_iter = 1;                // --oie-evals
     unsigned int seed = 42;                // --seed
@@ -167,8 +175,22 @@ CliArgs parseCli(int argc, char** argv)
                 std::atof(next("--spring-constant-min"));
         else if (std::strcmp(argv[i], "--use-mmf") == 0)
             a.use_mmf = bopt(next("--use-mmf"));
+        else if (std::strcmp(argv[i], "--mmf-trigger-force") == 0)
+            a.mmf_trigger_force = std::atof(next("--mmf-trigger-force"));
+        else if (std::strcmp(argv[i], "--mmf-trigger-factor") == 0)
+            a.mmf_trigger_factor = std::atof(next("--mmf-trigger-factor"));
+        else if (std::strcmp(argv[i], "--mmf-max-steps") == 0)
+            a.mmf_max_steps = std::atol(next("--mmf-max-steps"));
+        else if (std::strcmp(argv[i], "--mmf-ci-stability-count") == 0)
+            a.mmf_ci_stability = std::atol(next("--mmf-ci-stability-count"));
+        else if (std::strcmp(argv[i], "--mmf-angle-tol") == 0)
+            a.mmf_angle_tol = std::atof(next("--mmf-angle-tol"));
         else if (std::strcmp(argv[i], "--mmf-max-phases") == 0)
             a.mmf_max_phases = std::atoi(next("--mmf-max-phases"));
+        else if (std::strcmp(argv[i], "--mmf-max-inner-iter") == 0)
+            a.mmf_max_inner_iter = std::atoi(next("--mmf-max-inner-iter"));
+        else if (std::strcmp(argv[i], "--mmf-perturb") == 0)
+            a.mmf_perturb = std::atof(next("--mmf-perturb"));
         else if (std::strcmp(argv[i], "--idpp") == 0)
             a.use_idpp = bopt(next("--idpp"));
         else if (std::strcmp(argv[i], "--oie-evals") == 0)
@@ -596,7 +618,15 @@ int main(int argc, char** argv)
 
     gpr::neb::OCINEBConfig oci_config;
     oci_config.use_mmf = cli.use_mmf;
+    oci_config.trigger_force = cli.mmf_trigger_force;
+    oci_config.trigger_factor = cli.mmf_trigger_factor;
+    oci_config.max_steps = cli.mmf_max_steps;
+    oci_config.ci_stability_count = cli.mmf_ci_stability;
+    oci_config.angle_tol = cli.mmf_angle_tol;
+    oci_config.force_tolerance = config.conv_tol;
     oci_config.dimer_max_phases = cli.mmf_max_phases;
+    oci_config.dimer_max_inner_iter = cli.mmf_max_inner_iter;
+    oci_config.perturb_along_tangent = cli.mmf_perturb;
 
     auto oci = gpr::neb::runOCINEB(oracle, reactant.positions,
                                    product.positions, cli.n_images, config,

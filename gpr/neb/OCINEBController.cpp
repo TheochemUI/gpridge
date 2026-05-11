@@ -17,8 +17,7 @@ namespace neb {
 
 namespace {
 
-/// Build a flat-row gpr::Coord (RowMajor, 1 x D) from an
-/// Eigen::VectorXd.
+/// Build a row-major (1, D) gpr::Coord from an Eigen::VectorXd.
 gpr::Coord flatToCoord1xD(const Eigen::VectorXd& v)
 {
     gpr::Coord c(1, v.size());
@@ -26,40 +25,30 @@ gpr::Coord flatToCoord1xD(const Eigen::VectorXd& v)
     return c;
 }
 
-/// NEB tangent at image i, normalised. Uses neighbour positions
-/// directly (i+1 - i-1).
-Eigen::VectorXd ciTangent(const NEBPath& path, int ci_idx)
+Eigen::VectorXd coordToFlat(const gpr::Coord& c)
 {
-    const int n = path.numImages();
-    if (ci_idx <= 0 || ci_idx >= n - 1) {
-        return Eigen::VectorXd::Zero(path.image(0).positions.size());
-    }
-    Eigen::VectorXd tau =
-        path.image(ci_idx + 1).positions - path.image(ci_idx - 1).positions;
-    const double n_tau = tau.norm();
-    if (n_tau > 1e-12) tau /= n_tau;
-    return tau;
+    Eigen::VectorXd v(c.cols());
+    for (Eigen::Index j = 0; j < c.cols(); ++j) v(j) = c(0, j);
+    return v;
 }
 
-/// Build a fresh ~gpr::InputParameters~ for a dimer instance:
-///  - run the session's gp_setup callback to seed the GP-side
-///    fields (kernel hyperparams, priors, prune knobs the GP uses)
-///  - overlay the dimer-side defaults that gp_setup does not touch
-///    (LBFGS rot/trans, T_dimer, dimer_sep, ...). Mirrors the gprd
-///    binary's setUpProblemFromCon defaults (main.cpp:525-590).
-gpr::InputParameters buildDimerParameters(
-    const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
-    gpr::AtomsConfiguration& tmp_atoms_config)
+/// Construct an InputParameters tuned for one MMF burst on a CI
+/// image. Mirrors the gprd binary's setUpProblemFromCon defaults
+/// (main.cpp:525-590) plus the burst-size overrides from the
+/// controller config.
+gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
+                                          const OCINEBConfig& oci_config,
+                                          gpr::AtomsConfiguration& tmp)
 {
     gpr::InputParameters parameters;
-    neb_config.gp_setup(parameters, tmp_atoms_config);
+    neb_config.gp_setup(parameters, tmp);
 
     parameters.dimer_sep.value = 0.01;
     parameters.method_rot.value = "LBFGS_alg";
     parameters.method_trans.value = "LBFGS_alg";
     parameters.param_trans.value[0] = 0.1;
     parameters.param_trans.value[1] = 0.05;
-    parameters.T_dimer.value = neb_config.conv_tol;
+    parameters.T_dimer.value = oci_config.force_tolerance;
     parameters.T_anglerot_init.value = 0.0873;
     parameters.T_anglerot_gp.value = 0.01;
     parameters.initrot_nogp.value = 0;
@@ -69,9 +58,7 @@ gpr::InputParameters buildDimerParameters(
     parameters.disp_max.value = 0.5;
     parameters.ratio_at_limit.value = 0.666666666666667;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
-    parameters.num_iter.value =
-        std::max(oci_config.dimer_max_rot_iter,
-                 oci_config.dimer_max_trans_iter);
+    parameters.num_iter.value = oci_config.dimer_max_inner_iter;
     parameters.islarge_num_iter.value = 2;
     parameters.eval_image1.value = 0;
     parameters.load_file.value = "none";
@@ -101,128 +88,268 @@ gpr::InputParameters buildDimerParameters(
     parameters.nprune_vals.value = 4;
     parameters.prune_threshold.value = 0.5;
     parameters.rotation_removal_projection_threshold.value = 50000;
-
     return parameters;
 }
 
-/// Run a short MMF (dimer) burst on the CI image and write its
-/// translated coord back into ~path.image(ci_idx)~. Returns the
-/// number of oracle calls the dimer made (excluding the pre-oracle
-/// of the kick'd starting position which we count separately).
-///
-/// Mirrors the eOn ~OCINEBController::run~ pattern: small kick
-/// along path tangent, dimer rotates + translates uphill,
-/// converged-mode is cached on the controller across calls.
-int runMmfBurst(NEBPath& path, int ci_idx, NEBOracle& oracle,
-                const GPNEBConfig& neb_config,
-                const OCINEBConfig& oci_config,
-                ActiveLearningSession& session,
-                Eigen::VectorXd& cached_mode,
-                bool& positive_curvature_detected)
+bool isRank0()
 {
-    positive_curvature_detected = false;
-
-    // Initial dimer axis: caller override -> cached mode (warm
-    // start from previous burst) -> path tangent at ci_idx.
-    Eigen::VectorXd init_orient_vec;
-    if (oci_config.initial_orient.size() > 0) {
-        init_orient_vec = oci_config.initial_orient;
-    } else if (cached_mode.size() > 0) {
-        init_orient_vec = cached_mode;
-    } else {
-        init_orient_vec = ciTangent(path, ci_idx);
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int rank = 0;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        return rank == 0;
     }
-    if (init_orient_vec.size() == 0) return 0;
-    gpr::Coord init_orient = flatToCoord1xD(init_orient_vec);
+#endif
+    return true;
+}
 
-    // Kick the CI position by oci_config.perturb_along_tangent
-    // (along the current axis). Saves the pre-kick coord so the
-    // controller can revert on PositiveCurvature.
-    Eigen::VectorXd pre_kick = path.image(ci_idx).positions;
-    Eigen::VectorXd ci_pos = pre_kick;
-    if (oci_config.perturb_along_tangent != 0.0) {
-        ci_pos += oci_config.perturb_along_tangent * init_orient_vec;
+}  // namespace
+
+OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) {}
+
+void OCINEBController::initBaseline(double baseline_force)
+{
+    baseline_force_ = baseline_force;
+    current_threshold_ = baseline_force_ * cfg_.trigger_factor;
+}
+
+bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
+                                     long climbingImage, long numImages) const
+{
+    if (!cfg_.use_mmf || !ci_active) return false;
+    if (climbingImage <= 0 || climbingImage > numImages) return false;
+    // eOn comparator: > not >=. So ciStabilityCounter has to
+    // EXCEED ci_stability_count, not just match.
+    if (ciStabilityCounter_ <= cfg_.ci_stability_count) return false;
+    if (convForce <= cfg_.force_tolerance) return false;
+    return (convForce < current_threshold_ ||
+            convForce < cfg_.trigger_force);
+}
+
+void OCINEBController::updateStability(long climbingImage)
+{
+    if (climbingImage == previousClimbingImage_) {
+        ++ciStabilityCounter_;
+    } else {
+        ciStabilityCounter_ = 0;
+        previousClimbingImage_ = climbingImage;
+        has_cached_mode_ = false;
+    }
+}
+
+void OCINEBController::updateThresholdSuccess(double convForce,
+                                              double newForce)
+{
+    current_threshold_ = newForce * (0.5 + 0.4 * (newForce / convForce));
+    const double max_threshold = baseline_force_ * cfg_.trigger_factor;
+    current_threshold_ = std::min(current_threshold_, max_threshold);
+}
+
+void OCINEBController::updateThresholdBackoff(double alignment)
+{
+    double alpha = std::max(0.0, std::min(1.0, alignment));
+    double penalty_factor = 0.5 + 0.5 * alpha;
+    current_threshold_ =
+        baseline_force_ * cfg_.trigger_factor * penalty_factor;
+    const double min_threshold = std::min(
+        cfg_.force_tolerance * 2.0, baseline_force_ * cfg_.trigger_factor);
+    current_threshold_ = std::max(current_threshold_, min_threshold);
+}
+
+MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
+                                   NEBOracle& oracle,
+                                   const GPNEBConfig& neb_config,
+                                   ActiveLearningSession& session)
+{
+    MMFRunResult result;
+
+    // Save pre-MMF position so PositiveCurvature can restore it.
+    Eigen::VectorXd savedPositions = path.image(ci_image_idx).positions;
+    const double pre_force = path.image(ci_image_idx).gradient.size() > 0
+                                 ? path.image(ci_image_idx).gradient.norm()
+                                 : 0.0;
+
+    // ---- Build initial mode (cached_mode_ -> path tangent) ----
+    Eigen::VectorXd initialMode;
+    if (cfg_.initial_orient.size() > 0) {
+        initialMode = cfg_.initial_orient;
+    } else if (has_cached_mode_ && cached_mode_.size() > 0) {
+        initialMode = cached_mode_;
+    } else {
+        initialMode = path.tangentAt(ci_image_idx);
+    }
+    const double init_norm = initialMode.norm();
+    if (init_norm < 1e-8) {
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        result.alignment = 0.0;
+        return result;
+    }
+    initialMode /= init_norm;
+
+    // ---- Kick CI position along the mode ----
+    Eigen::VectorXd ci_pos = savedPositions;
+    if (cfg_.perturb_along_tangent != 0.0) {
+        ci_pos += cfg_.perturb_along_tangent * initialMode;
     }
     auto [e_seed, g_seed] = oracle(ci_pos);
     session.appendObservation(ci_pos, e_seed, g_seed);
-    int oracle_calls = 1;
+    result.oracle_calls += 1;
 
+    // ---- Construct dimer ----
     gpr::Observation middle_point;
     middle_point.R = flatToCoord1xD(ci_pos);
     middle_point.E.resize(1, 1);
     middle_point.E(0, 0) = e_seed;
     middle_point.G = flatToCoord1xD(g_seed);
 
-    // init_observations: the session's training_obs gives the
-    // dimer a warm GP. The dimer's setHyperparameters/
-    // optimizeGPRModel inside execute() will refit on this set.
     gpr::Observation init_observations = session.training_obs;
+    gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
-    // Build dimer params from session gp_setup + dimer-side
-    // defaults.
-    gpr::AtomsConfiguration tmp_atoms_config;
+    gpr::AtomsConfiguration tmp;
     gpr::InputParameters parameters =
-        buildDimerParameters(neb_config, oci_config, tmp_atoms_config);
+        buildDimerParameters(neb_config, cfg_, tmp);
 
     atmd::AtomicDimer dimer;
     dimer.initialize(parameters, init_observations, middle_point,
-                     init_orient, session.atoms_config);
-
+                     init_orient_coord, session.atoms_config);
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
     dimer.execute(potential);
-    oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
 
-    // Harvest dimer state.
+    result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+    mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+
+    // ---- Status decision (mirror eOn runDimer) ----
+    const double eigenvalue = dimer.getFinalCurvature();
     Eigen::VectorXd dimer_final_pos = dimer.getFinalCoordOfMidPoint();
-    if (dimer_final_pos.size() == 0) return oracle_calls;
-    const double dimer_curvature = dimer.getFinalCurvature();
+    gpr::Coord final_orient_coord = dimer.getFinalOrientation();
+    const Eigen::VectorXd finalMode =
+        final_orient_coord.cols() > 0
+            ? coordToFlat(final_orient_coord).normalized()
+            : Eigen::VectorXd();
 
-    // PositiveCurvature backoff: the dimer says the CI image sat
-    // at a minimum (not a saddle). Revert the CI position to the
-    // pre-kick value; do NOT cache the mode.
-    if (dimer_curvature > 0.0) {
-        positive_curvature_detected = true;
-        path.image(ci_idx).positions = pre_kick;
-        return oracle_calls;
-    }
+    Eigen::VectorXd currentTangent = path.tangentAt(ci_image_idx).normalized();
+    result.alignment =
+        (finalMode.size() == currentTangent.size() && finalMode.size() > 0)
+            ? std::abs(finalMode.dot(currentTangent))
+            : 0.0;
 
-    // Cache the converged mode for next burst.
-    gpr::Coord orient_final_coord = dimer.getFinalOrientation();
-    if (orient_final_coord.size() > 0) {
-        cached_mode.resize(orient_final_coord.cols());
-        for (Eigen::Index j = 0; j < orient_final_coord.cols(); ++j) {
-            cached_mode(j) = orient_final_coord(0, j);
+    if (eigenvalue > 0.0) {
+        // PositiveCurvature: CI was a minimum, not a saddle.
+        // Restore the pre-MMF position; do NOT cache the mode.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::PositiveCurvature;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: PositiveCurvature "
+                      << "(eig=" << eigenvalue << "), restored CI position"
+                      << std::endl;
         }
+    } else if (dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps)) {
+        // Hit max iterations: keep the dimer's translated coord
+        // (it MAY still be closer to the saddle than savedPos)
+        // but don't trust the mode for the next burst.
+        if (dimer_final_pos.size() > 0) {
+            auto [e_final, g_final] = oracle(dimer_final_pos);
+            result.oracle_calls += 1;
+            session.appendObservation(dimer_final_pos, e_final, g_final);
+            path.image(ci_image_idx).positions = dimer_final_pos;
+            path.image(ci_image_idx).energy = e_final;
+            path.image(ci_image_idx).gradient = g_final;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = g_final.norm();
+        } else {
+            result.newForce = pre_force;
+        }
+        result.status = MMFStatus::MaxIterations;
+    } else if (result.alignment < cfg_.angle_tol) {
+        // Skipped: dimer converged but mode drifted outside tol.
+        // Keep dimer's translated position too (may have helped
+        // by accumulating samples near saddle), don't cache mode.
+        if (dimer_final_pos.size() > 0) {
+            auto [e_final, g_final] = oracle(dimer_final_pos);
+            result.oracle_calls += 1;
+            session.appendObservation(dimer_final_pos, e_final, g_final);
+            path.image(ci_image_idx).positions = dimer_final_pos;
+            path.image(ci_image_idx).energy = e_final;
+            path.image(ci_image_idx).gradient = g_final;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = g_final.norm();
+        } else {
+            result.newForce = pre_force;
+        }
+        result.status = MMFStatus::Skipped;
+        has_cached_mode_ = false;
+    } else {
+        // Helped: cache the mode, oracle the translated coord
+        // for the absolute energy (dimer's getFinalEnergy is
+        // zero-level-shifted), write into CI image.
+        cached_mode_ = finalMode;
+        has_cached_mode_ = true;
+        auto [e_final, g_final] = oracle(dimer_final_pos);
+        result.oracle_calls += 1;
+        session.appendObservation(dimer_final_pos, e_final, g_final);
+        path.image(ci_image_idx).positions = dimer_final_pos;
+        path.image(ci_image_idx).energy = e_final;
+        path.image(ci_image_idx).gradient = g_final;
+        path.image(ci_image_idx).evaluated = true;
+        result.newForce = g_final.norm();
+        result.status = MMFStatus::Helped;
     }
 
-    // Oracle the dimer's translated coord for an absolute energy +
-    // gradient (the dimer's getFinalEnergy is zero-level-shifted),
-    // then write into the CI image. This is the *feedback step*
-    // that the old one-shot post-NEB controller was missing.
-    auto [e_final, g_final] = oracle(dimer_final_pos);
-    oracle_calls += 1;
-    session.appendObservation(dimer_final_pos, e_final, g_final);
-    path.image(ci_idx).positions = dimer_final_pos;
-    path.image(ci_idx).energy = e_final;
-    path.image(ci_idx).gradient = g_final;
-    path.image(ci_idx).evaluated = true;
+    if (isRank0()) {
+        std::cout << "[ocineb] burst: status="
+                  << static_cast<int>(result.status)
+                  << " force " << pre_force << " -> " << result.newForce
+                  << " alignment=" << result.alignment
+                  << " threshold=" << current_threshold_
+                  << " oracle+=" << result.oracle_calls << std::endl;
+    }
 
-    return oracle_calls;
+    // ---- Adaptive threshold update ----
+    const bool mmfHelped = (result.newForce < pre_force) &&
+                           result.status != MMFStatus::PositiveCurvature;
+    if (mmfHelped) {
+        updateThresholdSuccess(pre_force, result.newForce);
+    } else {
+        updateThresholdBackoff(result.alignment);
+    }
+
+    // ---- Final convergence + reset-optimizer decision ----
+    if (result.newForce < cfg_.force_tolerance) {
+        result.convergedAfterMMF = true;
+    }
+    // Heuristic from eOn: if the chain moved more than
+    // max_move * image_count, downstream QuickMin momentum is
+    // stale. We don't have direct access to the optimizer state
+    // here, but the next inner relaxation in gpNEB will reset
+    // velocities at the start of each outer iter anyway, so this
+    // flag is informational for the caller's logging.
+    const double total_disp =
+        (savedPositions - path.image(ci_image_idx).positions).norm();
+    if (total_disp > 0.04 * path.numIntermediate()) {
+        result.shouldResetOptimizer = true;
+    }
+
+    // Reset the stability counter so the next burst requires
+    // another ci_stability_count consecutive iters.
+    ciStabilityCounter_ = 0;
+    return result;
 }
-
-}  // namespace
 
 OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                        const Eigen::VectorXd& final_state, int n_images,
                        const GPNEBConfig& neb_config,
-                       const OCINEBConfig& oci_config,
+                       const OCINEBConfig& oci_config_in,
                        ActiveLearningSession& session)
 {
     OCINEBResult result;
 
-    if (!oci_config.use_mmf || !neb_config.gp_setup) {
-        // Bare NEB path. Session still threaded through so the
-        // caller can inspect training_obs.
+    if (!oci_config_in.use_mmf || !neb_config.gp_setup) {
         result.neb_result = gpNEB(oracle, initial, final_state, n_images,
                                   neb_config, &session);
         result.barrier_energy = result.neb_result.barrier_energy;
@@ -235,66 +362,59 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         return result;
     }
 
-    // Per-outer-iter MMF hook. Fires only every
-    // oci_config.mmf_stride iters once ci_active and only after
-    // ci_stability_count consecutive iters with the same CI index.
-    int mmf_oracle_calls_total = 0;
-    Eigen::VectorXd cached_mode;
-    int previous_ci_idx = -1;
-    int ci_stability_counter = 0;
+    // Wire force_tolerance to neb conv_tol if caller did not set
+    // it. Mirrors eOn: force_tolerance is the NEB's convergence
+    // criterion, NOT a separate MMF setting.
+    OCINEBConfig oci_config = oci_config_in;
+    if (oci_config.force_tolerance <= 0.0) {
+        oci_config.force_tolerance = neb_config.conv_tol;
+    }
+
+    auto controller = std::make_shared<OCINEBController>(oci_config);
+    int total_oracle_calls = 0;
+    int bursts_fired = 0;
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
     neb_cfg_with_hook.outer_iter_hook =
-        [&oracle, &neb_config, &oci_config, &mmf_oracle_calls_total,
-         &cached_mode, &previous_ci_idx, &ci_stability_counter](
-            NEBPath& path, int ci_image_idx, int outer_iter,
-            ActiveLearningSession& session_in, bool& converged) {
-            // Stability tracking: how many consecutive iters has the
-            // CI marker stayed on the same image?
-            if (ci_image_idx == previous_ci_idx) {
-                ++ci_stability_counter;
-            } else {
-                ci_stability_counter = 0;
-                previous_ci_idx = ci_image_idx;
-                cached_mode.resize(0);  // CI moved, invalidate mode
+        [controller, &oracle, &neb_config, &total_oracle_calls,
+         &bursts_fired](NEBPath& path, int ci_image_idx, int /*outer_iter*/,
+                        ActiveLearningSession& sess, bool& converged) {
+            // Compute conv_force = oracle force at CI image.
+            const double conv_force =
+                path.image(ci_image_idx).gradient.size() > 0
+                    ? path.image(ci_image_idx).gradient.norm()
+                    : std::numeric_limits<double>::infinity();
+
+            // Track stability (mirrors eOn).
+            controller->updateStability(static_cast<long>(ci_image_idx));
+
+            // Seed adaptive threshold on the first valid call.
+            if (!controller->baselineSet() &&
+                std::isfinite(conv_force) && conv_force > 0.0) {
+                controller->initBaseline(conv_force);
             }
 
-            // Trigger conditions: CI has been stable for at least
-            // ci_stability_count iters AND we're on an mmf_stride
-            // boundary (so we don't fire every iter).
-            if (ci_stability_counter < oci_config.ci_stability_count) return;
-            if (oci_config.mmf_stride > 1 &&
-                (outer_iter - oci_config.phase1_min_iter_hint) %
-                        oci_config.mmf_stride !=
-                    0) {
+            if (!controller->shouldTrigger(
+                    conv_force, /*ci_active=*/true,
+                    static_cast<long>(ci_image_idx),
+                    static_cast<long>(path.numImages() - 2))) {
                 return;
             }
 
-            bool positive_curvature = false;
-            int n_oracle = runMmfBurst(path, ci_image_idx, oracle, neb_config,
-                                       oci_config, session_in, cached_mode,
-                                       positive_curvature);
-            mmf_oracle_calls_total += n_oracle;
-
-            if (positive_curvature) {
-                // PositiveCurvature: CI was at a minimum. Position
-                // already restored inside runMmfBurst. Don't claim
-                // convergence; let NEB continue.
-                return;
-            }
-
-            // After the dimer has translated the CI image, ask the
-            // oracle whether we're force-converged at that point.
-            const double f_norm = path.image(ci_image_idx).gradient.norm();
-            if (f_norm < neb_config.conv_tol) converged = true;
+            auto burst =
+                controller->run(path, ci_image_idx, oracle, neb_config, sess);
+            total_oracle_calls += burst.oracle_calls;
+            ++bursts_fired;
+            if (burst.convergedAfterMMF) converged = true;
         };
 
     result.neb_result =
         gpNEB(oracle, initial, final_state, n_images, neb_cfg_with_hook,
               &session);
     result.barrier_energy = result.neb_result.barrier_energy;
-    result.dimer_ran = (mmf_oracle_calls_total > 0);
-    result.dimer_oracle_calls = mmf_oracle_calls_total;
+    result.dimer_ran = (bursts_fired > 0);
+    result.dimer_oracle_calls = total_oracle_calls;
+    result.mmf_bursts = bursts_fired;
     result.dimer_converged = result.neb_result.converged;
 
     if (result.neb_result.path) {
@@ -303,7 +423,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 ->image(result.neb_result.max_energy_image)
                 .positions;
     }
-
     return result;
 }
 

@@ -107,6 +107,14 @@ public:
     const Eigen::VectorXd& nebForce(int i) const { return neb_forces_[i]; }
 
     /**
+     * @brief Improved (energy-weighted) tangent at image i,
+     *        normalised. Used by the OCINEB controller to seed
+     *        the dimer's initial mode at the CI image when no
+     *        cached eigenvector is available.
+     */
+    Eigen::VectorXd tangentAt(int i) const { return tangent(i); }
+
+    /**
      * @brief Access image i.
      */
     Image& image(int i) { return images_[i]; }
