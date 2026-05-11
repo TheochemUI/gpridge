@@ -52,6 +52,14 @@ struct OCINEBConfig {
     /// image (= ~image[i+1].positions - image[i-1].positions~,
     /// normalised) is used.
     Eigen::VectorXd initial_orient;
+
+    /// Perturb the CI image position by this fraction of the path
+    /// tangent before handing to the dimer. Required to escape
+    /// the chain's GP+oracle joint fixed point (where the gradient
+    /// is essentially zero and the dimer cannot find a mode to
+    /// follow). 0.05 Angstrom is enough on HCN PET-MAD class
+    /// systems. Set to 0 to disable.
+    double perturb_along_tangent = 0.05;
 };
 
 struct OCINEBResult {

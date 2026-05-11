@@ -138,15 +138,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // middle_point.
     gpr::Observation init_observations = session.training_obs;
 
-    // Middle point = CI image. Use the path's current oracle data
-    // for E and G (the latched CI image was oracle'd at least once
-    // during the NEB CI phase).
-    gpr::Observation middle_point;
-    middle_point.R = flatToCoord1xD(path.image(ci_idx).positions);
-    middle_point.E.resize(1, 1);
-    middle_point.E(0, 0) = path.image(ci_idx).energy;
-    middle_point.G = flatToCoord1xD(path.image(ci_idx).gradient);
-
     // Initial dimer axis: caller override if supplied, otherwise the
     // path tangent at the CI image.
     Eigen::VectorXd init_orient_vec =
@@ -155,6 +146,27 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
              : ciTangent(path, ci_idx));
     if (init_orient_vec.size() == 0) return result;  // degenerate
     gpr::Coord init_orient = flatToCoord1xD(init_orient_vec);
+
+    // Middle point = CI image *perturbed by perturb_along_tangent
+    // along the path tangent*. Without the perturbation the dimer
+    // starts at the chain's GP+oracle joint fixed point where the
+    // GP gradient is essentially zero, so the rotation phase finds
+    // no useful negative-curvature direction and translation
+    // produces zero net displacement. A small kick along tangent
+    // gives the dimer a non-zero gradient to mode-follow, which
+    // is what lets it find the true saddle as it accumulates
+    // oracle samples near the kick'd position.
+    Eigen::VectorXd ci_pos = path.image(ci_idx).positions;
+    if (oci_config.perturb_along_tangent != 0.0) {
+        ci_pos += oci_config.perturb_along_tangent * init_orient_vec;
+    }
+    gpr::Observation middle_point;
+    middle_point.R = flatToCoord1xD(ci_pos);
+    // Leave E empty so the dimer takes the cold-start branch in
+    // evaluateAccurateEnergyAndForceAtMidPoint (oracles the kick'd
+    // position to compute its actual energy + gradient).
+    middle_point.E.resize(0, 0);
+    middle_point.G.resize(0, 0);
 
     // Cap the dimer's outer-iteration budget. AtomicDimer reads
     // num_bigiter (outer cap) and num_iter (inner cap) from
