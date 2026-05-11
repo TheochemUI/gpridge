@@ -226,6 +226,22 @@ struct GPNEBConfig {
     /// variance instead of a constant -- which is what makes MaxVariance,
     /// UCB, and ThompsonSampling actually do their jobs.
     VarianceEstimator variance_estimator;
+
+    /// Per-outer-iter hook fired AFTER the climbing-image marker is
+    /// (re)assigned. The hook can mutate ~path.image(ci_idx)~ (move
+    /// the CI image position to a dimer-refined location, update its
+    /// energy and gradient) and append observations to the session.
+    /// Setting ~converged~ to true breaks the outer loop.
+    ///
+    /// The OCINEB controller uses this hook to run short MMF bursts
+    /// on the CI image while the NEB outer loop is still iterating,
+    /// so the dimer's translated position feeds back into the next
+    /// NEB inner relaxation rather than being dropped at the end of
+    /// the run.
+    using OuterIterHook = std::function<void(
+        NEBPath& path, int ci_image_idx, int outer_iter,
+        ActiveLearningSession& session, bool& converged)>;
+    OuterIterHook outer_iter_hook;
 };
 
 /**

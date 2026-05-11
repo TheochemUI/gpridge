@@ -818,6 +818,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // lower; reassigning each iter moves the target image
             // around the saddle ridge and prevents convergence.
 
+            // Per-outer-iter hook (e.g. OCINEB MMF burst). Fires
+            // only once ci_active is true and ci_image_idx is
+            // latched, so the hook always sees a meaningful CI
+            // image to refine. The hook may mutate
+            // path.image(ci_image_idx) and the session; setting
+            // ~hook_converged~ breaks the outer loop.
+            if (config.outer_iter_hook && ci_active && session &&
+                ci_image_idx > 0 && ci_image_idx < path.numImages() - 1) {
+                bool hook_converged = false;
+                config.outer_iter_hook(path, ci_image_idx, outer,
+                                       *session, hook_converged);
+                if (hook_converged) {
+                    result.converged = true;
+                    break;
+                }
+            }
+
             int log_rank = 0;
 #ifdef GPR_HAVE_MPI
             int log_mpi_up = 0;

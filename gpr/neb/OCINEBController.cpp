@@ -18,9 +18,7 @@ namespace neb {
 namespace {
 
 /// Build a flat-row gpr::Coord (RowMajor, 1 x D) from an
-/// Eigen::VectorXd. AtomicDimer's initialize() expects
-/// (n_observations, D) shaped Coords; for a single observation we
-/// emit a 1xD row.
+/// Eigen::VectorXd.
 gpr::Coord flatToCoord1xD(const Eigen::VectorXd& v)
 {
     gpr::Coord c(1, v.size());
@@ -29,9 +27,7 @@ gpr::Coord flatToCoord1xD(const Eigen::VectorXd& v)
 }
 
 /// NEB tangent at image i, normalised. Uses neighbour positions
-/// directly (i+1 - i-1); simpler than the energy-weighted improved
-/// tangent we use inside computeNEBForces because we only need an
-/// initial dimer axis seed, not a force computation.
+/// directly (i+1 - i-1).
 Eigen::VectorXd ciTangent(const NEBPath& path, int ci_idx)
 {
     const int n = path.numImages();
@@ -45,48 +41,17 @@ Eigen::VectorXd ciTangent(const NEBPath& path, int ci_idx)
     return tau;
 }
 
-}  // namespace
-
-OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
-                       const Eigen::VectorXd& final_state, int n_images,
-                       const GPNEBConfig& neb_config,
-                       const OCINEBConfig& oci_config,
-                       ActiveLearningSession& session)
+/// Build a fresh ~gpr::InputParameters~ for a dimer instance:
+///  - run the session's gp_setup callback to seed the GP-side
+///    fields (kernel hyperparams, priors, prune knobs the GP uses)
+///  - overlay the dimer-side defaults that gp_setup does not touch
+///    (LBFGS rot/trans, T_dimer, dimer_sep, ...). Mirrors the gprd
+///    binary's setUpProblemFromCon defaults (main.cpp:525-590).
+gpr::InputParameters buildDimerParameters(
+    const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
+    gpr::AtomsConfiguration& tmp_atoms_config)
 {
-    OCINEBResult result;
-
-    // Phase 1+2: NEB explore + climb. Session carries the GP and
-    // training_obs out the other side.
-    result.neb_result = gpNEB(oracle, initial, final_state, n_images,
-                              neb_config, &session);
-    result.barrier_energy = result.neb_result.barrier_energy;
-    if (result.neb_result.path) {
-        result.ci_final_position =
-            result.neb_result.path
-                ->image(result.neb_result.max_energy_image)
-                .positions;
-    }
-
-    // Bail-out: dimer phase off, or NEB already converged.
-    if (!oci_config.use_mmf || result.neb_result.converged) {
-        return result;
-    }
-    if (!neb_config.gp_setup) {
-        return result;  // no way to build the dimer's parameters
-    }
-    if (!result.neb_result.path) return result;
-
-    NEBPath& path = *result.neb_result.path;
-    const int ci_idx = path.highestEnergyImageIndex();
-    if (!(ci_idx > 0 && ci_idx < path.numImages() - 1)) return result;
-
-    // Build the dimer's parameters. The session's gp_setup callback
-    // only seeds the GP-side fields; the dimer also needs its own
-    // method / threshold / iteration knobs that the NEB does not use.
-    // Mirror the gprd binary's setUpProblemFromCon defaults
-    // (main.cpp:525-590).
     gpr::InputParameters parameters;
-    gpr::AtomsConfiguration tmp_atoms_config;  // discarded; session owns one
     neb_config.gp_setup(parameters, tmp_atoms_config);
 
     parameters.dimer_sep.value = 0.01;
@@ -94,15 +59,19 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     parameters.method_trans.value = "LBFGS_alg";
     parameters.param_trans.value[0] = 0.1;
     parameters.param_trans.value[1] = 0.05;
-    parameters.T_dimer.value = neb_config.conv_tol;       // saddle force tol
-    parameters.T_anglerot_init.value = 0.0873;             // ~5 deg
+    parameters.T_dimer.value = neb_config.conv_tol;
+    parameters.T_anglerot_init.value = 0.0873;
     parameters.T_anglerot_gp.value = 0.01;
-    parameters.initrot_nogp.value = 0;                     // USE GP for init rot
+    parameters.initrot_nogp.value = 0;
     parameters.num_iter_initrot.value = 6;
     parameters.num_iter_rot_gp.value = 10;
     parameters.divisor_T_dimer_gp.value = 10;
     parameters.disp_max.value = 0.5;
     parameters.ratio_at_limit.value = 0.666666666666667;
+    parameters.num_bigiter.value = oci_config.dimer_max_phases;
+    parameters.num_iter.value =
+        std::max(oci_config.dimer_max_rot_iter,
+                 oci_config.dimer_max_trans_iter);
     parameters.islarge_num_iter.value = 2;
     parameters.eval_image1.value = 0;
     parameters.load_file.value = "none";
@@ -133,125 +102,206 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     parameters.prune_threshold.value = 0.5;
     parameters.rotation_removal_projection_threshold.value = 50000;
 
-    // Hand the dimer the same training data the NEB built up. The
-    // dimer's setup() will combine this with its starting
-    // middle_point.
-    gpr::Observation init_observations = session.training_obs;
+    return parameters;
+}
 
-    // Initial dimer axis: caller override if supplied, otherwise the
-    // path tangent at the CI image.
-    Eigen::VectorXd init_orient_vec =
-        (oci_config.initial_orient.size() > 0
-             ? oci_config.initial_orient
-             : ciTangent(path, ci_idx));
-    if (init_orient_vec.size() == 0) return result;  // degenerate
+/// Run a short MMF (dimer) burst on the CI image and write its
+/// translated coord back into ~path.image(ci_idx)~. Returns the
+/// number of oracle calls the dimer made (excluding the pre-oracle
+/// of the kick'd starting position which we count separately).
+///
+/// Mirrors the eOn ~OCINEBController::run~ pattern: small kick
+/// along path tangent, dimer rotates + translates uphill,
+/// converged-mode is cached on the controller across calls.
+int runMmfBurst(NEBPath& path, int ci_idx, NEBOracle& oracle,
+                const GPNEBConfig& neb_config,
+                const OCINEBConfig& oci_config,
+                ActiveLearningSession& session,
+                Eigen::VectorXd& cached_mode,
+                bool& positive_curvature_detected)
+{
+    positive_curvature_detected = false;
+
+    // Initial dimer axis: caller override -> cached mode (warm
+    // start from previous burst) -> path tangent at ci_idx.
+    Eigen::VectorXd init_orient_vec;
+    if (oci_config.initial_orient.size() > 0) {
+        init_orient_vec = oci_config.initial_orient;
+    } else if (cached_mode.size() > 0) {
+        init_orient_vec = cached_mode;
+    } else {
+        init_orient_vec = ciTangent(path, ci_idx);
+    }
+    if (init_orient_vec.size() == 0) return 0;
     gpr::Coord init_orient = flatToCoord1xD(init_orient_vec);
 
-    // Middle point = CI image *perturbed by perturb_along_tangent
-    // along the path tangent*. Without the perturbation the dimer
-    // starts at the chain's GP+oracle joint fixed point where the
-    // GP gradient is essentially zero, so the rotation phase finds
-    // no useful negative-curvature direction and translation
-    // produces zero net displacement. A small kick along tangent
-    // gives the dimer a non-zero gradient to mode-follow, which
-    // is what lets it find the true saddle as it accumulates
-    // oracle samples near the kick'd position.
-    Eigen::VectorXd ci_pos = path.image(ci_idx).positions;
+    // Kick the CI position by oci_config.perturb_along_tangent
+    // (along the current axis). Saves the pre-kick coord so the
+    // controller can revert on PositiveCurvature.
+    Eigen::VectorXd pre_kick = path.image(ci_idx).positions;
+    Eigen::VectorXd ci_pos = pre_kick;
     if (oci_config.perturb_along_tangent != 0.0) {
         ci_pos += oci_config.perturb_along_tangent * init_orient_vec;
     }
-    // Oracle the (possibly-perturbed) position so middle_point.E
-    // and .G are properly sized and filled before the dimer's
-    // ELSE branch in evaluateAccurateEnergyAndForceAtMidPoint
-    // (AtomicDimer.cpp:969) reads them as middle_point_init.
     auto [e_seed, g_seed] = oracle(ci_pos);
-    result.dimer_oracle_calls += 1;
     session.appendObservation(ci_pos, e_seed, g_seed);
+    int oracle_calls = 1;
+
     gpr::Observation middle_point;
     middle_point.R = flatToCoord1xD(ci_pos);
     middle_point.E.resize(1, 1);
     middle_point.E(0, 0) = e_seed;
     middle_point.G = flatToCoord1xD(g_seed);
 
-    // Cap the dimer's outer-iteration budget. AtomicDimer reads
-    // num_bigiter (outer cap) and num_iter (inner cap) from
-    // parameters; the controller's dimer_max_phases maps to outer,
-    // dimer_max_rot_iter / dimer_max_trans_iter share the inner cap
-    // (we take the larger).
-    parameters.num_bigiter.value = oci_config.dimer_max_phases;
-    parameters.num_iter.value =
-        std::max(oci_config.dimer_max_rot_iter,
-                 oci_config.dimer_max_trans_iter);
+    // init_observations: the session's training_obs gives the
+    // dimer a warm GP. The dimer's setHyperparameters/
+    // optimizeGPRModel inside execute() will refit on this set.
+    gpr::Observation init_observations = session.training_obs;
+
+    // Build dimer params from session gp_setup + dimer-side
+    // defaults.
+    gpr::AtomsConfiguration tmp_atoms_config;
+    gpr::InputParameters parameters =
+        buildDimerParameters(neb_config, oci_config, tmp_atoms_config);
 
     atmd::AtomicDimer dimer;
-    dimer.initialize(parameters, init_observations, middle_point, init_orient,
-                     session.atoms_config);
+    dimer.initialize(parameters, init_observations, middle_point,
+                     init_orient, session.atoms_config);
 
-    // Adapt the NEB oracle into a PotentialWrapper for the dimer.
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-
-    int log_rank = 0;
-#ifdef GPR_HAVE_MPI
-    {
-        int mpi_up = 0;
-        MPI_Initialized(&mpi_up);
-        if (mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
-    }
-#endif
-    if (log_rank == 0) {
-        std::cout << "[ocineb] starting dimer at CI image " << ci_idx
-                  << " with " << init_observations.R.rows()
-                  << " pre-seeded observations" << std::endl;
-    }
-
     dimer.execute(potential);
+    oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
 
-    result.dimer_ran = true;
-    result.dimer_converged = dimer.getConverged();
-    // getTotalForceCalls is the general-potential (oracle) count;
-    // that IS the oracle-call count we want to report.
-    result.dimer_oracle_calls =
-        static_cast<int>(dimer.getTotalForceCalls());
+    // Harvest dimer state.
+    Eigen::VectorXd dimer_final_pos = dimer.getFinalCoordOfMidPoint();
+    if (dimer_final_pos.size() == 0) return oracle_calls;
+    const double dimer_curvature = dimer.getFinalCurvature();
 
-    // Harvest: pull the final CI position from the dimer. The
-    // dimer's getFinalEnergy() returns a zero-level-shifted value
-    // (AtomicDimer.cpp:963 subtracts E_zero_level when its
-    // middle_point_init.E was non-empty, which our seeding makes
-    // it). To report an absolute barrier, oracle the dimer's
-    // final coordinate one more time and use that energy directly.
-    Eigen::VectorXd final_pos = dimer.getFinalCoordOfMidPoint();
-    double final_E = 0.0;
-    if (final_pos.size() > 0) {
-        result.ci_final_position = final_pos;
-        auto [e_final, g_final] = oracle(final_pos);
-        final_E = e_final;
-        result.dimer_oracle_calls += 1;
-        // Append this oracle observation to the session too so a
-        // subsequent NEB/Dimer cycle picks it up.
-        session.appendObservation(final_pos, e_final, g_final);
-    } else {
-        // Degenerate: fall back to NEB-reported barrier.
+    // PositiveCurvature backoff: the dimer says the CI image sat
+    // at a minimum (not a saddle). Revert the CI position to the
+    // pre-kick value; do NOT cache the mode.
+    if (dimer_curvature > 0.0) {
+        positive_curvature_detected = true;
+        path.image(ci_idx).positions = pre_kick;
+        return oracle_calls;
+    }
+
+    // Cache the converged mode for next burst.
+    gpr::Coord orient_final_coord = dimer.getFinalOrientation();
+    if (orient_final_coord.size() > 0) {
+        cached_mode.resize(orient_final_coord.cols());
+        for (Eigen::Index j = 0; j < orient_final_coord.cols(); ++j) {
+            cached_mode(j) = orient_final_coord(0, j);
+        }
+    }
+
+    // Oracle the dimer's translated coord for an absolute energy +
+    // gradient (the dimer's getFinalEnergy is zero-level-shifted),
+    // then write into the CI image. This is the *feedback step*
+    // that the old one-shot post-NEB controller was missing.
+    auto [e_final, g_final] = oracle(dimer_final_pos);
+    oracle_calls += 1;
+    session.appendObservation(dimer_final_pos, e_final, g_final);
+    path.image(ci_idx).positions = dimer_final_pos;
+    path.image(ci_idx).energy = e_final;
+    path.image(ci_idx).gradient = g_final;
+    path.image(ci_idx).evaluated = true;
+
+    return oracle_calls;
+}
+
+}  // namespace
+
+OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
+                       const Eigen::VectorXd& final_state, int n_images,
+                       const GPNEBConfig& neb_config,
+                       const OCINEBConfig& oci_config,
+                       ActiveLearningSession& session)
+{
+    OCINEBResult result;
+
+    if (!oci_config.use_mmf || !neb_config.gp_setup) {
+        // Bare NEB path. Session still threaded through so the
+        // caller can inspect training_obs.
+        result.neb_result = gpNEB(oracle, initial, final_state, n_images,
+                                  neb_config, &session);
         result.barrier_energy = result.neb_result.barrier_energy;
+        if (result.neb_result.path) {
+            result.ci_final_position =
+                result.neb_result.path
+                    ->image(result.neb_result.max_energy_image)
+                    .positions;
+        }
         return result;
     }
 
-    const double endpoint_min = std::min(path.image(0).energy,
-                                         path.image(path.numImages() - 1).energy);
-    result.barrier_energy = final_E - endpoint_min;
+    // Per-outer-iter MMF hook. Fires only every
+    // oci_config.mmf_stride iters once ci_active and only after
+    // ci_stability_count consecutive iters with the same CI index.
+    int mmf_oracle_calls_total = 0;
+    Eigen::VectorXd cached_mode;
+    int previous_ci_idx = -1;
+    int ci_stability_counter = 0;
 
-    // Do NOT copy dimer.all_obs back into session.training_obs:
-    // the dimer keeps a zero-level-shifted energy scale internally
-    // (E_zero_level subtraction in evaluateAccurateEnergyAndForce
-    // AtMidPoint), so its energies are not absolute. The dimer's
-    // final-coord oracle call above is the absolute-energy point
-    // that we appended to session.training_obs explicitly.
+    GPNEBConfig neb_cfg_with_hook = neb_config;
+    neb_cfg_with_hook.outer_iter_hook =
+        [&oracle, &neb_config, &oci_config, &mmf_oracle_calls_total,
+         &cached_mode, &previous_ci_idx, &ci_stability_counter](
+            NEBPath& path, int ci_image_idx, int outer_iter,
+            ActiveLearningSession& session_in, bool& converged) {
+            // Stability tracking: how many consecutive iters has the
+            // CI marker stayed on the same image?
+            if (ci_image_idx == previous_ci_idx) {
+                ++ci_stability_counter;
+            } else {
+                ci_stability_counter = 0;
+                previous_ci_idx = ci_image_idx;
+                cached_mode.resize(0);  // CI moved, invalidate mode
+            }
 
-    if (log_rank == 0) {
-        std::cout << "[ocineb] dimer done: converged="
-                  << (result.dimer_converged ? "yes" : "no")
-                  << " barrier=" << result.barrier_energy
-                  << " oracle_calls(dimer)=" << result.dimer_oracle_calls
-                  << " ntrain=" << session.training_obs.R.rows() << std::endl;
+            // Trigger conditions: CI has been stable for at least
+            // ci_stability_count iters AND we're on an mmf_stride
+            // boundary (so we don't fire every iter).
+            if (ci_stability_counter < oci_config.ci_stability_count) return;
+            if (oci_config.mmf_stride > 1 &&
+                (outer_iter - oci_config.phase1_min_iter_hint) %
+                        oci_config.mmf_stride !=
+                    0) {
+                return;
+            }
+
+            bool positive_curvature = false;
+            int n_oracle = runMmfBurst(path, ci_image_idx, oracle, neb_config,
+                                       oci_config, session_in, cached_mode,
+                                       positive_curvature);
+            mmf_oracle_calls_total += n_oracle;
+
+            if (positive_curvature) {
+                // PositiveCurvature: CI was at a minimum. Position
+                // already restored inside runMmfBurst. Don't claim
+                // convergence; let NEB continue.
+                return;
+            }
+
+            // After the dimer has translated the CI image, ask the
+            // oracle whether we're force-converged at that point.
+            const double f_norm = path.image(ci_image_idx).gradient.norm();
+            if (f_norm < neb_config.conv_tol) converged = true;
+        };
+
+    result.neb_result =
+        gpNEB(oracle, initial, final_state, n_images, neb_cfg_with_hook,
+              &session);
+    result.barrier_energy = result.neb_result.barrier_energy;
+    result.dimer_ran = (mmf_oracle_calls_total > 0);
+    result.dimer_oracle_calls = mmf_oracle_calls_total;
+    result.dimer_converged = result.neb_result.converged;
+
+    if (result.neb_result.path) {
+        result.ci_final_position =
+            result.neb_result.path
+                ->image(result.neb_result.max_energy_image)
+                .positions;
     }
 
     return result;
