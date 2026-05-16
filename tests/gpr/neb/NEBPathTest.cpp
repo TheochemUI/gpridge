@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <stdexcept>
 
 #include "../../../gpr/neb/NEBPath.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -42,6 +43,32 @@ TEST(NEBPathTest, IntermediatePositionsMatrix)
     auto R = path.intermediatePositions();
     ASSERT_EQ(R.rows(), 2);
     ASSERT_EQ(R.cols(), 4);
+}
+
+TEST(NEBPathTest, ExplicitImageMatrixConstructorMarksEndpoints)
+{
+    gpr::EigenMatrix image_positions(3, 2);
+    image_positions << 0.0, 0.0, 0.5, 0.25, 1.0, 1.0;
+
+    gpr::neb::NEBPath path(image_positions, 0.2);
+
+    ASSERT_EQ(path.numImages(), 3);
+    EXPECT_TRUE(path.image(0).is_endpoint);
+    EXPECT_FALSE(path.image(1).is_endpoint);
+    EXPECT_TRUE(path.image(2).is_endpoint);
+    EXPECT_NEAR(path.image(1).positions(0), 0.5, 1e-15);
+    EXPECT_NEAR(path.image(1).positions(1), 0.25, 1e-15);
+    EXPECT_EQ(path.image(1).gradient.size(), 2);
+}
+
+TEST(NEBPathTest, ExplicitImageMatrixConstructorRejectsInvalidShape)
+{
+    gpr::EigenMatrix one_row(1, 2);
+    one_row << 0.0, 0.0;
+    EXPECT_THROW(gpr::neb::NEBPath(one_row), std::invalid_argument);
+
+    gpr::EigenMatrix zero_cols(2, 0);
+    EXPECT_THROW(gpr::neb::NEBPath(zero_cols), std::invalid_argument);
 }
 
 TEST(NEBPathTest, NEBForcesCompute)
@@ -109,6 +136,42 @@ TEST(NEBPathTest, ClimbingImage)
     path.computeNEBForces();
     // Climbing image force should be finite
     EXPECT_TRUE(std::isfinite(path.nebForce(2)(0)));
+}
+
+TEST(NEBPathTest, TangentAtEndpointIsZeroAndInteriorIsNormalised)
+{
+    Eigen::VectorXd init(2), fin(2);
+    init << 0.0, 0.0;
+    fin << 2.0, 0.0;
+    gpr::neb::NEBPath path(init, fin, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = static_cast<double>(i);
+    }
+
+    EXPECT_NEAR(path.tangentAt(0).norm(), 0.0, 1e-15);
+    EXPECT_NEAR(path.tangentAt(path.numImages() - 1).norm(), 0.0, 1e-15);
+    EXPECT_NEAR(path.tangentAt(2).norm(), 1.0, 1e-15);
+    EXPECT_GT(path.tangentAt(2)(0), 0.0);
+}
+
+TEST(NEBPathTest, InitializeIDPPPreservesRigidTranslationPath)
+{
+    Eigen::VectorXd init(6), fin(6);
+    init << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    fin << 1.0, 1.0, 0.0, 2.0, 1.0, 0.0;
+    gpr::neb::NEBPath path(init, fin, 3, 1.0);
+
+    path.initializeIDPP(2, false);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        const double t = static_cast<double>(i) / (path.numImages() - 1);
+        Eigen::VectorXd expected = (1.0 - t) * init + t * fin;
+        EXPECT_NEAR((path.image(i).positions - expected).norm(), 0.0, 1e-14)
+            << "image " << i;
+    }
+    EXPECT_TRUE(path.image(0).is_endpoint);
+    EXPECT_TRUE(path.image(path.numImages() - 1).is_endpoint);
 }
 
 TEST(NEBPathTest, SetFromObservationMapsRowsToImages)
