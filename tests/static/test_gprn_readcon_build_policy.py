@@ -48,6 +48,7 @@ def test_scalapack_gprn_lj_smoke_depends_on_readcon_tooling_only():
     assert 'enable_metatomic="${GPR_GPRN_ENABLE_METATOMIC:-0}"' in script
     assert '-Duse_rgpot_xtb="$(meson_bool "$enable_xtb")"' in script
     assert '-Duse_rgpot_metatomic="$(meson_bool "$enable_metatomic")"' in script
+    assert "libz.so.1" in script
 
 
 def test_gprn_integration_smoke_does_not_skip_no_readcon_binaries():
