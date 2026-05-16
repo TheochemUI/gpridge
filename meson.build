@@ -425,8 +425,11 @@ _rgpot_opts = [
     'with_tests=false',
     'with_examples=false',
 ]
-if get_option('use_readcon')
-    _rgpot_opts += ['with_xtb=true', 'with_metatomic=true']
+if get_option('use_rgpot_xtb')
+    _rgpot_opts += ['with_xtb=true']
+endif
+if get_option('use_rgpot_metatomic')
+    _rgpot_opts += ['with_metatomic=true']
 endif
 rgpot_proj = subproject('rgpot', default_options: _rgpot_opts)
 rgpot_dep = rgpot_proj.get_variable('rgpot_dep')
