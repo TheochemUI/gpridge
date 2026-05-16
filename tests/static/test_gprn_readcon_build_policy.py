@@ -36,6 +36,9 @@ def test_scalapack_gprn_lj_smoke_depends_on_readcon_tooling_only():
     scalapack_tasks = pixi["feature"]["scalapack"]["tasks"]
 
     assert scalapack_tasks["smoke-gprn-lj"]["depends-on"] == ["install-cbindgen"]
+    install_cmd = scalapack_tasks["install-cbindgen"]["cmd"]
+    assert "command -v cbindgen" in install_cmd
+    assert '${HOME}/.cargo/bin/cbindgen' in install_cmd
 
     script = (ROOT / "scripts/setup_gprn_external.sh").read_text()
     assert "-Duse_readcon=true" in script
