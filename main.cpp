@@ -622,7 +622,7 @@ int main(int argc, char** argv)
             configureMetatomicTorchThreads();
             rgpot::MetatomicConfig mcfg;
             mcfg.model_path = cli.model_path;
-            mcfg.device = args.device;
+            mcfg.device = cli.device;
             rgpot::MetatomicPot mpot(mcfg);
             auto potential = pot::PotentialWrapper::from_rgpot(mpot);
             atomic_dimer.execute(potential);
