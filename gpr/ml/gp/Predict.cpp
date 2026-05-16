@@ -26,12 +26,48 @@
 #include <Eigen/Core>
 #include <Eigen/Cholesky>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
 namespace gpr {
+
+namespace {
+
+// GPR_PROFILE_PREDICT=1 enables per-process accumulator timers for the
+// MAP predict-mean hot path. Atomics so multi-rank reduces in caller-
+// land if needed; here each rank just dumps its own totals at process
+// exit. Used to size the alpha-K (Schmitz/Chmiela JPCL 2022 eq.6)
+// extension headroom before committing to the dim-fused kernel
+// refactor on SexpAt.
+struct PredictProfile {
+    std::atomic<long long> nanos_total{0};
+    std::atomic<long long> nanos_const{0};
+    std::atomic<long long> nanos_sexpat{0};
+    std::atomic<long long> calls{0};
+    bool enabled = std::getenv("GPR_PROFILE_PREDICT") != nullptr;
+    ~PredictProfile()
+    {
+        if (!enabled) return;
+        const double s = 1e-9;
+        std::fprintf(stderr,
+                     "[predict-profile] calls=%lld total=%.6fs const=%.6fs sexpat=%.6fs\n",
+                     calls.load(), s * nanos_total.load(),
+                     s * nanos_const.load(), s * nanos_sexpat.load());
+    }
+};
+
+PredictProfile& predict_profile()
+{
+    static PredictProfile pp;
+    return pp;
+}
+
+}  // namespace
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
@@ -215,15 +251,29 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     extractUniqueIndices(R_indices, uDdim);
     extractUniqueIndices(R_mod_ind, uDdim2);
 
+    auto& _pp = predict_profile();
+    const auto _t0 = std::chrono::steady_clock::now();
     accumulateCrossCovarianceMatVecLocal(
         R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
         *const_cov_fun, a_unpermuted, EG_R_local);
+    const auto _t1 = std::chrono::steady_clock::now();
     {
         Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
         accumulateCrossCovarianceMatVecLocal(
             R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
             *sexpat_cov_func, a_unpermuted, tmp);
         EG_R_local += tmp;
+    }
+    const auto _t2 = std::chrono::steady_clock::now();
+    if (_pp.enabled) {
+        const auto to_ns = [](auto a, auto b) {
+            return std::chrono::duration_cast<std::chrono::nanoseconds>(b - a)
+                .count();
+        };
+        _pp.nanos_const.fetch_add(to_ns(_t0, _t1), std::memory_order_relaxed);
+        _pp.nanos_sexpat.fetch_add(to_ns(_t1, _t2), std::memory_order_relaxed);
+        _pp.nanos_total.fetch_add(to_ns(_t0, _t2), std::memory_order_relaxed);
+        _pp.calls.fetch_add(1, std::memory_order_relaxed);
     }
 
     // accumulateCrossCovarianceMatVecLocal() already returns the assembled
