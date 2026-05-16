@@ -118,6 +118,73 @@ def test_gp_predict_before_fit_raises():
         gp.predict(atoms)
 
 
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_to_observation_empty_uses_template_width():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                  cell=[10, 10, 10])
+    gp = GaussianProcess(template_atoms=atoms)
+
+    obs = gp.to_observation()
+
+    assert obs.R.shape == (0, 6)
+    assert obs.E.shape == (0, 1)
+    assert obs.G.shape == (0, 6)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_add_observation_stores_core_gradient_convention():
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+    from gpr_optim.gp import GaussianProcess
+
+    class LinearOracle(Calculator):
+        implemented_properties = ["energy", "forces"]
+
+        def calculate(self, atoms=None, properties=None, system_changes=None):
+            super().calculate(atoms, properties, system_changes)
+            positions = self.atoms.get_positions()
+            self.results["energy"] = 7.5
+            self.results["forces"] = np.array(
+                [[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]]
+            )
+            assert positions.shape == (2, 3)
+
+    atoms = Atoms("Cu2", positions=[[0, 0.5, 1.0], [2.0, 2.5, 3.0]],
+                  cell=[10, 10, 10])
+    atoms.calc = LinearOracle()
+    gp = GaussianProcess()
+
+    gp.add_observation(atoms)
+    obs = gp.to_observation()
+
+    assert gp.n_observations == 1
+    np.testing.assert_allclose(obs.R, [[0, 0.5, 1.0, 2.0, 2.5, 3.0]])
+    np.testing.assert_allclose(obs.E, [[7.5]])
+    np.testing.assert_allclose(obs.G, [[-1.0, 2.0, -3.0, 4.0, -5.0, 6.0]])
+
+
+def test_gp_calculate_requires_atoms():
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess()
+    with pytest.raises(ValueError, match="atoms required"):
+        gp.calculate()
+
+
+def test_gp_repr_reports_chain_observation_count_and_fit_state():
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.surrogate import Surrogate
+
+    gp = GaussianProcess(chain=Surrogate.laplace_slice().delta())
+
+    assert repr(gp) == (
+        "GaussianProcess(chain='lapslice+psis+delta', n_obs=0, fit=False)"
+    )
+
+
 # ---- GPNEB driver shape -------------------------------------------------
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -196,6 +263,28 @@ def test_gpneb_minimum_image_count():
         GPNEB(images, oracle=None, gp=GaussianProcess())
 
 
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_repr_after_result_includes_summary_fields():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    images = [
+        Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
+    ]
+    neb = GPNEB(images, oracle=None, gp=GaussianProcess(), verbose=False)
+    neb.barrier_eV = 0.125
+    neb.oracle_calls = 7
+    neb.converged = True
+
+    assert repr(neb) == (
+        "GPNEB(n_images=3, chain='map', barrier_eV=0.1250, "
+        "oracle_calls=7, converged=True)"
+    )
+
+
 # ---- GPDimer driver shape -----------------------------------------------
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -212,6 +301,41 @@ def test_gpdimer_constructor_shapes_match_neb():
     assert dimer.gp is gp
     assert dimer.warm_started is False  # gp wasn't pre-fit
     assert "<not yet run>" in repr(dimer)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_default_orientation_is_seeded_and_scaled():
+    from ase import Atoms
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
+                  cell=[10, 10, 10])
+
+    first = GPDimer(atoms, oracle=None, gp=GaussianProcess(), seed=11)
+    second = GPDimer(atoms, oracle=None, gp=GaussianProcess(), seed=11)
+
+    np.testing.assert_allclose(first.orient, second.orient)
+    assert first.orient.shape == (2, 3)
+    assert np.linalg.norm(first.orient) == pytest.approx(0.01)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_explicit_orientation_is_reshaped_without_rescaling():
+    from ase import Atoms
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
+                  cell=[10, 10, 10])
+    orient = np.array([0.0, 0.0, 0.2, 0.0, 0.3, 0.0])
+
+    dimer = GPDimer(atoms, oracle=None, gp=GaussianProcess(), orient=orient)
+
+    np.testing.assert_allclose(
+        dimer.orient,
+        [[0.0, 0.0, 0.2], [0.0, 0.3, 0.0]],
+    )
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
