@@ -1,0 +1,43 @@
+import tomllib
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _rgpot_parent_block() -> str:
+    meson = (ROOT / "meson.build").read_text()
+    return meson.split("_rgpot_opts = [", 1)[1].split(
+        "rgpot_proj = subproject('rgpot'", 1
+    )[0]
+
+
+def test_readcon_input_support_does_not_select_rgpot_provider_backends():
+    """CON file I/O is independent from expensive optional potential providers."""
+    block = _rgpot_parent_block()
+
+    assert "get_option('use_readcon')" not in block
+
+
+def test_rgpot_provider_backends_are_explicit_meson_options():
+    options = (ROOT / "meson_options.txt").read_text()
+    block = _rgpot_parent_block()
+
+    assert "option('use_rgpot_xtb'" in options
+    assert "option('use_rgpot_metatomic'" in options
+    assert "get_option('use_rgpot_xtb')" in block
+    assert "get_option('use_rgpot_metatomic')" in block
+    assert "'with_xtb=true'" in block
+    assert "'with_metatomic=true'" in block
+
+
+def test_scalapack_gprn_lj_smoke_depends_on_readcon_tooling_only():
+    pixi = tomllib.loads((ROOT / "pixi.toml").read_text())
+    scalapack_tasks = pixi["feature"]["scalapack"]["tasks"]
+
+    assert scalapack_tasks["smoke-gprn-lj"]["depends-on"] == ["install-cbindgen"]
+
+    script = (ROOT / "scripts/setup_gprn_external.sh").read_text()
+    assert "-Duse_readcon=true" in script
+    assert "-Duse_rgpot_xtb=false" in script
+    assert "-Duse_rgpot_metatomic=false" in script
