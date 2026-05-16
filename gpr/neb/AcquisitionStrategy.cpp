@@ -27,8 +27,7 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
                     const std::vector<double>& variances,
                     const std::vector<Eigen::VectorXd>& tangents,
                     const std::vector<bool>& evaluated,
-                    AcquisitionType strategy, double kappa,
-                    std::mt19937* rng)
+                    AcquisitionType strategy, double kappa, std::mt19937* rng)
 {
     int n = static_cast<int>(neb_forces.size());
     int best_idx = -1;
@@ -59,8 +58,12 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
             case AcquisitionType::ThompsonSampling: {
                 // Sample force from GP posterior
                 double sigma = std::sqrt(std::max(0.0, variances[i]));
-                std::normal_distribution<double> dist(f_norm, sigma);
-                score = rng ? dist(*rng) : f_norm;
+                if (rng && sigma > 0.0) {
+                    std::normal_distribution<double> dist(f_norm, sigma);
+                    score = dist(*rng);
+                } else {
+                    score = f_norm;
+                }
                 break;
             }
         }
@@ -74,7 +77,10 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
     // Fallback: pick first unevaluated
     if (best_idx < 0) {
         for (int i = 0; i < n; ++i) {
-            if (!evaluated[i]) { best_idx = i; break; }
+            if (!evaluated[i]) {
+                best_idx = i;
+                break;
+            }
         }
     }
 
