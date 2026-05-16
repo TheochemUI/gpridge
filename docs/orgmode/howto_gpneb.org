@@ -137,8 +137,9 @@ pixi run -e scalapack build-gprn-external
 
 The full external build writes a native file under =.pixi/= with the torch,
 metatensor, metatomic, and vesin include/CMake paths from the active pixi
-environment. The LJ smoke path disables those optional provider backends and
-only builds =readcon-core= plus the built-in rgpot potentials. Override
+environment, including the PyTorch C++ ABI flag needed by rgpot's metatomic
+backend. The LJ smoke path disables those optional provider backends and only
+builds =readcon-core= plus the built-in rgpot potentials. Override
 =GPR_GPRN_BUILD_DIR= or =GPR_GPRN_NATIVE_FILE= to choose different paths.
 
 Run NEB against built-in and external potentials:

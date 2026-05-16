@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT="$(git -C "${SCRIPT_DIR}/.." rev-parse --show-toplevel 2>/dev/null || pwd)"
 mode="${1:-build}"
 build_dir="${GPR_GPRN_BUILD_DIR:-bld-gprn}"
 native_file="${GPR_GPRN_NATIVE_FILE:-.pixi/gprn-external-native.ini}"
@@ -62,34 +64,9 @@ meson_bool() {
 
 native_args=()
 if [[ "$enable_metatomic" == "1" || "$enable_metatomic" == "true" ]]; then
-    site_packages="$(python3 -c 'import site; print(site.getsitepackages()[0])')"
-    torch_tag="$(python3 -c 'import torch; version = torch.__version__.split("+")[0].split("."); print(f"torch-{version[0]}.{version[1]}")')"
-    metatensor_dir="$site_packages/metatensor"
-    metatensor_torch_dir="$metatensor_dir/torch/$torch_tag"
-    metatomic_torch_dir="$site_packages/metatomic/torch/$torch_tag"
-    vesin_dir="$site_packages/vesin"
-
-    for required_path in \
-        "$metatensor_dir/lib" \
-        "$metatensor_torch_dir/lib" \
-        "$metatomic_torch_dir/lib" \
-        "$vesin_dir/lib"; do
-        if [[ ! -d "$required_path" ]]; then
-            echo "required external-potential path not found: $required_path" >&2
-            exit 2
-        fi
-    done
-
-    mkdir -p "$(dirname "$native_file")"
-
-    cat > "$native_file" <<EOF
-[built-in options]
-cmake_prefix_path = ['$site_packages/torch/share/cmake', '$metatensor_dir/lib/cmake', '$metatensor_torch_dir/lib/cmake', '$metatomic_torch_dir/lib/cmake']
-cpp_args = ['-I$metatensor_dir/include', '-I$metatensor_torch_dir/include', '-I$metatomic_torch_dir/include', '-I$vesin_dir/include']
-cpp_link_args = ['-L$metatensor_dir/lib', '-Wl,-rpath,$metatensor_dir/lib', '-L$metatensor_torch_dir/lib', '-Wl,-rpath,$metatensor_torch_dir/lib', '-L$metatomic_torch_dir/lib', '-Wl,-rpath,$metatomic_torch_dir/lib', '-L$vesin_dir/lib', '-Wl,-rpath,$vesin_dir/lib']
-EOF
-
-    external_lib_dirs="$metatensor_dir/lib:$metatensor_torch_dir/lib:$metatomic_torch_dir/lib:$vesin_dir/lib"
+    lib_dir_output="$(python3 "$ROOT/scripts/write_torch_native_file.py" "$native_file" --require-metatomic)"
+    mapfile -t external_lib_dir_list <<< "$lib_dir_output"
+    external_lib_dirs="$(IFS=:; printf '%s' "${external_lib_dir_list[*]}")"
     export LIBRARY_PATH="$external_lib_dirs:${LIBRARY_PATH:-}"
     export LD_LIBRARY_PATH="$external_lib_dirs:${LD_LIBRARY_PATH:-}"
     native_args=(--native-file "$native_file")
