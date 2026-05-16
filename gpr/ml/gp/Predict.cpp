@@ -265,7 +265,15 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         // Test: GPOptim-d7rh numerical equivalence harness.
         static const bool _alpha_k_path = std::getenv("GPR_ALPHA_K_GG") != nullptr;
         if (_alpha_k_path && sexpat_cov_func) {
+            // R_matrix is the per-observation training matrix with each
+            // training POSITION repeated (D + 1) times (one row per
+            // energy + per gradient component). Extract the unique
+            // training positions for the alpha-K predict: the first
+            // num_train_pts rows (the energy-observation slab; matches
+            // extractCoordinatesByIndex(x, ind, 0, x_loc_0)).
             const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
+            const EigenMatrix x_train_pts =
+                R_matrix.topRows(num_train_pts);
             // a_unpermuted layout: [alpha_E (num_train_pts entries),
             // alpha_G for d=1 (num_train_pts), ..., alpha_G for d=D
             // (num_train_pts)]. predictMeanAlphaK indexes
@@ -282,7 +290,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                     Eigen::RowMajor>::Zero(N_im, D);
 
             sexpat_cov_func->predictMeanAlphaK(
-                R_matrix, image1.R, alpha_E, a_unpermuted, mu_E_out,
+                x_train_pts, image1.R, alpha_E, a_unpermuted, mu_E_out,
                 mu_G_out);
 
             // Splice into EG_R_local. Layout: EG_R_local[0..N_im-1] =
