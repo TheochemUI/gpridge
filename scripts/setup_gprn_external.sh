@@ -38,6 +38,20 @@ if ! command -v cbindgen >/dev/null 2>&1 && [[ -x "${HOME}/.cargo/bin/cbindgen" 
     export PATH="${HOME}/.cargo/bin:$PATH"
 fi
 
+ensure_library_link_name() {
+    local link_name="$1"
+    local target_name="$2"
+    local link_path="$CONDA_PREFIX/lib/$link_name"
+    local target_path="$CONDA_PREFIX/lib/$target_name"
+    if [[ ! -e "$link_path" && ! -L "$link_path" && -e "$target_path" ]]; then
+        ln -s "$target_name" "$link_path"
+    fi
+}
+
+# HDF5's pkg-config link line contains -lz; some Pixi solves provide only
+# the versioned runtime SONAME.
+ensure_library_link_name libz.so libz.so.1
+
 meson_bool() {
     if [[ "$1" == "1" || "$1" == "true" ]]; then
         printf 'true'
