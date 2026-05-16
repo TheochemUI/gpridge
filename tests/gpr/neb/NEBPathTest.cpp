@@ -65,10 +65,20 @@ TEST(NEBPathTest, ExplicitImageMatrixConstructorRejectsInvalidShape)
 {
     gpr::EigenMatrix one_row(1, 2);
     one_row << 0.0, 0.0;
-    EXPECT_THROW(gpr::neb::NEBPath(one_row), std::invalid_argument);
+    EXPECT_THROW(
+        {
+            gpr::neb::NEBPath path(one_row);
+            (void)path;
+        },
+        std::invalid_argument);
 
     gpr::EigenMatrix zero_cols(2, 0);
-    EXPECT_THROW(gpr::neb::NEBPath(zero_cols), std::invalid_argument);
+    EXPECT_THROW(
+        {
+            gpr::neb::NEBPath path(zero_cols);
+            (void)path;
+        },
+        std::invalid_argument);
 }
 
 TEST(NEBPathTest, NEBForcesCompute)
