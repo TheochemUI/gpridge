@@ -1060,5 +1060,110 @@ TEST_F(GaussianProcessRegressionTest, EvaluateDirectionalCurvature_NonFiniteIsRe
     }
 }
 
+// =====================================================================
+// AccumulateCrossCovarianceMatVecLocal numerical-equivalence harness
+// (vissue GPOptim-d7rh).
+//
+// Predict-mean dispatch in calculatePotential routes both the const
+// and the sexpat kernel through accumulateCrossCovarianceMatVecLocal,
+// which computes per-block (D_train x D_test) matvecs into a single
+// (D + 1) * n_test output vector. The Schmitz / Chmiela alpha-K
+// refactor (vissues GPOptim-jopq + GPOptim-ukx2) introduces an
+// alternative GG-block code path gated by GPR_ALPHA_K_GG. To gate that
+// landing on bit-equivalence (not "dimer eventually converges"), this
+// fixture computes the dense reference KK^T * alpha and asserts the
+// matvec accumulator agrees within DBL_EPSILON-scaled tolerance.
+//
+// When the alpha-K paths land, extend the test to set GPR_ALPHA_K_GG
+// and re-run -- a single fixture covers both legacy and contracted
+// paths.
+// =====================================================================
+
+namespace {
+
+template <typename CovFunc>
+Eigen::VectorXd accumulateMatVecViaPublicHelper(
+    gpr::tests::GaussianProcessRegressionTest& gpr_model,
+    const gpr::EigenMatrix& x1, const gpr::EigenMatrix& x2,
+    const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
+    CovFunc& cov_func, const Eigen::VectorXd& alpha)
+{
+    Eigen::VectorXd uDdim, uDdim2;
+    gpr_model.extractUniqueIndices(x1_ind, uDdim);
+    gpr_model.extractUniqueIndices(x2_ind, uDdim2);
+    Eigen::VectorXd out = Eigen::VectorXd::Zero(x2.rows());
+    gpr_model.accumulateCrossCovarianceMatVecLocal(
+        x1, x2, x1_ind, uDdim, x2_ind, uDdim2, cov_func, alpha, out,
+        /*do_reduce=*/false);
+    return out;
+}
+
+}  // namespace
+
+TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+
+    // Deterministic alpha vector sized to the training-side rows so
+    // both KK and KK^T * alpha are well-defined for the fixture's
+    // 14-row x1.
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                   0.013 * static_cast<double>(i * i);
+    }
+
+    // Reference: dense KK built block-by-block (same path as
+    // evaluateCovarianceMatrixUsesPredictionDerivativeBlockIndex
+    // above), summed across const + sexpat, then KK^T * alpha.
+    gpr::EigenMatrix KK_sexpat = assembleCrossCovarianceReference(
+        *this, x1, x2, x1_ind, x2_ind, this->getSexpAtCovarianceFunction());
+    gpr::EigenMatrix KK_const = assembleCrossCovarianceReference(
+        *this, x1, x2, x1_ind, x2_ind,
+        this->getConstantCovarianceFunction());
+
+    Eigen::VectorXd expected_sexpat = KK_sexpat.transpose() * alpha;
+    Eigen::VectorXd expected_const = KK_const.transpose() * alpha;
+    Eigen::VectorXd expected = expected_sexpat + expected_const;
+
+    // Production path: per-block matvec accumulator (legacy path,
+    // bit-for-bit what calculatePotential drives).
+    Eigen::VectorXd actual_sexpat = accumulateMatVecViaPublicHelper(
+        *this, x1, x2, x1_ind, x2_ind, this->getSexpAtCovarianceFunction(),
+        alpha);
+    Eigen::VectorXd actual_const = accumulateMatVecViaPublicHelper(
+        *this, x1, x2, x1_ind, x2_ind, this->getConstantCovarianceFunction(),
+        alpha);
+    Eigen::VectorXd actual = actual_sexpat + actual_const;
+
+    ASSERT_EQ(actual.size(), expected.size())
+        << "matvec output size mismatch";
+    const double tol = 1e3 * DBL_EPSILON * expected.cwiseAbs().maxCoeff();
+    const double err = (actual - expected).cwiseAbs().maxCoeff();
+    EXPECT_LE(err, tol)
+        << "accumulateCrossCovarianceMatVecLocal disagrees with the "
+           "dense KK^T * alpha reference. max-abs error = "
+        << err << ", tol = " << tol;
+
+    // When GPR_ALPHA_K_GG paths land (vissues GPOptim-jopq,
+    // GPOptim-ukx2), add a sub-block here that sets the env var,
+    // re-runs accumulateMatVecViaPublicHelper, and asserts the same
+    // equivalence against `expected`. The alpha-K code path is then
+    // shipped only when this test stays green for ALL setting values
+    // of the env var.
+}
+
 } /* namespace tests */
 } /* namespace gpr */
