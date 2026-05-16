@@ -310,6 +310,46 @@ public:
     void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                  std::vector<FieldMatrixd>& DKff);
 
+    /**
+     * @brief Alpha-K contracted matvec for the gradient-vs-gradient block.
+     *
+     * Computes, for each test column j in [0, n_test) and each test dim
+     * d2 in @p dims2:
+     *
+     *   out[j + d2_idx * n_test]
+     *     += Sum_{train_row i, train_dim d1} alpha[i + d1_idx * n_train] *
+     *        K_GG[(d1, d2)][i, j]
+     *
+     * where K_GG[(d1, d2)] = magnSigma2 * exp(-0.5 * dist_sq) *
+     *                       (-0.5 * D12[d1,d2] + 0.25 * D1[d1] * D2[d2])
+     * matches the existing ginput2/ginput3 arithmetic.
+     *
+     * Implementation does ONE batched calculateDerivativesDiffDim call
+     * (over all (d1, d2) pairs) instead of the current D^2 per-pair calls
+     * in accumulateCrossCovarianceMatVecLocal, eliminating the D-fold
+     * redundant D1/D2 recomputation. Folds the 0.25 * D1 * D2 term across
+     * d1 (alpha-K Schmitz fold; see python/tests/test_sympy_alpha_k_d12.py
+     * for the symbolic proof). The -0.5 * D12 term still iterates the
+     * (d1, d2) pairs but no FieldMatrixd is materialized per pair.
+     *
+     * @param x1            training coords (n_train rows, single dim block)
+     * @param x2            test coords (n_test rows, single dim block)
+     * @param dims1         training dims (length D_train)
+     * @param dims2         test dims (length D_test)
+     * @param alpha_block   length n_train * D_train; alpha[i + d1_idx * n_train]
+     *                      is the weight for (train row i, train dim dims1[d1_idx])
+     * @param out           length n_test * D_test; ACCUMULATED in place at
+     *                      out[j + d2_idx * n_test] for each (j, d2_idx).
+     * @param n_train       n_train per training dim block (rows of x1)
+     * @param n_test        n_test per test dim block (rows of x2)
+     */
+    void accumulateGGContractionMatVec(
+        const Coord& x1, Coord& x2,
+        FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_block,
+        Eigen::Ref<Eigen::VectorXd> out,
+        Eigen::Index n_train, Eigen::Index n_test);
+
     inline void setMagnSigma2(double value);
 
     inline void setLengthScale(double value);
