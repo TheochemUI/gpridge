@@ -113,58 +113,7 @@ EOF
 
 write_torch_native_file() {
     local native_file="$1"
-    python - "${native_file}" <<'PY'
-import pathlib
-import site
-import sys
-
-import torch
-
-native_file = pathlib.Path(sys.argv[1])
-sp = pathlib.Path(site.getsitepackages()[0])
-torch_mm = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
-
-def fmt_list(paths):
-    return "[" + ", ".join(f"'{path}'" for path in paths) + "]"
-
-cmake_prefixes = [sp / "torch" / "share" / "cmake", sp / "metatensor" / "lib" / "cmake"]
-include_dirs = [sp / "metatensor" / "include", sp / "vesin" / "include"]
-library_dirs = [sp / "torch" / "lib", sp / "metatensor" / "lib", sp / "vesin" / "lib"]
-
-for package in ("metatensor", "metatomic"):
-    base = sp / package / "torch"
-    candidates = [base / f"torch-{torch_mm}"]
-    if base.exists():
-        candidates.extend(sorted(p for p in base.glob("torch-*") if p.is_dir()))
-    chosen = next((candidate for candidate in candidates if candidate.exists()), None)
-    if chosen is None:
-        continue
-    cmake_dir = chosen / "lib" / "cmake"
-    include_dir = chosen / "include"
-    lib_dir = chosen / "lib"
-    if cmake_dir.exists():
-        cmake_prefixes.append(cmake_dir)
-    if include_dir.exists():
-        include_dirs.append(include_dir)
-    if lib_dir.exists():
-        library_dirs.append(lib_dir)
-
-cmake_prefixes = [p for p in cmake_prefixes if p.exists()]
-include_dirs = [p for p in include_dirs if p.exists()]
-library_dirs = [p for p in library_dirs if p.exists()]
-
-native_file.write_text(
-    "[built-in options]\n"
-    + f"cmake_prefix_path = {fmt_list(cmake_prefixes)}\n"
-    + f"cpp_args = {fmt_list([f'-I{path}' for path in include_dirs])}\n"
-    + f"c_link_args = {fmt_list([f'-L{path}' for path in library_dirs])}\n"
-    + f"cpp_link_args = {fmt_list([f'-L{path}' for path in library_dirs])}\n",
-    encoding="utf-8",
-)
-
-for path in library_dirs:
-    print(path)
-PY
+    python3 "${ROOT}/scripts/write_torch_native_file.py" "${native_file}" --require-metatomic
 }
 
 TORCH_NATIVE_FILE="${ROOT}/.bench-scalapack-real-native.ini"

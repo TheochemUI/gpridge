@@ -40,28 +40,14 @@ pixi run -e scalapack meson setup bld \
 pixi run -e scalapack ninja -C bld
 #+end_src
 
-For MetatomicPot (PET-MAD), you also need to pass cmake prefix paths for
-torch, metatensor, and metatomic. These are found via Python:
+For MetatomicPot (PET-MAD), generate a Meson native file from the active pixi
+environment. The helper records the torch, metatensor, metatomic, and vesin
+include/CMake/library paths and matches the C++ ABI flag to the installed
+PyTorch wheel:
 
 #+begin_src bash
-SP=$(pixi run -e scalapack python3 -c \
-    'import site; print(site.getsitepackages()[0])')
-cat > torch_native.ini << EOF
-[built-in options]
-cmake_prefix_path = [
-    '$SP/torch/share/cmake',
-    '$SP/metatensor/lib/cmake',
-    '$SP/metatensor/torch/torch-2.7/lib/cmake',
-    '$SP/metatomic/torch/torch-2.7/lib/cmake'
-]
-cpp_args = [
-    '-I$SP/metatensor/include',
-    '-I$SP/metatensor/torch/torch-2.7/include',
-    '-I$SP/metatomic/torch/torch-2.7/include',
-    '-I$SP/vesin/include'
-]
-EOF
-LIBRARY_PATH="$SP/vesin/lib:$LIBRARY_PATH" \
+pixi run -e scalapack python3 scripts/write_torch_native_file.py \
+    torch_native.ini --require-metatomic
 pixi run -e scalapack meson setup bld \
     --native-file torch_native.ini \
     -Dlinalg_backend=scalapack \
@@ -70,6 +56,9 @@ pixi run -e scalapack meson setup bld \
     -Duse_capnp=true
 pixi run -e scalapack ninja -C bld
 #+end_src
+
+The project task =pixi run -e scalapack build-gprn-external= performs the same
+native-file setup for the =gprn= driver.
 
 Verify the build:
 
