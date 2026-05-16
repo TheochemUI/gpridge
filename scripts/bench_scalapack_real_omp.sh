@@ -209,6 +209,7 @@ configure_build() {
         -Duse_hdf5=false \
         -Duse_capnp=true \
         -Duse_readcon=true \
+        -Duse_rgpot_metatomic=true \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
@@ -222,6 +223,7 @@ configure_build() {
         -Duse_hdf5=false \
         -Duse_capnp=true \
         -Duse_readcon=true \
+        -Duse_rgpot_metatomic=true \
         -Dwith_python=false \
         -Ddo_install=false \
         --buildtype=release \
