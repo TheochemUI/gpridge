@@ -111,14 +111,42 @@ TEST(NEBPathTest, ClimbingImage)
     EXPECT_TRUE(std::isfinite(path.nebForce(2)(0)));
 }
 
+TEST(NEBPathTest, SetFromObservationMapsRowsToImages)
+{
+    Eigen::VectorXd init(2), fin(2);
+    init << 0.0, 0.0;
+    fin << 3.0, 3.0;
+    gpr::neb::NEBPath path(init, fin, 3, 1.0);
+
+    gpr::Observation obs;
+    obs.R.resize(2, 2);
+    obs.R << 1.0, 1.0, 2.0, 2.0;
+    obs.E.resize(2, 1);
+    obs.E << 10.0, 20.0;
+    obs.G.resize(2, 2);
+    obs.G << -1.0, -2.0, -3.0, -4.0;
+
+    path.setFromObservation(obs, 1);
+
+    EXPECT_TRUE(path.image(1).evaluated);
+    EXPECT_TRUE(path.image(2).evaluated);
+    EXPECT_FALSE(path.image(3).evaluated);
+    EXPECT_NEAR(path.image(1).energy, 10.0, 1e-15);
+    EXPECT_NEAR(path.image(2).energy, 20.0, 1e-15);
+    EXPECT_NEAR(path.image(1).gradient(0), -1.0, 1e-15);
+    EXPECT_NEAR(path.image(1).gradient(1), -2.0, 1e-15);
+    EXPECT_NEAR(path.image(2).gradient(0), -3.0, 1e-15);
+    EXPECT_NEAR(path.image(2).gradient(1), -4.0, 1e-15);
+}
+
 TEST(NEBPathTest, MullerBrownPath)
 {
     // Create a path between two Muller-Brown minima
     Eigen::VectorXd min1(2), min2(2);
     min1 << gpr::potentials::MULLER_BROWN_MINIMA[0][0],
-            gpr::potentials::MULLER_BROWN_MINIMA[0][1];
+        gpr::potentials::MULLER_BROWN_MINIMA[0][1];
     min2 << gpr::potentials::MULLER_BROWN_MINIMA[1][0],
-            gpr::potentials::MULLER_BROWN_MINIMA[1][1];
+        gpr::potentials::MULLER_BROWN_MINIMA[1][1];
 
     gpr::neb::NEBPath path(min1, min2, 7, 0.1);
     ASSERT_EQ(path.numImages(), 9);
@@ -126,7 +154,7 @@ TEST(NEBPathTest, MullerBrownPath)
     // Evaluate energies on the Muller-Brown surface
     for (int i = 0; i < path.numImages(); ++i) {
         std::vector<double> xy = {path.image(i).positions(0),
-                                   path.image(i).positions(1)};
+                                  path.image(i).positions(1)};
         auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
         path.image(i).energy = e;
         path.image(i).gradient = Eigen::Map<Eigen::VectorXd>(g.data(), 2);
