@@ -21,12 +21,17 @@ import pytest
 
 def _find_gprn() -> Path | None:
     repo = Path(__file__).resolve().parents[2]
-    for cand in (
+    candidates = [
         repo / "bld-gprn" / "gprn",
+        repo / "bld-neb-tests" / "gprn",
+        repo / "bbdir" / "gprn",
         repo / "build-scalapack-real" / "gprn",
         repo / "build" / "gprn",
         repo / "build-debug" / "gprn",
-    ):
+    ]
+    candidates.extend(sorted(repo.glob("bld*/gprn")))
+    candidates.extend(sorted(repo.glob("build*/gprn")))
+    for cand in candidates:
         if cand.exists() and os.access(cand, os.X_OK):
             return cand
     on_path = shutil.which("gprn")
@@ -113,6 +118,20 @@ def test_gprn_lj_chain_smoke_standard(tmp_path: Path) -> None:
     layered-chain dispatch) -- the GP_AIE branch must not regress this.
     """
     proc, out_h5 = _run_gprn(tmp_path, ["--nebmode", "standard"])
+    _assert_clean_exit(proc, out_h5)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_lj_chain_standard_linear_no_climb(tmp_path: Path) -> None:
+    """Standard NEB with linear initialization and no climbing image."""
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        [
+            "--nebmode", "standard",
+            "--idpp", "false",
+            "--climbing-image", "false",
+        ],
+    )
     _assert_clean_exit(proc, out_h5)
 
 
