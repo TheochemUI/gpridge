@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <vector>
+
+#include "../../../gpr/neb/IDPP.h"
+
+namespace {
+
+void expectVectorNear(const Eigen::VectorXd& actual,
+                      const Eigen::VectorXd& expected, double tol)
+{
+    ASSERT_EQ(actual.size(), expected.size());
+    for (Eigen::Index i = 0; i < actual.size(); ++i) {
+        EXPECT_NEAR(actual(i), expected(i), tol) << "at component " << i;
+    }
+}
+
+TEST(IDPPTest, PairwiseDistancesAreSymmetricWithZeroDiagonal)
+{
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 3.0, 4.0, 0.0, 0.0, 0.0, 12.0;
+
+    Eigen::MatrixXd distances = gpr::neb::pairwiseDistances(x, 3);
+
+    ASSERT_EQ(distances.rows(), 3);
+    ASSERT_EQ(distances.cols(), 3);
+    EXPECT_NEAR(distances(0, 0), 0.0, 1e-15);
+    EXPECT_NEAR(distances(1, 1), 0.0, 1e-15);
+    EXPECT_NEAR(distances(2, 2), 0.0, 1e-15);
+    EXPECT_NEAR(distances(0, 1), 5.0, 1e-15);
+    EXPECT_NEAR(distances(0, 2), 12.0, 1e-15);
+    EXPECT_NEAR(distances(1, 2), 13.0, 1e-15);
+    EXPECT_NEAR(distances(1, 0), distances(0, 1), 1e-15);
+    EXPECT_NEAR(distances(2, 0), distances(0, 2), 1e-15);
+    EXPECT_NEAR(distances(2, 1), distances(1, 2), 1e-15);
+}
+
+TEST(IDPPTest, EnergyIsZeroWhenCurrentDistancesMatchTarget)
+{
+    Eigen::VectorXd x(6);
+    x << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    Eigen::MatrixXd target = gpr::neb::pairwiseDistances(x, 2);
+
+    EXPECT_NEAR(gpr::neb::idppEnergy(x, target, 2), 0.0, 1e-15);
+}
+
+TEST(IDPPTest, GradientMatchesCentralFiniteDifference)
+{
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0, 1.2, 0.3, 0.1, -0.4, 1.1, 0.2;
+    Eigen::MatrixXd target = gpr::neb::pairwiseDistances(x, 3);
+    target(0, 1) += 0.20;
+    target(1, 0) = target(0, 1);
+    target(0, 2) -= 0.10;
+    target(2, 0) = target(0, 2);
+    target(1, 2) += 0.15;
+    target(2, 1) = target(1, 2);
+
+    Eigen::VectorXd analytical = gpr::neb::idppGradient(x, target, 3);
+    constexpr double h = 1e-6;
+
+    for (Eigen::Index i = 0; i < x.size(); ++i) {
+        Eigen::VectorXd x_plus = x;
+        Eigen::VectorXd x_minus = x;
+        x_plus(i) += h;
+        x_minus(i) -= h;
+        const double finite_difference =
+            (gpr::neb::idppEnergy(x_plus, target, 3) -
+             gpr::neb::idppEnergy(x_minus, target, 3)) /
+            (2.0 * h);
+        EXPECT_NEAR(analytical(i), finite_difference, 1e-6)
+            << "at component " << i;
+    }
+}
+
+TEST(IDPPTest, PerImageInterpolationPreservesRigidTranslation)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 1.0, 1.0, 0.0, 2.0, 1.0, 0.0;
+
+    const int n_images = 3;
+    std::vector<Eigen::VectorXd> images = gpr::neb::idppInterpolation(
+        initial, final_state, n_images, 2, 5, 1e-12, 0.1);
+
+    ASSERT_EQ(images.size(), static_cast<std::size_t>(n_images));
+    for (int img = 0; img < n_images; ++img) {
+        const double t = static_cast<double>(img + 1) / (n_images + 1);
+        Eigen::VectorXd expected = (1.0 - t) * initial + t * final_state;
+        expectVectorNear(images[img], expected, 1e-14);
+    }
+}
+
+TEST(IDPPTest, CollectiveInterpolationPreservesRigidTranslation)
+{
+    Eigen::VectorXd initial(6);
+    initial << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    Eigen::VectorXd final_state(6);
+    final_state << 1.0, 1.0, 0.0, 2.0, 1.0, 0.0;
+
+    const int n_images = 2;
+    std::vector<Eigen::VectorXd> images = gpr::neb::collectiveIdppInterpolation(
+        initial, final_state, n_images, 2, 0.1, 5, 1e-12, 0.05);
+
+    ASSERT_EQ(images.size(), static_cast<std::size_t>(n_images));
+    for (int img = 0; img < n_images; ++img) {
+        const double t = static_cast<double>(img + 1) / (n_images + 1);
+        Eigen::VectorXd expected = (1.0 - t) * initial + t * final_state;
+        expectVectorNear(images[img], expected, 1e-14);
+    }
+}
+
+}  // namespace
