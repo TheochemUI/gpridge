@@ -102,6 +102,11 @@ def _assert_clean_exit(proc: subprocess.CompletedProcess, out_h5: Path) -> None:
     # Exit codes: 0 (converged) or 2 (not converged but ran cleanly).
     # The smoke test accepts both; we only fail on segfault / SIGABRT
     # / missing CLI arg / similar.
+    if (
+        proc.returncode == 1
+        and "requires -Duse_readcon=true" in proc.stderr
+    ):
+        pytest.skip("gprn binary was built without readcon support")
     assert proc.returncode in (0, 2), (
         f"gprn failed:\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     )
