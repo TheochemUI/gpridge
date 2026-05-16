@@ -249,7 +249,7 @@ void NEBPath::setFromObservation(const Observation& obs, int start_image)
     for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
         int img_idx = start_image + static_cast<int>(row);
         if (img_idx >= 0 && img_idx < numImages()) {
-            images_[img_idx].energy = obs.E(0, row);
+            images_[img_idx].energy = obs.E(row, 0);
             images_[img_idx].gradient =
                 obs.G.row(row).transpose().cast<double>();
             images_[img_idx].evaluated = true;
