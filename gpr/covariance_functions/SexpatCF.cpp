@@ -1103,10 +1103,13 @@ void SexpatCF::accumulateGGContractionMatVec(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::y, derivatives, derivatives_pt);
 
-    // expdist (n_train x n_test) -- shared across all (d1, d2).
+    // expdist (n_train x n_test) -- shared across all (d1, d2). Use
+    // FieldMatrixd to match the kernel-internal RowMajor layout (see
+    // backend/Macros.h:25); a ColMajor Eigen::MatrixXd would force a
+    // copy on every multiplication with derivatives.D1[k].
     const Eigen::Index n_train_rows = dist.rows();
     const Eigen::Index n_test_cols = dist.cols();
-    Eigen::MatrixXd expdist =
+    FieldMatrixd expdist =
         (-0.5 * dist.array()).exp().matrix();
 
     const Eigen::Index D_train = dims1.size();
@@ -1119,19 +1122,19 @@ void SexpatCF::accumulateGGContractionMatVec(
     //
     // Likewise D2[(d1, d2)] at (0, d2) gives the d1 = first row gradient,
     // and is shared across d1.
-    auto D1_for = [&](Eigen::Index d1_idx) -> const Eigen::MatrixXd& {
+    auto D1_for = [&](Eigen::Index d1_idx) -> const FieldMatrixd& {
         return derivatives.D1[static_cast<size_t>(d1_idx * D_test)];
     };
-    auto D2_for = [&](Eigen::Index d2_idx) -> const Eigen::MatrixXd& {
+    auto D2_for = [&](Eigen::Index d2_idx) -> const FieldMatrixd& {
         return derivatives.D2[static_cast<size_t>(d2_idx)];
     };
     auto D12_for = [&](Eigen::Index d1_idx,
-                       Eigen::Index d2_idx) -> const Eigen::MatrixXd& {
+                       Eigen::Index d2_idx) -> const FieldMatrixd& {
         return derivatives.D12[static_cast<size_t>(d1_idx * D_test + d2_idx)];
     };
 
     // psi[i, j] = Sum_{d1} alpha[i + d1_idx * n_train] * D1[d1][i, j]
-    Eigen::MatrixXd psi = Eigen::MatrixXd::Zero(n_train_rows, n_test_cols);
+    FieldMatrixd psi = FieldMatrixd::Zero(n_train_rows, n_test_cols);
     for (Eigen::Index d1_idx = 0; d1_idx < D_train; ++d1_idx) {
         const Eigen::Map<const Eigen::VectorXd> alpha_d1(
             alpha_block.data() + d1_idx * n_train, n_train);
@@ -1146,7 +1149,7 @@ void SexpatCF::accumulateGGContractionMatVec(
     //   contribution[j] = Sum_i magnSigma2 * expdist[i, j] *
     //                     (-0.5 * Q[i, j] + 0.25 * D2_for(d2)[i, j] * psi[i, j])
     //   where Q[i, j] = Sum_{d1} alpha_d1[i] * D12_for(d1, d2)[i, j].
-    Eigen::MatrixXd Q(n_train_rows, n_test_cols);
+    FieldMatrixd Q(n_train_rows, n_test_cols);
     for (Eigen::Index d2_idx = 0; d2_idx < D_test; ++d2_idx) {
         Q.setZero();
         for (Eigen::Index d1_idx = 0; d1_idx < D_train; ++d1_idx) {
@@ -1155,13 +1158,14 @@ void SexpatCF::accumulateGGContractionMatVec(
             Q.noalias() += alpha_d1.asDiagonal() * D12_for(d1_idx, d2_idx);
         }
 
-        const Eigen::MatrixXd& D2_d2 = D2_for(d2_idx);
+        const FieldMatrixd& D2_d2 = D2_for(d2_idx);
         // kernel_factor[i, j] = magnSigma2 * expdist[i, j] *
         //                       (-0.5 * Q[i, j] + 0.25 * D2_d2[i, j] * psi[i, j])
-        Eigen::MatrixXd kf =
-            magnSigma2 *
-            expdist.array() *
-            (-0.5 * Q.array() + 0.25 * D2_d2.array() * psi.array());
+        FieldMatrixd kf =
+            (magnSigma2 *
+             expdist.array() *
+             (-0.5 * Q.array() + 0.25 * D2_d2.array() * psi.array()))
+                .matrix();
         // out[j + d2_idx * n_test] += Sum_i kf[i, j]
         Eigen::VectorXd col_sum = kf.colwise().sum().transpose();
         out.segment(d2_idx * n_test, n_test) += col_sum;
