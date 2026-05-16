@@ -59,6 +59,21 @@ TEST(AcquisitionStrategyTest, MaxForceUsesForceNorm)
               1);
 }
 
+TEST(AcquisitionStrategyTest, MaxForceTieKeepsFirstUnevaluatedImage)
+{
+    std::vector<Eigen::VectorXd> forces(3, Eigen::VectorXd::Zero(2));
+    forces[0] << 2.0, 0.0;
+    forces[1] << 0.0, 2.0;
+    forces[2] << 0.5, 0.0;
+    std::vector<double> variances(3, 0.0);
+    std::vector<Eigen::VectorXd> tangents(3, Eigen::VectorXd::Zero(2));
+    std::vector<bool> evaluated(3, false);
+
+    EXPECT_EQ(gpr::neb::selectNextImage(forces, variances, tangents, evaluated,
+                                        gpr::neb::AcquisitionType::MaxForce),
+              0);
+}
+
 TEST(AcquisitionStrategyTest, UCBCombinesForceAndUncertainty)
 {
     std::vector<Eigen::VectorXd> forces(2, Eigen::VectorXd::Zero(1));
@@ -71,6 +86,20 @@ TEST(AcquisitionStrategyTest, UCBCombinesForceAndUncertainty)
     EXPECT_EQ(gpr::neb::selectNextImage(forces, variances, tangents, evaluated,
                                         gpr::neb::AcquisitionType::UCB, 1.0),
               0);
+}
+
+TEST(AcquisitionStrategyTest, UCBClampsNegativeVarianceToForceOnly)
+{
+    std::vector<Eigen::VectorXd> forces(2, Eigen::VectorXd::Zero(1));
+    forces[0] << 1.0;
+    forces[1] << 2.0;
+    std::vector<double> variances = {100.0, -100.0};
+    std::vector<Eigen::VectorXd> tangents(2, Eigen::VectorXd::Zero(1));
+    std::vector<bool> evaluated = {true, false};
+
+    EXPECT_EQ(gpr::neb::selectNextImage(forces, variances, tangents, evaluated,
+                                        gpr::neb::AcquisitionType::UCB, 10.0),
+              1);
 }
 
 TEST(AcquisitionStrategyTest, ThompsonSamplingWithoutRngFallsBackToForceNorm)
@@ -88,11 +117,28 @@ TEST(AcquisitionStrategyTest, ThompsonSamplingWithoutRngFallsBackToForceNorm)
         1);
 }
 
+TEST(AcquisitionStrategyTest, ReturnsNegativeOneWhenEveryImageEvaluated)
+{
+    std::vector<Eigen::VectorXd> forces(2, Eigen::VectorXd::Ones(1));
+    std::vector<double> variances = {1.0, 2.0};
+    std::vector<Eigen::VectorXd> tangents(2, Eigen::VectorXd::Zero(1));
+    std::vector<bool> evaluated = {true, true};
+
+    EXPECT_EQ(gpr::neb::selectNextImage(forces, variances, tangents, evaluated,
+                                        gpr::neb::AcquisitionType::MaxVariance),
+              -1);
+}
+
 TEST(AcquisitionStrategyTest, ExpandToTripletClipsAtEndpointNeighbors)
 {
     EXPECT_EQ(gpr::neb::expandToTriplet(1, 5), std::vector<int>({1, 2}));
     EXPECT_EQ(gpr::neb::expandToTriplet(2, 5), std::vector<int>({1, 2, 3}));
     EXPECT_EQ(gpr::neb::expandToTriplet(3, 5), std::vector<int>({2, 3}));
+}
+
+TEST(AcquisitionStrategyTest, ExpandToTripletReturnsEmptyWithoutInteriorImages)
+{
+    EXPECT_TRUE(gpr::neb::expandToTriplet(0, 2).empty());
 }
 
 }  // namespace
