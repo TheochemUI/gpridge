@@ -586,6 +586,7 @@ private:
                                             int* desc);
 #endif
 
+public:
     /**
      * @brief Accumulate local K(x1, x2)^T * weights contributions without
      * materializing the full cross-covariance matrix.
@@ -593,6 +594,12 @@ private:
      * This follows the same block ownership scheme as
      * applyCrossCovarianceFunction() but contracts each owned block directly
      * against the relevant segment of \e weights.
+     *
+     * Public so that the GPOptim-d7rh numerical-equivalence test in
+     * tests/gpr/ml/GaussianProcessRegressionTest.cpp can call it via a
+     * helper free function without friend gymnastics; that test gates
+     * the alpha-K refactor on bit-equivalence vs the dense
+     * KK^T * alpha reference (vissues GPOptim-jopq, GPOptim-ukx2).
      */
     template <typename CovFunc>
     void accumulateCrossCovarianceMatVecLocal(
@@ -602,7 +609,7 @@ private:
         CovFunc& cov_func, const Eigen::VectorXd& weights,
         Eigen::VectorXd& output, bool do_reduce = true) const;
 
-public:
+
     /**
      * @brief Assemble the directional first and second derivatives of the
      *        training covariance matrix for the optimized Sexpat parameters.
