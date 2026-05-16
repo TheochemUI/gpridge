@@ -310,47 +310,6 @@ public:
     void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                  std::vector<FieldMatrixd>& DKff);
 
-    /**
-     * @brief Single-dim GG-block component extractor for the alpha-K
-     *        fold (Schmitz / Chmiela JPCL 2022 eq.6).
-     *
-     * Returns the raw derivative components and the shared
-     * exp(-0.5 * dist_sq) factor for ONE (d1, d2) pair, instead of
-     * pre-multiplying them into a single FieldMatrixd as ginput2/3 do.
-     *
-     * dims1 and dims2 must each be 1x1 (single-dim arguments). The
-     * cumulative-derivatives invariant on
-     * aux::Gradient::calculateDerivatives* (see Gradient.h INVARIANT
-     * block) is enforced by this single-dim shape: only iteration 0 of
-     * the dim-counter loop runs, so derivatives.{D1,D2,D12}[0] is the
-     * true per-pair value.
-     *
-     * The accumulator (gpr/ml/GaussianProcessRegression.inl) uses this
-     * to compute, per (d1, d2) inside the GG-block loop:
-     *
-     *   psi[i, j]    += alpha[d1, i] * D1[i, j]   (folded once per d1)
-     *   Q[d2][i, j]  += alpha[d1, i] * D12[i, j]  (per d2)
-     *   D2_cache[d2] := D2                        (per d2, captured once)
-     *
-     * Final per-d2 output:
-     *
-     *   out_slot(d2) += magnSigma2 * expdist *
-     *                   (-0.5 * Q[d2] + 0.25 * D2_cache[d2] * psi)
-     *
-     * (column-sum reduced to length num_rep2). Avoids the D-fold redundant
-     * arithmetic of the 0.25 * D1 * D2 term in the existing per-pair
-     * matvec path.
-     *
-     * Vissue: GPOptim-jopq. Test: GPOptim-d7rh.
-     */
-    void computeGGSingleDimComponents(
-        const Coord& x1, Coord& x2,
-        FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
-        FieldMatrixd& D1_out, FieldMatrixd& D2_out,
-        FieldMatrixd& D12_out, FieldMatrixd& expdist_out);
-
-    inline double getMagnSigma2Value() const { return magnSigma2; }
-
     inline void setMagnSigma2(double value);
 
     inline void setLengthScale(double value);

@@ -1061,53 +1061,6 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
     }
 }
 
-void SexpatCF::computeGGSingleDimComponents(
-    const Coord& x1, Coord& x2,
-    FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
-    FieldMatrixd& D1_out, FieldMatrixd& D2_out,
-    FieldMatrixd& D12_out, FieldMatrixd& expdist_out)
-{
-    // Single-dim per-pair component extractor for the alpha-K GG-block
-    // fold. Mirrors the derivative path inside ginput2 (d1 == d2) and
-    // ginput3 (d1 != d2) but does NOT pre-multiply into the
-    // magnSigma2 * expdist * (-0.5 * D12 + 0.25 * D1 * D2) combined
-    // K_GG output; instead returns the raw components for the caller
-    // to fold across alpha (see SexpatCF.h docstring + the GG-block
-    // alpha-K branch in GaussianProcessRegression.inl).
-    //
-    // dims1/dims2 MUST be 1x1; multi-dim would hit the cumulative-
-    // derivatives invariant on calculateDerivatives* (see Gradient.h
-    // INVARIANT block).
-
-    aux::Gradient grad_calculator;
-    FieldMatrixd dist;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    const uint8_t calc_options = OptionsForGradCalculation::D1 |
-                                 OptionsForGradCalculation::D2 |
-                                 OptionsForGradCalculation::D12;
-
-    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist);
-
-    const bool same_dim =
-        dims1.size() == dims2.size() &&
-        (dims1.array() == dims2.array()).all();
-    if (same_dim) {
-        grad_calculator.calculateDerivativesSameDim(
-            x1, x2, conf_info, lengthScale, dims1, calc_options, derivatives,
-            derivatives_pt);
-    } else {
-        grad_calculator.calculateDerivativesDiffDim(
-            x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
-            Directions::y, derivatives, derivatives_pt);
-    }
-
-    D1_out = derivatives.D1[0];
-    D2_out = derivatives.D2[0];
-    D12_out = derivatives.D12[0];
-    expdist_out = (-0.5 * dist.array()).exp().matrix();
-}
-
 void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                        std::vector<FieldMatrixd>& DKff)
 {
