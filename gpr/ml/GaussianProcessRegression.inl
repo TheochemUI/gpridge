@@ -14,10 +14,6 @@
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
 #include "gpr/linalg/Backend.h"
-#include "gpr/covariance_functions/SexpatCF.h"
-#include <cstdlib>
-#include <type_traits>
-#include <vector>
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 #include "gpr/linalg/ScalapackState.h"
@@ -425,158 +421,29 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
         block_idx += static_cast<Index_t>(uDdim.size());
     }
 
-    // Alpha-K GG-block fold (Schmitz / Chmiela JPCL 2022 eq.6,
-    // vissue GPOptim-jopq). SexpAt-only env-gated alternative to the
-    // per-(d1, d2) per-pair K_GG materialization below. Per-pair calls
-    // are kept single-dim (so the cumulative-derivatives invariant on
-    // calculateDerivatives* doesn't bite -- see Gradient.h INVARIANT),
-    // but the per-pair K_GG matrix is never built; instead each
-    // (D1, D2, D12) triple folds into the alpha-contracted
-    // accumulators psi (over d1) and Q[d2] (over d1, per d2), then
-    // the per-d2 output is reduced once at the end. Saves the
-    // D-fold-redundant arithmetic of the 0.25 * D1 * D2 kernel term.
-    constexpr bool _is_sexpat = std::is_same_v<CovFunc, SexpatCF>;
-    static const bool _alpha_k_gg_enabled =
-        std::getenv("GPR_ALPHA_K_GG") != nullptr;
-    const bool _use_alpha_k_gg = _is_sexpat && _alpha_k_gg_enabled &&
-                                 uDdim.size() > 0 && uDdim2.size() > 0;
+    for (Index_t i = 0; i < uDdim.size(); ++i) {
+        const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
+        dims1(0, 0) = obs_block;
+        x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
+                        (Index_t)x1.cols() + 1);
+        x1_loc_1.setZero();
+        extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
+        for (Index_t j = 0; j < uDdim2.size(); ++j, ++block_idx) {
+            const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
+            block_cols[static_cast<size_t>(block_idx)] = pred_block;
+            if (!owns_block(block_idx)) continue;
 
-    if (_use_alpha_k_gg) {
-        if constexpr (_is_sexpat) {
-            const Index_t d_train = static_cast<Index_t>(uDdim.size());
-            const Index_t d_test = static_cast<Index_t>(uDdim2.size());
-
-            // psi(i, j) = sum_{d1} alpha[d1, i] * D1_for_d1[i, j];
-            // captured during the d2 = first iteration of each d1 since
-            // D1 depends only on d1 (Schmitz alpha-K fold on the
-            // 0.25 * D1 * D2 term).
-            FieldMatrixd psi = FieldMatrixd::Zero(num_rep1, num_rep2);
-            // Q_per_d2[j](i, j_col) = sum_{d1} alpha[d1, i] *
-            //                         D12_for_(d1, j)[i, j_col].
-            std::vector<FieldMatrixd> Q_per_d2(
-                static_cast<size_t>(d_test),
-                FieldMatrixd::Zero(num_rep1, num_rep2));
-            // D2 depends only on d2; capture on the d1 = first iter.
-            std::vector<FieldMatrixd> D2_cache(
-                static_cast<size_t>(d_test));
-            FieldMatrixd expdist_cap;
-            bool expdist_captured = false;
-
-            // Scratch outputs from computeGGSingleDimComponents.
-            FieldMatrixd D1_tmp, D2_tmp, D12_tmp, expdist_tmp;
-
-            for (Index_t i = 0; i < d_train; ++i) {
-                const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
-                dims1(0, 0) = obs_block;
-                x1_loc_1.resize(
-                    (Index_t)(ind_Ddim_copy == obs_block).count(),
-                    (Index_t)x1.cols() + 1);
-                x1_loc_1.setZero();
-                extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
-
-                const Eigen::Map<const Eigen::VectorXd> alpha_d1(
-                    weights.data() + obs_block * num_rep1, num_rep1);
-
-                for (Index_t j = 0; j < d_test; ++j, ++block_idx) {
-                    const Index_t pred_block =
-                        static_cast<Index_t>(uDdim2[j]);
-                    block_cols[static_cast<size_t>(block_idx)] = pred_block;
-                    if (!owns_block(block_idx)) continue;
-
-                    dims2(0, 0) = pred_block;
-                    x2_loc_1.resize(
-                        (Index_t)(ind_Ddim2_copy == pred_block).count(),
-                        (Index_t)x2.cols() + 1);
-                    x2_loc_1.setZero();
-                    extractCoordinatesByIndex(x2, ind_Ddim2, pred_block,
-                                              x2_loc_1);
-
-                    cov_func.computeGGSingleDimComponents(
-                        x1_loc_1, x2_loc_1, dims1, dims2, D1_tmp, D2_tmp,
-                        D12_tmp, expdist_tmp);
-
-                    // D1 depends only on d1; fold into psi once per d1.
-                    if (j == 0) {
-                        psi.noalias() += alpha_d1.asDiagonal() * D1_tmp;
-                    }
-                    // D2 depends only on d2; cache once per d2.
-                    if (i == 0) {
-                        D2_cache[static_cast<size_t>(j)] = D2_tmp;
-                    }
-                    // expdist depends only on x1, x2 (shared across
-                    // all (d1, d2)); capture once.
-                    if (!expdist_captured) {
-                        expdist_cap = expdist_tmp;
-                        expdist_captured = true;
-                    }
-                    Q_per_d2[static_cast<size_t>(j)].noalias() +=
-                        alpha_d1.asDiagonal() * D12_tmp;
-                }
+            dims2(0, 0) = pred_block;
+            x2_loc_1.resize((Index_t)(ind_Ddim2_copy == pred_block).count(),
+                            (Index_t)x2.cols() + 1);
+            x2_loc_1.setZero();
+            extractCoordinatesByIndex(x2, ind_Ddim2, pred_block, x2_loc_1);
+            if (obs_block == pred_block) {
+                cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
+            } else {
+                cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2, Kdf2);
             }
-
-            // Per-d2 reduction. Each owned (i=0, d2) block_idx receives
-            // the full alpha-K result for that d2; other owned (i>0, d2)
-            // block_idx rows stay zero so the trailing
-            // ordered_sum_bcast + per-block accumulate at line 461+
-            // doesn't double-count.
-            if (expdist_captured) {
-                const double magn = cov_func.getMagnSigma2Value();
-                // block_idx for (i, j) at GG offset = first_GG_block +
-                // i * d_test + j. We re-derive first_GG_block from the
-                // current block_idx (which after the loop is at
-                // first_GG_block + d_train * d_test).
-                const Index_t first_GG_block =
-                    block_idx - d_train * d_test;
-                for (Index_t j = 0; j < d_test; ++j) {
-                    const Index_t i0_block_idx = first_GG_block + j;
-                    if (!owns_block(i0_block_idx)) continue;
-                    const FieldMatrixd& D2_j =
-                        D2_cache[static_cast<size_t>(j)];
-                    const FieldMatrixd& Q_j =
-                        Q_per_d2[static_cast<size_t>(j)];
-                    if (D2_j.size() == 0 || Q_j.size() == 0) continue;
-                    FieldMatrixd kf =
-                        (magn *
-                         expdist_cap.array() *
-                         (-0.5 * Q_j.array() +
-                          0.25 * D2_j.array() * psi.array()))
-                            .matrix();
-                    Eigen::VectorXd col_sum =
-                        kf.colwise().sum().transpose();
-                    block_contribs.row(i0_block_idx).noalias() =
-                        col_sum.transpose();
-                }
-            }
-        }
-    } else {
-        for (Index_t i = 0; i < uDdim.size(); ++i) {
-            const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
-            dims1(0, 0) = obs_block;
-            x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
-                            (Index_t)x1.cols() + 1);
-            x1_loc_1.setZero();
-            extractCoordinatesByIndex(x1, ind_Ddim, obs_block, x1_loc_1);
-            for (Index_t j = 0; j < uDdim2.size(); ++j, ++block_idx) {
-                const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
-                block_cols[static_cast<size_t>(block_idx)] = pred_block;
-                if (!owns_block(block_idx)) continue;
-
-                dims2(0, 0) = pred_block;
-                x2_loc_1.resize(
-                    (Index_t)(ind_Ddim2_copy == pred_block).count(),
-                    (Index_t)x2.cols() + 1);
-                x2_loc_1.setZero();
-                extractCoordinatesByIndex(x2, ind_Ddim2, pred_block,
-                                          x2_loc_1);
-                if (obs_block == pred_block) {
-                    cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
-                } else {
-                    cov_func.ginput3(x1_loc_1, x2_loc_1, dims1, dims2,
-                                     Kdf2);
-                }
-                assign_block_contrib(obs_block, pred_block, Kdf2[0],
-                                     block_idx);
-            }
+            assign_block_contrib(obs_block, pred_block, Kdf2[0], block_idx);
         }
     }
 
