@@ -143,9 +143,9 @@ class GPNEB:
                 .reshape(n_atoms, 3)
             )
             atoms.calc = self.oracle
-            self.gp.add_observation(atoms)
             e = float(atoms.get_potential_energy())
             forces = atoms.get_forces().copy()
+            self.gp.add_evaluated_observation(atoms, e, forces)
             return e, (-forces).reshape(-1).astype(np.float64)
 
         cfg = GPNEBConfig()

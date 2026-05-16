@@ -99,11 +99,23 @@ class GaussianProcess(_CALC_BASE):
             self._template_atoms = atoms.copy()
         e = float(atoms.get_potential_energy())
         forces = atoms.get_forces().copy()
+        self.add_evaluated_observation(atoms, e, forces)
+
+    def add_evaluated_observation(self, atoms, energy: float, forces) -> None:
+        """Append a caller-supplied energy/forces sample.
+
+        Use this from drivers that have already evaluated the oracle. The
+        core GP stores gradients, so ASE forces are negated on insert.
+        """
+        if self._template_atoms is None:
+            self._template_atoms = atoms.copy()
         self._positions.append(
             atoms.get_positions().reshape(-1).astype(np.float64)
         )
-        self._energies.append(e)
-        self._gradients.append((-forces).reshape(-1).astype(np.float64))
+        self._energies.append(float(energy))
+        self._gradients.append(
+            (-np.asarray(forces, dtype=np.float64)).reshape(-1)
+        )
 
     def fit_from_atoms(self, atoms_list: Sequence) -> None:
         """Convenience: ``add_observation`` for each + ``fit``.

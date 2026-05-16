@@ -166,6 +166,33 @@ def test_gp_add_observation_stores_core_gradient_convention():
     np.testing.assert_allclose(obs.G, [[-1.0, 2.0, -3.0, 4.0, -5.0, 6.0]])
 
 
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_add_evaluated_observation_does_not_query_calculator():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    class NonCachingOracle:
+        def get_potential_energy(self, atoms=None, force_consistent=False):
+            raise AssertionError("energy should be supplied by caller")
+
+        def get_forces(self, atoms=None):
+            raise AssertionError("forces should be supplied by caller")
+
+    atoms = Atoms("Cu2", positions=[[0, 0.5, 1.0], [2.0, 2.5, 3.0]],
+                  cell=[10, 10, 10])
+    atoms.calc = NonCachingOracle()
+    forces = np.array([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]])
+    gp = GaussianProcess()
+
+    gp.add_evaluated_observation(atoms, energy=7.5, forces=forces)
+    obs = gp.to_observation()
+
+    assert gp.n_observations == 1
+    np.testing.assert_allclose(obs.R, [[0, 0.5, 1.0, 2.0, 2.5, 3.0]])
+    np.testing.assert_allclose(obs.E, [[7.5]])
+    np.testing.assert_allclose(obs.G, [[-1.0, 2.0, -3.0, 4.0, -5.0, 6.0]])
+
+
 def test_gp_calculate_requires_atoms():
     from gpr_optim.gp import GaussianProcess
 
@@ -285,6 +312,81 @@ def test_gpneb_repr_after_result_includes_summary_fields():
     )
 
 
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
+    from ase import Atoms
+    import gpr_optim._core as core
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    class NonCachingOracle:
+        def __init__(self):
+            self.energy_calls = 0
+            self.force_calls = 0
+
+        def get_potential_energy(self, atoms=None, force_consistent=False):
+            self.energy_calls += 1
+            if self.energy_calls > 1:
+                raise AssertionError("energy queried more than once")
+            return 3.25
+
+        def get_forces(self, atoms=None):
+            self.force_calls += 1
+            if self.force_calls > 1:
+                raise AssertionError("forces queried more than once")
+            return np.array([[0.5, -1.0, 1.5], [-2.0, 2.5, -3.0]])
+
+    class _FakeNEBResult:
+        converged = True
+        oracle_calls = 1
+        outer_iterations = 1
+        max_energy_image = 1
+        barrier_energy = 0.1
+        max_force_history = [0.05]
+
+        def __init__(self, path):
+            self._path = path
+
+        def image_positions(self, index):
+            return self._path[index]
+
+        def image_energies(self):
+            return [0.0, 0.1, 0.0]
+
+    def _fake_gp_neb(oracle, initial, final_state, n_images, cfg,
+                     gp_params, atoms_config):
+        del initial, final_state, n_images, cfg, gp_params, atoms_config
+        positions = np.array([0.0, 0.1, 0.2, 2.0, 2.1, 2.2])
+        energy, gradient = oracle(positions)
+        assert energy == pytest.approx(3.25)
+        np.testing.assert_allclose(
+            gradient, [-0.5, 1.0, -1.5, 2.0, -2.5, 3.0]
+        )
+        return _FakeNEBResult([
+            positions,
+            positions + 0.1,
+            positions + 0.2,
+        ])
+
+    monkeypatch.setattr(core, "gp_neb", _fake_gp_neb)
+
+    images = [
+        Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu2", positions=[[0, 0.1, 0], [2.1, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu2", positions=[[0, 0, 0], [2.2, 0, 0]], cell=[10, 10, 10]),
+    ]
+    oracle = NonCachingOracle()
+    gp = GaussianProcess(template_atoms=images[0])
+    monkeypatch.setattr(gp, "fit", lambda: None)
+
+    neb = GPNEB(images, oracle=oracle, gp=gp, verbose=False)
+
+    assert neb.run(fmax=0.1, steps=1) is True
+    assert oracle.energy_calls == 1
+    assert oracle.force_calls == 1
+    assert gp.n_observations == 1
+
+
 # ---- GPDimer driver shape -----------------------------------------------
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -369,6 +471,48 @@ def test_gpdimer_force_callback_matches_core_wrapper_contract():
 
     np.testing.assert_allclose(energy, 0.05 * np.sum(positions**2))
     np.testing.assert_allclose(forces, -0.1 * positions)
+    assert gp.n_observations == 1
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_force_callback_records_evaluated_sample_once():
+    from ase import Atoms
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    class NonCachingOracle:
+        def __init__(self):
+            self.energy_calls = 0
+            self.force_calls = 0
+
+        def get_potential_energy(self, atoms=None, force_consistent=False):
+            self.energy_calls += 1
+            if self.energy_calls > 1:
+                raise AssertionError("energy queried more than once")
+            return 4.5
+
+        def get_forces(self, atoms=None):
+            self.force_calls += 1
+            if self.force_calls > 1:
+                raise AssertionError("forces queried more than once")
+            return np.array([[1.0, 2.0, 3.0], [-4.0, -5.0, -6.0]])
+
+    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]],
+                  cell=[10, 10, 10])
+    oracle = NonCachingOracle()
+    gp = GaussianProcess(template_atoms=atoms)
+    dimer = GPDimer(atoms, oracle=oracle, gp=gp)
+    callback = dimer._make_force_callback()
+
+    positions = atoms.positions.copy()
+    atomic_numbers = atoms.get_atomic_numbers().astype(np.int32)
+    forces = np.zeros_like(positions)
+    energy = callback(positions, atomic_numbers, forces, atoms.cell.array)
+
+    assert energy == pytest.approx(4.5)
+    np.testing.assert_allclose(forces, [[1.0, 2.0, 3.0], [-4.0, -5.0, -6.0]])
+    assert oracle.energy_calls == 1
+    assert oracle.force_calls == 1
     assert gp.n_observations == 1
 
 

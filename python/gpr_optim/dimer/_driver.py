@@ -82,8 +82,11 @@ class GPDimer:
             local_atoms.set_positions(np.asarray(positions, dtype=np.float64))
             local_atoms.calc = self.oracle
             energy = float(local_atoms.get_potential_energy())
-            forces[...] = local_atoms.get_forces()
-            self.gp.add_observation(local_atoms)
+            force_values = local_atoms.get_forces()
+            forces[...] = force_values
+            self.gp.add_evaluated_observation(
+                local_atoms, energy, force_values
+            )
             return energy
 
         return _force_callback
