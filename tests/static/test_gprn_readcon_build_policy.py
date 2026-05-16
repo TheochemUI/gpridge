@@ -39,8 +39,10 @@ def test_scalapack_gprn_lj_smoke_depends_on_readcon_tooling_only():
 
     script = (ROOT / "scripts/setup_gprn_external.sh").read_text()
     assert "-Duse_readcon=true" in script
-    assert "-Duse_rgpot_xtb=false" in script
-    assert "-Duse_rgpot_metatomic=false" in script
+    assert 'enable_xtb="${GPR_GPRN_ENABLE_XTB:-0}"' in script
+    assert 'enable_metatomic="${GPR_GPRN_ENABLE_METATOMIC:-0}"' in script
+    assert '-Duse_rgpot_xtb="$(meson_bool "$enable_xtb")"' in script
+    assert '-Duse_rgpot_metatomic="$(meson_bool "$enable_metatomic")"' in script
 
 
 def test_gprn_integration_smoke_does_not_skip_no_readcon_binaries():

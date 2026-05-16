@@ -126,20 +126,20 @@ that need them:
 | =petmad-assets= | =upet=, =pycapnp= | Prepare PET-MAD fixture inputs |
 | =scalapack= | =xtb=, =torch=, =metatomic-torch=, =metatensor=, =vesin=, =openmpi= | =gprd=/=gprn= with xTB, GFN-FF, PET-MAD, and MPI GP linear algebra |
 
-Build =gprn= with =readcon-core= input support and the rgpot optional
-backends enabled by the =use_readcon= Meson option:
+Build =gprn= with =readcon-core= input support. The =build-gprn-external=
+task also enables the explicit rgpot provider options =use_rgpot_xtb= and
+=use_rgpot_metatomic=:
 
 #+BEGIN_SRC bash
 pixi install -e scalapack
 pixi run -e scalapack build-gprn-external
 #+END_SRC
 
-The task writes a native file under =.pixi/= with the torch,
-metatensor, metatomic, and vesin include/CMake paths from the active
-pixi environment. It derives the =torch-X.Y= extension directory from
-the PyTorch version loaded in that environment, so the task follows the
-resolved pixi lock rather than a hard-coded ABI directory. Override =GPR_GPRN_BUILD_DIR= or
-=GPR_GPRN_NATIVE_FILE= to choose different paths.
+The full external build writes a native file under =.pixi/= with the torch,
+metatensor, metatomic, and vesin include/CMake paths from the active pixi
+environment. The LJ smoke path disables those optional provider backends and
+only builds =readcon-core= plus the built-in rgpot potentials. Override
+=GPR_GPRN_BUILD_DIR= or =GPR_GPRN_NATIVE_FILE= to choose different paths.
 
 Run NEB against built-in and external potentials:
 

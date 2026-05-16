@@ -21,6 +21,13 @@ import pytest
 
 def _find_gprn() -> Path | None:
     repo = Path(__file__).resolve().parents[2]
+    requested = os.environ.get("GPRN_BIN")
+    if requested:
+        cand = Path(requested)
+        if cand.exists() and os.access(cand, os.X_OK):
+            return cand
+        raise AssertionError(f"GPRN_BIN is not executable: {cand}")
+
     candidates = [
         repo / "bld-gprn" / "gprn",
         repo / "bld-neb-tests" / "gprn",
@@ -102,11 +109,6 @@ def _assert_clean_exit(proc: subprocess.CompletedProcess, out_h5: Path) -> None:
     # Exit codes: 0 (converged) or 2 (not converged but ran cleanly).
     # The smoke test accepts both; we only fail on segfault / SIGABRT
     # / missing CLI arg / similar.
-    if (
-        proc.returncode == 1
-        and "requires -Duse_readcon=true" in proc.stderr
-    ):
-        pytest.skip("gprn binary was built without readcon support")
     assert proc.returncode in (0, 2), (
         f"gprn failed:\nstdout:\n{proc.stdout}\nstderr:\n{proc.stderr}"
     )
