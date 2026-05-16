@@ -41,3 +41,10 @@ def test_scalapack_gprn_lj_smoke_depends_on_readcon_tooling_only():
     assert "-Duse_readcon=true" in script
     assert "-Duse_rgpot_xtb=false" in script
     assert "-Duse_rgpot_metatomic=false" in script
+
+
+def test_gprn_integration_smoke_does_not_skip_no_readcon_binaries():
+    smoke = (ROOT / "tests/integration/test_gprn_smoke.py").read_text()
+
+    assert "requires -Duse_readcon=true" not in smoke
+    assert "built without readcon support" not in smoke
