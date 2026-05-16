@@ -258,11 +258,52 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         *const_cov_fun, a_unpermuted, EG_R_local);
     const auto _t1 = std::chrono::steady_clock::now();
     {
-        Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
-        accumulateCrossCovarianceMatVecLocal(
-            R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
-            *sexpat_cov_func, a_unpermuted, tmp);
-        EG_R_local += tmp;
+        // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6) gated on
+        // GPR_ALPHA_K_GG=1: per-test-point per-pair predict-mean,
+        // bypasses the (D_train x D_test) accumulator sub-block loop.
+        // vissue GPOptim-ukx2; design Alpha_K_Design_2026_05_16.org.
+        // Test: GPOptim-d7rh numerical equivalence harness.
+        static const bool _alpha_k_path = std::getenv("GPR_ALPHA_K_GG") != nullptr;
+        if (_alpha_k_path && sexpat_cov_func) {
+            const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
+            // a_unpermuted layout: [alpha_E (num_train_pts entries),
+            // alpha_G for d=1 (num_train_pts), ..., alpha_G for d=D
+            // (num_train_pts)]. predictMeanAlphaK indexes
+            // alpha_G_flat[d * num_train + i] -- the SAME layout.
+            const Eigen::VectorXd alpha_E =
+                a_unpermuted.head(num_train_pts);
+
+            // mu_E_out (length N_im), mu_G_out (N_im x D, RowMajor).
+            Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
+            Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                          Eigen::RowMajor>
+                mu_G_out = Eigen::Matrix<
+                    double, Eigen::Dynamic, Eigen::Dynamic,
+                    Eigen::RowMajor>::Zero(N_im, D);
+
+            sexpat_cov_func->predictMeanAlphaK(
+                R_matrix, image1.R, alpha_E, a_unpermuted, mu_E_out,
+                mu_G_out);
+
+            // Splice into EG_R_local. Layout: EG_R_local[0..N_im-1] =
+            // energies; EG_R_local[N_im + d * N_im + m] = G[m, d]
+            // (column-major over (m, d) per the existing
+            // image1.G Eigen::Map at the bottom of calculatePotential).
+            for (Index_t m = 0; m < N_im; ++m) {
+                EG_R_local(m) += mu_E_out(m);
+            }
+            for (Index_t d = 0; d < D; ++d) {
+                for (Index_t m = 0; m < N_im; ++m) {
+                    EG_R_local(N_im + d * N_im + m) += mu_G_out(m, d);
+                }
+            }
+        } else {
+            Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
+            accumulateCrossCovarianceMatVecLocal(
+                R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+                *sexpat_cov_func, a_unpermuted, tmp);
+            EG_R_local += tmp;
+        }
     }
     const auto _t2 = std::chrono::steady_clock::now();
     if (_pp.enabled) {

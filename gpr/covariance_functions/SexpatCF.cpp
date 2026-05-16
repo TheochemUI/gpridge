@@ -1090,6 +1090,290 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     }
 }
 
+void SexpatCF::predictMeanAlphaK(
+    const Coord& x_train, const Coord& x_test,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+    Eigen::Ref<Eigen::VectorXd> mu_E_out,
+    Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                             Eigen::RowMajor>> mu_G_out)
+{
+    // Per-pair alpha-K predict (Schmitz/Chmiela JPCL 2022 eq.6).
+    // See SexpatCF.h docstring + Software/GPOptim/Alpha_K_Design_2026_05_16.org.
+    //
+    // For each test point m, accumulate:
+    //   mu_E[m]     += Sum_i k_i_m * scalar_i_m
+    //   mu_G[m, b]  += 2 * Sum_p touching b of (1/l_p^2) *
+    //                  (dv_p/dx_m^b) * A_p_m
+    //
+    // where, per (training point i, test point m, pair p):
+    //   u_p_i  = 1 / ||x_train[i, atom_a] - x_train[i, atom_b]||
+    //              (or 1 / ||x_train[i, atom] - frozen_pos|| for moving-frozen)
+    //   v_p_m  = 1 / ||x_test[m, atom_a] - x_test[m, atom_b]||
+    //   k_i_m  = magn * exp(-0.5 * Sum_p two_inv_l2_p * (u_p_i - v_p_m)^2)
+    //          (matches the dist_at_cached_sq convention -- two_inv_l2 = 2/l^2)
+    //   du_p/dx_i^slot  is nonzero only for the 6 atomic coord slots of pair p
+    //                   on the x_train side; similarly dv_p/dx_m^slot on x_test.
+    //   c_i_p  = Sum over 6 slots of alpha_G_flat[d_global * num_train + i] *
+    //            (du_p/dx_i)_slot, where d_global is the 1-based atomic
+    //            coord index for slot.
+    //   scalar_i_m = alpha_E[i] - 2 * Sum_p (1/l_p^2) * (u_p_i - v_p_m) * c_i_p
+    //   A_p_m = Sum_i k_i_m * [scalar_i_m * (u_p_i - v_p_m) + c_i_p]
+    //
+    // Outputs are ACCUMULATED in place.
+
+    const Eigen::Index num_train = x_train.rows();
+    const Eigen::Index num_test = x_test.rows();
+    if (num_train == 0 || num_test == 0) return;
+
+    const Eigen::Index N_mov =
+        static_cast<Eigen::Index>(conf_info.atoms_mov.type.cols());
+    const Eigen::Index N_fro =
+        static_cast<Eigen::Index>(conf_info.atoms_froz_active.type.cols());
+
+    // Enumerate pairs (moving-moving + moving-frozen) and their pairtype +
+    // atomic indices. Layout matches Distance::cacheInverseDistances:
+    // triangular j<i over moving-moving, then moving x frozen.
+    struct PairInfo {
+        Eigen::Index atom_a;       // moving-side atom index in [0, N_mov)
+        Eigen::Index atom_b;       // moving (if !is_frozen) or frozen atom
+        bool is_frozen;            // atom_b is in atoms_froz_active
+        double inv_l2;             // 1 / l_p^2 (per-pairtype length scale)
+    };
+    std::vector<PairInfo> pairs;
+    pairs.reserve(static_cast<size_t>((N_mov * (N_mov - 1)) / 2 + N_mov * N_fro));
+
+    const bool scalar_length = lengthScale.size() == 1;
+    auto inv_l2_for_pairtype = [&](Index_t pt) {
+        const double l = scalar_length ? lengthScale(0, 0)
+                                       : *(lengthScale.data() + pt);
+        return 1.0 / (l * l);
+    };
+
+    if (N_mov > 1) {
+        for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+            for (Eigen::Index i = j + 1; i < N_mov; ++i) {
+                const Index_t pt = conf_info.pairtype(
+                    conf_info.atoms_mov.type(0, i),
+                    conf_info.atoms_mov.type(0, j));
+                pairs.push_back(PairInfo{i, j, false, inv_l2_for_pairtype(pt)});
+            }
+        }
+    }
+    if (N_fro > 0) {
+        for (Eigen::Index j = 0; j < N_mov; ++j) {
+            for (Eigen::Index i = 0; i < N_fro; ++i) {
+                const Index_t pt = conf_info.pairtype(
+                    conf_info.atoms_froz_active.type(0, i),
+                    conf_info.atoms_mov.type(0, j));
+                pairs.push_back(PairInfo{j, i, true, inv_l2_for_pairtype(pt)});
+            }
+        }
+    }
+
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
+    if (n_pairs == 0) return;
+
+    // Storage layout: row-major-of-packed-3D, mirrors aux::Distance.
+    const double* const x_train_data = x_train.data();
+    const Eigen::Index x_train_cols = x_train.cols();
+    const double* const x_test_data = x_test.data();
+    const Eigen::Index x_test_cols = x_test.cols();
+    const double* const froz_data =
+        conf_info.atoms_froz_active.positions.data();
+
+    // Per-test-point work. For each (m, i, p) we update:
+    //   k_i_m, scalar_i_m, A_p[m]
+    // then per d_test_atomic = (atom, xyz) we collect mu_G[m, d].
+    //
+    // alpha_G_flat layout: alpha_G_flat[d_global * num_train + i] where
+    // d_global is the 1-based atomic-coord index per SexpAt convention:
+    //   d_global = atom_a * 3 + xyz + 1  (atom_a in 0..N_mov-1; xyz in 0..2)
+    // d_global == 0 is reserved for alpha_E (handled separately).
+    auto alpha_G_at = [&](Eigen::Index atom_a, int xyz,
+                          Eigen::Index i) -> double {
+        const Eigen::Index d_global = atom_a * 3 + xyz + 1;
+        const Eigen::Index idx = d_global * num_train + i;
+        if (idx < 0 || idx >= alpha_G_flat.size()) return 0.0;
+        return alpha_G_flat(idx);
+    };
+
+    // Per-pair x_train side scratch (computed once outside the m loop
+    // since it depends only on x_train and the pair's atom positions):
+    //   inv_r_train[p][i] = 1 / ||x_train[i, a] - x_train[i, b] (or frozen)||
+    //   du_x_train[p][i][3+3 slots] = (du_p/dx_train_i) at atom_a / atom_b
+    //   c_p_train[p][i] = Sum over 6 slots of alpha_G_at(...) * du
+    // For moving-frozen, the atom_b derivative is omitted (frozen atom
+    // has no gradient on this side).
+    std::vector<std::vector<double>> inv_r_train(n_pairs);
+    // du_p/dx_train_i for atom_a (3) and atom_b (3 if !is_frozen)
+    // stored as 6 doubles per (p, i): [0..2] = atom_a xyz, [3..5] = atom_b xyz.
+    std::vector<std::vector<double>> du_train(n_pairs);
+    std::vector<std::vector<double>> c_p_train(n_pairs);
+
+    for (Eigen::Index p = 0; p < n_pairs; ++p) {
+        inv_r_train[static_cast<size_t>(p)].resize(num_train);
+        du_train[static_cast<size_t>(p)].assign(num_train * 6, 0.0);
+        c_p_train[static_cast<size_t>(p)].resize(num_train, 0.0);
+    }
+
+    for (Eigen::Index p = 0; p < n_pairs; ++p) {
+        const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+        const Eigen::Index off_a = 3 * pinfo.atom_a;
+        const Eigen::Index off_b = 3 * pinfo.atom_b;
+        double* dup = du_train[static_cast<size_t>(p)].data();
+        double* invrp = inv_r_train[static_cast<size_t>(p)].data();
+        double* cp = c_p_train[static_cast<size_t>(p)].data();
+
+        for (Eigen::Index i = 0; i < num_train; ++i) {
+            const double* pa = x_train_data + i * x_train_cols + off_a;
+            double bx, by, bz;
+            if (pinfo.is_frozen) {
+                const double* pf = froz_data + 3 * pinfo.atom_b;
+                bx = pf[0]; by = pf[1]; bz = pf[2];
+            } else {
+                const double* pb = x_train_data + i * x_train_cols + off_b;
+                bx = pb[0]; by = pb[1]; bz = pb[2];
+            }
+            const double dx = pa[0] - bx;
+            const double dy = pa[1] - by;
+            const double dz = pa[2] - bz;
+            const double r2 = dx * dx + dy * dy + dz * dz;
+            const double r = std::sqrt(r2);
+            const double inv_r = 1.0 / r;
+            invrp[i] = inv_r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            // du/dx_a = -(x_a - x_b) * inv_r3
+            const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
+            // du/dx_b = +(x_a - x_b) * inv_r3 = -da (only for moving-moving)
+            const Eigen::Index row6 = i * 6;
+            dup[row6 + 0] = da[0];
+            dup[row6 + 1] = da[1];
+            dup[row6 + 2] = da[2];
+            if (!pinfo.is_frozen) {
+                dup[row6 + 3] = -da[0];
+                dup[row6 + 4] = -da[1];
+                dup[row6 + 5] = -da[2];
+            }
+            // c_p_train[p][i] = Sum_{slot in 0..5} alpha_G_at * du_train[i, slot]
+            double c = 0.0;
+            c += alpha_G_at(pinfo.atom_a, 0, i) * dup[row6 + 0];
+            c += alpha_G_at(pinfo.atom_a, 1, i) * dup[row6 + 1];
+            c += alpha_G_at(pinfo.atom_a, 2, i) * dup[row6 + 2];
+            if (!pinfo.is_frozen) {
+                c += alpha_G_at(pinfo.atom_b, 0, i) * dup[row6 + 3];
+                c += alpha_G_at(pinfo.atom_b, 1, i) * dup[row6 + 4];
+                c += alpha_G_at(pinfo.atom_b, 2, i) * dup[row6 + 5];
+            }
+            cp[i] = c;
+        }
+    }
+
+    // Per-test-point loop.
+    std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
+    std::vector<double> A_p(static_cast<size_t>(n_pairs));
+    std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
+
+    for (Eigen::Index m = 0; m < num_test; ++m) {
+        // Per-pair v_p_m and dv_p/dx_test_m.
+        for (Eigen::Index p = 0; p < n_pairs; ++p) {
+            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+            const Eigen::Index off_a = 3 * pinfo.atom_a;
+            const Eigen::Index off_b = 3 * pinfo.atom_b;
+            const double* pa = x_test_data + m * x_test_cols + off_a;
+            double bx, by, bz;
+            if (pinfo.is_frozen) {
+                const double* pf = froz_data + 3 * pinfo.atom_b;
+                bx = pf[0]; by = pf[1]; bz = pf[2];
+            } else {
+                const double* pb = x_test_data + m * x_test_cols + off_b;
+                bx = pb[0]; by = pb[1]; bz = pb[2];
+            }
+            const double dx = pa[0] - bx;
+            const double dy = pa[1] - by;
+            const double dz = pa[2] - bz;
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double inv_r = 1.0 / r;
+            inv_r_test[static_cast<size_t>(p)] = inv_r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const Eigen::Index row6 = p * 6;
+            dv_test[row6 + 0] = -dx * inv_r3;
+            dv_test[row6 + 1] = -dy * inv_r3;
+            dv_test[row6 + 2] = -dz * inv_r3;
+            if (!pinfo.is_frozen) {
+                dv_test[row6 + 3] = dx * inv_r3;
+                dv_test[row6 + 4] = dy * inv_r3;
+                dv_test[row6 + 5] = dz * inv_r3;
+            }
+        }
+
+        // Reset A_p for this test point.
+        std::fill(A_p.begin(), A_p.end(), 0.0);
+
+        // Sum over training points.
+        for (Eigen::Index i = 0; i < num_train; ++i) {
+            // Compute dist_sq_i_m = 2 * Sum_p inv_l2_p * (u_p_i - v_p_m)^2
+            // (matches dist_at_cached_sq convention) and k_i_m.
+            double dist_sq = 0.0;
+            double scalar_i = alpha_E(i);
+            for (Eigen::Index p = 0; p < n_pairs; ++p) {
+                const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+                const double uv =
+                    inv_r_train[static_cast<size_t>(p)][i] -
+                    inv_r_test[static_cast<size_t>(p)];
+                dist_sq += 2.0 * pinfo.inv_l2 * uv * uv;
+                // scalar_i = alpha_E[i] - 2 * Sum_p inv_l2 * uv * c_p_train[p][i]
+                scalar_i -= 2.0 * pinfo.inv_l2 * uv *
+                            c_p_train[static_cast<size_t>(p)][i];
+            }
+            const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
+            mu_E_out(m) += k_i_m * scalar_i;
+
+            // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[p][i]]
+            for (Eigen::Index p = 0; p < n_pairs; ++p) {
+                const double uv =
+                    inv_r_train[static_cast<size_t>(p)][i] -
+                    inv_r_test[static_cast<size_t>(p)];
+                A_p[static_cast<size_t>(p)] +=
+                    k_i_m * (scalar_i * uv +
+                             c_p_train[static_cast<size_t>(p)][i]);
+            }
+        }
+
+        // Reduce per pair into mu_G_out(m, d_global) for each of the 6
+        // (or 3 for moving-frozen) atomic-coord slots.
+        // Note: d_global here is the 1-based atomic coord index; matches
+        // the existing accumulator's pred_block = uDdim2[j] (1..D).
+        // mu_G_out is sized num_test x D_global (where D_global == 3 * N_mov,
+        // the max coord index uDdim2 can hit, indexed 0..D-1 by atomic
+        // coord 1..D shifted down). The caller is responsible for the
+        // mapping.
+        const Eigen::Index n_g_cols = mu_G_out.cols();
+        for (Eigen::Index p = 0; p < n_pairs; ++p) {
+            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+            const Eigen::Index row6 = p * 6;
+            const double prefac = 2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)];
+            // atom_a slots
+            for (int xyz = 0; xyz < 3; ++xyz) {
+                const Eigen::Index d_global =
+                    pinfo.atom_a * 3 + xyz;  // 0-based for mu_G_out columns
+                if (d_global < n_g_cols) {
+                    mu_G_out(m, d_global) += prefac * dv_test[row6 + xyz];
+                }
+            }
+            if (!pinfo.is_frozen) {
+                for (int xyz = 0; xyz < 3; ++xyz) {
+                    const Eigen::Index d_global = pinfo.atom_b * 3 + xyz;
+                    if (d_global < n_g_cols) {
+                        mu_G_out(m, d_global) +=
+                            prefac * dv_test[row6 + 3 + xyz];
+                    }
+                }
+            }
+        }
+    }
+}
+
 void SexpatCF::cacheDistances(const Coord& x1, const Coord& x2)
 {
     dist_calculator_.cacheInverseDistances(x1, x2, conf_info);

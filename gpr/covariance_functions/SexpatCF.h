@@ -310,6 +310,52 @@ public:
     void ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                  std::vector<FieldMatrixd>& DKff);
 
+    /**
+     * @brief Per-test-point predict mean (energy + gradient) via the
+     *        Schmitz/Chmiela JPCL 2022 eq.6 alpha-K early contraction
+     *        applied at the per-pair level. Vissue GPOptim-ukx2.
+     *
+     * For each test point m, accumulates into mu_E_out[m] and
+     * mu_G_out(m, beta) the SexpAt contribution to predict mean:
+     *
+     *   mu_E[m] += Sum_i alpha_E[i] * k(x_i, x_m)
+     *            + Sum_i Sum_d alpha_G[i, d] * dk/dx_i^d
+     *   mu_G[m, beta] += Sum_i alpha_E[i] * dk/dx_m^beta
+     *                  + Sum_i Sum_d alpha_G[i, d] * d^2k/(dx_i^d dx_m^beta)
+     *
+     * Cost: O(num_train * n_pairs) per test point instead of the
+     * O(num_train * num_test * D^2) of the legacy per-(d1, d2) loop.
+     *
+     * alpha_G_flat layout matches the existing accumulator's `weights`
+     * vector: alpha_G_flat[d * num_train + i] is the gradient alpha
+     * for training point i, atomic-coord dim d (1-based d, i.e.
+     * uDdim[k] for k in 0..D-1; entries at d=0 are alpha_E and live
+     * separately in alpha_E).
+     *
+     * Outputs are ACCUMULATED in place (callers zero them first).
+     * RowMajor mu_G_out keeps the layout consistent with image1.G in
+     * calculatePotential.
+     *
+     * Math notes:
+     *   - Per pair p in a pairtype, the per-pair gradient
+     *     du_p/dx_alpha is nonzero on only 6 atomic-coord slots
+     *     (3 per atom in the pair; 3 for moving-frozen pairs).
+     *   - The D12 fold collapses to a per-pair scalar
+     *     c_i_p = Sum over 6 x-slots of alpha_G[i, d] * du_p/dx_i^d,
+     *     verified rank-1 per pair by
+     *     python/tests/test_sympy_alpha_k_d12.py.
+     *   - Convention: dist returned by dist_at_cached_sq is
+     *     2 * Sum_p (1/l_p^2) * (u_p_i - v_p_m)^2; k = magn *
+     *     exp(-0.5 * dist).
+     */
+    void predictMeanAlphaK(
+        const Coord& x_train, const Coord& x_test,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        Eigen::Ref<Eigen::VectorXd> mu_E_out,
+        Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>> mu_G_out);
+
     inline void setMagnSigma2(double value);
 
     inline void setLengthScale(double value);
