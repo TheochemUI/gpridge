@@ -260,7 +260,7 @@ huggingface-hub = ">=0.26, <1"
 # firetask now expects a pre-staged .pt at PETMAD_MODEL_DIR.
 
 [feature.scalapack.tasks]
-install-cbindgen = { cmd = "test -x \"$CONDA_PREFIX/bin/cbindgen\" || cargo install cbindgen --version 0.29.2 --root \"$CONDA_PREFIX\"" }
+install-cbindgen = { cmd = "if test -x \"$CONDA_PREFIX/bin/cbindgen\"; then exit 0; elif command -v cbindgen >/dev/null 2>&1; then mkdir -p \"$CONDA_PREFIX/bin\" && ln -sf \"$(command -v cbindgen)\" \"$CONDA_PREFIX/bin/cbindgen\"; elif test -x \"${HOME}/.cargo/bin/cbindgen\"; then mkdir -p \"$CONDA_PREFIX/bin\" && ln -sf \"${HOME}/.cargo/bin/cbindgen\" \"$CONDA_PREFIX/bin/cbindgen\"; else cargo install cbindgen --version 0.29.2 --root \"$CONDA_PREFIX\"; fi" }
 bench-mpi-scaling = { cmd = "bash scripts/bench_scalapack_scaling.sh" }
 bench-mpi-scaling-self = { cmd = "bash scripts/bench_scalapack_scaling.sh --self" }
 bench-mpi-scaling-real = { cmd = "bash scripts/run_scalapack_real_scaling_task.sh" }
