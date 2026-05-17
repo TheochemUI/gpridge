@@ -527,6 +527,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
         }
     }
+    if (std::getenv("GPR_LOG_GRAD_GEOM")) {
+        std::fprintf(stderr,
+                     "[grad-geom] active=%d serial_per_rank=%d geom_ptr=%p n=%lld x.rows=%lld\n",
+                     static_cast<int>(grad_geom_active),
+                     static_cast<int>(serial_per_rank),
+                     static_cast<const void*>(current_training_kernel_geometry_),
+                     current_training_kernel_geometry_ != nullptr
+                         ? static_cast<long long>(current_training_kernel_geometry_->n)
+                         : -1LL,
+                     static_cast<long long>(x.rows()));
+    }
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && hasTrainingPermutation()) {
