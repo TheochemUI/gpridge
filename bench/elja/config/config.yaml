@@ -1,0 +1,80 @@
+# Bench orchestrator config — drives Snakemake fan-out over the
+# (system, config, ranks, trial) Cartesian product.
+
+# --- Configs ----------------------------------------------------------------
+# Each key becomes a directory under results/{system}/{key}/. The flags list
+# is passed verbatim to gprd after --uncertainty-mode and
+# --hyperparameter-mode. Keep `notes` for the summary table.
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+    notes: "Baseline. MAP point estimate; SCG hyperparameter optimisation."
+
+  map_scg_psis:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: ["--use-psis-laplace", "true"]
+    notes: "Sanity check. PSIS does not apply to MAP; should match map_scg."
+
+  lslice_psis_auto:
+    uncertainty_mode: laplace-slice
+    hyperparameter_mode: scg
+    flags: ["--use-psis-laplace", "true"]
+    notes: "Old default. Variance gate auto-enables at tau_rel=1e-5."
+
+  lslice_psis_tau1e6:
+    uncertainty_mode: laplace-slice
+    hyperparameter_mode: scg
+    flags: ["--use-psis-laplace", "true", "--variance-accept-tau-relative", "1e-6"]
+    notes: "Tighter gate."
+
+  lslice_delta:
+    uncertainty_mode: laplace-slice
+    hyperparameter_mode: scg
+    flags: ["--use-delta-method", "true"]
+    notes: "New default. Analytical INLA delta-method variance; no M-burst."
+
+# --- Rank grid --------------------------------------------------------------
+# Each entry becomes a separate sbatch job per (config, system, trial). ntasks
+# = ranks; cpus-per-task = 1 (single-threaded torch per Elja_Bench_Infra
+# determinism fix).
+ranks: [1, 4, 8, 16]
+
+# --- Trial count ------------------------------------------------------------
+# Per (system, config, ranks) tuple. Trial wall-time spreads quantify the
+# noise floor. 1 = single shot, 3+ for proper error bars.
+trials: 1
+
+# --- Systems ----------------------------------------------------------------
+# Each system points at the input files relative to repo root. The model and
+# potential are shared across systems (configurable per-system if needed).
+systems:
+  d016:
+    pos: bench_data/petmad/d016_pos.con
+    orient: bench_data/petmad/d016_direction.dat
+    config_bin: bench_data/petmad/d016_params.bin
+    potential: metatomic
+    model: bench_data/petmad/pet-mad-s-v1.5.0.pt
+
+# --- Paths ------------------------------------------------------------------
+paths:
+  # Repo root on the compute node; the bench wrapper cds here before running
+  # gprd so all relative paths resolve.
+  repo: "/users/home/rog32/gpr_optim"
+  # Build directory inside the repo. Must contain build/gprd already built.
+  build_dir: "build-scalapack-real"
+  # Where Snakemake writes per-trial outputs (raw log + parsed json) and the
+  # aggregated summary.
+  results: "results"
+  # Pixi env name on the compute node. The wrapper does `pixi run -e <env>`.
+  pixi_env: "scalapack"
+
+# --- Per-rule resource overrides --------------------------------------------
+# Snakemake slurm executor reads these via `resources:`; see profile/elja/.
+# Defaults are conservative (90 min wall, 120 GB RAM) so even slow LSLICE+PSIS
+# runs at np=1 fit comfortably.
+resources:
+  default_runtime: 90      # minutes
+  default_mem_mb: 120000
