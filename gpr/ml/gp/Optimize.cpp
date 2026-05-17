@@ -520,6 +520,42 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         growth_factor * gpr::coord::numPoints(opt_observation.R);
     auto start = std::chrono::steady_clock::now();
 
+    // Laplace-driven skip-SCG (vault note
+    // Laplace_Driven_Skip_SCG_Design_2026_05_09.org). When the previous
+    // outer iter ran a LAPLACE-mode fit and cached the Hessian H at
+    // theta_MAP, the posterior shift under one new observation is
+    // delta = -H^{-1} g_new where g_new is the NLML gradient at theta_MAP
+    // on the augmented training set. If ||delta||_M is below
+    // skip_scg_threshold, the new observation does not move theta
+    // meaningfully and we skip SCG entirely, reusing theta_MAP.
+    //
+    // Gated by GPR_SKIP_SCG_THRESHOLD (env). Default off so existing
+    // benches and bit-equivalence tests are unchanged. Predicate fires
+    // only when laplace_posterior_ has a valid Hessian; pure-MAP paths
+    // (no LAPLACE arm) leave laplace_posterior_ null and always fall
+    // through to SCG.
+    const char* skip_scg_env = std::getenv("GPR_SKIP_SCG_THRESHOLD");
+    const double skip_scg_threshold = skip_scg_env ? std::atof(skip_scg_env)
+                                                   : 0.0;
+    if (skip_scg_threshold > 0.0 && laplace_posterior_ &&
+        laplace_posterior_->valid) {
+        const double shift_norm = computeLaplaceSkipScgShiftNorm(
+            opt_R_matrix, opt_R_indices, opt_energy_and_gradient);
+        if (std::isfinite(shift_norm) && shift_norm < skip_scg_threshold) {
+            if (report_level >= 1) {
+                log_man << "Laplace skip-SCG: ||H^-1 g_new||="
+                        << shift_norm << " < " << skip_scg_threshold
+                        << "; reusing theta_MAP.\n";
+            }
+            return parameters_cf;
+        }
+        if (report_level >= 1) {
+            log_man << "Laplace skip-SCG: ||H^-1 g_new||="
+                    << shift_norm << " >= " << skip_scg_threshold
+                    << "; running SCG.\n";
+        }
+    }
+
     // Per-outer-iter training-kernel geometry handle. Built once here and
     // explicitly passed into the inner sweep via the
     // evaluateEnergyAndGradientFromGeometry callback so the inner-iter K
@@ -675,6 +711,40 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  *
  * @param full_observation The complete set of observations.
  */
+double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
+    const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
+    const Eigen::VectorXd& opt_y)
+{
+    if (!laplace_posterior_ || !laplace_posterior_->valid) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const Eigen::MatrixXd& L = laplace_posterior_->laplace.lScale();
+    if (L.size() == 0) {
+        return std::numeric_limits<double>::infinity();
+    }
+
+    // Reuse current cov-func parameters (theta_MAP from the prior fit).
+    const Eigen::VectorXd theta_map = sexpat_cov_func->combineParameters();
+    double energy_buf = 0.0;
+    Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_map.size());
+    EnergyAndGradient eg(energy_buf, grad_buf);
+    // evaluateEnergyAndGradient does setParameters(theta_map) internally,
+    // so the GP state is restored to theta_MAP on return.
+    evaluateEnergyAndGradient(theta_map, opt_R_matrix, opt_R_indices, opt_y,
+                              eg);
+    if (!std::isfinite(energy_buf) || grad_buf.size() != L.rows() ||
+        !grad_buf.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
+    // ||H^{-1} g||_2 = ||L L^T g||_2 = ||L^T g||_2 (since L is the
+    // square-root factor of H^{-1} per LaplaceINLA::lScale()).
+    const Eigen::VectorXd v = L.transpose() * grad_buf;
+    return v.norm();
+}
+
 void GaussianProcessRegression::updateModelWithFullData(
     const Observation& full_observation)
 {
