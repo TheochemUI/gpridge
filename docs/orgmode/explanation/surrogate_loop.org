@@ -4,9 +4,9 @@
 
 This chapter explains the mathematical structure that makes
 =gpr_optim= a /surrogate-accelerated/ saddle search rather than just a
-direct numerical optimisation. Reading time: 15 minutes. The intended
-audience is a contributor who understands GP regression but has not
-seen the gradient-augmented kernel in action.
+direct numerical optimisation. The intended audience is a contributor
+who understands GP regression but has not seen the gradient-augmented
+kernel in action.
 
 * What "surrogate-accelerated" means
 
@@ -102,13 +102,10 @@ with \(\ell = L_N^{-1} b\) (one triangular solve, \(O((D+1)^2 N^2)\))
 and \(\lambda = \sqrt{c - \ell^\top \ell}\). The augmented factor is
 ready for the next predict at a fraction of the full re-factor cost.
 
-The codebase does NOT (yet) exploit this incremental update -- each
-call to =refreshPosteriorWeights= re-factors \(K\) from scratch via
-=cholesky_distributed=. A future optimisation is to maintain the
-running \(L\) factor and append rows on each oracle call. See the
-roadmap in the obsidian-notes vault for the design (audited as
-"Schur incremental Cholesky", labelled axis 2 in the JCIM/CPC
-refactor).
+The training path currently re-factors \(K\) from scratch via
+=cholesky_distributed= inside =refreshPosteriorWeights=. Incremental
+Cholesky changes that contract to one triangular solve and one
+diagonal Schur-complement update per appended oracle observation.
 
 * Putting it together: the dimer loop
 
@@ -118,8 +115,9 @@ iteration:
 
 1. /Inner relaxation phase./ The dimer walks on the surrogate
    surface. Each step queries the GP via
-   =calculatePotentialDispatched= (predict-mean) and possibly
-   =calculateVarianceDispatched= (uncertainty-aware step
+   =calculatePotentialDispatched= / the Python =predict= wrapper and
+   possibly =calculateVarianceDispatched= / =predict_variance= for
+   uncertainty-aware step
    limiting). Inner steps run until convergence or a trust-radius
    bound; no oracle calls happen here.
 

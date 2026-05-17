@@ -8,11 +8,13 @@ Everything in gpr_optim builds from `GaussianProcess`. It is:
 
   - an *ASE Calculator* -- ``atoms.calc = gp`` works directly, returning
     GP-predicted energies and forces. Variance is exposed via
-    ``gp.get_variance(atoms)`` for uncertainty-aware drivers.
+    ``gp.predict_with_uncertainty(atoms)`` or ``gp.uncertainty(atoms)``
+    for acquisition and trust logic.
 
-  - a *trainable model* -- ``gp.fit(atoms_list)`` accumulates
-    observations and refits theta; ``gp.add_observation(atoms)`` is
-    the per-step appender used by NEB / Dimer drivers between
+  - a *trainable model* -- ``gp.observe(atoms)`` appends one evaluated
+    structure, and ``gp.fit(atoms_list)`` can accumulate a short list
+    and refit theta in one call. NEB / Dimer drivers use the same appender
+    between
     inner-loop iterations.
 
   - a *handoff token* -- pass the same `GaussianProcess` instance to
@@ -25,22 +27,24 @@ Example::
     from ase.io import read
     from metatomic.torch.ase_calculator import MetatomicCalculator
     from gpr_optim.gp import GaussianProcess
-    from gpr_optim.surrogate import LayeredChain
 
     petmad = MetatomicCalculator('pet-mad-s-v1.5.0.pt')
     gp = GaussianProcess(
-        chain=LayeredChain.laplace_slice().delta().rff(512),
+        uncertainty='laplace',
+        use_delta=True,
+        rff_features=512,
+        hyperparameters='inla',
     )
 
     # Use directly as an ASE Calculator (after at least one fit())
     initial_atoms.calc = petmad
     initial_atoms.get_potential_energy()        # oracle eval
-    gp.fit_from_atoms([initial_atoms])          # seed the GP
+    gp.fit([initial_atoms])                     # seed the GP
 
     test_atoms.calc = gp
     e_pred = test_atoms.get_potential_energy()  # GP prediction
     f_pred = test_atoms.get_forces()
-    var = gp.get_variance(test_atoms)
+    pred = gp.predict_with_uncertainty(test_atoms)
 
     # Drive with NEB
     from gpr_optim.neb import GPNEB

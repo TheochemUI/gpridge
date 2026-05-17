@@ -25,14 +25,18 @@ class GPNEB:
         The expensive force/energy provider. Called only when the GP
         decides it needs a ground-truth sample.
     gp : gpr_optim.gp.GaussianProcess
-        The shared GP surrogate. Carries the layered-chain config and
+        The shared GP surrogate. Carries the uncertainty configuration and
         accumulates observations from this run; pass the SAME instance
         to a downstream `GPDimer` for warm-started refinement. Must be
         constructed BEFORE the driver:
 
             from gpr_optim.gp import GaussianProcess
-            from gpr_optim.surrogate import Surrogate
-            gp = GaussianProcess(chain=Surrogate.laplace_slice().delta())
+            gp = GaussianProcess(
+                uncertainty="laplace",
+                use_delta=True,
+                rff_features=512,
+                hyperparameters="inla",
+            )
             neb = GPNEB(images, oracle=petmad, gp=gp)
             neb.run(fmax=0.05)
 

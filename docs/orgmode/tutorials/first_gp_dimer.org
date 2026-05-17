@@ -16,23 +16,21 @@ tutorial you will have a working baseline you can swap the oracle on.
 * The eight lines
 
 #+begin_src python
-import numpy as np
 from ase import Atoms
 from gpr_optim import GaussianProcess
 from gpr_optim.dimer import GPDimer
-from gpr_optim.surrogate import Surrogate
 
 # Two-atom toy with a Muller-Brown reduced surface
 atoms = Atoms("HH", positions=[[0.0, 0.0, 0.0], [0.7, 0.4, 0.0]])
-gp = GaussianProcess(chain=Surrogate.map())
+gp = GaussianProcess(uncertainty="map")
 dimer = GPDimer(atoms, oracle="muller_brown", gp=gp)
 dimer.run(fmax=0.05, steps=200)
 print(dimer.atoms.positions)
 #+end_src
 
 That's it. =GaussianProcess= is the surrogate; =GPDimer= is the
-saddle search driver; =Surrogate.map()= picks the MAP predict-mean
-arm.
+saddle search driver; =uncertainty="map"= picks the fast MAP
+predict-mean arm.
 
 * Reading what happened
 
@@ -64,21 +62,26 @@ The dimer pattern is identical; only the oracle changes. PET-MAD is
 the published benchmark target; the surrogate keeps every PET-MAD
 evaluation as a training observation.
 
-* Switching the predict arm
+* Choosing an uncertainty mode
 
-The =Surrogate= builder is fluent: each call returns a new immutable
-config you can hand to a fresh =GaussianProcess=.
+Production saddle searches usually use the Laplace-slice uncertainty
+path with Delta variance and the RFF mean path:
 
 #+begin_src python
-chain = Surrogate.laplace_slice().delta().rff(512)
-gp_full = GaussianProcess(chain=chain)
+gp_full = GaussianProcess(
+    uncertainty="laplace",
+    use_delta=True,
+    rff_features=512,
+    hyperparameters="inla",
+)
 #+end_src
 
 This picks the slice-Laplace posterior cache (16 hyperparameter
 samples), uses the INLA-Delta variance estimator (analytical, no
 per-query sampling loop), and routes the predict-mean through a
-512-feature Random Fourier Feature approximation. Each =Surrogate=
-factory and modifier is documented in =surrogate.py=.
+512-feature Random Fourier Feature approximation. Advanced code can
+still pass =chain= with a =gpr_optim.surrogate.Surrogate= object when it
+needs an exact internal configuration.
 
 * If something goes wrong
 

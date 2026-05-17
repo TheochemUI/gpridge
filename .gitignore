@@ -217,6 +217,8 @@ docs/build/
 docs/source/*.rst
 docs/source/contributing/
 docs/source/design/
+docs/source/explanation/
+docs/source/howto/
 docs/source/tutorials/
 
 # Coq build artifacts

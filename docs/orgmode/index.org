@@ -38,6 +38,7 @@ point searches on potential energy surfaces.  It provides:
    :caption: Tutorial
 
    tutorial_muller_brown
+   tutorials/first_gp_dimer
    tutorial_fortran
    tutorials/mpi_scaling
 #+end_export
@@ -52,6 +53,7 @@ point searches on potential energy surfaces.  It provides:
    howto_tprocess
    howto_gpneb
    howto_fortran_capi
+   howto/add_uncertainty_arm
 #+end_export
 
 * User Guide
@@ -65,6 +67,7 @@ point searches on potential energy surfaces.  It provides:
    eessi_overlay
    usage
    performance
+   explanation/surrogate_loop
    rpc
 #+end_export
 
