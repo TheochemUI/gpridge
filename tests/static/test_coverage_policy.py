@@ -18,7 +18,7 @@ def test_python_env_has_explicit_coverage_task():
     assert "--cov=python/gpr_optim" in coverage_cmd
     assert "--cov-report=term-missing" in coverage_cmd
     assert "--cov-report=xml:coverage-python.xml" in coverage_cmd
-    assert "--cov-fail-under=96" in coverage_cmd
+    assert "--cov-fail-under=100" in coverage_cmd
     assert tasks["test-coverage"]["depends-on"] == ["build"]
 
 
