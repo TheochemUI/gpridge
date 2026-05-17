@@ -18,20 +18,47 @@ def _cfg_flags(wc):
 
 
 def _sys_args(wc):
+    """Build the binary-specific CLI args for `system`. The kind field
+    (dimer | neb) dispatches between gprd and gprn shapes."""
     s = config["systems"][wc.system]
     repo = config["paths"]["repo"]
-    parts = [
-        "--pos",       f"{repo}/{s['pos']}",
-        "--orient",    f"{repo}/{s['orient']}",
-        "--config",    f"{repo}/{s['config_bin']}",
-        "--potential", s["potential"],
-        "--model",     f"{repo}/{s['model']}",
-    ]
+    kind = s.get("kind", "dimer")
+    if kind == "dimer":
+        parts = [
+            "--pos",       f"{repo}/{s['pos']}",
+            "--orient",    f"{repo}/{s['orient']}",
+            "--config",    f"{repo}/{s['config_bin']}",
+            "--potential", s["potential"],
+            "--model",     f"{repo}/{s['model']}",
+        ]
+    elif kind == "neb":
+        parts = [
+            "--reactant",        f"{repo}/{s['reactant']}",
+            "--product",         f"{repo}/{s['product']}",
+            "--nimages",         str(s.get("nimages", 8)),
+            "--converged-force", str(s.get("converged_force", 0.05)),
+            "--max-iterations",  str(s.get("max_iterations", 500)),
+            "--climbing-image",  "true",
+            "--potential",       s["potential"],
+            "--model",           f"{repo}/{s['model']}",
+        ]
+    else:
+        raise ValueError(f"system {wc.system!r}: unknown kind {kind!r}")
     return " ".join(parts)
 
 
+def _bin_name(wc):
+    s = config["systems"][wc.system]
+    return "gprn" if s.get("kind") == "neb" else "gprd"
+
+
 rule run_one_trial:
-    """One sbatch job: mpirun -np {ranks} gprd <flags>; parse log; write json."""
+    """One sbatch job: mpirun -np {ranks} {gprd|gprn} <flags>; parse log; write json.
+
+    System fixtures (Baker .con pairs, PET-MAD d016 .con/.bin) are
+    expected to exist on the run host before invoking the matrix.
+    Run `pixi run prep-baker` first for the Baker NEB set; PET-MAD
+    d016 ships in the gpr_optim repo at bench_data/petmad/."""
     output:
         log=config["paths"]["results"]
             + "/{system}/{cfg}/np{ranks}/trial{trial}/run.log",
@@ -40,6 +67,7 @@ rule run_one_trial:
     params:
         cfg_flags=_cfg_flags,
         sys_args=_sys_args,
+        bin_name=_bin_name,
         repo=config["paths"]["repo"],
         build_dir=config["paths"]["build_dir"],
         pixi_env=config["paths"]["pixi_env"],
@@ -66,6 +94,7 @@ rule run_one_trial:
             --repo {params.repo} \
             --build-dir {params.build_dir} \
             --pixi-env {params.pixi_env} \
+            --bin-name {params.bin_name} \
             --ranks {wildcards.ranks} \
             --system {wildcards.system} \
             --cfg {wildcards.cfg} \

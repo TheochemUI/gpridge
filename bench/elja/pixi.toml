@@ -6,9 +6,10 @@ platforms = ["linux-64"]
 [tasks]
 validate = "snakemake -n --configfile config/config.yaml"
 local = "snakemake --cores 4 --configfile config/config.yaml"
-elja = "snakemake --profile profile/elja --configfile config/config.yaml"
-elja-d016 = "snakemake --profile profile/elja --configfile examples/d016/config.yaml"
-summary = "snakemake --configfile config/config.yaml results/summary.md"
+elja = "snakemake all --configfile config/config.yaml --profile profile/elja"
+elja-d016 = "snakemake all --configfile examples/d016/config.yaml --profile profile/elja"
+prep-baker = "snakemake prep_baker_all --configfile config/config.yaml --cores 4"
+summary = "snakemake results/summary.md --configfile config/config.yaml"
 clean = "rm -rf results/ .snakemake/"
 lint = "yamllint config/config.yaml examples/*/config.yaml profile/elja/config.yaml"
 

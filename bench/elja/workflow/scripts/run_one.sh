@@ -17,7 +17,7 @@ EOF
     exit 2
 }
 
-REPO="" BUILD_DIR="" PIXI_ENV="" RANKS="" SYSTEM="" CFG="" TRIAL=""
+REPO="" BUILD_DIR="" PIXI_ENV="" BIN_NAME="gprd" RANKS="" SYSTEM="" CFG="" TRIAL=""
 LOG="" JSON="" SYS_ARGS="" CFG_FLAGS=""
 
 while [[ $# -gt 0 ]]; do
@@ -25,6 +25,7 @@ while [[ $# -gt 0 ]]; do
         --repo)       REPO=$2; shift 2 ;;
         --build-dir)  BUILD_DIR=$2; shift 2 ;;
         --pixi-env)   PIXI_ENV=$2; shift 2 ;;
+        --bin-name)   BIN_NAME=$2; shift 2 ;;
         --ranks)      RANKS=$2; shift 2 ;;
         --system)     SYSTEM=$2; shift 2 ;;
         --cfg)        CFG=$2; shift 2 ;;
@@ -98,9 +99,9 @@ export HDF5_USE_FILE_LOCKING=FALSE
 # Alpha-K paths on by default (production default; matches paper).
 export GPR_ALPHA_K_GG=1 GPR_ALPHA_K_LAPLACE=1
 
-GPRD="$REPO/$BUILD_DIR/gprd"
-if [[ ! -x "$GPRD" ]]; then
-    echo "gprd binary not found at $GPRD; build it first" >&2
+BIN="$REPO/$BUILD_DIR/$BIN_NAME"
+if [[ ! -x "$BIN" ]]; then
+    echo "binary not found at $BIN; build it first" >&2
     exit 3
 fi
 
@@ -135,7 +136,7 @@ set +e
         -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
         -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
         -x GPR_ALPHA_K_GG -x GPR_ALPHA_K_LAPLACE \
-        '$GPRD' $SYS_ARGS $CFG_FLAGS
+        '$BIN' $SYS_ARGS $CFG_FLAGS
 " 2>&1 | tee "$LOG" >"$DIAG_LOG"
 RC=${PIPESTATUS[0]}
 set -e

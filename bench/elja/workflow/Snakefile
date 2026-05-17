@@ -27,6 +27,7 @@ configfile: "config/config.yaml"
 
 include: "rules/run_bench.smk"
 include: "rules/aggregate.smk"
+include: "rules/prep_baker.smk"
 
 
 def all_bench_targets():
