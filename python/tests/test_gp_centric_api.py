@@ -9,6 +9,9 @@ first-class object, GPNEB / GPDimer as drivers that consume it.
 """
 from __future__ import annotations
 
+import sys
+import types
+
 import numpy as np
 import pytest
 
@@ -114,6 +117,15 @@ def test_gp_constructable_with_chemist_facing_uncertainty_options():
 
     assert gp.chain.label == "lapslice+psis+delta+rff256"
     assert gp.chain.hyperparameter_mode == "inla"
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_constructable_with_non_laplace_uncertainty_option():
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess(uncertainty="bma")
+
+    assert gp.chain.label == "bma"
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -235,6 +247,14 @@ def test_gp_predict_with_uncertainty_returns_named_result():
     assert fake.variance_calls == 1
 
 
+def test_prediction_energy_std_is_optional():
+    from gpr_optim.gp import Prediction
+
+    result = Prediction(energy=0.0, forces=np.zeros((1, 3)))
+
+    assert result.energy_std is None
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_uncertainty_is_energy_variance_alias():
     from ase import Atoms
@@ -253,6 +273,27 @@ def test_gp_uncertainty_is_energy_variance_alias():
 
     assert gp.uncertainty(atoms) == 1.25
     assert gp.get_variance(atoms) == 1.25
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_calculate_sets_ase_results_from_predict():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    class FakeCoreGP:
+        def _predict_mean_observation(self, obs):
+            obs.E = np.array([[2.75]])
+            obs.G = np.array([[1.0, -2.0, 3.0]])
+
+    atoms = Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10])
+    gp = GaussianProcess()
+    gp._gp = FakeCoreGP()
+    gp._is_fit = True
+
+    gp.calculate(atoms)
+
+    assert gp.results["energy"] == 2.75
+    np.testing.assert_allclose(gp.results["forces"], [[-1.0, 2.0, -3.0]])
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -359,6 +400,101 @@ def test_gp_fit_from_atoms_requires_observations():
         gp.fit_from_atoms([])
 
 
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
+    from ase import Atoms
+    from ase.calculators.calculator import Calculator
+    import gpr_optim._core as core
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.surrogate import Surrogate
+
+    class LinearOracle(Calculator):
+        implemented_properties = ["energy", "forces"]
+
+        def calculate(self, atoms=None, properties=None, system_changes=None):
+            super().calculate(atoms, properties, system_changes)
+            self.results["energy"] = 1.25
+            self.results["forces"] = np.array([[0.5, -0.25, 0.75]])
+
+    created = []
+    init_args = {}
+
+    class FakeCoreGP:
+        def __init__(self):
+            self.calls = []
+            created.append(self)
+
+        def initialize(self, params, cfg):
+            self.calls.append(("initialize", params, cfg))
+
+        def set_hyperparameters(self, obs, cfg):
+            self.calls.append(("set_hyperparameters", obs.R.copy(),
+                               obs.E.copy(), obs.G.copy(), cfg))
+
+        def set_uncertainty_mode(self, mode):
+            self.calls.append(("uncertainty_mode", mode))
+
+        def set_use_psis_laplace(self, enabled):
+            self.calls.append(("psis", enabled))
+
+        def set_use_psis_deterministic_grid(self, enabled):
+            self.calls.append(("psis_grid", enabled))
+
+        def set_use_delta_method(self, enabled):
+            self.calls.append(("delta", enabled))
+
+        def set_rff_features_requested(self, count):
+            self.calls.append(("rff", count))
+
+        def set_hyperparameter_optimization_mode(self, mode):
+            self.calls.append(("hopt", mode))
+
+        def optimize(self, obs):
+            self.calls.append(("optimize", obs.R.copy()))
+
+    def fake_initialize_atoms_config(cfg, mapped, positions, actdist, n_types):
+        init_args["mapped"] = mapped.copy()
+        init_args["positions"] = positions.copy()
+        init_args["actdist"] = actdist
+        init_args["n_types"] = n_types
+
+    monkeypatch.setattr(core, "GaussianProcessRegression", FakeCoreGP)
+    monkeypatch.setattr(core, "initialize_atoms_config",
+                        fake_initialize_atoms_config)
+
+    atoms = Atoms("Cu", positions=[[1, 2, 3]], cell=[10, 10, 10])
+    atoms.calc = LinearOracle()
+    chain = (
+        Surrogate.laplace_slice()
+        .delta()
+        .rff(7)
+        .with_hyperparameter_mode("inla")
+    )
+    gp = GaussianProcess(chain=chain)
+
+    assert gp.fit_from_atoms([atoms]) is gp
+
+    assert gp.is_fit is True
+    assert gp.n_observations == 1
+    assert gp._gp is created[0]
+    np.testing.assert_array_equal(init_args["mapped"], [0])
+    assert init_args["n_types"] == 1
+    call_names = [call[0] for call in created[0].calls]
+    assert call_names == [
+        "initialize",
+        "set_hyperparameters",
+        "uncertainty_mode",
+        "psis",
+        "psis_grid",
+        "delta",
+        "rff",
+        "hopt",
+        "optimize",
+    ]
+    assert ("rff", 7) in created[0].calls
+    assert ("delta", True) in created[0].calls
+
+
 def test_gp_repr_reports_chain_observation_count_and_fit_state():
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.surrogate import Surrogate
@@ -419,6 +555,38 @@ def test_gpneb_initial_path_matrix_keeps_intermediates():
     np.testing.assert_allclose(path[0], reactant.positions.reshape(-1))
     np.testing.assert_allclose(path[1], middle.positions.reshape(-1))
     np.testing.assert_allclose(path[2], product.positions.reshape(-1))
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_interpolate_uses_ase_neb(monkeypatch):
+    from ase import Atoms
+    import ase.mep
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    calls = {}
+
+    class FakeNEB:
+        def __init__(self, images, k, method):
+            calls["init"] = (images, k, method)
+
+        def interpolate(self, method):
+            calls["interpolate"] = method
+
+    monkeypatch.setattr(ase.mep, "NEB", FakeNEB)
+
+    images = [
+        Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
+    ]
+    neb = GPNEB(images, oracle=None, gp=GaussianProcess(),
+                spring_constant=0.25)
+
+    neb.interpolate("linear")
+
+    assert calls["init"] == (images, 0.25, "improvedtangent")
+    assert calls["interpolate"] == "linear"
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -543,6 +711,97 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
     assert oracle.energy_calls == 1
     assert oracle.force_calls == 1
     assert gp.n_observations == 1
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_write_con_requires_finished_run(monkeypatch, tmp_path):
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    fake_readcon = types.SimpleNamespace()
+    monkeypatch.setitem(sys.modules, "readcon", fake_readcon)
+
+    images = [
+        Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
+    ]
+    neb = GPNEB(images, oracle=None, gp=GaussianProcess(), verbose=False)
+
+    with pytest.raises(RuntimeError, match=r"call \.run"):
+        neb.write_con(tmp_path / "chain.con")
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    written = {}
+
+    class FakeAtom:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+
+    class FakeConFrame:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.energy = None
+            self.neb_bead = None
+            self.neb_band = None
+            self.metadata = {}
+
+        def set_energy(self, value):
+            self.energy = value
+
+        def set_neb_bead(self, value):
+            self.neb_bead = value
+
+        def set_neb_band(self, value):
+            self.neb_band = value
+
+        def set_string_metadata(self, key, value):
+            self.metadata[key] = value
+
+    def fake_write_con(path, frames):
+        written["path"] = path
+        written["frames"] = frames
+
+    fake_readcon = types.SimpleNamespace(
+        Atom=FakeAtom,
+        ConFrame=FakeConFrame,
+        write_con=fake_write_con,
+    )
+    monkeypatch.setitem(sys.modules, "readcon", fake_readcon)
+
+    images = [
+        Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
+    ]
+    for idx, image in enumerate(images):
+        image.info["energy"] = float(idx)
+    neb = GPNEB(images, oracle=None, gp=GaussianProcess(), verbose=False)
+    neb.barrier_eV = 1.0
+    neb.max_energy_image = 1
+
+    out_path = tmp_path / "neb" / "chain.con"
+    neb.write_con(out_path)
+
+    assert written["path"] == str(out_path)
+    assert len(written["frames"]) == 3
+    assert [frame.energy for frame in written["frames"]] == [0.0, 1.0, 2.0]
+    assert [frame.neb_bead for frame in written["frames"]] == [0, 1, 2]
+    assert [frame.neb_band for frame in written["frames"]] == [0, 0, 0]
+    assert [
+        frame.metadata["role"] for frame in written["frames"]
+    ] == ["reactant", "saddle", "product"]
+    assert all(
+        frame.metadata["generator"] == "gpneb:map"
+        for frame in written["frames"]
+    )
 
 
 # ---- GPDimer driver shape -----------------------------------------------
@@ -747,3 +1006,120 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
         dimer.atoms.positions,
         [[0.25, 0.5, 0.75], [2.25, 2.5, 2.75]],
     )
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
+    from ase import Atoms
+    import gpr_optim._core as core
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.surrogate import Surrogate
+
+    internal_calls = []
+
+    class FakeInternalGP:
+        def set_uncertainty_mode(self, value):
+            internal_calls.append(("uncertainty", value))
+
+        def set_use_psis_laplace(self, value):
+            internal_calls.append(("psis", value))
+
+        def set_use_psis_deterministic_grid(self, value):
+            internal_calls.append(("psis_grid", value))
+
+        def set_use_delta_method(self, value):
+            internal_calls.append(("delta", value))
+
+        def set_rff_features_requested(self, value):
+            internal_calls.append(("rff", value))
+
+        def set_hyperparameter_optimization_mode(self, value):
+            internal_calls.append(("hopt", value))
+
+    class _CoreDimer:
+        def initialize(self, params, init_obs, init_middle, orient, cfg):
+            assert init_obs.R.shape == (1, 6)
+            assert init_middle.R.shape == (1, 6)
+            assert orient.shape == (1, 6)
+
+        def get_gpr_model(self):
+            return FakeInternalGP()
+
+        def execute(self, potential):
+            return None
+
+        def get_total_force_calls(self):
+            return 3
+
+        def get_iterations(self):
+            return 1
+
+        def get_final_energy(self):
+            return 0.75
+
+        def get_final_coord_of_mid_point(self):
+            return np.array([])
+
+        def get_converged(self):
+            return False
+
+    monkeypatch.setattr(core, "AtomicDimer", _CoreDimer)
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
+                  cell=[10, 10, 10])
+    gp = GaussianProcess(
+        chain=(
+            Surrogate.laplace_slice()
+            .delta()
+            .rff(3)
+            .with_hyperparameter_mode("inla")
+        ),
+        template_atoms=atoms,
+    )
+    gp.add_evaluated_observation(
+        atoms, energy=1.0, forces=np.ones((2, 3))
+    )
+    fit_calls = []
+    monkeypatch.setattr(gp, "fit", lambda: fit_calls.append("fit") or gp)
+
+    dimer = GPDimer(atoms, oracle=object(), gp=gp)
+
+    assert dimer.run(fmax=0.1, steps=1) is False
+    assert ("delta", True) in internal_calls
+    assert ("rff", 3) in internal_calls
+    assert fit_calls == ["fit"]
+    assert repr(dimer) == (
+        "GPDimer(n_atoms=2, chain='lapslice+psis+delta+rff3', "
+        "warm_started=False, energy_eV=0.7500, oracle_calls=3, "
+        "converged=False)"
+    )
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpdimer_run_rejects_wrong_final_coordinate_width(monkeypatch):
+    from ase import Atoms
+    import gpr_optim._core as core
+    from gpr_optim.dimer import GPDimer
+    from gpr_optim.gp import GaussianProcess
+
+    class _BadCoreDimer:
+        def initialize(self, params, init_obs, init_middle, orient, cfg):
+            return None
+
+        def get_gpr_model(self):
+            return None
+
+        def execute(self, potential):
+            return None
+
+        def get_final_coord_of_mid_point(self):
+            return np.array([1.0, 2.0])
+
+    monkeypatch.setattr(core, "AtomicDimer", _BadCoreDimer)
+
+    atoms = Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10])
+    dimer = GPDimer(atoms, oracle=object(), gp=GaussianProcess())
+
+    with pytest.raises(RuntimeError, match="final coordinate vector"):
+        dimer.run(fmax=0.1, steps=1)
