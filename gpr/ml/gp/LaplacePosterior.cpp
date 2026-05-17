@@ -7,15 +7,15 @@
 // covariance, factor weights), evaluate the moments under the cached
 // state, and route the result back to the caller.
 
-#include "../GaussianProcessRegression.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
 #include "../laplace/ScopedKernelState.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "../../linalg/Backend.h"
 #include "../../linalg/ScalapackState.h"
 #endif
@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -57,8 +58,7 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
     }
 
     LaplaceINLA local_laplace;
-    const bool saved_theta_includes_noise =
-        theta_includes_likelihood_noise_;
+    const bool saved_theta_includes_noise = theta_includes_likelihood_noise_;
     laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
                                          lik_gaussian.get());
     const bool laplace_fit_ok = fitLaplaceFromScratch(local_laplace);
@@ -75,14 +75,12 @@ bool GaussianProcessRegression::ensureLaplacePosterior()
         return false;
     }
 
-    laplace_posterior_.reset(
-        new LaplacePosteriorState(std::move(candidate)));
+    laplace_posterior_.reset(new LaplacePosteriorState(std::move(candidate)));
     return true;
 }
 
 bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
-    const LaplacePosteriorSignature& signature,
-    LaplacePosteriorFactor& factor,
+    const LaplacePosteriorSignature& signature, LaplacePosteriorFactor& factor,
     const LaplaceTrainingCovarianceGeometry* geometry)
 {
     factor.valid = false;
@@ -134,14 +132,12 @@ bool GaussianProcessRegression::buildRankOwnedPosteriorFactor(
     factor.alpha =
         factor.L.triangularView<Eigen::Lower>().adjoint().solve(b_local);
     factor.y_dot_alpha = signature.y_train.dot(factor.alpha);
-    factor.phi =
-        0.5 * (static_cast<double>(signature.y_train.size()) *
-                   std::log(2.0 * M_PI) +
-               factor.L.diagonal().array().log().sum() * 2.0 +
-               factor.y_dot_alpha) +
-        e_prior;
-    if (!std::isfinite(factor.phi) ||
-        !std::isfinite(factor.y_dot_alpha)) {
+    factor.phi = 0.5 * (static_cast<double>(signature.y_train.size()) *
+                            std::log(2.0 * M_PI) +
+                        factor.L.diagonal().array().log().sum() * 2.0 +
+                        factor.y_dot_alpha) +
+                 e_prior;
+    if (!std::isfinite(factor.phi) || !std::isfinite(factor.y_dot_alpha)) {
         return false;
     }
     factor.valid = true;
@@ -167,8 +163,7 @@ bool GaussianProcessRegression::buildLaplaceTrainingCovarianceGeometry(
     Eigen::Map<const Eigen::ArrayXd> ind_array(x_ind.data(), x_ind.size());
     FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     FieldMatrixIdx dims1(1, 1), dims2(1, 1);
-    x_loc_0.resize((Index_t)(ind_array == 0).count(),
-                   (Index_t)x.cols() + 1);
+    x_loc_0.resize((Index_t)(ind_array == 0).count(), (Index_t)x.cols() + 1);
     x_loc_0.setZero();
     if (x_loc_0.rows() <= 0) return false;
     extractCoordinatesByIndex(x, x_ind, 0, x_loc_0);
@@ -177,8 +172,7 @@ bool GaussianProcessRegression::buildLaplaceTrainingCovarianceGeometry(
         [&](const FieldMatrixd& left, const FieldMatrixd& right,
             const Index_t row_value, const Index_t col_value,
             const FieldMatrixIdx& left_dims, const FieldMatrixIdx& right_dims,
-            const uint8_t derivative_options,
-            const bool has_transpose_mirror,
+            const uint8_t derivative_options, const bool has_transpose_mirror,
             const Index_t mirror_row_value,
             const Index_t mirror_col_value) -> bool {
         LaplaceTrainingCovarianceGeometry::Block block;
@@ -217,13 +211,11 @@ bool GaussianProcessRegression::buildLaplaceTrainingCovarianceGeometry(
             return false;
         }
 
-        if (!append_block(x_loc_1, x_loc_1, row_value, row_value, dims1,
-                          dims1,
-                          OptionsForGradCalculation::D1 |
-                              OptionsForGradCalculation::D2 |
-                              OptionsForGradCalculation::D12,
-                          /*has_transpose_mirror=*/false, row_value,
-                          row_value)) {
+        if (!append_block(
+                x_loc_1, x_loc_1, row_value, row_value, dims1, dims1,
+                OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+                    OptionsForGradCalculation::D12,
+                /*has_transpose_mirror=*/false, row_value, row_value)) {
             return false;
         }
 
@@ -237,13 +229,12 @@ bool GaussianProcessRegression::buildLaplaceTrainingCovarianceGeometry(
             x_loc_2.setZero();
             extractCoordinatesByIndex(x, x_ind, col_value, x_loc_2);
             if (x_loc_2.rows() <= 0) return false;
-            if (!append_block(x_loc_1, x_loc_2, row_value, col_value, dims1,
-                              dims2,
-                              OptionsForGradCalculation::D1 |
-                                  OptionsForGradCalculation::D2 |
-                                  OptionsForGradCalculation::D12,
-                              /*has_transpose_mirror=*/true, col_value,
-                              row_value)) {
+            if (!append_block(
+                    x_loc_1, x_loc_2, row_value, col_value, dims1, dims2,
+                    OptionsForGradCalculation::D1 |
+                        OptionsForGradCalculation::D2 |
+                        OptionsForGradCalculation::D12,
+                    /*has_transpose_mirror=*/true, col_value, row_value)) {
                 return false;
             }
         }
@@ -297,8 +288,8 @@ bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
 
     FieldMatrixd block_covariance;
     for (const auto& block: geometry.blocks) {
-        if (!sexpat_cov_func->evaluateCrossBlockGeometry(
-                block.sexpat, theta, block_covariance)) {
+        if (!sexpat_cov_func->evaluateCrossBlockGeometry(block.sexpat, theta,
+                                                         block_covariance)) {
             return false;
         }
         if (!add_geometry_block(block.row_value, block.col_value,
@@ -317,8 +308,7 @@ bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
 
     double noise = lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
     const Eigen::Index n_cov = covarianceParameterCount();
-    if (theta_includes_likelihood_noise_ && n_cov > 0 &&
-        theta.size() > n_cov) {
+    if (theta_includes_likelihood_noise_ && n_cov > 0 && theta.size() > n_cov) {
         noise = std::exp(theta(theta.size() - 1));
     }
     if (noise != 0.0) cov_matrix.diagonal().array() += noise;
@@ -327,11 +317,9 @@ bool GaussianProcessRegression::assembleLaplaceTrainingCovarianceFromGeometry(
 
 bool GaussianProcessRegression::buildLaplacePosteriorState(
     const LaplaceINLA& local_laplace,
-    const LaplacePosteriorSignature& signature,
-    LaplacePosteriorState& state)
+    const LaplacePosteriorSignature& signature, LaplacePosteriorState& state)
 {
-    const std::vector<Eigen::VectorXd>& theta_grid =
-        local_laplace.gridPoints();
+    const std::vector<Eigen::VectorXd>& theta_grid = local_laplace.gridPoints();
     const Eigen::VectorXd& w_grid = local_laplace.gridWeights();
     const int K = static_cast<int>(theta_grid.size());
     if (K == 0 || w_grid.size() != K || signature.y_train.size() == 0) {
@@ -367,9 +355,8 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 
     LaplaceTrainingCovarianceGeometry training_geometry;
     const LaplaceTrainingCovarianceGeometry* training_geometry_ptr = nullptr;
-    if (rank_owns_factor &&
-        buildLaplaceTrainingCovarianceGeometry(R_matrix, R_indices,
-                                               training_geometry)) {
+    if (rank_owns_factor && buildLaplaceTrainingCovarianceGeometry(
+                                R_matrix, R_indices, training_geometry)) {
         training_geometry_ptr = &training_geometry;
     }
 
@@ -423,8 +410,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
         if (!std::isfinite(delta_phi[static_cast<std::size_t>(k)])) {
             return false;
         }
-        delta_min =
-            std::min(delta_min, delta_phi[static_cast<std::size_t>(k)]);
+        delta_min = std::min(delta_min, delta_phi[static_cast<std::size_t>(k)]);
     }
     if (!std::isfinite(delta_min)) return false;
 
@@ -439,7 +425,8 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
         Z += weight;
     }
     if (!(Z > 0.0)) return false;
-    for (auto& factor: state.factors) factor.weight /= Z;
+    for (auto& factor: state.factors)
+        factor.weight /= Z;
 
 #ifdef GPR_LINALG_SCALAPACK
     if (signature.mpi_size > 1 &&
@@ -462,8 +449,7 @@ bool GaussianProcessRegression::buildLaplacePosteriorState(
 
 bool GaussianProcessRegression::buildUniformParticlePosteriorState(
     const std::vector<Eigen::VectorXd>& particles,
-    const LaplacePosteriorSignature& signature,
-    LaplacePosteriorState& state)
+    const LaplacePosteriorSignature& signature, LaplacePosteriorState& state)
 {
     const int K = static_cast<int>(particles.size());
     if (K == 0 || signature.y_train.size() == 0) return false;
@@ -509,8 +495,7 @@ bool GaussianProcessRegression::buildUniformParticlePosteriorState(
 }
 
 bool GaussianProcessRegression::calculateRankOwnedMapPosteriorMoments(
-    const Observation& query, Observation& mean_out,
-    Observation* variance_out)
+    const Observation& query, Observation& mean_out, Observation* variance_out)
 {
     const LaplacePosteriorSignature signature =
         currentLaplacePosteriorSignature();
@@ -616,40 +601,39 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     };
 
     auto add_block_contribution =
-        [&](const LaplacePosteriorFactor& factor,
-            const std::size_t factor_idx, const Index_t row_val,
-            const Index_t col_val, const FieldMatrixd& field,
-            const bool transpose_field) -> bool {
-            const Index_t row_start = row_val * num_rep1;
-            const Index_t col_start = col_val * num_rep2;
-            if (row_start + num_rep1 > factor.alpha.size() ||
-                col_start + num_rep2 > local_mean.size()) {
-                return false;
-            }
-            if ((!transpose_field &&
-                 (field.rows() != num_rep1 || field.cols() != num_rep2)) ||
-                (transpose_field &&
-                 (field.rows() != num_rep2 || field.cols() != num_rep1))) {
-                return false;
-            }
+        [&](const LaplacePosteriorFactor& factor, const std::size_t factor_idx,
+            const Index_t row_val, const Index_t col_val,
+            const FieldMatrixd& field, const bool transpose_field) -> bool {
+        const Index_t row_start = row_val * num_rep1;
+        const Index_t col_start = col_val * num_rep2;
+        if (row_start + num_rep1 > factor.alpha.size() ||
+            col_start + num_rep2 > local_mean.size()) {
+            return false;
+        }
+        if ((!transpose_field &&
+             (field.rows() != num_rep1 || field.cols() != num_rep2)) ||
+            (transpose_field &&
+             (field.rows() != num_rep2 || field.cols() != num_rep1))) {
+            return false;
+        }
 
-            const Eigen::Map<const Eigen::VectorXd> weight_block(
-                factor.alpha.data() + row_start, num_rep1);
-            Eigen::VectorXd contribution;
-            if (transpose_field) {
-                contribution = field * weight_block;
-            } else {
-                contribution = field.transpose() * weight_block;
-            }
-            local_mean.segment(col_start, num_rep2).noalias() +=
-                factor.weight * contribution;
-            if (factor_mean_vectors != nullptr) {
-                (*factor_mean_vectors)[factor_idx]
-                    .segment(col_start, num_rep2)
-                    .noalias() += contribution;
-            }
-            return true;
-        };
+        const Eigen::Map<const Eigen::VectorXd> weight_block(
+            factor.alpha.data() + row_start, num_rep1);
+        Eigen::VectorXd contribution;
+        if (transpose_field) {
+            contribution = field * weight_block;
+        } else {
+            contribution = field.transpose() * weight_block;
+        }
+        local_mean.segment(col_start, num_rep2).noalias() +=
+            factor.weight * contribution;
+        if (factor_mean_vectors != nullptr) {
+            (*factor_mean_vectors)[factor_idx]
+                .segment(col_start, num_rep2)
+                .noalias() += contribution;
+        }
+        return true;
+    };
 
     Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(R_indices.data(),
                                                    R_indices.size());
@@ -685,12 +669,76 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     }
 
     if (sexpat_cov_func) {
-        auto process_sexpat_block =
-            [&](FieldMatrixd& x_left, FieldMatrixd& x_right,
-                const Index_t row_val, const Index_t col_val,
-                FieldMatrixIdx& dim_left, FieldMatrixIdx& dim_right,
-                const uint8_t derivative_options,
-                const bool transpose_field) -> bool {
+        const bool use_laplace_alpha_k =
+            std::getenv("GPR_ALPHA_K_LAPLACE") != nullptr;
+        if (use_laplace_alpha_k) {
+            if (R_matrix.cols() != D || R_matrix.rows() % (D + 1) != 0) {
+                return false;
+            }
+            const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
+            if (num_train_pts <= 0 || num_train_pts > alpha_size) {
+                return false;
+            }
+
+            const Coord x_train_pts = R_matrix.topRows(num_train_pts);
+            laplace::ScopedKernelState alpha_k_kernel_guard(
+                *sexpat_cov_func, sigma2, lik_gaussian.get());
+
+            auto add_alpha_k_factor_mean =
+                [&](const LaplacePosteriorFactor& factor,
+                    const std::size_t factor_idx) -> bool {
+                if (factor.alpha.size() != alpha_size ||
+                    factor.theta.size() < 2) {
+                    return false;
+                }
+
+                alpha_k_kernel_guard.applyTheta(factor.theta);
+
+                const Eigen::Map<const Eigen::VectorXd> alpha_E(
+                    factor.alpha.data(), num_train_pts);
+                Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
+                Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor>
+                    mu_G_out =
+                        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                      Eigen::RowMajor>::Zero(N_im, D);
+
+                sexpat_cov_func->predictMeanAlphaK(x_train_pts, query.R,
+                                                   alpha_E, factor.alpha,
+                                                   mu_E_out, mu_G_out);
+
+                Eigen::VectorXd alpha_k_factor_mean =
+                    Eigen::VectorXd::Zero(R_mod.rows());
+                for (Index_t m = 0; m < N_im; ++m) {
+                    alpha_k_factor_mean(m) += mu_E_out(m);
+                }
+                for (Index_t d = 0; d < D; ++d) {
+                    for (Index_t m = 0; m < N_im; ++m) {
+                        alpha_k_factor_mean(N_im + d * N_im + m) +=
+                            mu_G_out(m, d);
+                    }
+                }
+
+                local_mean.noalias() += factor.weight * alpha_k_factor_mean;
+                if (factor_mean_vectors != nullptr) {
+                    (*factor_mean_vectors)[factor_idx].noalias() +=
+                        alpha_k_factor_mean;
+                }
+                return true;
+            };
+
+            for (std::size_t k = 0; k < state.factors.size(); ++k) {
+                const auto& factor = state.factors[k];
+                if (!factor_contributes(factor)) continue;
+                if (!add_alpha_k_factor_mean(factor, k)) return false;
+            }
+        } else {
+            auto process_sexpat_block =
+                [&](FieldMatrixd& x_left, FieldMatrixd& x_right,
+                    const Index_t row_val, const Index_t col_val,
+                    FieldMatrixIdx& dim_left, FieldMatrixIdx& dim_right,
+                    const uint8_t derivative_options,
+                    const bool transpose_field) -> bool {
                 if (x_left.rows() == 0 || x_right.rows() == 0) return true;
                 if (!rank_owns_mean_block()) return true;
 
@@ -730,74 +778,75 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 return true;
             };
 
-        if (!process_sexpat_block(x1_loc_0, x2_loc_0, 0, 0, dims1, dims2,
-                                  0, /*transpose_field=*/false)) {
-            return false;
-        }
+            if (!process_sexpat_block(x1_loc_0, x2_loc_0, 0, 0, dims1, dims2, 0,
+                                      /*transpose_field=*/false)) {
+                return false;
+            }
 
-        if ((ind_Ddim_copy == 0).count() > 0) {
-            for (Index_t i = 0; i < uDdim2.size(); ++i) {
-                const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
-                dims2(0, 0) = pred_block;
-                x2_loc_1.resize(
-                    (Index_t)(ind_Ddim2_copy == pred_block).count(),
-                    (Index_t)R_mod.cols() + 1);
-                x2_loc_1.setZero();
-                extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
-                                          x2_loc_1);
-                if (!process_sexpat_block(
-                        x2_loc_1, x1_loc_0, 0, pred_block, dims2, dims1,
-                        OptionsForGradCalculation::D1,
-                        /*transpose_field=*/true)) {
-                    return false;
+            if ((ind_Ddim_copy == 0).count() > 0) {
+                for (Index_t i = 0; i < uDdim2.size(); ++i) {
+                    const Index_t pred_block = static_cast<Index_t>(uDdim2[i]);
+                    dims2(0, 0) = pred_block;
+                    x2_loc_1.resize(
+                        (Index_t)(ind_Ddim2_copy == pred_block).count(),
+                        (Index_t)R_mod.cols() + 1);
+                    x2_loc_1.setZero();
+                    extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
+                                              x2_loc_1);
+                    if (!process_sexpat_block(x2_loc_1, x1_loc_0, 0, pred_block,
+                                              dims2, dims1,
+                                              OptionsForGradCalculation::D1,
+                                              /*transpose_field=*/true)) {
+                        return false;
+                    }
                 }
             }
-        }
 
-        if ((ind_Ddim2_copy == 0).count() > 0) {
+            if ((ind_Ddim2_copy == 0).count() > 0) {
+                for (Index_t i = 0; i < uDdim.size(); ++i) {
+                    const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
+                    dims1(0, 0) = obs_block;
+                    x1_loc_1.resize(
+                        (Index_t)(ind_Ddim_copy == obs_block).count(),
+                        (Index_t)R_matrix.cols() + 1);
+                    x1_loc_1.setZero();
+                    extractCoordinatesByIndex(R_matrix, R_indices, obs_block,
+                                              x1_loc_1);
+                    if (!process_sexpat_block(x1_loc_1, x2_loc_0, obs_block, 0,
+                                              dims1, dims2,
+                                              OptionsForGradCalculation::D1,
+                                              /*transpose_field=*/false)) {
+                        return false;
+                    }
+                }
+            }
+
             for (Index_t i = 0; i < uDdim.size(); ++i) {
                 const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
                 dims1(0, 0) = obs_block;
-                x1_loc_1.resize(
-                    (Index_t)(ind_Ddim_copy == obs_block).count(),
-                    (Index_t)R_matrix.cols() + 1);
+                x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
+                                (Index_t)R_matrix.cols() + 1);
                 x1_loc_1.setZero();
                 extractCoordinatesByIndex(R_matrix, R_indices, obs_block,
                                           x1_loc_1);
-                if (!process_sexpat_block(
-                        x1_loc_1, x2_loc_0, obs_block, 0, dims1, dims2,
-                        OptionsForGradCalculation::D1,
-                        /*transpose_field=*/false)) {
-                    return false;
-                }
-            }
-        }
-
-        for (Index_t i = 0; i < uDdim.size(); ++i) {
-            const Index_t obs_block = static_cast<Index_t>(uDdim[i]);
-            dims1(0, 0) = obs_block;
-            x1_loc_1.resize((Index_t)(ind_Ddim_copy == obs_block).count(),
-                            (Index_t)R_matrix.cols() + 1);
-            x1_loc_1.setZero();
-            extractCoordinatesByIndex(R_matrix, R_indices, obs_block,
-                                      x1_loc_1);
-            for (Index_t j = 0; j < uDdim2.size(); ++j) {
-                const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
-                dims2(0, 0) = pred_block;
-                x2_loc_1.resize(
-                    (Index_t)(ind_Ddim2_copy == pred_block).count(),
-                    (Index_t)R_mod.cols() + 1);
-                x2_loc_1.setZero();
-                extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
-                                          x2_loc_1);
-                if (!process_sexpat_block(
-                        x1_loc_1, x2_loc_1, obs_block, pred_block, dims1,
-                        dims2,
-                        OptionsForGradCalculation::D1 |
-                            OptionsForGradCalculation::D2 |
-                            OptionsForGradCalculation::D12,
-                        /*transpose_field=*/false)) {
-                    return false;
+                for (Index_t j = 0; j < uDdim2.size(); ++j) {
+                    const Index_t pred_block = static_cast<Index_t>(uDdim2[j]);
+                    dims2(0, 0) = pred_block;
+                    x2_loc_1.resize(
+                        (Index_t)(ind_Ddim2_copy == pred_block).count(),
+                        (Index_t)R_mod.cols() + 1);
+                    x2_loc_1.setZero();
+                    extractCoordinatesByIndex(R_mod, R_mod_ind, pred_block,
+                                              x2_loc_1);
+                    if (!process_sexpat_block(
+                            x1_loc_1, x2_loc_1, obs_block, pred_block, dims1,
+                            dims2,
+                            OptionsForGradCalculation::D1 |
+                                OptionsForGradCalculation::D2 |
+                                OptionsForGradCalculation::D12,
+                            /*transpose_field=*/false)) {
+                        return false;
+                    }
                 }
             }
         }
@@ -813,11 +862,10 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
             }
             local_mean.setZero();
             for (std::size_t k = 0; k < state.factors.size(); ++k) {
-                const auto& factor =
-                    state.factors[static_cast<std::size_t>(k)];
+                const auto& factor = state.factors[static_cast<std::size_t>(k)];
                 if (!factor.valid || !(factor.weight > 0.0)) continue;
-                local_mean.noalias() += factor.weight *
-                                        (*factor_mean_vectors)[k];
+                local_mean.noalias() +=
+                    factor.weight * (*factor_mean_vectors)[k];
             }
         } else {
             if (local_mean.size() > std::numeric_limits<int>::max()) {
@@ -868,15 +916,14 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMoments(
             }
             kernel_guard.applyTheta(factor.theta);
             Observation scratch_mu = query;
-            writePredictionVectorToObservation(query,
-                                               owned_factor_mean_vectors[k],
-                                               scratch_mu);
+            writePredictionVectorToObservation(
+                query, owned_factor_mean_vectors[k], scratch_mu);
 
             Observation scratch_var = query;
             calculateVarianceLocal(scratch_var, factor.L);
             const double variance_prefactor =
-                localVariancePrefactorFromQuadratic(
-                    state.signature.y_train, factor.y_dot_alpha);
+                localVariancePrefactorFromQuadratic(state.signature.y_train,
+                                                    factor.y_dot_alpha);
             if (!std::isfinite(variance_prefactor) ||
                 !(variance_prefactor > 0.0)) {
                 return false;
@@ -932,8 +979,8 @@ void GaussianProcessRegression::calculateVarianceLaplace(Observation& image1)
 
     Observation mean_out = image1;
     Observation variance_out = image1;
-    if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1,
-                                          mean_out, &variance_out)) {
+    if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1, mean_out,
+                                          &variance_out)) {
         calculateVariance(image1);
         return;
     }

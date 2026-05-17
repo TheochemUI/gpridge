@@ -18,13 +18,14 @@
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "../../linalg/Backend.h"
 #include "../../linalg/ScalapackBackend.h"
 #include "../../linalg/ScalapackState.h"
 #endif
 
-#include <Eigen/Core>
 #include <Eigen/Cholesky>
+#include <Eigen/Core>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -55,7 +56,8 @@ struct PredictProfile {
         if (!enabled) return;
         const double s = 1e-9;
         std::fprintf(stderr,
-                     "[predict-profile] calls=%lld total=%.6fs const=%.6fs sexpat=%.6fs\n",
+                     "[predict-profile] calls=%lld total=%.6fs const=%.6fs "
+                     "sexpat=%.6fs\n",
                      calls.load(), s * nanos_total.load(),
                      s * nanos_const.load(), s * nanos_sexpat.load());
     }
@@ -141,8 +143,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     }
     if (use_correction_) {
         const double K_sum = K_dense.diagonal().sum();
-        const double denom =
-            1.0 / correction_eps_ - static_cast<double>(m) * m;
+        const double denom = 1.0 / correction_eps_ - static_cast<double>(m) * m;
         if (std::abs(denom) > 1e-30) {
             const double corr = K_sum * K_sum / denom;
             K_dense.diagonal().array() += corr;
@@ -182,8 +183,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
         return (K_dense * p).eval();
     };
-    const auto apply_M_inv =
-        [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
+    const auto apply_M_inv = [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
         return full_llt.solve(r);
     };
 
@@ -235,17 +235,20 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         const double nan = std::numeric_limits<double>::quiet_NaN();
         image1.E.resize(1, N_im);
         image1.G.resize(N_im, D);
-        for (Index_t i = 0; i < N_im; ++i) image1.E(0, i) = nan;
         for (Index_t i = 0; i < N_im; ++i)
-            for (Index_t j = 0; j < D; ++j) image1.G(i, j) = nan;
+            image1.E(0, i) = nan;
+        for (Index_t i = 0; i < N_im; ++i)
+            for (Index_t j = 0; j < D; ++j)
+                image1.G(i, j) = nan;
         ++num_of_potential_calls;
         return;
     }
 
 #ifdef GPR_LINALG_SCALAPACK
     Eigen::VectorXd a_unpermuted =
-        hasTrainingPermutation() ? gpr::unpermuteVector(a, training_permutation_)
-                                 : a;
+        hasTrainingPermutation()
+            ? gpr::unpermuteVector(a, training_permutation_)
+            : a;
     Eigen::VectorXd EG_R_local = Eigen::VectorXd::Zero(R_mod.rows());
     Eigen::VectorXd uDdim, uDdim2;
     extractUniqueIndices(R_indices, uDdim);
@@ -253,9 +256,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 
     auto& _pp = predict_profile();
     const auto _t0 = std::chrono::steady_clock::now();
-    accumulateCrossCovarianceMatVecLocal(
-        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
-        *const_cov_fun, a_unpermuted, EG_R_local);
+    accumulateCrossCovarianceMatVecLocal(R_matrix, R_mod, R_indices, uDdim,
+                                         R_mod_ind, uDdim2, *const_cov_fun,
+                                         a_unpermuted, EG_R_local);
     const auto _t1 = std::chrono::steady_clock::now();
     {
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6) gated on
@@ -263,7 +266,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         // bypasses the (D_train x D_test) accumulator sub-block loop.
         // vissue GPOptim-ukx2; design Alpha_K_Design_2026_05_16.org.
         // Test: GPOptim-d7rh numerical equivalence harness.
-        static const bool _alpha_k_path = std::getenv("GPR_ALPHA_K_GG") != nullptr;
+        static const bool _alpha_k_path =
+            std::getenv("GPR_ALPHA_K_GG") != nullptr;
         if (_alpha_k_path && sexpat_cov_func) {
             // R_matrix is the per-observation training matrix with each
             // training POSITION repeated (D + 1) times (one row per
@@ -272,39 +276,47 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             // num_train_pts rows (the energy-observation slab; matches
             // extractCoordinatesByIndex(x, ind, 0, x_loc_0)).
             const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
-            const EigenMatrix x_train_pts =
-                R_matrix.topRows(num_train_pts);
+            const EigenMatrix x_train_pts = R_matrix.topRows(num_train_pts);
             // a_unpermuted layout: [alpha_E (num_train_pts entries),
             // alpha_G for d=1 (num_train_pts), ..., alpha_G for d=D
             // (num_train_pts)]. predictMeanAlphaK indexes
             // alpha_G_flat[d * num_train + i] -- the SAME layout.
-            const Eigen::VectorXd alpha_E =
-                a_unpermuted.head(num_train_pts);
+            const Eigen::VectorXd alpha_E = a_unpermuted.head(num_train_pts);
+
+            Eigen::VectorXd alpha_k_mean = Eigen::VectorXd::Zero(R_mod.rows());
 
             // mu_E_out (length N_im), mu_G_out (N_im x D, RowMajor).
             Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
             Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                           Eigen::RowMajor>
-                mu_G_out = Eigen::Matrix<
-                    double, Eigen::Dynamic, Eigen::Dynamic,
-                    Eigen::RowMajor>::Zero(N_im, D);
+                mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                         Eigen::RowMajor>::Zero(N_im, D);
 
-            sexpat_cov_func->predictMeanAlphaK(
-                x_train_pts, image1.R, alpha_E, a_unpermuted, mu_E_out,
-                mu_G_out);
+            sexpat_cov_func->predictMeanAlphaK(x_train_pts, image1.R, alpha_E,
+                                               a_unpermuted, mu_E_out,
+                                               mu_G_out);
 
-            // Splice into EG_R_local. Layout: EG_R_local[0..N_im-1] =
-            // energies; EG_R_local[N_im + d * N_im + m] = G[m, d]
+            // Splice into alpha_k_mean. Layout: alpha_k_mean[0..N_im-1] =
+            // energies; alpha_k_mean[N_im + d * N_im + m] = G[m, d]
             // (column-major over (m, d) per the existing
             // image1.G Eigen::Map at the bottom of calculatePotential).
             for (Index_t m = 0; m < N_im; ++m) {
-                EG_R_local(m) += mu_E_out(m);
+                alpha_k_mean(m) += mu_E_out(m);
             }
             for (Index_t d = 0; d < D; ++d) {
                 for (Index_t m = 0; m < N_im; ++m) {
-                    EG_R_local(N_im + d * N_im + m) += mu_G_out(m, d);
+                    alpha_k_mean(N_im + d * N_im + m) += mu_G_out(m, d);
                 }
             }
+
+            auto& alpha_st = linalg::ScalapackState::instance();
+            alpha_st.initialize();
+            if (alpha_st.nprocs() > 1) {
+                if (!alpha_st.is_root()) alpha_k_mean.setZero();
+                linalg::ordered_sum_bcast(
+                    alpha_k_mean.data(), static_cast<int>(alpha_k_mean.size()));
+            }
+            EG_R_local += alpha_k_mean;
         } else {
             Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
             accumulateCrossCovarianceMatVecLocal(
@@ -354,60 +366,61 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     ++num_of_potential_calls;
 }
 
-void GaussianProcessRegression::calculatePotentialDispatched(Observation& image1)
+void GaussianProcessRegression::calculatePotentialDispatched(
+    Observation& image1)
 {
     switch (uncertainty_mode_) {
-    case UncertaintyMode::LAPLACE:
-        calculatePotentialLaplace(image1);
-        return;
-    case UncertaintyMode::LAPLACE_SLICE:
-        // Cheap-mean path (vault note
-        // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org).
-        // The dimer's mean predict gets called many times per outer
-        // iter (rotation/translation steps) but the variance-gated
-        // acquisition only consults variance. Route the mean through
-        // MAP (single Cholesky-solve on the trained model, no
-        // M-burst) and keep calibrated Bayesian variance via the
-        // slice cache in calculateVarianceLaplaceSlice. Mirror of the
-        // EB pattern at line 3429.
-        //
-        // RFF layered path: when rff_features_ > 0 and the model is
-        // built (buildRFFModel ran post-fit), route mean predicts
-        // through the RFF model instead of MAP. The per-call cost
-        // drops from O(N (D+1)) (MAP cross-cov + matvec) to
-        // O(D_rff D) (constant in N). INLA-Delta variance is
-        // unchanged; only the predict-mean hot path is replaced.
-        // RFF is the third layer on top of EMD pruning + LAPLACE_SLICE
-        // INLA-Delta -- see vault note
-        // RFF_LayeredPredict_2026_05.org.
-        //
-        // calculatePotentialLaplaceSlice() (the slice mixture mean)
-        // is kept reachable for off-dispatch benches and the unit
-        // test fixture; it just isn't on the production hot path.
-        if (rff_features_ > 0 && rff_model_.isBuilt()) {
-            calculatePotentialRFF(image1);
-        } else {
+        case UncertaintyMode::LAPLACE:
+            calculatePotentialLaplace(image1);
+            return;
+        case UncertaintyMode::LAPLACE_SLICE:
+            // Cheap-mean path (vault note
+            // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org).
+            // The dimer's mean predict gets called many times per outer
+            // iter (rotation/translation steps) but the variance-gated
+            // acquisition only consults variance. Route the mean through
+            // MAP (single Cholesky-solve on the trained model, no
+            // M-burst) and keep calibrated Bayesian variance via the
+            // slice cache in calculateVarianceLaplaceSlice. Mirror of the
+            // EB pattern at line 3429.
+            //
+            // RFF layered path: when rff_features_ > 0 and the model is
+            // built (buildRFFModel ran post-fit), route mean predicts
+            // through the RFF model instead of MAP. The per-call cost
+            // drops from O(N (D+1)) (MAP cross-cov + matvec) to
+            // O(D_rff D) (constant in N). INLA-Delta variance is
+            // unchanged; only the predict-mean hot path is replaced.
+            // RFF is the third layer on top of EMD pruning + LAPLACE_SLICE
+            // INLA-Delta -- see vault note
+            // RFF_LayeredPredict_2026_05.org.
+            //
+            // calculatePotentialLaplaceSlice() (the slice mixture mean)
+            // is kept reachable for off-dispatch benches and the unit
+            // test fixture; it just isn't on the production hot path.
+            if (rff_features_ > 0 && rff_model_.isBuilt()) {
+                calculatePotentialRFF(image1);
+            } else {
+                calculatePotential(image1);
+            }
+            return;
+        case UncertaintyMode::SVGD:
+            calculatePotentialSVGD(image1);
+            return;
+        case UncertaintyMode::EB:
+            // Empirical Bayes: use the MAP point estimate for the mean
+            // (no Taylor correction risk on small data) but route the
+            // variance through the LAPLACE mixture for calibrated
+            // hyperparameter uncertainty. Carlin & Louis 2008 standard;
+            // R-INLA's approx hyperpar.dist mode does the same.
             calculatePotential(image1);
-        }
-        return;
-    case UncertaintyMode::SVGD:
-        calculatePotentialSVGD(image1);
-        return;
-    case UncertaintyMode::EB:
-        // Empirical Bayes: use the MAP point estimate for the mean
-        // (no Taylor correction risk on small data) but route the
-        // variance through the LAPLACE mixture for calibrated
-        // hyperparameter uncertainty. Carlin & Louis 2008 standard;
-        // R-INLA's approx hyperpar.dist mode does the same.
-        calculatePotential(image1);
-        return;
-    case UncertaintyMode::BMA:
-        calculatePotentialBMA(image1);
-        return;
-    case UncertaintyMode::MAP:
-    default:
-        calculatePotential(image1);
-        return;
+            return;
+        case UncertaintyMode::BMA:
+            calculatePotentialBMA(image1);
+            return;
+        case UncertaintyMode::MAP:
+        default:
+            calculatePotential(image1);
+            return;
     }
 }
 
