@@ -247,6 +247,22 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // singleton, and leave the session GP's dense ~L~ at 0x0 once the
     // burst returned -- the next NEB ~calculateVarianceDispatched~
     // would Cpdgemr2d-walk off that null source and segfault.
+    //
+    // Snapshot the NEB-tuned hyperparameters before handing the GP to
+    // the dimer. AtomicDimer's per-rotation-phase refit
+    // (~setHyperparameters(all_obs) + optimize(all_obs)~) re-anchors
+    // theta to the tightly-clustered burst observations: lengthscale
+    // collapses, ~magnSigma2~ shrinks, and the NEB inherits a GP
+    // with mean predictions that wildly extrapolate away from the
+    // burst neighbourhood (observed: ~max_gp_F~ blowing from O(1) to
+    // O(1e4) and surrogate barrier inflating from 2.6 eV to 25 eV).
+    // Keep the dimer's NEW training rows (they are physically
+    // meaningful) but restore the NEB's hyperparameters and refactor
+    // the covariance so the next NEB outer-iter sees the SAME theta
+    // it converged towards plus the augmented data.
+    const Eigen::VectorXd theta_snapshot =
+        session.gp.packInlaHyperparameters();
+
     atmd::AtomicDimer dimer;
     dimer.attachExternalGP(&session.gp);
     dimer.initialize(parameters, init_observations, middle_point,
@@ -287,6 +303,21 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             const double e_abs = dimer_E(k, 0) + e0;
             session.appendObservation(pos, e_abs, grad);
         }
+    }
+
+    // Restore the NEB-tuned hyperparameters and refactorise the
+    // covariance over the augmented ~training_obs~. The dimer left
+    // theta pointing at its burst-clustered local optimum; the NEB
+    // expects to resume from the theta it had pre-burst, only with
+    // additional training data near the saddle. ~setParameters~
+    // updates the covariance / likelihood kernels in place, then
+    // ~updateModelWithFullData~ reassembles ~R_matrix~ from the now
+    // larger ~session.training_obs~ and runs ~cholesky_distributed~,
+    // which repopulates the singleton ~ScalapackState~ cache with the
+    // factor at the new training size.
+    if (theta_snapshot.size() > 0) {
+        session.gp.setParameters(theta_snapshot);
+        session.gp.updateModelWithFullData(session.training_obs);
     }
 
     // ---- Status decision (mirror eOn runDimer) ----
