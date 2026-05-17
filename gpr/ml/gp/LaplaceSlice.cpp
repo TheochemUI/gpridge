@@ -622,18 +622,64 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         want_variance ? Eigen::VectorXd::Zero(n_query)
                       : Eigen::VectorXd();
 
+    // Alpha-K mean accumulator (Schmitz/Chmiela JPCL 2022 eq.6) for the
+    // !want_variance branch. The variance branch needs K_train_query
+    // materialised in the within-sample triangular solve below, so it
+    // keeps the mat-vec form for cache reuse. Mirrors the calculate-
+    // Potential alpha-K branch (Predict.cpp:271, GPR_ALPHA_K_GG); same
+    // SexpAt + ConstantCF split.
+    const Index_t D_im = D;
+    const Eigen::Index num_train_pts =
+        (D_im > 0) ? R_matrix.rows() / (D_im + 1) : R_matrix.rows();
+    const bool alpha_k_slice_mean =
+        !want_variance && sexpat_cov_func != nullptr && num_train_pts > 0 &&
+        R_matrix.rows() == num_train_pts * (D_im + 1);
+
     for (std::size_t k = 0; k < M; ++k) {
         if (thetas[k].size() == 0 || alphas[k].size() == 0) continue;
         setParameters(thetas[k]);
 
-        EigenMatrix K_train_query;
-        evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
-                                 K_train_query);
-        // K_train_query is (n_train x n_query); align dims with alpha_k.
-        if (K_train_query.rows() != alphas[k].size()) continue;
-
-        const Eigen::VectorXd mu_k =
-            K_train_query.transpose() * alphas[k];
+        Eigen::VectorXd mu_k(n_query);
+        if (alpha_k_slice_mean && alphas[k].size() == R_matrix.rows()) {
+            // SexpAt alpha-K contraction.
+            Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
+            Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                          Eigen::RowMajor>
+                mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                         Eigen::RowMajor>::Zero(N_im, D);
+            sexpat_cov_func->predictMeanAlphaK(
+                R_matrix.topRows(num_train_pts), image1.R,
+                alphas[k].head(num_train_pts), alphas[k], mu_E_out,
+                mu_G_out);
+            // ConstantCF contribution via the existing accumulator.
+            Eigen::VectorXd uDdim, uDdim2;
+            extractUniqueIndices(R_indices, uDdim);
+            extractUniqueIndices(R_mod_ind, uDdim2);
+            Eigen::VectorXd const_contrib =
+                Eigen::VectorXd::Zero(n_query);
+            accumulateCrossCovarianceMatVecLocal(
+                R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
+                *const_cov_fun, alphas[k], const_contrib);
+            // Splice SexpAt mu_E / mu_G into the (E_0..E_{N-1},
+            // G_{m=0,d=0}, ..., G_{m=N-1,d=D-1}) layout.
+            mu_k.setZero();
+            for (Index_t m = 0; m < N_im; ++m) {
+                mu_k(m) = mu_E_out(m) + const_contrib(m);
+            }
+            for (Index_t d = 0; d < D; ++d) {
+                for (Index_t m = 0; m < N_im; ++m) {
+                    const Eigen::Index idx = N_im + d * N_im + m;
+                    mu_k(idx) = mu_G_out(m, d) + const_contrib(idx);
+                }
+            }
+        } else {
+            EigenMatrix K_train_query;
+            evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind,
+                                     K_train_query);
+            // K_train_query is (n_train x n_query); align dims with alpha_k.
+            if (K_train_query.rows() != alphas[k].size()) continue;
+            mu_k = K_train_query.transpose() * alphas[k];
+        }
         if (mu_k.size() != n_query) continue;
 
         mu_sum += w[k] * mu_k;
