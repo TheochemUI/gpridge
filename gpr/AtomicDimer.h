@@ -166,6 +166,22 @@ public:
     inline gpr::GaussianProcessRegression* getGPRModel();
 
     /**
+     * @brief Internal E_zero_level used by the dimer's
+     * cutOffEnergy bookkeeping. The energies returned by
+     * ~getEnergyForAllObservationPointsRef~ and ~getFinalEnergy~
+     * are *relative to* this value, not absolute PES energies.
+     * Add E_zero_level back to recover the absolute energy.
+     *
+     * Required by the OCINEB controller when harvesting the
+     * dimer's all_obs into a shared training_obs that the NEB
+     * expects to hold absolute PES energies.
+     */
+    [[nodiscard]] inline gpr::FieldMatrixd getEnergyZeroLevel() const
+    {
+        return E_zero_level;
+    }
+
+    /**
      * @brief Call for a potential defined in a \e Matter object.
      *
      * @param cell_dimensions Dimensions of the cell in EON 9 element format
