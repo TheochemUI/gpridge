@@ -129,6 +129,33 @@ def test_gp_constructable_with_chemist_facing_uncertainty_options():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_constructable_with_explicit_psis_options():
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess(
+        uncertainty="laplace",
+        psis=False,
+        psis_deterministic=False,
+        use_delta=True,
+    )
+
+    assert gp.chain.label == "lapslice+delta"
+    assert gp.chain.use_psis_laplace is False
+    assert gp.chain.use_psis_deterministic is False
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_rejects_psis_options_without_laplace_uncertainty():
+    from gpr_optim.gp import GaussianProcess
+
+    with pytest.raises(ValueError, match="psis requires uncertainty='laplace'"):
+        GaussianProcess(uncertainty="map", psis=False)
+
+    with pytest.raises(ValueError, match="psis_deterministic requires"):
+        GaussianProcess(uncertainty="bma", psis_deterministic=False)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_non_laplace_uncertainty_option():
     from gpr_optim.gp import GaussianProcess
 
@@ -152,6 +179,9 @@ def test_gp_rejects_chain_mixed_with_chemist_facing_options():
 
     with pytest.raises(ValueError, match="pass either chain="):
         GaussianProcess(chain=Surrogate.map(), uncertainty="laplace")
+
+    with pytest.raises(ValueError, match="pass either chain="):
+        GaussianProcess(chain=Surrogate.map(), psis=False)
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")

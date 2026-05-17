@@ -554,6 +554,18 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     }
     state->psis_reliable = (state->k_hat <= psis_laplace_opts_.k_hat_threshold);
     state->n_target_evals = psis_state.n_target_evals;
+    // Stash the upper Cholesky of the hyperparameter Hessian H = U^T U
+    // computed at theta_MAP. Consumed by the Laplace-driven skip-SCG
+    // predicate (computeLaplaceSkipScgShiftNorm) so the predicate has
+    // access to ||H^-1 g_new||_H without needing a separate
+    // ensureDeltaMethodLaplacePosterior fit. Cheap (one p x p LLT,
+    // p = O(10)) and reuses H already assembled above.
+    {
+        Eigen::LLT<Eigen::MatrixXd> llt_H(H);
+        if (llt_H.info() == Eigen::Success) {
+            state->hessian_chol_U = llt_H.matrixU();
+        }
+    }
     state->valid = true;
     slice_laplace_state_ = std::move(state);
     return true;

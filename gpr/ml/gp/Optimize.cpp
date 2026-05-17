@@ -537,8 +537,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const char* skip_scg_env = std::getenv("GPR_SKIP_SCG_THRESHOLD");
     const double skip_scg_threshold = skip_scg_env ? std::atof(skip_scg_env)
                                                    : 0.0;
-    if (skip_scg_threshold > 0.0 && laplace_posterior_ &&
-        laplace_posterior_->valid) {
+    const bool has_posterior_hessian =
+        (laplace_posterior_ && laplace_posterior_->valid) ||
+        (slice_laplace_state_ && slice_laplace_state_->valid &&
+         slice_laplace_state_->hessian_chol_U.size() > 0);
+    if (skip_scg_threshold > 0.0 && has_posterior_hessian) {
         const double shift_norm = computeLaplaceSkipScgShiftNorm(
             opt_R_matrix, opt_R_indices, opt_energy_and_gradient);
         if (std::isfinite(shift_norm) && shift_norm < skip_scg_threshold) {
@@ -715,16 +718,41 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
     const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
     const Eigen::VectorXd& opt_y)
 {
-    if (!laplace_posterior_ || !laplace_posterior_->valid) {
-        return std::numeric_limits<double>::infinity();
-    }
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) {
         return std::numeric_limits<double>::infinity();
     }
-    const Eigen::MatrixXd& L = laplace_posterior_->laplace.lScale();
-    if (L.size() == 0) {
+
+    // The predicate consumes the Mahalanobis shift norm
+    //   sqrt(g_new^T H^{-1} g_new) = ||L^T g_new||_2
+    // where L L^T = H^{-1}. Two posterior caches can supply L: the
+    // delta-method INLA / standard Laplace path uses laplace_posterior_,
+    // while the laplace-slice + PSIS path stashes U_H with H = U_H^T U_H
+    // in slice_laplace_state_->hessian_chol_U. Reading either keeps the
+    // predicate live in whichever uncertainty mode the driver picked.
+    const Eigen::MatrixXd* L_posterior = nullptr;
+    Eigen::MatrixXd L_from_slice;
+    if (laplace_posterior_ && laplace_posterior_->valid) {
+        const Eigen::MatrixXd& L_p =
+            laplace_posterior_->laplace.lScale();
+        if (L_p.size() > 0) {
+            L_posterior = &L_p;
+        }
+    }
+    if (L_posterior == nullptr && slice_laplace_state_ &&
+        slice_laplace_state_->valid &&
+        slice_laplace_state_->hessian_chol_U.size() > 0) {
+        // H = U^T U; sqrt(g^T H^{-1} g) = ||U^{-T} g||_2. Solve once.
+        const auto& U = slice_laplace_state_->hessian_chol_U;
+        L_from_slice = U.transpose()
+                           .template triangularView<Eigen::Lower>()
+                           .solve(Eigen::MatrixXd::Identity(U.rows(),
+                                                            U.cols()));
+        L_posterior = &L_from_slice;
+    }
+    if (L_posterior == nullptr) {
         return std::numeric_limits<double>::infinity();
     }
+    const Eigen::MatrixXd& L = *L_posterior;
 
     // Reuse current cov-func parameters (theta_MAP from the prior fit).
     const Eigen::VectorXd theta_map = sexpat_cov_func->combineParameters();
@@ -739,8 +767,6 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
         !grad_buf.allFinite()) {
         return std::numeric_limits<double>::infinity();
     }
-    // ||H^{-1} g||_2 = ||L L^T g||_2 = ||L^T g||_2 (since L is the
-    // square-root factor of H^{-1} per LaplaceINLA::lScale()).
     const Eigen::VectorXd v = L.transpose() * grad_buf;
     return v.norm();
 }
