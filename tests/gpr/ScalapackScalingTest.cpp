@@ -498,6 +498,21 @@ TEST_F(ScalapackScalingTest,
     ASSERT_EQ(block_partition.G.cols(), factor_owner.G.cols());
     EXPECT_TRUE(block_partition.E.isApprox(factor_owner.E, 1.0e-10));
     EXPECT_TRUE(block_partition.G.isApprox(factor_owner.G, 1.0e-10));
+
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd local(
+        static_cast<Eigen::Index>(block_partition.E.size() +
+                                  block_partition.G.size()));
+    std::copy_n(block_partition.E.data(), block_partition.E.size(),
+                local.data());
+    std::copy_n(block_partition.G.data(), block_partition.G.size(),
+                local.data() + block_partition.E.size());
+
+    Eigen::VectorXd root = local;
+    MPI_Bcast(root.data(), static_cast<int>(root.size()), MPI_DOUBLE, 0,
+              MPI_COMM_WORLD);
+    EXPECT_TRUE(local.isApprox(root, 1.0e-10));
+#endif
 }
 
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
