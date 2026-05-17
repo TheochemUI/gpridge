@@ -29,6 +29,8 @@ images = [reactant] + [reactant.copy() for _ in range(7)] + [product]
 
 gp = GaussianProcess(
     uncertainty="laplace",
+    psis=True,
+    psis_deterministic=True,
     use_delta=True,
     rff_features=512,
     hyperparameters="inla",

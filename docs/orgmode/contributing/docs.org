@@ -51,8 +51,9 @@ Prefer the ASE-facing class names in tutorials and how-to pages:
 - =GaussianProcess= for the trainable surrogate and ASE calculator.
 - =GPNEB= for list-of-images path searches.
 - =GPDimer= for saddle refinement.
-- =uncertainty="laplace"=, =use_delta=True=, and =rff_features=N= for
-  the production Laplace-slice/Delta/RFF chain.
+- =uncertainty="laplace"=, =psis=True=, =use_delta=True=, and
+  =rff_features=N= for the production PSIS/Laplace-slice/Delta/RFF
+  chain.
 
 Use low-level names such as =GaussianProcessRegression=,
 =Observation=, and =AtomsConfiguration= only in reference pages or in

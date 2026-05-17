@@ -76,6 +76,8 @@ path with Delta variance and the RFF mean path:
 #+begin_src python
 gp_full = GaussianProcess(
     uncertainty="laplace",
+    psis=True,
+    psis_deterministic=True,
     use_delta=True,
     rff_features=512,
     hyperparameters="inla",
@@ -83,7 +85,8 @@ gp_full = GaussianProcess(
 #+end_src
 
 This picks the slice-Laplace posterior cache (16 hyperparameter
-samples), uses the INLA-Delta variance estimator (analytical, no
+samples), enables PSIS correction with the reproducible axial-grid
+sampler, uses the INLA-Delta variance estimator (analytical, no
 per-query sampling loop), and routes the predict-mean through a
 512-feature Random Fourier Feature approximation. Advanced code can
 still pass =chain= with a =gpr_optim.surrogate.Surrogate= object when it
