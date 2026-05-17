@@ -249,7 +249,7 @@ foreach slow_test : [
     )
 endforeach
 
-if get_option('use_highway')
+if get_option('use_highway').allowed() and hwy_dep.found()
     test(
         'test_sexpatcf_hwy',
         executable(
