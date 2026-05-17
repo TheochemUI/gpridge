@@ -70,11 +70,18 @@ def test_surrogate_chain_validation():
     with pytest.raises(ValueError, match="requires Surrogate.laplace_slice"):
         Surrogate.map().delta()
     with pytest.raises(ValueError, match="requires Surrogate.laplace_slice"):
+        Surrogate.map().psis()
+    with pytest.raises(ValueError, match="requires Surrogate.laplace_slice"):
         Surrogate.map().rff(256)
+    with pytest.raises(ValueError, match="unknown hyperparameter_mode"):
+        Surrogate.map().with_hyperparameter_mode("bad")
 
     # rff(0) is OK on any chain (it just disables)
     Surrogate.map().rff(0)
     Surrogate.laplace_slice().rff(0)
+    chain = Surrogate.laplace_slice().psis(deterministic=False)
+    assert chain.use_psis_laplace is True
+    assert chain.use_psis_deterministic is False
 
     # negative rff features rejected
     with pytest.raises(ValueError, match="rff features must be >= 0"):
@@ -102,11 +109,19 @@ def test_gp_constructable_with_chemist_facing_uncertainty_options():
         uncertainty="laplace",
         use_delta=True,
         rff_features=256,
-        hyperparameters="inla",
+        hyperparameters="hyperparameter_inla",
     )
 
     assert gp.chain.label == "lapslice+psis+delta+rff256"
     assert gp.chain.hyperparameter_mode == "inla"
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_rejects_unknown_chemist_facing_uncertainty():
+    from gpr_optim.gp import GaussianProcess
+
+    with pytest.raises(ValueError, match="unknown uncertainty mode"):
+        GaussianProcess(uncertainty="uncalibrated")
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -289,6 +304,19 @@ def test_gp_add_observation_stores_core_gradient_convention():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_observe_requires_energy_and_forces_together():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                  cell=[10, 10, 10])
+    gp = GaussianProcess()
+
+    with pytest.raises(ValueError, match="energy and forces"):
+        gp.observe(atoms, energy=1.0)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_add_evaluated_observation_does_not_query_calculator():
     from ase import Atoms
     from gpr_optim.gp import GaussianProcess
@@ -321,6 +349,14 @@ def test_gp_calculate_requires_atoms():
     gp = GaussianProcess()
     with pytest.raises(ValueError, match="atoms required"):
         gp.calculate()
+
+
+def test_gp_fit_from_atoms_requires_observations():
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess()
+    with pytest.raises(RuntimeError, match="no observations accumulated"):
+        gp.fit_from_atoms([])
 
 
 def test_gp_repr_reports_chain_observation_count_and_fit_state():
