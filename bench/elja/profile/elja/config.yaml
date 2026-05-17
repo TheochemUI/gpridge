@@ -18,15 +18,7 @@ default-resources:
   - slurm_extra="'--export=ALL'"
   # Snakemake writes stdout/stderr under .snakemake/slurm_logs/ by default.
 
-# Allocate ~32 cores per job total: tasks * cpus_per_task = 32 across
-# the rank-count grid. Each Elja compute node (96 cores) hosts three
-# concurrent jobs side-by-side. libtorch stays single-threaded per the
-# determinism fix (see vault Elja_Bench_Infrastructure note); the
-# extra cpus_per_task heads off OS-noise jitter without changing the
-# trajectory.
-set-resources:
-  run_one_trial:
-    tasks: "lambda wildcards: int(wildcards.ranks)"
-    cpus_per_task: "lambda wildcards: max(1, 32 // int(wildcards.ranks))"
-    mem_mb: 120000
-    slurm_partition: "any_cpu"
+# Per-rule resource calculations live in the rule's own resources
+# block (workflow/rules/run_bench.smk). The profile's set-resources
+# directive only accepts static values; lambda-on-wildcards must be
+# evaluated inside the rule context.
