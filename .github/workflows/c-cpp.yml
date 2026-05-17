@@ -87,7 +87,9 @@ jobs:
                 --txt covdir/meson-logs/coverage.txt \
                 --xml-pretty \
                 --xml covdir/meson-logs/coverage.xml \
-                --print-summary
+                --print-summary \
+                --fail-under-line 66.5 \
+                covdir
 
       - name: Upload coverage
         if: github.event_name == 'push' && github.ref_name == 'main'
