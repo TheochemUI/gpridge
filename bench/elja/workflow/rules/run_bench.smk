@@ -44,15 +44,17 @@ rule run_one_trial:
         build_dir=config["paths"]["build_dir"],
         pixi_env=config["paths"]["pixi_env"],
     resources:
-        # Allocate ~32 cores per job total: tasks * cpus_per_task = 32
-        # across the rank-count grid (np=1 -> 32x1, np=16 -> 2x16).
-        # Each 96-core Elja compute node hosts three concurrent cells.
-        # libtorch stays pinned single-threaded per the determinism
-        # fix (OMP_NUM_THREADS=1 in run_one.sh); the extra
-        # cpus_per_task heads off OS-noise jitter without changing
-        # the trajectory.
+        # sbatch reserves N tasks * 1 cpu = N total cores; the
+        # wrapper's `srun --overlap --ntasks=N` inside the
+        # snakemake remote consumes the full task set. libtorch is
+        # pinned single-threaded per the determinism fix
+        # (OMP_NUM_THREADS=1 in run_one.sh), so 1 cpu per task is
+        # the right shape -- no headroom needed for OMP threading.
+        # `--overlap` lets the inner srun co-occupy the allocation
+        # with snakemake's own --ntasks=1 remote-dispatcher step
+        # (slurm 20.11+ idiom for nested steps).
         tasks=lambda wc: int(wc.ranks),
-        cpus_per_task=lambda wc: max(1, 32 // int(wc.ranks)),
+        cpus_per_task=1,
         mem_mb=config["resources"]["default_mem_mb"],
         runtime=config["resources"]["default_runtime"],
         slurm_partition="any_cpu",
