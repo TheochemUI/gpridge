@@ -418,7 +418,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances between moving atoms
     if (N_mov > 1) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0); auto& invr2 = scratch_invr2_;
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
                 double s2_val =
@@ -469,7 +469,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances from moving atoms to active frozen atoms
     if (N_fro > 0) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0); auto& invr2 = scratch_invr2_;
         const double* const froz_data =
             conf_info.atoms_froz_active.positions.data();
         for (Eigen::Index j = 0; j < N_mov; ++j) {
@@ -562,7 +562,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances between moving atoms
     if (N_mov > 1) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0); auto& invr2 = scratch_invr2_;
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
                 gpr::Index_t pt =
@@ -603,7 +603,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Distances from moving atoms to active frozen atoms
     if (N_fro > 0) {
-        std::vector<double> invr2(n2);
+        scratch_invr2_.assign(n2, 0.0); auto& invr2 = scratch_invr2_;
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
                 Eigen::Vector3d froz_pos =

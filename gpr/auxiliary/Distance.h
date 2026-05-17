@@ -294,6 +294,13 @@ public:
 
 private:
     InverseDistanceCache cache_;
+    // Per-instance scratch buffer for x2 inverse distances. Hoisted out of
+    // dist_at / dist_at_vec / dist_at_cached_sq inner loops so the n_pair
+    // resize per call no longer round-trips through malloc / free; PETMAD
+    // d016 MAP showed 5-6% of post-alpha-K wall in libc allocator paths
+    // (perf 2026-05-17). Each kernel call resizes the buffer to n2 and
+    // overwrites every element, so no cross-call invariant is implied.
+    std::vector<double> scratch_invr2_;
 };
 
 } /* namespace aux */
