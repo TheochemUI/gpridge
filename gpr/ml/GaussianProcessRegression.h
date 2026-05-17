@@ -742,18 +742,24 @@ protected:
     bool decomposeCovarianceMatrix(const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind);
 
-private:
+public:
     /**
      * @brief Set GP parameters.
      * This function sets parameters in the covariance functions \e sexpat and
      * \e constant and in the Gaussian likelyhood \e lik_gaussian.
      * @param w Vector of combined parameters from covariance functions and
-     * likelyhood
+     * likelyhood. Used by callers (e.g. OCINEB) that snapshot then restore
+     * theta around a sibling phase that would otherwise drift it.
      */
     void setParameters(const Eigen::VectorXd& w);
+    /// Pack the current covariance hyperparameters into the same flat
+    /// vector layout consumed by ~setParameters~. Inverse of
+    /// ~setParameters~; suitable for snapshot / restore.
+    [[nodiscard]] Eigen::VectorXd packInlaHyperparameters() const;
+
+private:
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
-    [[nodiscard]] Eigen::VectorXd packInlaHyperparameters() const;
     [[nodiscard]] Eigen::VectorXd incrementalCholeskySignature() const;
     bool tryIncrementalCholeskyAppend(const EigenMatrix& x,
                                       const Eigen::VectorXd& x_ind);
