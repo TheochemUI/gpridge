@@ -44,6 +44,7 @@ class TestPresetParameters:
 
         assert params == clone
         assert not (params == object())
+        assert params.__ne__(object()) is NotImplemented
 
         missing_key = clone.copy()
         missing_key.pop("lambda")

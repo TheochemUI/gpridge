@@ -9,6 +9,7 @@ first-class object, GPNEB / GPDimer as drivers that consume it.
 """
 from __future__ import annotations
 
+import builtins
 import sys
 import types
 
@@ -63,6 +64,14 @@ def test_surrogate_label_is_compact():
     assert (
         Surrogate.laplace_slice().delta().rff(512).label
         == "lapslice+psis+delta+rff512"
+    )
+
+
+def test_surrogate_repr_uses_compact_label():
+    from gpr_optim.surrogate import Surrogate
+
+    assert repr(Surrogate.laplace_slice().delta()) == (
+        "Surrogate('lapslice+psis+delta')"
     )
 
 
@@ -358,6 +367,22 @@ def test_gp_observe_requires_energy_and_forces_together():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_observe_accepts_caller_supplied_energy_and_forces():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    atoms = Atoms("Cu", positions=[[1.0, 2.0, 3.0]], cell=[10, 10, 10])
+    gp = GaussianProcess()
+
+    assert gp.observe(atoms, energy=1.25,
+                      forces=np.array([[0.5, -0.25, 0.75]])) is gp
+
+    obs = gp.to_observation()
+    np.testing.assert_allclose(obs.E, [[1.25]])
+    np.testing.assert_allclose(obs.G, [[-0.5, 0.25, -0.75]])
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_add_evaluated_observation_does_not_query_calculator():
     from ase import Atoms
     from gpr_optim.gp import GaussianProcess
@@ -398,6 +423,18 @@ def test_gp_fit_from_atoms_requires_observations():
     gp = GaussianProcess()
     with pytest.raises(RuntimeError, match="no observations accumulated"):
         gp.fit_from_atoms([])
+
+
+def test_gp_fit_requires_template_atoms_when_internal_state_is_incomplete():
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess()
+    gp._positions.append(np.zeros(3))
+    gp._energies.append(0.0)
+    gp._gradients.append(np.zeros(3))
+
+    with pytest.raises(RuntimeError, match="template_atoms unknown"):
+        gp.fit()
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -734,6 +771,34 @@ def test_gpneb_write_con_requires_finished_run(monkeypatch, tmp_path):
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_write_con_missing_readcon_raises(monkeypatch, tmp_path):
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    real_import = builtins.__import__
+
+    def import_without_readcon(name, *args, **kwargs):
+        if name == "readcon":
+            raise ImportError("blocked for test")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", import_without_readcon)
+    monkeypatch.delitem(sys.modules, "readcon", raising=False)
+
+    images = [
+        Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
+    ]
+    neb = GPNEB(images, oracle=None, gp=GaussianProcess(), verbose=False)
+    neb.barrier_eV = 1.0
+
+    with pytest.raises(ImportError, match="requires the `readcon`"):
+        neb.write_con(tmp_path / "chain.con")
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
     from ase import Atoms
     from gpr_optim.gp import GaussianProcess
@@ -778,7 +843,8 @@ def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
 
     images = [
         Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
-        Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.33, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.66, 0, 0]], cell=[10, 10, 10]),
         Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
     ]
     for idx, image in enumerate(images):
@@ -791,13 +857,15 @@ def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
     neb.write_con(out_path)
 
     assert written["path"] == str(out_path)
-    assert len(written["frames"]) == 3
-    assert [frame.energy for frame in written["frames"]] == [0.0, 1.0, 2.0]
-    assert [frame.neb_bead for frame in written["frames"]] == [0, 1, 2]
-    assert [frame.neb_band for frame in written["frames"]] == [0, 0, 0]
+    assert len(written["frames"]) == 4
+    assert [frame.energy for frame in written["frames"]] == [
+        0.0, 1.0, 2.0, 3.0,
+    ]
+    assert [frame.neb_bead for frame in written["frames"]] == [0, 1, 2, 3]
+    assert [frame.neb_band for frame in written["frames"]] == [0, 0, 0, 0]
     assert [
         frame.metadata["role"] for frame in written["frames"]
-    ] == ["reactant", "saddle", "product"]
+    ] == ["reactant", "saddle", "intermediate", "product"]
     assert all(
         frame.metadata["generator"] == "gpneb:map"
         for frame in written["frames"]
