@@ -4,14 +4,20 @@ channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 [tasks]
-validate = "snakemake -n --configfile config/config.yaml"
-local = "snakemake --cores 4 --configfile config/config.yaml"
-elja = "snakemake all --configfile config/config.yaml --profile profile/elja"
-elja-d016 = "snakemake all --configfile examples/d016/config.yaml --profile profile/elja"
-prep-baker = "snakemake prep_baker_all --configfile config/config.yaml --cores 4"
-summary = "snakemake results/summary.md --configfile config/config.yaml"
-clean = "rm -rf results/ .snakemake/"
-lint = "yamllint config/config.yaml examples/*/config.yaml profile/elja/config.yaml"
+# All matrix runs go through these tasks. The slurm-executor knobs
+# (--profile profile/elja) handle every cluster nuance so users
+# never have to remember the underlying snakemake flags.
+validate     = "snakemake -n --configfile config/config.yaml"
+local        = "snakemake --cores 4 --configfile config/config.yaml"
+elja         = "snakemake all --configfile config/config.yaml --profile profile/elja"
+elja-d016    = "snakemake all --configfile examples/d016/config.yaml --profile profile/elja"
+elja-baker   = "snakemake all --configfile examples/baker/config.yaml --profile profile/elja"
+# One-shot Baker XYZ -> .con prep; runs locally (no slurm). Must run
+# once before `elja-baker` on a fresh checkout.
+prep-baker   = "snakemake prep_baker_all --configfile config/config.yaml --cores 4"
+summary      = "snakemake results/summary.md --configfile config/config.yaml"
+clean        = "rm -rf results/ .snakemake/"
+lint         = "yamllint config/config.yaml examples/*/config.yaml profile/elja/config.yaml"
 
 [dependencies]
 python = ">=3.11,<3.13"
