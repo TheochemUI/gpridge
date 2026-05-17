@@ -42,6 +42,12 @@ for v in REPO BUILD_DIR PIXI_ENV RANKS SYSTEM CFG TRIAL LOG JSON SYS_ARGS CFG_FL
 done
 
 mkdir -p "$(dirname "$LOG")" "$(dirname "$JSON")"
+# Promote --log / --json to absolute paths BEFORE the cd "$REPO" below.
+# The snakemake rule passes them relative to the orchestrator workdir
+# (bench/elja/); without this, the cd would silently relocate them to
+# the main repo's tree and snakemake's output-existence check fails.
+LOG="$(readlink -f "$LOG")"
+JSON="$(readlink -f "$JSON")"
 
 # Resolve pixi: snakemake's slurm executor strips the parent shell PATH, so
 # pixi may not be on PATH inside the sbatch job. Fall back to the canonical
