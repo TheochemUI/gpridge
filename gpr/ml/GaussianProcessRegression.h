@@ -72,6 +72,40 @@ struct TrainingKernelGeometryBlock {
     SexpatCF::CrossBlockGeometry geometry;
 };
 
+// Per-rank owned-subset slice of the training-kernel geometry. At np=1 this
+// is the full geometry (owned_obs_rows == owned_obs_cols == all observations);
+// at np>1 the per-rank slice is sized to the rank's BLACS-grid-assigned
+// observation subset. The permuted distributed gradient walk in
+// calculateGradientWithCovFunc consumes one of these per rank instead of
+// the full geometry, so the dK-from-geometry dispatch fires at every
+// process count.
+struct TrainingKernelGeometrySubset {
+    // (rows, cols) shape: rows from this rank's owned_obs_rows, cols from
+    // owned_obs_cols. May differ across ranks at np>1.
+    std::vector<TrainingKernelGeometryBlock> blocks;
+    std::vector<FieldMatrixd> shared_distance_neg_per_pt;
+    std::map<std::pair<Index_t, Index_t>, std::size_t> block_index_by_nm;
+    Index_t n_rows = 0;
+    Index_t n_cols = 0;
+    bool valid = false;
+    void clear()
+    {
+        blocks.clear();
+        shared_distance_neg_per_pt.clear();
+        block_index_by_nm.clear();
+        n_rows = 0;
+        n_cols = 0;
+        valid = false;
+    }
+    [[nodiscard]] const TrainingKernelGeometryBlock* find(
+        Index_t block_n, Index_t block_m) const
+    {
+        auto it = block_index_by_nm.find({block_n, block_m});
+        if (it == block_index_by_nm.end()) return nullptr;
+        return &blocks[it->second];
+    }
+};
+
 struct TrainingKernelGeometry {
     std::vector<TrainingKernelGeometryBlock> blocks;
     // Shared per-pairtype distance tensor at unit lengthscale (negated,
@@ -94,6 +128,14 @@ struct TrainingKernelGeometry {
     // Cached for the dK builders that need the per-pairtype derivative
     // tensors but receive only the shared distance + kernel.
     Index_t n_pairtypes = 0;
+    // Per-rank owned-subset slices for the permuted distributed gradient
+    // walk. At np=1 owned == full so .rows_cols == this->blocks; at np>1
+    // each rank's subset is distinct. The transpose-shape slice
+    // (.cols_rows) covers the calls in the permuted walk that swap row /
+    // col arguments (e.g. (df_cols, ff_rows) for the (0, uDdim[n]) block).
+    TrainingKernelGeometrySubset rows_cols;  // shape (owned_rows, owned_cols)
+    TrainingKernelGeometrySubset cols_rows;  // shape (owned_cols, owned_rows)
+    bool has_per_rank_subset = false;
     void clear()
     {
         blocks.clear();
@@ -104,6 +146,9 @@ struct TrainingKernelGeometry {
         valid = false;
         block_index_by_nm.clear();
         n_pairtypes = 0;
+        rows_cols.clear();
+        cols_rows.clear();
+        has_per_rank_subset = false;
     }
     [[nodiscard]] const TrainingKernelGeometryBlock* find(
         Index_t block_n, Index_t block_m) const
