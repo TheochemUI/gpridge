@@ -6,4 +6,4 @@ systems:
     orient: bench_data/petmad/d016_direction.dat
     config_bin: bench_data/petmad/d016_params.bin
     potential: metatomic
-    model: bench_data/petmad/pet-mad-xs-v1.5.0.pt
+    model: bench_data/petmad/pet-mad-s-v1.5.0.pt
