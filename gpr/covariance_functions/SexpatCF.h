@@ -245,10 +245,71 @@ public:
         CrossBlockGeometry& geometry) const;
 
     /**
+     * @brief Populate only the derivative fields (d1, d2, d12) of a
+     * CrossBlockGeometry, skipping the per-pairtype distance computation.
+     *
+     * Companion to buildCrossBlockGeometry for callers that already hold a
+     * shared per-pairtype distance tensor across many blocks with identical
+     * atom positions (e.g. the SCG training-cov assembly, where each
+     * (block_n, block_m) (D+1)*N row slice contains the same coordinates
+     * with different derivative-dim tags by construction of
+     * assembleMatrixOfRepetitiveCoordinates). The shared distance must be
+     * applied at evaluate time via evaluateCrossBlockGeometryShared.
+     */
+    [[nodiscard]] bool buildCrossBlockDerivativesOnly(
+        const Coord& x1, const Coord& x2, uint8_t derivative_options,
+        const FieldMatrixIdx& dims1, const FieldMatrixIdx& dims2,
+        CrossBlockGeometry& geometry) const;
+
+    /**
+     * @brief Build the per-pairtype distance tensor at unit lengthscale for
+     * a single coordinate slice (shared across all training-cov blocks).
+     * The output convention matches CrossBlockGeometry.distance:
+     * shared_distance_neg_per_pt[pt] = -dist_at_vec(x_loc, x_loc, unit)[pt].
+     */
+    [[nodiscard]] bool buildSharedDistanceForTrainingGeometry(
+        const Coord& x_loc,
+        std::vector<FieldMatrixd>& shared_distance_neg_per_pt) const;
+
+    /**
      * @brief Evaluate a cross-block geometry at packed Sexpat log parameters.
      */
     [[nodiscard]] bool evaluateCrossBlockGeometry(
         const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
+        FieldMatrixd& out) const;
+
+    /**
+     * @brief Same as evaluateCrossBlockGeometry but reads the per-pairtype
+     * distance from an externally-shared tensor (negated, matching the
+     * sign convention of buildCrossBlockGeometry). The supplied geometry's
+     * .distance field is ignored; .d1, .d2, .d12 are still consulted.
+     *
+     * Used together with buildCrossBlockDerivativesOnly to skip 946-fold
+     * redundant dist_at_vec calls in the SCG training-cov assembly when
+     * all (block_n, block_m) blocks share the same atom positions.
+     */
+    [[nodiscard]] bool evaluateCrossBlockGeometryShared(
+        const CrossBlockGeometry& geometry,
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta, FieldMatrixd& out) const;
+
+    /**
+     * @brief Apply theta to a shared distance to produce the kernel value
+     * K(theta)[n, m] = exp(theta(0)) * exp(-0.5 * sum_pt exp(-2 theta(1+pt))
+     *                                            * (-shared_distance_neg[pt][n, m])).
+     * Pre-computed once per inner iter and reused by per-block apply.
+     */
+    [[nodiscard]] bool buildSharedKernel(
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta, FieldMatrixd& kernel_out) const;
+
+    /**
+     * @brief Evaluate a derivative-only block against a pre-computed
+     * shared kernel matrix (from buildSharedKernel). No exp() per call.
+     */
+    [[nodiscard]] bool evaluateCrossBlockGeometryWithSharedKernel(
+        const CrossBlockGeometry& geometry,
+        const FieldMatrixd& shared_kernel, const Eigen::VectorXd& theta,
         FieldMatrixd& out) const;
 
     /**

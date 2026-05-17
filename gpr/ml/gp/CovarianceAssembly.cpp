@@ -51,6 +51,18 @@ namespace {
     const Eigen::VectorXd theta = sexpat_cf.combineParameters();
     if (theta.size() < 2) return false;
 
+    // Build the shared kernel once per inner iter: exp(theta(0)) *
+    // exp(-0.5 * sum_pt inv_l_pt^2 * dist_neg_per_pt). Reused across all
+    // (block_n, block_m) blocks since the atom positions are identical
+    // by construction of assembleMatrixOfRepetitiveCoordinates. One exp()
+    // call instead of one per block (946-fold reduction on PETMAD d016
+    // D=42 with 43 dim slices).
+    FieldMatrixd shared_kernel;
+    if (!sexpat_cf.buildSharedKernel(geom.shared_distance_neg_per_pt, theta,
+                                     shared_kernel)) {
+        return false;
+    }
+
     FieldMatrixd block_out;
 #ifdef GPR_LINALG_SCALAPACK
     auto& mpi_st = linalg::ScalapackState::instance();
@@ -69,8 +81,8 @@ namespace {
         const bool own = GPR_OWN_BLOCK_GEOM();
         if (!own) continue;
 
-        if (!sexpat_cf.evaluateCrossBlockGeometry(block.geometry, theta,
-                                                  block_out)) {
+        if (!sexpat_cf.evaluateCrossBlockGeometryWithSharedKernel(
+                block.geometry, shared_kernel, theta, block_out)) {
             return false;
         }
 
@@ -147,16 +159,28 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
     extractCoordinatesByIndex(x, x_ind, 0, x_loc_0);
 
-    // Kff: (0, 0), derivative_options = 0
+    // Compute the per-pairtype distance ONCE at unit lengthscale. All
+    // training-cov assembly blocks share these atom positions because
+    // assembleMatrixOfRepetitiveCoordinates replicates the coord block
+    // D+1 times; the only per-block difference is the appended dim-tag
+    // column which dist_at_vec does not consult. Stored once in
+    // out.shared_distance_neg_per_pt and consumed by the apply path via
+    // SexpatCF::evaluateCrossBlockGeometryShared.
+    if (!sexpat_cov_func->buildSharedDistanceForTrainingGeometry(
+            x_loc_0, out.shared_distance_neg_per_pt)) {
+        return false;
+    }
+
+    // Kff: (0, 0), derivative_options = 0. Distance field left empty;
+    // shared tensor populated above.
     {
         TrainingKernelGeometryBlock b;
         b.block_n = 0;
         b.block_m = 0;
         b.derivative_options = 0;
-        if (!sexpat_cov_func->buildCrossBlockGeometry(x_loc_0, x_loc_0,
-                                                       /*derivative_options=*/0,
-                                                       dims1, dims2,
-                                                       b.geometry)) {
+        if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+                x_loc_0, x_loc_0, /*derivative_options=*/0, dims1, dims2,
+                b.geometry)) {
             return false;
         }
         out.blocks.push_back(std::move(b));
@@ -177,7 +201,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.block_n = dims1(0, 0);
             b.block_m = 0;
             b.derivative_options = OptionsForGradCalculation::D1;
-            if (!sexpat_cov_func->buildCrossBlockGeometry(
+            if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                     x_loc_1, x_loc_0, OptionsForGradCalculation::D1, dims1,
                     dims2, b.geometry)) {
                 return false;
@@ -191,7 +215,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.block_n = dims1(0, 0);
             b.block_m = dims1(0, 0);
             b.derivative_options = full_grad;
-            if (!sexpat_cov_func->buildCrossBlockGeometry(
+            if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                     x_loc_1, x_loc_1, full_grad, dims1, dims1, b.geometry)) {
                 return false;
             }
@@ -207,7 +231,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.block_n = dims1(0, 0);
             b.block_m = dims2(0, 0);
             b.derivative_options = full_grad;
-            if (!sexpat_cov_func->buildCrossBlockGeometry(
+            if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                     x_loc_1, x_loc_2, full_grad, dims1, dims2, b.geometry)) {
                 return false;
             }
