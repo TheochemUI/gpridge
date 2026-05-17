@@ -672,7 +672,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
         const bool use_laplace_alpha_k =
             std::getenv("GPR_ALPHA_K_LAPLACE") != nullptr;
         if (use_laplace_alpha_k) {
-            if (R_matrix.cols() != D || R_matrix.rows() % (D + 1) != 0) {
+            if (R_matrix.cols() < D || R_matrix.rows() % (D + 1) != 0) {
                 return false;
             }
             const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
@@ -680,7 +680,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 return false;
             }
 
-            const Coord x_train_pts = R_matrix.topRows(num_train_pts);
+            const Coord x_train_pts =
+                R_matrix.topRows(num_train_pts).leftCols(D);
             laplace::ScopedKernelState alpha_k_kernel_guard(
                 *sexpat_cov_func, sigma2, lik_gaussian.get());
 
