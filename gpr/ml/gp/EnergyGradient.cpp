@@ -301,6 +301,87 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     return energy;
 }
 
+void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
+    const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
+{
+    setParameters(w);
+
+    // Geometry-driven training-cov assembly. Same algebraic K(theta) as
+    // evaluateTrainingCovarianceMatrix, but the per-block geometric work
+    // (dist_at + per-pair derivatives) was paid once in
+    // prepareTrainingKernelGeometry and is just elementwise-applied here.
+    prepareTrainingPermutation(x_ind);
+    if (!evaluateTrainingCovarianceMatrixFromGeometry(geom, x, x_ind, C)) {
+        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setZero();
+        return;
+    }
+    if (hasTrainingPermutation())
+        C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+    if (jitter_sigma2 > 0.) C.diagonal().array() += jitter_sigma2;
+    if (use_correction_) {
+        const double K_sum = C.diagonal().sum();
+        const Eigen::Index n_ind = C.rows();
+        const double denom =
+            1.0 / correction_eps_ - static_cast<double>(n_ind * n_ind);
+        if (std::abs(denom) > 1e-30) {
+            const double corr = K_sum * K_sum / denom;
+            C.diagonal().array() += corr;
+        }
+    }
+
+    is_decomposed_succesfully = linalg::cholesky(C, L);
+    if (!is_decomposed_succesfully) {
+        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setZero();
+        return;
+    }
+    calculateMeanPrediction(y);
+
+    const Index_t n = static_cast<Index_t>(x.rows());
+    const double zc = linalg::log_det_cholesky(L);
+    double edata = 0.5 * n * std::log(2.0 * M_PI) + zc + 0.5 * b.dot(b);
+    double eprior = 0.0;
+    if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
+    if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
+    if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+    energy_and_gradient.energy = edata + eprior;
+
+    if (!std::isfinite(energy_and_gradient.energy)) {
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setZero();
+        return;
+    }
+
+    // Gradient still uses the live block-walk for dK/dtheta. Extending the
+    // geometry handle to dK/dtheta is the next slice (see vault
+    // SCG_Geometry_Handle_2a_Design); for now the K-assembly half of the
+    // wall (~half of the dist_at + per-pair derivative time) is already
+    // routed through the cached geometry.
+    is_training_cov_matrix_evaluated = true;
+    evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
+}
+
+void GaussianProcessRegression::evaluateEnergyAndGradientViaActiveGeometry(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+    EnergyAndGradient& energy_and_gradient)
+{
+    if (current_training_kernel_geometry_ == nullptr) {
+        // Contract violation: this trampoline is only meant to be invoked
+        // while the SCG driver holds a TrainingGeometryGuard. Fall back to
+        // the live path so callers still get a well-defined answer.
+        evaluateEnergyAndGradient(w, x, x_ind, y, energy_and_gradient);
+        return;
+    }
+    evaluateEnergyAndGradientFromGeometry(w, *current_training_kernel_geometry_,
+                                          x, x_ind, y, energy_and_gradient);
+}
+
 void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y,

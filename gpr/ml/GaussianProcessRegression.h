@@ -52,6 +52,41 @@ namespace laplace {
 class SteinVariational;  // fwd
 }
 
+// Per-outer-iter training-kernel geometry handle. Populated once by
+// GaussianProcessRegression::prepareTrainingKernelGeometry before the
+// SCG hyperparameter sweep starts, consulted by evaluateTraining-
+// CovarianceMatrix to skip the dist_at + per-pair derivative recompute
+// on every inner-iter K assembly. Each entry stores a SexpatCF cross-
+// block geometry at unit lengthscale; the apply step multiplies by
+// magnSigma2 * exp(-0.5 * inv_l^2 * ...) with the current theta.
+struct TrainingKernelGeometryBlock {
+    // Block coordinates in (block_n, block_m) -- the derivative-dim
+    // indices that applyCovarianceFunction walks. block_n == block_m == 0
+    // is the function-value Kff block; block_n != 0 or block_m != 0 are
+    // derivative blocks.
+    Index_t block_n = 0;
+    Index_t block_m = 0;
+    // (0, D1, D1|D2|D12) per evaluateCrossBlockGeometry contract.
+    uint8_t derivative_options = 0;
+    SexpatCF::CrossBlockGeometry geometry;
+};
+
+struct TrainingKernelGeometry {
+    std::vector<TrainingKernelGeometryBlock> blocks;
+    Eigen::VectorXd uDdim;
+    Index_t num_repetitive_indices = 0;
+    Eigen::Index n = 0;  // training-cov dimension (== x.rows())
+    bool valid = false;
+    void clear()
+    {
+        blocks.clear();
+        uDdim.resize(0);
+        num_repetitive_indices = 0;
+        n = 0;
+        valid = false;
+    }
+};
+
 /**
  * @brief Gaussian Process Regression algorithm.
  */
@@ -118,6 +153,78 @@ public:
                                           const Eigen::VectorXd& x_ind,
                                           EigenMatrix& cov_matrix,
                                           bool serial_per_rank = false);
+
+    // Build the lengthscale-invariant geometric content of the per-block
+    // training-cov assembly. Stored once; the inner hyperparameter sweep
+    // re-evaluates K(theta) via evaluateTrainingCovarianceMatrixFromGeometry
+    // by elementwise apply, no dist_at / per-pair derivative recompute.
+    [[nodiscard]] bool prepareTrainingKernelGeometry(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        TrainingKernelGeometry& out) const;
+
+    // Algebraic dual of evaluateTrainingCovarianceMatrix: produces the same
+    // n*n training covariance for the current hyperparameters, but reads
+    // the per-block geometry blocks from @p geom instead of re-walking
+    // dist_at. Caller must guarantee @p geom was built from the same x,
+    // x_ind (the geometry is purely a function of those inputs). No
+    // conditional fallback inside; if the geometry shape mismatches the
+    // current model state the call returns false.
+    [[nodiscard]] bool evaluateTrainingCovarianceMatrixFromGeometry(
+        const TrainingKernelGeometry& geom, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix);
+
+    // Companion to evaluateEnergyAndGradient that reaches the same energy /
+    // gradient values but routes the K assembly through the geometry
+    // handle. Used by the SCG / ADAM driver in Optimize.cpp after a single
+    // prepareTrainingKernelGeometry call per outer iteration.
+    void evaluateEnergyAndGradientFromGeometry(
+        const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
+
+    // RAII guard installed by the SCG / ADAM driver around opt.optimize().
+    // The trampoline member function below reads the stashed geometry
+    // pointer; the guard guarantees the pointer is non-null for the
+    // duration of the inner sweep, so the trampoline's null-check is a
+    // precondition assertion (never taken when the contract holds) and
+    // not a dispatch branch. The current_training_kernel_geometry_ pointer
+    // is private and is never read from any other code path.
+    class TrainingGeometryGuard {
+    public:
+        TrainingGeometryGuard(GaussianProcessRegression& gp,
+                              const TrainingKernelGeometry& geom)
+            : gp_(gp)
+        {
+            gp_.current_training_kernel_geometry_ = &geom;
+        }
+        ~TrainingGeometryGuard()
+        {
+            gp_.current_training_kernel_geometry_ = nullptr;
+        }
+        TrainingGeometryGuard(const TrainingGeometryGuard&) = delete;
+        TrainingGeometryGuard& operator=(const TrainingGeometryGuard&) =
+            delete;
+
+    private:
+        GaussianProcessRegression& gp_;
+    };
+
+    // Trampoline used as the SCG / ADAM callback pointer-to-member-function.
+    // Precondition: a TrainingGeometryGuard is held by the caller -- the
+    // driver in Optimize.cpp installs one immediately before opt.optimize()
+    // and releases it after. When the contract holds this is a pure forward
+    // to evaluateEnergyAndGradientFromGeometry; the null-branch only fires
+    // on a programming error (unscoped invocation) and falls back to the
+    // live evaluateEnergyAndGradient for safety.
+    void evaluateEnergyAndGradientViaActiveGeometry(
+        const Eigen::VectorXd& w, const EigenMatrix& x,
+        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
+        EnergyAndGradient& energy_and_gradient);
+
+    [[nodiscard]] std::size_t trainingGeometryApplyCallsForTesting() const
+    {
+        return training_geometry_apply_calls_for_testing_;
+    }
 
     /**
      * @brief Evaluate covariance matrix between two input vectors.
@@ -1104,6 +1211,11 @@ private:
     Eigen::VectorXd incremental_cholesky_signature_;
     bool incremental_cholesky_cache_valid_ = false;
     mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
+    mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
+    // Stashed by TrainingGeometryGuard for the duration of opt.optimize();
+    // read only by evaluateEnergyAndGradientViaActiveGeometry. No other code
+    // path consults this; the lifetime is bounded lexically by the guard.
+    const TrainingKernelGeometry* current_training_kernel_geometry_ = nullptr;
 
     // Warm-start cache for the INLA mode quasi-Newton loop. Saved at the
     // exit of a successful computeInlaPosteriorMode and reused as the
