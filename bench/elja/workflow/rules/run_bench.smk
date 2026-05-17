@@ -35,13 +35,20 @@ def _sys_args(wc):
         parts = [
             "--reactant",        f"{repo}/{s['reactant']}",
             "--product",         f"{repo}/{s['product']}",
-            "--nimages",         str(s.get("nimages", 8)),
-            "--converged-force", str(s.get("converged_force", 0.05)),
-            "--max-iterations",  str(s.get("max_iterations", 500)),
+            "--nimages",         str(s.get("nimages", 18)),
+            "--converged-force", str(s.get("converged_force", 0.0514221)),
+            "--max-iterations",  str(s.get("max_iterations", 1000)),
             "--climbing-image",  "true",
+            "--idpp",            str(s.get("idpp", True)).lower(),
+            "--use-mmf",         str(s.get("use_mmf", True)).lower(),
             "--potential",       s["potential"],
             "--model",           f"{repo}/{s['model']}",
         ]
+        if "spring_constant" in s:
+            parts.extend(["--spring-constant", str(s["spring_constant"])])
+        if "spring_constant_min" in s:
+            parts.extend(["--spring-constant-min",
+                          str(s["spring_constant_min"])])
     else:
         raise ValueError(f"system {wc.system!r}: unknown kind {kind!r}")
     return " ".join(parts)
