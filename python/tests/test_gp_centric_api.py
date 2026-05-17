@@ -10,6 +10,7 @@ first-class object, GPNEB / GPDimer as drivers that consume it.
 from __future__ import annotations
 
 import builtins
+import importlib
 import sys
 import types
 
@@ -102,6 +103,25 @@ def test_surrogate_chain_validation():
 
 # ---- GaussianProcess (first-class object) -------------------------------
 
+
+def test_public_modules_reexport_class_api_under_coverage():
+    import gpr_optim
+    import gpr_optim.gp as gp_module
+
+    gp_module = importlib.reload(gp_module)
+    root = importlib.reload(gpr_optim)
+
+    assert gp_module.__all__ == ["GaussianProcess", "Prediction"]
+    assert root.GaussianProcess is gp_module.GaussianProcess
+    assert root.Prediction is gp_module.Prediction
+    assert root.GPNEB.__name__ == "GPNEB"
+    assert root.GPDimer.__name__ == "GPDimer"
+    assert root.ase_potential.__name__ == "ase_potential"
+    assert "GaussianProcess" in root.__all__
+    assert "GPNEB" in root.__all__
+    assert "GPRCalculator" in root.__all__
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_constructable_with_chain():
     from gpr_optim.gp import GaussianProcess
@@ -150,6 +170,12 @@ def test_gp_rejects_psis_options_without_laplace_uncertainty():
 
     with pytest.raises(ValueError, match="psis requires uncertainty='laplace'"):
         GaussianProcess(uncertainty="map", psis=False)
+
+    with pytest.raises(ValueError, match="psis_deterministic requires"):
+        GaussianProcess(uncertainty="map", psis_deterministic=False)
+
+    with pytest.raises(ValueError, match="psis requires uncertainty='laplace'"):
+        GaussianProcess(uncertainty="bma", psis=False)
 
     with pytest.raises(ValueError, match="psis_deterministic requires"):
         GaussianProcess(uncertainty="bma", psis_deterministic=False)
@@ -602,6 +628,34 @@ def test_gpneb_constructor_accepts_image_list():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_constructor_records_options_and_initial_metrics():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    images = [
+        Atoms("Cu", positions=[[0, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
+    ]
+
+    neb = GPNEB(
+        images,
+        oracle=None,
+        gp=GaussianProcess(),
+        use_idpp=False,
+        verbose=False,
+    )
+
+    assert neb.use_idpp is False
+    assert neb.verbose is False
+    assert neb.max_force_history == []
+    assert np.isnan(neb.elapsed_s)
+    assert neb.n_images == 3
+    assert neb.n_intermediate == 1
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_initial_path_matrix_keeps_intermediates():
     from ase import Atoms
     from gpr_optim.gp import GaussianProcess
@@ -778,6 +832,86 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
     assert oracle.energy_calls == 1
     assert oracle.force_calls == 1
     assert gp.n_observations == 1
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
+    from ase import Atoms
+    import gpr_optim._core as core
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.neb import GPNEB
+
+    class _FakeNEBResult:
+        converged = False
+        oracle_calls = 0
+        outer_iterations = 2
+        max_energy_image = 1
+        barrier_energy = 0.4
+        max_force_history = [0.3, 0.2]
+
+        def __init__(self, path):
+            self._path = path
+
+        def image_positions(self, index):
+            return self._path[index]
+
+        def image_energies(self):
+            return [0.0, 0.4, 0.1]
+
+    captured = {}
+
+    def _fake_gp_neb(oracle, initial, final_state, n_images, cfg,
+                     gp_params, atoms_config):
+        del oracle, gp_params
+        captured["initial"] = initial.copy()
+        captured["final"] = final_state.copy()
+        captured["n_images"] = n_images
+        captured["cfg"] = cfg
+        captured["atoms_config"] = atoms_config
+        path = [
+            initial,
+            np.array([0.0, 0.4, 0.0, 2.4, 0.4, 0.0]),
+            final_state,
+        ]
+        return _FakeNEBResult(path)
+
+    monkeypatch.setattr(core, "gp_neb", _fake_gp_neb)
+
+    images = [
+        Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10]),
+        Atoms("Cu2", positions=[[0, 0.2, 0], [2.2, 0.2, 0]],
+              cell=[10, 10, 10]),
+        Atoms("Cu2", positions=[[0, 0, 0], [2.8, 0, 0]], cell=[10, 10, 10]),
+    ]
+    gp = GaussianProcess(
+        uncertainty="laplace",
+        psis=False,
+        template_atoms=images[0],
+    )
+    monkeypatch.setattr(gp, "fit", lambda: (_ for _ in ()).throw(
+        AssertionError("empty GP must not refit")
+    ))
+
+    neb = GPNEB(images, oracle=None, gp=gp, verbose=False)
+
+    assert neb.run(fmax=0.2, steps=3, max_inner_iter_gp=4,
+                   inner_conv_tol=0.01) is False
+    assert captured["n_images"] == 1
+    assert captured["cfg"].max_outer_iter == 3
+    assert captured["cfg"].max_inner_iter_gp == 4
+    assert captured["cfg"].inner_conv_tol == pytest.approx(0.01)
+    assert captured["cfg"].use_psis_laplace is False
+    assert captured["atoms_config"].positions.shape == (1, 6)
+    assert neb.elapsed_s >= 0.0
+    assert neb.oracle_calls == 0
+    assert neb.outer_iterations == 2
+    assert neb.max_energy_image == 1
+    assert neb.barrier_eV == pytest.approx(0.4)
+    assert neb.max_force_history == [0.3, 0.2]
+    np.testing.assert_allclose(
+        neb.images[1].positions,
+        [[0.0, 0.4, 0.0], [2.4, 0.4, 0.0]],
+    )
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
