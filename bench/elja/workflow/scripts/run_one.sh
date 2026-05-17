@@ -54,32 +54,38 @@ fi
 
 cd "$REPO"
 
-# Compose the LD_LIBRARY_PATH the same way every other bench script in this
-# repo does -- glob torch's actual subdirectory under metatensor/metatomic
-# instead of guessing a version suffix.
-write_lib_dirs() {
-    python - <<'PY'
-import pathlib, sys
-sp = pathlib.Path(sys.prefix) / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages"
-import torch
-tv = ".".join(torch.__version__.split("+", 1)[0].split(".")[:2])
-dirs = [sp / "torch" / "lib", sp / "metatensor" / "lib", sp / "vesin" / "lib"]
-for pkg in ("metatensor", "metatomic"):
-    base = sp / pkg / "torch"
-    cand = base / f"torch-{tv}"
-    if cand.exists():
-        dirs.append(cand / "lib")
-    elif base.exists():
-        for c in sorted(base.glob("torch-*")):
-            if c.is_dir():
-                dirs.append(c / "lib")
-for d in dirs:
-    if d.exists():
-        print(d)
-PY
-}
+# Bench/elja and the main repo each have their own pixi manifest; force
+# pixi to resolve the SCALAPACK env from the main repo regardless of the
+# wrapper's cwd or any inherited PIXI_PROJECT_MANIFEST.
+PIXI_MANIFEST="$REPO/pixi.toml"
+if [[ ! -f "$PIXI_MANIFEST" ]]; then
+    echo "main repo pixi manifest missing at $PIXI_MANIFEST" >&2; exit 5
+fi
 
-LIB_DIRS="$("$PIXI" run -e "$PIXI_ENV" bash -c "$(declare -f write_lib_dirs); write_lib_dirs" | paste -sd: -)"
+# Compose LD_LIBRARY_PATH by globbing the env's site-packages directly
+# instead of importing torch. The login node's /lib64/libstdc++ is too old
+# to load torch's _C extension, so any python -c "import torch" on the
+# login node trips GLIBCXX. The glob produces the same path list either
+# way; torch's minor-version subdirectory is the only sniff we need.
+ENV_DIR="$REPO/.pixi/envs/$PIXI_ENV"
+if [[ ! -d "$ENV_DIR" ]]; then
+    echo "pixi env dir missing at $ENV_DIR; run pixi install -e $PIXI_ENV" >&2
+    exit 6
+fi
+PYVER=$(/bin/ls -d "$ENV_DIR/lib/python"3.?? 2>/dev/null | head -1 | awk -F/ '{print $NF}')
+SP="$ENV_DIR/lib/$PYVER/site-packages"
+LIB_PATHS=()
+for sub in torch/lib metatensor/lib vesin/lib; do
+    [[ -d "$SP/$sub" ]] && LIB_PATHS+=("$SP/$sub")
+done
+for pkg in metatensor metatomic; do
+    for d in "$SP/$pkg/torch/torch-"*/lib; do
+        [[ -d "$d" ]] && LIB_PATHS+=("$d")
+    done
+done
+# Conda env's own libstdc++ must precede /lib64 so torch's _C loads.
+LIB_PATHS=("$ENV_DIR/lib" "${LIB_PATHS[@]}")
+LIB_DIRS=$(IFS=:; echo "${LIB_PATHS[*]}")
 export LD_LIBRARY_PATH="${LIB_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
@@ -98,7 +104,7 @@ START_NS=$(date +%s%N)
 # the existing scripts/bench_psis_autoenable.sh does for hung jobs; let
 # slurm's wall-time kill us instead, this script is sbatch-wrapped.
 set +e
-"$PIXI" run -e "$PIXI_ENV" bash -c "
+"$PIXI" run --manifest-path "$PIXI_MANIFEST" -e "$PIXI_ENV" bash -c "
     OMPI_MCA_btl='^ofi' mpirun \
         -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
         -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
