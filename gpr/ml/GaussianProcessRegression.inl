@@ -16,6 +16,7 @@
 #include "gpr/linalg/Backend.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "gpr/linalg/ScalapackState.h"
 #endif
 
@@ -111,7 +112,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
         // skips the Allreduce. Used by the local-only oracle path
         // (evaluateEnergyAndGradientLocal) where each rank holds a
         // different theta_k and a collective would deadlock.
-#define GPR_OWN_BLOCK() (serial_per_rank ? true : (_mpi_blk++ % _mpi_np == _mpi_rank))
+#define GPR_OWN_BLOCK() \
+    (serial_per_rank ? true : (_mpi_blk++ % _mpi_np == _mpi_rank))
 #else
         (void)serial_per_rank;
 #define GPR_OWN_BLOCK() true
@@ -135,8 +137,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
         // Disabled when serial_per_rank=false: the GPR_OWN_BLOCK macro
         // side-effects _mpi_blk++, which is not race-free.
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp parallel for schedule(dynamic) if (serial_per_rank)              \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)               \
+#pragma omp parallel for schedule(dynamic) if (serial_per_rank) \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2, Kdf, Kdf2, D)  \
     shared(Ktemp, cov_func, x, ind_Ddim, uDdim, x_loc_0)
 #endif
         for (Index_t n = 0; n < uDdim.size(); ++n) {
@@ -309,8 +311,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     const EigenMatrix& x1, const EigenMatrix& x2,
     const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
-    CovFunc& cov_func, const Eigen::VectorXd& weights,
-    Eigen::VectorXd& output, bool do_reduce) const
+    CovFunc& cov_func, const Eigen::VectorXd& weights, Eigen::VectorXd& output,
+    bool do_reduce) const
 {
     FieldMatrixd x1_loc_0, x2_loc_0, x1_loc_1, x2_loc_1;
     FieldMatrixd C_temp;
@@ -326,26 +328,27 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
     dims2.resize(1, 1);
 
     const Index_t total_blocks =
-        1 + static_cast<Index_t>(uDdim2.size()) + static_cast<Index_t>(uDdim.size()) +
+        1 + static_cast<Index_t>(uDdim2.size()) +
+        static_cast<Index_t>(uDdim.size()) +
         static_cast<Index_t>(uDdim.size() * uDdim2.size());
     Eigen::MatrixXd block_contribs =
         Eigen::MatrixXd::Zero(total_blocks, num_rep2);
     std::vector<Index_t> block_cols(static_cast<size_t>(total_blocks), 0);
 
-    auto assign_block_contrib =
-        [&](const Index_t row_val, const Index_t col_val,
-            const FieldMatrixd& field, const Index_t block_idx,
-            const bool transpose_field = false) {
-            const Index_t row_start = row_val * num_rep1;
-            const Eigen::Map<const Eigen::VectorXd> weight_block(
-                weights.data() + row_start, num_rep1);
+    auto assign_block_contrib = [&](const Index_t row_val,
+                                    const Index_t col_val,
+                                    const FieldMatrixd& field,
+                                    const Index_t block_idx,
+                                    const bool transpose_field = false) {
+        const Index_t row_start = row_val * num_rep1;
+        const Eigen::Map<const Eigen::VectorXd> weight_block(
+            weights.data() + row_start, num_rep1);
 
-            const auto matrix_block =
-                !transpose_field ? field : field.transpose();
-            block_contribs.row(block_idx).noalias() =
-                (matrix_block.transpose() * weight_block).transpose();
-            block_cols[static_cast<size_t>(block_idx)] = col_val;
-        };
+        const auto matrix_block = !transpose_field ? field : field.transpose();
+        block_contribs.row(block_idx).noalias() =
+            (matrix_block.transpose() * weight_block).transpose();
+        block_cols[static_cast<size_t>(block_idx)] = col_val;
+    };
 
     Eigen::Map<const Eigen::ArrayXd> ind_Ddim_copy(ind_Ddim.data(),
                                                    ind_Ddim.size());
@@ -449,8 +452,8 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (do_reduce && mpi_np > 1) {
-        linalg::ordered_sum_bcast(
-            block_contribs.data(), static_cast<int>(block_contribs.size()));
+        linalg::ordered_sum_bcast(block_contribs.data(),
+                                  static_cast<int>(block_contribs.size()));
     }
     // After ordered_sum_bcast, block_contribs is bit-identical on every rank.
     // block_cols was populated unconditionally per-rank earlier in the loop
@@ -529,13 +532,32 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         std::vector<double> Cdl(n_hp, 0.0);
         std::vector<double> Bdl(n_hp, 0.0);
         const Index_t Ddim_rows = (Index_t)ind_Ddim.rows();
-        const Index_t num_rep =
-            Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+        const Index_t num_rep = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
+        std::vector<double> alpha_k_quadratic;
+        if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+            bool use_alpha_k_quadratic = true;
+#ifdef GPR_LINALG_SCALAPACK
+            use_alpha_k_quadratic = serial_per_rank;
+#endif
+            if (use_alpha_k_quadratic && num_rep > 0 && b.rows() == Ddim_rows) {
+                Eigen::VectorXd alpha_k_quad =
+                    Eigen::VectorXd::Zero(static_cast<Eigen::Index>(n_hp));
+                const EigenMatrix x_train_pts = x.topRows(num_rep);
+                const Eigen::VectorXd alpha_E = b.head(num_rep);
+                cov_func.trainingGradientAlphaK(x_train_pts, alpha_E, b,
+                                                alpha_k_quad);
+                alpha_k_quadratic.assign(
+                    alpha_k_quad.data(),
+                    alpha_k_quad.data() + alpha_k_quad.size());
+            }
+        }
 
 #ifdef GPR_LINALG_SCALAPACK
         const int dk_n = static_cast<int>(Ddim_rows);
-        const int dk_local_rows = serial_per_rank ? 0 : _mpi_st.local_rows(dk_n);
-        const int dk_local_cols = serial_per_rank ? 0 : _mpi_st.local_cols(dk_n);
+        const int dk_local_rows =
+            serial_per_rank ? 0 : _mpi_st.local_rows(dk_n);
+        const int dk_local_cols =
+            serial_per_rank ? 0 : _mpi_st.local_cols(dk_n);
         int dk_desc[9];
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         std::vector<std::vector<double>> DKdist(
@@ -569,7 +591,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             const Index_t expected_tile_size =
                 static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
             gpr::assertMsg(tile_size == expected_tile_size,
-                           "ScaLAPACK gradient path requires tile-sized observation blocks");
+                           "ScaLAPACK gradient path requires tile-sized "
+                           "observation blocks");
 
             FieldMatrixIdx pair_dims1(1, 1), pair_dims2(1, 1);
             std::vector<Index_t> owned_obs_rows;
@@ -580,10 +603,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             const Index_t my_row = static_cast<Index_t>(_mpi_st.myrow());
             const Index_t my_col = static_cast<Index_t>(_mpi_st.mycol());
             for (Index_t obs = 0; obs < num_rep; ++obs) {
-                if (obs % proc_rows == my_row)
-                    owned_obs_rows.push_back(obs);
-                if (obs % proc_cols == my_col)
-                    owned_obs_cols.push_back(obs);
+                if (obs % proc_rows == my_row) owned_obs_rows.push_back(obs);
+                if (obs % proc_cols == my_col) owned_obs_cols.push_back(obs);
             }
 
             auto build_observation_subset =
@@ -658,8 +679,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     !transpose_field
                                         ? fields[elt](local_i, local_j)
                                         : fields[elt](local_j, local_i);
-                                Bdl[elt] +=
-                                    b(row_i_idx) * value * b(col_j_idx);
+                                Bdl[elt] += b(row_i_idx) * value * b(col_j_idx);
                             }
                         }
                     }
@@ -729,11 +749,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     for (Index_t local_i = 0; local_i < num_rep; ++local_i) {
                         const Index_t global_i = i_start + local_i;
                         const double alpha_i = b(global_i);
-                        for (Index_t local_j = 0; local_j < num_rep; ++local_j) {
+                        for (Index_t local_j = 0; local_j < num_rep;
+                             ++local_j) {
                             const Index_t global_j = j_start + local_j;
-                            const double field_value = !transpose_field
-                                                           ? field(local_i, local_j)
-                                                           : field(local_j, local_i);
+                            const double field_value =
+                                !transpose_field ? field(local_i, local_j)
+                                                 : field(local_j, local_i);
 
                             int perm_i = static_cast<int>(global_i);
                             int perm_j = static_cast<int>(global_j);
@@ -849,10 +870,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             // when serial_per_rank=false so the macro stays correct in the
             // distributed (non-local-oracle) builds.
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
-#pragma omp parallel if (serial_per_rank)                                    \
-    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                             \
-    shared(Cdl, Bdl, cov_func, invC, b, x, ind_Ddim, uDdim, x_loc_0,         \
-           DKffa, n_hp)
+#pragma omp parallel if (serial_per_rank)                                   \
+    firstprivate(x_loc_1, x_loc_2, dims1, dims2)                            \
+    shared(Cdl, Bdl, cov_func, invC, b, x, ind_Ddim, uDdim, x_loc_0, DKffa, \
+               n_hp)
 #endif
             {
                 std::vector<double> Cdl_thread(static_cast<size_t>(n_hp), 0.0);
@@ -879,11 +900,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                         accumulateBlockContribution(
-                            ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC,
-                            b, Cdl_thread[elt], Bdl_thread[elt]);
+                            ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC, b,
+                            Cdl_thread[elt], Bdl_thread[elt]);
                         accumulateBlockContribution(
-                            ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC,
-                            b, Cdl_thread[elt], Bdl_thread[elt], true);
+                            ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC, b,
+                            Cdl_thread[elt], Bdl_thread[elt], true);
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
                             invC, b, Cdl_thread[elt], Bdl_thread[elt]);
@@ -941,8 +962,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             }
 #endif
 
-            for (Index_t elt = 0; elt < n_hp; ++elt)
-                *(gdata.data() + elt) = 0.5 * (Cdl[elt] - Bdl[elt]);
+            for (Index_t elt = 0; elt < n_hp; ++elt) {
+                const double quad_term =
+                    alpha_k_quadratic.empty()
+                        ? Bdl[elt]
+                        : alpha_k_quadratic[static_cast<size_t>(elt)];
+                *(gdata.data() + elt) = 0.5 * (Cdl[elt] - quad_term);
+            }
         }
         gpr::field::appendRows(gprior, gprior_cf);
     }
@@ -956,7 +982,8 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     FieldMatrixIdx dims1, dims2;
     FieldMatrixd block_first, block_second;
-    const Index_t number_of_rep_indices = getNumberOfRepetitiveIndices(ind_Ddim);
+    const Index_t number_of_rep_indices =
+        getNumberOfRepetitiveIndices(ind_Ddim);
 
     x_loc_0.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
     x_loc_0.setZero();
@@ -980,8 +1007,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
         _mpi_np = _mpi_st.nprocs();
     }
     int _mpi_blk = 0;
-#define GPR_OWN_BLOCK() \
-    (serial_per_rank || (_mpi_blk++ % _mpi_np == _mpi_rank))
+#define GPR_OWN_BLOCK() (serial_per_rank || (_mpi_blk++ % _mpi_np == _mpi_rank))
 #else
 #define GPR_OWN_BLOCK() true
 #endif
@@ -1001,8 +1027,10 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
         extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
         if (GPR_OWN_BLOCK()) {
-            sexpat_cov_func->calculateDirectionalCovarianceMatrixWithDerivatives(
-                x_loc_1, x_loc_0, dims1, direction, block_first, block_second);
+            sexpat_cov_func
+                ->calculateDirectionalCovarianceMatrixWithDerivatives(
+                    x_loc_1, x_loc_0, dims1, direction, block_first,
+                    block_second);
             if (block_first.size() != 0) {
                 assignBlockToMatrix(ind_Ddim, ind_Ddim, uDdim[n], 0,
                                     block_first, first);
@@ -1050,8 +1078,9 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && _mpi_np > 1) {
-        MPI_Allreduce(MPI_IN_PLACE, first.data(), static_cast<int>(first.size()),
-                      MPI_DOUBLE, MPI_SUM, linalg::ScalapackState::instance().world_comm());
+        MPI_Allreduce(MPI_IN_PLACE, first.data(),
+                      static_cast<int>(first.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
         MPI_Allreduce(MPI_IN_PLACE, second.data(),
                       static_cast<int>(second.size()), MPI_DOUBLE, MPI_SUM,
                       linalg::ScalapackState::instance().world_comm());
@@ -1104,8 +1133,8 @@ inline SexpatCF& GaussianProcessRegression::getSexpAtCovarianceFunction()
     return *sexpat_cov_func;
 }
 
-inline const SexpatCF&
-GaussianProcessRegression::getSexpAtCovarianceFunction() const
+inline const SexpatCF& GaussianProcessRegression::getSexpAtCovarianceFunction()
+    const
 {
     return *sexpat_cov_func;
 }
