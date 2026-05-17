@@ -477,6 +477,10 @@ public:
     inline void setLengthScale(double value);
 
     inline void setConfInfo(const AtomsConfiguration& value);
+    [[nodiscard]] const AtomsConfiguration& getConfInfo() const noexcept
+    {
+        return conf_info;
+    }
 
     /**
      * @brief Set  parameters of \e this covariance function  using the provided
