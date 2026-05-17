@@ -239,6 +239,16 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         }
     }
 
+    // Index blocks by (block_n, block_m) so the gradient walk can find
+    // cached geometry per block without linear scan.
+    out.block_index_by_nm.clear();
+    for (std::size_t i = 0; i < out.blocks.size(); ++i) {
+        const auto& blk = out.blocks[i];
+        out.block_index_by_nm[{blk.block_n, blk.block_m}] = i;
+    }
+    out.n_pairtypes =
+        static_cast<Index_t>(out.shared_distance_neg_per_pt.size());
+
     out.valid = true;
     return true;
 }

@@ -313,6 +313,54 @@ public:
         FieldMatrixd& out) const;
 
     /**
+     * @brief Geometry-path replacement for calculateGradOfCovMatrix.
+     * Produces DKff[0] = K (truncated kernel), DKff[1+pt] = K *
+     * inv_l_pt^2 * shared_distance_neg[pt] (== -K * dist_pt_actual in the
+     * legacy negated sign convention). Scalar-length case collapses to a
+     * single DKff[1] entry that sums across pairtypes.
+     */
+    [[nodiscard]] bool calculateGradOfCovMatrixFromGeometry(
+        const FieldMatrixd& shared_kernel,
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta,
+        std::vector<FieldMatrixd>& DKff) const;
+
+    /**
+     * @brief Geometry-path replacement for
+     * calculateGradOfCovMatrixWithDerivatives (Kdf block dK).
+     *
+     * The Kdf block geometry (built once at unit lengthscale and stored in
+     * @p geometry with derivative_options=D1) gives the per-pairtype d1
+     * fields. DKff[0] = Kdf(theta) (== evaluateCrossBlockGeometryWithSharedKernel
+     * with options=D1). DKff[1+pt] is dKdf/dloglength_pt; the algebra
+     * matches the live calculateGradOfCovMatrixWithDerivatives (DK_pt[pt]
+     * = magnSigma2 * exp * (-D1_pt[pt] + 0.5 * D1[n] * dist_pt[pt])) with
+     * D1_pt being the per-pairtype gradient at unit lengthscale and D1
+     * being the lengthscale-weighted sum across pairtypes.
+     */
+    [[nodiscard]] bool calculateGradOfCovMatrixWithDerivativesFromGeometry(
+        const CrossBlockGeometry& geometry,
+        const FieldMatrixd& shared_kernel,
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta,
+        std::vector<FieldMatrixd>& DKff) const;
+
+    /**
+     * @brief Geometry-path replacement for
+     * calculateGradOfCovMatrixWithDerivatives2 (D and Kdf2 blocks).
+     *
+     * Same shape as the original: DKff[0] is the block value at theta
+     * (== evaluateCrossBlockGeometryWithSharedKernel options=D1|D2|D12),
+     * DKff[1+pt] is the derivative wrt loglength_pt.
+     */
+    [[nodiscard]] bool calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+        const CrossBlockGeometry& geometry,
+        const FieldMatrixd& shared_kernel,
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta,
+        std::vector<FieldMatrixd>& DKff) const;
+
+    /**
      * @brief Apply a cross-block geometry directly to a vector.
      *
      * When @p transpose_field is false, computes
