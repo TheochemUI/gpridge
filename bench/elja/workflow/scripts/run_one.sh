@@ -111,6 +111,15 @@ DIAG_DIR="$REPO/bench/elja/diag_logs"
 mkdir -p "$DIAG_DIR"
 DIAG_LOG="$DIAG_DIR/${SYSTEM}_${CFG}_np${RANKS}_trial${TRIAL}_job${SLURM_JOB_ID:-NA}.log"
 
+# Snakemake's slurm executor wraps the rule shell in 'srun -n 1
+# --cpus-per-task=C python -m snakemake' which sets SLURM_NTASKS=1 for
+# this process. PRRTE (mpirun's runtime) reads SLURM_NTASKS to size
+# the allocation, sees 1, and refuses any -np>1 launch. Unsetting
+# the step-scoped SLURM_NTASKS makes PRRTE re-detect via the parent
+# sbatch's SLURM_JOB_NUM_NODES + SLURM_JOB_CPUS_PER_NODE, which
+# correctly report the full N-task allocation reserved by the rule.
+unset SLURM_NTASKS SLURM_TASKS_PER_NODE SLURM_NPROCS SLURM_STEP_NUM_TASKS
+
 START_NS=$(date +%s%N)
 # Run under pixi env so the binary's runtime deps (libtorch ABI, MPI libs)
 # match what was used at build time. setsid + a kill-after timer is what
