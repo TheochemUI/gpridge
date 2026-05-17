@@ -28,7 +28,7 @@ class GPNEB:
         The shared GP surrogate. Carries the uncertainty configuration and
         accumulates observations from this run; pass the SAME instance
         to a downstream `GPDimer` for warm-started refinement. Must be
-        constructed BEFORE the driver:
+        constructed before the driver. For example::
 
             from gpr_optim.gp import GaussianProcess
             gp = GaussianProcess(
