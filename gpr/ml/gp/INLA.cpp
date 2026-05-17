@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 
 namespace gpr {
 
@@ -185,7 +186,13 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         double phi_iter = 0.0;
         Eigen::VectorXd gradient_iter(p);
         EnergyAndGradient eg(phi_iter, gradient_iter);
-        evaluateEnergyAndGradient(theta, x, x_ind, y, eg);
+        // Route through the geometry-handle trampoline when a
+        // TrainingGeometryGuard is installed (computeInlaPosteriorMode is
+        // called from the INLA hyperparameter driver that wraps the call
+        // in such a guard). The trampoline forwards to
+        // evaluateEnergyAndGradientFromGeometry, falling back to the live
+        // path when no guard is active.
+        evaluateEnergyAndGradientViaActiveGeometry(theta, x, x_ind, y, eg);
         if (!std::isfinite(phi_iter) || !is_decomposed_succesfully ||
             eg.gradient.size() != p || !eg.gradient.allFinite()) {
             return false;
@@ -323,10 +330,27 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
                                         optimization_observation.R);
     }
 
+    // Install the same per-outer-iter geometry handle the SCG driver
+    // uses (Optimize.cpp). The INLA BFGS-Newton mode finder also
+    // evaluates the marginal log likelihood + gradient repeatedly at
+    // fixed training inputs, so the K-assembly and dK/dtheta
+    // geometry-handle dispatch in evaluateEnergyAndGradient applies
+    // identically. computeInlaPosteriorMode calls evaluateEnergyAnd-
+    // Gradient through opt_energy_and_gradient.
+    TrainingKernelGeometry inla_geom;
+    const bool inla_geom_ready =
+        prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices, inla_geom);
+    std::optional<TrainingGeometryGuard> inla_geom_guard;
+    if (inla_geom_ready) {
+        inla_geom_guard.emplace(*this, inla_geom);
+    }
+
     Eigen::VectorXd theta_mode;
     const bool mode_ok = computeInlaPosteriorMode(opt_R_matrix, opt_R_indices,
                                                   opt_energy_and_gradient,
                                                   theta_mode);
+
+    inla_geom_guard.reset();
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->clearDistanceCache();
