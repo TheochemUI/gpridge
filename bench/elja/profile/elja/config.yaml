@@ -18,6 +18,15 @@ default-resources:
   - slurm_extra="'--export=ALL'"
   # Snakemake writes stdout/stderr under .snakemake/slurm_logs/ by default.
 
-# Conservative per-job log layout. Comment out if you prefer the default.
-# cluster-cancel: scancel
-# cluster-cancel-nargs: 1000
+# Allocate ~32 cores per job total: tasks * cpus_per_task = 32 across
+# the rank-count grid. Each Elja compute node (96 cores) hosts three
+# concurrent jobs side-by-side. libtorch stays single-threaded per the
+# determinism fix (see vault Elja_Bench_Infrastructure note); the
+# extra cpus_per_task heads off OS-noise jitter without changing the
+# trajectory.
+set-resources:
+  run_one_trial:
+    tasks: "lambda wildcards: int(wildcards.ranks)"
+    cpus_per_task: "lambda wildcards: max(1, 32 // int(wildcards.ranks))"
+    mem_mb: 120000
+    slurm_partition: "any_cpu"
