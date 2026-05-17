@@ -58,10 +58,6 @@ rule run_one_trial:
         mem_mb=config["resources"]["default_mem_mb"],
         runtime=config["resources"]["default_runtime"],
         slurm_partition="any_cpu",
-        # Force tasks onto one node so PRRTE sees a contiguous
-        # allocation; nodes=1 is already in default-resources but
-        # ntasks-per-node here makes the placement constraint hard.
-        slurm_extra=lambda wc: f"'--nodes=1 --ntasks-per-node={int(wc.ranks)}'",
     shell:
         # The wrapper handles LD_LIBRARY_PATH (torch/metatensor/vesin),
         # OMP_NUM_THREADS pinning, mpirun launch, log parsing.
