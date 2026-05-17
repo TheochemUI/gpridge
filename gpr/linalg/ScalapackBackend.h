@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 #include "ScalapackState.h"
@@ -52,6 +54,54 @@ void pdtran_(const int* m, const int* n, const double* alpha,
 
 namespace gpr {
 namespace linalg {
+
+// Hard-fail when a distributed solve is asked to rebuild its
+// Cholesky cache from a dense L matrix that has been resized to
+// 0x0 by an earlier distributed factorisation. The recovery
+// branch in forward_solve / back_solve / forward_solve_*_distributed
+// (cache invalid OR cached_n != m) calls
+// ~ScalapackState::scatter(L, m, m, desc)~, which on rank 0 passes
+// ~global_data = &dummy~ when ~L.size() == 0~ but tells Cpdgemr2d
+// the global block is ~m x m~. Cpdgemr2d then walks off the
+// stack-allocated ~dummy~ pointer -- segfault inside the BLACS
+// redistribution.
+//
+// The legitimate reach into this branch is a caller that knows
+// the cache is stale and provides a fresh dense L (e.g. unit
+// tests calling forward_solve on a hand-built L). The illegitimate
+// reach is a caller whose dense L was overwritten by
+// ~cholesky_distributed~ on a different GP instance (e.g. OCINEB's
+// internal AtomicDimer GP trains, mutates the singleton cache to
+// its own size, then control returns to the NEB GP whose dense L
+// is 0x0). The legitimate path keeps L; the illegitimate path
+// aborts here with a diagnostic instead of segfaulting deeper in
+// Cpdgemr2d.
+//
+// Why abort instead of silently rebuild: rebuilding from R_matrix
+// requires a full pdpotrf, but the L this function takes is the
+// raw factor -- we have no R_matrix in scope. Returning a zero or
+// junk solution silently corrupts the variance computation, which
+// is the bug class the abort is meant to prevent. The fix is at
+// the call site (refresh the cache via decomposeCovarianceMatrix
+// before the next solve), not here.
+inline void requireRebuildableDenseL(const EigenMatrix& L, int m,
+                                     const char* fn)
+{
+    if (L.rows() != 0 && L.cols() != 0) return;
+    auto& st = ScalapackState::instance();
+    if (st.is_root()) {
+        std::fprintf(
+            stderr,
+            "[gpr::linalg::%s] cache miss with empty dense L: "
+            "requested m=%d, cached_n=%d, has_cached_L=%d. "
+            "Upstream cholesky_distributed resized this->L to 0x0 "
+            "and the cache now belongs to a different GP instance. "
+            "Caller must refresh the model (e.g. updateModelWithFullData "
+            "or refreshCovarianceCache) before this solve.\n",
+            fn, m, st.cached_n(), st.has_cached_L() ? 1 : 0);
+    }
+    std::abort();
+}
 
 inline void ordered_sum_bcast(double* data, int count)
 {
@@ -134,6 +184,7 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
     const int ncols = static_cast<int>(B.cols());
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m, "forward_solve_mat");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -155,6 +206,7 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     const int ncols = static_cast<int>(B.cols());
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m, "back_solve_mat");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -178,6 +230,8 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     const int ncols = static_cast<int>(B.cols());
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m,
+                                 "forward_solve_mat_colwise_squared_norm");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -223,6 +277,8 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     auto& st = ScalapackState::instance();
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(
+            L, m, "forward_solve_mat_colwise_squared_norm_distributed");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -269,6 +325,7 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     const int m = static_cast<int>(b.size());
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m, "forward_solve");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -292,6 +349,7 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     const int m = static_cast<int>(b.size());
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m, "back_solve");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -316,6 +374,7 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
     const int ncols = static_cast<int>(B.cols());
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(L, m, "trace_cholesky_solve_scalapack");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -370,6 +429,8 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
     auto& st = ScalapackState::instance();
 
     if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(
+            L, m, "trace_cholesky_solve_scalapack_distributed_local");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
