@@ -503,7 +503,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             v = Eigen::VectorXd::Zero(initial.size());
         }
         const double quickmin_dt = 0.02;
-        const double quickmin_max_step = 0.04;
+        // Trust-region state (Conn-Gould-Toint 2000, Chapter 6).
+        // The inner QuickMin step is bounded by trust_radius, which
+        // adapts each outer iter via the agreement ratio
+        //   rho_t = (oracle force drop) / (surrogate force drop)
+        // computed at the worst image. Bounds + constants are the
+        // textbook defaults; oracle-gradient fallback handles the
+        // GP-min-trap case where the inner loop converges in 0
+        // steps but the oracle disagrees (e.g. baker_17_claisen
+        // 2026-05-17). Full formulation in vault
+        // GPNEB_TrustRegion_Formulation_2026_05_17.org.
+        double trust_radius = 0.04;
+        const double trust_radius_min = 0.002;
+        const double trust_radius_max = 0.5;
+        const double tr_eta_1 = 0.25;    // shrink if rho < eta_1
+        const double tr_eta_2 = 0.75;    // expand if rho > eta_2
+        const double tr_gamma_1 = 0.25;  // shrink factor
+        const double tr_gamma_2 = 2.0;   // expand factor
+        const int oracle_fallback_cap = 10;
+        int oracle_fallback_steps_taken = 0;
+        double prev_oracle_F_worst = -1.0;  // sentinel: no history yet
+        double prev_gp_F_worst = -1.0;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -571,7 +591,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     pre_step_positions[i] = path.image(i).positions;
                 }
                 applyQuickMinStep(path, velocities, quickmin_dt,
-                                  quickmin_max_step);
+                                  trust_radius);
                 trust_stop_idx = rejectUntrustedStep(path, pre_step_positions,
                                                      trust, trust_threshold);
                 if (trust_stop_idx > 0) break;
@@ -801,6 +821,67 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double max_oracle_force = path.nebForce(worst_idx).norm();
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
+
+            // Trust-region update (Conn-Gould-Toint Algorithm 6.1.1).
+            // Compute agreement ratio rho between the surrogate's
+            // predicted force drop (max_inner = post-QuickMin GP
+            // force) and the oracle's observed force drop
+            // (max_oracle_force at the same worst image). Adapt
+            // trust_radius based on rho; on the GP-min trap (inner
+            // converged in 0 steps but oracle says we're not at the
+            // saddle) take a steepest-descent step on the oracle
+            // gradient as a sufficient-decrease fallback.
+            if (prev_oracle_F_worst >= 0.0) {
+                const double num = prev_oracle_F_worst - max_oracle_force;
+                const double den = prev_gp_F_worst - max_inner;
+                const double rho =
+                    (std::abs(den) > 1e-12) ? num / den : 0.0;
+                const bool at_boundary =
+                    (max_inner > 0.0) &&
+                    (trust_radius < quickmin_dt * 100.0);  // soft
+                if (rho < tr_eta_1) {
+                    trust_radius = std::max(trust_radius * tr_gamma_1,
+                                            trust_radius_min);
+                } else if (rho > tr_eta_2 && at_boundary) {
+                    trust_radius = std::min(trust_radius * tr_gamma_2,
+                                            trust_radius_max);
+                }
+            }
+            // GP-min trap fallback: surrogate says "no descent
+            // direction here" (inner=0, GP at a fixed point) but
+            // oracle reports nonzero force. Take an SD step on the
+            // oracle gradient at the worst image, capped at the
+            // current trust radius. Capped occurrences-per-run so a
+            // pathological case can't infinite-loop on fallbacks.
+            if (inner == 0 && max_oracle_force > config.conv_tol &&
+                oracle_fallback_steps_taken < oracle_fallback_cap) {
+                const Eigen::VectorXd& g_at_worst =
+                    path.image(worst_idx).gradient;
+                const double gn = g_at_worst.norm();
+                if (gn > 1e-12) {
+                    path.image(worst_idx).positions -=
+                        (trust_radius / gn) * g_at_worst;
+                    for (auto& v : velocities) v.setZero();
+                    oracle_fallback_steps_taken++;
+                    int log_rank4 = 0;
+#ifdef GPR_HAVE_MPI
+                    int up4 = 0;
+                    MPI_Initialized(&up4);
+                    if (up4) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank4);
+#endif
+                    if (config.verbose && log_rank4 == 0) {
+                        std::cout << "[gp_oie] oracle-fallback step "
+                                  << oracle_fallback_steps_taken << "/"
+                                  << oracle_fallback_cap
+                                  << " on image " << worst_idx
+                                  << " |g_oracle|=" << gn
+                                  << " trust_radius=" << trust_radius
+                                  << std::endl;
+                    }
+                }
+            }
+            prev_oracle_F_worst = max_oracle_force;
+            prev_gp_F_worst = max_inner;
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
             // Variance-gate has a force-convergence override: the
