@@ -932,16 +932,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // lower; reassigning each iter moves the target image
             // around the saddle ridge and prevents convergence.
 
-            // Per-outer-iter hook (e.g. OCINEB MMF burst). Fires
-            // only once ci_active is true and ci_image_idx is
-            // latched, so the hook always sees a meaningful CI
-            // image to refine. The hook may mutate
-            // path.image(ci_image_idx) and the session; setting
-            // ~hook_converged~ breaks the outer loop.
-            if (config.outer_iter_hook && ci_active && session &&
-                ci_image_idx > 0 && ci_image_idx < path.numImages() - 1) {
+            // Per-outer-iter hook (e.g. OCINEB MMF burst). The hook
+            // gets the latched CI image when Phase 2 is active,
+            // otherwise the current highest-energy intermediate.
+            // Gating on ci_active prevented OCINEB from firing on
+            // cells whose chain variance never falls below
+            // unc_convergence (variance pinned at the kernel scale),
+            // so the MMF safety net never engaged and the NEB
+            // outer loop ran to its iteration cap with no progress.
+            // OCINEB's own ci_stability_count + ciStabilityCounter
+            // suppress spurious bursts when the high-E image is
+            // moving around; the hook also no-ops silently when
+            // the target image's gradient has not been oracle'd
+            // (conv_force = infinity in that path).
+            const int hook_ci_idx =
+                (ci_active && ci_image_idx > 0)
+                    ? ci_image_idx
+                    : path.highestEnergyImageIndex();
+            if (config.outer_iter_hook && session &&
+                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
                 bool hook_converged = false;
-                config.outer_iter_hook(path, ci_image_idx, outer,
+                config.outer_iter_hook(path, hook_ci_idx, outer,
                                        *session, hook_converged);
                 if (hook_converged) {
                     result.converged = true;
