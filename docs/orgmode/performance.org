@@ -149,6 +149,116 @@ cProfile.run('b.time_gp_train(40)', sort='cumulative')
 "
 #+end_src
 
+** Build-time options
+:PROPERTIES:
+:CUSTOM_ID: build-options
+:END:
+
+Performance-relevant options live in =meson_options.txt= and are set with
+=meson configure -D<name>=<value>=:
+
+| Option                       | Default | Effect                                                          |
+|------------------------------+---------+-----------------------------------------------------------------|
+| =linalg_backend=             | eigen   | =eigen= / =scalapack= / =cusolver= / =kokkos= / =stdpar=. Distributed runs need =scalapack=. |
+| =deterministic_reductions=   | true    | =true= forces Gather + long-double + Bcast for every cross-rank sum (bit-identical at any rank count). =false= falls back to =MPI_Allreduce=, faster but lets reduction-order drift produce the super-linear convergence reported in the paper. |
+| =use_openmp=                 | false   | Thread-level parallelism in distance and covariance loops.       |
+| =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with =scalapack=. |
+| =use_openblas= / =use_mkl=   | false   | Link Eigen against OpenBLAS or MKL for dense LA acceleration.    |
+| =use_highway=                | false   | Google Highway SIMD kernels for distance / covariance.           |
+| =gp_predict_via_pcg=         | false   | Replace =cholesky + forward_solve + back_solve= in predict-mean with the Wenger 2022 preconditioned CG. See the in-source dossier in =gpr/ml/gp/Predict.cpp= for the four preconditioner variants that were tried. |
+| =use_cutlass=                | false   | CUDA/CUTLASS GEMM kernels for rank-local dense products.         |
+| =use_rgpot_metatomic=        | false   | Link the metatomic / PET-MAD potential.                          |
+
+** Runtime environment gates
+:PROPERTIES:
+:CUSTOM_ID: env-gates
+:END:
+
+Per-process env vars (under =mpirun= use =-x VAR= to propagate):
+
+| Variable                       | Effect                                                                                                         |
+|--------------------------------+----------------------------------------------------------------------------------------------------------------|
+| =GPR_ALPHA_K_GG=               | Enable per-pair early alpha contraction on the predict-mean and predict-gradient kernels (Schmitz/Chmiela JPCL 2022 eq. 6). Saves the O(D^2) inner-block walk per training point. |
+| =GPR_ALPHA_K_LAPLACE=          | Extend the per-pair contraction to the Laplace slice mixture (one folded call per factor sample). Implies =GPR_ALPHA_K_GG=1= on the mean. |
+| =GPR_PROFILE_PREDICT=          | Per-process accumulator timers for the predict-mean hot path. Dumps =[predict-profile] calls=... total=... const=... sexpat=...= at exit. |
+| =GPR_PROFILE_ENERGY_SPLIT=     | Per-process accumulator timers for =evaluateEnergy=.                                                          |
+| =GPR_PROFILE_GRADIENT_SPLIT=   | Per-process accumulator timers for =evaluateGradient= (per-cov-function split).                              |
+| =GPR_PROFILE_DIMER_TIMES=      | Per-process accumulator timers for the dimer outer loop phases.                                              |
+| =GPR_LOG_I2FN=                 | Stderr trace of the distributed rank-block Cholesky append cache: one =[i2fn] append cached_n=... -> n=... count=N= per fast-path fire, one =[i2fn] miss: full pdpotrf at n=...= per fall-through. |
+| =GPR_SCALAPACK_BLOCK_SIZE=     | Override BLACS block size (default 64).                                                                       |
+| =GPR_SCALAPACK_NPROW=          | Override BLACS process-grid row count. Default is sqrt(P) with a derivative-tile-aware override at P >= 4.    |
+| =GPR_CUTLASS_PLUGIN=           | Path to a CUDA/CUTLASS plugin shared library (when =use_cutlass=true=).                                       |
+
+** Profile harnesses
+:PROPERTIES:
+:CUSTOM_ID: profile-harnesses
+:END:
+
+Ready-to-run profile pipelines as pixi tasks under the =scalapack= environment.
+Each task wraps a saddle-search or training run with a profiler attached.
+
+| Task                            | Effect                                                                                              |
+|---------------------------------+-----------------------------------------------------------------------------------------------------|
+| =install-mpip=                  | Build mpiP 3.5 into =.pixi/profilers/mpip-3.5/=.                                                    |
+| =install-tau=                   | Build TAU profiling toolkit into =.pixi/profilers/=.                                                |
+| =profile-mpi-training=          | mpiP profile of the training-MPI scaling bench (=scripts/profile_mpi_training_mpip.sh=).             |
+| =profile-mpi-training-tau=      | TAU equivalent.                                                                                     |
+| =profile-petmad-laplace=        | mpiP profile of the d016 PET-MAD path. Modes via =GPR_PETMAD_UQ_MODES= (default =laplace=; e.g. =map=, =map laplace=, =map delta=). Rank count via =GPR_PETMAD_UQ_RANKS= (default 8). Reports land in =.pixi/profilers/reports/mpip-laplace/= (override with =GPR_MPIP_OUT_DIR=). |
+| =profile-petmad-laplace-tau=    | TAU equivalent.                                                                                     |
+| =profile-rff-mpip=              | mpiP profile of the RFF + delta UQ chain (=map delta rff_512= modes by default).                    |
+| =profile-rff-tau=               | TAU equivalent.                                                                                     |
+| =profile-rff-flamegraph=        | perf + FlameGraph for the RFF path (=scripts/profile_rff_flamegraph.sh=).                            |
+| =profile-rff-roofline=          | Intel Advisor or LIKWID roofline analysis for the RFF kernels.                                       |
+| =profile-rff-cachegrind=        | Valgrind cachegrind for the RFF path.                                                               |
+| =profile-cachegrind=            | Generic cachegrind for the saddle-search hot loop (=scripts/profile_cachegrind.sh=).                 |
+
+*** Reading the mpiP report
+
+The report file is =<binary>.<np>.<pid>.1.mpiP=. Useful sections:
+
+- Lines 23-34: per-rank =AppTime / MPITime / MPI%= table. Cross-rank imbalance
+  shows up as a wide spread between rank 0 and the rest.
+- "Aggregate Time (top twenty, descending, milliseconds)" -- top MPI calls by
+  wall time aggregated across ranks. Use this to spot hot =Bcast= or =Recv=
+  sites.
+- "Aggregate Sent Message Size" -- top MPI calls by bytes sent. Use this to
+  spot collectives that move large arrays (e.g. =Reduce= of the full
+  cross-covariance for legacy round-robin assembly).
+
+To map a callsite ID back to a source location, rebuild =gprd= with debug
+symbols (=meson configure -Dbuildtype=debugoptimized=) before profiling;
+mpiP records call-stack addresses that =addr2line= resolves against the
+symbol table.
+
+*** Single-trial bench notes
+
+The default PET-MAD d016 bench (=scripts/bench_alpha_k_full.sh=) reports one
+trial per configuration. The host is shared, so single-trial wall is +/- 10%
+noise; for ranking small (<15%) improvements run with =GPR_PETMAD_UQ_REPS=5=
+and read the median. Convergence drift between MPI rank counts (the trajectory
+sometimes takes one extra outer iteration) is real and orthogonal to noise: it
+stems from the reduction-order sensitivity of the inner hyperparameter
+optimization (see =deterministic_reductions= above).
+
+*** Diagnosing where the wall went
+
+A typical PET-MAD d016 MAP run with default settings, =np=8=, on the in-tree
+reference host:
+
+- mpiP top-line: MPI ~47% of wall (=Bcast= and =Recv= dominate; the =Bcast=
+  weight is the =ordered_sum_bcast= deterministic reduction tree; toggling
+  =deterministic_reductions=false= drops ~3 seconds and recovers the
+  super-linear convergence path).
+- Predict-mean with =GPR_ALPHA_K_GG=1=: =[predict-profile]= cuts =sexpat= from
+  ~15 s to ~0.06 s per saddle search at =np=1= (98% reduction in
+  predict-mean CPU; ~25% wall reduction because PET-MAD potential
+  evaluations now dominate).
+- Distributed rank-block Cholesky append (=GPR_LOG_I2FN=1=): fires once per
+  outer iteration; the inner self-consistent hyperparameter sweep
+  invalidates the cache 5-7 times per outer iter, so per-saddle wall
+  reduction is <1%. The append is most useful with =--hyperparameter-mode
+  fixed=.
+
 * Guidelines for Performance PRs
 1. Always run ~pixi run -e python bench~ before and after changes
 2. Focus on the hot-path (distance computation, gradient evaluation, optimizer iteration)
