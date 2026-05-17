@@ -535,17 +535,18 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         const Index_t num_rep = Ddim_rows / (ind_Ddim(Ddim_rows - 1) + 1);
         std::vector<double> alpha_k_quadratic;
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-            bool use_alpha_k_quadratic = true;
+            if (num_rep > 0 && b.rows() == Ddim_rows) {
+                Eigen::VectorXd alpha_for_alpha_k = b;
 #ifdef GPR_LINALG_SCALAPACK
-            use_alpha_k_quadratic = serial_per_rank;
+                if (!serial_per_rank && hasTrainingPermutation())
+                    alpha_for_alpha_k = unpermuteTrainingVector(b);
 #endif
-            if (use_alpha_k_quadratic && num_rep > 0 && b.rows() == Ddim_rows) {
                 Eigen::VectorXd alpha_k_quad =
                     Eigen::VectorXd::Zero(static_cast<Eigen::Index>(n_hp));
                 const EigenMatrix x_train_pts = x.topRows(num_rep);
-                const Eigen::VectorXd alpha_E = b.head(num_rep);
-                cov_func.trainingGradientAlphaK(x_train_pts, alpha_E, b,
-                                                alpha_k_quad);
+                const Eigen::VectorXd alpha_E = alpha_for_alpha_k.head(num_rep);
+                cov_func.trainingGradientAlphaK(
+                    x_train_pts, alpha_E, alpha_for_alpha_k, alpha_k_quad);
                 alpha_k_quadratic.assign(
                     alpha_k_quad.data(),
                     alpha_k_quad.data() + alpha_k_quad.size());
@@ -655,6 +656,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                     }
+                    if (!alpha_k_quadratic.empty()) return;
                     // Pass 2: Bdl accumulates in the original (local_i outer,
                     // local_j inner, elt innermost) order so the floating-point
                     // sum order is byte-for-byte identical to the previous
@@ -771,7 +773,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             assign_owned_entry(
                                 dk_local, static_cast<Index_t>(perm_i),
                                 static_cast<Index_t>(perm_j), field_value);
-                            quad_accum += alpha_i * field_value * b(global_j);
+                            if (alpha_k_quadratic.empty())
+                                quad_accum +=
+                                    alpha_i * field_value * b(global_j);
                         }
                     }
                 };
@@ -946,19 +950,24 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         {
 #ifdef GPR_LINALG_SCALAPACK
             if (!serial_per_rank && _mpi_np > 1 && n_hp > 0) {
-                // Combine the Cdl (trace term) and Bdl (quadratic term)
-                // ordered_sum_bcast collectives into one. Per-element
-                // reduction order is identical to two separate bcasts because
-                // ordered_sum_bcast iterates entries by index then ranks by
-                // canonical order, so the two halves of the buffer reduce
-                // independently in the same per-element order.
-                std::vector<double> trace_and_quad(2 * n_hp);
-                std::copy_n(Cdl.data(), n_hp, trace_and_quad.data());
-                std::copy_n(Bdl.data(), n_hp, trace_and_quad.data() + n_hp);
-                linalg::ordered_sum_bcast(trace_and_quad.data(),
-                                          static_cast<int>(2 * n_hp));
-                std::copy_n(trace_and_quad.data(), n_hp, Cdl.data());
-                std::copy_n(trace_and_quad.data() + n_hp, n_hp, Bdl.data());
+                if (!alpha_k_quadratic.empty()) {
+                    linalg::ordered_sum_bcast(Cdl.data(),
+                                              static_cast<int>(n_hp));
+                } else {
+                    // Combine the Cdl (trace term) and Bdl (quadratic term)
+                    // ordered_sum_bcast collectives into one. Per-element
+                    // reduction order is identical to two separate bcasts
+                    // because ordered_sum_bcast iterates entries by index then
+                    // ranks by canonical order, so the two halves of the buffer
+                    // reduce independently in the same per-element order.
+                    std::vector<double> trace_and_quad(2 * n_hp);
+                    std::copy_n(Cdl.data(), n_hp, trace_and_quad.data());
+                    std::copy_n(Bdl.data(), n_hp, trace_and_quad.data() + n_hp);
+                    linalg::ordered_sum_bcast(trace_and_quad.data(),
+                                              static_cast<int>(2 * n_hp));
+                    std::copy_n(trace_and_quad.data(), n_hp, Cdl.data());
+                    std::copy_n(trace_and_quad.data() + n_hp, n_hp, Bdl.data());
+                }
             }
 #endif
 
