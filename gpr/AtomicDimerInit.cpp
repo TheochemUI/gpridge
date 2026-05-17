@@ -77,7 +77,15 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     atoms_config = init_atoms_config;
 
-    gpr_model->initialize(parameters, atoms_config);
+    // Self-owned path: build the GP descriptor here. External-GP path
+    // (~attachExternalGP~ was called before this): the caller has
+    // already initialised the GP from their session, and re-running
+    // ~initialize~ here would reset SCG/Cholesky scratch and the
+    // hyperparameter state the caller has been accumulating across
+    // outer iterations. Skip in that case.
+    if (owned_gpr_model_ != nullptr) {
+        gpr_model->initialize(parameters, atoms_config);
+    }
 
     transition_param.step_length = parameters.param_trans.value[0];
     transition_param.max_step_length = parameters.param_trans.value[1];

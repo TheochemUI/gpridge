@@ -55,7 +55,7 @@ inline gpr::Index_t AtomicDimer::getTotalForceCalls() const
 
 inline gpr::Index_t AtomicDimer::getTotalGPRForceCalls() const
 {
-    if (gpr_model) {
+    if (gpr_model != nullptr) {
         return gpr_model->getNumberOfPotentialCalls();
     }
     return 0;
@@ -112,7 +112,7 @@ inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
  */
 inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
 {
-    return gpr_model.get();
+    return gpr_model;
 }
 
 inline void AtomicDimer::setAtomsConfiguration(
