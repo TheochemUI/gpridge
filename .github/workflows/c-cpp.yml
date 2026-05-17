@@ -107,4 +107,4 @@ jobs:
       - name: Build and test Python bindings
         run: |
           pixi run -e python build
-          pixi run -e python test
+          pixi run -e python test-coverage
