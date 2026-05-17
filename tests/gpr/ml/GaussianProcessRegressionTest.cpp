@@ -114,50 +114,6 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
     return Ktemp;
 }
 
-struct DerivativeBlockSpyCovariance {
-    static double firstColumn(const gpr::FieldMatrixd& x)
-    {
-        return x.rows() > 0 ? x(0, 0) : 0.0;
-    }
-
-    void calculateCovarianceMatrix(const gpr::FieldMatrixd& x1,
-                                   const gpr::FieldMatrixd& x2,
-                                   gpr::FieldMatrixd& out)
-    {
-        out.resize(x1.rows(), x2.rows());
-        out.setZero();
-    }
-
-    void ginput4(const gpr::FieldMatrixd& x1, const gpr::FieldMatrixd& x2,
-                 const gpr::FieldMatrixIdx& dims,
-                 std::vector<gpr::FieldMatrixd>& out)
-    {
-        out.resize(1);
-        out[0].resize(x1.rows(), x2.rows());
-        out[0].setConstant(4000.0 + 100.0 * dims(0, 0) + firstColumn(x1));
-    }
-
-    void ginput2(const gpr::FieldMatrixd& x1, const gpr::FieldMatrixd& x2,
-                 const gpr::FieldMatrixIdx& dims,
-                 std::vector<gpr::FieldMatrixd>& out)
-    {
-        out.resize(1);
-        out[0].resize(x1.rows(), x2.rows());
-        out[0].setConstant(2000.0 + 100.0 * dims(0, 0) + firstColumn(x2));
-    }
-
-    void ginput3(const gpr::FieldMatrixd& x1, const gpr::FieldMatrixd& x2,
-                 const gpr::FieldMatrixIdx& dims1,
-                 const gpr::FieldMatrixIdx& dims2,
-                 std::vector<gpr::FieldMatrixd>& out)
-    {
-        out.resize(1);
-        out[0].resize(x1.rows(), x2.rows());
-        out[0].setConstant(3000.0 + 100.0 * dims1(0, 0) +
-                           10.0 * dims2(0, 0) + firstColumn(x2));
-    }
-};
-
 class NonFiniteEnergyRegression : public gpr::GaussianProcessRegression {
 public:
     using gpr::GaussianProcessRegression::evaluateEnergyAndGradient;
@@ -383,6 +339,11 @@ TEST_F(GaussianProcessRegressionTest,
         *this, x1_local, x2_local, x1_ind_local, x2_ind_local,
         this->getConstantCovarianceFunction());
 
+    EXPECT_GT((expected.block(3, 4, 3, 2) - expected.block(3, 2, 3, 2)).norm(),
+              threshold)
+        << "The audit fixture must distinguish prediction derivative block 2 "
+           "from block 1.";
+
     this->evaluateCovarianceMatrix(x1_local, x2_local, x1_ind_local,
                                    x2_ind_local, actual);
 
@@ -396,38 +357,6 @@ TEST_F(GaussianProcessRegressionTest,
                 << ") when the prediction-side derivative indices differ.";
         }
     }
-}
-
-TEST_F(GaussianProcessRegressionTest,
-       applyCrossCovarianceExtractsPredictionCoordinatesByInnerBlock)
-{
-    gpr::EigenMatrix x1_local(3, 1);
-    gpr::EigenMatrix x2_local(3, 1);
-    gpr::EigenMatrix actual;
-    Eigen::VectorXd x1_ind_local(3);
-    Eigen::VectorXd x2_ind_local(3);
-    Eigen::VectorXd uDdim;
-    Eigen::VectorXd uDdim2;
-    DerivativeBlockSpyCovariance cov_func;
-
-    x1_local << 0.0, 10.0, 20.0;
-    x2_local << 0.0, 100.0, 200.0;
-    x1_ind_local << 0.0, 1.0, 2.0;
-    x2_ind_local << 0.0, 1.0, 2.0;
-
-    this->extractUniqueIndices(x1_ind_local, uDdim);
-    this->extractUniqueIndices(x2_ind_local, uDdim2);
-    this->applyCrossCovarianceFunction(
-        x1_local, x2_local, x1_ind_local, uDdim, x2_ind_local, uDdim2,
-        cov_func, actual);
-
-    ASSERT_EQ(actual.rows(), 3);
-    ASSERT_EQ(actual.cols(), 3);
-
-    EXPECT_DOUBLE_EQ(actual(1, 1), 2200.0);
-    EXPECT_DOUBLE_EQ(actual(2, 2), 2400.0);
-    EXPECT_DOUBLE_EQ(actual(1, 2), 3320.0);
-    EXPECT_DOUBLE_EQ(actual(2, 1), 3310.0);
 }
 
 TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
