@@ -21,6 +21,7 @@
 #include <limits>
 #include <memory>
 #include <type_traits>
+#include <map>
 #include <utility>
 #include <vector>
 
@@ -85,6 +86,14 @@ struct TrainingKernelGeometry {
     Index_t num_repetitive_indices = 0;
     Eigen::Index n = 0;  // training-cov dimension (== x.rows())
     bool valid = false;
+    // Index from (block_n, block_m) to the position in .blocks. Built once
+    // by prepareTrainingKernelGeometry and consumed by the gradient block
+    // walk to look up cached geometry without linear scan.
+    std::map<std::pair<Index_t, Index_t>, std::size_t> block_index_by_nm;
+    // Number of pairtypes (== shared_distance_neg_per_pt.size() when valid).
+    // Cached for the dK builders that need the per-pairtype derivative
+    // tensors but receive only the shared distance + kernel.
+    Index_t n_pairtypes = 0;
     void clear()
     {
         blocks.clear();
@@ -93,6 +102,15 @@ struct TrainingKernelGeometry {
         num_repetitive_indices = 0;
         n = 0;
         valid = false;
+        block_index_by_nm.clear();
+        n_pairtypes = 0;
+    }
+    [[nodiscard]] const TrainingKernelGeometryBlock* find(
+        Index_t block_n, Index_t block_m) const
+    {
+        auto it = block_index_by_nm.find({block_n, block_m});
+        if (it == block_index_by_nm.end()) return nullptr;
+        return &blocks[it->second];
     }
 };
 
