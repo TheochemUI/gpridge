@@ -301,31 +301,6 @@ if get_option('use_openmp_local_oracle')
     endif
 endif
 
-if get_option('use_openmp_kernel_local')
-    # Carve-out OpenMP for the per-rank-local geometric kernels:
-    # aux::Distance::dist_at{,_vec,_cached_sq} and the matching
-    # aux::Gradient::calculateGradientBetween{Moving,MovingAndFrozen}Atoms.
-    #
-    # On the distributed ScaLAPACK backend these run during local-tile
-    # K-matrix assembly on each MPI rank, never inside an MPI collective.
-    # Per-process profiling on PET-MAD d016 MAP (np=1) attributes
-    # ~60% of post-alpha-K CPU to these kernels; the loops are
-    # embarrassingly parallel in the n1-dimension and benefit cleanly
-    # from intra-rank OMP threading provided OMP_NUM_THREADS is sized
-    # so that np * OMP_NUM_THREADS <= physical cores.
-    #
-    # Unlike use_openmp this carve-out does NOT pull in OMP across the
-    # rest of the code base (including the threaded BLAS used by
-    # pdpotrf/pdtrsm), so the contention concern from the
-    # use_openmp + scalapack incompatibility above does not apply.
-    gpr_optim_args += ['-DGPR_OPENMP_KERNEL_LOCAL']
-    if not get_option('use_openmp') and not get_option('use_openmp_local_oracle')
-        omp_kernel_dep = dependency('openmp', language: 'cpp',
-                                    required: true)
-        gpr_optim_deps += omp_kernel_dep
-    endif
-endif
-
 if get_option('use_highs')
     gpr_optim_args += ['-DUSE_HIGHS=TRUE']
     highs_proj = subproject('highs')
