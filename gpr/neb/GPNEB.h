@@ -83,7 +83,9 @@ struct GPNEBConfig {
                                           // as 0.1 * spring_constant
                                           // at NEBPath construction.
     bool climbing_image = true;
-    double ci_activation_tol = 0.5;   // legacy force-gate (unused now)
+    double ci_activation_tol = 0.5;   // GP-relaxed max NEB force at
+                                      // which climbing image activates.
+                                      // Matches MATLAB T_CIon_gp.
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
