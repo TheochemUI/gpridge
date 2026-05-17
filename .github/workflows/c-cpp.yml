@@ -85,7 +85,8 @@ jobs:
                 --filter main.cpp \
                 --filter main_neb.cpp \
                 --txt covdir/meson-logs/coverage.txt \
-                --xml-pretty covdir/meson-logs/coverage.xml \
+                --xml-pretty \
+                --xml covdir/meson-logs/coverage.xml \
                 --print-summary
 
       - name: Upload coverage
