@@ -577,6 +577,45 @@ NB_MODULE(_core, m) {
       .def("calculate_variance",
            &gpr::GaussianProcessRegression::calculateVariance, "observation"_a,
            "Predict variance for the given observation (in-place).")
+      .def("_predict_mean_observation",
+           &gpr::GaussianProcessRegression::calculatePotentialDispatched,
+           "observation"_a,
+           "Internal Python hook: predict mean through the configured "
+           "posterior path, mutating the supplied Observation in-place.")
+      .def("_predict_variance_observation",
+           &gpr::GaussianProcessRegression::calculateVarianceDispatched,
+           "observation"_a,
+           "Internal Python hook: predict variance through the configured "
+           "posterior path, mutating the supplied Observation in-place.")
+      .def(
+          "predict",
+          [](gpr::GaussianProcessRegression &self,
+             const gpr::EigenMatrix &positions) {
+            gpr::Observation query;
+            query.R = positions;
+            query.E = gpr::FieldMatrixd::Zero(positions.rows(), 1);
+            query.G = gpr::FieldMatrixd::Zero(positions.rows(),
+                                              positions.cols());
+            self.calculatePotentialDispatched(query);
+            return nb::make_tuple(query.E, query.G);
+          },
+          "positions"_a,
+          "Predict energy and gradient arrays for row-major coordinates.")
+      .def(
+          "predict_variance",
+          [](gpr::GaussianProcessRegression &self,
+             const gpr::EigenMatrix &positions) {
+            gpr::Observation query;
+            query.R = positions;
+            query.E = gpr::FieldMatrixd::Zero(positions.rows(), 1);
+            query.G = gpr::FieldMatrixd::Zero(positions.rows(),
+                                              positions.cols());
+            self.calculateVarianceDispatched(query);
+            return nb::make_tuple(query.E, query.G);
+          },
+          "positions"_a,
+          "Predict energy and gradient variance arrays for row-major "
+          "coordinates.")
       .def_prop_ro("failed_optimizer",
                    &gpr::GaussianProcessRegression::failedOptim,
                    "True if the hyperparameter optimizer failed to converge.")

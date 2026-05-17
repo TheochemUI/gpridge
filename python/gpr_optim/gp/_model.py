@@ -22,7 +22,8 @@ runs is a no-op restart.
 """
 from __future__ import annotations
 
-from typing import Iterable, List, Optional, Sequence, Tuple
+from dataclasses import dataclass
+from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -33,6 +34,26 @@ try:
     _CALC_BASE = _AseCalculator
 except ImportError:  # pragma: no cover
     _CALC_BASE = object
+
+
+@dataclass(frozen=True)
+class Prediction:
+    """Energy/force prediction plus optional uncertainty moments.
+
+    Forces follow ASE's sign convention. Variance fields use the GP core's
+    predictive variance for energy and force components.
+    """
+
+    energy: float
+    forces: np.ndarray
+    energy_variance: Optional[float] = None
+    force_variance: Optional[np.ndarray] = None
+
+    @property
+    def energy_std(self) -> Optional[float]:
+        if self.energy_variance is None:
+            return None
+        return float(np.sqrt(max(self.energy_variance, 0.0)))
 
 
 class GaussianProcess(_CALC_BASE):
@@ -60,6 +81,10 @@ class GaussianProcess(_CALC_BASE):
         self,
         *,
         chain=None,
+        uncertainty: Optional[str] = None,
+        use_delta: bool = False,
+        rff_features: int = 0,
+        hyperparameters: str = "scg",
         template_atoms=None,
         gpr_params: Optional[dict] = None,
     ):
@@ -67,9 +92,13 @@ class GaussianProcess(_CALC_BASE):
             super().__init__()
 
         from gpr_optim._api import default_gpr_parameters
-        from gpr_optim.surrogate import Surrogate
 
-        self.chain = chain or Surrogate.map()
+        self.chain = chain or self._chain_from_options(
+            uncertainty=uncertainty,
+            use_delta=use_delta,
+            rff_features=rff_features,
+            hyperparameters=hyperparameters,
+        )
         self._gpr_params = gpr_params or default_gpr_parameters()
         self._template_atoms = (
             template_atoms.copy() if template_atoms is not None else None
@@ -85,7 +114,57 @@ class GaussianProcess(_CALC_BASE):
         self._atoms_config = None
         self._is_fit = False
 
+    @staticmethod
+    def _chain_from_options(
+        *,
+        uncertainty: Optional[str],
+        use_delta: bool,
+        rff_features: int,
+        hyperparameters: str,
+    ):
+        from gpr_optim.surrogate import Surrogate
+
+        mode = (uncertainty or "map").lower().replace("_", "-")
+        if mode in ("map", "fast", "none"):
+            chain = Surrogate.map()
+        elif mode in ("laplace", "laplace-slice", "slice", "production"):
+            chain = Surrogate.laplace_slice()
+        elif mode in ("bma", "eb", "svgd"):
+            chain = Surrogate(uncertainty_mode=mode)
+        else:
+            raise ValueError(
+                "unknown uncertainty mode "
+                f"{uncertainty!r}; use 'map', 'laplace', 'bma', "
+                "'eb', or 'svgd'"
+            )
+
+        if use_delta:
+            chain = chain.delta()
+        if rff_features:
+            chain = chain.rff(int(rff_features))
+
+        hopt = hyperparameters.lower().replace("_", "-")
+        if hopt == "hyperparameter-inla":
+            hopt = "inla"
+        chain = chain.with_hyperparameter_mode(hopt)
+        return chain
+
     # ---- Trainable-model API ---------------------------------------
+
+    def observe(self, atoms, *, energy=None, forces=None) -> "GaussianProcess":
+        """Append an ASE geometry to the training set.
+
+        If *energy* and *forces* are supplied, no calculator is queried.
+        Otherwise the values are read from ``atoms`` using ASE's standard
+        ``get_potential_energy()`` and ``get_forces()`` calls.
+        """
+        if energy is None and forces is None:
+            self.add_observation(atoms)
+        elif energy is not None and forces is not None:
+            self.add_evaluated_observation(atoms, energy, forces)
+        else:
+            raise ValueError("energy and forces must be supplied together")
+        return self
 
     def add_observation(self, atoms) -> None:
         """Append (positions, energy, forces) from an ASE Atoms object.
@@ -117,17 +196,15 @@ class GaussianProcess(_CALC_BASE):
             (-np.asarray(forces, dtype=np.float64)).reshape(-1)
         )
 
-    def fit_from_atoms(self, atoms_list: Sequence) -> None:
+    def fit_from_atoms(self, atoms_list: Sequence) -> "GaussianProcess":
         """Convenience: ``add_observation`` for each + ``fit``.
 
         Each Atoms in the iterable must already have been evaluated by
         the oracle Calculator (i.e. ``get_potential_energy`` returns).
         """
-        for atoms in atoms_list:
-            self.add_observation(atoms)
-        self.fit()
+        return self.fit(atoms_list)
 
-    def fit(self) -> None:
+    def fit(self, atoms_list: Optional[Sequence] = None) -> "GaussianProcess":
         """Refit hyperparameters on the accumulated observations.
 
         Cache-free: re-creates the underlying GP each call so flipping
@@ -139,6 +216,10 @@ class GaussianProcess(_CALC_BASE):
             Observation,
             initialize_atoms_config,
         )
+
+        if atoms_list is not None:
+            for atoms in atoms_list:
+                self.observe(atoms)
 
         if not self._positions:
             raise RuntimeError(
@@ -191,6 +272,7 @@ class GaussianProcess(_CALC_BASE):
 
         self._gp = gp
         self._is_fit = True
+        return self
 
     def to_observation(self):
         """Materialise accumulated training rows as a core Observation."""
@@ -217,6 +299,26 @@ class GaussianProcess(_CALC_BASE):
 
     def predict(self, atoms) -> Tuple[float, np.ndarray]:
         """Return (energy, forces) predicted by the GP at ``atoms``."""
+        result = self._predict_energy_forces(atoms)
+        return result.energy, result.forces
+
+    def predict_with_uncertainty(self, atoms) -> Prediction:
+        """Return energy, forces, and predictive variance for ``atoms``."""
+        result = self._predict_energy_forces(atoms)
+        energy_variance, force_variance = self._variance_arrays(atoms)
+        return Prediction(
+            energy=result.energy,
+            forces=result.forces,
+            energy_variance=energy_variance,
+            force_variance=force_variance,
+        )
+
+    def uncertainty(self, atoms) -> float:
+        """Return the predictive energy variance for ``atoms``."""
+        energy_variance, _ = self._variance_arrays(atoms)
+        return energy_variance
+
+    def _empty_query_observation(self, atoms):
         if not self._is_fit:
             raise RuntimeError(
                 "GP not fit yet; call add_observation()+fit() first"
@@ -227,28 +329,26 @@ class GaussianProcess(_CALC_BASE):
         obs.R = atoms.get_positions().reshape(1, -1).astype(np.float64)
         obs.E = np.zeros((1, 1), dtype=np.float64)
         obs.G = np.zeros((1, 3 * n_atoms), dtype=np.float64)
-        self._gp.calculate_potential(obs)
+        return obs
+
+    def _predict_energy_forces(self, atoms) -> Prediction:
+        obs = self._empty_query_observation(atoms)
+        self._gp._predict_mean_observation(obs)
         e = float(obs.E[0, 0])
         # GP returns gradient; ASE convention is force = -gradient
-        forces = -obs.G.reshape(n_atoms, 3)
-        return e, forces
+        forces = -obs.G.reshape(len(atoms), 3)
+        return Prediction(energy=e, forces=forces)
 
     def get_variance(self, atoms) -> float:
         """Return predictive variance at ``atoms``. Routes through the
         layered-chain variance arm (MAP within-sample, INLA-Delta when
         configured, etc.)."""
-        if not self._is_fit:
-            raise RuntimeError(
-                "GP not fit yet; call add_observation()+fit() first"
-            )
-        from gpr_optim._core import Observation
-        n_atoms = len(atoms)
-        obs = Observation()
-        obs.R = atoms.get_positions().reshape(1, -1).astype(np.float64)
-        obs.E = np.zeros((1, 1), dtype=np.float64)
-        obs.G = np.zeros((1, 3 * n_atoms), dtype=np.float64)
-        self._gp.calculate_variance(obs)
-        return float(obs.E[0, 0])
+        return self.uncertainty(atoms)
+
+    def _variance_arrays(self, atoms) -> Tuple[float, np.ndarray]:
+        obs = self._empty_query_observation(atoms)
+        self._gp._predict_variance_observation(obs)
+        return float(obs.E[0, 0]), np.asarray(obs.G).reshape(len(atoms), 3)
 
     # ---- ASE Calculator protocol -----------------------------------
 

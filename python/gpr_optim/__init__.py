@@ -81,7 +81,7 @@ from gpr_optim._adapters import (
 
 # Public class-based API
 from gpr_optim.surrogate import Surrogate
-from gpr_optim.gp import GaussianProcess
+from gpr_optim.gp import GaussianProcess, Prediction
 from gpr_optim.neb import GPNEB
 from gpr_optim.dimer import GPDimer
 
@@ -92,6 +92,7 @@ from gpr_optim._calculator import GPRCalculator
 __all__ = [
     # New class-based API (preferred)
     "GaussianProcess",
+    "Prediction",
     "GPDimer",
     "GPNEB",
     "Surrogate",
