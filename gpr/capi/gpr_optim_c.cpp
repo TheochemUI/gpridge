@@ -1055,13 +1055,16 @@ int gpr_dimer_search(
     } else if (config->variance_accept_tau_relative <= 0.0 &&
                config->variance_accept_tau <= 0.0 &&
                config->uncertainty_mode == 5 &&
-               config->use_psis_laplace != 0) {
-        // Auto-enable the variance gate at the PSIS / INLA-Delta
-        // bench-validated value of 1e-5 (mirrors main.cpp's auto-
-        // enable). The PSIS sampler + tau_rel=1e-5 pair is the
-        // bench-validated configuration; INLA-Delta inherits it.
-        // Caller can opt out by setting variance_accept_tau_relative
-        // to a small positive number (e.g. 1e-12) to leave the gate
+               (config->use_psis_laplace != 0 ||
+                config->use_delta_method != 0)) {
+        // Auto-enable the variance gate at the bench-validated value
+        // of 1e-5 whenever a laplace-slice arm with a calibrated
+        // variance estimator is selected (PSIS importance sampling
+        // OR the analytical delta-method). PET-MAD d016 np=1 bench
+        // (2026-05-17): LSLICE+DELTA hits 0.75x MAP+SCG wall at this
+        // gate threshold; PSIS arm gets the same gate by parity.
+        // Caller opts out by setting variance_accept_tau_relative to
+        // a small positive number (e.g. 1e-12) to leave the gate
         // numerically off.
         dimer.setVarianceAcceptTauRelative(1.0e-5);
     }

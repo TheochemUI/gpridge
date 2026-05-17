@@ -497,24 +497,26 @@ int main(int argc, char** argv)
                cli.uncertainty_mode &&
                (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
                 std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
-        // Auto-enable the variance gate at the PSIS-validated relative
-        // threshold of 1e-5. Multi-rep PET-MAD d016 np=16 (4 reps)
-        // shows the (PSIS sampler + tau_rel = 1e-5) pair gives
-        // bit-stable endpoint -7.18459 eV vs MAP -7.18389 eV, so
-        // -0.7 meV drift, at 12.0s wall vs MAP 11.0s = 1.09x baseline,
-        // skipping ~50% of accurate force evaluations (n_img 9 vs
-        // 18). Slice sampler at the same threshold drifts -13.8 meV
-        // (-7.19771 eV); PSIS at tau=1e-4 drifts -6.7 meV. The
-        // (sampler, threshold) pair matters: tightening the gate to
-        // 1e-5 with the PSIS sampler specifically gives the
-        // publishable headline. Vault notes
-        // PSIS_Laplace_Design_2026_05.org and
-        // INLA_Delta_Design_2026_05.org (the delta-method variant
-        // shares the same gate threshold; the per-call cost of the
-        // delta variance is O(p N n_q) so the gate's eval-skip
-        // savings translate to wall directly without a per-call
-        // sampling burst eating them). Override by setting
-        // --variance-accept-tau-relative explicitly.
+        // Auto-enable the variance gate at the bench-validated
+        // relative threshold of 1e-5 whenever a laplace-slice arm
+        // with a calibrated variance estimator is selected. PET-MAD
+        // d016 np=1 (2026-05-17): LSLICE+DELTA at this gate hits
+        // 10.5s vs MAP+SCG 14.0s, 0.75x baseline, 12 oracle calls
+        // vs 17, endpoint -7.18355 vs -7.18323 (-0.3 meV drift).
+        // The delta-method variance is O(p N) per query without a
+        // sampling burst, so the eval-skip savings translate
+        // directly to wall. PSIS at the same gate threshold saves
+        // the same five oracle calls but pays an M=1+2p~21
+        // importance-sample burst per outer iter (each iteration
+        // evaluates a full cross-cov and an alpha solve), so the
+        // burst cost swamps the saving and PSIS lands at 1.7x
+        // baseline. PSIS stays in tree for multimodal
+        // hyperparameter posteriors that a single Laplace
+        // approximation cannot cover. Vault notes
+        // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org,
+        // PSIS_Laplace_Design_2026_05.org, INLA_Delta_Design_2026
+        // _05.org. Override by setting --variance-accept-tau-
+        // relative explicitly.
         atomic_dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
 
