@@ -233,9 +233,10 @@ if linalg_backend == 'scalapack'
     )
 endif
 
-if get_option('use_highway')
+hwy_feature = get_option('use_highway')
+hwy_dep = dependency('libhwy', method: 'pkg-config', required: hwy_feature)
+if hwy_dep.found()
     gpr_optim_args += ['-DUSE_HIGHWAY']
-    hwy_dep = dependency('libhwy', method: 'pkg-config', required: true)
     gpr_optim_deps += hwy_dep
     gpr_optim_sources += files(
         'gpr/auxiliary/DistanceHwy.cpp',
