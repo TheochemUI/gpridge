@@ -36,4 +36,6 @@ def test_cpp_ci_generates_text_and_xml_coverage_reports():
     assert "--txt covdir/meson-logs/coverage.txt" in workflow
     assert "--xml-pretty" in workflow
     assert "--xml covdir/meson-logs/coverage.xml" in workflow
+    assert "--fail-under-line 66.5" in workflow
+    assert "covdir" in workflow
     assert "covdir/meson-logs/coverage.xml" in workflow
