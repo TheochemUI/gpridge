@@ -59,7 +59,12 @@ AtomicDimer::AtomicDimer()
     cell_dimensions[1] = {0., 21.7020000000000017, 0.};
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
 
-    gpr_model = std::make_unique<gpr::GaussianProcessRegression>();
+    // Legacy self-owned path. ~attachExternalGP~ (if called before
+     // ~initialize~) will repoint ~gpr_model~ at the external GP and
+     // release this allocation. Allocate eagerly so existing callers
+     // that never attach see the same behaviour as before.
+    owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
+    gpr_model = owned_gpr_model_.get();
 
     num_of_gen_potential_calls = 0;
     profile_phase_timing_ = std::getenv("GPR_PROFILE_DIMER_TIMES") != nullptr;
@@ -75,8 +80,27 @@ AtomicDimer::AtomicDimer()
 
 AtomicDimer::~AtomicDimer()
 {
-    gpr_model.reset();
+    // ~clear~ drops the borrowed pointer; the unique_ptr destructor
+    // releases the owned GP (if any). External GPs are not touched.
     clear();
+}
+
+void AtomicDimer::attachExternalGP(
+    gpr::GaussianProcessRegression* external_gp) noexcept
+{
+    if (external_gp != nullptr) {
+        // Borrow: release any self-owned GP so we don't keep a stale
+        // descriptor around, and re-point the access alias at the
+        // caller's instance. ~initialize~ will skip its own GP
+        // initialisation call when ~owned_gpr_model_~ is empty.
+        owned_gpr_model_.reset();
+        gpr_model = external_gp;
+    } else {
+        // Restore the legacy self-owned path. ~initialize~ will allocate
+        // and configure a fresh GP.
+        owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
+        gpr_model = owned_gpr_model_.get();
+    }
 }
 
 void AtomicDimer::clear()
@@ -110,7 +134,11 @@ void AtomicDimer::clear()
     final_converged_ = false;
     totalIterations = 0;
 
-    gpr_model.reset();
+    // Release the owned GP, if any; drop the borrowed pointer either way.
+    // ~attachExternalGP~ or the ctor re-establish the alias before
+    // ~initialize~ is called.
+    owned_gpr_model_.reset();
+    gpr_model = nullptr;
     accurate_potential_seconds_ = 0.0;
     gp_optimize_seconds_ = 0.0;
     gp_predict_seconds_ = 0.0;
@@ -284,7 +312,7 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     orient_old = orient;
 
     dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
-                 stop_criteria, false, all_obs, gpr_model.get(), rot_info,
+                 stop_criteria, false, all_obs, gpr_model, rot_info,
                  orient, curv_dummy, observed);
 
     if (observed.R.size() != 0) {
