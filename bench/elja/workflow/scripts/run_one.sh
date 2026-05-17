@@ -112,13 +112,17 @@ mkdir -p "$DIAG_DIR"
 DIAG_LOG="$DIAG_DIR/${SYSTEM}_${CFG}_np${RANKS}_trial${TRIAL}_job${SLURM_JOB_ID:-NA}.log"
 
 # Snakemake's slurm executor wraps the rule shell in 'srun -n 1
-# --cpus-per-task=C python -m snakemake' which sets SLURM_NTASKS=1 for
-# this process. PRRTE (mpirun's runtime) reads SLURM_NTASKS to size
-# the allocation, sees 1, and refuses any -np>1 launch. Unsetting
-# the step-scoped SLURM_NTASKS makes PRRTE re-detect via the parent
-# sbatch's SLURM_JOB_NUM_NODES + SLURM_JOB_CPUS_PER_NODE, which
-# correctly report the full N-task allocation reserved by the rule.
-unset SLURM_NTASKS SLURM_TASKS_PER_NODE SLURM_NPROCS SLURM_STEP_NUM_TASKS
+# --cpus-per-task=C python -m snakemake' which overrides the
+# step-scoped SLURM_NTASKS and SLURM_TASKS_PER_NODE to 1. PRRTE
+# (mpirun's runtime) reads those to size the available slots, sees
+# 1, and rejects any mpirun -np>1 launch with the 'number of slots
+# available' error. The parent sbatch allocation actually reserved
+# N tasks (rule resources.tasks=N); we just need to expose that to
+# PRRTE. Override the step-scoped values to the rule's wildcard
+# rank count.
+export SLURM_NTASKS=$RANKS
+export SLURM_TASKS_PER_NODE=$RANKS
+unset SLURM_STEP_NUM_TASKS SLURM_NPROCS
 
 START_NS=$(date +%s%N)
 # Run under pixi env so the binary's runtime deps (libtorch ABI, MPI libs)
