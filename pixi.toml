@@ -135,7 +135,7 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
 test = { cmd = "pytest python/tests/ tests/static/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "pytest python/tests/ tests/static/ --cov=gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml -v", depends-on = ["build"] }
+test-coverage = { cmd = "pytest python/tests/ tests/static/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 
 [feature.cutlass.dependencies]

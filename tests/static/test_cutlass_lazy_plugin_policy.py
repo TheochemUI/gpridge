@@ -70,7 +70,7 @@ def test_cutlass_docs_record_gpulite_and_no_rank_replication_policy():
 
 def test_cutlass_petmad_bench_can_require_active_cutlass_backend():
     script = (ROOT / "scripts/bench_cutlass_rff_petmad.sh").read_text()
-    gpr = (ROOT / "gpr/ml/GaussianProcessRegression.cpp").read_text()
+    optimize = (ROOT / "gpr/ml/gp/Optimize.cpp").read_text()
     rff = (ROOT / "gpr/ml/RFFModel.h").read_text()
 
     assert "GPR_CUTLASS_REQUIRE_ACTIVE_RFF:=0" in script
@@ -80,4 +80,4 @@ def test_cutlass_petmad_bench_can_require_active_cutlass_backend():
     assert "backend=cutlass" in script
     assert "CUTLASS PET-MAD benchmark did not use CUTLASS backend" in script
     assert "normalEquationBackendName" in rff
-    assert '<< ", backend="' in gpr
+    assert '<< ", backend="' in optimize
