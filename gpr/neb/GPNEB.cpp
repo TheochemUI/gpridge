@@ -15,6 +15,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <random>
 
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -503,7 +504,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             v = Eigen::VectorXd::Zero(initial.size());
         }
         const double quickmin_dt = 0.02;
-        const double quickmin_max_step = 0.04;
+        // Runtime-oscillation guardrail: track recent max_oracle_force
+        // history; if the last `osc_window` outer iters' values are all
+        // above `osc_min_force` AND their spread / mean is below
+        // `osc_spread_eps` (i.e. force isn't decreasing -- limit cycle),
+        // halve `quickmin_max_step` to break the cycle. Resets on
+        // convergence. Diagnosed on Baker NEB systems under
+        // LSLICE+DELTA where the inner QuickMin alternates between two
+        // path configurations indefinitely (vault note
+        // Baker_NEB_LSLICE_DELTA_2026_05_17.org).
+        double quickmin_max_step = 0.04;
+        const double quickmin_max_step_floor = 0.0025;  // 16x reduction cap
+        const std::size_t osc_window = 5;
+        const double osc_min_force = 5.0 * config.conv_tol;
+        const double osc_spread_eps = 0.20;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -801,6 +815,53 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double max_oracle_force = path.nebForce(worst_idx).norm();
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
+
+            // Runtime-oscillation guardrail. Once we have a
+            // window's worth of history, check whether the last
+            // osc_window outer iters' max_oracle_force values
+            // hover above osc_min_force with normalized spread
+            // below osc_spread_eps -- the limit-cycle signature.
+            // Halve quickmin_max_step (down to floor) and zero
+            // velocities to break out of the cycle.
+            if (result.max_force_history.size() >= osc_window &&
+                quickmin_max_step > quickmin_max_step_floor) {
+                const std::size_t n = result.max_force_history.size();
+                auto first = result.max_force_history.end() - osc_window;
+                double f_max = *std::max_element(first,
+                                  result.max_force_history.end());
+                double f_min = *std::min_element(first,
+                                  result.max_force_history.end());
+                double f_sum = std::accumulate(first,
+                                  result.max_force_history.end(), 0.0);
+                double f_mean = f_sum / static_cast<double>(osc_window);
+                if (f_mean > osc_min_force &&
+                    f_mean > 0.0 &&
+                    (f_max - f_min) / f_mean < osc_spread_eps) {
+                    const double new_step = std::max(
+                        quickmin_max_step * 0.5,
+                        quickmin_max_step_floor);
+                    if (config.verbose) {
+                        int log_rank2 = 0;
+#ifdef GPR_HAVE_MPI
+                        int up2 = 0;
+                        MPI_Initialized(&up2);
+                        if (up2) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank2);
+#endif
+                        if (log_rank2 == 0) {
+                            std::cout
+                                << "[gp_oie] OOD-oscillation detected "
+                                   "(window=" << osc_window
+                                << " f_mean=" << f_mean
+                                << " spread=" << (f_max - f_min)
+                                << "); halving quickmin_max_step "
+                                << quickmin_max_step << " -> "
+                                << new_step << std::endl;
+                        }
+                    }
+                    quickmin_max_step = new_step;
+                    for (auto& v : velocities) v.setZero();
+                }
+            }
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
             const bool unc_ok =
