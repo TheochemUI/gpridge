@@ -520,8 +520,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const double tr_eta_2 = 0.75;    // expand if rho > eta_2
         const double tr_gamma_1 = 0.25;  // shrink factor
         const double tr_gamma_2 = 2.0;   // expand factor
-        const int oracle_fallback_cap = 10;
+        // Cap on unproductive fallback events. Each oracle-fallback
+        // costs one oracle call; a "productive" fallback (one that
+        // reduces the worst-image oracle force) doesn't count against
+        // the cap because it's making progress. Bound is a safety
+        // net for true pathologies, not a per-system iteration limit.
+        const int oracle_fallback_cap = 50;
+        const double oracle_fallback_productive_drop = 0.10;  // 10%
         int oracle_fallback_steps_taken = 0;
+        double prev_fallback_oracle_F = -1.0;
         double prev_oracle_F_worst = -1.0;  // sentinel: no history yet
         double prev_gp_F_worst = -1.0;
 
@@ -862,7 +869,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(worst_idx).positions -=
                         (trust_radius / gn) * g_at_worst;
                     for (auto& v : velocities) v.setZero();
-                    oracle_fallback_steps_taken++;
+                    // Productive-fallback exemption: if the previous
+                    // fallback reduced |g_oracle| by >=10%, this one
+                    // doesn't count against the cap -- we're making
+                    // measurable progress on the worst image and the
+                    // cap is for runaway pathologies, not productive
+                    // descent.
+                    bool productive =
+                        prev_fallback_oracle_F > 0.0 &&
+                        max_oracle_force <
+                            (1.0 - oracle_fallback_productive_drop) *
+                                prev_fallback_oracle_F;
+                    if (!productive) oracle_fallback_steps_taken++;
+                    prev_fallback_oracle_F = max_oracle_force;
                     int log_rank4 = 0;
 #ifdef GPR_HAVE_MPI
                     int up4 = 0;
