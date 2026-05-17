@@ -73,6 +73,14 @@ struct TrainingKernelGeometryBlock {
 
 struct TrainingKernelGeometry {
     std::vector<TrainingKernelGeometryBlock> blocks;
+    // Shared per-pairtype distance tensor at unit lengthscale (negated,
+    // matching the sign convention of buildCrossBlockGeometry). Stored
+    // once: every block in the training-cov assembly shares the same
+    // atom positions by construction of assembleMatrixOfRepetitiveCoordinates,
+    // so per-block dist_at_vec was 946-fold redundant. Each block's
+    // .geometry.distance is left empty; evaluateCrossBlockGeometryShared /
+    // WithSharedKernel reads from this shared tensor instead.
+    std::vector<FieldMatrixd> shared_distance_neg_per_pt;
     Eigen::VectorXd uDdim;
     Index_t num_repetitive_indices = 0;
     Eigen::Index n = 0;  // training-cov dimension (== x.rows())
@@ -80,6 +88,7 @@ struct TrainingKernelGeometry {
     void clear()
     {
         blocks.clear();
+        shared_distance_neg_per_pt.clear();
         uDdim.resize(0);
         num_repetitive_indices = 0;
         n = 0;
