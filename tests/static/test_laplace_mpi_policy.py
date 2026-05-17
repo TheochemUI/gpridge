@@ -15,3 +15,13 @@ def test_laplace_moments_reduce_factor_buffers_in_grid_order():
 
     assert "reduce_laplace_factor_vectors_in_grid_order" in gpr
     assert "MPI_Allreduce(MPI_IN_PLACE, values.data()" not in gpr
+
+
+def test_laplace_inla_prediction_uses_linalg_backend():
+    inla = (ROOT / "gpr/ml/LaplaceINLA.cpp").read_text()
+
+    assert '#include "gpr/linalg/Backend.h"' in inla
+    assert "gpr::linalg::cholesky" in inla
+    assert "gpr::linalg::forward_solve" in inla
+    assert "gpr::linalg::back_solve" in inla
+    assert "Eigen::LLT" not in inla
