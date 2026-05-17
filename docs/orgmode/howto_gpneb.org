@@ -12,6 +12,47 @@ needed to converge a minimum energy path. Three modes are available:
 | AIE | All images + GP inner relaxation | Moderate potentials |
 | OIE | 1-3 images (acquisition-selected) | Expensive DFT |
 
+** Quick start (Python / ASE)
+
+Use a single ~GaussianProcess~ object as the shared surrogate for NEB and any
+downstream dimer refinement. The oracle can be any ASE calculator.
+
+#+BEGIN_SRC python
+from ase.io import read
+from gpr_optim.gp import GaussianProcess
+from gpr_optim.neb import GPNEB
+from gpr_optim.dimer import GPDimer
+
+reactant = read("reactant.con")
+product = read("product.con")
+images = [reactant] + [reactant.copy() for _ in range(7)] + [product]
+
+gp = GaussianProcess(
+    uncertainty="laplace",
+    use_delta=True,
+    rff_features=512,
+    hyperparameters="inla",
+)
+
+neb = GPNEB(images, oracle=expensive_calculator, gp=gp, climb=True)
+neb.interpolate("idpp")
+neb.run(fmax=0.05, steps=500)
+
+saddle = neb.images[neb.max_energy_image]
+dimer = GPDimer(saddle, oracle=expensive_calculator, gp=gp)
+dimer.run(fmax=0.01)
+#+END_SRC
+
+The GP object is also an ASE calculator after it has been fit:
+
+#+BEGIN_SRC python
+test_atoms = saddle.copy()
+test_atoms.calc = gp
+energy = test_atoms.get_potential_energy()
+forces = test_atoms.get_forces()
+uncertainty = gp.predict_with_uncertainty(test_atoms)
+#+END_SRC
+
 ** Quick start (C++)
 
 #+BEGIN_SRC cpp

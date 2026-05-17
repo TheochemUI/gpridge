@@ -22,12 +22,16 @@ Example::
     from ase.io import read
     from metatomic.torch.ase_calculator import MetatomicCalculator
     from gpr_optim.gp import GaussianProcess
-    from gpr_optim.surrogate import Surrogate
     from gpr_optim.neb import GPNEB
     from gpr_optim.dimer import GPDimer
 
     petmad = MetatomicCalculator('pet-mad-s-v1.5.0.pt')
-    gp = GaussianProcess(chain=Surrogate.laplace_slice().delta().rff(512))
+    gp = GaussianProcess(
+        uncertainty='laplace',
+        use_delta=True,
+        rff_features=512,
+        hyperparameters='inla',
+    )
 
     # NEB: builds + fits gp
     images = [read('reactant.con')] + [read('reactant.con').copy()
