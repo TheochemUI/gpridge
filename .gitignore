@@ -309,3 +309,10 @@ uv.lock
 
 # Stray build subtree some workflows drop here.
 /gpr_optim/
+
+# Manually downloaded model artifacts. PET-MAD checkpoints, the upet
+# helper binary, and other large pretrained weights live in
+# bench_data/petmad/ (committed model goes there with explicit path)
+# or are pulled at run time; never commit at the repo root.
+/*.ckpt
+/upet
