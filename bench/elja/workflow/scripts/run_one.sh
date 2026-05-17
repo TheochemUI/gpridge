@@ -118,7 +118,7 @@ START_NS=$(date +%s%N)
 # slurm's wall-time kill us instead, this script is sbatch-wrapped.
 set +e
 "$PIXI" run --manifest-path "$PIXI_MANIFEST" -e "$PIXI_ENV" bash -c "
-    srun --ntasks=$RANKS --cpus-per-task=1 --overlap --export=ALL \
+    srun --mpi=pmix --ntasks=$RANKS --cpus-per-task=1 --overlap --export=ALL \
          '$GPRD' $SYS_ARGS $CFG_FLAGS
 " 2>&1 | tee "$LOG" >"$DIAG_LOG"
 RC=${PIPESTATUS[0]}
