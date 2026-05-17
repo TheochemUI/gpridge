@@ -38,6 +38,70 @@ class TestPresetParameters:
         p1["max_iter"] = 9999
         assert p2["max_iter"] == 100
 
+    def test_parameter_dict_equality_handles_numpy_and_shape_mismatches(self):
+        params = gpr_optim.default_parameters()
+        clone = gpr_optim.default_parameters()
+
+        assert params == clone
+        assert not (params == object())
+
+        missing_key = clone.copy()
+        missing_key.pop("lambda")
+        assert params != missing_key
+
+        array_mismatch = clone.copy()
+        array_mismatch["R_init"] = np.ones(3)
+        assert params != array_mismatch
+
+        scalar_mismatch = clone.copy()
+        scalar_mismatch["max_iter"] = 999
+        assert params != scalar_mismatch
+
+    def test_run_dimer_wires_potential_and_core_dimer(self, monkeypatch):
+        from gpr_optim import _api
+
+        calls = {}
+
+        class FakePotentialWrapper:
+            def __init__(self, fn):
+                self.fn = fn
+                calls["wrapped_fn"] = fn
+
+        class FakeAtomicDimer:
+            def initialize(self, params, initial_obs, mid_point_obs,
+                           orientation, atoms_config):
+                calls["initialize"] = (
+                    params, initial_obs, mid_point_obs, orientation,
+                    atoms_config,
+                )
+
+            def execute(self, potential):
+                calls["execute"] = potential
+
+        monkeypatch.setattr(_api, "PotentialWrapper", FakePotentialWrapper)
+        monkeypatch.setattr(_api, "AtomicDimer", FakeAtomicDimer)
+
+        params = {"max_iter": 1}
+        initial_obs = object()
+        mid_point_obs = object()
+        orientation = np.array([[1.0, 0.0, 0.0]])
+        atoms_config = object()
+
+        def potential_fn(*args):
+            return 0.0
+
+        dimer = _api.run_dimer(
+            params, initial_obs, mid_point_obs, orientation, atoms_config,
+            potential_fn,
+        )
+
+        assert isinstance(dimer, FakeAtomicDimer)
+        assert calls["wrapped_fn"] is potential_fn
+        assert calls["execute"].fn is potential_fn
+        assert calls["initialize"] == (
+            params, initial_obs, mid_point_obs, orientation, atoms_config,
+        )
+
 
 class TestAtomsConfigFromASE:
     @pytest.fixture
