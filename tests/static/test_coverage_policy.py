@@ -34,5 +34,6 @@ def test_cpp_ci_generates_text_and_xml_coverage_reports():
     assert "-Db_coverage=true" in workflow
     assert "gcovr --root ." in workflow
     assert "--txt covdir/meson-logs/coverage.txt" in workflow
-    assert "--xml-pretty covdir/meson-logs/coverage.xml" in workflow
+    assert "--xml-pretty" in workflow
+    assert "--xml covdir/meson-logs/coverage.xml" in workflow
     assert "covdir/meson-logs/coverage.xml" in workflow
