@@ -701,24 +701,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
-            // Phase transition: ci_active flips when BOTH gates
-            // hold:
-            //   (a) outer >= phase1_min_iter -- the chain has had
-            //       at least phase1_min_iter explore samples and
-            //       the GP has enough data for posterior variance
-            //       to mean something
-            //   (b) max chain variance <= unc_convergence -- the
-            //       surrogate is everywhere-confident
-            // Either alone is unsafe: the variance gate alone fires
-            // spuriously on degenerate sparse-data variance at
-            // iter 0; the time gate alone fires while the GP still
-            // has not learned the saddle region.
+            // Phase 1 -> Phase 2 (CI activation): GP-relaxed chain
+            // max NEB force has fallen below the activation
+            // threshold. Mirrors the MATLAB reference
+            // (atomic_GP_NEB_OIE2.m:425, `max(maxF_R) < T_CIon_gp`)
+            // and CatLearn / gprd_zbl, all of which gate on the
+            // chain force, not the predictive variance.
+            // The variance gate (max_chain_var <= unc_convergence)
+            // earlier here was strictly stronger and unsatisfiable
+            // when magnSigma2 pinned at its barrier ceiling: CI
+            // never activated, the climbing image never refined,
+            // and runs walked off their outer-iter budget.
+            // phase1_min_iter is kept as a lower bound so degenerate
+            // sparse-data force estimates at iter 0 do not fire the
+            // gate spuriously.
             if (config.climbing_image && !ci_active &&
                 outer >= config.phase1_min_iter &&
-                use_variance &&
-                config.unc_convergence > 0.0 &&
-                max_chain_var > 0.0 &&
-                max_chain_var <= config.unc_convergence) {
+                max_inner > 0.0 &&
+                max_inner < config.ci_activation_tol) {
                 ci_active = true;
                 // Latch the CI image at activation. After Phase 1 the
                 // chain is GP-relaxed; the current highest-energy
