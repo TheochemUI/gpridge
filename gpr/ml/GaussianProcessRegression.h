@@ -298,6 +298,19 @@ public:
         return training_geometry_apply_calls_for_testing_;
     }
 
+    /// Compute the Laplace-driven skip-SCG predicate: ||H^{-1} g_new||_2
+    /// where H is the cached Hessian of NLML at the previous theta_MAP
+    /// (from laplace_posterior_->laplace) and g_new is the gradient of
+    /// NLML evaluated at theta_MAP on the augmented training set. Used
+    /// by performHyperparameterOptimization to skip the outer SCG call
+    /// when the shift is below an operator-supplied threshold (env var
+    /// GPR_SKIP_SCG_THRESHOLD). Returns +infinity when no usable Laplace
+    /// Hessian is cached (signal: always run SCG).
+    [[nodiscard]] double computeLaplaceSkipScgShiftNorm(
+        const EigenMatrix& opt_R_matrix,
+        const Eigen::VectorXd& opt_R_indices,
+        const Eigen::VectorXd& opt_y);
+
     /**
      * @brief Evaluate covariance matrix between two input vectors.
      *
