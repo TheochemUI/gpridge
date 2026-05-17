@@ -103,6 +103,36 @@ TEST(GPNEBTest, OIEDoesNotPreEvaluateAllIntermediates)
     EXPECT_EQ(oracle_calls, result.oracle_calls);
 }
 
+TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    Eigen::VectorXd pos0(2);
+    Eigen::VectorXd grad0(2);
+    Eigen::VectorXd pos1(2);
+    Eigen::VectorXd grad1(2);
+    pos0 << -1.0, 0.25;
+    grad0 << 0.5, -0.75;
+    pos1 << 1.5, -0.5;
+    grad1 << -0.25, 0.125;
+
+    session.appendObservation(pos0, -2.0, grad0);
+    session.appendObservation(pos1, -1.5, grad1);
+
+    ASSERT_EQ(session.training_obs.R.rows(), 2);
+    ASSERT_EQ(session.training_obs.R.cols(), 2);
+    ASSERT_EQ(session.training_obs.E.rows(), 2);
+    ASSERT_EQ(session.training_obs.E.cols(), 1);
+    ASSERT_EQ(session.training_obs.G.rows(), 2);
+    ASSERT_EQ(session.training_obs.G.cols(), 2);
+
+    EXPECT_TRUE(session.training_obs.R.row(0).transpose().isApprox(pos0));
+    EXPECT_TRUE(session.training_obs.R.row(1).transpose().isApprox(pos1));
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), -2.0);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(1, 0), -1.5);
+    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(grad0));
+    EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
+}
+
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
 // instead of the 1.0 placeholder. Stub variance is a spike at the middle
 // image; under MaxVariance the first acquisition call should hit that image.
