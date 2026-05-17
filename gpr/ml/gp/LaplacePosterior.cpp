@@ -728,9 +728,35 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 return true;
             };
 
+            // vissue GPOptim-pybr: distribute factors across MPI ranks
+            // round-robin. Without this filter every rank computes the
+            // same alpha_k_factor_mean for every factor, then
+            // reduce_laplace_factor_vectors_in_grid_order /
+            // ordered_sum_bcast (line ~875 below) SUMS them across
+            // ranks -> nprocs-fold over-count of every per-factor
+            // mean contribution. Round-robin gives each rank a
+            // disjoint subset; non-owning ranks zero their slot so
+            // the downstream sum-reduce assembles the correct full
+            // value on every rank.
+            const int laplace_mpi_size =
+                static_cast<int>(state.signature.mpi_size);
+            const int laplace_mpi_rank =
+                static_cast<int>(state.signature.mpi_rank);
             for (std::size_t k = 0; k < state.factors.size(); ++k) {
                 const auto& factor = state.factors[k];
                 if (!factor_contributes(factor)) continue;
+                const bool owns_factor =
+                    laplace_mpi_size <= 1 ||
+                    static_cast<int>(k % static_cast<std::size_t>(
+                                             laplace_mpi_size)) ==
+                        laplace_mpi_rank;
+                if (!owns_factor) {
+                    if (factor_mean_vectors != nullptr) {
+                        (*factor_mean_vectors)[k] =
+                            Eigen::VectorXd::Zero(R_mod.rows());
+                    }
+                    continue;
+                }
                 if (!add_alpha_k_factor_mean(factor, k)) return false;
             }
         } else {
