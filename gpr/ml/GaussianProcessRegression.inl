@@ -834,10 +834,44 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                 dims1(0, 0) = uDdim[n];
                 extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
-                cov_func.calculateGradOfCovMatrixWithDerivatives(
-                    x_loc_1, x_loc_0, dims1, Kdf);
-                cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                    x_loc_1, x_loc_1, dims1, dims1, D);
+
+                bool kdf_geom = false, d_geom = false;
+                if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                             SexpatCF>) {
+                    if (grad_geom_active) {
+                        const Eigen::VectorXd theta_geom =
+                            cov_func.combineParameters();
+                        const auto* kdf_block = grad_geom_handle->find(
+                            static_cast<Index_t>(uDdim[n]), 0);
+                        if (kdf_block != nullptr) {
+                            kdf_geom = cov_func
+                                .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                                    kdf_block->geometry,
+                                    grad_geom_shared_kernel,
+                                    grad_geom_handle->shared_distance_neg_per_pt,
+                                    theta_geom, Kdf);
+                        }
+                        const auto* d_block = grad_geom_handle->find(
+                            static_cast<Index_t>(uDdim[n]),
+                            static_cast<Index_t>(uDdim[n]));
+                        if (d_block != nullptr) {
+                            d_geom = cov_func
+                                .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                    d_block->geometry,
+                                    grad_geom_shared_kernel,
+                                    grad_geom_handle->shared_distance_neg_per_pt,
+                                    theta_geom, D);
+                        }
+                    }
+                }
+                if (!kdf_geom) {
+                    cov_func.calculateGradOfCovMatrixWithDerivatives(
+                        x_loc_1, x_loc_0, dims1, Kdf);
+                }
+                if (!d_geom) {
+                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                        x_loc_1, x_loc_1, dims1, dims1, D);
+                }
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                     accumulate_distributed_block(uDdim[n], 0, Kdf[elt],
@@ -851,8 +885,30 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                     dims2(0, 0) = uDdim[m];
                     extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
-                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                        x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+
+                    bool kdf2_geom = false;
+                    if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                 SexpatCF>) {
+                        if (grad_geom_active) {
+                            const Eigen::VectorXd theta_geom =
+                                cov_func.combineParameters();
+                            const auto* kdf2_block = grad_geom_handle->find(
+                                static_cast<Index_t>(uDdim[n]),
+                                static_cast<Index_t>(uDdim[m]));
+                            if (kdf2_block != nullptr) {
+                                kdf2_geom = cov_func
+                                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                        kdf2_block->geometry,
+                                        grad_geom_shared_kernel,
+                                        grad_geom_handle->shared_distance_neg_per_pt,
+                                        theta_geom, Kdf2);
+                            }
+                        }
+                    }
+                    if (!kdf2_geom) {
+                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                            x_loc_1, x_loc_2, dims1, dims2, Kdf2);
+                    }
 
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                         accumulate_distributed_block(uDdim[n], uDdim[m],
