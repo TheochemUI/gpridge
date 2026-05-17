@@ -276,30 +276,69 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             // num_train_pts rows (the energy-observation slab; matches
             // extractCoordinatesByIndex(x, ind, 0, x_loc_0)).
             const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
-            const EigenMatrix x_train_pts = R_matrix.topRows(num_train_pts);
             // a_unpermuted layout: [alpha_E (num_train_pts entries),
             // alpha_G for d=1 (num_train_pts), ..., alpha_G for d=D
             // (num_train_pts)]. predictMeanAlphaK indexes
             // alpha_G_flat[d * num_train + i] -- the SAME layout.
-            const Eigen::VectorXd alpha_E = a_unpermuted.head(num_train_pts);
+
+            // MPI distribution (vissue GPOptim-wx9q): partition the
+            // training-point loop across ranks. predictMeanAlphaK is
+            // linear in training-point index i for both mu_E
+            // (Sum_i k_i_m * scalar_i) and A_p (Sum_i k_i_m * [...])
+            // which drives mu_G, so per-rank partial sums summed via
+            // ordered_sum_bcast equal the full-train answer. Replaces
+            // the earlier root-only-computes pattern that serialized
+            // the alpha-K predict on rank 0 and lost the np=16 win.
+            auto& alpha_st = linalg::ScalapackState::instance();
+            alpha_st.initialize();
+            const int mpi_np = alpha_st.nprocs();
+            const int mpi_rank = alpha_st.myrank();
+            const Eigen::Index per_rank =
+                (num_train_pts + mpi_np - 1) / mpi_np;
+            const Eigen::Index slice_start =
+                std::min<Eigen::Index>(mpi_rank * per_rank, num_train_pts);
+            const Eigen::Index slice_count = std::min<Eigen::Index>(
+                per_rank, num_train_pts - slice_start);
 
             Eigen::VectorXd alpha_k_mean = Eigen::VectorXd::Zero(R_mod.rows());
-
-            // mu_E_out (length N_im), mu_G_out (N_im x D, RowMajor).
             Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
             Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                           Eigen::RowMajor>
                 mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                          Eigen::RowMajor>::Zero(N_im, D);
 
-            sexpat_cov_func->predictMeanAlphaK(x_train_pts, image1.R, alpha_E,
-                                               a_unpermuted, mu_E_out,
-                                               mu_G_out);
+            if (slice_count > 0) {
+                // Slice x_train (just middleRows, no row-copy via
+                // assignment to EigenMatrix to avoid a temporary that
+                // doesn't expose a stable .data()).
+                const EigenMatrix x_train_slice =
+                    R_matrix.middleRows(slice_start, slice_count);
 
-            // Splice into alpha_k_mean. Layout: alpha_k_mean[0..N_im-1] =
-            // energies; alpha_k_mean[N_im + d * N_im + m] = G[m, d]
-            // (column-major over (m, d) per the existing
-            // image1.G Eigen::Map at the bottom of calculatePotential).
+                // Slice alpha_E (energy-block head segment).
+                const Eigen::VectorXd alpha_E_slice =
+                    a_unpermuted.segment(slice_start, slice_count);
+
+                // Re-pack alpha_G_flat as if the training set had only
+                // slice_count rows. predictMeanAlphaK indexes
+                // alpha_G_flat[d * num_train_local + i] for d in
+                // 0..D+1 and i in 0..num_train_local; we need entries
+                // alpha_G_flat_full[d * num_train_full + (slice_start + i)]
+                // to land at the [d * slice_count + i] slot.
+                Eigen::VectorXd alpha_G_flat_slice(slice_count * (D + 1));
+                for (Eigen::Index d = 0; d <= D; ++d) {
+                    alpha_G_flat_slice.segment(d * slice_count, slice_count) =
+                        a_unpermuted.segment(
+                            d * num_train_pts + slice_start, slice_count);
+                }
+
+                sexpat_cov_func->predictMeanAlphaK(
+                    x_train_slice, image1.R, alpha_E_slice,
+                    alpha_G_flat_slice, mu_E_out, mu_G_out);
+            }
+            // ranks with slice_count == 0 keep mu_E_out / mu_G_out at zero.
+
+            // Splice partial mu_E + partial mu_G into alpha_k_mean. The
+            // ordered_sum_bcast below sums across ranks deterministically.
             for (Index_t m = 0; m < N_im; ++m) {
                 alpha_k_mean(m) += mu_E_out(m);
             }
@@ -309,10 +348,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 }
             }
 
-            auto& alpha_st = linalg::ScalapackState::instance();
-            alpha_st.initialize();
-            if (alpha_st.nprocs() > 1) {
-                if (!alpha_st.is_root()) alpha_k_mean.setZero();
+            if (mpi_np > 1) {
                 linalg::ordered_sum_bcast(
                     alpha_k_mean.data(), static_cast<int>(alpha_k_mean.size()));
             }
