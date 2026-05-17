@@ -1170,5 +1170,123 @@ TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
     // of the env var.
 }
 
+// =====================================================================
+// Path 2 (predictMeanAlphaK) end-to-end correctness test (vissue
+// GPOptim-ukx2 follow-up; closes the gap noted in the verification
+// audit -- the AccumulateCrossCovMatVecMatchesDenseRef test above
+// exercises only the legacy accumulateCrossCovarianceMatVecLocal path
+// because predictMeanAlphaK is wired in calculatePotential and
+// bypasses the accumulator entirely).
+//
+// Builds the dense KK_sexpat^T * alpha reference block-by-block, then
+// extracts the SexpAt-only predict-mean energy + gradient at each
+// test point and compares against SexpatCF::predictMeanAlphaK
+// directly. The CuH2 fixture provides 2 moving H + 26 frozen Cu, so
+// 1 moving-moving pair + 52 moving-frozen pairs exercise both the
+// is_frozen=false and is_frozen=true branches of the new method.
+// =====================================================================
+TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    // x1 has 14 rows = num_train_pts * (D + 1) with D = 6 (2 moving H
+    // atoms x 3 coords), num_train_pts = 2. x2 has 7 rows = 1 test
+    // point with same (D + 1) repetition.
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_train_pts = x1.rows() / (D + 1);
+    const Eigen::Index num_test_pts = x2.rows() / (D + 1);
+    ASSERT_EQ(num_train_pts * (D + 1), x1.rows())
+        << "fixture invariant: x1 rows must be num_train * (D+1)";
+    ASSERT_EQ(num_test_pts * (D + 1), x2.rows())
+        << "fixture invariant: x2 rows must be num_test * (D+1)";
+
+    // Deterministic alpha vector matching the layout
+    // alpha[d * num_train + i] (energy block first, then per-dim grad
+    // blocks), the SAME layout calculatePotential feeds to
+    // predictMeanAlphaK.
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                   0.013 * static_cast<double>(i * i);
+    }
+
+    // Reference: dense KK_sexpat (SexpAt only, no constant kernel) and
+    // its transpose-matvec with alpha. EG_R layout: first num_test
+    // entries are energy predictions; remaining num_test * D entries
+    // are gradient predictions in column-major (m, d) order. Matches
+    // the splice at gpr/ml/gp/Predict.cpp:300-307.
+    gpr::EigenMatrix KK_sexpat = assembleCrossCovarianceReference(
+        *this, x1, x2, x1_ind, x2_ind, sexpat);
+    Eigen::VectorXd EG_ref = KK_sexpat.transpose() * alpha;
+
+    Eigen::VectorXd mu_E_ref = EG_ref.head(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        mu_G_ref(num_test_pts, D);
+    for (Eigen::Index d = 0; d < D; ++d) {
+        for (Eigen::Index m = 0; m < num_test_pts; ++m) {
+            mu_G_ref(m, d) = EG_ref(num_test_pts + d * num_test_pts + m);
+        }
+    }
+
+    // Path 2: per-pair predictMeanAlphaK. Extract unique training
+    // positions (first num_train_pts rows of x1 = the d=0 energy
+    // obs slab; matches the extraction at
+    // gpr/ml/gp/Predict.cpp:275-276) and similarly for test
+    // positions.
+    gpr::Coord x_train_pts(num_train_pts, D);
+    for (Eigen::Index i = 0; i < num_train_pts; ++i) {
+        for (Eigen::Index c = 0; c < D; ++c) {
+            x_train_pts(i, c) = x1(i, c);
+        }
+    }
+    gpr::Coord x_test_pts(num_test_pts, D);
+    for (Eigen::Index m = 0; m < num_test_pts; ++m) {
+        for (Eigen::Index c = 0; c < D; ++c) {
+            x_test_pts(m, c) = x2(m, c);
+        }
+    }
+    const Eigen::VectorXd alpha_E = alpha.head(num_train_pts);
+
+    Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>::Zero(num_test_pts, D);
+
+    sexpat.predictMeanAlphaK(x_train_pts, x_test_pts, alpha_E, alpha,
+                             mu_E_out, mu_G_out);
+
+    // Tolerances scaled by the reference magnitude. The per-pair fold
+    // reorders the sums vs the block-by-block reference, so do NOT
+    // require bit equality -- only that residuals stay at FP noise.
+    const double scale_E =
+        std::max(1.0, mu_E_ref.cwiseAbs().maxCoeff());
+    const double scale_G =
+        std::max(1.0, mu_G_ref.cwiseAbs().maxCoeff());
+    const double tol_E = 1e4 * DBL_EPSILON * scale_E;
+    const double tol_G = 1e4 * DBL_EPSILON * scale_G;
+
+    const double err_E = (mu_E_out - mu_E_ref).cwiseAbs().maxCoeff();
+    EXPECT_LE(err_E, tol_E)
+        << "predictMeanAlphaK energy disagrees with dense "
+           "KK_sexpat^T * alpha reference. max-abs error = "
+        << err_E << ", tol = " << tol_E;
+
+    const double err_G =
+        (mu_G_out - mu_G_ref).array().abs().maxCoeff();
+    EXPECT_LE(err_G, tol_G)
+        << "predictMeanAlphaK gradient disagrees with dense "
+           "KK_sexpat^T * alpha reference. max-abs error = "
+        << err_G << ", tol = " << tol_G;
+}
+
 } /* namespace tests */
 } /* namespace gpr */
