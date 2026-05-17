@@ -19,6 +19,8 @@
 #include <Eigen/Core>
 #include <algorithm>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <unordered_set>
 #include <vector>
 
@@ -369,6 +371,11 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
 #endif
     is_training_cov_matrix_evaluated = true;
     ++training_geometry_apply_calls_for_testing_;
+    if (std::getenv("GPR_LOG_GEOM")) {
+        std::fprintf(stderr, "[geom] apply count=%zu n=%lld blocks=%zu\n",
+                     training_geometry_apply_calls_for_testing_,
+                     static_cast<long long>(geom.n), geom.blocks.size());
+    }
     return true;
 }
 
