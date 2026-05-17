@@ -65,9 +65,10 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
             dims2(0, 0) = uDdim2[i];
             x2_loc_1.resize(
                 (gpr::Index_t)(ind_Ddim2_copy.array() == uDdim2[i]).count(),
-                            (gpr::Index_t)x2.cols() + 1);
+                (gpr::Index_t)x2.cols() + 1);
             x2_loc_1.setZero();
-            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[i], x2_loc_1);
+            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[i],
+                                                x2_loc_1);
             cov_func.ginput4(x2_loc_1, x1_loc_0, dims2, Kdf);
             gpr_model.assignBlockToMatrix(x1_ind, x2_ind, 0, uDdim2[i], Kdf[0],
                                           Ktemp, true);
@@ -79,7 +80,7 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
             dims1(0, 0) = uDdim[i];
             x1_loc_1.resize(
                 (gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
-                            (gpr::Index_t)x1.cols() + 1);
+                (gpr::Index_t)x1.cols() + 1);
             x1_loc_1.setZero();
             gpr_model.extractCoordinatesByIndex(x1, x1_ind, uDdim[i], x1_loc_1);
             cov_func.ginput4(x1_loc_1, x2_loc_0, dims1, Kdf);
@@ -90,8 +91,9 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
 
     for (gpr::Index_t i = 0; i < uDdim.size(); ++i) {
         dims1(0, 0) = uDdim[i];
-        x1_loc_1.resize((gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
-                        (gpr::Index_t)x1.cols() + 1);
+        x1_loc_1.resize(
+            (gpr::Index_t)(ind_Ddim_copy.array() == uDdim[i]).count(),
+            (gpr::Index_t)x1.cols() + 1);
         x1_loc_1.setZero();
         gpr_model.extractCoordinatesByIndex(x1, x1_ind, uDdim[i], x1_loc_1);
         for (gpr::Index_t j = 0; j < uDdim2.size(); ++j) {
@@ -100,7 +102,8 @@ gpr::EigenMatrix assembleCrossCovarianceReference(
                 (gpr::Index_t)(ind_Ddim2_copy.array() == uDdim2[j]).count(),
                 (gpr::Index_t)x2.cols() + 1);
             x2_loc_1.setZero();
-            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[j], x2_loc_1);
+            gpr_model.extractCoordinatesByIndex(x2, x2_ind, uDdim2[j],
+                                                x2_loc_1);
             if (uDdim[i] == uDdim2[j]) {
                 cov_func.ginput2(x1_loc_1, x2_loc_1, dims1, Kdf2);
             } else {
@@ -439,18 +442,15 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     // gradient computation uses a Cholesky-based inverse (numerically stable
     // but different rounding path than the Matlab reference LU decomposition).
     const double grad_threshold = threshold * 1e5;
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0) -
-                        gradient_ref(0)),
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(0) - gradient_ref(0)),
               grad_threshold)
         << "X-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(1) -
-                        gradient_ref(1)),
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(1) - gradient_ref(1)),
               grad_threshold)
         << "Y-component of the gradient is not equal "
            "to the expected one.";
-    EXPECT_LE(std::fabs(energy_and_gradient.gradient(2) -
-                        gradient_ref(2)),
+    EXPECT_LE(std::fabs(energy_and_gradient.gradient(2) - gradient_ref(2)),
               grad_threshold)
         << "Z-component of the gradient is not equal "
            "to the expected one.";
@@ -908,7 +908,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     // rows (block-tiled layout for the 2D process grid), so `this->a`
     // lives in the permuted index space. a_ref is in the original
     // training-row order, so unpermute before comparing.
-    const Eigen::VectorXd a_caller_order = this->unpermuteTrainingVector(this->a);
+    const Eigen::VectorXd a_caller_order =
+        this->unpermuteTrainingVector(this->a);
 
     EXPECT_EQ(a_caller_order.rows(), a_ref.rows())
         << "Number of rows in the 'a' vector is not equal to the "
@@ -927,6 +928,59 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
     }
 }
 
+#ifndef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       IncrementalCholeskyAppendMatchesDenseFactorization)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    ASSERT_EQ(n_obs * (D + 1), x1.rows());
+
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+
+    EXPECT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+    ASSERT_EQ(this->L.rows(), this->C.rows());
+    ASSERT_EQ(this->L.cols(), this->C.cols());
+
+    gpr::EigenMatrix L_ref;
+    ASSERT_TRUE(gpr::linalg::cholesky(this->C, L_ref));
+    ASSERT_EQ(this->L.rows(), L_ref.rows());
+    ASSERT_EQ(this->L.cols(), L_ref.cols());
+    for (Eigen::Index row = 0; row < this->L.rows(); ++row) {
+        for (Eigen::Index col = 0; col <= row; ++col) {
+            EXPECT_NEAR(this->L(row, col), L_ref(row, col), 1e-10)
+                << "Incremental Cholesky mismatch at (" << row << ", " << col
+                << ")";
+        }
+    }
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Regression tests for latent bugs found during PR 173 ship.
 //
@@ -944,7 +998,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 // The well-conditioned conditional variance at a training point is bounded
 // by the noise variance plus the kernel discretisation noise, so this
 // asymptotic check is robust across both Eigen and SCALAPACK backends.
-TEST_F(GaussianProcessRegressionTest, VarianceAtTrainingPointMuchSmallerThanPrior)
+TEST_F(GaussianProcessRegressionTest,
+       VarianceAtTrainingPointMuchSmallerThanPrior)
 {
     gpr::Observation observation_image1;
     gpr::Observation observation_all;
@@ -1023,8 +1078,8 @@ TEST_F(GaussianProcessRegressionTest, VarianceAtTrainingPointMuchSmallerThanPrio
         const double v = observation_image1.E(0, i);
         EXPECT_TRUE(std::isfinite(v))
             << "Variance E(" << i << ") = " << v << " is not finite";
-        EXPECT_GE(v, 0.0)
-            << "Variance E(" << i << ") = " << v << " is negative";
+        EXPECT_GE(v, 0.0) << "Variance E(" << i << ") = " << v
+                          << " is negative";
         EXPECT_LT(v, prior_bound)
             << "Variance E(" << i << ") = " << v
             << " >= 0.1 * magnSigma2 = " << prior_bound
@@ -1038,7 +1093,8 @@ TEST_F(GaussianProcessRegressionTest, VarianceAtTrainingPointMuchSmallerThanPrio
 // the guard added in commit 0a31c48f, NaN propagates into the LBFGS R_new
 // and hangs the EMD Hungarian solve. This test verifies that the guard
 // catches the non-finite case and breaks out of the inner loop.
-TEST_F(GaussianProcessRegressionTest, EvaluateDirectionalCurvature_NonFiniteIsRejected)
+TEST_F(GaussianProcessRegressionTest,
+       EvaluateDirectionalCurvature_NonFiniteIsRejected)
 {
     // Trivial 2-row training set with deliberately mismatched energies so
     // the GP cannot find a meaningful curvature. evaluateDirectionalCurvature
@@ -1054,8 +1110,8 @@ TEST_F(GaussianProcessRegressionTest, EvaluateDirectionalCurvature_NonFiniteIsRe
     direction << 1.0, 0.0, 0.0;
 
     double curv = std::numeric_limits<double>::quiet_NaN();
-    const bool ok = this->evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                                       curv);
+    const bool ok =
+        this->evaluateDirectionalCurvature(x_ind, x, y, direction, curv);
     if (ok) {
         EXPECT_TRUE(std::isfinite(curv))
             << "evaluateDirectionalCurvature returned true with non-finite "
@@ -1136,8 +1192,7 @@ TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
     gpr::EigenMatrix KK_sexpat = assembleCrossCovarianceReference(
         *this, x1, x2, x1_ind, x2_ind, this->getSexpAtCovarianceFunction());
     gpr::EigenMatrix KK_const = assembleCrossCovarianceReference(
-        *this, x1, x2, x1_ind, x2_ind,
-        this->getConstantCovarianceFunction());
+        *this, x1, x2, x1_ind, x2_ind, this->getConstantCovarianceFunction());
 
     Eigen::VectorXd expected_sexpat = KK_sexpat.transpose() * alpha;
     Eigen::VectorXd expected_const = KK_const.transpose() * alpha;
@@ -1153,8 +1208,7 @@ TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
         alpha);
     Eigen::VectorXd actual = actual_sexpat + actual_const;
 
-    ASSERT_EQ(actual.size(), expected.size())
-        << "matvec output size mismatch";
+    ASSERT_EQ(actual.size(), expected.size()) << "matvec output size mismatch";
     const double tol = 1e3 * DBL_EPSILON * expected.cwiseAbs().maxCoeff();
     const double err = (actual - expected).cwiseAbs().maxCoeff();
     EXPECT_LE(err, tol)
@@ -1224,8 +1278,8 @@ TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
     // entries are energy predictions; remaining num_test * D entries
     // are gradient predictions in column-major (m, d) order. Matches
     // the splice at gpr/ml/gp/Predict.cpp:300-307.
-    gpr::EigenMatrix KK_sexpat = assembleCrossCovarianceReference(
-        *this, x1, x2, x1_ind, x2_ind, sexpat);
+    gpr::EigenMatrix KK_sexpat =
+        assembleCrossCovarianceReference(*this, x1, x2, x1_ind, x2_ind, sexpat);
     Eigen::VectorXd EG_ref = KK_sexpat.transpose() * alpha;
 
     Eigen::VectorXd mu_E_ref = EG_ref.head(num_test_pts);
@@ -1261,27 +1315,23 @@ TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
         mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                  Eigen::RowMajor>::Zero(num_test_pts, D);
 
-    sexpat.predictMeanAlphaK(x_train_pts, x_test_pts, alpha_E, alpha,
-                             mu_E_out, mu_G_out);
+    sexpat.predictMeanAlphaK(x_train_pts, x_test_pts, alpha_E, alpha, mu_E_out,
+                             mu_G_out);
 
     // Tolerances scaled by the reference magnitude. The per-pair fold
     // reorders the sums vs the block-by-block reference, so do NOT
     // require bit equality -- only that residuals stay at FP noise.
-    const double scale_E =
-        std::max(1.0, mu_E_ref.cwiseAbs().maxCoeff());
-    const double scale_G =
-        std::max(1.0, mu_G_ref.cwiseAbs().maxCoeff());
+    const double scale_E = std::max(1.0, mu_E_ref.cwiseAbs().maxCoeff());
+    const double scale_G = std::max(1.0, mu_G_ref.cwiseAbs().maxCoeff());
     const double tol_E = 1e4 * DBL_EPSILON * scale_E;
     const double tol_G = 1e4 * DBL_EPSILON * scale_G;
 
     const double err_E = (mu_E_out - mu_E_ref).cwiseAbs().maxCoeff();
-    EXPECT_LE(err_E, tol_E)
-        << "predictMeanAlphaK energy disagrees with dense "
-           "KK_sexpat^T * alpha reference. max-abs error = "
-        << err_E << ", tol = " << tol_E;
+    EXPECT_LE(err_E, tol_E) << "predictMeanAlphaK energy disagrees with dense "
+                               "KK_sexpat^T * alpha reference. max-abs error = "
+                            << err_E << ", tol = " << tol_E;
 
-    const double err_G =
-        (mu_G_out - mu_G_ref).array().abs().maxCoeff();
+    const double err_G = (mu_G_out - mu_G_ref).array().abs().maxCoeff();
     EXPECT_LE(err_G, tol_G)
         << "predictMeanAlphaK gradient disagrees with dense "
            "KK_sexpat^T * alpha reference. max-abs error = "
