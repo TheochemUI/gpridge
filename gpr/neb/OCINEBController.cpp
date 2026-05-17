@@ -51,8 +51,15 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.T_dimer.value = oci_config.force_tolerance;
     parameters.T_anglerot_init.value = 0.0873;
     parameters.T_anglerot_gp.value = 0.01;
-    parameters.initrot_nogp.value = 0;
-    parameters.num_iter_initrot.value = 6;
+    // OCINEB refinement: skip the initial-rotation phase. That
+    // phase is designed for from-scratch saddle searches where
+    // the initial dimer axis is just an educated guess; here the
+    // axis is the path tangent (or cached mode), which is
+    // already aligned with the reaction coordinate. Running
+    // initial rotations from this seed can flip the mode into a
+    // perpendicular direction and walk the dimer off the saddle.
+    parameters.initrot_nogp.value = 1;
+    parameters.num_iter_initrot.value = 0;
     parameters.num_iter_rot_gp.value = 10;
     parameters.divisor_T_dimer_gp.value = 10;
     // Tight translation cap for MMF bursts. The standalone dimer
