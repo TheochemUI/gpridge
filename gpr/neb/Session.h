@@ -114,6 +114,27 @@ struct ActiveLearningSession {
                               reinit_seeds, reinit_seeds);
         gp.optimize(training_obs);
     }
+
+    /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
+    /// energy_and_gradient, distributed Cholesky factor, posterior
+    /// weights) from the current ~training_obs~ WITHOUT re-running
+    /// hyperparameter optimisation. Use after a sibling phase (e.g.
+    /// OCINEB MMF burst) mutates ~training_obs~ between outer-iter
+    /// retrains: the burst's internal AtomicDimer GP factorises a
+    /// different-sized covariance into the singleton
+    /// ~ScalapackState~ cache, so ~gp~'s distributed L is stale by
+    /// the time the next NEB iter probes variance / runs a solve.
+    /// ~updateModelWithFullData~ reassembles R_matrix and calls
+    /// ~decomposeCovarianceMatrix~, which repopulates the singleton
+    /// cache with ~gp~'s factor at the new training size. Cheaper
+    /// than ~refitGP~ (no SCG NLML evaluations); the next outer
+    /// iter's natural retrain handles hyperparameter updates.
+    void refreshCovarianceCache()
+    {
+        if (!initialised) return;
+        if (training_obs.R.rows() == 0) return;
+        gp.updateModelWithFullData(training_obs);
+    }
 };
 
 }  // namespace neb

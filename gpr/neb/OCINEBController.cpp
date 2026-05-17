@@ -384,6 +384,37 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // Reset the stability counter so the next burst requires
     // another ci_stability_count consecutive iters.
     ciStabilityCounter_ = 0;
+
+    // Restore the session GP's distributed-covariance cache before
+    // returning to the NEB outer loop. AtomicDimer trained its own
+    // internal ~gpr_model~ on ~all_obs~ (a copy of
+    // ~session.training_obs~ at burst start plus the seed); that
+    // factorisation overwrote the singleton ~ScalapackState~ cache
+    // (cached_n = dimer training size, cached_L = dimer's
+    // distributed L). Meanwhile ~session.gp~'s dense ~L~ is 0x0 by
+    // design (~cholesky_distributed~ resizes it post-factorise) and
+    // its ~R_matrix~ does not yet include the OCINEB-appended
+    // observations. The next NEB outer iter starts with the
+    // inner-GP relaxation (mean predict, uses ~a~ -- safe) and
+    // then probes per-image posterior variance via
+    // ~calculateVarianceDispatched~ -> ~calculateVariance~ ->
+    // ~forward_solve_mat_colwise_squared_norm_distributed(this->L, ...)~.
+    // That solve's recovery branch (cache invalid OR cached_n !=
+    // m) tries to re-scatter the dense ~L~ into ScaLAPACK's
+    // block-cyclic layout, sees ~this->L~ at 0x0, and Cpdgemr2d
+    // walks off the rank-0 stack-allocated ~&dummy~ scratch
+    // pointer -- segfault inside the distributed redistribution.
+    // Rebuilding the session GP's full-data model here reassembles
+    // R_matrix from the appended training_obs and calls
+    // ~decomposeCovarianceMatrix~ -> ~cholesky_distributed~, which
+    // repopulates the singleton cache pointing at ~session.gp~'s
+    // factor at the new training size. The next outer iter's
+    // hyperparameter refit (GPNEB.cpp setHyperparameters +
+    // gp.optimize after the per-iter oracle eval) still runs as
+    // usual; this call only restores cache + model state so that
+    // the variance probe between burst and refit does not crash.
+    session.refreshCovarianceCache();
+
     return result;
 }
 
