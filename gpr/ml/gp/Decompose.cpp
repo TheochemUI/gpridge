@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -547,6 +549,12 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     C.resize(0, 0);
     is_training_cov_matrix_evaluated = true;
     ++incremental_cholesky_updates_for_testing_;
+    if (st.is_root() && std::getenv("GPR_LOG_I2FN")) {
+        std::fprintf(stderr,
+                     "[i2fn] append cached_n=%d -> n=%d delta=%d count=%zu\n",
+                     cached_n_int, n, delta_n,
+                     incremental_cholesky_updates_for_testing_);
+    }
     return true;
 }
 #endif
@@ -557,6 +565,12 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 #ifdef GPR_LINALG_SCALAPACK
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
+    if (linalg::ScalapackState::instance().is_root() &&
+        std::getenv("GPR_LOG_I2FN")) {
+        std::fprintf(stderr,
+                     "[i2fn] miss: full pdpotrf at n=%lld\n",
+                     static_cast<long long>(x.rows()));
+    }
     const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
     if (decomposeCovarianceMatrixScalapack(x, x_ind)) {
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
