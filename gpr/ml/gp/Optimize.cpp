@@ -756,7 +756,11 @@ void GaussianProcessRegression::updateModelWithFullData(
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
     ++laplace_model_revision_;
-    laplace_posterior_.reset();
+    // Do not reset laplace_posterior_ here. The stamp on the cached posterior
+    // captures the old laplace_model_revision_; ensureLaplacePosterior()
+    // detects the mismatch and rebuilds on next use. Keeping the old H around
+    // is required for the Laplace-driven skip-SCG predicate, which uses the
+    // old H to estimate the Newton-step magnitude under the new data.
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
