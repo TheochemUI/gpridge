@@ -515,6 +515,72 @@ TEST_F(ScalapackScalingTest,
 #endif
 }
 
+TEST_F(ScalapackScalingTest, LaplaceAlphaKMeanMatchesBlockGeometryPath)
+{
+    buildProblem(8);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "INLA_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.setZero();
+    query.R(0, 5) = 3.1;
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+
+    const char* old_env = std::getenv("GPR_ALPHA_K_LAPLACE");
+    const std::string old_value = old_env != nullptr ? old_env : "";
+
+    unsetenv("GPR_ALPHA_K_LAPLACE");
+    gpr::Observation block_geometry = query;
+    gpr_model.calculatePotentialDispatched(block_geometry);
+
+    setenv("GPR_ALPHA_K_LAPLACE", "1", 1);
+    gpr::Observation alpha_k = query;
+    gpr_model.calculatePotentialDispatched(alpha_k);
+
+    if (old_env == nullptr) {
+        unsetenv("GPR_ALPHA_K_LAPLACE");
+    } else {
+        setenv("GPR_ALPHA_K_LAPLACE", old_value.c_str(), 1);
+    }
+
+    ASSERT_EQ(alpha_k.E.rows(), block_geometry.E.rows());
+    ASSERT_EQ(alpha_k.E.cols(), block_geometry.E.cols());
+    ASSERT_EQ(alpha_k.G.rows(), block_geometry.G.rows());
+    ASSERT_EQ(alpha_k.G.cols(), block_geometry.G.cols());
+    EXPECT_TRUE(alpha_k.E.isApprox(block_geometry.E, 1.0e-10));
+    EXPECT_TRUE(alpha_k.G.isApprox(block_geometry.G, 1.0e-10));
+}
+
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
 {
     buildProblem(20);
