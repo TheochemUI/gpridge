@@ -1,11 +1,24 @@
-# Convert Baker icFSM initial.xyz + ts.xyz to reactant.con + product.con
-# under <repo>/../baker_neb_fixtures/{system}/ so the run_one_trial NEB
-# matrix can consume them as inputs without re-preparing per trial.
+# Stage Baker icFSM NEB fixtures from a sibling nebmmf_repro clone.
+# Use the upstream-prepared aligned endpoints at
+# {system}/initial/ipath_000.con (reactant) and
+# {system}/initial/ipath_001.con (product). These were produced by
+# the eOn pipeline that handles IRC derivation from the saved TS
+# plus IRA permutation matching (see gprd_orchestrator/workflow/
+# rules/prepare_neb.smk and eon_orchestrator/workflow/rules/
+# align_endpoints.smk for the upstream prep).
 #
-# Inputs live in a sibling clone of nebmmf_repro on Elja (see README).
-# The conversion fits each fragment into a 25 A cubic box, eOn convention.
+# A previous version of this rule converted raw initial.xyz +
+# ts.xyz from the same directory; that was wrong on TWO counts:
+#   1. ts.xyz is the saddle, not the product -- using it as
+#      product.con asks NEB to find a saddle BETWEEN the reactant
+#      and the actual saddle (meaningless).
+#   2. raw XYZ pairs have no atom-permutation matching across
+#      bond rearrangements, breaking the NEB linear interpolation.
+# All baker_* sweeps run before this commit's fixture refresh are
+# invalid as a result.
 
 import os
+import shutil
 from pathlib import Path
 
 
@@ -19,53 +32,31 @@ def _baker_systems():
     ]
 
 
-# Sibling clone of nebmmf_repro on Elja. Override via config if needed.
+# Sibling clone of nebmmf_repro on Elja. The IRA-aligned + IRC-
+# derived endpoints live under {system}/initial/ipath_{000,001}.con.
 _NEBMMF_ROOT = config.get(
     "nebmmf_repro_root",
     "/users/home/rog32/nebmmf_repro/eonRuns/resources/icFSM/baker",
 )
-# Output fixtures relative to repo's parent dir (matches the system
-# 'reactant'/'product' fields in config.yaml).
 _FIXTURES_DIR = os.path.normpath(
     os.path.join(config["paths"]["repo"], "..", "baker_neb_fixtures")
 )
 
 
 rule prep_baker_one:
-    """Convert a single Baker (initial.xyz, ts.xyz) pair to .con."""
+    """Stage one Baker system's upstream-aligned endpoints into the
+    bench/elja fixtures dir. Simple file copy -- the IRC + IRA
+    alignment was already done upstream that produced ipath_*.con."""
     input:
-        initial = ancient(_NEBMMF_ROOT + "/{sysname}/initial.xyz"),
-        ts      = ancient(_NEBMMF_ROOT + "/{sysname}/ts.xyz"),
+        reactant_src = ancient(_NEBMMF_ROOT + "/{sysname}/initial/ipath_000.con"),
+        product_src  = ancient(_NEBMMF_ROOT + "/{sysname}/initial/ipath_001.con"),
     output:
         reactant = _FIXTURES_DIR + "/{sysname}/reactant.con",
         product  = _FIXTURES_DIR + "/{sysname}/product.con",
-    params:
-        pixi_env = config["paths"]["pixi_env"],
-        repo     = config["paths"]["repo"],
     run:
-        # Run conversion via the same scalapack pixi env (ASE is
-        # already there). One-shot, no MPI, no slurm overhead --
-        # snakemake runs this as a local rule.
-        import subprocess
-        out_dir = os.path.dirname(output.reactant)
-        Path(out_dir).mkdir(parents=True, exist_ok=True)
-        pixi = os.path.expanduser("~/.pixi/bin/pixi")
-        manifest = f"{params.repo}/pixi.toml"
-        script = f'''
-import ase.io, numpy as np
-for src, dst in [("{input.initial}", "{output.reactant}"),
-                 ("{input.ts}",      "{output.product}")]:
-    a = ase.io.read(src)
-    a.set_cell(np.eye(3) * 25.0)
-    a.set_pbc(False)
-    a.center()
-    ase.io.write(dst, a, format="eon")
-'''
-        subprocess.run(
-            [pixi, "run", "--manifest-path", manifest, "-e", params.pixi_env,
-             "python", "-c", script],
-            check=True,
-        )
+        Path(os.path.dirname(output.reactant)).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(input.reactant_src, output.reactant)
+        shutil.copy2(input.product_src, output.product)
 
 
 rule prep_baker_all:
