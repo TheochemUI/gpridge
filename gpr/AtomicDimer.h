@@ -166,6 +166,49 @@ public:
     inline gpr::GaussianProcessRegression* getGPRModel();
 
     /**
+     * @brief Attach an externally-owned GPR model. Must be called BEFORE
+     * ~initialize~. The dimer will use this GP for all predict, refit,
+     * Cholesky and variance calls, and will NOT call its
+     * ~initialize(parameters, atoms_config)~ entry (the external owner
+     * has already done that). The dimer takes no ownership: the GP is
+     * not deleted in the destructor. Use case: ~OCINEBController~ shares
+     * the long-lived ~ActiveLearningSession::gp~ across NEB outer iters
+     * and MMF bursts so the singleton ~ScalapackState~ distributed
+     * factor stays coherent across phases.
+     *
+     * Idempotent: passing nullptr restores the legacy self-owned path
+     * (which ~initialize~ will then lazily allocate).
+     */
+    void attachExternalGP(gpr::GaussianProcessRegression* external_gp) noexcept;
+
+    /**
+     * @brief Number of accurate (general-potential) observations the
+     * dimer accumulated during ~execute~. Equals
+     * ~all_obs.E.rows() - N_obs_init~. The caller can pair this with
+     * ~getMidPointCoordForAllObservationPointsRef~ /
+     * ~getEnergyForAllObservationPointsRef~ /
+     * ~getGradientForAllObservationPointsRef~ to harvest the new rows
+     * back into a shared ~session.training_obs~ buffer. Energies are
+     * relative to ~getEnergyZeroLevel()~ as documented above.
+     */
+    [[nodiscard]] inline gpr::Index_t getNumNewObservations() const
+    {
+        const gpr::Index_t n_total =
+            static_cast<gpr::Index_t>(all_obs.E.rows());
+        return (n_total > N_obs_init) ? (n_total - N_obs_init) : 0;
+    }
+
+    /**
+     * @brief Index of the first row in ~all_obs~ that the dimer
+     * appended during ~execute~. Pair with
+     * ~getNumNewObservations~ for harvest bookkeeping.
+     */
+    [[nodiscard]] inline gpr::Index_t getInitialObservationCount() const
+    {
+        return N_obs_init;
+    }
+
+    /**
      * @brief Internal E_zero_level used by the dimer's
      * cutOffEnergy bookkeeping. The energies returned by
      * ~getEnergyForAllObservationPointsRef~ and ~getFinalEnergy~
@@ -441,9 +484,18 @@ private:
     gpr::FieldMatrixd E_zero_level;
 
     /**
-     * Object of GPR model
+     * GPR model used by the dimer for predict / refit / Cholesky / variance.
+     *
+     * The dimer either owns its own GP (legacy path: ~owned_gpr_model_~
+     * holds the heap allocation, ~gpr_model~ aliases the same pointer)
+     * or borrows an externally-owned GP via ~attachExternalGP~
+     * (~owned_gpr_model_~ is empty, ~gpr_model~ points at the caller's
+     * instance). Either way ~gpr_model~ is the single access point used
+     * throughout this translation unit. The destructor releases only
+     * the owned variant.
      */
-    std::unique_ptr<gpr::GaussianProcessRegression> gpr_model;
+    std::unique_ptr<gpr::GaussianProcessRegression> owned_gpr_model_;
+    gpr::GaussianProcessRegression* gpr_model = nullptr;
 
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;
