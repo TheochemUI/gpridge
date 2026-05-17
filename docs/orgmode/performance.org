@@ -258,6 +258,57 @@ reference host:
   invalidates the cache 5-7 times per outer iter, so per-saddle wall
   reduction is <1%. The append is most useful with =--hyperparameter-mode
   fixed=.
+- Geometry-handle for inner hyperparameter sweep: the
+  =assembleMatrixOfRepetitiveCoordinates= layout makes the per-pairtype
+  distance tensor identical across all 946 derivative-dim blocks. The K
+  assembly path (see =gpr/ml/gp/CovarianceAssembly.cpp::assembleSexpatCov-
+  FromGeometry=) and the dK assembly path (=calculateGradOfCovMatrix*-
+  FromGeometry= on =SexpatCF=) both consume a single shared distance and
+  a single shared kernel built once per inner iter. The =SCG/ADAM= driver
+  installs a =TrainingGeometryGuard= around =opt.optimize()=; both paths
+  fall back to the live assembly when the guard is not held. 5-trial
+  median PETMAD d016 MAP =np=1= shows 42.3 s without the handle vs 33.2 s
+  with the handle (21% wall reduction). The dK dispatch fires on every
+  =SexpatCF= gradient call but the additional wall saving is below noise:
+  the K-side hoist already captured the dominant dist_at recompute.
+
+** Determinism and the reduction-order trade-off
+:PROPERTIES:
+:CUSTOM_ID: determinism
+:END:
+
+The =deterministic_reductions= build option (default =true=) controls how
+=linalg::ordered_sum_bcast= and its helpers reduce per-rank partial sums:
+
+- =true= (default): =MPI_Gather + root long-double accumulate + MPI_Bcast=.
+  Every cross-rank sum is bit-identical regardless of process count, so
+  the same saddle search at =np=1=, =np=4=, =np=8=, =np=16= produces the
+  same trajectory. The Gather-to-root-then-Bcast pattern serialises
+  through rank 0 and pays =O(P)= latency per reduction.
+- =false=: native =MPI_Allreduce=. Faster (log(P) latency, no
+  root-serialisation), but floating-point reduction order varies with the
+  MPI implementation's tree shape. The drift converges the dimer to the
+  same saddle in fewer outer iterations at higher rank counts -- the
+  =np=4= PETMAD d016 trajectory reported in the paper finishes in 13
+  outer iterations vs 17 at =np=1=, an 8.6x effective speedup at
+  =np=4= per the recorded super-linear bench.
+
+When to flip:
+
+- *Bit-reproducibility across rank counts is required* (regression tests,
+  reviewer-facing trajectories, debugging): keep =deterministic_reductions=true=
+  (the default).
+- *Production throughput dominates* and the dimer's convergence-by-noise
+  acceleration is acceptable: build with
+  =-Ddeterministic_reductions=false=. The endpoint matches to within
+  PETMAD-potential noise (~1 meV); only the per-iter trajectory drifts.
+
+Single-trial wall measurements on cosmopc5 (shared host, load 7-20)
+fluctuate within +/- 30% per trial, so flipping the build flag for a
+small (<15%) wall comparison requires =GPR_PETMAD_UQ_REPS>=5=. The 8.6x
+super-linear effect at =np=4= reported in the paper is convergence drift
+(fewer outer iterations) on top of the per-iter speedup, so the wall
+reduction is much larger than the per-iter reduction alone.
 
 * Guidelines for Performance PRs
 1. Always run ~pixi run -e python bench~ before and after changes
