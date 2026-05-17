@@ -734,8 +734,31 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 build_observation_subset(0, owned_obs_rows, ff_rows);
                 build_observation_subset(0, owned_obs_cols, ff_cols);
 
+                // Geometry dispatch only safe when owned subset == full obs
+                // (== np=1; at np>1 each rank's subset is distinct and the
+                // cached geometry was built from the full atom set).
+                const bool grad_geom_permuted = grad_geom_active &&
+                    static_cast<Index_t>(owned_obs_rows.size()) == num_rep &&
+                    static_cast<Index_t>(owned_obs_cols.size()) == num_rep;
+                const Eigen::VectorXd theta_geom =
+                    grad_geom_permuted ? cov_func.combineParameters()
+                                       : Eigen::VectorXd{};
+
                 pair_lower.clear();
-                cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols, pair_lower);
+                bool kff_geom = false;
+                if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                             SexpatCF>) {
+                    if (grad_geom_permuted) {
+                        kff_geom = cov_func.calculateGradOfCovMatrixFromGeometry(
+                            grad_geom_shared_kernel,
+                            grad_geom_handle->shared_distance_neg_per_pt,
+                            theta_geom, pair_lower);
+                    }
+                }
+                if (!kff_geom) {
+                    cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols,
+                                                      pair_lower);
+                }
                 accumulate_owned_subset(0, 0, pair_lower);
 
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
@@ -744,18 +767,74 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
 
                     pair_lower.clear();
-                    cov_func.calculateGradOfCovMatrixWithDerivatives(
-                        df_rows, ff_cols, pair_dims1, pair_lower);
+                    bool kdf_geom = false;
+                    if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                 SexpatCF>) {
+                        if (grad_geom_permuted) {
+                            const auto* kdf_block = grad_geom_handle->find(
+                                static_cast<Index_t>(uDdim[n]), 0);
+                            if (kdf_block != nullptr) {
+                                kdf_geom = cov_func
+                                    .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                                        kdf_block->geometry,
+                                        grad_geom_shared_kernel,
+                                        grad_geom_handle->shared_distance_neg_per_pt,
+                                        theta_geom, pair_lower);
+                            }
+                        }
+                    }
+                    if (!kdf_geom) {
+                        cov_func.calculateGradOfCovMatrixWithDerivatives(
+                            df_rows, ff_cols, pair_dims1, pair_lower);
+                    }
                     accumulate_owned_subset(uDdim[n], 0, pair_lower);
 
                     pair_lower.clear();
-                    cov_func.calculateGradOfCovMatrixWithDerivatives(
-                        df_cols, ff_rows, pair_dims1, pair_lower);
+                    bool kdf_t_geom = false;
+                    if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                 SexpatCF>) {
+                        if (grad_geom_permuted) {
+                            const auto* kdf_block = grad_geom_handle->find(
+                                static_cast<Index_t>(uDdim[n]), 0);
+                            if (kdf_block != nullptr) {
+                                kdf_t_geom = cov_func
+                                    .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                                        kdf_block->geometry,
+                                        grad_geom_shared_kernel,
+                                        grad_geom_handle->shared_distance_neg_per_pt,
+                                        theta_geom, pair_lower);
+                            }
+                        }
+                    }
+                    if (!kdf_t_geom) {
+                        cov_func.calculateGradOfCovMatrixWithDerivatives(
+                            df_cols, ff_rows, pair_dims1, pair_lower);
+                    }
                     accumulate_owned_subset(0, uDdim[n], pair_lower, true);
 
                     pair_lower.clear();
-                    cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                        df_rows, df_cols, pair_dims1, pair_dims1, pair_lower);
+                    bool d_geom = false;
+                    if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                 SexpatCF>) {
+                        if (grad_geom_permuted) {
+                            const auto* d_block = grad_geom_handle->find(
+                                static_cast<Index_t>(uDdim[n]),
+                                static_cast<Index_t>(uDdim[n]));
+                            if (d_block != nullptr) {
+                                d_geom = cov_func
+                                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                        d_block->geometry,
+                                        grad_geom_shared_kernel,
+                                        grad_geom_handle->shared_distance_neg_per_pt,
+                                        theta_geom, pair_lower);
+                            }
+                        }
+                    }
+                    if (!d_geom) {
+                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                            df_rows, df_cols, pair_dims1, pair_dims1,
+                            pair_lower);
+                    }
                     accumulate_owned_subset(uDdim[n], uDdim[n], pair_lower);
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -766,15 +845,55 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                  dg_cols);
 
                         pair_lower.clear();
-                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                            df_rows, dg_cols, pair_dims1, pair_dims2,
-                            pair_lower);
+                        bool kdf2_geom = false;
+                        if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                     SexpatCF>) {
+                            if (grad_geom_permuted) {
+                                const auto* kdf2_block =
+                                    grad_geom_handle->find(
+                                        static_cast<Index_t>(uDdim[n]),
+                                        static_cast<Index_t>(uDdim[m]));
+                                if (kdf2_block != nullptr) {
+                                    kdf2_geom = cov_func
+                                        .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                            kdf2_block->geometry,
+                                            grad_geom_shared_kernel,
+                                            grad_geom_handle->shared_distance_neg_per_pt,
+                                            theta_geom, pair_lower);
+                                }
+                            }
+                        }
+                        if (!kdf2_geom) {
+                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                                df_rows, dg_cols, pair_dims1, pair_dims2,
+                                pair_lower);
+                        }
                         accumulate_owned_subset(uDdim[n], uDdim[m], pair_lower);
 
                         pair_lower.clear();
-                        cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                            dg_rows, df_cols, pair_dims2, pair_dims1,
-                            pair_lower);
+                        bool kdf2_t_geom = false;
+                        if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                     SexpatCF>) {
+                            if (grad_geom_permuted) {
+                                const auto* kdf2_block =
+                                    grad_geom_handle->find(
+                                        static_cast<Index_t>(uDdim[n]),
+                                        static_cast<Index_t>(uDdim[m]));
+                                if (kdf2_block != nullptr) {
+                                    kdf2_t_geom = cov_func
+                                        .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                            kdf2_block->geometry,
+                                            grad_geom_shared_kernel,
+                                            grad_geom_handle->shared_distance_neg_per_pt,
+                                            theta_geom, pair_lower);
+                                }
+                            }
+                        }
+                        if (!kdf2_t_geom) {
+                            cov_func.calculateGradOfCovMatrixWithDerivatives2(
+                                dg_rows, df_cols, pair_dims2, pair_dims1,
+                                pair_lower);
+                        }
                         accumulate_owned_subset(uDdim[m], uDdim[n], pair_lower);
                     }
                 }
