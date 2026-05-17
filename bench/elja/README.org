@@ -1,0 +1,100 @@
+#+TITLE: gpr_optim bench orchestrator (Elja)
+#+AUTHOR: Rohit Goswami
+#+OPTIONS: toc:nil num:nil
+
+Snakemake fan-out over =(system × config × ranks × trial)= for the
+production-default sweep, with one sbatch job per tuple via the slurm
+executor plugin. Mirrors the =eon_orchestrator= layout (pixi + snakemake +
+profile) but with no eOn dependency.
+
+* What gets benched
+
+The config matrix is data-driven from =config/config.yaml=. Defaults cover:
+
+| config             | uncertainty   | hyperparam | extra flags                                |
+|--------------------+---------------+------------+--------------------------------------------|
+| =map_scg=          | =map=         | =scg=      | -                                          |
+| =map_scg_psis=     | =map=         | =scg=      | =--use-psis-laplace true= (no-op check)    |
+| =lslice_psis_auto= | =laplace-slice= | =scg=    | =--use-psis-laplace true=                  |
+| =lslice_psis_tau1e6= | =laplace-slice= | =scg=  | =--use-psis-laplace true= + tau=1e-6       |
+| =lslice_delta=     | =laplace-slice= | =scg=    | =--use-delta-method true= (new default)    |
+
+Rank grid: =[1, 4, 8, 16]=. Trials: =1= by default; bump for error bars.
+
+* Prerequisites on Elja
+
+1. Clone the repo to =$HOME/gpr_optim= (matches =config.paths.repo=).
+2. Build =gprd= once: =pixi run -e scalapack ninja -C build-scalapack-real gprd=.
+3. Stage =bench_data/petmad/= (pos, orient, params, model) per the
+   =Elja_Bench_Infrastructure_2026_05_10= vault note.
+4. Install this orchestrator's pixi env: =cd bench/elja && pixi install=.
+
+* Usage
+
+Dry-run validation (no sbatch, no execution):
+
+#+begin_src bash
+cd bench/elja
+pixi run validate
+#+end_src
+
+Full sweep on Elja (one sbatch job per tuple, queue-managed):
+
+#+begin_src bash
+pixi run elja
+#+end_src
+
+Single-system fast loop (just d016):
+
+#+begin_src bash
+pixi run elja-d016
+#+end_src
+
+Re-aggregate after a partial sweep (idempotent):
+
+#+begin_src bash
+pixi run summary
+#+end_src
+
+* Output layout
+
+#+begin_example
+results/
+  {system}/{config}/np{ranks}/trial{t}/run.log    raw gprd output
+  {system}/{config}/np{ranks}/trial{t}/run.json   parsed: wall, evals, endpoint
+  summary.csv                                     all records
+  summary.md                                      per-system markdown table
+#+end_example
+
+* Why one sbatch per tuple
+
+Each sbatch job claims its own =--ntasks= slots, so np=1 and np=16
+trials never interfere. With =jobs: 30= in =profile/elja/config.yaml=,
+Snakemake keeps the queue saturated up to that limit; the rest land as
+the cluster makes room. A partial sweep can be rerun: only missing
+=run.json= records trigger fresh sbatch jobs.
+
+* Adding a system
+
+Edit =config/config.yaml= under =systems:=. The pos/orient/config_bin/model
+paths are repo-relative; the wrapper resolves them against =paths.repo= at
+run time. No rule changes needed.
+
+* Adding a config
+
+Edit =config/config.yaml= under =configs:=. The =flags:= list is passed
+verbatim to =gprd= after =--uncertainty-mode= and =--hyperparameter-mode=.
+No rule changes needed.
+
+* Resources per job
+
+Defaults (=config.resources= + =profile/elja/config.yaml=): 90 min wall,
+120 GB RAM, =any_cpu= partition, =cpus_per_task=1=, =tasks=ranks=.
+Override per-rule in =resources:= if a specific config needs more.
+
+* Wall-time parsing
+
+The wrapper prefers gprd's own =Elapsed time:= line over the external
+=date= timer (=wall_internal_s= vs =wall_external_s= in the JSON).
+=wall_internal_s= excludes pixi/torch warmup; use it for paper / vault
+tables.

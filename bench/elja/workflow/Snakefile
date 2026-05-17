@@ -1,0 +1,52 @@
+# -*- mode: snakemake; -*-
+"""
+gpr_optim bench orchestrator (Elja).
+
+Fans out (system, config, ranks, trial) tuples into one sbatch job each via
+Snakemake's slurm executor. Each job runs build/gprd with the requested
+uncertainty + hyperparameter mode at the requested mpirun rank count, parses
+wall / image evals / endpoint from the run log, and emits a JSON record. A
+final aggregator rule collapses the JSON records into a CSV + markdown table
+suitable for paper / vault.
+
+Run locally for dry-validation:
+    pixi run validate
+
+Run on Elja with sbatch:
+    pixi run elja               # full config
+    pixi run elja-d016          # single-system d016 only
+
+Generated layout under results/:
+    results/{system}/{config}/np{ranks}/trial{t}/run.log
+    results/{system}/{config}/np{ranks}/trial{t}/run.json
+    results/summary.csv
+    results/summary.md
+"""
+
+configfile: "config/config.yaml"
+
+include: "rules/run_bench.smk"
+include: "rules/aggregate.smk"
+
+
+def all_bench_targets():
+    """Cartesian product of (system, config, ranks, trial)."""
+    out = []
+    rp = config["paths"]["results"]
+    for system in config["systems"].keys():
+        for cfg in config["configs"].keys():
+            for ranks in config["ranks"]:
+                for trial in range(1, int(config["trials"]) + 1):
+                    out.append(
+                        f"{rp}/{system}/{cfg}/np{ranks}/trial{trial}/run.json"
+                    )
+    return out
+
+
+rule all:
+    """Default target: bench every (system, config, np, trial) tuple and
+    aggregate."""
+    input:
+        all_bench_targets(),
+        config["paths"]["results"] + "/summary.csv",
+        config["paths"]["results"] + "/summary.md",

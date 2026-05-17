@@ -1,0 +1,23 @@
+# Snakemake slurm profile for the Elja cluster (any_cpu partition).
+# Each rule with a `resources:` block produces one sbatch job; defaults below
+# fill in fields the rule does not set.
+executor: slurm
+jobs: 30                   # max concurrent sbatch jobs in the queue
+latency-wait: 60           # NFS metadata cache settle (Elja /users/home)
+restart-times: 1           # retry once on transient slurm/NFS failures
+rerun-incomplete: true
+printshellcmds: true
+keep-going: true           # one failed config does not kill the rest
+
+default-resources:
+  - slurm_partition=any_cpu
+  - runtime=90              # minutes
+  - mem_mb=120000           # 120 GB; Elja nodes have 188+ GB
+  - tasks=1
+  - cpus_per_task=1
+  - slurm_extra="'--export=ALL'"
+  # Snakemake writes stdout/stderr under .snakemake/slurm_logs/ by default.
+
+# Conservative per-job log layout. Comment out if you prefer the default.
+# cluster-cancel: scancel
+# cluster-cancel-nargs: 1000

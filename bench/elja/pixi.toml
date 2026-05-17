@@ -1,0 +1,22 @@
+[workspace]
+name = "gpr_optim_bench_elja"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[tasks]
+validate = "snakemake -n --configfile config/config.yaml"
+local = "snakemake --cores 4 --configfile config/config.yaml"
+elja = "snakemake --profile profile/elja --configfile config/config.yaml"
+elja-d016 = "snakemake --profile profile/elja --configfile examples/d016/config.yaml"
+summary = "snakemake --configfile config/config.yaml results/summary.md"
+clean = "rm -rf results/ .snakemake/"
+lint = "yamllint config/config.yaml examples/*/config.yaml profile/elja/config.yaml"
+
+[dependencies]
+python = ">=3.11,<3.13"
+yamllint = "*"
+
+[pypi-dependencies]
+snakemake = ">=9.0"
+snakemake-executor-plugin-slurm = "*"
+polars = "*"
