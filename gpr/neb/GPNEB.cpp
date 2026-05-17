@@ -518,27 +518,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const std::size_t osc_window = 5;
         const double osc_min_force = 5.0 * config.conv_tol;
         const double osc_spread_eps = 0.20;
-        // Stuck-oracle detector: when worst_idx stays pinned to the
-        // same image for `stuck_window` outer iters AND the oracle
-        // force at that image doesn't drop, the optimizer has
-        // landed at a GP-surface local minimum where the latched CI
-        // marker traps further oracle calls on identical geometry.
-        // Empirically observed on Baker 17_claisen LSLICE+DELTA at
-        // outer >= 14: max_oracle_F latched at 0.9437 to 6 decimals
-        // for 130+ outer iters, ntrain growing without progress.
-        // On detection: perturb the latched image position by a
-        // tiny Gaussian (deterministically seeded), reset velocities,
-        // re-elect CI from highestEnergyImageIndex(). One perturbation
-        // per stuck-detection event; stuck_event_cap limits total
-        // perturbations per run.
-        const std::size_t stuck_window = 5;
-        const double stuck_force_drop_eps = 1e-4;
-        const double stuck_perturb_sigma = 0.02;  // Angstrom
-        const int stuck_event_cap = 5;
-        int stuck_worst_streak = 0;
-        int last_worst_idx = -1;
-        std::vector<double> stuck_force_window;
-        int stuck_events_fired = 0;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -836,76 +815,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double max_oracle_force = path.nebForce(worst_idx).norm();
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
-
-            // Stuck-oracle detection. Track the streak of consecutive
-            // outer iters that picked the same worst_idx; on each new
-            // streak entry, append the oracle force to a window. If
-            // the window is full, all values agree to within
-            // stuck_force_drop_eps, AND we're not converged, perturb
-            // the image position to give the GP something new to fit
-            // and re-elect CI to break out of the GP-min trap.
-            if (worst_idx == last_worst_idx) {
-                stuck_worst_streak++;
-                stuck_force_window.push_back(max_oracle_force);
-            } else {
-                stuck_worst_streak = 1;
-                stuck_force_window.clear();
-                stuck_force_window.push_back(max_oracle_force);
-            }
-            last_worst_idx = worst_idx;
-            if (stuck_worst_streak >= static_cast<int>(stuck_window) &&
-                max_oracle_force > config.conv_tol &&
-                stuck_events_fired < stuck_event_cap) {
-                const std::size_t n = stuck_force_window.size();
-                auto first = stuck_force_window.end() - stuck_window;
-                double f_max = *std::max_element(first,
-                                  stuck_force_window.end());
-                double f_min = *std::min_element(first,
-                                  stuck_force_window.end());
-                if ((f_max - f_min) < stuck_force_drop_eps) {
-                    // Stuck. Perturb the latched image's positions
-                    // by a deterministic small Gaussian (seeded by
-                    // outer iter + event count for reproducibility).
-                    std::mt19937 perturb_rng(
-                        static_cast<unsigned>(outer * 1009u + 7919u +
-                                              stuck_events_fired));
-                    std::normal_distribution<double> dist(
-                        0.0, stuck_perturb_sigma);
-                    auto& xs = path.image(worst_idx).positions;
-                    for (Eigen::Index k = 0; k < xs.size(); ++k) {
-                        xs(k) += dist(perturb_rng);
-                    }
-                    // Re-elect CI marker so highestEnergyImageIndex
-                    // re-binds (a different image may be max-E after
-                    // the perturbation).
-                    if (ci_active) {
-                        path.enableClimbingImage();
-                        ci_image_idx = path.highestEnergyImageIndex();
-                    }
-                    for (auto& v : velocities) v.setZero();
-                    stuck_events_fired++;
-                    stuck_worst_streak = 0;
-                    stuck_force_window.clear();
-                    int log_rank3 = 0;
-#ifdef GPR_HAVE_MPI
-                    int up3 = 0;
-                    MPI_Initialized(&up3);
-                    if (up3) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank3);
-#endif
-                    if (config.verbose && log_rank3 == 0) {
-                        std::cout << "[gp_oie] stuck-oracle detected "
-                                     "(worst_idx=" << worst_idx
-                                  << " streak=" << stuck_window
-                                  << " f_repeat=" << max_oracle_force
-                                  << "); perturbed image by sigma="
-                                  << stuck_perturb_sigma
-                                  << " A and re-elected CI; event "
-                                  << stuck_events_fired << "/"
-                                  << stuck_event_cap
-                                  << std::endl;
-                    }
-                }
-            }
 
             // Runtime-oscillation guardrail. Once we have a
             // window's worth of history, check whether the last
