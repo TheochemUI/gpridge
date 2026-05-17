@@ -104,6 +104,13 @@ if [[ ! -x "$GPRD" ]]; then
     exit 3
 fi
 
+# Diagnostic mirror of run.log on NFS, outside snakemake's output
+# tracking so it survives --keep-incomplete=false rule failures. One
+# file per (cell, slurm jobid) so concurrent jobs don't overwrite.
+DIAG_DIR="$REPO/bench/elja/diag_logs"
+mkdir -p "$DIAG_DIR"
+DIAG_LOG="$DIAG_DIR/${SYSTEM}_${CFG}_np${RANKS}_trial${TRIAL}_job${SLURM_JOB_ID:-NA}.log"
+
 START_NS=$(date +%s%N)
 # Run under pixi env so the binary's runtime deps (libtorch ABI, MPI libs)
 # match what was used at build time. setsid + a kill-after timer is what
@@ -116,8 +123,8 @@ set +e
         -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
         -x GPR_ALPHA_K_GG -x GPR_ALPHA_K_LAPLACE \
         -np $RANKS '$GPRD' $SYS_ARGS $CFG_FLAGS
-" >"$LOG" 2>&1
-RC=$?
+" 2>&1 | tee "$LOG" >"$DIAG_LOG"
+RC=${PIPESTATUS[0]}
 set -e
 END_NS=$(date +%s%N)
 WALL_S=$(awk -v s="$START_NS" -v e="$END_NS" 'BEGIN{printf "%.3f", (e-s)/1e9}')
