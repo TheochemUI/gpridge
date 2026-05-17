@@ -44,20 +44,24 @@ rule run_one_trial:
         build_dir=config["paths"]["build_dir"],
         pixi_env=config["paths"]["pixi_env"],
     resources:
-        # sbatch reserves N tasks * 1 cpu = N total cores; the
-        # wrapper's `srun --overlap --ntasks=N` inside the
-        # snakemake remote consumes the full task set. libtorch is
-        # pinned single-threaded per the determinism fix
-        # (OMP_NUM_THREADS=1 in run_one.sh), so 1 cpu per task is
-        # the right shape -- no headroom needed for OMP threading.
-        # `--overlap` lets the inner srun co-occupy the allocation
-        # with snakemake's own --ntasks=1 remote-dispatcher step
-        # (slurm 20.11+ idiom for nested steps).
+        # sbatch reserves N tasks * 1 cpu on a single node; the
+        # wrapper invokes mpirun -np N which uses PRRTE to launch
+        # N MPI ranks reading the slurm allocation via env vars.
+        # All ranks land on one node so ScaLAPACK's MPI_Allreduce
+        # uses shared-memory transport (cross-node MPI was 300x
+        # slower in the A/B sbatch smoke). libtorch is pinned
+        # single-threaded per the determinism fix
+        # (OMP_NUM_THREADS=1 in run_one.sh).
         tasks=lambda wc: int(wc.ranks),
         cpus_per_task=1,
+        nodes=1,
         mem_mb=config["resources"]["default_mem_mb"],
         runtime=config["resources"]["default_runtime"],
         slurm_partition="any_cpu",
+        # Force tasks onto one node so PRRTE sees a contiguous
+        # allocation; nodes=1 is already in default-resources but
+        # ntasks-per-node here makes the placement constraint hard.
+        slurm_extra=lambda wc: f"'--nodes=1 --ntasks-per-node={int(wc.ranks)}'",
     shell:
         # The wrapper handles LD_LIBRARY_PATH (torch/metatensor/vesin),
         # OMP_NUM_THREADS pinning, mpirun launch, log parsing.
