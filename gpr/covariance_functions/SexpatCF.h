@@ -199,9 +199,10 @@ public:
      * The direction is expressed in the packed log-parameter coordinates
      * returned by combineParameters().
      */
-    void calculateDirectionalCovarianceMatrix(
-        const Coord& x1, Coord& x2, const Eigen::VectorXd& direction,
-        FieldMatrixd& first, FieldMatrixd& second);
+    void calculateDirectionalCovarianceMatrix(const Coord& x1, Coord& x2,
+                                              const Eigen::VectorXd& direction,
+                                              FieldMatrixd& first,
+                                              FieldMatrixd& second);
 
     /**
      * @brief Evaluate directional first and second derivatives of the
@@ -354,7 +355,13 @@ public:
         const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
         Eigen::Ref<Eigen::VectorXd> mu_E_out,
         Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                 Eigen::RowMajor>> mu_G_out);
+                                 Eigen::RowMajor>>
+            mu_G_out);
+
+    void trainingGradientAlphaK(
+        const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        Eigen::Ref<Eigen::VectorXd> quad_out);
 
     inline void setMagnSigma2(double value);
 
@@ -415,7 +422,10 @@ public:
      */
     void clearDistanceCache();
 
-    bool hasDistanceCache() const { return dist_calculator_.hasCachedDistances(); }
+    bool hasDistanceCache() const
+    {
+        return dist_calculator_.hasCachedDistances();
+    }
 
 private:
     void truncateValue(double& value);

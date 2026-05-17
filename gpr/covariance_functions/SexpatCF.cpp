@@ -74,10 +74,8 @@ inline Dual2 operator-(const Dual2& a, const Dual2& b)
 
 inline Dual2 operator*(const Dual2& a, const Dual2& b)
 {
-    return {a.value * b.value,
-            a.first * b.value + a.value * b.first,
-            a.second * b.value + 2.0 * a.first * b.first +
-                a.value * b.second};
+    return {a.value * b.value, a.first * b.value + a.value * b.first,
+            a.second * b.value + 2.0 * a.first * b.first + a.value * b.second};
 }
 
 inline Dual2 operator*(double scalar, const Dual2& a)
@@ -121,8 +119,7 @@ DirectionalKernelScalars unpack_direction(const SexpatCF& cov_func,
     DirectionalKernelScalars unpacked;
     unpacked.sigma_dir = direction.size() > 0 ? direction(0) : 0.0;
 
-    const Eigen::Index n_ls =
-        cov_func.getLengthScaleRef().size();
+    const Eigen::Index n_ls = cov_func.getLengthScaleRef().size();
     unpacked.length_dir.resize(n_ls);
     unpacked.length_dir.setZero();
     for (Eigen::Index i = 0; i < n_ls && i + 1 < direction.size(); ++i)
@@ -138,9 +135,9 @@ inline double expanded_length_direction(const Eigen::VectorXd& direction,
 }
 
 inline void accumulate_directional_pt_fields(
-    const std::vector<FieldMatrixd>& pt_fields, const Eigen::VectorXd& direction,
-    double linear_scale, double quadratic_scale, FieldMatrixd& first,
-    FieldMatrixd& second)
+    const std::vector<FieldMatrixd>& pt_fields,
+    const Eigen::VectorXd& direction, double linear_scale,
+    double quadratic_scale, FieldMatrixd& first, FieldMatrixd& second)
 {
     if (pt_fields.empty()) return;
 
@@ -175,8 +172,7 @@ inline void compute_kernel_prefactors(const FieldMatrixd& K,
         s2_term.array() += dir * dir * dist_pt[pt].array();
     }
 
-    k2 =
-        (k1.array().square() + 2.0 * s2_term.array()).matrix();
+    k2 = (k1.array().square() + 2.0 * s2_term.array()).matrix();
 }
 
 inline FieldMatrixd evaluate_kernel_matrix(const SexpatCF& cov_func,
@@ -268,19 +264,20 @@ void SexpatCF::calculateCovarianceMatrix(const Coord& x1, Coord& x2,
     FieldMatrixd dist_field;
 
     // Fused path: get squared distances directly, skip sqrt + square roundtrip
-    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale, dist_field);
+    dist_calculator_.dist_at_cached_sq(x1, x2, conf_info, lengthScale,
+                                       dist_field);
 
     // dist_field contains squared distances; apply exp(-0.5 * d_sq)
     C.resize(dist_field.rows(), dist_field.cols());
 #ifdef USE_HIGHWAY
     if (dist_field.size() >= 8) {
-        gpr::hwy_kernels::se_kernel_exp_truncate_sq(
-            dist_field.data(), C.data(), magnSigma2, DBL_EPSILON,
-            dist_field.size());
+        gpr::hwy_kernels::se_kernel_exp_truncate_sq(dist_field.data(), C.data(),
+                                                    magnSigma2, DBL_EPSILON,
+                                                    dist_field.size());
     } else {
 #endif
-    C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
-    C = (C.array().abs() > DBL_EPSILON).select(C, 0.0);
+        C = (magnSigma2 * (-0.5 * dist_field.array()).exp()).matrix();
+        C = (C.array().abs() > DBL_EPSILON).select(C, 0.0);
 #ifdef USE_HIGHWAY
     }
 #endif
@@ -296,10 +293,11 @@ void SexpatCF::calculateTrainingCovarianceMatrix(const Coord& x,
         C.setConstant(magnSigma2);
 }
 
-bool SexpatCF::buildCrossBlockGeometry(
-    const Coord& x1, const Coord& x2, uint8_t derivative_options,
-    const FieldMatrixIdx& dims1, const FieldMatrixIdx& dims2,
-    CrossBlockGeometry& geometry) const
+bool SexpatCF::buildCrossBlockGeometry(const Coord& x1, const Coord& x2,
+                                       uint8_t derivative_options,
+                                       const FieldMatrixIdx& dims1,
+                                       const FieldMatrixIdx& dims2,
+                                       CrossBlockGeometry& geometry) const
 {
     geometry = CrossBlockGeometry{};
     geometry.derivative_options = derivative_options;
@@ -307,9 +305,9 @@ bool SexpatCF::buildCrossBlockGeometry(
     if (conf_info.n_pt <= 0 || x1.rows() <= 0 || x2.rows() <= 0) {
         return false;
     }
-    const uint8_t supported_options =
-        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
-        OptionsForGradCalculation::D12;
+    const uint8_t supported_options = OptionsForGradCalculation::D1 |
+                                      OptionsForGradCalculation::D2 |
+                                      OptionsForGradCalculation::D12;
     if ((derivative_options & ~supported_options) != 0) return false;
     if (derivative_options != 0 &&
         derivative_options != OptionsForGradCalculation::D1 &&
@@ -332,9 +330,8 @@ bool SexpatCF::buildCrossBlockGeometry(
         geometry.distance[pt] = -distance_pt[pt];
     }
 
-    auto copy_pairtype_fields =
-        [&](const std::vector<FieldMatrixd>& source,
-            std::vector<FieldMatrixd>& target) -> bool {
+    auto copy_pairtype_fields = [&](const std::vector<FieldMatrixd>& source,
+                                    std::vector<FieldMatrixd>& target) -> bool {
         if (source.size() != static_cast<std::size_t>(conf_info.n_pt)) {
             return false;
         }
@@ -373,8 +370,7 @@ bool SexpatCF::buildCrossBlockGeometry(
         OptionsForGradCalculation::D2_pt | OptionsForGradCalculation::D12_pt;
 
     const bool same_dimension =
-        dims1.size() == dims2.size() &&
-        (dims1.array() == dims2.array()).all();
+        dims1.size() == dims2.size() && (dims1.array() == dims2.array()).all();
     if (same_dimension) {
         grad_calculator.calculateDerivativesSameDim(
             x1, x2, conf_info, unit_length_scale, dims1, calc_options,
@@ -395,9 +391,9 @@ bool SexpatCF::buildCrossBlockGeometry(
     return true;
 }
 
-bool SexpatCF::evaluateCrossBlockGeometry(
-    const CrossBlockGeometry& geometry, const Eigen::VectorXd& theta,
-    FieldMatrixd& out) const
+bool SexpatCF::evaluateCrossBlockGeometry(const CrossBlockGeometry& geometry,
+                                          const Eigen::VectorXd& theta,
+                                          FieldMatrixd& out) const
 {
     out.resize(0, 0);
     if (!geometry.valid || geometry.distance.empty() || theta.size() < 2) {
@@ -422,40 +418,38 @@ bool SexpatCF::evaluateCrossBlockGeometry(
         if (q.rows() != rows || q.cols() != cols) return false;
         const double inv_length_sq = std::exp(-2.0 * theta(1));
         const FieldMatrixd kernel =
-            (std::exp(theta(0)) *
-             (-0.5 * inv_length_sq * q.array()).exp())
+            (std::exp(theta(0)) * (-0.5 * inv_length_sq * q.array()).exp())
                 .matrix();
         switch (geometry.derivative_options) {
-        case 0:
-            out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
-            return true;
-        case OptionsForGradCalculation::D1:
-            if (geometry.d1.size() != 1 || geometry.d1[0].rows() != rows ||
-                geometry.d1[0].cols() != cols) {
-                return false;
-            }
-            out = (-0.5 * inv_length_sq * kernel.array() *
-                   geometry.d1[0].array())
-                      .matrix();
-            return true;
-        case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
-            OptionsForGradCalculation::D12:
-            if (geometry.d1.size() != 1 || geometry.d2.size() != 1 ||
-                geometry.d12.size() != 1 || geometry.d1[0].rows() != rows ||
-                geometry.d1[0].cols() != cols ||
-                geometry.d2[0].rows() != rows ||
-                geometry.d2[0].cols() != cols ||
-                geometry.d12[0].rows() != rows ||
-                geometry.d12[0].cols() != cols) {
-                return false;
-            }
-            out =
-                (kernel.array() *
-                 (-0.5 * inv_length_sq * geometry.d12[0].array() +
-                  0.25 * inv_length_sq * inv_length_sq *
-                      geometry.d1[0].array() * geometry.d2[0].array()))
-                    .matrix();
-            return true;
+            case 0:
+                out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+                return true;
+            case OptionsForGradCalculation::D1:
+                if (geometry.d1.size() != 1 || geometry.d1[0].rows() != rows ||
+                    geometry.d1[0].cols() != cols) {
+                    return false;
+                }
+                out = (-0.5 * inv_length_sq * kernel.array() *
+                       geometry.d1[0].array())
+                          .matrix();
+                return true;
+            case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+                OptionsForGradCalculation::D12:
+                if (geometry.d1.size() != 1 || geometry.d2.size() != 1 ||
+                    geometry.d12.size() != 1 || geometry.d1[0].rows() != rows ||
+                    geometry.d1[0].cols() != cols ||
+                    geometry.d2[0].rows() != rows ||
+                    geometry.d2[0].cols() != cols ||
+                    geometry.d12[0].rows() != rows ||
+                    geometry.d12[0].cols() != cols) {
+                    return false;
+                }
+                out = (kernel.array() *
+                       (-0.5 * inv_length_sq * geometry.d12[0].array() +
+                        0.25 * inv_length_sq * inv_length_sq *
+                            geometry.d1[0].array() * geometry.d2[0].array()))
+                          .matrix();
+                return true;
         }
         return false;
     }
@@ -465,9 +459,9 @@ bool SexpatCF::evaluateCrossBlockGeometry(
     FieldMatrixd d2 = FieldMatrixd::Zero(rows, cols);
     FieldMatrixd d12 = FieldMatrixd::Zero(rows, cols);
 
-    auto add_scaled_fields =
-        [&](const std::vector<FieldMatrixd>& fields, FieldMatrixd& target,
-            Eigen::Index pt, double scale) -> bool {
+    auto add_scaled_fields = [&](const std::vector<FieldMatrixd>& fields,
+                                 FieldMatrixd& target, Eigen::Index pt,
+                                 double scale) -> bool {
         if (fields.empty()) return true;
         if (pt >= static_cast<Eigen::Index>(fields.size())) return false;
         if (fields[static_cast<std::size_t>(pt)].rows() != rows ||
@@ -483,8 +477,7 @@ bool SexpatCF::evaluateCrossBlockGeometry(
             geometry.distance[static_cast<std::size_t>(pt)].cols() != cols) {
             return false;
         }
-        const double log_length =
-            scalar_length ? theta(1) : theta(1 + pt);
+        const double log_length = scalar_length ? theta(1) : theta(1 + pt);
         const double inv_length_sq = std::exp(-2.0 * log_length);
         q.noalias() +=
             inv_length_sq * geometry.distance[static_cast<std::size_t>(pt)];
@@ -498,23 +491,23 @@ bool SexpatCF::evaluateCrossBlockGeometry(
     const FieldMatrixd kernel =
         (std::exp(theta(0)) * (-0.5 * q.array()).exp()).matrix();
     switch (geometry.derivative_options) {
-    case 0:
-        out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
-        return true;
-    case OptionsForGradCalculation::D1:
-        if (geometry.d1.empty()) return false;
-        out = (-0.5 * kernel.array() * d1.array()).matrix();
-        return true;
-    case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
-        OptionsForGradCalculation::D12:
-        if (geometry.d1.empty() || geometry.d2.empty() ||
-            geometry.d12.empty()) {
-            return false;
-        }
-        out = (kernel.array() *
-               (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
-                  .matrix();
-        return true;
+        case 0:
+            out = (kernel.array().abs() > DBL_EPSILON).select(kernel, 0.0);
+            return true;
+        case OptionsForGradCalculation::D1:
+            if (geometry.d1.empty()) return false;
+            out = (-0.5 * kernel.array() * d1.array()).matrix();
+            return true;
+        case OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+            OptionsForGradCalculation::D12:
+            if (geometry.d1.empty() || geometry.d2.empty() ||
+                geometry.d12.empty()) {
+                return false;
+            }
+            out = (kernel.array() *
+                   (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()))
+                      .matrix();
+            return true;
     }
     return false;
 }
@@ -544,8 +537,7 @@ bool SexpatCF::applyCrossBlockGeometryToVector(
     const Eigen::Index cols = geometry.distance[0].cols();
     if (rows <= 0 || cols <= 0) return false;
 
-    const Eigen::Index expected_weights =
-        transpose_field ? cols : rows;
+    const Eigen::Index expected_weights = transpose_field ? cols : rows;
     const Eigen::Index expected_out = transpose_field ? rows : cols;
     if (weights.size() != expected_weights) return false;
 
@@ -565,9 +557,9 @@ bool SexpatCF::applyCrossBlockGeometryToVector(
     std::vector<double> inv_length_sq(static_cast<std::size_t>(n_pairtypes),
                                       0.0);
     for (Eigen::Index pt = 0; pt < n_pairtypes; ++pt) {
-        const double log_length =
-            scalar_length ? theta(1) : theta(1 + pt);
-        inv_length_sq[static_cast<std::size_t>(pt)] = std::exp(-2.0 * log_length);
+        const double log_length = scalar_length ? theta(1) : theta(1 + pt);
+        inv_length_sq[static_cast<std::size_t>(pt)] =
+            std::exp(-2.0 * log_length);
     }
 
     out.resize(expected_out);
@@ -595,31 +587,31 @@ bool SexpatCF::applyCrossBlockGeometryToVector(
                     geometry.distance[static_cast<std::size_t>(pt)];
                 q += coeff * dist(row, col);
                 if (need_d1) {
-                    d1 += coeff * geometry.d1[static_cast<std::size_t>(pt)](
-                                       row, col);
+                    d1 += coeff *
+                          geometry.d1[static_cast<std::size_t>(pt)](row, col);
                 }
                 if (need_d2) {
-                    d2 += coeff * geometry.d2[static_cast<std::size_t>(pt)](
-                                       row, col);
-                    d12 += coeff * geometry.d12[static_cast<std::size_t>(pt)](
-                                        row, col);
+                    d2 += coeff *
+                          geometry.d2[static_cast<std::size_t>(pt)](row, col);
+                    d12 += coeff *
+                           geometry.d12[static_cast<std::size_t>(pt)](row, col);
                 }
             }
 
             double value = magn_sigma * std::exp(-0.5 * q);
             switch (geometry.derivative_options) {
-            case 0:
-                break;
-            case OptionsForGradCalculation::D1:
-                value *= -0.5 * d1;
-                break;
-            case OptionsForGradCalculation::D1 |
-                OptionsForGradCalculation::D2 |
-                OptionsForGradCalculation::D12:
-                value *= (-0.5 * d12 + 0.25 * d1 * d2);
-                break;
-            default:
-                return false;
+                case 0:
+                    break;
+                case OptionsForGradCalculation::D1:
+                    value *= -0.5 * d1;
+                    break;
+                case OptionsForGradCalculation::D1 |
+                    OptionsForGradCalculation::D2 |
+                    OptionsForGradCalculation::D12:
+                    value *= (-0.5 * d12 + 0.25 * d1 * d2);
+                    break;
+                default:
+                    return false;
             }
             add_entry(row, col, value);
         }
@@ -727,8 +719,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // level use_openmp also activates the pragma for the eigen / stdpar
     // builds where MPI is not in play.
 #if defined(USE_OPENMP) || defined(GPR_OPENMP_LOCAL_ORACLE)
-#pragma omp parallel for collapse(2) schedule(static)              \
-    if (sexpat_local_oracle_active)
+#pragma omp parallel for collapse(2) \
+    schedule(static) if (sexpat_local_oracle_active)
 #endif
     for (Index_t n = 0; n < n_dims; ++n) {
         for (Index_t pt = 0; pt < n_pt; ++pt) {
@@ -824,8 +816,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrix(
 
 void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
-    const Eigen::VectorXd& direction, FieldMatrixd& first,
-    FieldMatrixd& second)
+    const Eigen::VectorXd& direction, FieldMatrixd& first, FieldMatrixd& second)
 {
     first.resize(0, 0);
     second.resize(0, 0);
@@ -858,9 +849,8 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
                                      -4.0, d1_first, d1_second);
 
     const auto& D1 = derivatives.D1[0];
-    first =
-        (-0.5 * K.array() * (k1.array() * D1.array() + d1_first.array()))
-            .matrix();
+    first = (-0.5 * K.array() * (k1.array() * D1.array() + d1_first.array()))
+                .matrix();
     second = (-0.5 * K.array() *
               (k2.array() * D1.array() + 2.0 * k1.array() * d1_first.array() +
                d1_second.array()))
@@ -869,8 +859,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
 
 void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
-    const Eigen::VectorXd& direction, FieldMatrixd& first,
-    FieldMatrixd& second)
+    const Eigen::VectorXd& direction, FieldMatrixd& first, FieldMatrixd& second)
 {
     first.resize(0, 0);
     second.resize(0, 0);
@@ -931,14 +920,12 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
                  D1.array() * d2_second.array()))
             .matrix();
 
-    first = (K.array() *
-             (k1.array() * base.array() + base_first.array()))
-                .matrix();
-    second =
-        (K.array() * (k2.array() * base.array() +
-                      2.0 * k1.array() * base_first.array() +
-                      base_second.array()))
-            .matrix();
+    first =
+        (K.array() * (k1.array() * base.array() + base_first.array())).matrix();
+    second = (K.array() *
+              (k2.array() * base.array() +
+               2.0 * k1.array() * base_first.array() + base_second.array()))
+                 .matrix();
 }
 
 double SexpatCF::calculateDirectionalLogPriorCurvature(
@@ -966,9 +953,9 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
         Dual2 log_prior =
             constant_dual(std::lgamma(0.5 * (nu + 1)) - std::lgamma(0.5 * nu) -
                           0.5 * std::log(nu * M_PI * s2)) -
-            0.5 * (nu + 1) * log_dual(constant_dual(1.0) +
-                                      centered * centered /
-                                          constant_dual(nu * s2)) -
+            0.5 * (nu + 1) *
+                log_dual(constant_dual(1.0) +
+                         centered * centered / constant_dual(nu * s2)) -
             log_dual(2.0 * sqrt_sigma) + log_dual(sigma);
         curvature += log_prior.second;
     }
@@ -982,7 +969,8 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
             Dual2 ell = direction_dual(value, dir);
             Dual2 centered = ell - constant_dual(gauss_mu);
             Dual2 log_prior =
-                constant_dual(-0.5 * (std::log(2.0 * M_PI) + std::log(gauss_s2))) -
+                constant_dual(-0.5 *
+                              (std::log(2.0 * M_PI) + std::log(gauss_s2))) -
                 0.5 * centered * centered / constant_dual(gauss_s2) +
                 log_dual(ell);
             curvature += log_prior.second;
@@ -1095,11 +1083,13 @@ void SexpatCF::predictMeanAlphaK(
     const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
     const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
     Eigen::Ref<Eigen::VectorXd> mu_E_out,
-    Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                             Eigen::RowMajor>> mu_G_out)
+    Eigen::Ref<
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
+        mu_G_out)
 {
     // Per-pair alpha-K predict (Schmitz/Chmiela JPCL 2022 eq.6).
-    // See SexpatCF.h docstring + Software/GPOptim/Alpha_K_Design_2026_05_16.org.
+    // See SexpatCF.h docstring +
+    // Software/GPOptim/Alpha_K_Design_2026_05_16.org.
     //
     // For each test point m, accumulate:
     //   mu_E[m]     += Sum_i k_i_m * scalar_i_m
@@ -1113,7 +1103,8 @@ void SexpatCF::predictMeanAlphaK(
     //   k_i_m  = magn * exp(-0.5 * Sum_p two_inv_l2_p * (u_p_i - v_p_m)^2)
     //          (matches the dist_at_cached_sq convention -- two_inv_l2 = 2/l^2)
     //   du_p/dx_i^slot  is nonzero only for the 6 atomic coord slots of pair p
-    //                   on the x_train side; similarly dv_p/dx_m^slot on x_test.
+    //                   on the x_train side; similarly dv_p/dx_m^slot on
+    //                   x_test.
     //   c_i_p  = Sum over 6 slots of alpha_G_flat[d_global * num_train + i] *
     //            (du_p/dx_i)_slot, where d_global is the 1-based atomic
     //            coord index for slot.
@@ -1135,27 +1126,28 @@ void SexpatCF::predictMeanAlphaK(
     // atomic indices. Layout matches Distance::cacheInverseDistances:
     // triangular j<i over moving-moving, then moving x frozen.
     struct PairInfo {
-        Eigen::Index atom_a;       // moving-side atom index in [0, N_mov)
-        Eigen::Index atom_b;       // moving (if !is_frozen) or frozen atom
-        bool is_frozen;            // atom_b is in atoms_froz_active
-        double inv_l2;             // 1 / l_p^2 (per-pairtype length scale)
+        Eigen::Index atom_a;  // moving-side atom index in [0, N_mov)
+        Eigen::Index atom_b;  // moving (if !is_frozen) or frozen atom
+        bool is_frozen;       // atom_b is in atoms_froz_active
+        double inv_l2;        // 1 / l_p^2 (per-pairtype length scale)
     };
     std::vector<PairInfo> pairs;
-    pairs.reserve(static_cast<size_t>((N_mov * (N_mov - 1)) / 2 + N_mov * N_fro));
+    pairs.reserve(
+        static_cast<size_t>((N_mov * (N_mov - 1)) / 2 + N_mov * N_fro));
 
     const bool scalar_length = lengthScale.size() == 1;
     auto inv_l2_for_pairtype = [&](Index_t pt) {
-        const double l = scalar_length ? lengthScale(0, 0)
-                                       : *(lengthScale.data() + pt);
+        const double l =
+            scalar_length ? lengthScale(0, 0) : *(lengthScale.data() + pt);
         return 1.0 / (l * l);
     };
 
     if (N_mov > 1) {
         for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
             for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-                const Index_t pt = conf_info.pairtype(
-                    conf_info.atoms_mov.type(0, i),
-                    conf_info.atoms_mov.type(0, j));
+                const Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
                 pairs.push_back(PairInfo{i, j, false, inv_l2_for_pairtype(pt)});
             }
         }
@@ -1163,9 +1155,9 @@ void SexpatCF::predictMeanAlphaK(
     if (N_fro > 0) {
         for (Eigen::Index j = 0; j < N_mov; ++j) {
             for (Eigen::Index i = 0; i < N_fro; ++i) {
-                const Index_t pt = conf_info.pairtype(
-                    conf_info.atoms_froz_active.type(0, i),
-                    conf_info.atoms_mov.type(0, j));
+                const Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
                 pairs.push_back(PairInfo{j, i, true, inv_l2_for_pairtype(pt)});
             }
         }
@@ -1230,10 +1222,14 @@ void SexpatCF::predictMeanAlphaK(
             double bx, by, bz;
             if (pinfo.is_frozen) {
                 const double* pf = froz_data + 3 * pinfo.atom_b;
-                bx = pf[0]; by = pf[1]; bz = pf[2];
+                bx = pf[0];
+                by = pf[1];
+                bz = pf[2];
             } else {
                 const double* pb = x_train_data + i * x_train_cols + off_b;
-                bx = pb[0]; by = pb[1]; bz = pb[2];
+                bx = pb[0];
+                by = pb[1];
+                bz = pb[2];
             }
             const double dx = pa[0] - bx;
             const double dy = pa[1] - by;
@@ -1255,7 +1251,8 @@ void SexpatCF::predictMeanAlphaK(
                 dup[row6 + 4] = -da[1];
                 dup[row6 + 5] = -da[2];
             }
-            // c_p_train[p][i] = Sum_{slot in 0..5} alpha_G_at * du_train[i, slot]
+            // c_p_train[p][i] = Sum_{slot in 0..5} alpha_G_at * du_train[i,
+            // slot]
             double c = 0.0;
             c += alpha_G_at(pinfo.atom_a, 0, i) * dup[row6 + 0];
             c += alpha_G_at(pinfo.atom_a, 1, i) * dup[row6 + 1];
@@ -1284,10 +1281,14 @@ void SexpatCF::predictMeanAlphaK(
             double bx, by, bz;
             if (pinfo.is_frozen) {
                 const double* pf = froz_data + 3 * pinfo.atom_b;
-                bx = pf[0]; by = pf[1]; bz = pf[2];
+                bx = pf[0];
+                by = pf[1];
+                bz = pf[2];
             } else {
                 const double* pb = x_test_data + m * x_test_cols + off_b;
-                bx = pb[0]; by = pb[1]; bz = pb[2];
+                bx = pb[0];
+                by = pb[1];
+                bz = pb[2];
             }
             const double dx = pa[0] - bx;
             const double dy = pa[1] - by;
@@ -1318,11 +1319,11 @@ void SexpatCF::predictMeanAlphaK(
             double scalar_i = alpha_E(i);
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
-                const double uv =
-                    inv_r_train[static_cast<size_t>(p)][i] -
-                    inv_r_test[static_cast<size_t>(p)];
+                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
+                                  inv_r_test[static_cast<size_t>(p)];
                 dist_sq += 2.0 * pinfo.inv_l2 * uv * uv;
-                // scalar_i = alpha_E[i] - 2 * Sum_p inv_l2 * uv * c_p_train[p][i]
+                // scalar_i = alpha_E[i] - 2 * Sum_p inv_l2 * uv *
+                // c_p_train[p][i]
                 scalar_i -= 2.0 * pinfo.inv_l2 * uv *
                             c_p_train[static_cast<size_t>(p)][i];
             }
@@ -1331,12 +1332,11 @@ void SexpatCF::predictMeanAlphaK(
 
             // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[p][i]]
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                const double uv =
-                    inv_r_train[static_cast<size_t>(p)][i] -
-                    inv_r_test[static_cast<size_t>(p)];
+                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
+                                  inv_r_test[static_cast<size_t>(p)];
                 A_p[static_cast<size_t>(p)] +=
-                    k_i_m * (scalar_i * uv +
-                             c_p_train[static_cast<size_t>(p)][i]);
+                    k_i_m *
+                    (scalar_i * uv + c_p_train[static_cast<size_t>(p)][i]);
             }
         }
 
@@ -1352,7 +1352,8 @@ void SexpatCF::predictMeanAlphaK(
         for (Eigen::Index p = 0; p < n_pairs; ++p) {
             const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
             const Eigen::Index row6 = p * 6;
-            const double prefac = 2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)];
+            const double prefac =
+                2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)];
             // atom_a slots
             for (int xyz = 0; xyz < 3; ++xyz) {
                 const Eigen::Index d_global =
@@ -1369,6 +1370,279 @@ void SexpatCF::predictMeanAlphaK(
                             prefac * dv_test[row6 + 3 + xyz];
                     }
                 }
+            }
+        }
+    }
+}
+
+void SexpatCF::trainingGradientAlphaK(
+    const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+    Eigen::Ref<Eigen::VectorXd> quad_out)
+{
+    const Eigen::Index num_train = x_train.rows();
+    if (num_train == 0) return;
+
+    const Eigen::Index N_mov =
+        static_cast<Eigen::Index>(conf_info.atoms_mov.type.cols());
+    const Eigen::Index N_fro =
+        static_cast<Eigen::Index>(conf_info.atoms_froz_active.type.cols());
+
+    struct PairInfo {
+        Eigen::Index atom_a;
+        Eigen::Index atom_b;
+        Index_t pairtype;
+        bool is_frozen;
+        double inv_l2;
+        Eigen::Index length_index;
+    };
+
+    std::vector<PairInfo> pairs;
+    pairs.reserve(
+        static_cast<size_t>((N_mov * (N_mov - 1)) / 2 + N_mov * N_fro));
+
+    const bool scalar_length = lengthScale.size() == 1;
+    const Eigen::Index n_hp = 1 + lengthScale.size();
+    if (quad_out.size() < n_hp) return;
+
+    auto inv_l2_for_pairtype = [&](Index_t pt) {
+        const double l =
+            scalar_length ? lengthScale(0, 0) : *(lengthScale.data() + pt);
+        return 1.0 / (l * l);
+    };
+    auto length_index_for_pairtype = [&](Index_t pt) -> Eigen::Index {
+        return scalar_length ? 0 : static_cast<Eigen::Index>(pt);
+    };
+
+    if (N_mov > 1) {
+        for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+            for (Eigen::Index i = j + 1; i < N_mov; ++i) {
+                const Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
+                pairs.push_back(PairInfo{i, j, pt, false,
+                                         inv_l2_for_pairtype(pt),
+                                         length_index_for_pairtype(pt)});
+            }
+        }
+    }
+    if (N_fro > 0) {
+        for (Eigen::Index j = 0; j < N_mov; ++j) {
+            for (Eigen::Index i = 0; i < N_fro; ++i) {
+                const Index_t pt =
+                    conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
+                                       conf_info.atoms_mov.type(0, j));
+                pairs.push_back(PairInfo{j, i, pt, true,
+                                         inv_l2_for_pairtype(pt),
+                                         length_index_for_pairtype(pt)});
+            }
+        }
+    }
+
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
+    if (n_pairs == 0) return;
+
+    const double* const x_train_data = x_train.data();
+    const Eigen::Index x_train_cols = x_train.cols();
+    const double* const froz_data =
+        conf_info.atoms_froz_active.positions.data();
+
+    auto alpha_G_at = [&](Eigen::Index atom_a, int xyz,
+                          Eigen::Index i) -> double {
+        const Eigen::Index d_global = atom_a * 3 + xyz + 1;
+        const Eigen::Index idx = d_global * num_train + i;
+        if (idx < 0 || idx >= alpha_G_flat.size()) return 0.0;
+        return alpha_G_flat(idx);
+    };
+
+    std::vector<std::vector<double>> inv_r_train(n_pairs);
+    std::vector<std::vector<double>> du_train(n_pairs);
+    std::vector<std::vector<double>> c_p_train(n_pairs);
+
+    for (Eigen::Index p = 0; p < n_pairs; ++p) {
+        inv_r_train[static_cast<size_t>(p)].resize(num_train);
+        du_train[static_cast<size_t>(p)].assign(num_train * 6, 0.0);
+        c_p_train[static_cast<size_t>(p)].resize(num_train, 0.0);
+    }
+
+    for (Eigen::Index p = 0; p < n_pairs; ++p) {
+        const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+        const Eigen::Index off_a = 3 * pinfo.atom_a;
+        const Eigen::Index off_b = 3 * pinfo.atom_b;
+        double* dup = du_train[static_cast<size_t>(p)].data();
+        double* invrp = inv_r_train[static_cast<size_t>(p)].data();
+        double* cp = c_p_train[static_cast<size_t>(p)].data();
+
+        for (Eigen::Index i = 0; i < num_train; ++i) {
+            const double* pa = x_train_data + i * x_train_cols + off_a;
+            double bx, by, bz;
+            if (pinfo.is_frozen) {
+                const double* pf = froz_data + 3 * pinfo.atom_b;
+                bx = pf[0];
+                by = pf[1];
+                bz = pf[2];
+            } else {
+                const double* pb = x_train_data + i * x_train_cols + off_b;
+                bx = pb[0];
+                by = pb[1];
+                bz = pb[2];
+            }
+            const double dx = pa[0] - bx;
+            const double dy = pa[1] - by;
+            const double dz = pa[2] - bz;
+            const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+            invrp[i] = inv_r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
+            const Eigen::Index row6 = i * 6;
+            dup[row6 + 0] = da[0];
+            dup[row6 + 1] = da[1];
+            dup[row6 + 2] = da[2];
+            if (!pinfo.is_frozen) {
+                dup[row6 + 3] = -da[0];
+                dup[row6 + 4] = -da[1];
+                dup[row6 + 5] = -da[2];
+            }
+
+            double c = 0.0;
+            c += alpha_G_at(pinfo.atom_a, 0, i) * dup[row6 + 0];
+            c += alpha_G_at(pinfo.atom_a, 1, i) * dup[row6 + 1];
+            c += alpha_G_at(pinfo.atom_a, 2, i) * dup[row6 + 2];
+            if (!pinfo.is_frozen) {
+                c += alpha_G_at(pinfo.atom_b, 0, i) * dup[row6 + 3];
+                c += alpha_G_at(pinfo.atom_b, 1, i) * dup[row6 + 4];
+                c += alpha_G_at(pinfo.atom_b, 2, i) * dup[row6 + 5];
+            }
+            cp[i] = c;
+        }
+    }
+
+    std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
+    std::vector<double> A_p(static_cast<size_t>(n_pairs));
+    std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
+    std::vector<double> dA_dp(
+        static_cast<size_t>(n_pairs) * static_cast<size_t>(n_hp), 0.0);
+    std::vector<double> dmu_E(static_cast<size_t>(n_hp), 0.0);
+    std::vector<double> dk_factor(static_cast<size_t>(n_hp), 0.0);
+    std::vector<double> dscalar(static_cast<size_t>(n_hp), 0.0);
+
+    auto dA_at = [&](Eigen::Index p, Eigen::Index h) -> double& {
+        return dA_dp[static_cast<size_t>(p) * static_cast<size_t>(n_hp) +
+                     static_cast<size_t>(h)];
+    };
+
+    for (Eigen::Index m = 0; m < num_train; ++m) {
+        for (Eigen::Index p = 0; p < n_pairs; ++p) {
+            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+            const Eigen::Index off_a = 3 * pinfo.atom_a;
+            const Eigen::Index off_b = 3 * pinfo.atom_b;
+            const double* pa = x_train_data + m * x_train_cols + off_a;
+            double bx, by, bz;
+            if (pinfo.is_frozen) {
+                const double* pf = froz_data + 3 * pinfo.atom_b;
+                bx = pf[0];
+                by = pf[1];
+                bz = pf[2];
+            } else {
+                const double* pb = x_train_data + m * x_train_cols + off_b;
+                bx = pb[0];
+                by = pb[1];
+                bz = pb[2];
+            }
+            const double dx = pa[0] - bx;
+            const double dy = pa[1] - by;
+            const double dz = pa[2] - bz;
+            const double inv_r = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+            inv_r_test[static_cast<size_t>(p)] = inv_r;
+            const double inv_r3 = inv_r * inv_r * inv_r;
+            const Eigen::Index row6 = p * 6;
+            dv_test[row6 + 0] = -dx * inv_r3;
+            dv_test[row6 + 1] = -dy * inv_r3;
+            dv_test[row6 + 2] = -dz * inv_r3;
+            if (!pinfo.is_frozen) {
+                dv_test[row6 + 3] = dx * inv_r3;
+                dv_test[row6 + 4] = dy * inv_r3;
+                dv_test[row6 + 5] = dz * inv_r3;
+            }
+        }
+
+        std::fill(A_p.begin(), A_p.end(), 0.0);
+        std::fill(dA_dp.begin(), dA_dp.end(), 0.0);
+        std::fill(dmu_E.begin(), dmu_E.end(), 0.0);
+        double mu_E = 0.0;
+
+        for (Eigen::Index i = 0; i < num_train; ++i) {
+            std::fill(dk_factor.begin(), dk_factor.end(), 0.0);
+            std::fill(dscalar.begin(), dscalar.end(), 0.0);
+
+            double dist_sq = 0.0;
+            double scalar_i = alpha_E(i);
+            for (Eigen::Index p = 0; p < n_pairs; ++p) {
+                const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
+                                  inv_r_test[static_cast<size_t>(p)];
+                const double s_uv = pinfo.inv_l2 * uv;
+                dist_sq += 2.0 * s_uv * uv;
+                scalar_i -= 2.0 * s_uv * c_p_train[static_cast<size_t>(p)][i];
+
+                const Eigen::Index h = 1 + pinfo.length_index;
+                dk_factor[static_cast<size_t>(h)] += 2.0 * s_uv * uv;
+                dscalar[static_cast<size_t>(h)] +=
+                    4.0 * s_uv * c_p_train[static_cast<size_t>(p)][i];
+            }
+
+            const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
+            mu_E += k_i_m * scalar_i;
+            for (Eigen::Index h = 1; h < n_hp; ++h) {
+                dmu_E[static_cast<size_t>(h)] +=
+                    k_i_m * (dk_factor[static_cast<size_t>(h)] * scalar_i +
+                             dscalar[static_cast<size_t>(h)]);
+            }
+
+            for (Eigen::Index p = 0; p < n_pairs; ++p) {
+                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
+                                  inv_r_test[static_cast<size_t>(p)];
+                const double c = c_p_train[static_cast<size_t>(p)][i];
+                const double base = scalar_i * uv + c;
+                A_p[static_cast<size_t>(p)] += k_i_m * base;
+                for (Eigen::Index h = 1; h < n_hp; ++h) {
+                    dA_at(p, h) +=
+                        k_i_m * (dk_factor[static_cast<size_t>(h)] * base +
+                                 dscalar[static_cast<size_t>(h)] * uv);
+                }
+            }
+        }
+
+        quad_out(0) += alpha_E(m) * mu_E;
+        for (Eigen::Index h = 1; h < n_hp; ++h)
+            quad_out(h) += alpha_E(m) * dmu_E[static_cast<size_t>(h)];
+
+        for (Eigen::Index p = 0; p < n_pairs; ++p) {
+            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+            const Eigen::Index row6 = p * 6;
+            const double prefac =
+                2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)];
+
+            auto accumulate_slot = [&](Eigen::Index atom, int xyz,
+                                       Eigen::Index slot) {
+                const double alpha_slot = alpha_G_at(atom, xyz, m);
+                if (alpha_slot == 0.0) return;
+                const double dv = dv_test[static_cast<size_t>(row6 + slot)];
+                quad_out(0) += alpha_slot * prefac * dv;
+                for (Eigen::Index h = 1; h < n_hp; ++h) {
+                    double dprefac = 2.0 * pinfo.inv_l2 * dA_at(p, h);
+                    if (h == 1 + pinfo.length_index)
+                        dprefac +=
+                            -4.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)];
+                    quad_out(h) += alpha_slot * dprefac * dv;
+                }
+            };
+
+            for (int xyz = 0; xyz < 3; ++xyz)
+                accumulate_slot(pinfo.atom_a, xyz, xyz);
+            if (!pinfo.is_frozen) {
+                for (int xyz = 0; xyz < 3; ++xyz)
+                    accumulate_slot(pinfo.atom_b, xyz, 3 + xyz);
             }
         }
     }

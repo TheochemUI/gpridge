@@ -1338,5 +1338,56 @@ TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
         << err_G << ", tol = " << tol_G;
 }
 
+TEST_F(GaussianProcessRegressionTest, TrainingGradientAlphaKMatchesDenseRef)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_train_pts = x1.rows() / (D + 1);
+    ASSERT_EQ(num_train_pts * (D + 1), x1.rows());
+
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        alpha(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                   0.013 * static_cast<double>(i * i);
+    }
+
+    const EigenMatrix x_train_pts = x1.topRows(num_train_pts);
+    const Eigen::VectorXd alpha_E = alpha.head(num_train_pts);
+    Eigen::VectorXd quad_alpha_k =
+        Eigen::VectorXd::Zero(sexpat.combineParameters().size());
+    sexpat.trainingGradientAlphaK(x_train_pts, alpha_E, alpha, quad_alpha_k);
+
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(x1_ind, uDdim);
+    Eigen::VectorXd quad_ref(quad_alpha_k.size());
+    for (Eigen::Index h = 0; h < quad_ref.size(); ++h) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(quad_ref.size());
+        direction(h) = 1.0;
+        EigenMatrix first;
+        EigenMatrix second;
+        this->assembleDirectionalCovarianceDerivatives(
+            x1, x1_ind, uDdim, direction, first, second,
+            /*serial_per_rank=*/true);
+        ASSERT_EQ(first.rows(), alpha.rows());
+        ASSERT_EQ(first.cols(), alpha.rows());
+        quad_ref(h) = alpha.dot(first * alpha);
+    }
+
+    const double err = (quad_alpha_k - quad_ref).norm();
+    const double tol = 1e-9 * std::max(1.0, quad_ref.norm());
+    EXPECT_LE(err, tol) << "trainingGradientAlphaK quadratic term disagrees "
+                           "with dense directional derivative reference";
+}
+
 } /* namespace tests */
 } /* namespace gpr */
