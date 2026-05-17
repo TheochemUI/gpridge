@@ -6,6 +6,7 @@
 
 #include "FactorizedLikelihood.h"
 #include "ObservationLikelihood.h"
+#include "gpr/linalg/Backend.h"
 
 #include <algorithm>
 #include <cmath>
@@ -315,10 +316,16 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
         const double noise = std::exp(theta_k(theta_k.size() - 1));
 
         K_XX.diagonal().array() += noise;
-        Eigen::LLT<EigenMatrix> llt(K_XX);
-        Eigen::VectorXd alpha = llt.solve(y);
+        EigenMatrix L;
+        if (!gpr::linalg::cholesky(K_XX, L)) {
+            throw std::runtime_error(
+                "LaplaceINLA::predict: covariance is not positive definite");
+        }
+        Eigen::VectorXd alpha =
+            gpr::linalg::back_solve(L, gpr::linalg::forward_solve(L, y));
         Eigen::VectorXd mu = K_cross * alpha;
-        EigenMatrix V = llt.solve(K_cross.transpose());
+        EigenMatrix V = gpr::linalg::back_solve_mat(
+            L, gpr::linalg::forward_solve_mat(L, K_cross.transpose()));
         Eigen::VectorXd var = k_diag - (K_cross.array() * V.transpose().array())
                                              .rowwise()
                                              .sum()
