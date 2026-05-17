@@ -12,10 +12,6 @@
 
 #include "Gradient.h"
 
-#if defined(USE_OPENMP) || defined(GPR_OPENMP_KERNEL_LOCAL)
-#include <omp.h>
-#endif
-
 namespace aux {
 
 // calculateDerivative and evaluateValueInDerivativeField were moved to the
@@ -98,9 +94,6 @@ void Gradient::calculateGradientBetweenMovingAtoms(
                     r_ij_2_inv;
     }
 
-#if defined(USE_OPENMP) || defined(GPR_OPENMP_KERNEL_LOCAL)
-#pragma omp parallel for schedule(static)
-#endif
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double* p1j = x1_data + n * x1_cols + x1_off_j;
         const double* p1i = x1_data + n * x1_cols + x1_off_i;
@@ -189,9 +182,6 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
                     r_ij_2_rec;
     }
 
-#if defined(USE_OPENMP) || defined(GPR_OPENMP_KERNEL_LOCAL)
-#pragma omp parallel for schedule(static)
-#endif
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double* p1 = x1_data + n * x1_cols + x1_off_i;
         const double dx = p1[0] - fx;

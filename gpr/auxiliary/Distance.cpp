@@ -19,9 +19,8 @@
 #include <cmath>
 #include <map>
 
-#if defined(USE_OPENMP) || defined(GPR_OPENMP_KERNEL_LOCAL)
+#ifdef USE_OPENMP
 #include <omp.h>
-#define GPR_DIST_AT_OPENMP 1
 #endif
 
 #ifdef USE_HIGHS
@@ -438,7 +437,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                 }
                 const Eigen::Index x1_off_j = 3 * j;
                 const Eigen::Index x1_off_i = 3 * i;
-#ifdef GPR_DIST_AT_OPENMP
+#ifdef USE_OPENMP
                 #pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
@@ -496,7 +495,7 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
                     invr2[m] = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
                 }
                 const Eigen::Index x1_off_j = 3 * j;
-#ifdef GPR_DIST_AT_OPENMP
+#ifdef USE_OPENMP
                 #pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
@@ -576,7 +575,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                                       gpr::coord::at(x2, m, i))
                                          .norm();
                 }
-#ifdef GPR_DIST_AT_OPENMP
+#ifdef USE_OPENMP
                 #pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
@@ -618,7 +617,7 @@ void Distance::dist_at_vec(const gpr::Coord& x1, const gpr::Coord& x2,
                     invr2[m] =
                         1.0 / (gpr::coord::at(x2, m, j) - froz_pos).norm();
                 }
-#ifdef GPR_DIST_AT_OPENMP
+#ifdef USE_OPENMP
                 #pragma omp parallel for schedule(static)
 #endif
                 for (Eigen::Index n = 0; n < n1; ++n) {
@@ -883,7 +882,7 @@ void Distance::dist_at_cached(const gpr::Coord& x1, const gpr::Coord& x2,
         const double* ir1 = cache_.invr_x1[p].data();
         const double* ir2 = cache_.invr_x2[p].data();
 
-#ifdef GPR_DIST_AT_OPENMP
+#ifdef USE_OPENMP
         #pragma omp parallel for schedule(static)
 #endif
         for (Eigen::Index n = 0; n < n1; ++n) {
@@ -948,7 +947,7 @@ void Distance::dist_at_cached_sq(const gpr::Coord& x1, const gpr::Coord& x2,
         const double* ir1 = cache_.invr_x1[p].data();
         const double* ir2 = cache_.invr_x2[p].data();
 
-#ifdef GPR_DIST_AT_OPENMP
+#ifdef USE_OPENMP
         #pragma omp parallel for schedule(static)
 #endif
         for (Eigen::Index n = 0; n < n1; ++n) {
