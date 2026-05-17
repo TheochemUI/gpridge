@@ -35,7 +35,37 @@ ProblemSetUp::~ProblemSetUp() { }
 void ProblemSetUp::cutOffEnergy(const gpr::FieldMatrixd& E_reference,
                                 gpr::FieldMatrixd& E_R)
 {
-    if (E_R.size() != 0) E_R = E_R - E_reference;
+    if (E_R.size() == 0) return;
+    // E_reference is the per-observation zero level; when E_R holds
+    // multiple observation rows (e.g. an init_observations buffer
+    // carried over from a sibling phase) but E_reference is a single
+    // row, broadcast the scalar zero level across every row instead
+    // of letting Eigen assert on the row mismatch. Same-shape inputs
+    // take the elementwise path verbatim.
+    if (E_reference.rows() == E_R.rows() &&
+        E_reference.cols() == E_R.cols()) {
+        E_R = E_R - E_reference;
+        return;
+    }
+    if (E_reference.size() == 1) {
+        const double e0 = E_reference(0, 0);
+        E_R.array() -= e0;
+        return;
+    }
+    // Single-column reference broadcast across rows.
+    if (E_reference.cols() == E_R.cols() && E_reference.rows() == 1) {
+        E_R.rowwise() -= E_reference.row(0);
+        return;
+    }
+    // Single-row reference broadcast across columns.
+    if (E_reference.rows() == E_R.rows() && E_reference.cols() == 1) {
+        E_R.colwise() -= E_reference.col(0);
+        return;
+    }
+    // Same-shape fallback (will still assert if dimensions do not
+    // match; this preserves the original failure mode for unrelated
+    // mis-sizings that are not the legitimate scalar-broadcast case).
+    E_R = E_R - E_reference;
 }
 
 bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
