@@ -565,6 +565,10 @@ private:
     [[nodiscard]] Eigen::VectorXd incrementalCholeskySignature() const;
     bool tryIncrementalCholeskyAppend(const EigenMatrix& x,
                                       const Eigen::VectorXd& x_ind);
+#ifdef GPR_LINALG_SCALAPACK
+    bool tryIncrementalCholeskyAppendScalapack(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind);
+#endif
     void updateIncrementalCholeskyCache(const EigenMatrix& x,
                                         const Eigen::VectorXd& x_ind,
                                         const Eigen::VectorXd& signature);
