@@ -32,6 +32,12 @@ class _ParameterDict(dict):
                 return False
         return True
 
+    def __ne__(self, other):
+        equal = self.__eq__(other)
+        if equal is NotImplemented:
+            return NotImplemented
+        return not equal
+
 
 def default_parameters():
     """Return a dict of all InputParameters with their C++ defaults.
