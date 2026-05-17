@@ -119,6 +119,7 @@ START_NS=$(date +%s%N)
 set +e
 "$PIXI" run --manifest-path "$PIXI_MANIFEST" -e "$PIXI_ENV" bash -c "
     OMPI_MCA_btl='^ofi' mpirun \
+        --oversubscribe --bind-to none \
         -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
         -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
         -x GPR_ALPHA_K_GG -x GPR_ALPHA_K_LAPLACE \
