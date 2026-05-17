@@ -1,0 +1,69 @@
+#+TITLE: Documentation Style and Build Flow
+#+OPTIONS: toc:t num:t
+
+* Source format
+
+Edit the orgmode files under =docs/orgmode/= and =README.org=. The
+Sphinx tree under =docs/source/= is generated from orgmode and Doxygen;
+do not edit generated RST when changing user-facing documentation.
+
+The docs build flow is:
+
+#+begin_src bash
+pixi run -e docs mkrst
+pixi run -e docs sphinxbld
+#+end_src
+
+=mkrst= exports =docs/orgmode/**/*.org= into =docs/source/**/*.rst=.
+=sphinxbld= runs the Shibuya-themed Sphinx build.
+
+* Diataxis map
+
+Use one page shape at a time:
+
+| Page type | Reader question | Repo location |
+|-----------+-----------------+---------------|
+| Tutorial | "Can I complete one useful workflow?" | =tutorial*.org=, =tutorials/*.org= |
+| How-to | "How do I perform this specific task?" | =howto*.org=, =howto/*.org= |
+| Explanation | "Why does this design work?" | =explanation/*.org= |
+| Reference | "What is the exact API or option?" | AutoAPI, Doxygen, =design/*.org= |
+
+Tutorials should be linear and runnable. Do not mix design rationale,
+option catalogs, or performance archaeology into the tutorial body; link
+to explanation, how-to, or reference pages instead.
+
+How-to pages should begin with the task, prerequisites, and the smallest
+working command or code block. They can include option tables when those
+options are directly needed for the task.
+
+Explanation pages should name the invariant or model first, then show
+the algorithmic consequences. They should not be written as step-by-step
+recipes.
+
+Reference pages should be complete and terse. Prefer generated API
+reference for signatures and hand-written reference only when the
+generated output cannot express a cross-language contract.
+
+* Naming for chemists and ASE users
+
+Prefer the ASE-facing class names in tutorials and how-to pages:
+
+- =GaussianProcess= for the trainable surrogate and ASE calculator.
+- =GPNEB= for list-of-images path searches.
+- =GPDimer= for saddle refinement.
+- =uncertainty="laplace"=, =use_delta=True=, and =rff_features=N= for
+  the production Laplace-slice/Delta/RFF chain.
+
+Use low-level names such as =GaussianProcessRegression=,
+=Observation=, and =AtomsConfiguration= only in reference pages or in
+tutorials that explicitly teach the compatibility layer.
+
+* Regression checks
+
+Documentation examples should track the public API. The static tests in
+=tests/static/= pin the highest-risk contracts:
+
+- orgmode remains the source for generated RST.
+- ASE tutorials use a calculator instance for =GPDimer= and =GPNEB=.
+- =gprn= Laplace CLI flags remain wired into =GPNEBConfig= and the
+  internal GP dispatch path.

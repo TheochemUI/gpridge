@@ -2,30 +2,36 @@
 #+AUTHOR: Theochem UI
 #+OPTIONS: toc:nil num:nil
 
-Run a complete GP-accelerated dimer saddle-point search on a small
-analytical potential in eight Python lines. By the end of this
-tutorial you will have a working baseline you can swap the oracle on.
+Run a complete GP-accelerated dimer saddle-point search with an ASE
+calculator in a few lines. By the end of this tutorial you will have a
+working baseline you can swap the oracle on.
 
 * What you need
 
-- =gpr_optim= installed with at least the =eigen= linalg backend.
-- =numpy= and =ase= already pulled in by the wheel.
-- A terminal in any directory; the tutorial uses the bundled Muller-Brown
-  potential, no input files.
+- =gpr_optim= installed with the Python bindings enabled.
+- =ase= available in the same environment.
+- A terminal in any directory; the tutorial uses ASE's built-in EMT
+  calculator, no input files.
 
-* The eight lines
+* The dimer search
 
 #+begin_src python
 from ase import Atoms
+from ase.calculators.emt import EMT
 from gpr_optim import GaussianProcess
 from gpr_optim.dimer import GPDimer
 
-# Two-atom toy with a Muller-Brown reduced surface
-atoms = Atoms("HH", positions=[[0.0, 0.0, 0.0], [0.7, 0.4, 0.0]])
+# Two-atom toy with an ASE oracle
+atoms = Atoms("Cu2", positions=[[0.0, 0.0, 0.0], [2.4, 0.0, 0.0]],
+              cell=[12.0, 12.0, 12.0], pbc=False)
+oracle = EMT()
+
 gp = GaussianProcess(uncertainty="map")
-dimer = GPDimer(atoms, oracle="muller_brown", gp=gp)
+dimer = GPDimer(atoms, oracle=oracle, gp=gp)
 dimer.run(fmax=0.05, steps=200)
+
 print(dimer.atoms.positions)
+print(gp.n_observations)
 #+end_src
 
 That's it. =GaussianProcess= is the surrogate; =GPDimer= is the
@@ -34,20 +40,20 @@ predict-mean arm.
 
 * Reading what happened
 
-The dimer reports its trajectory through the surrogate API:
+The dimer reports the production result through the driver and the
+surrogate:
 
 - =dimer.atoms= -- the converged geometry. Same =ase.Atoms= shape as
-  the input, mutated in place.
-- =gp.training_observations= -- list of (positions, energy, forces)
-  triples actually evaluated by the oracle. Length is the number of
-  oracle calls, NOT the number of predicted calls.
-- =gp.predicted_calls= -- counter of cheap surrogate predicts; the
-  ratio =predicted_calls / len(training_observations)= is how much
-  oracle-time the surrogate saved you.
+  the input.
+- =dimer.converged= -- whether the force criterion was reached before
+  the step cap.
+- =dimer.oracle_calls= -- number of expensive oracle evaluations.
+- =gp.n_observations= -- number of oracle-evaluated geometries kept in
+  the GP training set.
 
 * What changes if you swap the oracle
 
-Replace the =oracle="muller_brown"= argument with any
+Replace the =EMT()= oracle with any
 =ase.calculators.calculator.Calculator= instance:
 
 #+begin_src python
