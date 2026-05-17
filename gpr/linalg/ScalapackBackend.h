@@ -34,6 +34,20 @@ void pdgemv_(const char* trans, const int* m, const int* n,
              const double* beta,
              double* y, const int* iy, const int* jy, const int* descy,
              const int* incy);
+// Used by the incremental Cholesky append path (vissue GPOptim-5rp9):
+//  - pdsyrk: rank-k symmetric update for the Schur complement
+//    D - Y^T Y via uplo='L', trans='T'.
+//  - pdtran: transpose Y into the bottom-left block of the appended
+//    L_new at sub-position (cached_n+1, 1).
+void pdsyrk_(const char* uplo, const char* trans, const int* n, const int* k,
+             const double* alpha,
+             const double* a, const int* ia, const int* ja, const int* desca,
+             const double* beta,
+             double* c, const int* ic, const int* jc, const int* descc);
+void pdtran_(const int* m, const int* n, const double* alpha,
+             const double* a, const int* ia, const int* ja, const int* desca,
+             const double* beta,
+             double* c, const int* ic, const int* jc, const int* descc);
 }
 
 namespace gpr {
