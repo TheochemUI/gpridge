@@ -95,6 +95,21 @@ def test_gp_constructable_with_chain():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_constructable_with_chemist_facing_uncertainty_options():
+    from gpr_optim.gp import GaussianProcess
+
+    gp = GaussianProcess(
+        uncertainty="laplace",
+        use_delta=True,
+        rff_features=256,
+        hyperparameters="inla",
+    )
+
+    assert gp.chain.label == "lapslice+psis+delta+rff256"
+    assert gp.chain.hyperparameter_mode == "inla"
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_is_an_ase_calculator():
     """GaussianProcess inherits from ase.calculators.Calculator."""
     from ase.calculators.calculator import Calculator
@@ -116,6 +131,104 @@ def test_gp_predict_before_fit_raises():
                   cell=[10, 10, 10])
     with pytest.raises(RuntimeError, match="GP not fit yet"):
         gp.predict(atoms)
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_predict_uses_internal_dispatch_hook():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    class FakeCoreGP:
+        def __init__(self):
+            self.dispatched_calls = 0
+
+        def _predict_mean_observation(self, obs):
+            self.dispatched_calls += 1
+            obs.E = np.array([[3.25]])
+            obs.G = np.array([[1.0, -2.0, 3.0, -4.0, 5.0, -6.0]])
+
+        def calculate_potential(self, obs):
+            raise AssertionError("wrapper must use dispatched predict")
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                  cell=[10, 10, 10])
+    gp = GaussianProcess()
+    fake = FakeCoreGP()
+    gp._gp = fake
+    gp._is_fit = True
+
+    energy, forces = gp.predict(atoms)
+
+    assert energy == 3.25
+    assert fake.dispatched_calls == 1
+    np.testing.assert_allclose(
+        forces, [[-1.0, 2.0, -3.0], [4.0, -5.0, 6.0]]
+    )
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_predict_with_uncertainty_returns_named_result():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    class FakeCoreGP:
+        def __init__(self):
+            self.mean_calls = 0
+            self.variance_calls = 0
+
+        def _predict_mean_observation(self, obs):
+            self.mean_calls += 1
+            obs.E = np.array([[3.25]])
+            obs.G = np.array([[1.0, -2.0, 3.0, -4.0, 5.0, -6.0]])
+
+        def _predict_variance_observation(self, obs):
+            self.variance_calls += 1
+            obs.E = np.array([[1.25]])
+            obs.G = np.array([[0.1, 0.2, 0.3, 0.4, 0.5, 0.6]])
+
+        def calculate_variance(self, obs):
+            raise AssertionError("wrapper must use dispatched variance")
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                  cell=[10, 10, 10])
+    gp = GaussianProcess()
+    fake = FakeCoreGP()
+    gp._gp = fake
+    gp._is_fit = True
+
+    result = gp.predict_with_uncertainty(atoms)
+
+    assert result.energy == 3.25
+    assert result.energy_variance == 1.25
+    assert result.energy_std == pytest.approx(np.sqrt(1.25))
+    np.testing.assert_allclose(
+        result.forces, [[-1.0, 2.0, -3.0], [4.0, -5.0, 6.0]]
+    )
+    np.testing.assert_allclose(
+        result.force_variance, [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
+    )
+    assert fake.mean_calls == 1
+    assert fake.variance_calls == 1
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_uncertainty_is_energy_variance_alias():
+    from ase import Atoms
+    from gpr_optim.gp import GaussianProcess
+
+    class FakeCoreGP:
+        def _predict_variance_observation(self, obs):
+            obs.E = np.array([[1.25]])
+            obs.G = np.zeros((1, 6))
+
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
+                  cell=[10, 10, 10])
+    gp = GaussianProcess()
+    gp._gp = FakeCoreGP()
+    gp._is_fit = True
+
+    assert gp.uncertainty(atoms) == 1.25
+    assert gp.get_variance(atoms) == 1.25
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")

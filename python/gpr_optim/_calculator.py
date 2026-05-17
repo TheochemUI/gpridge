@@ -294,7 +294,10 @@ class GPRCalculator(_CALC_BASE):
         pred.R = positions.flatten().reshape(1, n_coords).astype(np.float64)
         pred.E = np.zeros((1, 1), dtype=np.float64)
         pred.G = np.zeros((1, n_coords), dtype=np.float64)
-        self._gpr_model.calculate_potential(pred)
+        if hasattr(self._gpr_model, "_predict_mean_observation"):
+            self._gpr_model._predict_mean_observation(pred)
+        else:
+            self._gpr_model.calculate_potential(pred)
 
         energy = float(pred.E[0, 0])
         forces = -pred.G[0, :].reshape(-1, 3).copy()
@@ -304,7 +307,10 @@ class GPRCalculator(_CALC_BASE):
         var_obs.R = positions.flatten().reshape(1, n_coords).astype(np.float64)
         var_obs.E = np.zeros((1, 1), dtype=np.float64)
         var_obs.G = np.zeros((1, n_coords), dtype=np.float64)
-        self._gpr_model.calculate_variance(var_obs)
+        if hasattr(self._gpr_model, "_predict_variance_observation"):
+            self._gpr_model._predict_variance_observation(var_obs)
+        else:
+            self._gpr_model.calculate_variance(var_obs)
 
         max_var = float(np.max(np.abs(var_obs.E)))
 
