@@ -30,10 +30,10 @@
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
-#include "gpr/Enums.h"
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
-#include "laplace/PsisLaplace.h"  // for PsisLaplaceOptions (POD)
-#include "laplace/SliceSampler.h"  // for SliceSamplerOptions (POD)
+#include "gpr/Enums.h"
+#include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
+#include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
 
 namespace gpr {
@@ -48,7 +48,7 @@ class SteinVariational;  // out-param of fitSVGDFromScratch (impl in cpp)
 namespace gpr {
 
 namespace laplace {
-class SteinVariational;   // fwd
+class SteinVariational;  // fwd
 }
 
 /**
@@ -134,8 +134,7 @@ public:
      */
     void evaluateCovarianceMatrix(const EigenMatrix& x1, const EigenMatrix& x2,
                                   const Eigen::VectorXd& x1_ind,
-                                  const Eigen::VectorXd& x2_ind,
-                                  EigenMatrix& C,
+                                  const Eigen::VectorXd& x2_ind, EigenMatrix& C,
                                   bool serial_per_rank = false) const;
 
     /**
@@ -177,7 +176,8 @@ public:
     void optimize(const Observation& observation);
 
     /**
-     * @brief Alternative optimization via eigendecomposition + noise grid search.
+     * @brief Alternative optimization via eigendecomposition + noise grid
+     * search.
      *
      * Assembles the noiseless covariance matrix, eigendecomposes it, then
      * uses FactorizedLikelihood + NoiseGridSearch to find optimal noise.
@@ -243,15 +243,24 @@ public:
     /// matches the pre-Laplace behaviour bit-for-bit; LAPLACE routes
     /// through calculatePotentialLaplace (CCD mixture), BMA is reserved
     /// for the reference path (not yet wired).
-    void setUncertaintyMode(UncertaintyMode mode) { uncertainty_mode_ = mode; }
-    UncertaintyMode getUncertaintyMode() const { return uncertainty_mode_; }
+    void setUncertaintyMode(UncertaintyMode mode)
+    {
+        uncertainty_mode_ = mode;
+    }
+    UncertaintyMode getUncertaintyMode() const
+    {
+        return uncertainty_mode_;
+    }
 
     /// Switch the LAPLACE_SLICE arm between the doubling slice sampler
     /// (default, false) and the PSIS-Laplace sampler (Vehtari 2024,
     /// arXiv:1507.02646 v9, vault note PSIS_Laplace_Design_2026_05.org).
     /// PSIS-Laplace replaces the slice's M*~5 Cholesky burst with K
     /// Cholesky decomps + a Pareto k_hat reliability check.
-    void setUsePsisLaplace(bool use) noexcept { use_psis_laplace_ = use; }
+    void setUsePsisLaplace(bool use) noexcept
+    {
+        use_psis_laplace_ = use;
+    }
     [[nodiscard]] bool getUsePsisLaplace() const noexcept
     {
         return use_psis_laplace_;
@@ -283,7 +292,10 @@ public:
     /// Per-call cost O(p N n_q) (no per-call Cholesky); the slice/
     /// PSIS sampling burst is skipped entirely. Vault note
     /// INLA_Delta_Design_2026_05.org.
-    void setUseDeltaMethod(bool use) noexcept { use_delta_method_ = use; }
+    void setUseDeltaMethod(bool use) noexcept
+    {
+        use_delta_method_ = use;
+    }
     [[nodiscard]] bool getUseDeltaMethod() const noexcept
     {
         return use_delta_method_;
@@ -300,8 +312,14 @@ public:
     void buildRFFModel(const Observation& training_data, int D_rff);
     void calculatePotentialRFF(Observation& image);
     void calculateVarianceRFF(Observation& image);
-    [[nodiscard]] int getRFFFeatures() const noexcept { return rff_features_; }
-    [[nodiscard]] bool isRFFBuilt() const noexcept { return rff_model_.isBuilt(); }
+    [[nodiscard]] int getRFFFeatures() const noexcept
+    {
+        return rff_features_;
+    }
+    [[nodiscard]] bool isRFFBuilt() const noexcept
+    {
+        return rff_model_.isBuilt();
+    }
 
     /// Configure the layered RFF predict path. D_rff > 0 enables;
     /// optimize() rebuilds the RFF model on the full observation
@@ -321,13 +339,12 @@ public:
         HyperparameterOptimizationMode mode) noexcept
     {
         hyperparameter_optimization_mode_ = mode;
-        optimization_alg = (mode == HyperparameterOptimizationMode::INLA)
-                               ? INLA_opt
-                               : SCG_opt;
+        optimization_alg =
+            (mode == HyperparameterOptimizationMode::INLA) ? INLA_opt : SCG_opt;
         ++laplace_model_revision_;
     }
     [[nodiscard]] HyperparameterOptimizationMode
-        getHyperparameterOptimizationMode() const noexcept
+    getHyperparameterOptimizationMode() const noexcept
     {
         return hyperparameter_optimization_mode_;
     }
@@ -340,8 +357,8 @@ public:
     {
         laplace_posterior_signature_builds_for_testing_ = 0;
     }
-    [[nodiscard]] std::size_t
-        laplacePosteriorSignatureBuildsForTesting() const noexcept
+    [[nodiscard]] std::size_t laplacePosteriorSignatureBuildsForTesting()
+        const noexcept
     {
         return laplace_posterior_signature_builds_for_testing_;
     }
@@ -353,10 +370,19 @@ public:
     {
         laplace_mean_block_partition_calls_for_testing_ = 0;
     }
-    [[nodiscard]] std::size_t
-        laplaceMeanBlockPartitionCallsForTesting() const noexcept
+    [[nodiscard]] std::size_t laplaceMeanBlockPartitionCallsForTesting()
+        const noexcept
     {
         return laplace_mean_block_partition_calls_for_testing_;
+    }
+    void resetIncrementalCholeskyCountersForTesting() const noexcept
+    {
+        incremental_cholesky_updates_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t incrementalCholeskyUpdatesForTesting()
+        const noexcept
+    {
+        return incremental_cholesky_updates_for_testing_;
     }
 
     /// Dispatched predict: routes to calculatePotential (MAP) or
@@ -380,7 +406,10 @@ public:
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
     /// a defensible MAP estimate.
-    bool hasBeenOptimized() const { return has_been_optimized_; }
+    bool hasBeenOptimized() const
+    {
+        return has_been_optimized_;
+    }
 
     /**
      * @brief Set sigma2 jitter value.
@@ -399,7 +428,8 @@ public:
     [[nodiscard]] inline const SexpatCF& getSexpAtCovarianceFunction() const;
 
     [[nodiscard]] inline ConstantCF& getConstantCovarianceFunction();
-    [[nodiscard]] inline const ConstantCF& getConstantCovarianceFunction() const;
+    [[nodiscard]] inline const ConstantCF& getConstantCovarianceFunction()
+        const;
 
     [[nodiscard]] inline Index_t getNumberOfPotentialCalls() const;
 
@@ -407,7 +437,10 @@ public:
     /// downstream Laplace / TCOV-INLA helpers that previously had to
     /// `friend class` GaussianProcessRegression to reach the protected
     /// L / a / R_matrix / R_indices fields.
-    [[nodiscard]] const EigenMatrix& getL() const noexcept { return L; }
+    [[nodiscard]] const EigenMatrix& getL() const noexcept
+    {
+        return L;
+    }
     [[nodiscard]] const Eigen::VectorXd& getAlpha() const noexcept
     {
         return a;
@@ -421,6 +454,10 @@ public:
         return R_indices;
     }
     [[nodiscard]] bool hasTrainingPermutation() const;
+    [[nodiscard]] EigenMatrix rowsInTrainingFactorLayout(
+        const EigenMatrix& input) const;
+    [[nodiscard]] EigenMatrix symmetricMatrixInTrainingFactorLayout(
+        const EigenMatrix& input) const;
 
 protected:
     /**
@@ -524,6 +561,12 @@ private:
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;
     [[nodiscard]] Eigen::VectorXd packInlaHyperparameters() const;
+    [[nodiscard]] Eigen::VectorXd incrementalCholeskySignature() const;
+    bool tryIncrementalCholeskyAppend(const EigenMatrix& x,
+                                      const Eigen::VectorXd& x_ind);
+    void updateIncrementalCholeskyCache(const EigenMatrix& x,
+                                        const Eigen::VectorXd& x_ind,
+                                        const Eigen::VectorXd& signature);
     void appendLikelihoodNoiseGradient(const Eigen::VectorXd& alpha,
                                        const EigenMatrix& invC,
                                        const EigenMatrix& L_factor,
@@ -565,14 +608,11 @@ private:
      *       the index vectors, avoiding two heap allocations per call.
      */
     template <typename CovFunc>
-    void applyCrossCovarianceFunction(const EigenMatrix& x1,
-                                      const EigenMatrix& x2,
-                                      const Eigen::VectorXd& ind_Ddim,
-                                      const Eigen::VectorXd& uDdim,
-                                      const Eigen::VectorXd& ind_Ddim2,
-                                      const Eigen::VectorXd& uDdim2,
-                                      CovFunc& cov_func, EigenMatrix& Ktemp,
-                                      bool do_reduce = true) const;
+    void applyCrossCovarianceFunction(
+        const EigenMatrix& x1, const EigenMatrix& x2,
+        const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+        const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
+        CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce = true) const;
 
 #ifdef GPR_LINALG_SCALAPACK
     bool decomposeCovarianceMatrixScalapack(const EigenMatrix& x,
@@ -608,7 +648,6 @@ public:
         const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
         CovFunc& cov_func, const Eigen::VectorXd& weights,
         Eigen::VectorXd& output, bool do_reduce = true) const;
-
 
     /**
      * @brief Assemble the directional first and second derivatives of the
@@ -681,16 +720,11 @@ public:
      *   quad_accum  += b^T dK_block b
      * without materializing the full dK matrix.
      */
-    void accumulateBlockContribution(const Eigen::VectorXd& ind_Ddim1,
-                                     const Eigen::VectorXd& ind_Ddim2,
-                                     const Index_t row_val,
-                                     const Index_t col_val,
-                                     const FieldMatrixd& field,
-                                     const EigenMatrix& invC,
-                                     const Eigen::VectorXd& b,
-                                     double& trace_accum,
-                                     double& quad_accum,
-                                     bool transpose_field = false);
+    void accumulateBlockContribution(
+        const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
+        const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
+        const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
+        double& quad_accum, bool transpose_field = false);
 
     /**
      * @brief Remove column from the dense matrix.
@@ -723,7 +757,8 @@ public:
      * mixture variance reflects the TP's full hyperparameter posterior (the
      * MAP prefactor is stale at every off-centre CCD point).
      */
-    virtual void refreshVariancePrefactor(const Eigen::VectorXd& /*y_train*/) {}
+    virtual void refreshVariancePrefactor(const Eigen::VectorXd& /*y_train*/) {
+    }
     virtual double localVariancePrefactor(
         const Eigen::VectorXd& /*y_train*/,
         const Eigen::VectorXd& /*b_local*/) const
@@ -781,10 +816,8 @@ public:
      *          probe direction. false on any failure; H is left NaN.
      */
     bool assembleExactHessian(const Eigen::VectorXd& x_ind,
-                              const EigenMatrix& x,
-                              const Eigen::VectorXd& y,
-                              int n_hyperparameters,
-                              Eigen::MatrixXd& H);
+                              const EigenMatrix& x, const Eigen::VectorXd& y,
+                              int n_hyperparameters, Eigen::MatrixXd& H);
     bool assembleExactHessianLocalDense(const Eigen::VectorXd& x_ind,
                                         const EigenMatrix& x,
                                         const Eigen::VectorXd& y,
@@ -893,12 +926,11 @@ private:
     [[nodiscard]] LaplacePosteriorStamp currentLaplacePosteriorStamp() const;
     [[nodiscard]] LaplacePosteriorSignature currentLaplacePosteriorSignature(
         const LaplacePosteriorStamp& stamp) const;
-    [[nodiscard]] LaplacePosteriorSignature
-        currentLaplacePosteriorSignature() const;
+    [[nodiscard]] LaplacePosteriorSignature currentLaplacePosteriorSignature()
+        const;
     [[nodiscard]] bool ensureLaplacePosterior();
     [[nodiscard]] bool buildLaplacePosteriorState(
-        const LaplaceINLA& laplace,
-        const LaplacePosteriorSignature& signature,
+        const LaplaceINLA& laplace, const LaplacePosteriorSignature& signature,
         LaplacePosteriorState& state);
     [[nodiscard]] bool buildRankOwnedPosteriorFactor(
         const LaplacePosteriorSignature& signature,
@@ -946,13 +978,13 @@ public:
     /// Does NOT touch member L, b, a, or C (the distributed Cholesky
     /// state); writes only into the caller-supplied
     /// energy_and_gradient out parameter.
-    void evaluateEnergyAndGradientLocal(
-        const Eigen::VectorXd& w, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
-        EnergyAndGradient& energy_and_gradient);
+    void evaluateEnergyAndGradientLocal(const Eigen::VectorXd& w,
+                                        const EigenMatrix& x,
+                                        const Eigen::VectorXd& x_ind,
+                                        const Eigen::VectorXd& y,
+                                        EnergyAndGradient& energy_and_gradient);
 
 private:
-
 public:
     /// SVGD config getters/setters. Default-constructed
     /// SteinVariationalConfig matches the prior hardcoded literals
@@ -962,14 +994,13 @@ public:
     {
         svgd_config_ = cfg;
     }
-    [[nodiscard]] const laplace::SteinVariationalConfig&
-        getSVGDConfig() const noexcept
+    [[nodiscard]] const laplace::SteinVariationalConfig& getSVGDConfig()
+        const noexcept
     {
         return svgd_config_;
     }
 
 private:
-
     // Local-only mean / variance prediction at a per-CCD-grid-point
     // theta_k. Used by calculateVarianceLaplace to compute per-grid-point
     // contributions without going through ScaLAPACK collectives so the
@@ -1063,6 +1094,11 @@ private:
     mutable std::size_t laplace_posterior_signature_builds_for_testing_ = 0;
     bool force_factor_owner_laplace_mean_for_testing_ = false;
     mutable std::size_t laplace_mean_block_partition_calls_for_testing_ = 0;
+    EigenMatrix incremental_cholesky_x_;
+    Eigen::VectorXd incremental_cholesky_x_ind_;
+    Eigen::VectorXd incremental_cholesky_signature_;
+    bool incremental_cholesky_cache_valid_ = false;
+    mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
 
     // Warm-start cache for the INLA mode quasi-Newton loop. Saved at the
     // exit of a successful computeInlaPosteriorMode and reused as the
@@ -1088,6 +1124,7 @@ private:
     funcmin::ParamOptimizer popt;
     ScgOptimizationSettings scg_opt_settings;
     CeresOptimizationSettings ceres_opt_settings;
+
 protected:
     bool is_training_cov_matrix_evaluated;
     bool is_decomposed_succesfully;
@@ -1096,7 +1133,6 @@ protected:
         double tolerance = 1e-12);
 
 private:
-
     // Set true on convergence failure inside optimize() /
     // optimizeFactorized() / optimizeLaplaceINLA(); read via the public
     // failedOptim() getter and by the SCG / FPS retry loop in

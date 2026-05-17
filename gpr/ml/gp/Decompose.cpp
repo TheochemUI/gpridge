@@ -8,21 +8,22 @@
 // decomposeCovarianceMatrix is the dispatcher that selects between
 // the ScaLAPACK distributed and Eigen serial paths.
 
-#include "../GaussianProcessRegression.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "../../linalg/Backend.h"
 #include "../../linalg/ScalapackState.h"
 #endif
 
-#include <Eigen/Core>
 #include <Eigen/Cholesky>
+#include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -39,8 +40,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
     const int n = static_cast<int>(x.rows());
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
-    gpr::assertMsg(tile_size > 0 && n % tile_size == 0,
-                   "ScaLAPACK tiled covariance assembly requires aligned blocks");
+    gpr::assertMsg(
+        tile_size > 0 && n % tile_size == 0,
+        "ScaLAPACK tiled covariance assembly requires aligned blocks");
 
     const Index_t n_obs = static_cast<Index_t>(n) / tile_size;
     const int local_rows = st.local_rows(n);
@@ -60,17 +62,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             const int start = static_cast<int>(obs * tile_size);
             if (!st.owns_global_entry(start, start)) continue;
 
-            const int local_row_start =
-                st.local_index_for_global(start, st.block_size(), st.myrow(),
-                                          st.nprow());
-            const int local_col_start =
-                st.local_index_for_global(start, st.block_size(), st.mycol(),
-                                          st.npcol());
+            const int local_row_start = st.local_index_for_global(
+                start, st.block_size(), st.myrow(), st.nprow());
+            const int local_col_start = st.local_index_for_global(
+                start, st.block_size(), st.mycol(), st.npcol());
 
             for (Index_t d = 0; d < tile_size; ++d) {
                 cov_dist[static_cast<size_t>(local_row_start + d) +
-                         static_cast<size_t>(local_col_start + d) * local_rows] +=
-                    shift;
+                         static_cast<size_t>(local_col_start + d) *
+                             local_rows] += shift;
             }
         }
     };
@@ -81,12 +81,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             const int start = static_cast<int>(obs * tile_size);
             if (!st.owns_global_entry(start, start)) continue;
 
-            const int local_row_start =
-                st.local_index_for_global(start, st.block_size(), st.myrow(),
-                                          st.nprow());
-            const int local_col_start =
-                st.local_index_for_global(start, st.block_size(), st.mycol(),
-                                          st.npcol());
+            const int local_row_start = st.local_index_for_global(
+                start, st.block_size(), st.myrow(), st.nprow());
+            const int local_col_start = st.local_index_for_global(
+                start, st.block_size(), st.mycol(), st.npcol());
 
             for (Index_t d = 0; d < tile_size; ++d) {
                 local_sum += cov_dist[static_cast<size_t>(local_row_start + d) +
@@ -103,9 +101,8 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     };
 
     auto build_distributed_covariance = [&]() {
-        std::vector<double> cov_dist(static_cast<size_t>(local_rows) *
-                                         st.local_cols(n),
-                                     0.0);
+        std::vector<double> cov_dist(
+            static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
         EigenMatrix tile_cov;
         EigenMatrix tile_temp;
         FieldMatrixd C_lik;
@@ -124,9 +121,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 tile_cov.resize(tile_size, tile_size);
                 tile_cov.setZero();
 
-                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
-                                             tile_uDdim, tile_ind, tile_uDdim,
-                                             *sexpat_cov_func, tile_temp, false);
+                applyCrossCovarianceFunction(
+                    x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
+                    tile_uDdim, *sexpat_cov_func, tile_temp, false);
                 tile_cov.noalias() += tile_temp;
                 applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
                                              tile_uDdim, tile_ind, tile_uDdim,
@@ -139,18 +136,17 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     tile_cov += C_lik;
                 }
 
-                const int local_row_start =
-                    st.local_index_for_global(row_start, st.block_size(),
-                                              st.myrow(), st.nprow());
-                const int local_col_start =
-                    st.local_index_for_global(col_start, st.block_size(),
-                                              st.mycol(), st.npcol());
+                const int local_row_start = st.local_index_for_global(
+                    row_start, st.block_size(), st.myrow(), st.nprow());
+                const int local_col_start = st.local_index_for_global(
+                    col_start, st.block_size(), st.mycol(), st.npcol());
                 for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
                     const size_t col_offset =
                         static_cast<size_t>(local_col_start + local_j) *
                         local_rows;
                     for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
-                        cov_dist[static_cast<size_t>(local_row_start + local_i) +
+                        cov_dist[static_cast<size_t>(local_row_start +
+                                                     local_i) +
                                  col_offset] = tile_cov(local_i, local_j);
                     }
                 }
@@ -201,6 +197,126 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 }
 #endif
 
+Eigen::VectorXd GaussianProcessRegression::incrementalCholeskySignature() const
+{
+    const Eigen::VectorXd sexpat_parameters =
+        sexpat_cov_func ? sexpat_cov_func->combineParameters()
+                        : Eigen::VectorXd{};
+    const double const_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    const double likelihood_sigma2 =
+        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+
+    Eigen::VectorXd signature(sexpat_parameters.size() + 5);
+    if (sexpat_parameters.size() > 0)
+        signature.head(sexpat_parameters.size()) = sexpat_parameters;
+    Eigen::Index offset = sexpat_parameters.size();
+    signature(offset++) = const_sigma2;
+    signature(offset++) = likelihood_sigma2;
+    signature(offset++) = jitter_sigma2;
+    signature(offset++) = use_correction_ ? 1.0 : 0.0;
+    signature(offset++) = correction_eps_;
+    return signature;
+}
+
+void GaussianProcessRegression::updateIncrementalCholeskyCache(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& signature)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)x;
+    (void)x_ind;
+    (void)signature;
+    incremental_cholesky_cache_valid_ = false;
+#else
+    if (use_correction_ || !hasTrainingPermutation() || L.rows() != x.rows() ||
+        L.cols() != x.rows() || x.rows() != x_ind.rows()) {
+        incremental_cholesky_cache_valid_ = false;
+        return;
+    }
+
+    incremental_cholesky_x_ = permuteTrainingRows(x);
+    incremental_cholesky_x_ind_ = permuteTrainingVector(x_ind);
+    incremental_cholesky_signature_ = signature;
+    incremental_cholesky_cache_valid_ = true;
+#endif
+}
+
+bool GaussianProcessRegression::tryIncrementalCholeskyAppend(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    (void)x;
+    (void)x_ind;
+    return false;
+#else
+    if (use_correction_ || !incremental_cholesky_cache_valid_ ||
+        !hasTrainingPermutation() ||
+        x.rows() <= incremental_cholesky_x_.rows() ||
+        x.rows() != x_ind.rows() ||
+        x.cols() != incremental_cholesky_x_.cols() ||
+        L.rows() != incremental_cholesky_x_.rows() ||
+        L.cols() != incremental_cholesky_x_.rows()) {
+        return false;
+    }
+
+    const Eigen::VectorXd signature = incrementalCholeskySignature();
+    if (signature.size() != incremental_cholesky_signature_.size())
+        return false;
+    if (signature.size() > 0) {
+        const double scale = std::max(
+            1.0,
+            std::max(signature.cwiseAbs().maxCoeff(),
+                     incremental_cholesky_signature_.cwiseAbs().maxCoeff()));
+        const double tolerance =
+            64.0 * std::numeric_limits<double>::epsilon() * scale;
+        if ((signature - incremental_cholesky_signature_)
+                .cwiseAbs()
+                .maxCoeff() > tolerance)
+            return false;
+    }
+
+    const EigenMatrix x_tiled = permuteTrainingRows(x);
+    const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
+    const Eigen::Index cached_n = incremental_cholesky_x_.rows();
+    if ((x_tiled.topRows(cached_n) - incremental_cholesky_x_)
+            .cwiseAbs()
+            .maxCoeff() > 0.0)
+        return false;
+    if ((x_ind_tiled.head(cached_n) - incremental_cholesky_x_ind_)
+            .cwiseAbs()
+            .maxCoeff() > 0.0)
+        return false;
+
+    EigenMatrix C_full;
+    evaluateTrainingCovarianceMatrix(x, x_ind, C_full);
+    C_full = gpr::permuteSymmetricMatrix(C_full, training_permutation_);
+    if (jitter_sigma2 > 0.) C_full.diagonal().array() += jitter_sigma2;
+
+    const Eigen::Index delta_n = C_full.rows() - cached_n;
+    if (delta_n <= 0) return false;
+    const EigenMatrix B = C_full.topRightCorner(cached_n, delta_n);
+    const EigenMatrix D = C_full.bottomRightCorner(delta_n, delta_n);
+    const EigenMatrix Y = L.triangularView<Eigen::Lower>().solve(B);
+    EigenMatrix schur = D - Y.transpose() * Y;
+    schur = (0.5 * (schur + schur.transpose())).eval();
+
+    EigenMatrix L_delta;
+    if (!linalg::cholesky(schur, L_delta)) return false;
+
+    EigenMatrix L_next = EigenMatrix::Zero(C_full.rows(), C_full.cols());
+    L_next.topLeftCorner(cached_n, cached_n) = L;
+    L_next.bottomLeftCorner(delta_n, cached_n) = Y.transpose();
+    L_next.bottomRightCorner(delta_n, delta_n) = L_delta;
+
+    C = std::move(C_full);
+    L = std::move(L_next);
+    updateIncrementalCholeskyCache(x, x_ind, signature);
+    ++incremental_cholesky_updates_for_testing_;
+    return true;
+#endif
+}
+
 bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
@@ -209,6 +325,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     return decomposeCovarianceMatrixScalapack(x, x_ind);
 #else
     prepareTrainingPermutation(x_ind);
+    if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
+
+    const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
     evaluateTrainingCovarianceMatrix(x, x_ind, C);
     if (hasTrainingPermutation())
         C = gpr::permuteSymmetricMatrix(C, training_permutation_);
@@ -227,7 +346,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         }
     }
 
-    if (linalg::cholesky(C, L)) return true;
+    if (linalg::cholesky(C, L)) {
+        updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
+        return true;
+    }
 
     // Cholesky failed: the covariance matrix is not positive definite.
     // This can happen at higher optimization levels (-O2/-O3) due to
@@ -239,12 +361,15 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         if (hasTrainingPermutation())
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         C.diagonal().array() += rescue_jitter;
-        if (linalg::cholesky(C, L)) return true;
+        if (linalg::cholesky(C, L)) {
+            incremental_cholesky_cache_valid_ = false;
+            return true;
+        }
         rescue_jitter *= 10.0;
     }
+    incremental_cholesky_cache_valid_ = false;
     return false;
 #endif
 }
-
 
 }  // namespace gpr

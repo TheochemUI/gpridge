@@ -24,18 +24,19 @@
 #include "NoiseGridSearch.h"
 #include "gp/Helpers.h"
 #include "gp/LaplacePosteriorTypes.h"
-#include "laplace/ScopedKernelState.h"
-#include "laplace/SliceSampler.h"
-#include "laplace/SteinVariational.h"
 #include "gpr/Enums.h"
-#include "gpr/prior/CovalentBondPrior.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
 #include "gpr/linalg/KernelInverse.h"
 #include "gpr/linalg/MpiContext.h"
 #include "gpr/linalg/ProbeExecutor.h"
+#include "gpr/prior/CovalentBondPrior.h"
+#include "laplace/ScopedKernelState.h"
+#include "laplace/SliceSampler.h"
+#include "laplace/SteinVariational.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "gpr/linalg/ScalapackState.h"
 #endif
 
@@ -65,7 +66,6 @@ using namespace detail;
 // Definitions of LaplacePosteriorStamp, LaplacePosteriorSignature,
 // LaplacePosteriorState, and SliceLaplaceState live in
 // gp/LaplacePosteriorTypes.h (included above).
-
 
 GaussianProcessRegression::GaussianProcessRegression()
 {
@@ -97,8 +97,15 @@ void GaussianProcessRegression::prepareTrainingPermutation(
     training_permutation_ = buildObservationTiledPermutation(x_ind);
     has_training_permutation_ = true;
 #else
-    (void)x_ind;
-    has_training_permutation_ = false;
+    if (x_ind.size() == 0) {
+        training_permutation_ = {};
+        has_training_permutation_ = false;
+        return;
+    }
+    training_permutation_ = buildObservationTiledPermutation(x_ind);
+    has_training_permutation_ =
+        static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+        x_ind.size();
 #endif
 }
 
@@ -157,8 +164,7 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
 #ifdef GPR_LINALG_SCALAPACK
         const Eigen::Index n = alpha.size();
         const EigenMatrix identity = EigenMatrix::Identity(n, n);
-        trace_inv =
-            linalg::trace_cholesky_solve_scalapack(L_factor, identity);
+        trace_inv = linalg::trace_cholesky_solve_scalapack(L_factor, identity);
 #else
         trace_inv = invC.trace();
 #endif
@@ -169,8 +175,7 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     }
     if (!std::isfinite(trace_inv)) return;
 
-    appendScalarColumn(gdata,
-                       0.5 * noise * (trace_inv - alpha.squaredNorm()));
+    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha.squaredNorm()));
     appendScalarColumn(gprior, 0.0);
 }
 
@@ -195,6 +200,19 @@ Eigen::VectorXd GaussianProcessRegression::unpermuteTrainingVector(
     return gpr::unpermuteVector(input, training_permutation_);
 }
 
+EigenMatrix GaussianProcessRegression::rowsInTrainingFactorLayout(
+    const EigenMatrix& input) const
+{
+    return permuteTrainingRows(input);
+}
+
+EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
+    const EigenMatrix& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteSymmetricMatrix(input, training_permutation_);
+}
+
 void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
@@ -213,20 +231,17 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
         optimization_alg = INLA_opt;
         popt.emplace<funcmin::SCG>();
     } else if (parameters.optimization_alg.value == "SCG_opt") {
-        hyperparameter_optimization_mode_ =
-            HyperparameterOptimizationMode::SCG;
+        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
         optimization_alg = SCG_opt;
         popt.emplace<funcmin::SCG>();
 #ifdef USE_CERES
     } else if (parameters.optimization_alg.value == "Ceres_opt") {
-        hyperparameter_optimization_mode_ =
-            HyperparameterOptimizationMode::SCG;
+        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
         optimization_alg = SCG_opt;
         popt.emplace<funcmin::Ceres>();
 #endif
     } else {
-        hyperparameter_optimization_mode_ =
-            HyperparameterOptimizationMode::SCG;
+        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
         optimization_alg = SCG_opt;
         popt.emplace<funcmin::SCG>();
     }
@@ -352,8 +367,6 @@ void GaussianProcessRegression::setHyperparameters(
     laplace_posterior_.reset();
 }
 
-
-
 GaussianProcessRegression::LaplacePosteriorStamp
 GaussianProcessRegression::currentLaplacePosteriorStamp() const
 {
@@ -361,8 +374,7 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     stamp.model_revision = laplace_model_revision_;
     stamp.theta_includes_likelihood_noise = theta_includes_likelihood_noise_;
     stamp.sigma2_value = sigma2;
-    stamp.likelihood_sigma2 =
-        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+    stamp.likelihood_sigma2 = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     stamp.jitter_sigma2_value = jitter_sigma2;
     stamp.theta_star = packInlaHyperparameters();
     stamp.const_parameters =
@@ -370,8 +382,8 @@ GaussianProcessRegression::currentLaplacePosteriorStamp() const
     stamp.lik_parameters =
         lik_gaussian ? lik_gaussian->combineParameters() : Eigen::VectorXd{};
     if (sexpat_cov_func) {
-        stamp.sexpat_gaussian_prior =
-            priorParametersVector(sexpat_cov_func->getPriorParametersGaussian());
+        stamp.sexpat_gaussian_prior = priorParametersVector(
+            sexpat_cov_func->getPriorParametersGaussian());
         stamp.sexpat_sqrtt_prior =
             priorParametersVector(sexpat_cov_func->getPriorParametersSqrtt());
     }
@@ -427,8 +439,7 @@ GaussianProcessRegression::currentLaplacePosteriorSignature(
     signature.atoms_froz_active_type = atoms_config.atoms_froz_active.type;
     signature.atoms_froz_inactive_positions =
         atoms_config.atoms_froz_inactive.positions;
-    signature.atoms_froz_inactive_type =
-        atoms_config.atoms_froz_inactive.type;
+    signature.atoms_froz_inactive_type = atoms_config.atoms_froz_inactive.type;
     signature.atoms_mov_positions = atoms_config.atoms_mov.positions;
     signature.atoms_mov_type = atoms_config.atoms_mov.type;
 
@@ -441,51 +452,41 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
     return currentLaplacePosteriorSignature(currentLaplacePosteriorStamp());
 }
 
-
-
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
     switch (uncertainty_mode_) {
-    case UncertaintyMode::SVGD:
-        calculateVarianceSVGD(image1);
-        return;
-    case UncertaintyMode::LAPLACE:
-    case UncertaintyMode::EB:
-        // Empirical Bayes uses MAP for the mean (fast, no Taylor
-        // correction risk on small data) but the LAPLACE mixture
-        // for the variance, which is the calibrated Bayesian
-        // estimate including hyperparameter uncertainty. This is the
-        // standard EB approach (Carlin & Louis 2008; INLA's
-        // approx hyperpar.dist mode), and is the right default for
-        // small-data regimes where the TCOV correction on the mean
-        // is unreliable but the K-grid mixture variance is still
-        // informative.
-        calculateVarianceLaplace(image1);
-        return;
-    case UncertaintyMode::LAPLACE_SLICE:
-        if (use_delta_method_) {
-            calculateVarianceLaplaceDelta(image1);
-        } else {
-            calculateVarianceLaplaceSlice(image1);
-        }
-        return;
-    case UncertaintyMode::BMA:
-        calculateVarianceBMA(image1);
-        return;
-    case UncertaintyMode::MAP:
-    default:
-        calculateVariance(image1);
-        return;
+        case UncertaintyMode::SVGD:
+            calculateVarianceSVGD(image1);
+            return;
+        case UncertaintyMode::LAPLACE:
+        case UncertaintyMode::EB:
+            // Empirical Bayes uses MAP for the mean (fast, no Taylor
+            // correction risk on small data) but the LAPLACE mixture
+            // for the variance, which is the calibrated Bayesian
+            // estimate including hyperparameter uncertainty. This is the
+            // standard EB approach (Carlin & Louis 2008; INLA's
+            // approx hyperpar.dist mode), and is the right default for
+            // small-data regimes where the TCOV correction on the mean
+            // is unreliable but the K-grid mixture variance is still
+            // informative.
+            calculateVarianceLaplace(image1);
+            return;
+        case UncertaintyMode::LAPLACE_SLICE:
+            if (use_delta_method_) {
+                calculateVarianceLaplaceDelta(image1);
+            } else {
+                calculateVarianceLaplaceSlice(image1);
+            }
+            return;
+        case UncertaintyMode::BMA:
+            calculateVarianceBMA(image1);
+            return;
+        case UncertaintyMode::MAP:
+        default:
+            calculateVariance(image1);
+            return;
     }
 }
-
-
-
-
-
-
-
-
 
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
@@ -511,11 +512,6 @@ void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
     }
 }
 
-
-
-
-
-
 double GaussianProcessRegression::evaluateEnergyLocalOnly(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
@@ -540,8 +536,7 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
 
     const auto& matrix_llt = llt.matrixLLT();
     const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
-    const Eigen::VectorXd b_local =
-        lower.solve(y);
+    const Eigen::VectorXd b_local = lower.solve(y);
     const double y_dot_alpha = b_local.squaredNorm();
     const double log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
 
@@ -553,9 +548,8 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     local_llt_cached_L_ = matrix_llt.template triangularView<Eigen::Lower>();
     local_llt_cache_valid_ = true;
 
-    const double e_data =
-        0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) + log_det
-               + y_dot_alpha);
+    const double e_data = 0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) +
+                                 log_det + y_dot_alpha);
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
@@ -565,7 +559,5 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
     return std::isfinite(energy) ? energy
                                  : std::numeric_limits<double>::quiet_NaN();
 }
-
-
 
 } /* namespace gpr */
