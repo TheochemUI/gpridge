@@ -9,16 +9,19 @@ rerun-incomplete: true
 printshellcmds: true
 keep-going: true           # one failed config does not kill the rest
 
-# Without these two flags, snakemake's slurm executor (v2.6.1) sits
-# on the first submission indefinitely on Elja's head node -- the
-# default per-second submission rate + the default init-status delay
-# combine into a multi-minute stall before sbatch is invoked. The
-# values below were validated end-to-end on 2026-05-17 (jobid
-# 1669387 submitted within ~10s of "Execute 1 jobs...").
-max-jobs-per-second: 5
+# Snakemake's slurm executor (v2.6.1) defaults to a 40s wait before
+# the first sacct status check + ramps the poll interval by +10s
+# per stale cycle (cap 180s). With a 24-cell Baker sweep that has
+# cells finishing in 10-30s, the default lag mostly-idles snakemake
+# for minutes after the work is actually done. Pin a tight initial
+# delay; the executor auto-ramps it once jobs stall.
+max-jobs-per-second: 10
 slurm-init-seconds-before-status: 5
-# Keep run.log + run.json on rule failure so the diagnostic mirror
-# in diag_logs/ can be cross-referenced with snakemake's own log.
+# 3 status_attempts is enough for a healthy slurmdbd; the default
+# (5) only matters when sacct flakes.
+slurm-status-attempts: 3
+# Keep run.log + run.json on rule failure so the diag_logs/ mirror
+# can be cross-referenced with snakemake's own log.
 keep-incomplete: true
 
 default-resources:
