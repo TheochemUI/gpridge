@@ -43,6 +43,15 @@ done
 
 mkdir -p "$(dirname "$LOG")" "$(dirname "$JSON")"
 
+# Resolve pixi: snakemake's slurm executor strips the parent shell PATH, so
+# pixi may not be on PATH inside the sbatch job. Fall back to the canonical
+# ~/.pixi/bin install.
+PIXI="${PIXI:-$(command -v pixi || echo "$HOME/.pixi/bin/pixi")}"
+if ! [[ -x "$PIXI" ]]; then
+    echo "pixi not found (tried PATH and $HOME/.pixi/bin/pixi); set PIXI=/path/to/pixi" >&2
+    exit 4
+fi
+
 cd "$REPO"
 
 # Compose the LD_LIBRARY_PATH the same way every other bench script in this
@@ -70,7 +79,7 @@ for d in dirs:
 PY
 }
 
-LIB_DIRS="$(pixi run -e "$PIXI_ENV" bash -c "$(declare -f write_lib_dirs); write_lib_dirs" | paste -sd: -)"
+LIB_DIRS="$("$PIXI" run -e "$PIXI_ENV" bash -c "$(declare -f write_lib_dirs); write_lib_dirs" | paste -sd: -)"
 export LD_LIBRARY_PATH="${LIB_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
@@ -89,7 +98,7 @@ START_NS=$(date +%s%N)
 # the existing scripts/bench_psis_autoenable.sh does for hung jobs; let
 # slurm's wall-time kill us instead, this script is sbatch-wrapped.
 set +e
-pixi run -e "$PIXI_ENV" bash -c "
+"$PIXI" run -e "$PIXI_ENV" bash -c "
     OMPI_MCA_btl='^ofi' mpirun \
         -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
         -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
