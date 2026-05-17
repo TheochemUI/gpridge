@@ -577,8 +577,18 @@ TEST_F(ScalapackScalingTest, LaplaceAlphaKMeanMatchesBlockGeometryPath)
     ASSERT_EQ(alpha_k.E.cols(), block_geometry.E.cols());
     ASSERT_EQ(alpha_k.G.rows(), block_geometry.G.rows());
     ASSERT_EQ(alpha_k.G.cols(), block_geometry.G.cols());
-    EXPECT_TRUE(alpha_k.E.isApprox(block_geometry.E, 1.0e-10));
-    EXPECT_TRUE(alpha_k.G.isApprox(block_geometry.G, 1.0e-10));
+    const double energy_diff =
+        (alpha_k.E - block_geometry.E).cwiseAbs().maxCoeff();
+    const double gradient_diff =
+        (alpha_k.G - block_geometry.G).cwiseAbs().maxCoeff();
+    EXPECT_TRUE(alpha_k.E.isApprox(block_geometry.E, 1.0e-10))
+        << "max energy diff = " << energy_diff
+        << ", block = " << block_geometry.E
+        << ", alpha-k = " << alpha_k.E;
+    EXPECT_TRUE(alpha_k.G.isApprox(block_geometry.G, 1.0e-10))
+        << "max gradient diff = " << gradient_diff
+        << ", block = " << block_geometry.G
+        << ", alpha-k = " << alpha_k.G;
 }
 
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
