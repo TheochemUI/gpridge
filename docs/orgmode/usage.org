@@ -24,6 +24,8 @@ atoms.calc = EMT()
 
 gp = GaussianProcess(
     uncertainty="laplace",     # "map", "laplace", "bma", "eb", or "svgd"
+    psis=True,                 # PSIS correction inside the Laplace-slice path
+    psis_deterministic=True,   # reproducible axial-grid PSIS sampler
     use_delta=True,            # analytical INLA-Delta variance
     rff_features=512,          # 0 disables the RFF mean path
     hyperparameters="inla",    # "scg" or "inla"

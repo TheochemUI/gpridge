@@ -69,6 +69,12 @@ class GaussianProcess(_CALC_BASE):
     use_delta : bool, default False
         Enable the analytical INLA-Delta variance estimator. Requires
         ``uncertainty="laplace"``.
+    psis : bool, optional
+        Enable or disable PSIS correction inside the Laplace-slice path.
+        Defaults to enabled when ``uncertainty="laplace"``.
+    psis_deterministic : bool, default True
+        Use the deterministic axial-grid PSIS sampler for reproducible
+        Laplace-slice corrections.
     rff_features : int, default 0
         Number of Random Fourier Features for the mean prediction path.
         Zero disables RFF.
@@ -93,6 +99,8 @@ class GaussianProcess(_CALC_BASE):
         chain=None,
         uncertainty: Optional[str] = None,
         use_delta: bool = False,
+        psis: Optional[bool] = None,
+        psis_deterministic: bool = True,
         rff_features: int = 0,
         hyperparameters: str = "scg",
         template_atoms=None,
@@ -108,17 +116,21 @@ class GaussianProcess(_CALC_BASE):
         if chain is not None and (
             uncertainty is not None
             or use_delta
+            or psis is not None
+            or not psis_deterministic
             or rff_count != 0
             or hopt != "scg"
         ):
             raise ValueError(
                 "pass either chain= or uncertainty/use_delta/"
-                "rff_features/hyperparameters options, not both"
+                "psis/rff_features/hyperparameters options, not both"
             )
 
         self.chain = chain or self._chain_from_options(
             uncertainty=uncertainty,
             use_delta=use_delta,
+            psis=psis,
+            psis_deterministic=psis_deterministic,
             rff_features=rff_count,
             hyperparameters=hyperparameters,
         )
@@ -142,6 +154,8 @@ class GaussianProcess(_CALC_BASE):
         *,
         uncertainty: Optional[str],
         use_delta: bool,
+        psis: Optional[bool],
+        psis_deterministic: bool,
         rff_features: int,
         hyperparameters: str,
     ):
@@ -149,10 +163,26 @@ class GaussianProcess(_CALC_BASE):
 
         mode = (uncertainty or "map").lower().replace("_", "-")
         if mode in ("map", "fast", "none"):
+            if psis is not None:
+                raise ValueError("psis requires uncertainty='laplace'")
+            if not psis_deterministic:
+                raise ValueError(
+                    "psis_deterministic requires uncertainty='laplace'"
+                )
             chain = Surrogate.map()
         elif mode in ("laplace", "laplace-slice", "slice", "production"):
-            chain = Surrogate.laplace_slice()
+            chain = Surrogate(
+                uncertainty_mode="laplace-slice",
+                use_psis_laplace=True if psis is None else bool(psis),
+                use_psis_deterministic=bool(psis_deterministic),
+            )
         elif mode in ("bma", "eb", "svgd"):
+            if psis is not None:
+                raise ValueError("psis requires uncertainty='laplace'")
+            if not psis_deterministic:
+                raise ValueError(
+                    "psis_deterministic requires uncertainty='laplace'"
+                )
             chain = Surrogate(uncertainty_mode=mode)
         else:
             raise ValueError(

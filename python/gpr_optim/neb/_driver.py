@@ -33,6 +33,8 @@ class GPNEB:
             from gpr_optim.gp import GaussianProcess
             gp = GaussianProcess(
                 uncertainty="laplace",
+                psis=True,
+                psis_deterministic=True,
                 use_delta=True,
                 rff_features=512,
                 hyperparameters="inla",

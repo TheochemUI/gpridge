@@ -31,6 +31,8 @@ Example::
     petmad = MetatomicCalculator('pet-mad-s-v1.5.0.pt')
     gp = GaussianProcess(
         uncertainty='laplace',
+        psis=True,
+        psis_deterministic=True,
         use_delta=True,
         rff_features=512,
         hyperparameters='inla',
