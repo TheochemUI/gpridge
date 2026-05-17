@@ -17,6 +17,7 @@
 
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
+#include <cstdlib>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -529,8 +530,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // the dispatch is at the driver level (here), not buried inside
     // evaluateTrainingCovarianceMatrix as a conditional.
     TrainingKernelGeometry training_geom;
-    const bool training_geom_ready = prepareTrainingKernelGeometry(
-        opt_R_matrix, opt_R_indices, training_geom);
+    // Operator-side switch for bench A/B: GPR_DISABLE_GEOM_HANDLE=1 skips
+    // the geometry handoff and uses the live evaluateEnergyAndGradient
+    // callback. Identical binary on either side of the comparison.
+    const bool training_geom_ready =
+        std::getenv("GPR_DISABLE_GEOM_HANDLE") == nullptr &&
+        prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
+                                      training_geom);
 
     if (training_geom_ready) {
         // Install the geometry handle for the SCG/ADAM inner sweep. The
