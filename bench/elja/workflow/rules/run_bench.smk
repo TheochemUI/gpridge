@@ -44,10 +44,15 @@ rule run_one_trial:
         build_dir=config["paths"]["build_dir"],
         pixi_env=config["paths"]["pixi_env"],
     resources:
-        # ntasks for mpirun. cpus_per_task stays 1 (libtorch is pinned
-        # single-threaded per the determinism fix).
+        # Allocate ~32 cores per job total: tasks * cpus_per_task = 32
+        # across the rank-count grid (np=1 -> 32x1, np=16 -> 2x16).
+        # Each 96-core Elja compute node hosts three concurrent cells.
+        # libtorch stays pinned single-threaded per the determinism
+        # fix (OMP_NUM_THREADS=1 in run_one.sh); the extra
+        # cpus_per_task heads off OS-noise jitter without changing
+        # the trajectory.
         tasks=lambda wc: int(wc.ranks),
-        cpus_per_task=1,
+        cpus_per_task=lambda wc: max(1, 32 // int(wc.ranks)),
         mem_mb=config["resources"]["default_mem_mb"],
         runtime=config["resources"]["default_runtime"],
         slurm_partition="any_cpu",
