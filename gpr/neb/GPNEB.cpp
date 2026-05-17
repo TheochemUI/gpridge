@@ -803,7 +803,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.outer_iterations = outer + 1;
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
+            // Variance-gate has a force-convergence override: the
+            // oracle force at the worst image dropping below
+            // conv_tol is the physics-grounded saddle criterion. If
+            // the oracle says we're at the saddle, the GP's posterior
+            // variance at the chain (which is an information-theoretic
+            // proxy for "GP would benefit from more data") is no
+            // longer the gating signal -- we're done. Without this
+            // override, the absolute unc_convergence default
+            // (0.05 eV^2 ~ 0.22 eV posterior std) blocks Phase 2 on
+            // systems where the GP posterior variance plateaus above
+            // that floor even with force-converged paths (observed
+            // on Baker baker_01_hcn, baker_23_hcn_h2, baker_24_h2cnh
+            // 2026-05-17).
             const bool unc_ok =
+                oracle_force_ok ||
                 (config.uncertainty_mode == gpr::UncertaintyMode::MAP) ||
                 (config.unc_convergence <= 0.0) ||
                 (max_chain_var > 0.0 && max_chain_var <= config.unc_convergence);
