@@ -215,25 +215,40 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (cfg_.perturb_along_tangent != 0.0) {
         ci_pos += cfg_.perturb_along_tangent * initialMode;
     }
-    auto [e_seed, g_seed] = oracle(ci_pos);
-    session.appendObservation(ci_pos, e_seed, g_seed);
-    result.oracle_calls += 1;
 
     // ---- Construct dimer ----
+    //
+    // We pass ~middle_point~ with R only (no E/G). The dimer's
+    // ~evaluateAccurateEnergyAndForceAtMidPoint~ then takes the
+    // ~middle_point_init.E.size() == 0~ branch, which (i) calls the
+    // oracle once at this position, (ii) sets ~E_zero_level~ to that
+    // energy, (iii) cuts off ~all_obs.E~ relative to ~E_zero_level~
+    // *without* clobbering ~all_obs~, and (iv) appends the kicked
+    // middle point as a fresh row. The alternative (pre-seed E here
+    // and let the dimer take the else-branch) blows away
+    // ~init_observations~ in the dimer's first step, which would
+    // erase every NEB training point from the shared GP's view.
     gpr::Observation middle_point;
     middle_point.R = flatToCoord1xD(ci_pos);
-    middle_point.E.resize(1, 1);
-    middle_point.E(0, 0) = e_seed;
-    middle_point.G = flatToCoord1xD(g_seed);
 
     gpr::Observation init_observations = session.training_obs;
+    const gpr::Index_t pre_burst_count =
+        static_cast<gpr::Index_t>(init_observations.E.rows());
     gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
     gpr::AtomsConfiguration tmp;
     gpr::InputParameters parameters =
         buildDimerParameters(neb_config, cfg_, tmp);
 
+    // Share the session GP with the dimer so all predict / refit /
+    // distributed-Cholesky calls go through one ~R_matrix~ and one
+    // singleton ~ScalapackState~ cache. Without this the dimer would
+    // own a private GP, factorise its own ~R_matrix~ over the
+    // singleton, and leave the session GP's dense ~L~ at 0x0 once the
+    // burst returned -- the next NEB ~calculateVarianceDispatched~
+    // would Cpdgemr2d-walk off that null source and segfault.
     atmd::AtomicDimer dimer;
+    dimer.attachExternalGP(&session.gp);
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
@@ -241,6 +256,38 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+
+    // Harvest the dimer's new accurate observations into the session.
+    // The dimer's ~all_obs~ began as a copy of ~session.training_obs~
+    // (rows ~[0, pre_burst_count)~), then grew by the seed row plus
+    // every dimer-driven oracle evaluation. Mirror those new rows back
+    // into ~session.training_obs~ so the next NEB outer-iter retrain
+    // sees them. Energies in ~all_obs.E~ are relative to
+    // ~E_zero_level~; add it back to recover absolute PES energies
+    // (which is what the NEB and other oracle consumers expect in
+    // ~training_obs.E~).
+    {
+        gpr::Coord& dimer_R =
+            dimer.getMidPointCoordForAllObservationPointsRef();
+        gpr::FieldMatrixd& dimer_E =
+            dimer.getEnergyForAllObservationPointsRef();
+        gpr::Coord& dimer_G =
+            dimer.getGradientForAllObservationPointsRef();
+        const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+        const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+        const gpr::Index_t n_total =
+            static_cast<gpr::Index_t>(dimer_E.rows());
+        for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
+            Eigen::VectorXd pos(dimer_R.cols());
+            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                pos(j) = dimer_R(k, j);
+            Eigen::VectorXd grad(dimer_G.cols());
+            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                grad(j) = dimer_G(k, j);
+            const double e_abs = dimer_E(k, 0) + e0;
+            session.appendObservation(pos, e_abs, grad);
+        }
+    }
 
     // ---- Status decision (mirror eOn runDimer) ----
     const double eigenvalue = dimer.getFinalCurvature();
@@ -298,11 +345,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     } else if (dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps)) {
         // Hit max iterations: keep the dimer's translated coord
         // (it MAY still be closer to the saddle than savedPos)
-        // but don't trust the mode for the next burst.
+        // but don't trust the mode for the next burst. The dimer
+        // already oracled this final mid-point and the harvest above
+        // mirrored that row into ~session.training_obs~; pull the
+        // absolute energy and the analytic gradient from the dimer
+        // instead of re-issuing the oracle call.
         if (dimer_final_pos.size() > 0) {
-            auto [e_final, g_final] = oracle(dimer_final_pos);
-            result.oracle_calls += 1;
-            session.appendObservation(dimer_final_pos, e_final, g_final);
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            const double e_final = dimer.getFinalEnergy() + e0;
+            const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
             path.image(ci_image_idx).positions = dimer_final_pos;
             path.image(ci_image_idx).energy = e_final;
             path.image(ci_image_idx).gradient = g_final;
@@ -314,12 +366,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status = MMFStatus::MaxIterations;
     } else if (result.alignment < cfg_.angle_tol) {
         // Skipped: dimer converged but mode drifted outside tol.
-        // Keep dimer's translated position too (may have helped
-        // by accumulating samples near saddle), don't cache mode.
+        // Keep dimer's translated position; the final-row energy and
+        // gradient are already in the harvested training set.
         if (dimer_final_pos.size() > 0) {
-            auto [e_final, g_final] = oracle(dimer_final_pos);
-            result.oracle_calls += 1;
-            session.appendObservation(dimer_final_pos, e_final, g_final);
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            const double e_final = dimer.getFinalEnergy() + e0;
+            const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
             path.image(ci_image_idx).positions = dimer_final_pos;
             path.image(ci_image_idx).energy = e_final;
             path.image(ci_image_idx).gradient = g_final;
@@ -331,14 +384,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status = MMFStatus::Skipped;
         has_cached_mode_ = false;
     } else {
-        // Helped: cache the mode, oracle the translated coord
-        // for the absolute energy (dimer's getFinalEnergy is
-        // zero-level-shifted), write into CI image.
+        // Helped: cache the mode and write the dimer's final mid-point
+        // back into the CI image. Final energy and gradient come from
+        // the dimer's converged state (the harvest above already
+        // appended the corresponding training row).
         cached_mode_ = finalMode;
         has_cached_mode_ = true;
-        auto [e_final, g_final] = oracle(dimer_final_pos);
-        result.oracle_calls += 1;
-        session.appendObservation(dimer_final_pos, e_final, g_final);
+        const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+        const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+        const double e_final = dimer.getFinalEnergy() + e0;
+        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
         path.image(ci_image_idx).positions = dimer_final_pos;
         path.image(ci_image_idx).energy = e_final;
         path.image(ci_image_idx).gradient = g_final;
@@ -385,35 +440,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // another ci_stability_count consecutive iters.
     ciStabilityCounter_ = 0;
 
-    // Restore the session GP's distributed-covariance cache before
-    // returning to the NEB outer loop. AtomicDimer trained its own
-    // internal ~gpr_model~ on ~all_obs~ (a copy of
-    // ~session.training_obs~ at burst start plus the seed); that
-    // factorisation overwrote the singleton ~ScalapackState~ cache
-    // (cached_n = dimer training size, cached_L = dimer's
-    // distributed L). Meanwhile ~session.gp~'s dense ~L~ is 0x0 by
-    // design (~cholesky_distributed~ resizes it post-factorise) and
-    // its ~R_matrix~ does not yet include the OCINEB-appended
-    // observations. The next NEB outer iter starts with the
-    // inner-GP relaxation (mean predict, uses ~a~ -- safe) and
-    // then probes per-image posterior variance via
-    // ~calculateVarianceDispatched~ -> ~calculateVariance~ ->
-    // ~forward_solve_mat_colwise_squared_norm_distributed(this->L, ...)~.
-    // That solve's recovery branch (cache invalid OR cached_n !=
-    // m) tries to re-scatter the dense ~L~ into ScaLAPACK's
-    // block-cyclic layout, sees ~this->L~ at 0x0, and Cpdgemr2d
-    // walks off the rank-0 stack-allocated ~&dummy~ scratch
-    // pointer -- segfault inside the distributed redistribution.
-    // Rebuilding the session GP's full-data model here reassembles
-    // R_matrix from the appended training_obs and calls
-    // ~decomposeCovarianceMatrix~ -> ~cholesky_distributed~, which
-    // repopulates the singleton cache pointing at ~session.gp~'s
-    // factor at the new training size. The next outer iter's
-    // hyperparameter refit (GPNEB.cpp setHyperparameters +
-    // gp.optimize after the per-iter oracle eval) still runs as
-    // usual; this call only restores cache + model state so that
-    // the variance probe between burst and refit does not crash.
-    session.refreshCovarianceCache();
+    // No post-burst cache rescue needed: the dimer ran on
+    // ~session.gp~ directly (see ~attachExternalGP~ above), so every
+    // ~setHyperparameters~ / ~optimize~ / Cholesky inside the dimer
+    // already targeted the singleton ~ScalapackState~ cache that the
+    // next NEB outer iter will read. ~session.gp~'s ~R_matrix~ /
+    // ~a~ / dense-L bookkeeping is exactly what the dimer left
+    // behind on its final iter, which matches the harvested
+    // ~session.training_obs~.
 
     return result;
 }
