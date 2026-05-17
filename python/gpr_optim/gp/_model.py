@@ -8,17 +8,16 @@ The class wraps `gpr_optim._core.GaussianProcessRegression` (the
 nanobind-bound C++ object) with ASE-friendly affordances:
 
   - ``predict(atoms) -> (energy, forces)``        -- vector ndarray
-  - ``get_variance(atoms) -> float``               -- predictive var
-  - ``add_observation(atoms)``                     -- append (R, E, G)
-  - ``fit(retrain=True)``                          -- refit theta
+  - ``predict_with_uncertainty(atoms) -> Prediction``
+  - ``observe(atoms)``                             -- append (R, E, G)
+  - ``fit(atoms_list=None)``                       -- refit theta
   - ``calculate(atoms, properties, system_changes)`` -- ASE protocol
   - ``implemented_properties = ['energy', 'forces']`` -- ASE marker
 
 All state lives on the Python instance; the C++ GP is rebuilt on
 each ``fit()`` call (cache-free per the project's "no hidden state"
-rule). Layered-chain config is supplied at construction via
-``chain=`` and re-applied on every fit so flipping flags between
-runs is a no-op restart.
+rule). Most ASE workflows use the constructor's ``uncertainty=``
+options; advanced code can pass an explicit ``chain=`` object.
 """
 from __future__ import annotations
 
@@ -63,7 +62,18 @@ class GaussianProcess(_CALC_BASE):
     ----------
     chain : Surrogate, optional
         Layered-chain configuration. Defaults to ``Surrogate.map()``.
-        Pass ``Surrogate.laplace_slice().delta().rff(512)`` etc.
+        Direct ``uncertainty=`` options cover the common ASE workflow.
+    uncertainty : {"map", "laplace", "bma", "eb", "svgd"}, optional
+        Posterior estimator for user-facing ASE workflows. ``"laplace"``
+        selects the production Laplace-slice path.
+    use_delta : bool, default False
+        Enable the analytical INLA-Delta variance estimator. Requires
+        ``uncertainty="laplace"``.
+    rff_features : int, default 0
+        Number of Random Fourier Features for the mean prediction path.
+        Zero disables RFF.
+    hyperparameters : {"scg", "inla"}, default "scg"
+        Hyperparameter optimization mode.
     template_atoms : ase.Atoms, optional
         Reference structure used to materialise the GP's
         AtomsConfiguration. If omitted, the first call to
@@ -93,10 +103,23 @@ class GaussianProcess(_CALC_BASE):
 
         from gpr_optim._api import default_gpr_parameters
 
+        rff_count = int(rff_features)
+        hopt = hyperparameters.lower().replace("_", "-")
+        if chain is not None and (
+            uncertainty is not None
+            or use_delta
+            or rff_count != 0
+            or hopt != "scg"
+        ):
+            raise ValueError(
+                "pass either chain= or uncertainty/use_delta/"
+                "rff_features/hyperparameters options, not both"
+            )
+
         self.chain = chain or self._chain_from_options(
             uncertainty=uncertainty,
             use_delta=use_delta,
-            rff_features=rff_features,
+            rff_features=rff_count,
             hyperparameters=hyperparameters,
         )
         self._gpr_params = gpr_params or default_gpr_parameters()

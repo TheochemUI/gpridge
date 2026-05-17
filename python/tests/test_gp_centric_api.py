@@ -110,6 +110,15 @@ def test_gp_constructable_with_chemist_facing_uncertainty_options():
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
+def test_gp_rejects_chain_mixed_with_chemist_facing_options():
+    from gpr_optim.gp import GaussianProcess
+    from gpr_optim.surrogate import Surrogate
+
+    with pytest.raises(ValueError, match="pass either chain="):
+        GaussianProcess(chain=Surrogate.map(), uncertainty="laplace")
+
+
+@pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gp_is_an_ase_calculator():
     """GaussianProcess inherits from ase.calculators.Calculator."""
     from ase.calculators.calculator import Calculator
