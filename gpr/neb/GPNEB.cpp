@@ -762,34 +762,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
-            // worst_idx by max-information-gain in BOTH phases.
-            //
-            // The prior Phase 2 lock on ~ci_image_idx~ kept oracling
-            // the same CI geometry every iter; once the global GP
-            // pinned at a GP-min trap (GP says relaxed at CI, oracle
-            // disagrees) the redundant samples added no new
-            // information, SCG could not move theta, and the chain
-            // froze at ~max_oracle_F ~ 0.11~ for hundreds of iters.
-            //
-            // First-principles fix: always pick by max triplet
-            // variance (= max expected info gain under LAPLACE_SLICE).
-            // When the CI image's neighbourhood is well-sampled, the
-            // picker moves to the highest-variance image elsewhere on
-            // the chain; oracling there improves the global GP, which
-            // in turn improves the GP's prediction at CI on the next
-            // inner relax. Convergence is still gated on chain max
-            // NEB-force < conv_tol, so the CI image's own force has
-            // to drop for convergence -- but the mechanism that drives
-            // it down is global model improvement, not per-iter
-            // CI-only oracling.
-            //
-            // Trust rejection still takes priority in either phase
-            // (the inner loop walked off where the GP can't resolve;
-            // sample there before further chain motion).
+            // worst_idx by phase.
+            //   Phase 2 (ci_active): latched ci_image_idx ONLY. The
+            //     trust/unc inner-loop abort does NOT override the
+            //     CI image -- in Phase 2 the oracle pivot must stay
+            //     on the climbing image so its force can lower
+            //     monotonically; redirecting the oracle to whatever
+            //     trust-rejected image scatters samples across the
+            //     saddle ridge and prevents convergence.
+            //   Phase 1 (explore): trust rejection takes priority
+            //     (the inner loop reached a region the GP cannot
+            //     resolve, sample there). Otherwise max-variance
+            //     image (use_variance) or max-NEB-force (MAP).
             int worst_idx;
-            if (trust_stop_idx > 0) {
+            if (ci_active) {
+                worst_idx = ci_image_idx;
+                if (!(worst_idx > 0 && worst_idx < path.numImages() - 1)) {
+                    worst_idx = path.highestEnergyImageIndex();
+                }
+            } else if (trust_stop_idx > 0) {
                 worst_idx = trust_stop_idx;
             } else if (use_variance) {
+                // Phase 1: max-variance image
                 worst_idx = max_var_idx;
             } else {
                 // MAP mode: fall back to max-NEB-force
