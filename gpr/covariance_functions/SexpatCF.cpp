@@ -197,6 +197,35 @@ SexpatCF::~SexpatCF()
 
 double SexpatCF::calculateLogPrior()
 {
+    if (use_hierarchical_prior_) {
+        // Hierarchical-Bayes Gaussian on the packed *log-space*
+        // parameters: ~theta_log = [log(magnSigma2),
+        // log(lengthScale[0]), ..., log(lengthScale[K-1])] ~ N(mu_log,
+        // s2_log * I)~. The density operates in log-space directly
+        // (the SCG optimiser runs on these packed log-parameters), so
+        // no linear-to-log Jacobian terms are added.
+        const Eigen::Index expected = 1 + lengthScale.size();
+        if (hierarchical_mu_log_.size() != expected ||
+            hierarchical_s2_log_ <= 0.0) {
+            return 0.0;  // shape mismatch: silently no-op the prior term
+        }
+        const double s2 = hierarchical_s2_log_;
+        const double log_2_pi = std::log(2.0 * M_PI);
+        double sq = 0.0;
+        const double log_magnSigma2 = std::log(magnSigma2);
+        const double dm = log_magnSigma2 - hierarchical_mu_log_(0);
+        sq += dm * dm;
+        for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
+            const double log_ls =
+                std::log(*(lengthScale.data() + n));
+            const double dl = log_ls - hierarchical_mu_log_(n + 1);
+            sq += dl * dl;
+        }
+        return -0.5 * static_cast<double>(expected) *
+                   (log_2_pi + std::log(s2)) -
+               0.5 * sq / s2;
+    }
+
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
     double sum_length_scale = 0.;
@@ -224,11 +253,38 @@ double SexpatCF::calculateLogPrior()
 FieldMatrixd SexpatCF::calculateLogPriorGradient()
 {
     FieldMatrixd lpg;
+    Eigen::Index num_length_scales = lengthScale.size();
+
+    if (use_hierarchical_prior_) {
+        // Gradient of the hierarchical Gaussian log-prior wrt the
+        // packed log-parameters: ~d/d(log(theta_j)) [-0.5 (log(theta_j)
+        // - mu_log_j)^2 / s2_log] = -(log(theta_j) - mu_log_j) /
+        // s2_log~. No linear-to-log Jacobian terms because the prior
+        // already lives in log-space; this is the direct gradient that
+        // the SCG optimiser adds to the data NLML gradient.
+        lpg.resize(1, 1 + num_length_scales);
+        const Eigen::Index expected = 1 + num_length_scales;
+        if (hierarchical_mu_log_.size() != expected ||
+            hierarchical_s2_log_ <= 0.0) {
+            lpg.setZero();
+            return lpg;
+        }
+        const double inv_s2 = 1.0 / hierarchical_s2_log_;
+        const double log_magnSigma2 = std::log(magnSigma2);
+        lpg(0, 0) = -(log_magnSigma2 - hierarchical_mu_log_(0)) * inv_s2;
+        for (Eigen::Index n = 0; n < num_length_scales; ++n) {
+            const double log_ls =
+                std::log(*(lengthScale.data() + n));
+            lpg(0, 1 + n) =
+                -(log_ls - hierarchical_mu_log_(n + 1)) * inv_s2;
+        }
+        return lpg;
+    }
+
     PriorGaussian prior_gaussian;
     PriorSqrtt prior_sqrtt;
     FieldMatrixd lpgs;
     FieldMatrixd magnSigma2_loc;
-    Eigen::Index num_length_scales = lengthScale.size();
 
     prior_gaussian.setParameters(prior_parameters_gaussian);
     prior_sqrtt.setParameters(prior_parameters_sqrtt);

@@ -505,6 +505,38 @@ public:
 
     inline PriorBase getPriorParametersSqrtt();
 
+    /// Enable a hierarchical-Bayes Gaussian prior on the *log-space*
+    /// kernel parameters: ~log(theta_i) ~ N(mu_log, s2_log * I)~ where
+    /// ~mu_log~ is the packed log-parameter target (~[log(magnSigma2),
+    /// log(lengthScale[0]), ..., log(lengthScale[K-1])]~, same layout
+    /// as ~combineParameters()~) and ~s2_log~ is the shared variance.
+    /// When enabled, ~calculateLogPrior~ /
+    /// ~calculateLogPriorGradient~ skip the flat ~PriorGaussian~ +
+    /// ~PriorSqrtt~ terms and use this hierarchical density instead.
+    /// The density operates in log-space directly, so no
+    /// linear-to-log Jacobian terms are added (the SCG optimiser
+    /// already runs on the packed log-parameters returned by
+    /// ~combineParameters~).
+    ///
+    /// Designed for per-image GPs in the hierarchical-Bayes per-image
+    /// design: each per-image GP gets ~mu_log = theta_global~ from
+    /// the session GP's MAP and a shared ~s2_log = tau^2~ regulariser
+    /// that pulls per-image ~theta_i~ back toward the global MAP when
+    /// the per-image data set is small. Without this prior, per-image
+    /// SCG on 3-10 rows produced noisy ~theta_i~ that inflated
+    /// per-image variance and stalled NEB acquisition.
+    inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
+                                     double s2_log);
+
+    /// Disable the hierarchical prior set via ~setHierarchicalPrior~.
+    /// Restores the flat ~PriorGaussian~ + ~PriorSqrtt~ behaviour.
+    inline void clearHierarchicalPrior();
+
+    [[nodiscard]] bool hasHierarchicalPrior() const
+    {
+        return use_hierarchical_prior_;
+    }
+
     /**
      * @brief Combine parameters of the covariance function into one Eigen
      * vector.
@@ -552,6 +584,13 @@ private:
 
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
+
+    // Hierarchical-Bayes log-space Gaussian prior (see
+    // setHierarchicalPrior). Active only when use_hierarchical_prior_
+    // is true; otherwise the flat PriorGaussian + PriorSqrtt path runs.
+    bool use_hierarchical_prior_ = false;
+    Eigen::VectorXd hierarchical_mu_log_;
+    double hierarchical_s2_log_ = 0.0;
 };
 
 } /* namespace gpr */
