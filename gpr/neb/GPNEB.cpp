@@ -854,33 +854,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
-            // OIE: one image evaluated per outer iter (no triplet at
-            // the eval stage; the triplet shape lives in the
-            // acquisition function above, where we pick the image
-            // whose neighborhood has the highest summed variance).
-            // The energy-weighted variable-spring chain propagates
-            // the new oracle data to neighbours over subsequent
-            // inner relaxations.
-            const Eigen::VectorXd worst_positions =
-                path.image(worst_idx).positions;
-            auto [e_oracle, g_oracle] = oracle(worst_positions);
-            result.oracle_calls++;
-            path.image(worst_idx).energy = e_oracle;
-            path.image(worst_idx).gradient = g_oracle;
-            path.image(worst_idx).evaluated = true;
-            // Per-image dual-update: the session overload writes to
-            // both the global ~training_obs~ and to image
-            // ~worst_idx~'s local set, so the per-image GP at
-            // ~worst_idx~ accumulates evidence of its own
-            // neighbourhood across outer iters. Without a session
-            // there is no per-image storage; fall back to a
-            // global-only append.
-            if (session) {
-                session->appendObservation(worst_idx, worst_positions,
-                                           e_oracle, g_oracle);
+            // OIE vs AIE oracle dispatch:
+            //   GP_OIE: one image evaluated per outer iter (the
+            //     picker-selected worst_idx). The energy-weighted
+            //     variable-spring chain propagates the new oracle
+            //     data to neighbours over subsequent inner relaxations.
+            //   GP_AIE: ALL intermediate images evaluated per outer
+            //     iter and dual-appended to global + per-image
+            //     training. ~max_iter * n_intermediate~ oracle calls
+            //     overall; baseline that tests whether the GP-NEB
+            //     stack converges with dense oracle coverage of the
+            //     chain at every iter.
+            const bool aie_mode = (config.mode == NEBMode::GP_AIE);
+            std::vector<int> eval_targets;
+            if (aie_mode) {
+                eval_targets.reserve(path.numImages() - 2);
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    eval_targets.push_back(i);
+                }
             } else {
-                appendObservation(training_obs, worst_positions, e_oracle,
-                                  g_oracle);
+                eval_targets.push_back(worst_idx);
+            }
+            for (int target_idx: eval_targets) {
+                const Eigen::VectorXd target_positions =
+                    path.image(target_idx).positions;
+                auto [e_oracle, g_oracle] = oracle(target_positions);
+                result.oracle_calls++;
+                path.image(target_idx).energy = e_oracle;
+                path.image(target_idx).gradient = g_oracle;
+                path.image(target_idx).evaluated = true;
+                if (session) {
+                    session->appendObservation(target_idx, target_positions,
+                                               e_oracle, g_oracle);
+                } else {
+                    appendObservation(training_obs, target_positions, e_oracle,
+                                      g_oracle);
+                }
             }
 
             // Drop high-gradient training points before retraining.
