@@ -1,0 +1,29 @@
+# AIE BASELINE: pure NEB (no GP, all images oracled per outer iter).
+# Diagnostic baseline to test whether the underlying NEB converges
+# baker_01_hcn-class hard cells in <= 70 oracle calls. With 18
+# intermediate images this gives only ~4 outer iters before the
+# 70-eval cap; if pure NEB converges in that budget, the GP-NEB
+# infrastructure's job is to beat it. If pure NEB doesn't converge
+# either, the hard-case bottleneck is structural NEB behaviour
+# (saddle topology, IDPP-init quality) and not the GP at all.
+
+configs:
+  lslice_delta:
+    uncertainty_mode: laplace-slice
+    hyperparameter_mode: scg
+    flags: []
+    notes: "AIE baseline (mode override below)."
+
+ranks: [8]
+trials: 1
+
+restrict_configs: [lslice_delta]
+restrict_systems:
+  - baker_01_hcn
+  - baker_02_hcch
+  - baker_22_hconhoh
+
+systems:
+  baker_01_hcn:    {kind: neb, reactant: ../baker_neb_fixtures/01_hcn/reactant.con,    product: ../baker_neb_fixtures/01_hcn/product.con,    nimages: 18, converged_force: 0.0514221, max_iterations: 70, idpp: true, use_mmf: false, nebmode: aie, potential: metatomic, model: bench_data/petmad/pet-mad-xs-v1.5.0.pt}
+  baker_02_hcch:   {kind: neb, reactant: ../baker_neb_fixtures/02_hcch/reactant.con,   product: ../baker_neb_fixtures/02_hcch/product.con,   nimages: 18, converged_force: 0.0514221, max_iterations: 70, idpp: true, use_mmf: false, nebmode: aie, potential: metatomic, model: bench_data/petmad/pet-mad-xs-v1.5.0.pt}
+  baker_22_hconhoh: {kind: neb, reactant: ../baker_neb_fixtures/22_hconhoh/reactant.con, product: ../baker_neb_fixtures/22_hconhoh/product.con, nimages: 18, converged_force: 0.0514221, max_iterations: 70, idpp: true, use_mmf: false, nebmode: aie, potential: metatomic, model: bench_data/petmad/pet-mad-xs-v1.5.0.pt}

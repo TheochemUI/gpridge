@@ -41,6 +41,7 @@ def _sys_args(wc):
             "--climbing-image",  "true",
             "--idpp",            str(s.get("idpp", True)).lower(),
             "--use-mmf",         str(s.get("use_mmf", True)).lower(),
+            "--nebmode",         str(s.get("nebmode", "gp_oie")),
             "--potential",       s["potential"],
             "--model",           f"{repo}/{s['model']}",
         ]
