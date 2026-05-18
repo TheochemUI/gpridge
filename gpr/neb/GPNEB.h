@@ -245,17 +245,6 @@ struct GPNEBConfig {
         ActiveLearningSession& session, bool& converged)>;
     OuterIterHook outer_iter_hook;
 
-    /// MMF activation gate: ~outer_iter_hook~ only fires when the most
-    /// recent oracle max-NEB-force at the worst image drops below
-    /// this threshold AND the chain's max GP posterior variance is
-    /// below ~unc_convergence~. Both signals together mean the chain
-    /// is genuinely close to a saddle (force accuracy) on a surface
-    /// the GP can model with confidence (real uncertainty); only then
-    /// is a dimer burst worth the oracle cost. Firing earlier wastes
-    /// oracles on configurations the global predictor still mistakes,
-    /// which is what destroyed baker_02_hcch in the prior MMF-eager
-    /// design. Tunable; default matches the user's empirical setting.
-    double mmf_force_threshold = 0.1;
 };
 
 /**

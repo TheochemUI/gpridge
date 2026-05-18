@@ -680,7 +680,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int max_var_idx = 1;
             const bool use_variance =
                 (config.uncertainty_mode != gpr::UncertaintyMode::MAP);
-            if (use_variance && !ci_active) {
+            // Variance probe runs in BOTH phases now. Phase 1 still
+            // drives the worst-image picker by triplet variance below;
+            // Phase 2 needs the signal too because the MMF gate fires
+            // when ~max_chain_var < unc_convergence~ (chain is
+            // confident -> no informative passive samples available
+            // -> only the dimer can move sample locations off the
+            // GP-min trap). Without this probe in Phase 2 the gate
+            // reduces to ~true~ degenerately and OCINEB has no
+            // information-gain criterion to engage on.
+            if (use_variance) {
                 const int n_im = path.numImages();
                 std::vector<double> per_image_var(n_im, 0.0);
                 for (int i = 1; i < n_im - 1; ++i) {
@@ -893,27 +902,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // the target image's gradient has not been oracle'd
             // (conv_force = infinity in that path).
             //
-            // Two-signal MMF gate: fire only when (a) the most
-            // recent oracle max-NEB-force at the worst image is
-            // below ~mmf_force_threshold~ AND (b) chain max GP
-            // posterior variance is below ~unc_convergence~. The
-            // dimer needs both signals before its burst pays off:
-            // (a) means the chain is close enough to a saddle that
-            // refining a mode is the right move, (b) means the GP
-            // is confident enough that the dimer's gradient queries
-            // return useful curvature. Firing earlier wastes oracle
-            // calls on configurations the predictor still mistakes,
-            // which destroyed baker_02_hcch under the prior
-            // MMF-eager design.
+            // Information-gain MMF gate. The dimer's job is to MOVE
+            // the CI image off the GP-min trap (a GP fixed point that
+            // is not the true saddle), so the gate should fire when
+            // *passive oracling has nothing left to learn* -- not on
+            // an absolute force threshold. The principled signal is
+            // ~max_chain_var < unc_convergence~: with per-image GPs
+            // carrying meaningful hyperparameter-uncertainty variance
+            // (hierarchical-Bayes prior on per-image theta), a chain-
+            // wide low variance means every image's predictive
+            // posterior is tight, so the next oracle at any picked
+            // image carries near-zero expected information gain. At
+            // that point the dimer is the only mechanism that gives
+            // genuinely new training data (it moves sample locations
+            // to a refined saddle estimate). The prior absolute-force
+            // gate left this signal unread: oracle force could pin
+            // just above ~mmf_force_threshold~ for many iters with
+            // ~max_chain_var = 0~ and the dimer never fired
+            // (observed on baker_02_hcch outer=88, max_oracle_F
+            // pinned at 0.108 with the chain stuck at a wrong saddle).
             const int hook_ci_idx =
                 (ci_active && ci_image_idx > 0)
                     ? ci_image_idx
                     : path.highestEnergyImageIndex();
-            const bool mmf_unc_low =
+            const bool mmf_gate =
                 !use_variance || max_chain_var < config.unc_convergence;
-            const bool mmf_force_low =
-                max_oracle_force < config.mmf_force_threshold;
-            const bool mmf_gate = mmf_unc_low && mmf_force_low;
             if (config.outer_iter_hook && session &&
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
                 mmf_gate) {
