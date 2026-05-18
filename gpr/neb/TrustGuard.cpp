@@ -19,30 +19,21 @@ int rejectUntrustedStep(NEBPath& path,
             "rejectUntrustedStep requires one accepted position per image");
     }
 
-    // Per-image trust rejection: only revert images that walked off
-    // the trusted training-set neighbourhood, leave the rest of the
-    // chain free to keep relaxing. The previous all-or-nothing
-    // revert (one offender -> whole chain reverted) froze the chain
-    // for ~N_intermediate outer iters on hard cells (baker_01_hcn:
-    // inner=0 for 70+ iters because every quickMin step had some
-    // image far from training, so the chain never moved).
-    //
-    // The worst single offender is returned for the OIE picker to
-    // redirect the next oracle there -- the picker still benefits
-    // from the trust signal as a guided-exploration hint.
-    int worst_offending = -1;
-    double worst_d = trust_threshold;
+    int offending = -1;
     for (int i = 1; i < path.numImages() - 1; ++i) {
         const double d = trust.distanceToTraining(path.image(i).positions);
         if (d > trust_threshold) {
-            path.image(i).positions = accepted_positions[i];
-            if (d > worst_d) {
-                worst_d = d;
-                worst_offending = i;
-            }
+            offending = i;
+            break;
         }
     }
-    return worst_offending;
+
+    if (offending > 0) {
+        for (int i = 1; i < path.numImages() - 1; ++i) {
+            path.image(i).positions = accepted_positions[i];
+        }
+    }
+    return offending;
 }
 
 }  // namespace neb
