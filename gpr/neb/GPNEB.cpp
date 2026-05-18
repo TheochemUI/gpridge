@@ -715,44 +715,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_chain_var = per_image_var[i];
                     }
                 }
-                // Thompson Sampling for Best-Arm Identification
-                // (Russo 2020 TTTS, Russo-Van Roy 2014). Draw a
-                // sample E_i ~ N(mu_i, sigma_i^2) for every chain
-                // image, pick argmax. mu_i is the GP posterior
-                // mean (already cached in path.image(i).energy by
-                // the just-completed inner GP relax loop), sigma_i
-                // is the GP posterior std (sqrt of per_image_var).
-                //
-                // Game-theoretic guarantee: Thompson sampling on
-                // a GP posterior is asymptotically optimal for BAI
-                // -- the expected number of pulls needed to
-                // identify the true argmax with probability 1 - d
-                // matches the information-theoretic lower bound up
-                // to constants. For NEB, the BAI target is the
-                // saddle image (highest-energy chain image).
-                //
-                // Cold-start behaviour: GP posterior is the prior
-                // (mean=0, var ~ magnSigma2), so the samples are
-                // uniform-IID Gaussians. The argmax is random
-                // across iters -> uniform chain coverage in the
-                // first few iters, breaking the deterministic
-                // tie-break degeneracy that froze hard cells.
-                // As GP accumulates data and mu_i becomes
-                // informative, the sampling concentrates on the
-                // predicted-argmax region (exploitation).
-                //
-                // No per-image triplet aggregation: TS picks ONE
-                // image. The CI-triplet refinement in Phase 2
-                // (ci_active branch below) is unchanged.
-                std::normal_distribution<double> ts_n(0.0, 1.0);
-                double best_sample = -std::numeric_limits<double>::infinity();
+                double best_triplet = -1.0;
                 for (int i = 1; i < n_im - 1; ++i) {
-                    const double mu = path.image(i).energy;
-                    const double sigma =
-                        std::sqrt(std::max(0.0, per_image_var[i]));
-                    const double s = mu + sigma * ts_n(rng);
-                    if (std::isfinite(s) && s > best_sample) {
-                        best_sample = s;
+                    const double v_minus =
+                        (i - 1 >= 1) ? per_image_var[i - 1] : 0.0;
+                    const double v_plus =
+                        (i + 1 <= n_im - 2) ? per_image_var[i + 1] : 0.0;
+                    const double v_triplet =
+                        per_image_var[i] + v_minus + v_plus;
+                    if (v_triplet > best_triplet) {
+                        best_triplet = v_triplet;
                         max_var_idx = i;
                     }
                 }
