@@ -711,16 +711,57 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_chain_var = per_image_var[i];
                     }
                 }
-                double best_triplet = -1.0;
+                // Kernel-weighted integrated-variance-reduction
+                // picker (Sacks 1989 IMSPE / Krause-Guestrin 2007
+                // mutual-information sensor placement, GP-discrete
+                // approximation): pick image i that, weighted by a
+                // Gaussian kernel of bandwidth = median pairwise
+                // chain-image distance (Silverman 1986), sits in
+                // the highest-uncertainty neighborhood. The score
+                // for image i is sum_j per_image_var[j] *
+                // exp(-||x_i - x_j||^2 / (2 bw^2)). At cold start
+                // per_image_var is uniform, so the score reduces
+                // to sum_j exp(-d_ij^2 / 2 bw^2) which peaks at
+                // the chain CENTROID (most kernel-near neighbours);
+                // this breaks the variance-picker degeneracy that
+                // tie-breaks to image index 1 and freezes hard
+                // cells (e.g. baker_01_hcn HCN -> HNC with the
+                // C/N atoms swapping at midpoint clash). After
+                // training accumulates the per_image_var field
+                // localises around remaining gaps, and the kernel
+                // weighting steers the picker toward the image
+                // that maximally reduces SUMMED chain variance
+                // when oracled -- the discrete approximation to
+                // integrated variance reduction. No tunable
+                // constants; the bandwidth comes from the data.
+                std::vector<double> pair_dists;
+                pair_dists.reserve(((n_im - 2) * (n_im - 3)) / 2 + 1);
                 for (int i = 1; i < n_im - 1; ++i) {
-                    const double v_minus =
-                        (i - 1 >= 1) ? per_image_var[i - 1] : 0.0;
-                    const double v_plus =
-                        (i + 1 <= n_im - 2) ? per_image_var[i + 1] : 0.0;
-                    const double v_triplet =
-                        per_image_var[i] + v_minus + v_plus;
-                    if (v_triplet > best_triplet) {
-                        best_triplet = v_triplet;
+                    for (int j = i + 1; j < n_im - 1; ++j) {
+                        const double d = (path.image(i).positions
+                                          - path.image(j).positions).norm();
+                        if (std::isfinite(d)) pair_dists.push_back(d);
+                    }
+                }
+                double bandwidth = 1.0;
+                if (!pair_dists.empty()) {
+                    std::sort(pair_dists.begin(), pair_dists.end());
+                    bandwidth = pair_dists[pair_dists.size() / 2];
+                    if (!(bandwidth > 0.0)) bandwidth = 1.0;
+                }
+                const double inv_2bw2 =
+                    1.0 / (2.0 * bandwidth * bandwidth);
+                double best_score = -1.0;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    double s = 0.0;
+                    for (int j = 1; j < n_im - 1; ++j) {
+                        const double d = (path.image(i).positions
+                                          - path.image(j).positions).norm();
+                        s += per_image_var[j]
+                             * std::exp(-d * d * inv_2bw2);
+                    }
+                    if (std::isfinite(s) && s > best_score) {
+                        best_score = s;
                         max_var_idx = i;
                     }
                 }
@@ -820,36 +861,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             } else if (trust_stop_idx > 0) {
                 worst_idx = trust_stop_idx;
             } else if (use_variance) {
-                // Phase 1 acquisition: max EMD-distance to the
-                // training set. For a stationary kernel (sexp /
-                // Matern), GP predictive variance is a monotonic
-                // decreasing function of min-distance-to-training,
-                // so distance-based and variance-based pickers are
-                // asymptotically equivalent. Difference: the
-                // distance picker does NOT depend on theta_MAP. On
-                // hard cells (e.g. baker_01_hcn) theta_MAP shifts
-                // wildly across early outer iters as the small
-                // training set grows; the variance estimate becomes
-                // degenerate (uniformly near magnSigma2 ceiling)
-                // and tie-breaks to image index 1, freezing
-                // exploration at chain ends. The geometric distance
-                // picker always selects the image furthest from
-                // training, which on a chain initialised by
-                // IDPP/linear interp naturally lands near the
-                // midpoint first and then space-fills the chain
-                // outward. The triplet variance signal is still
-                // computed for the OCINEB MMF gating downstream
-                // (max_chain_var feeds unc_convergence checks).
-                worst_idx = 1;
-                double best_dist = -1.0;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double d = trust.distanceToTraining(
-                        path.image(i).positions);
-                    if (std::isfinite(d) && d > best_dist) {
-                        best_dist = d;
-                        worst_idx = i;
-                    }
-                }
+                worst_idx = max_var_idx;
             } else {
                 // MAP mode: fall back to max-NEB-force
                 worst_idx = 1;
