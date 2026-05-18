@@ -551,6 +551,55 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         trust.setAtomsConfiguration(atoms_config);
         trust.setDistanceMetric(config.trust_metric);
 
+        // AIE-warmup: oracle ALL intermediate images at the IDPP-
+        // init chain before the OIE outer loop begins. Cold-start
+        // GP with only endpoint training predicts ~0 force across
+        // the chain (regression to zero prior mean), so QuickMin
+        // inner-relax does nothing and the chain freezes at IDPP-
+        // init regardless of which images the picker oracles next.
+        // After warmup the GP has training across the whole chain
+        // -> forces are non-zero everywhere -> chain has incentive
+        // to relax through high-energy regions. Cost: N-2 extra
+        // oracle calls upfront, traded against fewer OIE iters
+        // needed for convergence on hard cells.
+        if (training_obs.R.rows() <= path.numImages()) {
+            std::vector<Eigen::VectorXd> warmup_pts;
+            std::vector<int> warmup_idx;
+            warmup_pts.reserve(path.numImages());
+            warmup_idx.reserve(path.numImages());
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (!path.image(i).evaluated) {
+                    warmup_pts.push_back(path.image(i).positions);
+                    warmup_idx.push_back(i);
+                }
+            }
+            if (!warmup_pts.empty()) {
+                auto warmup_results = parallelEvaluate(warmup_pts, oracle);
+                for (size_t k = 0; k < warmup_pts.size(); ++k) {
+                    const int idx = warmup_idx[k];
+                    path.image(idx).energy = warmup_results[k].energy;
+                    path.image(idx).gradient = warmup_results[k].gradient;
+                    path.image(idx).evaluated = true;
+                    result.oracle_calls++;
+                    if (session) {
+                        session->appendObservation(idx, warmup_pts[k],
+                                                   warmup_results[k].energy,
+                                                   warmup_results[k].gradient);
+                    } else {
+                        appendObservation(training_obs, warmup_pts[k],
+                                          warmup_results[k].energy,
+                                          warmup_results[k].gradient);
+                    }
+                }
+                pruneTrainingObservations(training_obs, config,
+                                          start_prune_at_state,
+                                          prune_threshold_state);
+                gp.setHyperparameters(training_obs, atoms_config, true,
+                                      true, true);
+                gp.optimize(training_obs);
+            }
+        }
+
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v: velocities)
                 v.setZero();
