@@ -48,30 +48,48 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    // --- Soft log-barrier on log(magnSigma2) (linalg-style) ---
-    // Interior-point penalty: ~-strength * log(gap)~ where
-    // ~gap = max_log_magnSigma2 - w(0)~. Strength scales with
-    // training-set size (see ~current_barrier_strength~ in
-    // ~Optimize.cpp~: starts at 1e-4, grows by 1e-3 per added point,
-    // capped at 0.5 here) so the penalty is essentially free on
-    // small data and grows softly as evidence accumulates. The
-    // boundary at ~log(2.0)~ matches the OTGPD / CatLearn / MATLAB
-    // GPR-dimer ceiling: ~magnSigma2 = 2~ already represents a
-    // posterior std of ~1.4 on the kernel output, which is
-    // physically the largest plausible energy-scale variance for
-    // the per-pairtype SExp kernel under PET-MAD / Baker /
-    // Sella-class systems. Removing this barrier let SCG drift
-    // ~magnSigma2~ up to whatever the likelihood + prior favoured
-    // (often >10) and inflated the predictive variance enough that
-    // the worst-image picker started oscillating between high-var
-    // chain configurations -- precisely the "extending variance is
-    // always bad" pathology.
-    const double max_log_magnSigma2 = std::log(2.0);
+    // --- Half-Cauchy(0, A) prior on the kernel signal std sigma_m ---
+    //
+    // Reference: Gelman (2006) Bayesian Analysis 1(3), 515-534;
+    // Polson & Scott (2012) Bayesian Analysis 7(4), 887-902. The
+    // half-Cauchy is the standard weakly-informative prior on a
+    // top-level variance-component scale: a broad peak at zero, a
+    // gentle tail so the data dominates when the likelihood is
+    // strong, no degeneracy near sigma -> 0 (unlike inverse-gamma)
+    // and no hard cliff (unlike the interior-point log-barrier the
+    // earlier code used at log(magnSigma2) = log(2.0)).
+    //
+    // SCG optimises w = log(magnSigma2), so we add the prior in that
+    // parameterisation. Let sigma_m = exp(w/2), so
+    //
+    //   log p(sigma_m | A) = log(2/(pi A)) - log(1 + sigma_m^2 / A^2)
+    //
+    // Change of variable sigma_m -> w adds the Jacobian
+    // log|d sigma_m / d w| = w/2 - log(2). Dropping constants, the
+    // contribution to the NLML objective (which SCG minimises) is
+    //
+    //   nlml_prior(w) = log(1 + sigma_m^2 / A^2) - w/2
+    //   d nlml_prior / dw = sigma_m^2 / (A^2 + sigma_m^2) - 1/2
+    //
+    // A = sqrt(2) matches the implicit ceiling of the prior
+    // log-barrier (sigma_m^2 <= 2), keeping the OTGPD / Koistinen
+    // GP-dimer / CatLearn-style amplitude regime but as a smooth
+    // additive log-prior rather than an interior-point wall.
+    const double half_cauchy_A_sq = 2.0;
+    if (settings.common.report_level >= 1)
+        log_man << "Half-Cauchy prior on sigma_m: A^2 = "
+                << half_cauchy_A_sq << "\n";
+    // The lengthscale-lower-barrier path (~use_tail_lower_barrier~)
+    // still uses an interior-point penalty -- a hard floor on
+    // log(lengthscale) is the appropriate shape there to keep the
+    // kernel from collapsing to a delta. Keep the existing
+    // ~barrier_strength~ and a sentinel ~max_log_magnSigma2 = +inf~
+    // (the magnSigma2-barrier checks below now short-circuit through
+    // an infinite gap, which is the correct behaviour now that the
+    // half-Cauchy prior owns the magnSigma2 regularisation).
+    const double max_log_magnSigma2 =
+        std::numeric_limits<double>::infinity();
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
-    if (settings.common.report_level >= 1)
-        log_man << "Effective barrier strength " << barrier_strength << "\n";
-    if (settings.common.report_level >= 1)
-        log_man << "Barrier at " << max_log_magnSigma2 << "\n";
 
     // This lambda calls the original objective function and applies the barrier
     // penalty.
@@ -99,22 +117,19 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             return;
         }
 
-        // 2. Apply the barrier penalty
-        const double boundary_gap = max_log_magnSigma2 - w_current(0);
-
-        if (boundary_gap <= 1e-9) {  // Use a small tolerance
-            // Hit or crossed the boundary. This is an invalid state for the
-            // optimizer.
-            energy = std::numeric_limits<double>::infinity();
-            // if (settings.report_level >= 2)
-            //     log_man << "Invalid, hit barrier\n";
-        } else {
-            // Add the barrier's contribution to the energy and gradient
-            energy -= barrier_strength * std::log(boundary_gap);
-            gradient(0) += barrier_strength / boundary_gap;
-            // if (settings.report_level >= 2)
-            //     log_man << "Barrier contribution (-e,g) " << energy << ", "
-            //             << gradient(0) << "\n";
+        // 2. Add half-Cauchy(0, A) log-prior on sigma_m (negative log
+        //    density on w = log(sigma_m^2)):
+        //      nlml_prior   = log(1 + sigma_m^2 / A^2) - w/2
+        //      d/dw         = sigma_m^2 / (A^2 + sigma_m^2) - 1/2
+        //    The prior is smooth, always finite, never blocks SCG, and
+        //    asymptotically ~ 1/sigma_m so the likelihood dominates
+        //    when the data justify large amplitudes.
+        const double w0 = w_current(0);
+        const double sigma_m_sq = std::exp(w0);
+        const double denom = half_cauchy_A_sq + sigma_m_sq;
+        if (denom > 0.0) {
+            energy += std::log1p(sigma_m_sq / half_cauchy_A_sq) - 0.5 * w0;
+            gradient(0) += sigma_m_sq / denom - 0.5;
         }
 
         if (!std::isfinite(energy)) return;
@@ -137,12 +152,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
         if (settings.common.report_level < 1) return;
 
-        if (trial(0) >= max_log_magnSigma2 - 1e-9) {
-            log_man << " Warning! Proposed SCG step crossed the "
-                       "log(magnSigma2) barrier; increasing lambda and "
-                       "retrying\n";
-            return;
-        }
+        // Half-Cauchy prior on sigma_m has no hard boundary; the
+        // only way SCG can hit a non-finite GP objective via w(0) is
+        // a non-PD covariance at very large magnSigma2, which the
+        // lambda-retry path handles below.
 
         if (settings.use_tail_lower_barrier && trial.size() > 1) {
             for (Eigen::Index i = 1; i < trial.size(); ++i) {
@@ -193,11 +206,24 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
 
-            const double boundary_gap = max_log_magnSigma2 - w(0);
-            double barrier_curvature =
-                boundary_gap > 1e-9 ? barrier_strength * p(0) * p(0) /
-                                          (boundary_gap * boundary_gap)
-                                    : std::numeric_limits<double>::infinity();
+            // Half-Cauchy prior contribution to SCG step curvature on
+            // w(0) = log(magnSigma2): the second derivative of the
+            // negative log-prior is
+            //   d^2/dw^2 [log(1 + sigma_m^2/A^2) - w/2]
+            //     = (A^2 sigma_m^2) / (A^2 + sigma_m^2)^2
+            // Always finite and non-negative; combines additively with
+            // the data NLML curvature inside the SCG quadratic model
+            // (kappa update below).
+            const double w0 = w(0);
+            const double sigma_m_sq_step = std::exp(w0);
+            const double denom_step =
+                half_cauchy_A_sq + sigma_m_sq_step;
+            const double half_cauchy_curv =
+                denom_step > 0.0
+                    ? half_cauchy_A_sq * sigma_m_sq_step /
+                          (denom_step * denom_step)
+                    : 0.0;
+            double barrier_curvature = half_cauchy_curv * p(0) * p(0);
             if (settings.use_tail_lower_barrier && w.size() > 1) {
                 for (Eigen::Index i = 1; i < w.size(); ++i) {
                     const double gap = w(i) - settings.tail_lower_barrier;
