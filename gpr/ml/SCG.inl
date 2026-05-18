@@ -49,18 +49,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     [[maybe_unused]] uint8_t exit_code = 0;
 
     // --- Lambda wrapper for adaptive barriers ---
-    //
-    // Data-driven ceiling on log(magnSigma2): tie the barrier to the
-    // empirical target variance so it scales with the actual signal
-    // (Rasmussen-Williams sec. 5.4.1). c=100 leaves headroom for
-    // damped-Newton steps while still preventing kernel-rank collapse
-    // at magnSigma2 ~ 1e3 * Var(y). Lower-bound by log(2.0) so small-
-    // variance, in-distribution cases keep the original ceiling.
-    const double y_mean = y.mean();
-    const double y_var = (y.array() - y_mean).square().mean();
-    const double y_var_floor = std::max(y_var, 1e-6);
-    const double max_log_magnSigma2 = std::max(std::log(2.0),
-                                               std::log(100.0 * y_var_floor));
+    const double max_log_magnSigma2 = std::log(2.0);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
     if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
