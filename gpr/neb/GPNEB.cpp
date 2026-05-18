@@ -775,7 +775,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //     resolve, sample there). Otherwise max-variance
             //     image (use_variance) or max-NEB-force (MAP).
             int worst_idx;
-            if (ci_active) {
+            // Initial design: in the first ~n_intermediate / 4 outer
+            // iters, sample evenly-spaced chain images instead of
+            // letting the max-var picker exploit the highest-variance
+            // image. The picker has no useful signal at cold start
+            // (variance is uniformly low near the kernel prior), so it
+            // would pile oracles into one region of the chain. Hard
+            // cells like baker_01_hcn (HCN -> HNC, atoms swap) have
+            // their unphysical configurations in the MIDDLE of the
+            // chain where IDPP-init places C and N nearly overlapping;
+            // without initial samples spread across the chain the GP
+            // has no clue about that high-energy region and the picker
+            // keeps sampling the easy ends. Cycle through quartile
+            // image indices (e.g., 1, N/4, N/2, 3N/4, N-2) so the GP
+            // gets a stable initial fit across the whole reaction
+            // coordinate before exploitation begins. Override priority
+            // over Phase 2 lock + Phase 1 picker; trust hint still
+            // ignored during the seed phase.
+            const int n_int = path.numImages() - 2;
+            const int n_init = std::min(5, n_int);
+            if (outer < n_init && n_int > 0) {
+                worst_idx = 1 +
+                            static_cast<int>(static_cast<double>(outer) *
+                                             (n_int - 1) /
+                                             std::max(1, n_init - 1));
+                if (worst_idx < 1) worst_idx = 1;
+                if (worst_idx > n_int) worst_idx = n_int;
+            } else if (ci_active) {
                 // Phase 2 acquisition: pick the max-variance image in
                 // the CI triplet {CI-1, CI, CI+1}. The previous
                 // pure-CI lock kept oracling the same geometry every
@@ -820,36 +846,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             } else if (trust_stop_idx > 0) {
                 worst_idx = trust_stop_idx;
             } else if (use_variance) {
-                // Phase 1 acquisition: max EMD-distance to the
-                // training set. For a stationary kernel (sexp /
-                // Matern), GP predictive variance is a monotonic
-                // decreasing function of min-distance-to-training,
-                // so distance-based and variance-based pickers are
-                // asymptotically equivalent. Difference: the
-                // distance picker does NOT depend on theta_MAP. On
-                // hard cells (e.g. baker_01_hcn) theta_MAP shifts
-                // wildly across early outer iters as the small
-                // training set grows; the variance estimate becomes
-                // degenerate (uniformly near magnSigma2 ceiling)
-                // and tie-breaks to image index 1, freezing
-                // exploration at chain ends. The geometric distance
-                // picker always selects the image furthest from
-                // training, which on a chain initialised by
-                // IDPP/linear interp naturally lands near the
-                // midpoint first and then space-fills the chain
-                // outward. The triplet variance signal is still
-                // computed for the OCINEB MMF gating downstream
-                // (max_chain_var feeds unc_convergence checks).
-                worst_idx = 1;
-                double best_dist = -1.0;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double d = trust.distanceToTraining(
-                        path.image(i).positions);
-                    if (std::isfinite(d) && d > best_dist) {
-                        best_dist = d;
-                        worst_idx = i;
-                    }
-                }
+                // Phase 1: max-variance image
+                worst_idx = max_var_idx;
             } else {
                 // MAP mode: fall back to max-NEB-force
                 worst_idx = 1;
