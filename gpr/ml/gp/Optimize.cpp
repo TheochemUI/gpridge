@@ -474,20 +474,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                      unit_lengthscale, dist);
     const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
     const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
-    if (parameters_cf.size() > 1) {
-        scg_opt_settings.use_tail_lower_barrier = true;
-        scg_opt_settings.tail_lower_barrier = std::log(min_lengthscale);
-        const double feasible_tail_start =
-            std::log(min_lengthscale * 1.05);
-        parameters_cf.tail(parameters_cf.size() - 1) =
-            parameters_cf.tail(parameters_cf.size() - 1)
-                .array()
-                .max(feasible_tail_start);
-    } else {
-        scg_opt_settings.use_tail_lower_barrier = false;
-        scg_opt_settings.tail_lower_barrier =
-            -std::numeric_limits<double>::infinity();
-    }
+    // Drop the lengthscale lower-barrier interior-point penalty: the
+    // half-Student-t(4, 1) prior on each log-lengthscale in SCG.inl
+    // is the principled weakly-informative regulariser (Koistinen
+    // 2017/2019), and the SCG Cholesky-rescue path (incremental
+    // jitter in decomposeCovarianceMatrix) handles the rare
+    // numerical collapse at very small ell that the floor used to
+    // catch. Removing the floor closes the only double-counting
+    // path between SCG.inl's Bayesian additions and the legacy
+    // interior-point machinery.
+    scg_opt_settings.use_tail_lower_barrier = false;
+    scg_opt_settings.tail_lower_barrier =
+        -std::numeric_limits<double>::infinity();
 
     std::visit(
         [&](auto& opt) {

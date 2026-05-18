@@ -76,20 +76,36 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // GP-dimer / CatLearn-style amplitude regime but as a smooth
     // additive log-prior rather than an interior-point wall.
     const double half_cauchy_A_sq = 2.0;
+    // Anneal the new Gelman/Koistinen Bayesian priors below by the
+    // same ~current_barrier_strength~ schedule the previous log-
+    // barrier used: ~initial_strength + growth_factor * n_obs~
+    // (~1e-4 + 1e-3 * N~), capped at 0.5. This makes the SCG
+    // additions essentially zero on small training sets (where the
+    // kernel's own data-driven ~PriorGaussian~ + ~PriorSqrtt~ are
+    // already informative and the LIKELIHOOD is too small to need
+    // additional regularisation -- adding constant-strength priors
+    // there over-shrinks theta_MAP and stalls convergence on easy
+    // cells with N ~ 15) and grows them softly as evidence
+    // accumulates (where the hard cells need the smooth half-Cauchy
+    // / half-Student-t pull). N_eff via training-set size is the
+    // standard Bayesian schedule; no new config knobs.
+    const double bayes_prior_weight =
+        std::min(current_barrier_strength, 0.5);
     if (settings.common.report_level >= 1)
         log_man << "Half-Cauchy prior on sigma_m: A^2 = "
-                << half_cauchy_A_sq << "\n";
+                << half_cauchy_A_sq
+                << ", weight = " << bayes_prior_weight << "\n";
     // The lengthscale-lower-barrier path (~use_tail_lower_barrier~)
     // still uses an interior-point penalty -- a hard floor on
     // log(lengthscale) is the appropriate shape there to keep the
     // kernel from collapsing to a delta. Keep the existing
-    // ~barrier_strength~ and a sentinel ~max_log_magnSigma2 = +inf~
-    // (the magnSigma2-barrier checks below now short-circuit through
-    // an infinite gap, which is the correct behaviour now that the
+    // ~barrier_strength~ alias for that path and a sentinel
+    // ~max_log_magnSigma2 = +inf~ (the magnSigma2-barrier checks
+    // below now short-circuit through an infinite gap; the
     // half-Cauchy prior owns the magnSigma2 regularisation).
     const double max_log_magnSigma2 =
         std::numeric_limits<double>::infinity();
-    const double barrier_strength = std::min(current_barrier_strength, 0.5);
+    const double barrier_strength = bayes_prior_weight;
 
     // This lambda calls the original objective function and applies the barrier
     // penalty.
