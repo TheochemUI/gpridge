@@ -376,6 +376,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
+
+    // Transverse-symmetry-breaking perturbation. Linear-interp paths
+    // between mirror-symmetric endpoints (e.g. HCN -> HNC: C and N
+    // swap collinearly along z) stay COLLINEAR / PLANAR through the
+    // midpoint. NEB / IDPP cannot break that symmetry on its own;
+    // QuickMin sees zero transverse gradient (the GP's symmetric data
+    // also enforces it) and the chain freezes at the symmetric saddle
+    // even though the true TS is bent. A sub-Angstrom Gaussian jitter
+    // on every intermediate image breaks the collinear/planar
+    // configuration enough that any non-symmetric force component in
+    // the surrogate can drive the chain off the symmetric trap. The
+    // perturbation magnitude (0.01 Aa per coord) is well below NEB
+    // converge_force ~0.05 eV/Aa scale, so it is washed out within
+    // a few inner-relax steps for cells that are NOT in a symmetric
+    // trap -> no easy-cell regression. Driven by the standard
+    // config.seed PRNG so the perturbation is reproducible.
+    if (config.symmetry_break_sigma > 0.0 && !config.has_initial_path) {
+        std::normal_distribution<double> jitter(0.0,
+                                                config.symmetry_break_sigma);
+        for (int i = 1; i < path.numImages() - 1; ++i) {
+            Eigen::VectorXd p = path.image(i).positions;
+            for (Eigen::Index j = 0; j < p.size(); ++j) {
+                p(j) += jitter(rng);
+            }
+            path.image(i).positions = p;
+        }
+    }
     bool ci_active = false;
     int ci_image_idx = -1;  // latched at Phase 1->2 transition
 
