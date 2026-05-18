@@ -775,33 +775,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //     resolve, sample there). Otherwise max-variance
             //     image (use_variance) or max-NEB-force (MAP).
             int worst_idx;
-            // Initial design: in the first ~n_intermediate / 4 outer
-            // iters, sample evenly-spaced chain images instead of
-            // letting the max-var picker exploit the highest-variance
-            // image. The picker has no useful signal at cold start
-            // (variance is uniformly low near the kernel prior), so it
-            // would pile oracles into one region of the chain. Hard
-            // cells like baker_01_hcn (HCN -> HNC, atoms swap) have
-            // their unphysical configurations in the MIDDLE of the
-            // chain where IDPP-init places C and N nearly overlapping;
-            // without initial samples spread across the chain the GP
-            // has no clue about that high-energy region and the picker
-            // keeps sampling the easy ends. Cycle through quartile
-            // image indices (e.g., 1, N/4, N/2, 3N/4, N-2) so the GP
-            // gets a stable initial fit across the whole reaction
-            // coordinate before exploitation begins. Override priority
-            // over Phase 2 lock + Phase 1 picker; trust hint still
-            // ignored during the seed phase.
-            const int n_int = path.numImages() - 2;
-            const int n_init = std::min(5, n_int);
-            if (outer < n_init && n_int > 0) {
-                worst_idx = 1 +
-                            static_cast<int>(static_cast<double>(outer) *
-                                             (n_int - 1) /
-                                             std::max(1, n_init - 1));
-                if (worst_idx < 1) worst_idx = 1;
-                if (worst_idx > n_int) worst_idx = n_int;
-            } else if (ci_active) {
+            if (ci_active) {
                 // Phase 2 acquisition: pick the max-variance image in
                 // the CI triplet {CI-1, CI, CI+1}. The previous
                 // pure-CI lock kept oracling the same geometry every
