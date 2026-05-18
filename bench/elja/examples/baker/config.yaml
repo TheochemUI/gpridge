@@ -22,15 +22,10 @@ configs:
     # fit, CCD marginalisation gives a predictive distribution that
     # shifts smoothly when a new observation is appended (no MAP-drift
     # hop between basins).
-    # Slice sampling (Neal 2003) for predictive marginalisation
-    # plus per-image local GPs with EMD K-nearest training subset.
-    # Slice samples the actual posterior shape (vs CCD-11 grid
-    # fixed around theta_MAP which jumps with theta_MAP), so the
-    # predictive distribution stays smooth as theta drifts.
-    uncertainty_mode: laplace-slice
+    uncertainty_mode: laplace
     hyperparameter_mode: scg
     flags: []
-    notes: "Slice + per-image LGP (EMD k-NN) + half-Cauchy/Student-t."
+    notes: "CCD-INLA + half-Cauchy/Student-t priors."
 
 ranks: [8]
 trials: 1
