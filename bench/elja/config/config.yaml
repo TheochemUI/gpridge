@@ -31,10 +31,18 @@ configs:
     notes: "Tighter gate."
 
   lslice_delta:
-    uncertainty_mode: laplace-slice
+    # Production default after the Bayesian-prior + CCD-INLA stack
+    # landed (Gelman 2006 half-Cauchy on sigma_m, Koistinen 2017/2019
+    # half-Student-t on lengthscales, Rue-Martino-Chopin 2009 CCD-11
+    # marginalisation for predictions; all annealed by N_eff via
+    # current_barrier_strength so small-N cells are not over-shrunk).
+    # The name is retained for backwards-compat with existing
+    # summary/comparison code; the dispatch is now ~laplace~ (CCD)
+    # instead of ~laplace-slice~ + delta-method.
+    uncertainty_mode: laplace
     hyperparameter_mode: scg
-    flags: ["--use-delta-method", "true"]
-    notes: "New default. Analytical INLA delta-method variance; no M-burst."
+    flags: []
+    notes: "CCD-INLA + half-Cauchy/Student-t priors."
 
 # --- Rank grid --------------------------------------------------------------
 # Each entry becomes a separate sbatch job per (config, system, trial). ntasks
