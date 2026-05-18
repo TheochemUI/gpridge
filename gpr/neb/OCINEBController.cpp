@@ -374,46 +374,40 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << " A), restored CI position" << std::endl;
         }
     } else if (dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps)) {
-        // Hit max iterations: keep the dimer's translated coord
-        // (it MAY still be closer to the saddle than savedPos)
-        // but don't trust the mode for the next burst. The dimer
-        // already oracled this final mid-point and the harvest above
-        // mirrored that row into ~session.training_obs~; pull the
-        // absolute energy and the analytic gradient from the dimer
-        // instead of re-issuing the oracle call.
-        if (dimer_final_pos.size() > 0) {
-            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-            const double e_final = dimer.getFinalEnergy() + e0;
-            const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
-            path.image(ci_image_idx).positions = dimer_final_pos;
-            path.image(ci_image_idx).energy = e_final;
-            path.image(ci_image_idx).gradient = g_final;
-            path.image(ci_image_idx).evaluated = true;
-            result.newForce = g_final.norm();
-        } else {
-            result.newForce = pre_force;
-        }
-        result.status = MMFStatus::MaxIterations;
-    } else if (result.alignment < cfg_.angle_tol) {
-        // Skipped: dimer converged but mode drifted outside tol.
-        // Keep dimer's translated position; the final-row energy and
-        // gradient are already in the harvested training set.
-        if (dimer_final_pos.size() > 0) {
-            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-            const double e_final = dimer.getFinalEnergy() + e0;
-            const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
-            path.image(ci_image_idx).positions = dimer_final_pos;
-            path.image(ci_image_idx).energy = e_final;
-            path.image(ci_image_idx).gradient = g_final;
-            path.image(ci_image_idx).evaluated = true;
-            result.newForce = g_final.norm();
-        } else {
-            result.newForce = pre_force;
-        }
-        result.status = MMFStatus::Skipped;
+        // MaxIterations: dimer exhausted its step budget without
+        // satisfying the convergence criterion. The trajectory may have
+        // walked far from ~savedPositions~ along a poorly-conditioned
+        // mode (observed: 4.45 -> 4538.21 eV/A final force, surrogate
+        // barrier inflating to 55 eV). Restore the pre-burst CI; the
+        // harvested oracle rows already augment ~session.training_obs~
+        // above, so the GP still benefits from the burst's evaluations.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
+        result.status = MMFStatus::MaxIterations;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
+                      << dimer.getIterations() << " >= " << cfg_.max_steps
+                      << "), restored CI position" << std::endl;
+        }
+    } else if (result.alignment < cfg_.angle_tol) {
+        // Skipped: dimer converged but the final mode rotated outside
+        // ~angle_tol~ of the NEB tangent, meaning the dimer locked
+        // onto a different direction than the saddle channel we cached.
+        // The position is correlated with that wrong direction, so
+        // restore the pre-burst CI rather than translate along a mode
+        // we no longer trust.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: alignment drift ("
+                      << result.alignment << " < " << cfg_.angle_tol
+                      << "), restored CI position" << std::endl;
+        }
     } else {
         // Helped: cache the mode and write the dimer's final mid-point
         // back into the CI image. Final energy and gradient come from
