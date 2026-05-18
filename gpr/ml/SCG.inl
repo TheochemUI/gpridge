@@ -48,22 +48,30 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    // --- Disabled magnSigma2 barrier ---
-    // OTGPD / CatLearn / MATLAB GPR-dimer reference rely on the SExp
-    // kernel's PriorSqrtt density (mu, s2 from data range) to keep
-    // ~magnSigma2~ finite during SCG; no artificial log-space ceiling.
-    // The previous hard cap at ~log(2.0)~ truncated the posterior away
-    // from physically reasonable variances and pinned the GP into a
-    // log-barrier loop when the data justified ~magnSigma2 > 2~. Set
-    // ~max_log_magnSigma2~ to ~+inf~ and ~barrier_strength~ to ~0~ so
-    // every barrier expression below collapses to zero contribution
-    // without touching the surrounding control flow.
-    const double max_log_magnSigma2 =
-        std::numeric_limits<double>::infinity();
-    const double barrier_strength = 0.0;
-    (void)current_barrier_strength;
+    // --- Soft log-barrier on log(magnSigma2) (linalg-style) ---
+    // Interior-point penalty: ~-strength * log(gap)~ where
+    // ~gap = max_log_magnSigma2 - w(0)~. Strength scales with
+    // training-set size (see ~current_barrier_strength~ in
+    // ~Optimize.cpp~: starts at 1e-4, grows by 1e-3 per added point,
+    // capped at 0.5 here) so the penalty is essentially free on
+    // small data and grows softly as evidence accumulates. The
+    // boundary at ~log(2.0)~ matches the OTGPD / CatLearn / MATLAB
+    // GPR-dimer ceiling: ~magnSigma2 = 2~ already represents a
+    // posterior std of ~1.4 on the kernel output, which is
+    // physically the largest plausible energy-scale variance for
+    // the per-pairtype SExp kernel under PET-MAD / Baker /
+    // Sella-class systems. Removing this barrier let SCG drift
+    // ~magnSigma2~ up to whatever the likelihood + prior favoured
+    // (often >10) and inflated the predictive variance enough that
+    // the worst-image picker started oscillating between high-var
+    // chain configurations -- precisely the "extending variance is
+    // always bad" pathology.
+    const double max_log_magnSigma2 = std::log(2.0);
+    const double barrier_strength = std::min(current_barrier_strength, 0.5);
     if (settings.common.report_level >= 1)
-        log_man << "Magnitude barrier disabled (OTGPD prior-only path)\n";
+        log_man << "Effective barrier strength " << barrier_strength << "\n";
+    if (settings.common.report_level >= 1)
+        log_man << "Barrier at " << max_log_magnSigma2 << "\n";
 
     // This lambda calls the original objective function and applies the barrier
     // penalty.
