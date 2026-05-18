@@ -48,13 +48,22 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    // --- Lambda wrapper for adaptive barriers ---
-    const double max_log_magnSigma2 = std::log(2.0);
-    const double barrier_strength = std::min(current_barrier_strength, 0.5);
+    // --- Disabled magnSigma2 barrier ---
+    // OTGPD / CatLearn / MATLAB GPR-dimer reference rely on the SExp
+    // kernel's PriorSqrtt density (mu, s2 from data range) to keep
+    // ~magnSigma2~ finite during SCG; no artificial log-space ceiling.
+    // The previous hard cap at ~log(2.0)~ truncated the posterior away
+    // from physically reasonable variances and pinned the GP into a
+    // log-barrier loop when the data justified ~magnSigma2 > 2~. Set
+    // ~max_log_magnSigma2~ to ~+inf~ and ~barrier_strength~ to ~0~ so
+    // every barrier expression below collapses to zero contribution
+    // without touching the surrounding control flow.
+    const double max_log_magnSigma2 =
+        std::numeric_limits<double>::infinity();
+    const double barrier_strength = 0.0;
+    (void)current_barrier_strength;
     if (settings.common.report_level >= 1)
-        log_man << "Effective barrier strength " << barrier_strength << "\n";
-    if (settings.common.report_level >= 1)
-        log_man << "Barrier at " << max_log_magnSigma2 << "\n";
+        log_man << "Magnitude barrier disabled (OTGPD prior-only path)\n";
 
     // This lambda calls the original objective function and applies the barrier
     // penalty.
