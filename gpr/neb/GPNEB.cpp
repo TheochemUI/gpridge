@@ -455,12 +455,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (!session->gp_setup) session->gp_setup = config.gp_setup;
             session->initialise();
             applyConfigToGP(config, gp);
+            // Allocate per-image local GPs aligned with the NEB chain
+            // length. The session bookkeeping is idempotent across
+            // calls -- only the first hit allocates -- so callers that
+            // re-enter ~gpNEB~ on the same path size hit the no-op
+            // branch.
+            session->initializePerImage(path.numImages());
+            for (auto& g: session->image_gps) {
+                applyConfigToGP(config, g);
+            }
         } else {
             config.gp_setup(parameters, local_atoms_config);
             gp.initialize(parameters, atoms_config);
             applyConfigToGP(config, gp);
             local_training_obs.clear();
         }
+
+        // Image-local predict + variance probes route through the
+        // session when one is present (per-image GP with global
+        // fallback below ~min_per_image_n_train~). Without a session
+        // there is no per-image storage; fall back to the global GP
+        // for both. The lambdas centralise this choice so the inner
+        // loop / picker / variance branches read uniformly.
+        auto predictAt = [&](int i, gpr::Observation& pt) {
+            if (session) {
+                session->predictAtImage(i, pt);
+            } else {
+                gp.calculatePotentialDispatched(pt);
+            }
+        };
+        auto varianceAt = [&](int i, gpr::Observation& pt) {
+            if (session) {
+                session->varianceAtImage(i, pt);
+            } else {
+                gp.calculateVarianceDispatched(pt);
+            }
+        };
 
         // Initial training set: include the just-evaluated endpoints
         // (and any pre-existing intermediates marked evaluated).
@@ -473,9 +503,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         if (training_obs.R.rows() == 0) {
             for (int i = 0; i < path.numImages(); ++i) {
                 if (path.image(i).evaluated) {
-                    appendObservation(training_obs, path.image(i).positions,
-                                      path.image(i).energy,
-                                      path.image(i).gradient);
+                    // Seed both the global ~training_obs~ and the
+                    // image's local set so each per-image GP starts
+                    // with the observation at its own position.
+                    if (session) {
+                        session->appendObservation(i, path.image(i).positions,
+                                                   path.image(i).energy,
+                                                   path.image(i).gradient);
+                    } else {
+                        appendObservation(training_obs,
+                                          path.image(i).positions,
+                                          path.image(i).energy,
+                                          path.image(i).gradient);
+                    }
                 }
             }
         }
@@ -567,7 +607,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                          ++j) {
                         single_pt.R(0, j) = path.image(i).positions(j);
                     }
-                    gp.calculatePotentialDispatched(single_pt);
+                    predictAt(i, single_pt);
                     if (single_pt.E.size() == 0 ||
                         !std::isfinite(single_pt.E(0, 0))) {
                         // GP returned a NaN (e.g. Cholesky failure on
@@ -624,7 +664,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                              j < path.image(i).positions.size(); ++j) {
                             probe.R(0, j) = path.image(i).positions(j);
                         }
-                        gp.calculateVarianceDispatched(probe);
+                        varianceAt(i, probe);
                         const double v =
                             (probe.E.size() > 0)
                                 ? std::abs(probe.E(0, 0))
@@ -677,7 +717,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                          j < path.image(i).positions.size(); ++j) {
                         probe.R(0, j) = path.image(i).positions(j);
                     }
-                    gp.calculateVarianceDispatched(probe);
+                    varianceAt(i, probe);
                     const double v =
                         (probe.E.size() > 0)
                             ? std::abs(probe.E(0, 0))
@@ -787,8 +827,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.image(worst_idx).energy = e_oracle;
             path.image(worst_idx).gradient = g_oracle;
             path.image(worst_idx).evaluated = true;
-            appendObservation(training_obs, worst_positions, e_oracle,
-                              g_oracle);
+            // Per-image dual-update: the session overload writes to
+            // both the global ~training_obs~ and to image
+            // ~worst_idx~'s local set, so the per-image GP at
+            // ~worst_idx~ accumulates evidence of its own
+            // neighbourhood across outer iters. Without a session
+            // there is no per-image storage; fall back to a
+            // global-only append.
+            if (session) {
+                session->appendObservation(worst_idx, worst_positions,
+                                           e_oracle, g_oracle);
+            } else {
+                appendObservation(training_obs, worst_positions, e_oracle,
+                                  g_oracle);
+            }
 
             // Drop high-gradient training points before retraining.
             // Without this the variance-driven worst-image picker can
