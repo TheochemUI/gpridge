@@ -148,34 +148,33 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             gradient(0) += sigma_m_sq / denom - 0.5;
         }
 
-        // Half-Student-t(nu=4, scale=1) prior on each lengthscale,
-        // per Koistinen, Asgeirsson, Vehtari, Jonsson 2017 JCP /
-        // 2019 JCTC (the GP-dimer / GP-NEB reference). Same
-        // weakly-informative shape as the half-Cauchy on sigma_m
-        // (broad peak at 0, gentle tail) but with finite second
-        // moment. Negative log-prior on w_i = log(lengthscale_i):
-        //   nlml_prior(w_i)   = (5/2) * log1p(ell_i^2 / 4) - w_i
-        //   d/dw_i            = 5 * ell_i^2 / (4 + ell_i^2) - 1
-        //   d^2/dw_i^2        = 40 * ell_i^2 / (4 + ell_i^2)^2
-        // The kernel's PriorGaussian on lengthscale (set by
-        // setHyperparameters) is independent and additive; it
-        // remains the data-driven seed but with the priors here
-        // taking over the regularisation through SCG.
-        constexpr double student_t_nu = 4.0;
-        constexpr double student_t_sigma_sq = 1.0;
-        const double student_t_norm = 0.5 * (student_t_nu + 1.0);
+        // Chemistry-informed log-Normal prior on each lengthscale,
+        // replacing the half-Student-t (which peaks at 0 and lets
+        // lengthscale collapse). Inverse-distance kernels on
+        // atomistic systems have a physically meaningful lengthscale
+        // around the typical interatomic distance: ~1.5 Angstrom for
+        // organic / Baker / Sella molecules. Use w_i = log(ell_i)
+        // and place a Gaussian:
+        //   log(ell_i) ~ N(mu_l = log(1.5), sigma_l^2 = 0.3^2)
+        // which pins ell_i in [1.0, 2.2] Angstrom (mu +/- 1 sigma)
+        // and decays smoothly outside. Negative log-prior on w_i:
+        //   nlml_prior(w_i)   = (w_i - mu_l)^2 / (2 sigma_l^2)
+        //   d/dw_i            = (w_i - mu_l) / sigma_l^2
+        //   d^2/dw_i^2        = 1 / sigma_l^2     (constant, ~ 11)
+        // Combined with the N_eff annealing this is weak on small
+        // data (likelihood dominates) and gently pulls back to the
+        // chemistry-typical scale once the data start moving
+        // theta. Prevents the lengthscale swings that destabilised
+        // the chain on baker_01_hcn (1.12 -> 9.4 -> 180 over the
+        // first 6 outer iters under the half-Student-t).
+        constexpr double log_l_prior_mu = 0.4054651081081644;  // log(1.5)
+        constexpr double log_l_prior_sigma_sq = 0.09;          // 0.3^2
+        const double log_l_inv_var = 1.0 / log_l_prior_sigma_sq;
         for (Eigen::Index i = 1; i < w_current.size(); ++i) {
             const double wi = w_current(i);
-            const double ell_sq = std::exp(2.0 * wi);
-            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
-            if (denom_ls > 0.0) {
-                energy += student_t_norm *
-                              std::log1p(ell_sq /
-                                         (student_t_nu * student_t_sigma_sq)) -
-                          wi;
-                gradient(i) +=
-                    (2.0 * student_t_norm) * ell_sq / denom_ls - 1.0;
-            }
+            const double dw = wi - log_l_prior_mu;
+            energy += 0.5 * dw * dw * log_l_inv_var;
+            gradient(i) += dw * log_l_inv_var;
         }
 
         if (!std::isfinite(energy)) return;
@@ -275,16 +274,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                           (denom_step * denom_step)
                     : 0.0;
             double barrier_curvature = half_cauchy_curv * p(0) * p(0);
+            // log-Normal prior on log(lengthscale): curvature is
+            // constant 1 / sigma_l^2 (= 1 / 0.09 ~ 11) per dimension.
+            constexpr double log_l_curv = 1.0 / 0.09;
             for (Eigen::Index i = 1; i < w.size(); ++i) {
-                const double wi = w(i);
-                const double ell_sq_step = std::exp(2.0 * wi);
-                const double denom_ls_step = 4.0 + ell_sq_step;
-                if (denom_ls_step > 0.0) {
-                    const double ls_curv =
-                        40.0 * ell_sq_step /
-                        (denom_ls_step * denom_ls_step);
-                    barrier_curvature += ls_curv * p(i) * p(i);
-                }
+                barrier_curvature += log_l_curv * p(i) * p(i);
             }
             if (settings.use_tail_lower_barrier && w.size() > 1) {
                 for (Eigen::Index i = 1; i < w.size(); ++i) {
