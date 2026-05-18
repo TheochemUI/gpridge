@@ -11,10 +11,12 @@
 
 configs:
   lslice_delta:
-    uncertainty_mode: laplace-slice
+    # CCD-INLA + half-Cauchy(sigma_m) + half-Student-t(lengthscale)
+    # stack, annealed by N_eff (see baker/config.yaml header).
+    uncertainty_mode: laplace
     hyperparameter_mode: scg
-    flags: ["--use-delta-method", "true"]
-    notes: "Production default."
+    flags: []
+    notes: "CCD-INLA + half-Cauchy/Student-t priors."
 
 ranks: [8]
 trials: 1
