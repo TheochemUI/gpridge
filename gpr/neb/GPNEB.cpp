@@ -614,13 +614,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
-                // Per-image trust: only offending images get reverted
-                // in place; the rest of the chain keeps quickMin
-                // relaxing. ~trust_stop_idx~ remains the picker hint
-                // for the next OIE oracle target but no longer halts
-                // the inner loop.
                 trust_stop_idx = rejectUntrustedStep(path, pre_step_positions,
                                                      trust, trust_threshold);
+                if (trust_stop_idx > 0) break;
 
                 // Uncertainty-based inner abort gate. ACTIVE in
                 // Phase 1 only: the explore picker may chase
