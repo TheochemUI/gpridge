@@ -367,7 +367,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
     NEBPath& path = *path_ptr;
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
-        path.initializeIDPP(config.n_atoms, false);
+        if (config.use_sidpp) {
+            path.initializeSIDPP(config.n_atoms, config.sidpp_alpha);
+        } else {
+            path.initializeIDPP(config.n_atoms, false);
+        }
     }
 
     result.oracle_calls = 0;

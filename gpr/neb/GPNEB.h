@@ -115,6 +115,8 @@ struct GPNEBConfig {
     int phase1_min_iter = 10;
     int n_atoms = 0;                  // for IDPP
     bool use_idpp = true;
+    bool use_sidpp = false;           // sequential IDPP for initial path
+    double sidpp_alpha = 0.33;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
     double ucb_kappa = 1.0;
     int evals_per_iter = 1;           // OIE: images per outer iteration

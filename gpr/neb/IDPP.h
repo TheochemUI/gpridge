@@ -108,6 +108,42 @@ collectiveIdppInterpolation(const Eigen::VectorXd& initial,
                             int max_iter = 500, double force_tol = 0.01,
                             double step_size = 0.05);
 
+/**
+ * @brief Sequential IDPP (SIDPP): images placed one by one.
+ *
+ * Ported from eOn helpers::neb_paths::sidppPath. Grows the chain from
+ * the endpoints by alternately inserting a new image at fraction
+ * ~alpha~ (default 0.33) between the left/right frontier and its
+ * neighbour, running a collective IDPP relaxation between each
+ * insertion. After all images are placed, reparameterizes them
+ * evenly along arc length and runs a final collective relax.
+ *
+ * The growth-with-relaxation pattern resolves atom-swap clash
+ * regions that linear-interp IDPP cannot escape (HCN -> HNC etc.):
+ * each new image is inserted into an already-relaxed neighbourhood
+ * rather than at a pre-computed linear midpoint, so the clash never
+ * forms in the first place.
+ *
+ * @param initial           Initial state positions (flat)
+ * @param final_state       Final state positions (flat)
+ * @param n_images          Target number of intermediate images
+ * @param n_atoms           Number of atoms
+ * @param spring_constant   NEB spring constant for the collective relax
+ * @param alpha             Insertion fraction (eOn default 0.33)
+ * @param relax_steps       Steps between insertions
+ * @param max_iter          Final-relax iteration cap
+ * @param force_tol         Collective relax convergence tol
+ * @param step_size         Steepest-descent step cap
+ * @return Vector of intermediate image positions
+ */
+std::vector<Eigen::VectorXd>
+sidppInterpolation(const Eigen::VectorXd& initial,
+                   const Eigen::VectorXd& final_state, int n_images,
+                   int n_atoms, double spring_constant = 0.1,
+                   double alpha = 0.33, int relax_steps = 100,
+                   int max_iter = 500, double force_tol = 0.01,
+                   double step_size = 0.05);
+
 }  // namespace neb
 }  // namespace gpr
 
