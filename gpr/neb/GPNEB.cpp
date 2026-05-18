@@ -927,8 +927,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (ci_active && ci_image_idx > 0)
                     ? ci_image_idx
                     : path.highestEnergyImageIndex();
-            const bool mmf_gate =
+            const bool mmf_unc_low =
                 !use_variance || max_chain_var < config.unc_convergence;
+            const bool mmf_force_low =
+                max_oracle_force < config.mmf_force_threshold;
+            const bool mmf_gate = mmf_unc_low && mmf_force_low;
             if (config.outer_iter_hook && session &&
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
                 mmf_gate) {

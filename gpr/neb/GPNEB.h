@@ -245,6 +245,17 @@ struct GPNEBConfig {
         ActiveLearningSession& session, bool& converged)>;
     OuterIterHook outer_iter_hook;
 
+    /// MMF activation gate: dimer hook fires only when the most
+    /// recent oracle max-NEB-force at the worst image drops below
+    /// this threshold AND the chain's max GP posterior variance is
+    /// below ~unc_convergence~. The variance test alone is
+    /// insufficient -- the GP can be locally confident at a chain
+    /// configuration that is nowhere near a saddle (force still
+    /// large), and a dimer burst there refines a wrong stationary
+    /// point and pollutes the global GP with clustered rows that
+    /// over-fit the next SCG. Both signals are needed: surface
+    /// confident (variance) AND chain close to a saddle (force).
+    double mmf_force_threshold = 0.1;
 };
 
 /**
