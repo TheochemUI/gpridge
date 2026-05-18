@@ -488,6 +488,21 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     }
 }
 
+void GaussianProcessRegression::setHierarchicalPrior(
+    const Eigen::VectorXd& mu_log, double s2_log)
+{
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->setHierarchicalPrior(mu_log, s2_log);
+    }
+}
+
+void GaussianProcessRegression::clearHierarchicalPrior()
+{
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->clearHierarchicalPrior();
+    }
+}
+
 void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
 {
     if (w.rows() == 0) return;

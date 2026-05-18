@@ -79,6 +79,21 @@ inline PriorBase SexpatCF::getPriorParametersSqrtt()
     return prior_parameters_sqrtt;
 }
 
+inline void SexpatCF::setHierarchicalPrior(const Eigen::VectorXd& mu_log,
+                                           double s2_log)
+{
+    hierarchical_mu_log_ = mu_log;
+    hierarchical_s2_log_ = s2_log;
+    use_hierarchical_prior_ = (mu_log.size() > 0 && s2_log > 0.0);
+}
+
+inline void SexpatCF::clearHierarchicalPrior()
+{
+    use_hierarchical_prior_ = false;
+    hierarchical_mu_log_.resize(0);
+    hierarchical_s2_log_ = 0.0;
+}
+
 inline Eigen::VectorXd SexpatCF::combineParameters()
 {
     Eigen::VectorXd res(1 + lengthScale.size());
