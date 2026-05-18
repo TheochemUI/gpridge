@@ -472,26 +472,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
 
         // Inner-loop predict + variance probes route through the
-        // GLOBAL GP. The per-image GPs in ~session~ are scoped to
-        // OCINEB dimer attachment (the legitimate value of per-image
-        // surrogates: the dimer's burst stays inside one image's
-        // local set and doesn't contaminate the global theta). Using
-        // per-image GPs at the picker / inner-relax level inflated the
-        // variance signal (hierarchical prior on per-image theta adds
-        // hyperparameter-uncertainty spread even at well-sampled
-        // points), kept Phase 1 chasing noise, and blew oracle counts
-        // past the 50-call baker_02_hcch baseline. Keep the global
-        // GP as the chain's single predictive model; route through
-        // the session only to make sure the ScalapackState singleton
-        // holds the global L before any ~gp.calculate*~ call (no-op
-        // when active_singleton_owner is already -1).
-        auto predictAt = [&](int /*i*/, gpr::Observation& pt) {
-            if (session) session->ensureSingletonForGlobal();
-            gp.calculatePotentialDispatched(pt);
+        // per-image GPs (with hierarchical-Bayes prior on per-image
+        // theta_i ~ N(theta_global, s2_log * I), annealed by N_eff).
+        // The kernel's flat priors are zeroed (no double-count) and
+        // CCD-INLA marginalisation handles the predictive posterior.
+        // Per-image kicks in as soon as image i has been oracled
+        // (~min_per_image_n_train = 1~ in Session.h); before that
+        // it falls back to the global GP.
+        auto predictAt = [&](int i, gpr::Observation& pt) {
+            if (session) {
+                session->predictAtImage(i, pt);
+            } else {
+                gp.calculatePotentialDispatched(pt);
+            }
         };
-        auto varianceAt = [&](int /*i*/, gpr::Observation& pt) {
-            if (session) session->ensureSingletonForGlobal();
-            gp.calculateVarianceDispatched(pt);
+        auto varianceAt = [&](int i, gpr::Observation& pt) {
+            if (session) {
+                session->varianceAtImage(i, pt);
+            } else {
+                gp.calculateVarianceDispatched(pt);
+            }
         };
 
         // Initial training set: include the just-evaluated endpoints

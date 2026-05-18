@@ -89,10 +89,11 @@ struct ActiveLearningSession {
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
     /// global ~gp~ until image i has accumulated this many oracle
-    /// evaluations. Mirrors the user's "3-point neighbourhood" lower
-    /// bound (CatLearn / MATLAB GPR-dimer convention). Once reached,
-    /// the local GP takes over for image-resolved predictions.
-    int min_per_image_n_train = 3;
+    /// evaluations. With the hierarchical prior pulling theta_i back
+    /// toward the global MAP, the per-image fit on a single
+    /// observation is already well-posed -- so the threshold is 1
+    /// (the local fit kicks in on the first image-resolved oracle).
+    int min_per_image_n_train = 1;
 
     /// Variance of the hierarchical-Bayes prior on the per-image
     /// log-kernel-parameters: ~log(theta_i) ~ N(log(theta_global),
