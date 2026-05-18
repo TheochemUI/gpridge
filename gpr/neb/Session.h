@@ -228,8 +228,41 @@ struct ActiveLearningSession {
         if (i < 0 || i >= static_cast<int>(image_gps.size())) return;
         if (!image_gps[i]) return;
         if (image_training_obs[i].R.rows() == 0) return;
-        const Eigen::VectorXd theta = gp.packInlaHyperparameters();
-        if (theta.size() > 0) image_gps[i]->setParameters(theta);
+        // Hierarchical-Bayes per-image fit. The earlier
+        // ~setParameters(global_theta)~ shortcut collapsed each
+        // per-image GP to the global MAP, so per-image variance at
+        // well-sampled points pinned to zero (same as global) and
+        // the acquisition picker had no signal to distinguish images
+        // by information content. The user's "hyperparams are stuck"
+        // diagnosis: at the GP-min trap, repeated oracle pings on
+        // the same geometry add near-redundant rows; if every image
+        // shares one theta and that theta is at a flat SCG MAP, the
+        // chain pins.
+        //
+        // Per-image SCG warm-started from the global theta gives
+        // each image its own theta_i that drifts under per-image
+        // data (the warm-start anchors the search near the global
+        // optimum, the data-driven cold-start priors from
+        // ~setHyperparameters~ regularise the small-N fit). Combined
+        // with the per-image GP's LAPLACE_SLICE uncertainty mode
+        // already wired through ~applyConfigToGP~, the per-image
+        // predictive distribution now integrates over a per-image
+        // theta posterior -- so per-image variance carries genuine
+        // hyperparameter-uncertainty signal even at well-sampled
+        // points.
+        //
+        // This is a first-pass hierarchical fit: it warm-starts at
+        // the global MAP but adds no explicit prior density on
+        // ~theta_i - theta_global~. The full hierarchy
+        // (~theta_i ~ N(theta_global, tau^2)~ with a Gaussian prior
+        // on the kernel parameters centred at the global MAP) is
+        // the next layer if the warm-start anchor turns out to be
+        // too loose under sparse per-image data.
+        const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        image_gps[i]->setHyperparameters(image_training_obs[i], atoms_config,
+                                         true, true, true);
+        if (theta_global.size() > 0) image_gps[i]->setParameters(theta_global);
+        image_gps[i]->optimize(image_training_obs[i]);
         image_gps[i]->updateModelWithFullData(image_training_obs[i]);
         active_singleton_owner = i;
     }
