@@ -10,10 +10,22 @@
 
 configs:
   lslice_delta:
-    uncertainty_mode: laplace-slice
+    # Despite the historical name, this config now routes through the
+    # Rue-Martino-Chopin 2009 CCD INLA marginalisation (~laplace~
+    # uncertainty mode dispatch -> ~calculateVarianceLaplace~ ->
+    # ~LaplaceINLA::buildGrid()~ with K = 2^p + 2p + 1 CCD nodes per
+    # outer iter). Combined with the half-Cauchy(0, sqrt(2)) prior on
+    # sigma_m + half-Student-t(4, 1) prior on lengthscales in the SCG
+    # MAP objective (~gpr/ml/SCG.inl~), this is the Gelman 2006 +
+    # Polson-Scott 2012 + Koistinen 2017/2019 + Snoek 2012 / Garnett
+    # 2023 stack: smooth weakly-informative priors regularise the MAP
+    # fit, CCD marginalisation gives a predictive distribution that
+    # shifts smoothly when a new observation is appended (no MAP-drift
+    # hop between basins).
+    uncertainty_mode: laplace
     hyperparameter_mode: scg
-    flags: ["--use-delta-method", "true"]
-    notes: "Production default."
+    flags: []
+    notes: "CCD-INLA + half-Cauchy/Student-t priors."
 
 ranks: [8]
 trials: 1
