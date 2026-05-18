@@ -776,9 +776,46 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //     image (use_variance) or max-NEB-force (MAP).
             int worst_idx;
             if (ci_active) {
-                worst_idx = ci_image_idx;
-                if (!(worst_idx > 0 && worst_idx < path.numImages() - 1)) {
-                    worst_idx = path.highestEnergyImageIndex();
+                // Phase 2 acquisition: pick the max-variance image in
+                // the CI triplet {CI-1, CI, CI+1}. The previous
+                // pure-CI lock kept oracling the same geometry every
+                // iter; once the global GP pinned at a GP-min trap
+                // (GP says CI relaxed, oracle disagrees) the
+                // redundant samples added no information, SCG could
+                // not move theta, and the chain froze. With the
+                // triplet picker the oracle moves to the neighbour
+                // whose predictive variance is highest when CI's own
+                // neighbourhood is informationally exhausted -- the
+                // GP gets new data NEAR the saddle, the chain
+                // re-relaxes on the augmented surface, and CI shifts
+                // toward the true saddle. CI itself is still in the
+                // triplet so genuine CI-only refinement (the case
+                // where var at CI > var at neighbours) is unchanged.
+                const int ci = (ci_image_idx > 0 &&
+                                ci_image_idx < path.numImages() - 1)
+                                   ? ci_image_idx
+                                   : path.highestEnergyImageIndex();
+                worst_idx = ci;
+                if (use_variance) {
+                    double best_v = -1.0;
+                    for (int di = -1; di <= 1; ++di) {
+                        const int idx = ci + di;
+                        if (idx <= 0 || idx >= path.numImages() - 1) continue;
+                        gpr::Observation probe;
+                        probe.R.resize(1, path.image(idx).positions.size());
+                        for (Eigen::Index j = 0;
+                             j < path.image(idx).positions.size(); ++j) {
+                            probe.R(0, j) = path.image(idx).positions(j);
+                        }
+                        varianceAt(idx, probe);
+                        const double v = (probe.E.size() > 0)
+                                             ? std::abs(probe.E(0, 0))
+                                             : 0.0;
+                        if (std::isfinite(v) && v > best_v) {
+                            best_v = v;
+                            worst_idx = idx;
+                        }
+                    }
                 }
             } else if (trust_stop_idx > 0) {
                 worst_idx = trust_stop_idx;
