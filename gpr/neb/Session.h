@@ -31,6 +31,7 @@
 
 #include <Eigen/Dense>
 #include <functional>
+#include <vector>
 
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
@@ -41,15 +42,53 @@ namespace neb {
 /// Shared GP + training data state for an active-learning saddle
 /// search session. Caller-owned, passed by pointer to ~gpNEB~ and
 /// ~AtomicDimer~ entry points.
+///
+/// Two GP tiers live here:
+///
+///   - ~gp~ + ~training_obs~ :: the *global* GP, owning every oracle
+///     call from every phase (NEB explore, NEB CI, Dimer MMF). Used
+///     for hyperparameter optimisation and for prediction when the
+///     local GP at a given image lacks data.
+///
+///   - ~image_gps[i]~ + ~image_training_obs[i]~ :: per-image *local*
+///     GPs. Each image i owns the subset of oracle calls evaluated
+///     while it was the worst image (NEB picker) or while it was the
+///     CI image (OCINEB burst). Local GPs share theta with the global
+///     (kernel optimisation only happens on global) and use Eigen-only
+///     Cholesky -- they bypass the distributed ScalapackState
+///     singleton because their training sets are small (a few rows
+///     per image). The per-image GP for image i answers ~predictAtImage~
+///     when ~image_training_obs[i].E.rows() >= min_per_image_n_train~;
+///     otherwise the call falls back to the global GP.
 struct ActiveLearningSession {
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
     gpr::Observation training_obs;
 
-    /// Single GP instance. Initialised lazily via ~initialise()~ from
-    /// ~gp_setup~. Queried by NEB inner relaxation, NEB picker
-    /// variance probes, and Dimer rotation/translation.
+    /// Global GP instance. Initialised lazily via ~initialise()~ from
+    /// ~gp_setup~. Owns hyperparameter optimisation and the dense
+    /// distributed Cholesky used for chain-wide variance probes.
     gpr::GaussianProcessRegression gp;
+
+    /// Per-image local training data. Populated by ~initializePerImage~;
+    /// each oracle call at image i appends through the
+    /// ~appendObservation(int image_idx, ...)~ overload, which writes
+    /// to both the global ~training_obs~ AND the image's local set.
+    std::vector<gpr::Observation> image_training_obs;
+
+    /// Per-image local GPs. One per intermediate image; the endpoints
+    /// are not modelled (they are fixed-energy reference frames).
+    /// Index alignment matches ~image_training_obs~ -- entry i holds
+    /// image i's local surrogate. Theta is synced from ~gp~ on each
+    /// refit; per-image Cholesky uses Eigen LLT (small training size).
+    std::vector<gpr::GaussianProcessRegression> image_gps;
+
+    /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
+    /// global ~gp~ until image i has accumulated this many oracle
+    /// evaluations. Mirrors the user's "3-point neighbourhood" lower
+    /// bound (CatLearn / MATLAB GPR-dimer convention). Once reached,
+    /// the local GP takes over for image-resolved predictions.
+    int min_per_image_n_train = 3;
 
     /// Atoms configuration cached from ~gp_setup~. Required by
     /// ~setHyperparameters~ and the EMD distance metric.
@@ -66,6 +105,16 @@ struct ActiveLearningSession {
     /// from ~gp_setup~. Idempotent across calls.
     bool initialised = false;
 
+    /// Tracks which GP currently owns the ScalapackState singleton's
+    /// distributed L factor. ~-1~ means the global ~gp~; ~i >= 0~ means
+    /// ~image_gps[i]~. All ~calculate*Dispatched~ predict / variance
+    /// paths read from this singleton, so the session refactorises
+    /// before handing the singleton to a different owner. Lazy: an
+    /// owner switch only triggers a refactor when the next predict
+    /// actually arrives, so consecutive predicts on the same GP cost
+    /// nothing extra.
+    int active_singleton_owner = -1;
+
     /// Idempotent: build ~gp~ + ~atoms_config~ from ~gp_setup~. After
     /// this the GP is ready for ~setHyperparameters~ + ~optimize~ but
     /// holds no training data yet.
@@ -79,6 +128,30 @@ struct ActiveLearningSession {
         initialised = true;
     }
 
+    /// Allocate per-image local GPs sized to the NEB chain. Each
+    /// local GP gets the same kernel setup as the global ~gp~ (same
+    /// ~gp_setup~ -> identical kernel functions / atoms config) but
+    /// starts with an empty training set. Idempotent: redundant calls
+    /// with the same ~n_images~ are no-ops; resizing to a different
+    /// chain length blows away the previous per-image state.
+    void initializePerImage(int n_images)
+    {
+        if (!initialised) initialise();
+        if (!gp_setup) return;
+        if (static_cast<int>(image_gps.size()) == n_images) return;
+        image_gps.clear();
+        image_training_obs.clear();
+        image_gps.resize(n_images);
+        image_training_obs.resize(n_images);
+        for (int i = 0; i < n_images; ++i) {
+            gpr::InputParameters parameters;
+            gpr::AtomsConfiguration ac_local;
+            gp_setup(parameters, ac_local);
+            image_gps[i].initialize(parameters, ac_local);
+        }
+        active_singleton_owner = -1;
+    }
+
     /// Append one observation row to ~training_obs~. Mirrors the
     /// internal ~appendObservation~ helper in ~GPNEB.cpp~; lives here
     /// so the controller can use it directly without leaking that
@@ -86,21 +159,105 @@ struct ActiveLearningSession {
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient)
     {
-        const Eigen::Index D = positions.size();
-        const Eigen::Index n0 = training_obs.R.rows();
-        if (n0 == 0) {
-            training_obs.R.resize(1, D);
-            training_obs.E.resize(1, 1);
-            training_obs.G.resize(1, D);
-        } else {
-            training_obs.R.conservativeResize(n0 + 1, D);
-            training_obs.E.conservativeResize(n0 + 1, 1);
-            training_obs.G.conservativeResize(n0 + 1, D);
+        appendRow(training_obs, positions, energy, gradient);
+    }
+
+    /// Dual-update overload: append to the global ~training_obs~ AND
+    /// to image ~image_idx~'s local training set. The per-image set
+    /// drives ~predictAtImage(image_idx, ...)~ once it crosses the
+    /// ~min_per_image_n_train~ threshold; below threshold those calls
+    /// fall through to the global ~gp~. Out-of-range ~image_idx~ (or
+    /// per-image storage uninitialised) just degenerates to a
+    /// global-only append, matching the single-argument overload.
+    void appendObservation(int image_idx, const Eigen::VectorXd& positions,
+                           double energy, const Eigen::VectorXd& gradient)
+    {
+        appendRow(training_obs, positions, energy, gradient);
+        if (image_idx >= 0 &&
+            image_idx < static_cast<int>(image_training_obs.size())) {
+            appendRow(image_training_obs[image_idx], positions, energy,
+                      gradient);
         }
-        const Eigen::Index k = training_obs.R.rows() - 1;
-        for (Eigen::Index j = 0; j < D; ++j) training_obs.R(k, j) = positions(j);
-        training_obs.E(k, 0) = energy;
-        for (Eigen::Index j = 0; j < D; ++j) training_obs.G(k, j) = gradient(j);
+    }
+
+    /// Refit image ~i~'s local GP on its current training data, with
+    /// theta inherited from the global ~gp~ (no per-image SCG: the
+    /// local data is too sparse to give a meaningful hyperparameter
+    /// fit, and the shared theta makes the local + global predictions
+    /// consistent at the per-image data boundary). After this call
+    /// the ScalapackState singleton holds image ~i~'s factor, so
+    /// ~active_singleton_owner~ is updated accordingly. No-op if the
+    /// local training set is empty.
+    void refitImageGP(int i)
+    {
+        if (i < 0 || i >= static_cast<int>(image_gps.size())) return;
+        if (image_training_obs[i].R.rows() == 0) return;
+        const Eigen::VectorXd theta = gp.packInlaHyperparameters();
+        if (theta.size() > 0) image_gps[i].setParameters(theta);
+        image_gps[i].updateModelWithFullData(image_training_obs[i]);
+        active_singleton_owner = i;
+    }
+
+    /// Ensure the global ~gp~ owns the singleton. Cheap when already
+    /// active (returns immediately); refactorises the global K when
+    /// switching from a per-image owner. Call before any ~gp.calculate*~
+    /// or any ~gp~ predict that needs the cached factor.
+    void ensureSingletonForGlobal()
+    {
+        if (active_singleton_owner == -1) return;
+        if (training_obs.R.rows() == 0) return;
+        gp.updateModelWithFullData(training_obs);
+        active_singleton_owner = -1;
+    }
+
+    /// Ensure image ~i~'s local GP owns the singleton, refitting on
+    /// demand. Cheap when already active; otherwise re-syncs theta
+    /// from the global and refactorises the per-image K. Call before
+    /// any ~image_gps[i].calculate*~ predict.
+    void ensureSingletonForImage(int i)
+    {
+        if (i < 0 || i >= static_cast<int>(image_gps.size())) return;
+        if (image_training_obs[i].R.rows() == 0) return;
+        if (active_singleton_owner == i) return;
+        refitImageGP(i);
+    }
+
+    /// Per-image predict with global fallback. Returns the predicted
+    /// (energy, gradient) in ~probe~. If image ~i~'s local set has at
+    /// least ~min_per_image_n_train~ rows the call goes through the
+    /// local GP; otherwise it routes through the global ~gp~ (the
+    /// usual case during the first few outer iters before any image
+    /// has been oracled repeatedly).
+    void predictAtImage(int i, gpr::Observation& probe)
+    {
+        const bool use_local =
+            i >= 0 && i < static_cast<int>(image_gps.size()) &&
+            image_training_obs[i].E.rows() >= min_per_image_n_train;
+        if (use_local) {
+            ensureSingletonForImage(i);
+            image_gps[i].calculatePotentialDispatched(probe);
+        } else {
+            ensureSingletonForGlobal();
+            gp.calculatePotentialDispatched(probe);
+        }
+    }
+
+    /// Per-image variance probe with global fallback. Same fallback
+    /// rule as ~predictAtImage~; lives separately because the variance
+    /// path uses ~calculateVarianceDispatched~ rather than the mean
+    /// dispatcher.
+    void varianceAtImage(int i, gpr::Observation& probe)
+    {
+        const bool use_local =
+            i >= 0 && i < static_cast<int>(image_gps.size()) &&
+            image_training_obs[i].E.rows() >= min_per_image_n_train;
+        if (use_local) {
+            ensureSingletonForImage(i);
+            image_gps[i].calculateVarianceDispatched(probe);
+        } else {
+            ensureSingletonForGlobal();
+            gp.calculateVarianceDispatched(probe);
+        }
     }
 
     /// Convenience: refit hyperparameters then optimize.
@@ -134,6 +291,32 @@ struct ActiveLearningSession {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
         gp.updateModelWithFullData(training_obs);
+        active_singleton_owner = -1;
+    }
+
+private:
+    /// Shared row-append helper for both the global and per-image
+    /// ~training_obs~ buffers. Conservative-resizes preserve previously
+    /// committed rows when growing the Observation in place.
+    static void appendRow(gpr::Observation& obs,
+                          const Eigen::VectorXd& positions, double energy,
+                          const Eigen::VectorXd& gradient)
+    {
+        const Eigen::Index D = positions.size();
+        const Eigen::Index n0 = obs.R.rows();
+        if (n0 == 0) {
+            obs.R.resize(1, D);
+            obs.E.resize(1, 1);
+            obs.G.resize(1, D);
+        } else {
+            obs.R.conservativeResize(n0 + 1, D);
+            obs.E.conservativeResize(n0 + 1, 1);
+            obs.G.conservativeResize(n0 + 1, D);
+        }
+        const Eigen::Index k = obs.R.rows() - 1;
+        for (Eigen::Index j = 0; j < D; ++j) obs.R(k, j) = positions(j);
+        obs.E(k, 0) = energy;
+        for (Eigen::Index j = 0; j < D; ++j) obs.G(k, j) = gradient(j);
     }
 };
 
