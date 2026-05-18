@@ -24,8 +24,8 @@ configs:
     # hop between basins).
     uncertainty_mode: laplace
     hyperparameter_mode: scg
-    flags: []
-    notes: "CCD-INLA + half-Cauchy/Student-t priors."
+    flags: [--sidpp, "true"]
+    notes: "CCD-INLA + half-Cauchy/Student-t priors + SIDPP initial path."
 
 ranks: [8]
 trials: 1
