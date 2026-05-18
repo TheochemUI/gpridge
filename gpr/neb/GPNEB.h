@@ -117,6 +117,11 @@ struct GPNEBConfig {
     bool use_idpp = true;
     bool use_sidpp = false;           // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
+    // Per-coord Gaussian jitter (A) applied to all intermediate
+    // images after IDPP/SIDPP init. 0 disables. Default 0.01
+    // breaks transverse symmetry without measurable geometric
+    // change to easy cells.
+    double symmetry_break_sigma = 0.01;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
     double ucb_kappa = 1.0;
     int evals_per_iter = 1;           // OIE: images per outer iteration
