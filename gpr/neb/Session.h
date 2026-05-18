@@ -31,6 +31,7 @@
 
 #include <Eigen/Dense>
 #include <functional>
+#include <memory>
 #include <vector>
 
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -81,7 +82,10 @@ struct ActiveLearningSession {
     /// Index alignment matches ~image_training_obs~ -- entry i holds
     /// image i's local surrogate. Theta is synced from ~gp~ on each
     /// refit; per-image Cholesky uses Eigen LLT (small training size).
-    std::vector<gpr::GaussianProcessRegression> image_gps;
+    /// Heap-stored because ~GaussianProcessRegression~ holds members
+    /// that are not move-constructible (kernel objects, distributed
+    /// state handles), so a contiguous vector of values cannot resize.
+    std::vector<std::unique_ptr<gpr::GaussianProcessRegression>> image_gps;
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
     /// global ~gp~ until image i has accumulated this many oracle
@@ -141,13 +145,15 @@ struct ActiveLearningSession {
         if (static_cast<int>(image_gps.size()) == n_images) return;
         image_gps.clear();
         image_training_obs.clear();
-        image_gps.resize(n_images);
+        image_gps.reserve(n_images);
         image_training_obs.resize(n_images);
         for (int i = 0; i < n_images; ++i) {
             gpr::InputParameters parameters;
             gpr::AtomsConfiguration ac_local;
             gp_setup(parameters, ac_local);
-            image_gps[i].initialize(parameters, ac_local);
+            auto g = std::make_unique<gpr::GaussianProcessRegression>();
+            g->initialize(parameters, ac_local);
+            image_gps.push_back(std::move(g));
         }
         active_singleton_owner = -1;
     }
@@ -191,10 +197,11 @@ struct ActiveLearningSession {
     void refitImageGP(int i)
     {
         if (i < 0 || i >= static_cast<int>(image_gps.size())) return;
+        if (!image_gps[i]) return;
         if (image_training_obs[i].R.rows() == 0) return;
         const Eigen::VectorXd theta = gp.packInlaHyperparameters();
-        if (theta.size() > 0) image_gps[i].setParameters(theta);
-        image_gps[i].updateModelWithFullData(image_training_obs[i]);
+        if (theta.size() > 0) image_gps[i]->setParameters(theta);
+        image_gps[i]->updateModelWithFullData(image_training_obs[i]);
         active_singleton_owner = i;
     }
 
@@ -232,10 +239,11 @@ struct ActiveLearningSession {
     {
         const bool use_local =
             i >= 0 && i < static_cast<int>(image_gps.size()) &&
+            image_gps[i] &&
             image_training_obs[i].E.rows() >= min_per_image_n_train;
         if (use_local) {
             ensureSingletonForImage(i);
-            image_gps[i].calculatePotentialDispatched(probe);
+            image_gps[i]->calculatePotentialDispatched(probe);
         } else {
             ensureSingletonForGlobal();
             gp.calculatePotentialDispatched(probe);
@@ -250,10 +258,11 @@ struct ActiveLearningSession {
     {
         const bool use_local =
             i >= 0 && i < static_cast<int>(image_gps.size()) &&
+            image_gps[i] &&
             image_training_obs[i].E.rows() >= min_per_image_n_train;
         if (use_local) {
             ensureSingletonForImage(i);
-            image_gps[i].calculateVarianceDispatched(probe);
+            image_gps[i]->calculateVarianceDispatched(probe);
         } else {
             ensureSingletonForGlobal();
             gp.calculateVarianceDispatched(probe);
