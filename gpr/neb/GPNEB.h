@@ -86,6 +86,12 @@ struct GPNEBConfig {
     double ci_activation_tol = 0.5;   // GP-relaxed max NEB force at
                                       // which climbing image activates.
                                       // Matches MATLAB T_CIon_gp.
+    int ci_stability_iters = 3;       // consecutive outer iters with
+                                      // max_inner < ci_activation_tol
+                                      // before CI activates. 1 = legacy
+                                      // one-shot; 3 = guard against
+                                      // transient dips (eOn-style
+                                      // climbing_image_converged_only).
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
