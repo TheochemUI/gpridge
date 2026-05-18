@@ -715,46 +715,62 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_chain_var = per_image_var[i];
                     }
                 }
-                // Thompson Sampling for Best-Arm Identification
-                // (Russo 2020 TTTS, Russo-Van Roy 2014). Draw a
-                // sample E_i ~ N(mu_i, sigma_i^2) for every chain
-                // image, pick argmax. mu_i is the GP posterior
-                // mean (already cached in path.image(i).energy by
-                // the just-completed inner GP relax loop), sigma_i
-                // is the GP posterior std (sqrt of per_image_var).
+                // Top-Two Thompson Sampling (Russo 2020 TTTS):
+                // canonical best-arm-identification acquisition.
+                //   1. Sample E_i ~ N(mu_i, sigma_i^2) for each
+                //      chain image; let I* = argmax_i sample(i).
+                //   2. With prob beta = 0.5, pick I* (refine the
+                //      saddle candidate).
+                //   3. Else resample until argmax differs from I*,
+                //      and pick that "runner-up" arm (compete
+                //      with current best).
+                // The alternation concentrates samples on the top
+                // two contenders for the argmax (= saddle image),
+                // exponentially-fast posterior identification at
+                // the information-theoretic lower bound. Plain TS
+                // wastes samples on poor arms when sigma is large
+                // and uniform (cold start); TT-TS only ever pulls
+                // among the top-two competitors, so cold-start
+                // wasted samples are bounded by ~2 per outer iter.
                 //
-                // Game-theoretic guarantee: Thompson sampling on
-                // a GP posterior is asymptotically optimal for BAI
-                // -- the expected number of pulls needed to
-                // identify the true argmax with probability 1 - d
-                // matches the information-theoretic lower bound up
-                // to constants. For NEB, the BAI target is the
-                // saddle image (highest-energy chain image).
-                //
-                // Cold-start behaviour: GP posterior is the prior
-                // (mean=0, var ~ magnSigma2), so the samples are
-                // uniform-IID Gaussians. The argmax is random
-                // across iters -> uniform chain coverage in the
-                // first few iters, breaking the deterministic
-                // tie-break degeneracy that froze hard cells.
-                // As GP accumulates data and mu_i becomes
-                // informative, the sampling concentrates on the
-                // predicted-argmax region (exploitation).
-                //
-                // No per-image triplet aggregation: TS picks ONE
-                // image. The CI-triplet refinement in Phase 2
-                // (ci_active branch below) is unchanged.
+                // mu_i is path.image(i).energy from the just-
+                // completed inner GP relax; sigma_i is
+                // sqrt(per_image_var[i]).
                 std::normal_distribution<double> ts_n(0.0, 1.0);
-                double best_sample = -std::numeric_limits<double>::infinity();
-                for (int i = 1; i < n_im - 1; ++i) {
-                    const double mu = path.image(i).energy;
-                    const double sigma =
-                        std::sqrt(std::max(0.0, per_image_var[i]));
-                    const double s = mu + sigma * ts_n(rng);
-                    if (std::isfinite(s) && s > best_sample) {
-                        best_sample = s;
-                        max_var_idx = i;
+                std::uniform_real_distribution<double> u01(0.0, 1.0);
+                const double beta = 0.5;
+
+                auto draw_argmax = [&]() {
+                    int best = 1;
+                    double best_s = -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const double mu = path.image(i).energy;
+                        const double sigma =
+                            std::sqrt(std::max(0.0, per_image_var[i]));
+                        const double s = mu + sigma * ts_n(rng);
+                        if (std::isfinite(s) && s > best_s) {
+                            best_s = s;
+                            best = i;
+                        }
                     }
+                    return best;
+                };
+
+                const int top = draw_argmax();
+                if (u01(rng) < beta) {
+                    max_var_idx = top;
+                } else {
+                    int alt = top;
+                    // Bounded resample loop: cap at 32 tries so
+                    // degenerate posteriors (sigma=0 everywhere
+                    // except top) do not stall.
+                    for (int k = 0; k < 32; ++k) {
+                        const int cand = draw_argmax();
+                        if (cand != top) { alt = cand; break; }
+                    }
+                    max_var_idx = (alt == top && n_im > 3)
+                                      ? ((top % (n_im - 2)) + 1)
+                                      : alt;
                 }
             }
             // Phase 1 -> Phase 2 (CI activation): GP-relaxed chain
