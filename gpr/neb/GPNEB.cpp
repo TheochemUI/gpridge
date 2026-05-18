@@ -614,59 +614,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
-                // Predicted-force trust check: re-predict GP force
-                // at post-step positions and reject if any image's
-                // |F_GP| exceeds a physical scale (F_MAX_PHYSICAL =
-                // 50 eV/A, well above the largest physical bond-
-                // breaking force scale ~10 eV/A). Bayesian-clean
-                // replacement of the EMD-distance check: the EMD
-                // check froze hard cells at cold start because
-                // trust_threshold ~0.16 A trips on any meaningful
-                // chain motion when N=2 training, but at cold
-                // start GP-predicted forces are ~0 (regression to
-                // prior mean), so motion is geometrically small
-                // anyway and naturally safe. The dangerous failure
-                // mode is the OPPOSITE: GP Cholesky near-singular
-                // at N~1000 producing forces 100-1000 eV/A that
-                // explode the chain (observed in attempt 10 GP_AIE
-                // baker_01_hcn outer=62). The physical-force check
-                // catches that case directly without false-
-                // positives on cold start. The EMD check is
-                // retained as a SECONDARY guard once enough
-                // training accumulates (N > trust_warmup) so
-                // genuine region drift is still caught.
-                constexpr double F_MAX_PHYSICAL = 50.0;
-                constexpr int trust_warmup = 10;
-                trust_stop_idx = -1;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    gpr::Observation probe;
-                    probe.R.resize(1, path.image(i).positions.size());
-                    for (Eigen::Index j = 0;
-                         j < path.image(i).positions.size(); ++j) {
-                        probe.R(0, j) = path.image(i).positions(j);
-                    }
-                    predictAt(i, probe);
-                    if (probe.G.size() > 0) {
-                        const double f = probe.G.row(0).norm();
-                        if (!std::isfinite(f) || f > F_MAX_PHYSICAL) {
-                            trust_stop_idx = i;
-                            break;
-                        }
-                    }
-                }
-                if (trust_stop_idx < 0
-                    && static_cast<int>(training_obs.R.rows())
-                           > trust_warmup) {
-                    trust_stop_idx = rejectUntrustedStep(
-                        path, pre_step_positions, trust,
-                        trust_threshold);
-                }
-                if (trust_stop_idx > 0) {
-                    for (int i = 0; i < path.numImages(); ++i) {
-                        path.image(i).positions = pre_step_positions[i];
-                    }
-                    break;
-                }
+                trust_stop_idx = rejectUntrustedStep(path, pre_step_positions,
+                                                     trust, trust_threshold);
+                if (trust_stop_idx > 0) break;
 
                 // Uncertainty-based inner abort gate. ACTIVE in
                 // Phase 1 only: the explore picker may chase
