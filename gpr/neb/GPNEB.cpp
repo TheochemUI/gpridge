@@ -887,22 +887,36 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Per-outer-iter hook (e.g. OCINEB MMF burst). The hook
             // gets the latched CI image when Phase 2 is active,
             // otherwise the current highest-energy intermediate.
-            // Gating on ci_active prevented OCINEB from firing on
-            // cells whose chain variance never falls below
-            // unc_convergence (variance pinned at the kernel scale),
-            // so the MMF safety net never engaged and the NEB
-            // outer loop ran to its iteration cap with no progress.
             // OCINEB's own ci_stability_count + ciStabilityCounter
             // suppress spurious bursts when the high-E image is
             // moving around; the hook also no-ops silently when
             // the target image's gradient has not been oracle'd
             // (conv_force = infinity in that path).
+            //
+            // Two-signal MMF gate: fire only when (a) the most
+            // recent oracle max-NEB-force at the worst image is
+            // below ~mmf_force_threshold~ AND (b) chain max GP
+            // posterior variance is below ~unc_convergence~. The
+            // dimer needs both signals before its burst pays off:
+            // (a) means the chain is close enough to a saddle that
+            // refining a mode is the right move, (b) means the GP
+            // is confident enough that the dimer's gradient queries
+            // return useful curvature. Firing earlier wastes oracle
+            // calls on configurations the predictor still mistakes,
+            // which destroyed baker_02_hcch under the prior
+            // MMF-eager design.
             const int hook_ci_idx =
                 (ci_active && ci_image_idx > 0)
                     ? ci_image_idx
                     : path.highestEnergyImageIndex();
+            const bool mmf_unc_low =
+                !use_variance || max_chain_var < config.unc_convergence;
+            const bool mmf_force_low =
+                max_oracle_force < config.mmf_force_threshold;
+            const bool mmf_gate = mmf_unc_low && mmf_force_low;
             if (config.outer_iter_hook && session &&
-                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
+                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
+                mmf_gate) {
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer,
                                        *session, hook_converged);

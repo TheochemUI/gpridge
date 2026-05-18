@@ -231,7 +231,38 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     gpr::Observation middle_point;
     middle_point.R = flatToCoord1xD(ci_pos);
 
-    gpr::Observation init_observations = session.training_obs;
+    // Pick the GP the dimer will run against. Prefer the CI image's
+    // *per-image* GP -- the dimer's burst lives entirely in the CI
+    // image's neighbourhood, so its trajectory + harvested rows are
+    // legitimate data for image ~ci_image_idx~'s local surrogate but
+    // would re-anchor a global theta to the clustered burst region.
+    // The MMF gate in gpNEB ensures the CI image's local set already
+    // exceeds ~min_per_image_n_train~ before this hook fires, so the
+    // per-image attach is the common path. Fall back to the global GP
+    // only if the per-image surrogate is missing (sessions that did
+    // not call ~initializePerImage~).
+    gpr::GaussianProcessRegression* attach_gp = nullptr;
+    gpr::Observation* attach_init_obs = nullptr;
+    int attach_image_idx = -1;
+    const bool per_image_ready =
+        ci_image_idx >= 0 &&
+        ci_image_idx < static_cast<int>(session.image_gps.size()) &&
+        session.image_gps[ci_image_idx] &&
+        session.image_training_obs[ci_image_idx].E.rows() >=
+            session.min_per_image_n_train;
+    if (per_image_ready) {
+        attach_gp = session.image_gps[ci_image_idx].get();
+        attach_init_obs = &session.image_training_obs[ci_image_idx];
+        attach_image_idx = ci_image_idx;
+        session.ensureSingletonForImage(ci_image_idx);
+    } else {
+        attach_gp = &session.gp;
+        attach_init_obs = &session.training_obs;
+        attach_image_idx = -1;
+        session.ensureSingletonForGlobal();
+    }
+
+    gpr::Observation init_observations = *attach_init_obs;
     const gpr::Index_t pre_burst_count =
         static_cast<gpr::Index_t>(init_observations.E.rows());
     gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
@@ -240,31 +271,23 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     gpr::InputParameters parameters =
         buildDimerParameters(neb_config, cfg_, tmp);
 
-    // Share the session GP with the dimer so all predict / refit /
-    // distributed-Cholesky calls go through one ~R_matrix~ and one
-    // singleton ~ScalapackState~ cache. Without this the dimer would
-    // own a private GP, factorise its own ~R_matrix~ over the
-    // singleton, and leave the session GP's dense ~L~ at 0x0 once the
-    // burst returned -- the next NEB ~calculateVarianceDispatched~
-    // would Cpdgemr2d-walk off that null source and segfault.
-    //
-    // Snapshot the NEB-tuned hyperparameters before handing the GP to
-    // the dimer. AtomicDimer's per-rotation-phase refit
-    // (~setHyperparameters(all_obs) + optimize(all_obs)~) re-anchors
-    // theta to the tightly-clustered burst observations: lengthscale
-    // collapses, ~magnSigma2~ shrinks, and the NEB inherits a GP
-    // with mean predictions that wildly extrapolate away from the
-    // burst neighbourhood (observed: ~max_gp_F~ blowing from O(1) to
-    // O(1e4) and surrogate barrier inflating from 2.6 eV to 25 eV).
-    // Keep the dimer's NEW training rows (they are physically
-    // meaningful) but restore the NEB's hyperparameters and refactor
-    // the covariance so the next NEB outer-iter sees the SAME theta
-    // it converged towards plus the augmented data.
+    // Snapshot theta before handing the GP to the dimer. AtomicDimer's
+    // per-rotation-phase refit (~setHyperparameters(all_obs) +
+    // optimize(all_obs)~) re-anchors theta to the burst-clustered
+    // observations. With the per-image attach above the re-anchor
+    // only mutates image ~ci_image_idx~'s local theta -- not the
+    // global -- but we still want to restore so the next OCINEB
+    // burst on this image starts from the same NEB-tuned theta the
+    // chain saw. Keeping the dimer's NEW training rows (physically
+    // meaningful PES samples near the saddle) while restoring theta
+    // and refactorising the per-image L is the same pattern the
+    // shared-GP design used, now scoped to one image instead of
+    // contaminating every chain prediction.
     const Eigen::VectorXd theta_snapshot =
-        session.gp.packInlaHyperparameters();
+        attach_gp->packInlaHyperparameters();
 
     atmd::AtomicDimer dimer;
-    dimer.attachExternalGP(&session.gp);
+    dimer.attachExternalGP(attach_gp);
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
@@ -273,15 +296,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
     mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
 
-    // Harvest the dimer's new accurate observations into the session.
-    // The dimer's ~all_obs~ began as a copy of ~session.training_obs~
+    // Harvest the dimer's new accurate observations.
+    //
+    // The dimer's ~all_obs~ began as a copy of ~*attach_init_obs~
     // (rows ~[0, pre_burst_count)~), then grew by the seed row plus
-    // every dimer-driven oracle evaluation. Mirror those new rows back
-    // into ~session.training_obs~ so the next NEB outer-iter retrain
-    // sees them. Energies in ~all_obs.E~ are relative to
-    // ~E_zero_level~; add it back to recover absolute PES energies
-    // (which is what the NEB and other oracle consumers expect in
-    // ~training_obs.E~).
+    // every dimer-driven oracle evaluation. Each new row is a genuine
+    // PES sample, so dual-update them into BOTH the global
+    // ~training_obs~ AND ~image_training_obs[ci_image_idx]~ via the
+    // session's ~appendObservation(int image_idx, ...)~ overload.
+    // (When the per-image attach was chosen above, the per-image set
+    // already contains the seed rows; the harvest only appends rows
+    // ~k >= pre_burst_count~, so there is no double-count.) Energies
+    // in ~all_obs.E~ are relative to ~E_zero_level~; add it back to
+    // recover absolute PES energies.
     {
         gpr::Coord& dimer_R =
             dimer.getMidPointCoordForAllObservationPointsRef();
@@ -301,23 +328,28 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
                 grad(j) = dimer_G(k, j);
             const double e_abs = dimer_E(k, 0) + e0;
-            session.appendObservation(pos, e_abs, grad);
+            session.appendObservation(ci_image_idx, pos, e_abs, grad);
         }
     }
 
-    // Restore the NEB-tuned hyperparameters and refactorise the
-    // covariance over the augmented ~training_obs~. The dimer left
-    // theta pointing at its burst-clustered local optimum; the NEB
-    // expects to resume from the theta it had pre-burst, only with
-    // additional training data near the saddle. ~setParameters~
-    // updates the covariance / likelihood kernels in place, then
-    // ~updateModelWithFullData~ reassembles ~R_matrix~ from the now
-    // larger ~session.training_obs~ and runs ~cholesky_distributed~,
+    // Restore theta on the attached GP and refactorise over its
+    // augmented training set. ~setParameters~ updates the covariance /
+    // likelihood kernels in place; ~updateModelWithFullData~ reassembles
+    // ~R_matrix~ from the harvested-augmented data and runs Cholesky,
     // which repopulates the singleton ~ScalapackState~ cache with the
-    // factor at the new training size.
+    // factor at the new size. Update ~active_singleton_owner~ to
+    // match so the next ~predictAtImage~ / ~varianceAtImage~ honours
+    // the lazy-refactor guard.
     if (theta_snapshot.size() > 0) {
-        session.gp.setParameters(theta_snapshot);
-        session.gp.updateModelWithFullData(session.training_obs);
+        attach_gp->setParameters(theta_snapshot);
+        if (attach_image_idx >= 0) {
+            attach_gp->updateModelWithFullData(
+                session.image_training_obs[ci_image_idx]);
+            session.active_singleton_owner = ci_image_idx;
+        } else {
+            attach_gp->updateModelWithFullData(session.training_obs);
+            session.active_singleton_owner = -1;
+        }
     }
 
     // ---- Status decision (mirror eOn runDimer) ----
