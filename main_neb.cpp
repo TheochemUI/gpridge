@@ -98,6 +98,8 @@ struct CliArgs {
     int mmf_max_inner_iter = 25;           // --mmf-max-inner-iter (dimer inner)
     double mmf_perturb = 0.05;             // --mmf-perturb (A along mode)
     bool use_idpp = true;                  // --idpp
+    bool use_sidpp = false;                // --sidpp (sequential IDPP)
+    double sidpp_alpha = 0.33;             // --sidpp-alpha
     int evals_per_iter = 1;                // --oie-evals
     unsigned int seed = 42;                // --seed
     const char* output = "gpr_neb_out.h5"; // --output
@@ -193,6 +195,10 @@ CliArgs parseCli(int argc, char** argv)
             a.mmf_perturb = std::atof(next("--mmf-perturb"));
         else if (std::strcmp(argv[i], "--idpp") == 0)
             a.use_idpp = bopt(next("--idpp"));
+        else if (std::strcmp(argv[i], "--sidpp") == 0)
+            a.use_sidpp = bopt(next("--sidpp"));
+        else if (std::strcmp(argv[i], "--sidpp-alpha") == 0)
+            a.sidpp_alpha = std::atof(next("--sidpp-alpha"));
         else if (std::strcmp(argv[i], "--oie-evals") == 0)
             a.evals_per_iter = std::atoi(next("--oie-evals"));
         else if (std::strcmp(argv[i], "--seed") == 0)
@@ -572,6 +578,8 @@ int main(int argc, char** argv)
     config.spring_constant_min = cli.spring_constant_min;
     config.climbing_image = cli.climbing_image;
     config.use_idpp = cli.use_idpp;
+    config.use_sidpp = cli.use_sidpp;
+    config.sidpp_alpha = cli.sidpp_alpha;
     config.evals_per_iter = cli.evals_per_iter;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());

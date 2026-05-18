@@ -76,6 +76,13 @@ public:
     void initializeIDPP(int n_atoms, bool collective = false);
 
     /**
+     * @brief Initialize via Sequential IDPP (SIDPP).
+     * Images placed one by one with collective IDPP relaxation
+     * between insertions. See sidppInterpolation in IDPP.h.
+     */
+    void initializeSIDPP(int n_atoms, double alpha = 0.33);
+
+    /**
      * @brief Compute NEB forces for all intermediate images.
      *
      * For each image i (not endpoint):

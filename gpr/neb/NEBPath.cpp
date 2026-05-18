@@ -88,6 +88,18 @@ void NEBPath::initializeIDPP(int n_atoms, bool collective)
     }
 }
 
+void NEBPath::initializeSIDPP(int n_atoms, double alpha)
+{
+    int n_int = numIntermediate();
+    if (n_int <= 0 || n_atoms <= 0) return;
+    auto new_positions = sidppInterpolation(
+        images_[0].positions, images_.back().positions,
+        n_int, n_atoms, spring_constant_, alpha);
+    for (int i = 0; i < n_int; ++i) {
+        images_[i + 1].positions = new_positions[i];
+    }
+}
+
 Eigen::VectorXd NEBPath::tangent(int i) const
 {
     // Improved tangent estimate (Henkelman & Jonsson, JCP 113, 2000)
