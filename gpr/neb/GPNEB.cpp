@@ -609,25 +609,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
-                // Trust check disabled. The OIE max-variance picker IS
-                // the principled active-learning exploration guide:
-                // it oracles the highest-variance image every outer
-                // iter, by construction sampling where the GP is least
-                // confident. quickMin's per-step ~max_step~ already
-                // bounds chain motion (~0.04-0.5 A per step, 20 steps
-                // capped). The trust check on top -- rejecting any
-                // chain position whose EMD distance to the training
-                // set exceeded ~trust_t_min = 0.15 EMD~ at small N --
-                // was blocking ALL Phase 1 chain motion on hard cells
-                // like baker_01_hcn (inner=0 every outer iter for 70+
-                // iters, chain never reached Phase 2). Removing the
-                // double-protection lets the picker do its job; the
-                // chain explores, the picker oracles the uncertain
-                // region, the GP improves there.
-                trust_stop_idx = -1;
-                (void)pre_step_positions;
-                (void)trust;
-                (void)trust_threshold;
+                trust_stop_idx = rejectUntrustedStep(path, pre_step_positions,
+                                                     trust, trust_threshold);
+                if (trust_stop_idx > 0) break;
 
                 // Uncertainty-based inner abort gate. ACTIVE in
                 // Phase 1 only: the explore picker may chase
