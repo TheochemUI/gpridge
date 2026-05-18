@@ -471,22 +471,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             local_training_obs.clear();
         }
 
-        // Inner-loop predict + variance probes route through the
-        // GLOBAL GP. Per-image GPs are scoped to OCINEB dimer attach
-        // (where the per-image local fit pays off). Putting per-image
-        // GPs in the picker / inner-relax inflated the variance
-        // signal (hierarchical prior contributes theta_i drift) and
-        // pushed Phase 1 wall to ~22s/outer-iter on baker_22_hconhoh
-        // (was 1s/iter via global). The kernel's flat priors are
-        // zeroed and CCD-INLA marginalisation on the global GP
-        // handles predictive stability.
-        auto predictAt = [&](int /*i*/, gpr::Observation& pt) {
-            if (session) session->ensureSingletonForGlobal();
-            gp.calculatePotentialDispatched(pt);
+        // Per-image local GPs with EMD K-nearest training subset.
+        // Each image's per-image GP fits on the 10 nearest training
+        // points (real EMD via aux::Distance::dist_at -- the same
+        // metric the SExp kernel uses, so "near" matches the
+        // kernel's notion). Combined with LAPLACE_SLICE on the
+        // per-image fit, the predictive distribution at image i is
+        // marginalised over a posterior that is informed only by
+        // the local neighbourhood, killing the swing-on-far-data
+        // pathology that destabilised Phase 1 on baker_01_hcn.
+        // ~refreshImageLocal~ runs once per outer iter (positions
+        // barely shift inside the inner relax); ~predictAtImage~
+        // refits the per-image GP on the local subset via the
+        // ScalapackState owner-swap path already in place.
+        auto predictAt = [&](int i, gpr::Observation& pt) {
+            if (session) {
+                session->predictAtImage(i, pt);
+            } else {
+                gp.calculatePotentialDispatched(pt);
+            }
         };
-        auto varianceAt = [&](int /*i*/, gpr::Observation& pt) {
-            if (session) session->ensureSingletonForGlobal();
-            gp.calculateVarianceDispatched(pt);
+        auto varianceAt = [&](int i, gpr::Observation& pt) {
+            if (session) {
+                session->varianceAtImage(i, pt);
+            } else {
+                gp.calculateVarianceDispatched(pt);
+            }
+        };
+        auto refreshLocals = [&]() {
+            if (!session) return;
+            const int n_im = path.numImages();
+            for (int i = 1; i < n_im - 1; ++i) {
+                session->refreshImageLocal(i, path.image(i).positions, 10);
+            }
         };
 
         // Initial training set: include the just-evaluated endpoints
@@ -553,6 +570,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
                 config.n_atoms);
+
+            // Per-image local subset refresh once per outer iter.
+            // Chain positions shift only modestly during inner relax,
+            // so the EMD K-nearest set is stable; recomputing once
+            // here keeps the per-image fit consistent with the
+            // current chain geometry without paying the EMD cost
+            // 20*N_images times per outer iter.
+            refreshLocals();
 
             // ---- Inner GP relaxation ------------------------------------
             // Relaxes every intermediate image on the GP mean surface
