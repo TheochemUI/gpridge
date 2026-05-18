@@ -472,26 +472,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
 
         // Inner-loop predict + variance probes route through the
-        // per-image GPs (with hierarchical-Bayes prior on per-image
-        // theta_i ~ N(theta_global, s2_log * I), annealed by N_eff).
-        // The kernel's flat priors are zeroed (no double-count) and
-        // CCD-INLA marginalisation handles the predictive posterior.
-        // Per-image kicks in as soon as image i has been oracled
-        // (~min_per_image_n_train = 1~ in Session.h); before that
-        // it falls back to the global GP.
-        auto predictAt = [&](int i, gpr::Observation& pt) {
-            if (session) {
-                session->predictAtImage(i, pt);
-            } else {
-                gp.calculatePotentialDispatched(pt);
-            }
+        // GLOBAL GP. Per-image GPs are scoped to OCINEB dimer attach
+        // (where the per-image local fit pays off). Putting per-image
+        // GPs in the picker / inner-relax inflated the variance
+        // signal (hierarchical prior contributes theta_i drift) and
+        // pushed Phase 1 wall to ~22s/outer-iter on baker_22_hconhoh
+        // (was 1s/iter via global). The kernel's flat priors are
+        // zeroed and CCD-INLA marginalisation on the global GP
+        // handles predictive stability.
+        auto predictAt = [&](int /*i*/, gpr::Observation& pt) {
+            if (session) session->ensureSingletonForGlobal();
+            gp.calculatePotentialDispatched(pt);
         };
-        auto varianceAt = [&](int i, gpr::Observation& pt) {
-            if (session) {
-                session->varianceAtImage(i, pt);
-            } else {
-                gp.calculateVarianceDispatched(pt);
-            }
+        auto varianceAt = [&](int /*i*/, gpr::Observation& pt) {
+            if (session) session->ensureSingletonForGlobal();
+            gp.calculateVarianceDispatched(pt);
         };
 
         // Initial training set: include the just-evaluated endpoints
