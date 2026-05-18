@@ -132,6 +132,36 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             gradient(0) += sigma_m_sq / denom - 0.5;
         }
 
+        // Half-Student-t(nu=4, scale=1) prior on each lengthscale,
+        // per Koistinen, Asgeirsson, Vehtari, Jonsson 2017 JCP /
+        // 2019 JCTC (the GP-dimer / GP-NEB reference). Same
+        // weakly-informative shape as the half-Cauchy on sigma_m
+        // (broad peak at 0, gentle tail) but with finite second
+        // moment. Negative log-prior on w_i = log(lengthscale_i):
+        //   nlml_prior(w_i)   = (5/2) * log1p(ell_i^2 / 4) - w_i
+        //   d/dw_i            = 5 * ell_i^2 / (4 + ell_i^2) - 1
+        //   d^2/dw_i^2        = 40 * ell_i^2 / (4 + ell_i^2)^2
+        // The kernel's PriorGaussian on lengthscale (set by
+        // setHyperparameters) is independent and additive; it
+        // remains the data-driven seed but with the priors here
+        // taking over the regularisation through SCG.
+        constexpr double student_t_nu = 4.0;
+        constexpr double student_t_sigma_sq = 1.0;
+        const double student_t_norm = 0.5 * (student_t_nu + 1.0);
+        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+            const double wi = w_current(i);
+            const double ell_sq = std::exp(2.0 * wi);
+            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
+            if (denom_ls > 0.0) {
+                energy += student_t_norm *
+                              std::log1p(ell_sq /
+                                         (student_t_nu * student_t_sigma_sq)) -
+                          wi;
+                gradient(i) +=
+                    (2.0 * student_t_norm) * ell_sq / denom_ls - 1.0;
+            }
+        }
+
         if (!std::isfinite(energy)) return;
 
         if (settings.use_tail_lower_barrier && w_current.size() > 1) {
@@ -206,14 +236,19 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
 
-            // Half-Cauchy prior contribution to SCG step curvature on
-            // w(0) = log(magnSigma2): the second derivative of the
-            // negative log-prior is
-            //   d^2/dw^2 [log(1 + sigma_m^2/A^2) - w/2]
-            //     = (A^2 sigma_m^2) / (A^2 + sigma_m^2)^2
-            // Always finite and non-negative; combines additively with
-            // the data NLML curvature inside the SCG quadratic model
-            // (kappa update below).
+            // Bayesian-prior curvature contribution to the SCG step.
+            //
+            // Half-Cauchy(0, A) on sigma_m, w(0) = log(magnSigma2):
+            //   d^2/dw^2 nlml_prior = (A^2 sigma_m^2) / (A^2 + sigma_m^2)^2
+            //
+            // Half-Student-t(nu=4, sigma=1) on each lengthscale,
+            // w(i) = log(lengthscale_i):
+            //   d^2/dw_i^2 nlml_prior = 40 ell_i^2 / (4 + ell_i^2)^2
+            //
+            // Combined per-dimension curvatures are folded into the
+            // SCG quadratic-model curvature via the directional
+            // step vector p (sum over dims of curv_d * p_d^2). Always
+            // finite and non-negative.
             const double w0 = w(0);
             const double sigma_m_sq_step = std::exp(w0);
             const double denom_step =
@@ -224,6 +259,17 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                           (denom_step * denom_step)
                     : 0.0;
             double barrier_curvature = half_cauchy_curv * p(0) * p(0);
+            for (Eigen::Index i = 1; i < w.size(); ++i) {
+                const double wi = w(i);
+                const double ell_sq_step = std::exp(2.0 * wi);
+                const double denom_ls_step = 4.0 + ell_sq_step;
+                if (denom_ls_step > 0.0) {
+                    const double ls_curv =
+                        40.0 * ell_sq_step /
+                        (denom_ls_step * denom_ls_step);
+                    barrier_curvature += ls_curv * p(i) * p(i);
+                }
+            }
             if (settings.use_tail_lower_barrier && w.size() > 1) {
                 for (Eigen::Index i = 1; i < w.size(); ++i) {
                     const double gap = w(i) - settings.tail_lower_barrier;
