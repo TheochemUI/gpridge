@@ -462,7 +462,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // branch.
             session->initializePerImage(path.numImages());
             for (auto& g: session->image_gps) {
-                applyConfigToGP(config, g);
+                if (g) applyConfigToGP(config, *g);
             }
         } else {
             config.gp_setup(parameters, local_atoms_config);
