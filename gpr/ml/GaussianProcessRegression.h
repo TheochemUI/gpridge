@@ -757,6 +757,23 @@ public:
     /// ~setParameters~; suitable for snapshot / restore.
     [[nodiscard]] Eigen::VectorXd packInlaHyperparameters() const;
 
+    /// Activate a hierarchical-Bayes Gaussian prior on this GP's
+    /// SExp kernel log-parameters: ~log(theta) ~ N(mu_log, s2_log *
+    /// I)~. The packed layout of ~mu_log~ matches
+    /// ~packInlaHyperparameters()~ -- ~[log(magnSigma2),
+    /// log(lengthScale[0]), ..., log(lengthScale[K-1])]~. The next
+    /// ~optimize~ call adds this prior's contribution to the SCG NLML
+    /// objective; setting ~mu_log~ to the session GP's MAP turns the
+    /// per-image SCG into a posterior shrinkage estimator that pulls
+    /// noisy small-N per-image fits back toward the global anchor.
+    /// Forward to the SExp covariance function; the constant kernel
+    /// (which has no learnable hyperparameter) is unaffected.
+    void setHierarchicalPrior(const Eigen::VectorXd& mu_log, double s2_log);
+
+    /// Disable the hierarchical prior set via ~setHierarchicalPrior~.
+    /// Restores the flat prior path on the SExp kernel.
+    void clearHierarchicalPrior();
+
 private:
     [[nodiscard]] bool hasTrailingLikelihoodNoiseParameter(
         const Eigen::VectorXd& w) const;

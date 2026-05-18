@@ -94,6 +94,17 @@ struct ActiveLearningSession {
     /// the local GP takes over for image-resolved predictions.
     int min_per_image_n_train = 3;
 
+    /// Variance of the hierarchical-Bayes prior on the per-image
+    /// log-kernel-parameters: ~log(theta_i) ~ N(log(theta_global),
+    /// per_image_prior_s2_log * I)~. Default 0.1 corresponds to
+    /// roughly ~30% drift around the global MAP per parameter (in
+    /// linear lengthscale / magnSigma2). Without this prior, per-image
+    /// SCG on 3-10 rows is unregularised and drifts to noisy local
+    /// optima; the resulting inflated per-image variance stalls the
+    /// NEB acquisition picker in Phase 1. Tighter values pull
+    /// per-image theta_i closer to the global anchor.
+    double per_image_prior_s2_log = 0.1;
+
     /// Atoms configuration cached from ~gp_setup~. Required by
     /// ~setHyperparameters~ and the EMD distance metric.
     gpr::AtomsConfiguration atoms_config;
@@ -262,6 +273,23 @@ struct ActiveLearningSession {
         image_gps[i]->setHyperparameters(image_training_obs[i], atoms_config,
                                          true, true, true);
         if (theta_global.size() > 0) image_gps[i]->setParameters(theta_global);
+        // Activate the hierarchical-Bayes prior on the per-image
+        // kernel log-parameters. The first-pass version of this method
+        // ran per-image SCG with only the data-driven seeds from
+        // ~setHyperparameters~ + a warm start at the global MAP --
+        // unregularised on 3-10 rows, so ~theta_i~ drifted to noisy
+        // local optima, inflating per-image variance and stalling the
+        // NEB picker in Phase 1 (~ntrain~ blew to 90+ on baker_02_hcch
+        // before CI activation). The hierarchical prior
+        // ~log(theta_i) ~ N(log(theta_global), s2_log)~ adds a
+        // log-space Gaussian density to the SCG NLML objective; the
+        // posterior shrinks per-image ~theta_i~ back toward the global
+        // anchor while still allowing data-driven drift when per-image
+        // observations genuinely disagree with the global fit.
+        if (theta_global.size() > 0 && per_image_prior_s2_log > 0.0) {
+            image_gps[i]->setHierarchicalPrior(theta_global,
+                                               per_image_prior_s2_log);
+        }
         image_gps[i]->optimize(image_training_obs[i]);
         image_gps[i]->updateModelWithFullData(image_training_obs[i]);
         active_singleton_owner = i;
