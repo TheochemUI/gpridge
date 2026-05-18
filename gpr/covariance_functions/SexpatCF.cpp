@@ -197,6 +197,17 @@ SexpatCF::~SexpatCF()
 
 double SexpatCF::calculateLogPrior()
 {
+    // The non-hierarchical (global GP) branch USED to add the flat
+    // PriorGaussian on lengthscale + PriorSqrtt on magnSigma2
+    // contributions (with data-driven s2 from setHyperparameters).
+    // Those are now zeroed: the principled Bayesian priors live in
+    // SCG.inl (half-Cauchy on sigma_m + half-Student-t on each
+    // lengthscale, annealed by N_eff via current_barrier_strength).
+    // Keeping both would double-count and over-shrink theta_MAP on
+    // small training sets (observed: baker_13_hf_abstraction
+    // regressed from 16 to 50 evals before this fix). The
+    // hierarchical-Bayes branch below is the per-image GP path
+    // (see ActiveLearningSession::refitImageGP) and is unaffected.
     if (use_hierarchical_prior_) {
         // Hierarchical-Bayes Gaussian on the packed *log-space*
         // parameters: ~theta_log = [log(magnSigma2),
@@ -226,28 +237,14 @@ double SexpatCF::calculateLogPrior()
                0.5 * sq / s2;
     }
 
-    PriorGaussian prior_gaussian;
-    PriorSqrtt prior_sqrtt;
-    double sum_length_scale = 0.;
-    FieldMatrixd magnSigma2_loc;
-    double lp = 0.;
-
-    prior_gaussian.setParameters(prior_parameters_gaussian);
-    prior_sqrtt.setParameters(prior_parameters_sqrtt);
-
-    // NOTE: magnSigma2 is scalar; wrapped in 1x1 Field for the prior API
-    magnSigma2_loc.resize(1, 1);
-    magnSigma2_loc(0, 0) = magnSigma2;
-
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-        sum_length_scale += log(*(lengthScale.data() + n));
-    }
-
-    lp += prior_sqrtt.calculateLogPrior(magnSigma2_loc) + log(magnSigma2);
-
-    lp += prior_gaussian.calculateLogPrior(lengthScale) + sum_length_scale;
-
-    return lp;
+    // Global GP: flat / data-driven kernel priors are zeroed; SCG's
+    // half-Cauchy(sigma_m) + half-Student-t(lengthscale) are the
+    // single source of regularisation (see SCG.inl). Returning 0
+    // here removes the contribution from the NLML objective without
+    // touching ~prior_parameters_gaussian~ / ~prior_parameters_sqrtt~
+    // (still settable / readable for other callers and for the
+    // calculateLogPriorGradient mirror below).
+    return 0.0;
 }
 
 FieldMatrixd SexpatCF::calculateLogPriorGradient()
@@ -281,33 +278,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         return lpg;
     }
 
-    PriorGaussian prior_gaussian;
-    PriorSqrtt prior_sqrtt;
-    FieldMatrixd lpgs;
-    FieldMatrixd magnSigma2_loc;
-
-    prior_gaussian.setParameters(prior_parameters_gaussian);
-    prior_sqrtt.setParameters(prior_parameters_sqrtt);
-
-    // NOTE: magnSigma2 is scalar; wrapped in 1x1 Field for the prior API
+    // Global GP gradient mirror: kernel prior contribution is zero
+    // (the principled priors live in SCG.inl; the kernel's flat
+    // PriorGaussian / PriorSqrtt is dropped to avoid double-counting).
     lpg.resize(1, 1 + num_length_scales);
-    magnSigma2_loc.resize(1, 1);
-    magnSigma2_loc(0, 0) = magnSigma2;
-
-    // NOTE: lpgs has exactly 1 element here because magnSigma2_loc is scalar.
-    // PriorBase::calculateLogPriorGradient returns a matrix matching input
-    // size.
-    lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
-    lpg(0, 0) = *(lpgs.data()) * magnSigma2 + 1.;
-
-    // NOTE: lpgs has exactly num_length_scales elements here (one per
-    // pairtype).
-    lpgs = prior_gaussian.calculateLogPriorGradient(lengthScale);
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-        lpg(0, 1 + n) = *(lpgs.data() + n) * *(lengthScale.data() + n) + 1.;
-        //    lpg(0, 2) = lpgs[num_length_scales+1];
-    }
-
+    lpg.setZero();
     return lpg;
 }
 
