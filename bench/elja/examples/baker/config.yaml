@@ -29,16 +29,8 @@ configs:
     # predictive distribution stays smooth as theta drifts.
     uncertainty_mode: laplace-slice
     hyperparameter_mode: scg
-    # Random Fourier Features (Rahimi-Recht 2007 NIPS) for the
-    # large-N predictive: replaces the O(N^2) cross-cov + Cholesky-
-    # solve with an O(D^2) sketch in D=256 frequency-domain features.
-    # Avoids the dense-K near-singularity that destroyed the global
-    # GP at N ~ 1100 on baker_01_hcn (max_gp_F went 4 -> 840 at
-    # outer=62 once the kernel matrix became too clustered for
-    # numeric Cholesky). RFF kicks in for the LAPLACE_SLICE predict
-    # dispatch when rff_features > 0 and the model is built post-fit.
-    flags: ["--rff-features", "256"]
-    notes: "Slice + per-image LGP + RFF predict + half-Cauchy/Student-t."
+    flags: []
+    notes: "Slice + per-image LGP (EMD k-NN) + half-Cauchy/Student-t."
 
 ranks: [8]
 trials: 1
