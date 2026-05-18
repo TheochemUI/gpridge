@@ -30,10 +30,13 @@
 #define GPR_NEB_SESSION_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <functional>
 #include <memory>
+#include <utility>
 #include <vector>
 
+#include "gpr/auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "structures/Structures.h"
 
@@ -207,6 +210,65 @@ struct ActiveLearningSession {
                            const Eigen::VectorXd& gradient)
     {
         appendRow(training_obs, positions, energy, gradient);
+    }
+
+    /// Build image i's local training subset from the K-nearest
+    /// global ~training_obs~ rows to the supplied position, measured
+    /// in the kernel's actual EMD distance metric
+    /// (~aux::Distance::dist_at~ with unit lengthscale -- the same
+    /// metric the SExp kernel uses for covariance assembly, so the
+    /// local subset matches the kernel's notion of "near"). When the
+    /// global set has fewer than K rows, the subset is the whole set.
+    /// Refreshes ~image_training_obs[i]~ in place; per-image GP refit
+    /// then runs on this local subset on the next ~refitImageGP(i)~
+    /// call. Designed to be called once per outer iter (positions
+    /// barely change during inner relax, so the K-NN set is stable).
+    void refreshImageLocal(int i, const Eigen::VectorXd& probe_positions,
+                           int K = 10)
+    {
+        if (i < 0 || i >= static_cast<int>(image_training_obs.size())) return;
+        const Eigen::Index N = training_obs.R.rows();
+        if (N == 0) return;
+        const Eigen::Index D = probe_positions.size();
+        if (D == 0 || training_obs.R.cols() != D) return;
+
+        gpr::Coord probe_R;
+        probe_R.resize(1, D);
+        for (Eigen::Index j = 0; j < D; ++j) probe_R(0, j) = probe_positions(j);
+
+        aux::Distance distance;
+        gpr::FieldMatrixd dist;
+        gpr::FieldMatrixd unit_lengthscale;
+        unit_lengthscale.resize(1, 1);
+        unit_lengthscale.setConstant(1.0);
+        distance.dist_at(probe_R, training_obs.R, atoms_config,
+                         unit_lengthscale, dist);
+
+        const Eigen::Index k_eff =
+            std::min<Eigen::Index>(K, N);
+        std::vector<std::pair<double, Eigen::Index>> ranked;
+        ranked.reserve(N);
+        for (Eigen::Index n = 0; n < N; ++n) {
+            const double d = (dist.cols() > 0) ? dist(0, n) : 0.0;
+            ranked.emplace_back(std::isfinite(d) ? d : std::numeric_limits<double>::infinity(), n);
+        }
+        std::partial_sort(ranked.begin(),
+                          ranked.begin() + k_eff,
+                          ranked.end());
+
+        image_training_obs[i].R.resize(k_eff, D);
+        image_training_obs[i].E.resize(k_eff, 1);
+        image_training_obs[i].G.resize(k_eff, D);
+        for (Eigen::Index k = 0; k < k_eff; ++k) {
+            const Eigen::Index src = ranked[k].second;
+            image_training_obs[i].R.row(k) = training_obs.R.row(src);
+            image_training_obs[i].E(k, 0) = training_obs.E(src, 0);
+            image_training_obs[i].G.row(k) = training_obs.G.row(src);
+        }
+        // Local set changed -> per-image GP must be re-fitted before
+        // the next predictAtImage / varianceAtImage call. Force the
+        // singleton to refit by clearing the active owner cache.
+        if (active_singleton_owner == i) active_singleton_owner = -1;
     }
 
     /// Dual-update overload: append to the global ~training_obs~ AND
