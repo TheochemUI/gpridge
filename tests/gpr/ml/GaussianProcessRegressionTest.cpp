@@ -1179,16 +1179,22 @@ TEST_F(GaussianProcessRegressionTest,
     }
 
     // Diagonal must equal the energy-channel variance computed by
-    // the existing calculateVariance path. They are both the same
-    // closed-form quantity, computed via different code paths.
+    // calculateVariance MINUS sigma_n^2: calculateVariance returns
+    // the observation-channel posterior variance (Var[y* | y] =
+    // sigma_n^2 + Var[f* | y], R&W Eq. 2.26 with the noise term),
+    // while K_post returns the FUNCTION posterior variance
+    // (Var[f* | y], R&W Eq. 2.24). The IMSPE picker consumes the
+    // function variance directly and adds noise in the denominator
+    // as needed, so K_post is the correct quantity.
     ASSERT_GE(obs_var.E.size(),
               static_cast<Eigen::Index>(observation_all.R.rows()));
     for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-        const double v_ref = obs_var.E(0, i);
+        const double v_ref = obs_var.E(0, i) - sigma2;
         const double v_post = K_post(i, i);
-        EXPECT_NEAR(v_post, v_ref, 1e-9)
+        EXPECT_NEAR(v_post, v_ref, 1e-12)
             << "K_post diagonal (" << i << ") = " << v_post
-            << " does not match calculateVariance (" << v_ref << ")";
+            << " does not match (calculateVariance - sigma_n^2) ("
+            << v_ref << ")";
     }
 
     // Positive semidefinite: smallest eigenvalue >= 0 to numeric noise.
