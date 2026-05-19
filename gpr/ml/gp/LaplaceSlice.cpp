@@ -1046,12 +1046,56 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     // the entire (n_query x p) system at once: U_H^T U_dummy^T = G^T,
     // i.e. (U_H_lower) X = G^T  -> X has same shape as G^T (p x n_q).
     // Then delta_var(q) = ||X(:, q)||^2.
+    //
+    // Conditioning gate. When the Hessian H of the NLML is poorly
+    // conditioned at the current theta_MAP (small training-set
+    // regime, or near a flat ridge of the NLML), U_H^{-T} amplifies
+    // the gradient vector g(q, :) without limit and delta_var blows
+    // up to physically meaningless magnitudes (observed 1e15 to 1e17
+    // eV^2 vs MAP variance of order 1 eV^2 on Baker-NEB 01_hcn outer
+    // iters 0 to 8). Two complementary guards:
+    //   (1) skip the DELTA correction when min(diag(U_H)) is below a
+    //       tolerance (Hessian effectively singular along some
+    //       direction); the MAP variance alone is the best estimate
+    //       we have in that regime.
+    //   (2) clip per-query delta_var to a constant multiple of
+    //       max(magnSigma2, 1e-12) so even a marginal H doesn't push
+    //       the corrected variance past a physically sensible cap.
+    //
+    // Env knobs: GPR_OPTIM_DELTA_UH_MIN_DIAG (default 1e-6) gates (1);
+    // GPR_OPTIM_DELTA_MAX_RATIO (default 100.0) sets (2). Both
+    // disabled when their env var is set to a non-positive value.
     const auto U_H_T_lower =
         state.hessian_chol_U.transpose().template triangularView<Eigen::Lower>();
-    const Eigen::MatrixXd X = U_H_T_lower.solve(G.transpose());  // (p x n_q)
-    Eigen::VectorXd delta_var =
-        X.colwise().squaredNorm().transpose();  // (n_query)
-    delta_var = delta_var.cwiseMax(0.0);
+    double min_uh_diag_floor = 1e-6;
+    if (const char* env = std::getenv("GPR_OPTIM_DELTA_UH_MIN_DIAG")) {
+        const double v = std::atof(env);
+        if (v >= 0.0) min_uh_diag_floor = v;
+    }
+    const double min_uh_diag =
+        state.hessian_chol_U.diagonal().cwiseAbs().minCoeff();
+    Eigen::VectorXd delta_var = Eigen::VectorXd::Zero(n_query);
+    if (!(min_uh_diag_floor > 0.0) || min_uh_diag >= min_uh_diag_floor) {
+        const Eigen::MatrixXd X =
+            U_H_T_lower.solve(G.transpose());  // (p x n_q)
+        delta_var = X.colwise().squaredNorm().transpose();  // (n_query)
+        delta_var = delta_var.cwiseMax(0.0);
+
+        double max_ratio = 100.0;
+        if (const char* env = std::getenv("GPR_OPTIM_DELTA_MAX_RATIO")) {
+            const double v = std::atof(env);
+            if (v >= 0.0) max_ratio = v;
+        }
+        if (max_ratio > 0.0 && sexpat_cov_func != nullptr) {
+            const double magn = sexpat_cov_func->getMagnSigma2();
+            const double cap = max_ratio * std::max(magn, 1e-12);
+            if (std::isfinite(cap)) {
+                delta_var = delta_var.cwiseMin(cap);
+            }
+        }
+    }
+    // delta_var stays zero when the conditioning gate fires; the
+    // caller then uses MAP variance unchanged for the image1.E slot.
 
     // Add delta_var to image1.E (energy variance per atom) and
     // image1.G (gradient variance per atom-component). The gate
