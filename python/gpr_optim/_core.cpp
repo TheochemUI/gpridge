@@ -769,6 +769,12 @@ NB_MODULE(_core, m) {
       .def_rw("climbing_image", &gpr::neb::GPNEBConfig::climbing_image)
       .def_rw("ci_activation_tol",
               &gpr::neb::GPNEBConfig::ci_activation_tol)
+      .def_rw("run_final_validation",
+              &gpr::neb::GPNEBConfig::run_final_validation,
+              "Run the final full-chain oracle re-evaluation pass "
+              "(~n_im calls). Off by default; the barrier is reported "
+              "from the converged CI image's true-PES energy. Enable "
+              "only for an exact validation / publication barrier.")
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
       .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)

@@ -87,6 +87,21 @@ struct GPNEBConfig {
                                       // which climbing image activates.
                                       // Matches MATLAB T_CIon_gp.
 
+    // Final oracle pass over every intermediate image at the end of
+    // the GP-OIE run. The outer-loop convergence gate already
+    // evaluates the oracle force at the worst image on the true PES
+    // (oracle_force_ok), so the converged saddle (= the latched CI
+    // image) carries a true-PES energy. The full re-evaluation of all
+    // intermediates is therefore NOT needed for convergence -- it
+    // only exists to make the *reported* barrier comparable to a
+    // classical-NEB number on the same fixture. It costs ~n_im oracle
+    // calls, which dominates the total on easy/mid systems (36 of 53
+    // on baker_02_hcch). Off by default; the barrier is then reported
+    // from the converged CI image's true-PES energy. Set true only
+    // when an exact full-chain PES barrier is explicitly wanted (a
+    // validation / publication run).
+    bool run_final_validation = false;
+
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
     // phase1_min_iter). Tighter is better when combined with
