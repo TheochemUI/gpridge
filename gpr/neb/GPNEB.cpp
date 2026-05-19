@@ -490,13 +490,95 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // the session only to make sure the ScalapackState singleton
         // holds the global L before any ~gp.calculate*~ call (no-op
         // when active_singleton_owner is already -1).
-        auto predictAt = [&](int /*i*/, gpr::Observation& pt) {
-            if (session) session->ensureSingletonForGlobal();
-            gp.calculatePotentialDispatched(pt);
+        // Partial-pooling predict/variance: combine the global GP
+        // posterior (fit on the full training set) with the image i's
+        // local GP posterior (fit on its K-nearest-EMD training
+        // subset) using precision-weighted Bayesian mixing. No tuning
+        // knob: sparse local data -> high local variance -> the
+        // global posterior dominates the pool. Rich local data ->
+        // low local variance -> local dominates. Reduces to the
+        // global GP when no per-image GP exists for i, and to the
+        // local GP when global variance is huge (degenerate cold
+        // start). Energy and gradient pool with the same scalar
+        // precision weights.
+        auto useLocal = [&](int i) {
+            return session && i >= 0 &&
+                   i < static_cast<int>(session->image_gps.size()) &&
+                   session->image_gps[i] &&
+                   static_cast<int>(session->image_training_obs[i].E.rows())
+                       >= session->min_per_image_n_train;
         };
-        auto varianceAt = [&](int /*i*/, gpr::Observation& pt) {
-            if (session) session->ensureSingletonForGlobal();
-            gp.calculateVarianceDispatched(pt);
+
+        auto predictAt = [&](int i, gpr::Observation& pt) {
+            if (!session || !useLocal(i)) {
+                if (session) session->ensureSingletonForGlobal();
+                gp.calculatePotentialDispatched(pt);
+                return;
+            }
+            // Global potential + variance.
+            gpr::Observation pg = pt;
+            session->ensureSingletonForGlobal();
+            gp.calculatePotentialDispatched(pg);
+            gpr::Observation vg = pt;
+            gp.calculateVarianceDispatched(vg);
+            // Local potential + variance.
+            gpr::Observation pl = pt;
+            session->ensureSingletonForImage(i);
+            session->image_gps[i]->calculatePotentialDispatched(pl);
+            gpr::Observation vl = pt;
+            session->image_gps[i]->calculateVarianceDispatched(vl);
+
+            const double sg2 = (vg.E.size() > 0 && std::isfinite(vg.E(0, 0)))
+                                   ? std::max(std::abs(vg.E(0, 0)), 1e-12)
+                                   : std::numeric_limits<double>::infinity();
+            const double sl2 = (vl.E.size() > 0 && std::isfinite(vl.E(0, 0)))
+                                   ? std::max(std::abs(vl.E(0, 0)), 1e-12)
+                                   : std::numeric_limits<double>::infinity();
+            const double wg = 1.0 / sg2;
+            const double wl = 1.0 / sl2;
+            const double wsum = wg + wl;
+            if (!(wsum > 0.0) || !std::isfinite(wsum)) {
+                pt = pg;
+                return;
+            }
+            pt.E.resize(1, 1);
+            pt.E(0, 0) = (wg * pg.E(0, 0) + wl * pl.E(0, 0)) / wsum;
+            if (pg.G.size() > 0 && pl.G.size() > 0 &&
+                pg.G.cols() == pl.G.cols()) {
+                pt.G.resize(1, pg.G.cols());
+                for (Eigen::Index j = 0; j < pg.G.cols(); ++j) {
+                    pt.G(0, j) =
+                        (wg * pg.G(0, j) + wl * pl.G(0, j)) / wsum;
+                }
+            } else if (pg.G.size() > 0) {
+                pt.G = pg.G;
+            }
+        };
+        auto varianceAt = [&](int i, gpr::Observation& pt) {
+            if (!session || !useLocal(i)) {
+                if (session) session->ensureSingletonForGlobal();
+                gp.calculateVarianceDispatched(pt);
+                return;
+            }
+            gpr::Observation vg = pt;
+            session->ensureSingletonForGlobal();
+            gp.calculateVarianceDispatched(vg);
+            gpr::Observation vl = pt;
+            session->ensureSingletonForImage(i);
+            session->image_gps[i]->calculateVarianceDispatched(vl);
+            // Pooled variance under precision-weighted mixing:
+            // 1/sigma_pooled^2 = 1/sigma_g^2 + 1/sigma_l^2.
+            const double sg2 = (vg.E.size() > 0 && std::isfinite(vg.E(0, 0)))
+                                   ? std::max(std::abs(vg.E(0, 0)), 1e-12)
+                                   : std::numeric_limits<double>::infinity();
+            const double sl2 = (vl.E.size() > 0 && std::isfinite(vl.E(0, 0)))
+                                   ? std::max(std::abs(vl.E(0, 0)), 1e-12)
+                                   : std::numeric_limits<double>::infinity();
+            const double inv_sum = 1.0 / sg2 + 1.0 / sl2;
+            pt.E.resize(1, 1);
+            pt.E(0, 0) = (inv_sum > 0.0 && std::isfinite(inv_sum))
+                             ? 1.0 / inv_sum
+                             : sg2;
         };
 
         // Initial training set: include the just-evaluated endpoints
