@@ -1213,27 +1213,55 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
 
-        // Barrier from the convergence-gate's stored oracle data.
+        // Barrier from the convergence-gate's stored oracle data,
+        // plus a single saddle-image oracle when needed.
         //
         // The convergence gate oracle-evaluates worst_idx every outer
         // iter (the oracle() call above stores true E + G into
-        // path.image(worst_idx)). When the run converges, worst_idx is
-        // the saddle -- in Phase 2 it is the latched climbing image --
-        // and path.image(converged_worst_idx) already carries that
-        // image's true-PES energy at its converged position. So the
-        // barrier needs NO recompute: it is read from the data the
-        // gate already produced. The endpoints carry true energies
-        // from the cold-start endpoint evaluation. A separate
-        // re-evaluation of every intermediate (the old validation
-        // pass) would re-derive data we already have.
+        // path.image(worst_idx)). In Phase 2 worst_idx is the latched
+        // climbing image = the highest-energy image, so the converged
+        // worst_idx already carries the saddle's true-PES energy and
+        // the barrier needs no recompute.
+        //
+        // In a Phase-1 convergence (the chain force fell everywhere
+        // below tol before the climbing image ever activated),
+        // worst_idx is the IMSPE / max-variance acquisition pick --
+        // NOT the highest-energy image. Reading the barrier off that
+        // image gives a value unrelated to the saddle (observed
+        // baker_04_ch3o: 0.006 eV vs the true ~2 eV). So when the
+        // GP-predicted highest-energy image differs from the oracled
+        // worst_idx, evaluate that one image on the true PES -- a
+        // single oracle call, not the full n_im re-evaluation of the
+        // old validation pass.
         //
         // Non-converged runs (hit max_outer_iter) have no oracled
         // saddle; fall back to the GP-predicted highest-energy image
-        // so a best-effort barrier is still reported. The run did not
-        // converge, so that barrier is advisory regardless.
+        // for a best-effort advisory barrier.
         path.computeNEBForces();
-        if (result.converged && converged_worst_idx >= 0) {
-            result.max_energy_image = converged_worst_idx;
+        if (result.converged) {
+            const int gp_max_idx = path.highestEnergyImageIndex();
+            if (converged_worst_idx >= 0 &&
+                gp_max_idx == converged_worst_idx) {
+                // Saddle already carries true-PES energy from the gate.
+                result.max_energy_image = converged_worst_idx;
+            } else if (gp_max_idx > 0 &&
+                       gp_max_idx < path.numImages() - 1) {
+                // Phase-1 case: oracle the highest-energy image once so
+                // the reported barrier is true-PES.
+                const Eigen::VectorXd saddle_pos =
+                    path.image(gp_max_idx).positions;
+                auto [e_saddle, g_saddle] = oracle(saddle_pos);
+                result.oracle_calls++;
+                result.oracle_calls_validation++;
+                path.image(gp_max_idx).energy = e_saddle;
+                path.image(gp_max_idx).gradient = g_saddle;
+                path.image(gp_max_idx).evaluated = true;
+                result.max_energy_image = gp_max_idx;
+            } else {
+                result.max_energy_image =
+                    (converged_worst_idx >= 0) ? converged_worst_idx
+                                               : gp_max_idx;
+            }
         } else {
             result.max_energy_image = path.highestEnergyImageIndex();
         }
