@@ -270,6 +270,62 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     return global_sq;
 }
 
+/// Distributed bilinear form M = (L^{-1} KK)^T (L^{-1} KK).
+///
+/// Given the lower Cholesky factor L of the training kernel K (m x m,
+/// scattered into the ScalapackState cache on first use, reused on
+/// subsequent calls) and a distributed cross-covariance buffer KK_dist
+/// (m x ncols, block-cyclic with descriptor desc_kk), returns the small
+/// ncols x ncols matrix M = (L^{-1} KK)^T (L^{-1} KK).
+///
+/// Used by GaussianProcessRegression::calculateChainPosteriorCovariance
+/// to compute the posterior covariance between query points:
+///     K_post(i, j) = K_qq(i, j) - M(i, j),
+/// since K^{-1} = L^{-T} L^{-1} so KK^T K^{-1} KK = (L^{-1} KK)^T
+/// (L^{-1} KK).
+///
+/// Implementation:
+///   1) one in-place pdtrsm (L Y = KK, solving for Y = L^{-1} KK
+///      distributed in b_buf);
+///   2) gather Y to a local m x ncols EigenMatrix on every rank
+///      (ScalapackState::gather is the existing one-shot collective);
+///   3) compute M = Y^T Y locally on every rank (identical result
+///      across ranks since Y is replicated; matches the existing
+///      "replicated small output" pattern used elsewhere in this
+///      backend, see solve_mat in ScalapackPDPotrfInverse).
+///
+/// No duplicate forward solve, no caches hiding allreduces -- only the
+/// existing L cache (which is already reused across the variance and
+/// IMSPE paths) and the standard scatter/gather collectives.
+inline EigenMatrix forward_solve_mat_bilinear_distributed(
+    const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b,
+    int m, int ncols)
+{
+    auto& st = ScalapackState::instance();
+
+    if (!st.has_cached_L() || st.cached_n() != m) {
+        requireRebuildableDenseL(
+            L, m, "forward_solve_mat_bilinear_distributed");
+        int desc[9];
+        std::vector<double> Lbuf = st.scatter(L, m, m, desc);
+        st.cache_L(std::move(Lbuf), desc, m);
+    }
+
+    int one = 1;
+    double alpha = 1.0;
+    int local_desc_b[9];
+    std::copy_n(desc_b, 9, local_desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
+            st.cached_L(), &one, &one, st.cached_L_desc(),
+            b_buf.data(), &one, &one, local_desc_b);
+
+    // Gather Y = L^{-1} KK back to a local EigenMatrix on every rank.
+    // Y has shape (m, ncols); for typical training sizes (m ~ 100-500)
+    // and query sizes (ncols ~ 20-100) the local copy is < 400 KB.
+    EigenMatrix Y = st.gather(b_buf.data(), local_desc_b, m, ncols);
+    return Y.transpose() * Y;
+}
+
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     const EigenMatrix& L, std::vector<double> b_buf,
     const int* desc_b, int m, int ncols)
