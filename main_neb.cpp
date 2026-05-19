@@ -100,6 +100,7 @@ struct CliArgs {
     bool use_idpp = true;                  // --idpp
     bool use_sidpp = false;                // --sidpp (sequential IDPP)
     double sidpp_alpha = 0.33;             // --sidpp-alpha
+    bool use_geometric_spring = false;     // --geometric-spring
     int evals_per_iter = 1;                // --oie-evals
     unsigned int seed = 42;                // --seed
     const char* output = "gpr_neb_out.h5"; // --output
@@ -199,6 +200,8 @@ CliArgs parseCli(int argc, char** argv)
             a.use_sidpp = bopt(next("--sidpp"));
         else if (std::strcmp(argv[i], "--sidpp-alpha") == 0)
             a.sidpp_alpha = std::atof(next("--sidpp-alpha"));
+        else if (std::strcmp(argv[i], "--geometric-spring") == 0)
+            a.use_geometric_spring = bopt(next("--geometric-spring"));
         else if (std::strcmp(argv[i], "--oie-evals") == 0)
             a.evals_per_iter = std::atoi(next("--oie-evals"));
         else if (std::strcmp(argv[i], "--seed") == 0)
@@ -580,6 +583,7 @@ int main(int argc, char** argv)
     config.use_idpp = cli.use_idpp;
     config.use_sidpp = cli.use_sidpp;
     config.sidpp_alpha = cli.sidpp_alpha;
+    config.use_geometric_spring = cli.use_geometric_spring;
     config.evals_per_iter = cli.evals_per_iter;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
