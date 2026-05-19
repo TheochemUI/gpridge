@@ -798,32 +798,109 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_chain_var = per_image_var[i];
                     }
                 }
-                // UCB-on-NEB-force acquisition: score image i by
-                //   F_NEB(i).norm() + kappa * sigma_triplet(i)
-                // where sigma_triplet aggregates the predictive
-                // posterior variance over the (i-1, i, i+1) triplet.
-                // With kappa = 0 this is pure exploitation
-                // (max-NEB-force, the saddle-finding criterion).
-                // With kappa large this falls back to the pure
-                // variance picker. The CatLearn BOCalculator
-                // (Garrido-Torres 2019) uses an analogous UCB
-                // formulation; ours adds the triplet aggregation
-                // for spatial coherence.
+                // Phase 1 acquisition dispatch. config.acquisition
+                // selects one of (UCB / IMSPE-approx / EI / MaxVar /
+                // ThompsonSampling). The UCB default mirrors the
+                // CatLearn BOCalculator with our triplet aggregation
+                // for spatial coherence. IMSPE-approx is Sacks 1989
+                // /R&W \S 5.4.2 expected-variance-reduction using
+                // the prior kernel as a cheap proxy for posterior
+                // cross-covariance (exact posterior cross-cov needs
+                // L^{-1} k(X, x_*) which is not yet exposed by the
+                // GP class). EI is the saddle-finding analytic
+                // acquisition (mu - mu_best) Phi(z) + sigma phi(z).
                 double best_score = -std::numeric_limits<double>::infinity();
                 const double kappa = config.ucb_kappa;
-                for (int i = 1; i < n_im - 1; ++i) {
-                    const double v_minus =
-                        (i - 1 >= 1) ? per_image_var[i - 1] : 0.0;
-                    const double v_plus =
-                        (i + 1 <= n_im - 2) ? per_image_var[i + 1] : 0.0;
-                    const double v_triplet =
-                        per_image_var[i] + v_minus + v_plus;
-                    const double f_neb = path.nebForce(i).norm();
-                    const double score =
-                        f_neb + kappa * std::sqrt(std::max(0.0, v_triplet));
-                    if (std::isfinite(score) && score > best_score) {
-                        best_score = score;
-                        max_var_idx = i;
+                const double sigma_n_sq = 1e-6;
+                if (config.acquisition == AcquisitionType::IMSPE) {
+                    // Score(i) = sum_j k(x_i, x_j)^2 * var(j) /
+                    //            (var(i) + sigma_n^2).
+                    // Kernel-weighted IMSPE proxy: high score when
+                    // image i is similar (in kernel) to high-
+                    // variance neighbours. Bandwidth from median
+                    // pairwise chain distance (Silverman 1986).
+                    std::vector<double> pair_d;
+                    pair_d.reserve(n_im * n_im / 2);
+                    for (int a = 1; a < n_im - 1; ++a) {
+                        for (int b = a + 1; b < n_im - 1; ++b) {
+                            const double d =
+                                (path.image(a).positions
+                                 - path.image(b).positions).norm();
+                            if (std::isfinite(d)) pair_d.push_back(d);
+                        }
+                    }
+                    double bw = 1.0;
+                    if (!pair_d.empty()) {
+                        std::sort(pair_d.begin(), pair_d.end());
+                        bw = pair_d[pair_d.size() / 2];
+                        if (!(bw > 0.0)) bw = 1.0;
+                    }
+                    const double inv_2bw2 = 1.0 / (2.0 * bw * bw);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        double s = 0.0;
+                        for (int j = 1; j < n_im - 1; ++j) {
+                            const double d =
+                                (path.image(i).positions
+                                 - path.image(j).positions).norm();
+                            const double k_ij = std::exp(-d * d * inv_2bw2);
+                            s += k_ij * k_ij * per_image_var[j];
+                        }
+                        const double denom = per_image_var[i] + sigma_n_sq;
+                        const double score =
+                            (denom > 0.0) ? s / denom : 0.0;
+                        if (std::isfinite(score) && score > best_score) {
+                            best_score = score;
+                            max_var_idx = i;
+                        }
+                    }
+                } else if (config.acquisition ==
+                           AcquisitionType::ExpectedImprovement) {
+                    // EI(i) = (mu_i - mu_best) * Phi(z_i)
+                    //         + sigma_i * phi(z_i)
+                    // z_i = (mu_i - mu_best) / sigma_i.
+                    // mu_i = path.image(i).energy (post-inner-relax GP
+                    // posterior mean); mu_best = max over chain.
+                    double mu_best = -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (path.image(i).energy > mu_best)
+                            mu_best = path.image(i).energy;
+                    }
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const double mu = path.image(i).energy;
+                        const double sigma =
+                            std::sqrt(std::max(0.0, per_image_var[i]));
+                        if (!(sigma > 0.0)) continue;
+                        const double z = (mu - mu_best) / sigma;
+                        // Standard-normal cdf via erfc; pdf via the
+                        // exp(-z^2/2)/sqrt(2 pi) closed form.
+                        const double Phi =
+                            0.5 * std::erfc(-z / std::sqrt(2.0));
+                        const double phi =
+                            std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
+                        const double score =
+                            (mu - mu_best) * Phi + sigma * phi;
+                        if (std::isfinite(score) && score > best_score) {
+                            best_score = score;
+                            max_var_idx = i;
+                        }
+                    }
+                } else {
+                    // Default UCB: F_NEB(i) + kappa * sigma_triplet(i).
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const double v_minus =
+                            (i - 1 >= 1) ? per_image_var[i - 1] : 0.0;
+                        const double v_plus =
+                            (i + 1 <= n_im - 2) ? per_image_var[i + 1] : 0.0;
+                        const double v_triplet =
+                            per_image_var[i] + v_minus + v_plus;
+                        const double f_neb = path.nebForce(i).norm();
+                        const double score =
+                            f_neb + kappa
+                                        * std::sqrt(std::max(0.0, v_triplet));
+                        if (std::isfinite(score) && score > best_score) {
+                            best_score = score;
+                            max_var_idx = i;
+                        }
                     }
                 }
             }
