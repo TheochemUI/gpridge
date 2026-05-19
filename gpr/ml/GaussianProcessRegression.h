@@ -596,6 +596,26 @@ public:
     /// AcquisitionStrategy consumers call this to respect the CLI flag.
     void calculateVarianceDispatched(Observation& image1);
 
+    /// Compute the energy-channel posterior covariance matrix between a
+    /// set of query positions (typically NEB chain images):
+    ///     K_post(i, j) = k(q_i, q_j) - k(q_i, X)^T K^{-1} k(X, q_j),
+    /// returned as a small N_q x N_q EigenMatrix on every rank. Uses the
+    /// existing distributed Cholesky factor L (stored in ScalapackState's
+    /// cache, same as the variance path) so no extra factorisation work
+    /// is performed. The query side is energy-channel only (one row per
+    /// image, channel index 0); gradient channels of the query are NOT
+    /// included. Used by the IMSPE acquisition picker
+    /// (Sacks 1989 / R&W Sec 5.4.2), which scores image i by
+    ///     Score(i) = Sum_j K_post(i, j)^2 / (K_post(i, i) + sigma_n^2)
+    /// and picks the image whose oracle observation maximally reduces
+    /// summed chain posterior variance.
+    ///
+    /// Sympy-verified that K_post matches the actual posterior variance
+    /// reduction after rank-1 K augmentation (zero residual to numeric
+    /// precision); see /tmp/imspe_check.py.
+    void calculateChainPosteriorCovariance(const EigenMatrix& positions,
+                                           EigenMatrix& K_post);
+
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced
     /// a defensible MAP estimate.
