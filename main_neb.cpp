@@ -91,12 +91,15 @@ struct CliArgs {
     bool use_mmf = false;                  // --use-mmf
     double mmf_trigger_force = 0.5;        // --mmf-trigger-force
     double mmf_trigger_factor = 3.0;       // --mmf-trigger-factor
-    long mmf_max_steps = 20;               // --mmf-max-steps
+    long mmf_max_steps = 6;                // --mmf-max-steps (refiner
+                                           // budget; see OCINEBConfig)
     long mmf_ci_stability = 3;             // --mmf-ci-stability-count
     double mmf_angle_tol = 0.5;            // --mmf-angle-tol
-    int mmf_max_phases = 20;               // --mmf-max-phases (dimer outer)
+    int mmf_max_phases = 4;                // --mmf-max-phases (dimer outer)
     int mmf_max_inner_iter = 25;           // --mmf-max-inner-iter (dimer inner)
     double mmf_perturb = 0.05;             // --mmf-perturb (A along mode)
+    bool mmf_keep_improving = true;        // --mmf-keep-improving (keep
+                                           // partial burst when force drops)
     bool use_idpp = true;                  // --idpp
     bool use_sidpp = false;                // --sidpp (sequential IDPP)
     double sidpp_alpha = 0.33;             // --sidpp-alpha
@@ -196,6 +199,8 @@ CliArgs parseCli(int argc, char** argv)
             a.mmf_max_inner_iter = std::atoi(next("--mmf-max-inner-iter"));
         else if (std::strcmp(argv[i], "--mmf-perturb") == 0)
             a.mmf_perturb = std::atof(next("--mmf-perturb"));
+        else if (std::strcmp(argv[i], "--mmf-keep-improving") == 0)
+            a.mmf_keep_improving = bopt(next("--mmf-keep-improving"));
         else if (std::strcmp(argv[i], "--idpp") == 0)
             a.use_idpp = bopt(next("--idpp"));
         else if (std::strcmp(argv[i], "--sidpp") == 0)
@@ -670,6 +675,7 @@ int main(int argc, char** argv)
     oci_config.dimer_max_phases = cli.mmf_max_phases;
     oci_config.dimer_max_inner_iter = cli.mmf_max_inner_iter;
     oci_config.perturb_along_tangent = cli.mmf_perturb;
+    oci_config.keep_force_improving_burst = cli.mmf_keep_improving;
 
     auto oci = gpr::neb::runOCINEB(oracle, reactant.positions,
                                    product.positions, cli.n_images, config,

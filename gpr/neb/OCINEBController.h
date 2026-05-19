@@ -78,8 +78,17 @@ struct OCINEBConfig {
     /// the first MMF-eligible NEB outer iter. Default 3.0.
     double trigger_factor = 3.0;
 
-    /// Max dimer iters per MMF burst. Default 20.
-    long max_steps = 20;
+    /// Max dimer iters per MMF burst. Default 6. An MMF burst
+    /// REFINES a near-saddle climbing image -- it is not a
+    /// from-scratch saddle search. The dimer oracles ~once per
+    /// iteration (the per-image GP is data-starved at burst start),
+    /// so a 20-step budget spends ~20 oracle calls and, when the
+    /// burst does not converge, the whole walk is discarded
+    /// (MaxIterations restores the pre-burst CI). 6 steps cap the
+    /// wasted-burst cost; if the dimer cannot refine the saddle in
+    /// 6 steps the chain was not ready and MMF re-fires on a later
+    /// outer iter once the NEB loop has relaxed further.
+    long max_steps = 6;
 
     /// Number of consecutive NEB outer iters the CI image must
     /// stay on the same index BEFORE MMF can fire (eOn's
@@ -99,12 +108,27 @@ struct OCINEBConfig {
     double force_tolerance = 0.05;
 
     /// Per-burst dimer outer-iter cap (passes through to
-    /// AtomicDimer's ~num_bigiter~). Default 20.
-    int dimer_max_phases = 20;
+    /// AtomicDimer's ~num_bigiter~). Default 4: an MMF burst
+    /// refines a near-saddle CI, so it needs a refinement-sized
+    /// phase budget, not the from-scratch saddle-search budget of
+    /// the standalone dimer. See ~max_steps~.
+    int dimer_max_phases = 4;
 
     /// Per-burst dimer inner-iter cap (passes through to
     /// AtomicDimer's ~num_iter~). Default 25.
     int dimer_max_inner_iter = 25;
+
+    /// Keep the dimer's final position when a burst hits the
+    /// step cap (MaxIterations) but the final oracle force is
+    /// strictly lower than the pre-burst force. The legacy
+    /// behaviour unconditionally restored the pre-burst CI on
+    /// MaxIterations -- discarding every oracle call of a burst
+    /// that did make partial progress. The restore exists to
+    /// guard the force-explosion case (observed 4.45 -> 4538
+    /// eV/A), so it is kept whenever the final force is NOT an
+    /// improvement. Default true; set false to recover the
+    /// always-restore behaviour.
+    bool keep_force_improving_burst = true;
 
     /// Optional override for the initial dimer axis. If empty,
     /// uses the cached mode if available, otherwise the path's
