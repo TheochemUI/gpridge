@@ -813,39 +813,36 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const double kappa = config.ucb_kappa;
                 const double sigma_n_sq = 1e-6;
                 if (config.acquisition == AcquisitionType::IMSPE) {
-                    // Score(i) = sum_j k(x_i, x_j)^2 * var(j) /
-                    //            (var(i) + sigma_n^2).
-                    // Kernel-weighted IMSPE proxy: high score when
-                    // image i is similar (in kernel) to high-
-                    // variance neighbours. Bandwidth from median
-                    // pairwise chain distance (Silverman 1986).
-                    std::vector<double> pair_d;
-                    pair_d.reserve(n_im * n_im / 2);
-                    for (int a = 1; a < n_im - 1; ++a) {
-                        for (int b = a + 1; b < n_im - 1; ++b) {
-                            const double d =
-                                (path.image(a).positions
-                                 - path.image(b).positions).norm();
-                            if (std::isfinite(d)) pair_d.push_back(d);
-                        }
-                    }
-                    double bw = 1.0;
-                    if (!pair_d.empty()) {
-                        std::sort(pair_d.begin(), pair_d.end());
-                        bw = pair_d[pair_d.size() / 2];
-                        if (!(bw > 0.0)) bw = 1.0;
-                    }
-                    const double inv_2bw2 = 1.0 / (2.0 * bw * bw);
+                    // Exact IMSPE acquisition (Sacks 1989 / R&W \S 5.4.2).
+                    // Pick the chain image i that maximally reduces summed
+                    // chain posterior variance when oracled:
+                    //   Score(i) = Sum_j K_post(i, j)^2
+                    //              / (K_post(i, i) + sigma_n^2)
+                    // where K_post(i, j) = k(x_i, x_j) - k(x_i, X)^T K^{-1}
+                    // k(X, x_j) is the full posterior cross-covariance,
+                    // computed analytically (no MC, no kernel-cross-cov
+                    // proxy) via calculateChainPosteriorCovariance. The
+                    // method shares the cached distributed Cholesky factor
+                    // with the variance path so no extra factorisation
+                    // happens.
+                    EigenMatrix chain_pos(n_im - 2,
+                                          path.image(0).positions.size());
                     for (int i = 1; i < n_im - 1; ++i) {
+                        chain_pos.row(i - 1) =
+                            path.image(i).positions.transpose();
+                    }
+                    EigenMatrix K_post;
+                    gp.calculateChainPosteriorCovariance(chain_pos, K_post);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const Eigen::Index ki = i - 1;
+                        const double denom =
+                            K_post(ki, ki) + sigma_n_sq;
                         double s = 0.0;
                         for (int j = 1; j < n_im - 1; ++j) {
-                            const double d =
-                                (path.image(i).positions
-                                 - path.image(j).positions).norm();
-                            const double k_ij = std::exp(-d * d * inv_2bw2);
-                            s += k_ij * k_ij * per_image_var[j];
+                            const Eigen::Index kj = j - 1;
+                            const double k_post_ij = K_post(ki, kj);
+                            s += k_post_ij * k_post_ij;
                         }
-                        const double denom = per_image_var[i] + sigma_n_sq;
                         const double score =
                             (denom > 0.0) ? s / denom : 0.0;
                         if (std::isfinite(score) && score > best_score) {
