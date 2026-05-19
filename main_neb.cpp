@@ -507,11 +507,26 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     const double barrier = result.barrier_energy;
     const double n_outer = static_cast<double>(result.outer_iterations);
     const double n_oracle = static_cast<double>(result.oracle_calls);
+    const double n_oracle_endpts =
+        static_cast<double>(result.oracle_calls_endpoints);
+    const double n_oracle_init =
+        static_cast<double>(result.oracle_calls_initial);
+    const double n_oracle_outer =
+        static_cast<double>(result.oracle_calls_outer);
+    const double n_oracle_val =
+        static_cast<double>(result.oracle_calls_validation);
+    const double n_oracle_to_conv =
+        static_cast<double>(result.oracle_calls_to_convergence());
     const double conv = result.converged ? 1.0 : 0.0;
     const double max_idx = static_cast<double>(result.max_energy_image);
     dump.dump("/summary/barrier_eV", &barrier, 1);
     dump.dump("/summary/n_outer_iter", &n_outer, 1);
     dump.dump("/summary/oracle_calls", &n_oracle, 1);
+    dump.dump("/summary/oracle_calls_to_convergence", &n_oracle_to_conv, 1);
+    dump.dump("/summary/oracle_calls_endpoints", &n_oracle_endpts, 1);
+    dump.dump("/summary/oracle_calls_initial", &n_oracle_init, 1);
+    dump.dump("/summary/oracle_calls_outer", &n_oracle_outer, 1);
+    dump.dump("/summary/oracle_calls_validation", &n_oracle_val, 1);
     dump.dump("/summary/converged", &conv, 1);
     dump.dump("/summary/max_energy_image", &max_idx, 1);
 }
@@ -666,8 +681,24 @@ int main(int argc, char** argv)
     std::cout << "Elapsed time: " << elapsed_s << "s\n";
     std::cout << "Outer relaxation iteration: " << result.outer_iterations
               << "\n";
+    // Algorithmic cost-to-convergence: endpoints + initial design +
+    // outer-iter acquisitions + dimer bursts. Excludes the post-
+    // convergence PES validation pass, which only exists so the
+    // reported barrier matches a classical-NEB number on the same
+    // fixture (GP-predicted barriers drift by O(GP fit error)).
+    const int oracle_to_conv = result.oracle_calls_to_convergence() +
+                               oci.dimer_oracle_calls;
     const int total_oracle =
         result.oracle_calls + oci.dimer_oracle_calls;
+    std::cout << "Oracle calls (to convergence): " << oracle_to_conv
+              << "  (endpoints=" << result.oracle_calls_endpoints
+              << ", initial=" << result.oracle_calls_initial
+              << ", outer=" << result.oracle_calls_outer
+              << ", dimer=" << oci.dimer_oracle_calls << ")\n";
+    std::cout << "Oracle calls (with validation): " << total_oracle
+              << "  (validation=" << result.oracle_calls_validation
+              << ")\n";
+    // Back-compat one-liner for downstream parsers.
     std::cout << "Oracle calls: " << total_oracle
               << "  (neb=" << result.oracle_calls
               << ", dimer=" << oci.dimer_oracle_calls << ")\n";
