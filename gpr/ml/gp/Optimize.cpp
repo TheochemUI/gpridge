@@ -557,6 +557,43 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         }
     }
 
+    // Analytic IMSPE-flavoured skip-SCG predicate. Different signal
+    // from the ||H^{-1} g_new|| Mahalanobis-norm predicate above: this
+    // gates on the FIRST-ORDER TAYLOR ESTIMATE of expected reduction
+    // in summed chain posterior variance under one Newton step. The
+    // SymPy proof (python/tests/test_sympy_imspe_scg_skip.py) shows
+    // this is identically zero at theta_MAP and grows quadratically
+    // with ||g_new||; the absolute-variance predicate above does not
+    // have this self-justifying property and was empirically a net
+    // wall loss on PET-MAD (vault: laplace_skip_scg_empirical_loss).
+    //
+    // Requires a query chain (the chain images at which we measure
+    // summed posterior variance) and the LAPLACE-cached H. Off by
+    // default; A/B against the shift-norm predicate above by setting
+    // GPR_OPTIM_IMSPE_SCG_THRESHOLD to a non-zero magnitude in
+    // (per-image-posterior-var units).
+    const char* imspe_skip_env = std::getenv("GPR_OPTIM_IMSPE_SCG_THRESHOLD");
+    const double imspe_skip_threshold =
+        imspe_skip_env ? std::atof(imspe_skip_env) : 0.0;
+    if (imspe_skip_threshold > 0.0 && has_posterior_hessian &&
+        scg_skip_chain_positions_.rows() > 0) {
+        const double delta_v = computeImspeScgSkipExpectedReduction(
+            opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+            scg_skip_chain_positions_);
+        if (std::isfinite(delta_v) && delta_v < imspe_skip_threshold) {
+            if (report_level >= 1) {
+                log_man << "IMSPE skip-SCG: |Delta V|=" << delta_v
+                        << " < " << imspe_skip_threshold
+                        << "; reusing theta_MAP.\n";
+            }
+            return parameters_cf;
+        }
+        if (report_level >= 1) {
+            log_man << "IMSPE skip-SCG: |Delta V|=" << delta_v << " >= "
+                    << imspe_skip_threshold << "; running SCG.\n";
+        }
+    }
+
     // Per-outer-iter training-kernel geometry handle. Built once here and
     // explicitly passed into the inner sweep via the
     // evaluateEnergyAndGradientFromGeometry callback so the inner-iter K
@@ -767,6 +804,168 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
     }
     const Eigen::VectorXd v = L.transpose() * grad_buf;
     return v.norm();
+}
+
+double GaussianProcessRegression::computeImspeScgSkipExpectedReduction(
+    const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
+    const Eigen::VectorXd& opt_y, const EigenMatrix& chain_positions)
+{
+    // The predicate consumes the SymPy-verified Newton-step IMSPE
+    // formula (python/tests/test_sympy_imspe_scg_skip.py)
+    //   Delta V  =  (sum_i grad_theta sigma^2_i)^T u_Newton
+    //            =  -(sum_i grad_theta sigma^2_i)^T H^{-1} g_new
+    //
+    // We evaluate the directional derivative
+    //   D u  V  =  sum_i grad_theta sigma^2_i . u_Newton
+    // via central finite differences along the Newton direction
+    //   u_Newton  =  -H^{-1} g_new
+    // The Newton direction itself is computed from the cached
+    // posterior Cholesky factor (laplace_posterior_->laplace.lScale()
+    // or slice_laplace_state_->hessian_chol_U), so no new H solve is
+    // introduced.
+    //
+    // Cost: two re-decomposition + summed-chain-variance evaluations
+    // at theta_MAP +/- eps * u_Newton, plus one restore-decompose so
+    // downstream callers see theta_MAP again. Each re-decomposition
+    // is the same distributed Cholesky path SCG itself uses, and each
+    // chain-variance evaluation reuses calculateChainPosteriorCovariance.
+    // Both code paths are already ScaLAPACK-distributed; this
+    // predicate does NOT introduce any new rank-local matrix work
+    // outside the existing N x n_chain cross-cov gather.
+    constexpr double kStepFraction = 1e-2;
+    constexpr double kFloorAbs = 1e-8;
+
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (chain_positions.rows() == 0) {
+        return 0.0;
+    }
+
+    // Same Hessian source as the existing ||L^T g_new||_2 predicate:
+    // either laplace_posterior_->laplace.lScale() (L s.t. L L^T = H^{-1})
+    // or slice_laplace_state_->hessian_chol_U inverted on demand.
+    const Eigen::MatrixXd* L_posterior = nullptr;
+    Eigen::MatrixXd L_from_slice;
+    if (laplace_posterior_ && laplace_posterior_->valid) {
+        const Eigen::MatrixXd& L_p =
+            laplace_posterior_->laplace.lScale();
+        if (L_p.size() > 0) {
+            L_posterior = &L_p;
+        }
+    }
+    if (L_posterior == nullptr && slice_laplace_state_ &&
+        slice_laplace_state_->valid &&
+        slice_laplace_state_->hessian_chol_U.size() > 0) {
+        const auto& U = slice_laplace_state_->hessian_chol_U;
+        L_from_slice = U.transpose()
+                           .template triangularView<Eigen::Lower>()
+                           .solve(Eigen::MatrixXd::Identity(U.rows(),
+                                                            U.cols()));
+        L_posterior = &L_from_slice;
+    }
+    if (L_posterior == nullptr) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const Eigen::MatrixXd& L_H = *L_posterior;
+
+    const Eigen::VectorXd theta_map = sexpat_cov_func->combineParameters();
+    if (theta_map.size() != L_H.rows()) {
+        return std::numeric_limits<double>::infinity();
+    }
+
+    // Evaluate g_new at theta_MAP on the augmented training set. The
+    // call sets parameters internally, so restore on exit.
+    double energy_buf = 0.0;
+    Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_map.size());
+    EnergyAndGradient eg(energy_buf, grad_buf);
+    evaluateEnergyAndGradient(theta_map, opt_R_matrix, opt_R_indices, opt_y,
+                              eg);
+    if (!std::isfinite(energy_buf) ||
+        grad_buf.size() != theta_map.size() ||
+        !grad_buf.allFinite()) {
+        // Ensure theta_MAP is the live state before returning.
+        setParameters(theta_map);
+        return std::numeric_limits<double>::infinity();
+    }
+
+    // Newton step: u_Newton = -H^{-1} g_new = -L_H L_H^T g_new.
+    const Eigen::VectorXd L_grad = L_H.transpose() * grad_buf;
+    const Eigen::VectorXd u_newton = -(L_H * L_grad);
+    const double u_norm = u_newton.norm();
+    if (!std::isfinite(u_norm) || u_norm <= kFloorAbs) {
+        setParameters(theta_map);
+        return 0.0;
+    }
+
+    // Step size for the central-difference probe. Use a fraction of
+    // ||theta_MAP|| (or kFloorAbs if theta_MAP is at the origin) so
+    // the probe lives inside the Taylor radius of theta_MAP.
+    const double theta_norm = theta_map.norm();
+    const double eps_step =
+        kStepFraction * std::max(theta_norm, kFloorAbs) / u_norm;
+
+    // Evaluate summed chain posterior variance at the current
+    // parameters via calculateChainPosteriorCovariance. Returns
+    // sum_i K_post(i, i) - this is the sigma^2 chain trace (function
+    // posterior variance; the observation variance adds a constant
+    // sigma_n^2 per image which cancels under finite differences).
+    auto summed_chain_variance = [&]() -> double {
+        EigenMatrix K_post;
+        try {
+            calculateChainPosteriorCovariance(chain_positions, K_post);
+        } catch (...) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        double trace = 0.0;
+        for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+            trace += K_post(i, i);
+        }
+        return trace;
+    };
+
+    auto re_decompose_with_theta = [&](const Eigen::VectorXd& theta) -> bool {
+        setParameters(theta);
+        return decomposeCovarianceMatrix(R_matrix, R_indices);
+    };
+
+    // theta_MAP + eps * u_Newton
+    Eigen::VectorXd theta_plus = theta_map + eps_step * u_newton;
+    if (!re_decompose_with_theta(theta_plus)) {
+        // restore
+        setParameters(theta_map);
+        decomposeCovarianceMatrix(R_matrix, R_indices);
+        return std::numeric_limits<double>::infinity();
+    }
+    const double V_plus = summed_chain_variance();
+
+    // theta_MAP - eps * u_Newton
+    Eigen::VectorXd theta_minus = theta_map - eps_step * u_newton;
+    if (!re_decompose_with_theta(theta_minus)) {
+        setParameters(theta_map);
+        decomposeCovarianceMatrix(R_matrix, R_indices);
+        return std::numeric_limits<double>::infinity();
+    }
+    const double V_minus = summed_chain_variance();
+
+    // Restore theta_MAP before returning so subsequent SCG /
+    // predictions see a consistent state.
+    setParameters(theta_map);
+    decomposeCovarianceMatrix(R_matrix, R_indices);
+
+    if (!std::isfinite(V_plus) || !std::isfinite(V_minus)) {
+        return std::numeric_limits<double>::infinity();
+    }
+
+    // Directional derivative of V in direction u_Newton at theta_MAP.
+    const double dV_du = (V_plus - V_minus) / (2.0 * eps_step);
+    // Delta V_estimate = dV/du . (Newton step magnitude). The Newton
+    // step magnitude in direction u_Newton is exactly 1 (u_Newton is
+    // already -H^{-1} g_new, not normalised), so |Delta V| = |dV_du|.
+    if (!std::isfinite(dV_du)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return std::abs(dV_du);
 }
 
 void GaussianProcessRegression::updateModelWithFullData(

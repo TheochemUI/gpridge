@@ -1077,7 +1077,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             gp.setHyperparameters(training_obs, atoms_config,
                                   reinit_hyperparams, reinit_hyperparams,
                                   reinit_hyperparams);
+            // Hand the GP the current intermediate-image chain so the
+            // analytic IMSPE skip-SCG predicate (gated by
+            // GPR_OPTIM_IMSPE_SCG_THRESHOLD) can probe summed chain
+            // variance reduction along the Newton step on NLML. The
+            // setter is a small EigenMatrix copy; the predicate
+            // itself only runs when both the env var is set and the
+            // LAPLACE Hessian is cached.
+            {
+                const int n_im_local = path.numImages();
+                if (n_im_local > 2) {
+                    EigenMatrix chain_pos(n_im_local - 2,
+                                          path.image(0).positions.size());
+                    for (int i = 1; i < n_im_local - 1; ++i) {
+                        chain_pos.row(i - 1) =
+                            path.image(i).positions.transpose();
+                    }
+                    gp.setScgSkipChainPositions(chain_pos);
+                } else {
+                    gp.clearScgSkipChainPositions();
+                }
+            }
             gp.optimize(training_obs);
+            gp.clearScgSkipChainPositions();
 
             // ---- Convergence check (Acq. 2: variance + force) -----------
             //
