@@ -33,6 +33,13 @@ enum class AcquisitionType {
     MaxForce,           // Select image with highest NEB force
     UCB,                // Upper confidence bound: |F| + kappa * sigma_perp
     ThompsonSampling,   // Sample from GP posterior, select max |F|
+    IMSPE,              // Integrated mean squared prediction error
+                        // reduction (Sacks 1989, R&W §5.4.2). Pick the
+                        // chain image whose oracle observation maximally
+                        // reduces summed chain posterior variance.
+    ExpectedImprovement, // EI for argmax-E saddle finding (R&W §5.4.1).
+                         // Picks the chain image with the highest
+                         // (mu - mu_best) Phi(z) + sigma phi(z).
 };
 
 /**
