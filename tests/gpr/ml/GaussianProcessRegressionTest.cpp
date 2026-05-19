@@ -1087,6 +1087,118 @@ TEST_F(GaussianProcessRegressionTest,
     }
 }
 
+// Cross-validate calculateChainPosteriorCovariance against the existing
+// calculateVariance path on the diagonal: K_post(i, i) must equal the
+// energy-channel variance at query position i, because both are the
+// closed-form posterior variance k(x_i, x_i) - k(x_i, X)^T K^{-1}
+// k(X, x_i). Sympy-verified that the rank-1 augmentation formula
+// matches (diff = 0); this test confirms the C++ implementation
+// matches the analytic form to numerical precision and that the
+// distributed bilinear-form helper agrees with the variance path.
+TEST_F(GaussianProcessRegressionTest,
+       calculateChainPosteriorCovariance_diagonal_matches_variance)
+{
+    gpr::Observation observation_all;
+    aux::AuxiliaryFunctionality aux_func;
+
+    observation_all.R.resize(2, 6);
+    observation_all.E.resize(1, 2);
+    observation_all.G.resize(2, 6);
+
+    observation_all.R(0, 0) = 8.98237316483057e+000;
+    observation_all.R(0, 1) = 9.93723083577204e+000;
+    observation_all.R(0, 2) = 7.89441632385049e+000;
+    observation_all.R(0, 3) = 7.65248322727496e+000;
+    observation_all.R(0, 4) = 9.95590549457398e+000;
+    observation_all.R(0, 5) = 7.87787958998366e+000;
+
+    observation_all.R(1, 0) = 8.97856277303058e+000;
+    observation_all.R(1, 1) = 9.93211628067229e+000;
+    observation_all.R(1, 2) = 7.89882761414426e+000;
+    observation_all.R(1, 3) = 7.64888749663556e+000;
+    observation_all.R(1, 4) = 9.95517051512886e+000;
+    observation_all.R(1, 5) = 7.87274215046670e+000;
+
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    const double sigma2 = 1e-9;
+    this->getLikGaussian().setSigma2(sigma2);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    const double magnSigma2 = 8.17015647431529e-006;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(magnSigma2);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->setJitterSigma2(0.);
+
+    aux_func.assembleMatrixOfRepetitiveCoordinates(
+        observation_all.R, this->R_matrix, this->R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation_all,
+                                                 this->energy_and_gradient);
+    ASSERT_TRUE(
+        this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices));
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    // Query at the training positions themselves. Energy-channel variance
+    // here should be tiny (cross-cov subtraction recovers known data).
+    gpr::Observation obs_var;
+    obs_var.R = observation_all.R;
+    this->calculateVariance(obs_var);
+
+    // K_post via the new distributed path.
+    gpr::EigenMatrix K_post;
+    this->calculateChainPosteriorCovariance(observation_all.R, K_post);
+
+    ASSERT_EQ(K_post.rows(), observation_all.R.rows());
+    ASSERT_EQ(K_post.cols(), observation_all.R.rows());
+
+    // Symmetry of K_post (closed-form requirement).
+    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+        for (Eigen::Index j = i + 1; j < K_post.cols(); ++j) {
+            EXPECT_NEAR(K_post(i, j), K_post(j, i), 1e-10)
+                << "K_post not symmetric at (" << i << ", " << j << ")";
+        }
+    }
+
+    // Diagonal must equal the energy-channel variance computed by
+    // the existing calculateVariance path. They are both the same
+    // closed-form quantity, computed via different code paths.
+    ASSERT_GE(obs_var.E.size(),
+              static_cast<Eigen::Index>(observation_all.R.rows()));
+    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+        const double v_ref = obs_var.E(0, i);
+        const double v_post = K_post(i, i);
+        EXPECT_NEAR(v_post, v_ref, 1e-9)
+            << "K_post diagonal (" << i << ") = " << v_post
+            << " does not match calculateVariance (" << v_ref << ")";
+    }
+
+    // Positive semidefinite: smallest eigenvalue >= 0 to numeric noise.
+    Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> es(K_post);
+    ASSERT_EQ(es.info(), Eigen::Success);
+    const double min_eig = es.eigenvalues().minCoeff();
+    EXPECT_GE(min_eig, -1e-9)
+        << "K_post not PSD; smallest eigenvalue = " << min_eig;
+}
+
 // Property test for the dimer outer-loop NaN guard. A symmetric LJ-style
 // reference with no saddle, fed into a freshly-initialised GP, produces
 // non-finite curvature on the GP surrogate's directional probes. Without
