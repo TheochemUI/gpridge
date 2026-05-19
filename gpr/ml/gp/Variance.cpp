@@ -143,6 +143,95 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         VarEG_R.data() + n, n, D);
 }
 
+void GaussianProcessRegression::calculateChainPosteriorCovariance(
+    const EigenMatrix& positions, EigenMatrix& K_post)
+{
+    // Energy-channel-only posterior covariance between query rows:
+    //   K_post(i, j) = k(q_i, q_j) - k(q_i, X)^T K^{-1} k(X, q_j)
+    // = K_qq(i, j) - (L^{-1} KK)^T (L^{-1} KK)(i, j)
+    // where L = chol(K_train + noise) and KK = K(X_train, q).
+    //
+    // The query side is energy-channel only: one row per chain image
+    // with channel index 0. The training side keeps its existing
+    // multi-channel layout (energy + per-dim gradient rows).
+    //
+    // Implementation matches the variance path's distributed contract:
+    //   1) Build a tile-aligned (n_chain padded to block_size) query
+    //      matrix R_q with all channel indices = 0.
+    //   2) assembleCrossCovarianceDistributed(R_train, R_q, ...) gives
+    //      KK_dist block-cyclic on the BLACS grid.
+    //   3) Apply training permutation if any (obs-major contract).
+    //   4) forward_solve_mat_bilinear_distributed performs the pdtrsm
+    //      L^{-1} KK then gathers + computes Y^T Y locally.
+    //   5) K_qq is the local prior kernel between query rows.
+    //   6) Subtract and slice down to the real n_chain x n_chain block.
+    //
+    // No new factorisation; reuses the cached L from the variance/
+    // potential paths.
+    const Eigen::Index n_chain = positions.rows();
+    const Eigen::Index D_q = positions.cols();
+    if (n_chain <= 0) {
+        K_post.resize(0, 0);
+        return;
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = linalg::ScalapackState::instance();
+    const Index_t tile_size = static_cast<Index_t>(st.block_size());
+    const Index_t n_pad =
+        (tile_size > 0)
+            ? ((static_cast<Index_t>(n_chain) + tile_size - 1) / tile_size)
+                  * tile_size
+            : static_cast<Index_t>(n_chain);
+#else
+    const Index_t tile_size = 0;
+    const Index_t n_pad = static_cast<Index_t>(n_chain);
+#endif
+
+    // Build R_q (n_pad x (D+1)) with channel index 0 for every row.
+    // Real chain rows go first; padding rows replicate the last real
+    // position (kernel values from the dummy rows are sliced out).
+    EigenMatrix R_q(static_cast<Eigen::Index>(n_pad), D_q + 1);
+    R_q.setZero();
+    for (Eigen::Index r = 0; r < n_pad; ++r) {
+        const Eigen::Index src =
+            (r < n_chain) ? r : (n_chain - 1);
+        R_q.block(r, 0, 1, D_q) = positions.row(src);
+    }
+    Eigen::VectorXd R_q_ind = Eigen::VectorXd::Zero(n_pad);
+
+#ifdef GPR_LINALG_SCALAPACK
+    // Permute training rows into obs-major as the variance path does.
+    EigenMatrix R_train =
+        hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
+    Eigen::VectorXd R_train_ind = hasTrainingPermutation()
+                                      ? permuteTrainingVector(R_indices)
+                                      : R_indices;
+
+    int desc_kk[9];
+    std::vector<double> KK_dist;
+    assembleCrossCovarianceDistributed(R_train, R_q, R_train_ind, R_q_ind,
+                                       KK_dist, desc_kk);
+    const int m_train = static_cast<int>(R_train.rows());
+    EigenMatrix M = linalg::forward_solve_mat_bilinear_distributed(
+        L, std::move(KK_dist), desc_kk, m_train, static_cast<int>(n_pad));
+#else
+    EigenMatrix KK;
+    evaluateCovarianceMatrix(R_matrix, R_q, R_indices, R_q_ind, KK);
+    KK = permuteTrainingRows(KK);
+    EigenMatrix Y = linalg::forward_solve_mat(L, KK);
+    EigenMatrix M = Y.transpose() * Y;
+#endif
+
+    // K_qq prior between the padded chain rows (local).
+    EigenMatrix K_qq;
+    evaluateCovarianceMatrix(R_q, R_q, R_q_ind, R_q_ind, K_qq,
+                             /*serial_per_rank=*/true);
+
+    EigenMatrix K_post_pad = K_qq - M;
+    K_post = K_post_pad.block(0, 0, n_chain, n_chain);
+}
+
 void GaussianProcessRegression::calculatePotentialLocal(
     Observation& image1, const Eigen::VectorXd& alpha_local)
 {
