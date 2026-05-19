@@ -83,7 +83,20 @@ class GPNEB:
 
         # Populated by .run()
         self.converged = False
+        # Aggregate count (back-compat). Equal to
+        #   oracle_calls_endpoints + oracle_calls_initial
+        #   + oracle_calls_outer + oracle_calls_validation.
+        # Use oracle_calls_to_convergence for the algorithmic-cost
+        # number; the validation pass re-evaluates the converged
+        # chain on the PES so the reported barrier matches a
+        # classical-NEB number, but the algorithm already converged
+        # by then so it is not part of cost-to-convergence.
         self.oracle_calls = 0
+        self.oracle_calls_endpoints = 0
+        self.oracle_calls_initial = 0
+        self.oracle_calls_outer = 0
+        self.oracle_calls_validation = 0
+        self.oracle_calls_to_convergence = 0
         self.outer_iterations = 0
         self.max_energy_image = -1
         self.barrier_eV = float("nan")
@@ -217,6 +230,22 @@ class GPNEB:
 
         self.converged = bool(result.converged)
         self.oracle_calls = int(result.oracle_calls)
+        # Split counters: only available on bindings >= the
+        # oracle-bucket split. Old C-API builds (no fields) silently
+        # keep the legacy aggregate in oracle_calls and zero in the
+        # buckets.
+        for _bucket in (
+            "oracle_calls_endpoints",
+            "oracle_calls_initial",
+            "oracle_calls_outer",
+            "oracle_calls_validation",
+            "oracle_calls_to_convergence",
+        ):
+            setattr(
+                self,
+                _bucket,
+                int(getattr(result, _bucket, 0)),
+            )
         self.outer_iterations = int(result.outer_iterations)
         self.max_energy_image = int(result.max_energy_image)
         self.barrier_eV = float(result.barrier_energy)
