@@ -641,6 +641,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         trust.setAtomsConfiguration(atoms_config);
         trust.setDistanceMetric(config.trust_metric);
 
+        // Index of the image the convergence gate last oracled. When
+        // the run converges this is the saddle (in Phase 2 it is the
+        // latched climbing image), and path.image(converged_worst_idx)
+        // already carries that image's TRUE oracle energy + gradient
+        // from the gate evaluation -- no separate validation pass is
+        // needed to get a true-PES barrier.
+        int converged_worst_idx = -1;
+
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v: velocities)
                 v.setZero();
@@ -1115,6 +1123,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (max_chain_var > 0.0 && max_chain_var <= config.unc_convergence);
             if (unc_ok && oracle_force_ok) {
                 result.converged = true;
+                // worst_idx was just oracled this iter (see the
+                // oracle() call above), so path.image(worst_idx)
+                // holds true-PES energy + gradient at its converged
+                // position. Record the index so the post-loop
+                // barrier reads that stored oracle data directly.
+                converged_worst_idx = worst_idx;
                 break;
             }
             // Climb marker latched at Phase-1->2 transition (see
@@ -1199,34 +1213,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
 
-        // Final oracle pass over every intermediate image. The inner
-        // loop overwrites image energies with GP predictions every step,
-        // so without this pass `highestEnergyImageIndex()` would pick
-        // the max GP-predicted image (off by O(GP fit error) from the
-        // real PES) and `barrier_energy` would inherit that bias. The
-        // pass costs one oracle call per intermediate (~n_int more),
-        // which is small relative to the typical total of one oracle per
-        // outer iter accumulated across the run, and it's the only way
-        // to make the reported barrier comparable to the reference eOn
-        // / classical-NEB number on the same fixture.
-        {
-            std::vector<Eigen::VectorXd> final_pts;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                final_pts.push_back(path.image(i).positions);
-            }
-            auto res = parallelEvaluate(final_pts, oracle);
-            for (int i = 0; i < static_cast<int>(final_pts.size()); ++i) {
-                path.image(i + 1).energy = res[i].energy;
-                path.image(i + 1).gradient = res[i].gradient;
-                path.image(i + 1).evaluated = true;
-            }
-            result.oracle_calls += static_cast<int>(final_pts.size());
-            result.oracle_calls_validation +=
-                static_cast<int>(final_pts.size());
-        }
+        // Barrier from the convergence-gate's stored oracle data.
+        //
+        // The convergence gate oracle-evaluates worst_idx every outer
+        // iter (the oracle() call above stores true E + G into
+        // path.image(worst_idx)). When the run converges, worst_idx is
+        // the saddle -- in Phase 2 it is the latched climbing image --
+        // and path.image(converged_worst_idx) already carries that
+        // image's true-PES energy at its converged position. So the
+        // barrier needs NO recompute: it is read from the data the
+        // gate already produced. The endpoints carry true energies
+        // from the cold-start endpoint evaluation. A separate
+        // re-evaluation of every intermediate (the old validation
+        // pass) would re-derive data we already have.
+        //
+        // Non-converged runs (hit max_outer_iter) have no oracled
+        // saddle; fall back to the GP-predicted highest-energy image
+        // so a best-effort barrier is still reported. The run did not
+        // converge, so that barrier is advisory regardless.
         path.computeNEBForces();
-
-        result.max_energy_image = path.highestEnergyImageIndex();
+        if (result.converged && converged_worst_idx >= 0) {
+            result.max_energy_image = converged_worst_idx;
+        } else {
+            result.max_energy_image = path.highestEnergyImageIndex();
+        }
         result.barrier_energy =
             path.image(result.max_energy_image).energy -
             std::min(path.image(0).energy,
