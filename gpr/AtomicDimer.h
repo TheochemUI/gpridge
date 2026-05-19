@@ -669,6 +669,39 @@ public:
         /// 1e-4 -- posterior standard deviation < 1% of signal
         /// standard deviation triggers the GP-only branch.
         double accept_tau_relative = 0.0;
+
+        /// IMSPE soft-skip threshold. When > 0, after the variance
+        /// gate would have fired the oracle (var >= accept_tau), the
+        /// dimer additionally computes an IMSPE score
+        ///   S(x*)  =  sum_h K_post(x*, h)^2
+        ///                  / (K_post(x*, x*) + sigma_n^2)
+        /// over the EMD-filtered recent-query ring buffer (see
+        /// imspe_history_size + imspe_emd_novelty_threshold). The
+        /// oracle is suppressed (GP-mean used in place) when S(x*) <
+        /// imspe_soft_threshold: oracling at x* would not collapse
+        /// summed posterior variance over the dimer's recent novel
+        /// exploration neighborhood. The EMD dedup primary gate still
+        /// catches genuinely redundant candidates. Default 0 leaves
+        /// the soft gate disabled and the behaviour bit-identical to
+        /// the absolute / relative variance gates alone.
+        double imspe_soft_threshold = 0.0;
+
+        /// Maximum size of the EMD-filtered query ring buffer used by
+        /// the IMSPE soft-skip predicate. Smaller -> faster scoring
+        /// but less stable estimates; larger -> better coverage of
+        /// the dimer's exploration neighborhood but quadratic K_post
+        /// cost. Default 16 balances both on PETMAD-scale problems
+        /// where the dimer rarely probes more than a few dozen
+        /// distinct geometries inside one burst.
+        int imspe_history_size = 16;
+
+        /// EMD-distance threshold for admitting a new probe into the
+        /// IMSPE history. Candidates closer than this to any current
+        /// training-set point are degenerate (K_post ~ 0 by training
+        /// data) and would inflate the IMSPE history with
+        /// uninformative entries. Set as a fraction of the GP
+        /// lengthscale or a small absolute number (1e-3 default).
+        double imspe_emd_novelty_threshold = 1e-3;
     };
 
     void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
@@ -709,9 +742,32 @@ public:
     {
         return variance_skipped_accurate_calls_;
     }
+    [[nodiscard]] gpr::Index_t getImspeSoftSkippedCalls() const noexcept
+    {
+        return imspe_soft_skipped_calls_;
+    }
 private:
     VarianceGateConfig variance_gate_{};
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
+    gpr::Index_t imspe_soft_skipped_calls_ = 0;
+    // EMD-filtered ring buffer of recent dimer GP-query points. The
+    // IMSPE soft-skip predicate scores a candidate against this set:
+    // a low score means oracling the candidate would not collapse
+    // summed posterior variance over the dimer's recent novel
+    // exploration neighborhood, so the dimer can fall back to the GP
+    // mean without losing information.
+    Eigen::MatrixXd imspe_query_history_;
+    int imspe_query_history_count_ = 0;
+    int imspe_query_history_head_ = 0;
+    // Returns true if R_query should be soft-skipped: the candidate
+    // is EMD-novel against the training set AND the IMSPE score over
+    // the existing history is below variance_gate_.imspe_soft_threshold.
+    // Also appends R_query to the EMD-filtered ring buffer on accept.
+    // Returns false (do not skip) when the soft gate is disabled, no
+    // history yet, or the candidate fails the EMD novelty check (in
+    // which case the existing variance gate / oracle dispatch handles
+    // it).
+    [[nodiscard]] bool maybeSoftSkipViaImspe(const gpr::Coord& R_query);
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
     // per-call heap allocations for the probe's R / E / G buffers on
