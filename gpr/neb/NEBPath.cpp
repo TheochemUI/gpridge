@@ -208,13 +208,25 @@ void NEBPath::computeNEBForces()
             double grad_parallel = grad.dot(tau);
             Eigen::VectorXd F_perp = -grad + grad_parallel * tau;
 
-            const double k_plus = kSpring(i + 1);
-            const double k_minus = kSpring(i);
             const double d_plus =
                 (images_[i + 1].positions - images_[i].positions).norm();
             const double d_minus =
                 (images_[i].positions - images_[i - 1].positions).norm();
-            const double F_spring = k_plus * d_plus - k_minus * d_minus;
+            double F_spring;
+            if (use_geometric_spring_) {
+                // Geometric (cubic-potential) spring: U_s = (k/3)
+                // sum ||R_{i+1}-R_i||^3 -> F_par = k*(d_n^2 - d_p^2)
+                // tau. Perpendicular cancels exactly; K_eff = 4 k s
+                // scales linearly in image spacing so dense meshes
+                // auto-soften. Uses a SINGLE k (= spring_constant_,
+                // the k_max) instead of the energy-weighted taper.
+                F_spring = spring_constant_ *
+                           (d_plus * d_plus - d_minus * d_minus);
+            } else {
+                const double k_plus = kSpring(i + 1);
+                const double k_minus = kSpring(i);
+                F_spring = k_plus * d_plus - k_minus * d_minus;
+            }
 
             neb_forces_[i] = F_perp + F_spring * tau;
         }
