@@ -311,62 +311,6 @@ public:
         const Eigen::VectorXd& opt_R_indices,
         const Eigen::VectorXd& opt_y);
 
-    /// Analytic IMSPE-flavoured SCG-skip predicate. Returns the
-    /// magnitude of the first-order Taylor estimate of the expected
-    /// reduction in summed chain posterior variance from one Newton
-    /// step on the NLML:
-    ///
-    ///   |Delta V|  =  | (sum_i grad_theta sigma^2_i)^T H^{-1} g_new |
-    ///
-    /// where g_new is the NLML gradient at theta_MAP on the augmented
-    /// training set (same g_new the existing
-    /// computeLaplaceSkipScgShiftNorm path computes) and H is the
-    /// cached NLML Hessian from the LAPLACE / LAPLACE-SLICE arms.
-    ///
-    /// The directional derivative
-    ///   (sum_i grad_theta sigma^2_i)^T u
-    /// is evaluated via central finite differences along the Newton
-    /// direction u = -H^{-1} g_new with two re-decompositions at
-    /// theta_MAP +/- eps * u. Both re-decompositions and both summed
-    /// chain variance evaluations reuse the existing distributed
-    /// Cholesky + calculateChainPosteriorCovariance paths, so the
-    /// predicate is fully ScaLAPACK-parallel; no new rank-local code
-    /// is introduced and the cross-cov work is the same that the
-    /// production variance path already performs.
-    ///
-    /// The state is restored on exit so this method does not perturb
-    /// downstream prediction / SCG state. SymPy verification of the
-    /// underlying formula:
-    /// python/tests/test_sympy_imspe_scg_skip.py (4 tests).
-    ///
-    /// Returns +infinity when no usable H is cached (signal: always
-    /// run SCG). Gated by env GPR_OPTIM_IMSPE_SCG_THRESHOLD in
-    /// Optimize.cpp.
-    [[nodiscard]] double computeImspeScgSkipExpectedReduction(
-        const EigenMatrix& opt_R_matrix,
-        const Eigen::VectorXd& opt_R_indices,
-        const Eigen::VectorXd& opt_y,
-        const EigenMatrix& chain_positions);
-
-    /// Stash the intermediate-image chain positions the IMSPE skip-SCG
-    /// predicate will probe over. The Optimize.cpp dispatch consults
-    /// this matrix; an empty matrix (the default) disables the IMSPE
-    /// predicate even when GPR_OPTIM_IMSPE_SCG_THRESHOLD is set.
-    /// Callers (GPNEB outer loop) install the chain before invoking
-    /// optimize() and clear it on exit.
-    void setScgSkipChainPositions(const EigenMatrix& chain_positions)
-    {
-        scg_skip_chain_positions_ = chain_positions;
-    }
-    void clearScgSkipChainPositions()
-    {
-        scg_skip_chain_positions_.resize(0, 0);
-    }
-    [[nodiscard]] const EigenMatrix& scgSkipChainPositions() const noexcept
-    {
-        return scg_skip_chain_positions_;
-    }
-
     /**
      * @brief Evaluate covariance matrix between two input vectors.
      *
@@ -1409,12 +1353,6 @@ private:
     Eigen::VectorXd inla_warm_theta_;
     Eigen::MatrixXd inla_warm_inverse_hessian_;
     bool inla_warm_valid_ = false;
-
-    // Intermediate-image chain positions the IMSPE skip-SCG predicate
-    // probes over. Installed by callers (GPNEB) via
-    // setScgSkipChainPositions(); empty default disables the IMSPE
-    // predicate path even with GPR_OPTIM_IMSPE_SCG_THRESHOLD set.
-    EigenMatrix scg_skip_chain_positions_;
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 
