@@ -59,6 +59,10 @@ class GPNEB:
         seed: int = 42,
         use_idpp: bool = True,
         verbose: bool = True,
+        acquisition: str = "ucb",
+        geometric_spring: bool = False,
+        use_sidpp: bool = False,
+        sidpp_alpha: float = 0.33,
     ):
         if len(images) < 3:
             raise ValueError(
@@ -80,6 +84,10 @@ class GPNEB:
         self.seed = int(seed)
         self.use_idpp = bool(use_idpp)
         self.verbose = bool(verbose)
+        self.acquisition = str(acquisition).lower()
+        self.geometric_spring = bool(geometric_spring)
+        self.use_sidpp = bool(use_sidpp)
+        self.sidpp_alpha = float(sidpp_alpha)
 
         # Populated by .run()
         self.converged = False
@@ -178,9 +186,37 @@ class GPNEB:
         cfg.has_initial_path = True
         cfg.initial_path = self._initial_path_matrix()
         cfg.use_idpp = False
+        cfg.use_sidpp = self.use_sidpp
+        cfg.sidpp_alpha = self.sidpp_alpha
+        cfg.use_geometric_spring = self.geometric_spring
         cfg.n_atoms = n_atoms
         cfg.seed = self.seed
         cfg.verbose = self.verbose
+        # Map acquisition string -> enum. Late import to avoid a hard
+        # dependency on the nanobind module at construction time.
+        try:
+            from gpr_optim._core import AcquisitionType
+            _acq_map = {
+                "ucb": AcquisitionType.UCB,
+                "maxvar": AcquisitionType.MaxVariance,
+                "max-variance": AcquisitionType.MaxVariance,
+                "max_variance": AcquisitionType.MaxVariance,
+                "maxforce": AcquisitionType.MaxForce,
+                "max-force": AcquisitionType.MaxForce,
+                "max_force": AcquisitionType.MaxForce,
+                "ts": AcquisitionType.ThompsonSampling,
+                "thompson": AcquisitionType.ThompsonSampling,
+                "thompson_sampling": AcquisitionType.ThompsonSampling,
+                "ei": AcquisitionType.ExpectedImprovement,
+                "expected_improvement": AcquisitionType.ExpectedImprovement,
+                "imspe": AcquisitionType.IMSPE,
+            }
+            if self.acquisition in _acq_map:
+                cfg.acquisition = _acq_map[self.acquisition]
+        except (ImportError, AttributeError):
+            # Older binding without AcquisitionType -> leave default
+            # (UCB on the C++ side).
+            pass
         self.gp.chain._apply_to_neb_config(cfg)
 
         R_initial = self.images[0].get_positions().reshape(-1).astype(
