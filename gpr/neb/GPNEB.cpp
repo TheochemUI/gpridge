@@ -1199,17 +1199,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         }
 
-        // Final oracle pass over every intermediate image. The inner
-        // loop overwrites image energies with GP predictions every step,
-        // so without this pass `highestEnergyImageIndex()` would pick
-        // the max GP-predicted image (off by O(GP fit error) from the
-        // real PES) and `barrier_energy` would inherit that bias. The
-        // pass costs one oracle call per intermediate (~n_int more),
-        // which is small relative to the typical total of one oracle per
-        // outer iter accumulated across the run, and it's the only way
-        // to make the reported barrier comparable to the reference eOn
-        // / classical-NEB number on the same fixture.
-        {
+        // Optional final oracle pass over every intermediate image.
+        // The inner loop overwrites image energies with GP predictions
+        // every step, so a pure-GP `highestEnergyImageIndex()` would
+        // pick the max GP-predicted image (off by O(GP fit error)).
+        // The pass re-evaluates all intermediates to make the reported
+        // barrier exactly comparable to a classical-NEB number.
+        //
+        // It is NOT needed for convergence: the outer-loop gate
+        // already evaluates the oracle force at the worst image on
+        // the true PES, and in Phase 2 that image is the latched CI
+        // (= the saddle), so the converged saddle carries a true-PES
+        // energy and gradient. The pass costs ~n_im oracle calls,
+        // which dominates the total on easy/mid systems. Off by
+        // default (config.run_final_validation); when off the barrier
+        // is reported from the converged CI image's true-PES energy.
+        if (config.run_final_validation) {
             std::vector<Eigen::VectorXd> final_pts;
             for (int i = 1; i < path.numImages() - 1; ++i) {
                 final_pts.push_back(path.image(i).positions);
