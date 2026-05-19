@@ -952,44 +952,56 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //     image (use_variance) or max-NEB-force (MAP).
             int worst_idx;
             if (ci_active) {
-                // Phase 2 acquisition: pick the max-variance image in
-                // the CI triplet {CI-1, CI, CI+1}. The previous
-                // pure-CI lock kept oracling the same geometry every
-                // iter; once the global GP pinned at a GP-min trap
-                // (GP says CI relaxed, oracle disagrees) the
-                // redundant samples added no information, SCG could
-                // not move theta, and the chain froze. With the
-                // triplet picker the oracle moves to the neighbour
-                // whose predictive variance is highest when CI's own
-                // neighbourhood is informationally exhausted -- the
-                // GP gets new data NEAR the saddle, the chain
-                // re-relaxes on the augmented surface, and CI shifts
-                // toward the true saddle. CI itself is still in the
-                // triplet so genuine CI-only refinement (the case
-                // where var at CI > var at neighbours) is unchanged.
-                const int ci = (ci_image_idx > 0 &&
-                                ci_image_idx < path.numImages() - 1)
-                                   ? ci_image_idx
-                                   : path.highestEnergyImageIndex();
-                worst_idx = ci;
+                // Phase 2 acquisition: full-chain IMSPE (Sacks 1989 /
+                //   R&W \S 5.4.2 expected-variance-reduction)
+                //     Score(i) = Sum_j K_post(i, j)^2
+                //                / (K_post(i, i) + sigma_n^2)
+                // with K_post computed from the cached distributed
+                // Cholesky (calculateChainPosteriorCovariance). The
+                // previous CI-triplet picker restricted the oracle
+                // to {CI-1, CI, CI+1}; on systems where the chain
+                // had a second-highest-variance image outside the
+                // triplet that image stayed sampled never, so the
+                // GP fit kept dragging CI back to a GP-min trap.
+                // Full-chain IMSPE lets the acquisition reach those
+                // long-range correlated images, which collapses
+                // posterior variance across the whole chain (not
+                // just the saddle pocket) and unblocks Phase 2
+                // convergence. The CI marker itself is reassigned
+                // every outer iter by the climb logic so the
+                // climb-image force gating is unaffected.
+                const int n_im = path.numImages();
+                worst_idx = (ci_image_idx > 0 &&
+                             ci_image_idx < n_im - 1)
+                                ? ci_image_idx
+                                : path.highestEnergyImageIndex();
                 if (use_variance) {
-                    double best_v = -1.0;
-                    for (int di = -1; di <= 1; ++di) {
-                        const int idx = ci + di;
-                        if (idx <= 0 || idx >= path.numImages() - 1) continue;
-                        gpr::Observation probe;
-                        probe.R.resize(1, path.image(idx).positions.size());
-                        for (Eigen::Index j = 0;
-                             j < path.image(idx).positions.size(); ++j) {
-                            probe.R(0, j) = path.image(idx).positions(j);
+                    EigenMatrix chain_pos(n_im - 2,
+                                          path.image(0).positions.size());
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        chain_pos.row(i - 1) =
+                            path.image(i).positions.transpose();
+                    }
+                    EigenMatrix K_post;
+                    gp.calculateChainPosteriorCovariance(chain_pos, K_post);
+                    const double sigma_n_sq = 1e-6;
+                    double best_score =
+                        -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const Eigen::Index ki = i - 1;
+                        const double denom =
+                            K_post(ki, ki) + sigma_n_sq;
+                        double s = 0.0;
+                        for (int j = 1; j < n_im - 1; ++j) {
+                            const Eigen::Index kj = j - 1;
+                            const double k_post_ij = K_post(ki, kj);
+                            s += k_post_ij * k_post_ij;
                         }
-                        varianceAt(idx, probe);
-                        const double v = (probe.E.size() > 0)
-                                             ? std::abs(probe.E(0, 0))
-                                             : 0.0;
-                        if (std::isfinite(v) && v > best_v) {
-                            best_v = v;
-                            worst_idx = idx;
+                        const double score =
+                            (denom > 0.0) ? s / denom : 0.0;
+                        if (std::isfinite(score) && score > best_score) {
+                            best_score = score;
+                            worst_idx = i;
                         }
                     }
                 }
