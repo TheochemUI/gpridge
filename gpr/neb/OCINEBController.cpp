@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <limits>
 
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
@@ -435,18 +436,55 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // satisfying the convergence criterion. The trajectory may have
         // walked far from ~savedPositions~ along a poorly-conditioned
         // mode (observed: 4.45 -> 4538.21 eV/A final force, surrogate
-        // barrier inflating to 55 eV). Restore the pre-burst CI; the
-        // harvested oracle rows already augment ~session.training_obs~
-        // above, so the GP still benefits from the burst's evaluations.
-        path.image(ci_image_idx).positions = savedPositions;
-        path.image(ci_image_idx).evaluated = true;
-        has_cached_mode_ = false;
+        // barrier inflating to 55 eV).
+        //
+        // Whether to keep the partial walk depends on the final force.
+        // The legacy behaviour unconditionally restored the pre-burst
+        // CI -- discarding every oracle call of a burst that did make
+        // partial progress toward the saddle. When
+        // cfg_.keep_force_improving_burst is set (default) and the
+        // dimer's final force is strictly below the pre-burst force,
+        // the burst's geometry IS progress: keep it. The
+        // force-explosion case the restore guards against has a final
+        // force far ABOVE pre_force, so it still restores.
+        const Eigen::VectorXd g_final_maxiter =
+            dimer.getFinalForceAtMidPoint();
+        const double final_force_maxiter =
+            (g_final_maxiter.size() > 0) ? g_final_maxiter.norm()
+                                         : std::numeric_limits<double>::infinity();
+        const bool keep_partial =
+            cfg_.keep_force_improving_burst &&
+            std::isfinite(final_force_maxiter) &&
+            final_force_maxiter < pre_force;
         result.status = MMFStatus::MaxIterations;
-        result.newForce = pre_force;
-        if (isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
-                      << dimer.getIterations() << " >= " << cfg_.max_steps
-                      << "), restored CI position" << std::endl;
+        if (keep_partial) {
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            path.image(ci_image_idx).positions = dimer_final_pos;
+            path.image(ci_image_idx).energy = dimer.getFinalEnergy() + e0;
+            path.image(ci_image_idx).gradient = g_final_maxiter;
+            path.image(ci_image_idx).evaluated = true;
+            has_cached_mode_ = false;
+            result.newForce = final_force_maxiter;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
+                          << dimer.getIterations() << " >= "
+                          << cfg_.max_steps << "), kept partial refinement "
+                          << "(force " << pre_force << " -> "
+                          << final_force_maxiter << ")" << std::endl;
+            }
+        } else {
+            path.image(ci_image_idx).positions = savedPositions;
+            path.image(ci_image_idx).evaluated = true;
+            has_cached_mode_ = false;
+            result.newForce = pre_force;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
+                          << dimer.getIterations() << " >= "
+                          << cfg_.max_steps << "), restored CI position "
+                          << "(force not improved: " << pre_force << " -> "
+                          << final_force_maxiter << ")" << std::endl;
+            }
         }
     } else if (result.alignment < cfg_.angle_tol) {
         // Skipped: dimer converged but the final mode rotated outside
