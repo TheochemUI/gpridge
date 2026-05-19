@@ -396,6 +396,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Oracle calls are distributed; we increment by the number of points
         // evaluated across all ranks.
         result.oracle_calls += 2;
+        result.oracle_calls_endpoints += 2;
     }
 
     const bool uses_one_image_eval =
@@ -413,6 +414,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.image(i + 1).evaluated = true;
         }
         result.oracle_calls += static_cast<int>(intermediates.size());
+        result.oracle_calls_initial +=
+            static_cast<int>(intermediates.size());
     }
 
     // Compute initial NEB forces
@@ -1033,6 +1036,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(worst_idx).positions;
             auto [e_oracle, g_oracle] = oracle(worst_positions);
             result.oracle_calls++;
+            result.oracle_calls_outer++;
             path.image(worst_idx).energy = e_oracle;
             path.image(worst_idx).gradient = g_oracle;
             path.image(worst_idx).evaluated = true;
@@ -1217,6 +1221,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(i + 1).evaluated = true;
             }
             result.oracle_calls += static_cast<int>(final_pts.size());
+            result.oracle_calls_validation +=
+                static_cast<int>(final_pts.size());
         }
         path.computeNEBForces();
 
@@ -1288,6 +1294,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(i + 1).gradient = res[i].gradient;
                 }
                 result.oracle_calls += static_cast<int>(pts.size());
+                result.oracle_calls_outer +=
+                    static_cast<int>(pts.size());
                 break;
             }
 
@@ -1360,6 +1368,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(idx).gradient = res[i].gradient;
                 }
                 result.oracle_calls += static_cast<int>(to_eval.size());
+                result.oracle_calls_outer +=
+                    static_cast<int>(to_eval.size());
                 break;
             }
         }
