@@ -798,7 +798,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_chain_var = per_image_var[i];
                     }
                 }
-                double best_triplet = -1.0;
+                // UCB-on-NEB-force acquisition: score image i by
+                //   F_NEB(i).norm() + kappa * sigma_triplet(i)
+                // where sigma_triplet aggregates the predictive
+                // posterior variance over the (i-1, i, i+1) triplet.
+                // With kappa = 0 this is pure exploitation
+                // (max-NEB-force, the saddle-finding criterion).
+                // With kappa large this falls back to the pure
+                // variance picker. The CatLearn BOCalculator
+                // (Garrido-Torres 2019) uses an analogous UCB
+                // formulation; ours adds the triplet aggregation
+                // for spatial coherence.
+                double best_score = -std::numeric_limits<double>::infinity();
+                const double kappa = config.ucb_kappa;
                 for (int i = 1; i < n_im - 1; ++i) {
                     const double v_minus =
                         (i - 1 >= 1) ? per_image_var[i - 1] : 0.0;
@@ -806,8 +818,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         (i + 1 <= n_im - 2) ? per_image_var[i + 1] : 0.0;
                     const double v_triplet =
                         per_image_var[i] + v_minus + v_plus;
-                    if (v_triplet > best_triplet) {
-                        best_triplet = v_triplet;
+                    const double f_neb = path.nebForce(i).norm();
+                    const double score =
+                        f_neb + kappa * std::sqrt(std::max(0.0, v_triplet));
+                    if (std::isfinite(score) && score > best_score) {
+                        best_score = score;
                         max_var_idx = i;
                     }
                 }
