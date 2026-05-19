@@ -272,11 +272,37 @@ struct GPNEBConfig {
 struct GPNEBResult {
     std::unique_ptr<NEBPath> path;
     bool converged = false;
+    // Aggregate count (kept for back-compat). Equal to
+    //   oracle_calls_endpoints
+    //   + oracle_calls_initial
+    //   + oracle_calls_outer
+    //   + oracle_calls_validation.
+    // Use oracle_calls_to_convergence for the algorithmic-cost number
+    // (excludes the post-convergence PES validation pass).
     int oracle_calls = 0;
+    // Endpoint evaluations (always 2 in standard runs, evaluated once
+    // before the outer loop).
+    int oracle_calls_endpoints = 0;
+    // Initial-design intermediate evaluations (zero for OIE/GP-OIE
+    // modes; n_im-2 for Standard/AIE).
+    int oracle_calls_initial = 0;
+    // Worst-image acquisitions made inside the outer loop. Exactly one
+    // per outer iter in OIE/GP-OIE.
+    int oracle_calls_outer = 0;
+    // Post-convergence full-chain re-evaluation. Cosmetic cost: makes
+    // barrier_energy / max_energy_image PES-true rather than
+    // GP-predicted. NOT part of the algorithmic cost-to-convergence.
+    int oracle_calls_validation = 0;
     int outer_iterations = 0;
     int max_energy_image = 0;
     double barrier_energy = 0.0;
     std::vector<double> max_force_history;
+    // Algorithmic cost: endpoints + initial design + outer-iter
+    // acquisitions. Excludes validation pass.
+    int oracle_calls_to_convergence() const {
+        return oracle_calls_endpoints + oracle_calls_initial +
+               oracle_calls_outer;
+    }
 };
 
 /**
