@@ -1018,6 +1018,131 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     }
 }
 
+bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
+{
+    // Variance gate already decided "fire oracle by default" (caller
+    // contract). The IMSPE soft-skip tightens that decision: if
+    // oracling at R_query would not collapse summed posterior variance
+    // over the dimer's EMD-filtered recent-query history, the new
+    // oracle eval is wasted (the local GP fit will not improve in
+    // any region the dimer cares about). Suppress the oracle and
+    // fall back to the GP mean.
+    if (gpr_model == nullptr) return false;
+    if (!(variance_gate_.imspe_soft_threshold > 0.0)) return false;
+    if (variance_gate_.imspe_history_size <= 0) return false;
+    if (R_query.rows() != 1) return false;
+
+    // EMD novelty check against the training set. We reuse
+    // gpr::Coord-based dist_emd from auxiliary/Distance.h, which is
+    // the same primitive the per-image dedup path uses. A candidate
+    // already close to existing training data is degenerate: the GP
+    // already has near-zero posterior variance there, so the IMSPE
+    // score collapses to a constant and the soft gate has no signal.
+    // Such candidates fall through to the existing variance gate /
+    // oracle dispatch unchanged.
+    const auto& training_R = all_obs.R;
+    if (training_R.rows() > 0) {
+        aux::Distance distance;
+        gpr::Coord R_new_coord = R_query;
+        gpr::Coord R_all_coord = training_R;
+        Eigen::VectorXd dist_vec;
+        distance.dist_emd(R_new_coord, R_all_coord, atoms_config, dist_vec);
+        if (dist_vec.size() == 0) return false;
+        const double min_dist = dist_vec.minCoeff();
+        if (!(min_dist > variance_gate_.imspe_emd_novelty_threshold)) {
+            // Not novel enough relative to training. Let the
+            // standard oracle path decide; EMD dedup elsewhere
+            // catches truly redundant fires.
+            return false;
+        }
+    }
+
+    const int D = static_cast<int>(R_query.cols());
+    const int K = variance_gate_.imspe_history_size;
+
+    // Bootstrap: insufficient history -> can't score yet. Append
+    // R_query to the ring buffer and let the oracle fire normally.
+    // This pays the cost of the first K oracle calls per dimer burst
+    // to seed the soft-gate state.
+    if (imspe_query_history_.cols() != D ||
+        imspe_query_history_.rows() != K) {
+        imspe_query_history_ = Eigen::MatrixXd::Zero(K, D);
+        imspe_query_history_count_ = 0;
+        imspe_query_history_head_ = 0;
+    }
+    auto push_to_history = [&]() {
+        imspe_query_history_.row(imspe_query_history_head_) =
+            R_query.row(0).template cast<double>();
+        imspe_query_history_head_ =
+            (imspe_query_history_head_ + 1) % K;
+        if (imspe_query_history_count_ < K) {
+            ++imspe_query_history_count_;
+        }
+    };
+
+    if (imspe_query_history_count_ < std::min(K, 4)) {
+        push_to_history();
+        return false;
+    }
+
+    // Build (history U R_query) chain matrix and compute K_post via
+    // the existing distributed primitive. K_post is n_chain x n_chain
+    // where n_chain = history_count + 1, with R_query as the LAST
+    // row. The IMSPE score over the history is the standard Sacks
+    // 1989 / R&W 5.4.2 expected-variance-reduction summand:
+    //
+    //   S(R_query) = sum_{h in history} K_post(query, h)^2
+    //                / (K_post(query, query) + sigma_n^2)
+    Eigen::MatrixXd chain_pos(
+        static_cast<Eigen::Index>(imspe_query_history_count_) + 1, D);
+    for (int i = 0; i < imspe_query_history_count_; ++i) {
+        chain_pos.row(i) = imspe_query_history_.row(i);
+    }
+    chain_pos.row(imspe_query_history_count_) =
+        R_query.row(0).template cast<double>();
+
+    gpr::EigenMatrix K_post;
+    try {
+        gpr_model->calculateChainPosteriorCovariance(chain_pos, K_post);
+    } catch (...) {
+        // calculateChainPosteriorCovariance failed (e.g. cached L
+        // mismatch). Bail safely; the standard oracle path runs.
+        push_to_history();
+        return false;
+    }
+    if (K_post.rows() != chain_pos.rows() ||
+        K_post.cols() != chain_pos.rows()) {
+        push_to_history();
+        return false;
+    }
+
+    const Eigen::Index query_idx = chain_pos.rows() - 1;
+    const double sigma_n2 =
+        gpr_model->getLikGaussian().getSigma2();
+    const double denom = K_post(query_idx, query_idx) + sigma_n2;
+    if (!(denom > 0.0)) {
+        push_to_history();
+        return false;
+    }
+    double sum_sq = 0.0;
+    for (Eigen::Index h = 0; h < query_idx; ++h) {
+        const double k_post_qh = K_post(query_idx, h);
+        sum_sq += k_post_qh * k_post_qh;
+    }
+    const double score = sum_sq / denom;
+
+    // Append regardless of skip decision: tracking the dimer's query
+    // trajectory is the whole point of the history. EMD-novelty was
+    // already enforced above, so duplicate entries are bounded.
+    push_to_history();
+
+    if (std::isfinite(score) && score < variance_gate_.imspe_soft_threshold) {
+        ++imspe_soft_skipped_calls_;
+        return true;
+    }
+    return false;
+}
+
 bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
 {
     // Returns true iff the GPR posterior variance at obs.R is below
@@ -1061,7 +1186,22 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     if (variance_probe_scratch_.E.size() == 0) return false;
 
     const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
-    if (var_max >= tau) return false;
+    if (var_max >= tau) {
+        // Variance gate says "fire oracle". Try the IMSPE soft-skip
+        // path: when the candidate is EMD-novel against the training
+        // set AND its IMSPE score over the recent-query ring buffer
+        // is below imspe_soft_threshold, oracling at this point
+        // would not collapse summed variance over the dimer's recent
+        // novel exploration neighborhood. Suppress and use the GP
+        // mean. Disabled by default (imspe_soft_threshold = 0);
+        // identical behaviour to the absolute / relative gate alone
+        // when disabled.
+        if (maybeSoftSkipViaImspe(obs.R)) {
+            calculateApproximatePotential(obs);
+            return true;
+        }
+        return false;
+    }
 
     // GP is confident; install the GPR mean prediction into obs (in
     // place of the true potential call).

@@ -290,6 +290,31 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     dimer.attachExternalGP(attach_gp);
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
+    // Operator-side IMSPE soft-skip predicate. Env-gated and disabled
+    // by default; when set, the dimer scores each variance-gate-fail
+    // candidate against an EMD-filtered ring buffer of recent novel
+    // queries via the existing distributed
+    // calculateChainPosteriorCovariance. Low scores suppress the
+    // oracle call (use GP mean), high scores fire as usual. EMD dedup
+    // remains the primary safety net for redundant samples.
+    if (const char* env =
+            std::getenv("GPR_OPTIM_DIMER_IMSPE_SOFT_THRESHOLD")) {
+        const double thr = std::atof(env);
+        if (thr > 0.0) {
+            atmd::AtomicDimer::VarianceGateConfig vg =
+                dimer.getVarianceGateConfig();
+            vg.imspe_soft_threshold = thr;
+            if (const char* hist_env = std::getenv(
+                    "GPR_OPTIM_DIMER_IMSPE_HISTORY_SIZE")) {
+                vg.imspe_history_size = std::max(1, std::atoi(hist_env));
+            }
+            if (const char* emd_env = std::getenv(
+                    "GPR_OPTIM_DIMER_IMSPE_EMD_NOVELTY")) {
+                vg.imspe_emd_novelty_threshold = std::atof(emd_env);
+            }
+            dimer.setVarianceGateConfig(vg);
+        }
+    }
     pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
     dimer.execute(potential);
 
