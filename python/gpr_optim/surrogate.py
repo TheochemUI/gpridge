@@ -29,6 +29,14 @@ class Surrogate:
     use_psis_laplace: bool = False
     use_psis_deterministic: bool = True
     use_delta_method: bool = False
+    # DELTA-method robustness knobs. The alpha-K Hessian Laplace
+    # correction blows up when the NLML Hessian is ill-conditioned;
+    # delta_uh_min_diag gates the correction off when min(diag(U_H))
+    # falls below it, delta_max_ratio caps per-query delta_var at
+    # this multiple of magnSigma2. Defaults match the C++ side
+    # (1e-6 and 100.0). Set <= 0 to disable each guard.
+    delta_uh_min_diag: float = 1e-6
+    delta_max_ratio: float = 100.0
     rff_features: int = 0
     hyperparameter_mode: str = "scg"
 
@@ -48,12 +56,31 @@ class Surrogate:
 
     # ---- Chain modifiers ----------------------------------------------
 
-    def delta(self) -> "Surrogate":
+    def delta(
+        self,
+        *,
+        uh_min_diag: float | None = None,
+        max_ratio: float | None = None,
+    ) -> "Surrogate":
+        """Enable the alpha-K Hessian Laplace variance correction.
+
+        ``uh_min_diag`` and ``max_ratio`` set the conditioning gate
+        and per-query magnitude cap on the correction; defaults match
+        the C++ defaults (1e-6, 100.0). Pass <= 0 to disable each
+        guard. The defaults are usually sufficient; tighten them
+        (e.g. uh_min_diag=1e-4) on small-N NEB chains where the
+        Hessian is very poorly conditioned.
+        """
         if self.uncertainty_mode != "laplace-slice":
             raise ValueError(
                 "delta() requires Surrogate.laplace_slice() base"
             )
-        return replace(self, use_delta_method=True)
+        kwargs = {"use_delta_method": True}
+        if uh_min_diag is not None:
+            kwargs["delta_uh_min_diag"] = float(uh_min_diag)
+        if max_ratio is not None:
+            kwargs["delta_max_ratio"] = float(max_ratio)
+        return replace(self, **kwargs)
 
     def psis(self, *, deterministic: bool = True) -> "Surrogate":
         if self.uncertainty_mode != "laplace-slice":
@@ -116,6 +143,16 @@ class Surrogate:
         gp.set_use_psis_laplace(self.use_psis_laplace)
         gp.set_use_psis_deterministic_grid(self.use_psis_deterministic)
         gp.set_use_delta_method(self.use_delta_method)
+        # DELTA robustness knobs only meaningful when DELTA itself is
+        # enabled; old binaries without these setters silently no-op.
+        if self.use_delta_method:
+            for attr, value in (
+                ("set_delta_uh_min_diag", self.delta_uh_min_diag),
+                ("set_delta_max_ratio", self.delta_max_ratio),
+            ):
+                setter = getattr(gp, attr, None)
+                if setter is not None:
+                    setter(value)
         gp.set_rff_features_requested(self.rff_features)
         gp.set_hyperparameter_optimization_mode(
             hopt_map[self.hyperparameter_mode]
