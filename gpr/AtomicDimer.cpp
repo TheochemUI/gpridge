@@ -1045,10 +1045,10 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
         aux::Distance distance;
         gpr::Coord R_new_coord = R_query;
         gpr::Coord R_all_coord = training_R;
-        Eigen::VectorXd dist_vec;
-        distance.dist_emd(R_new_coord, R_all_coord, atoms_config, dist_vec);
-        if (dist_vec.size() == 0) return false;
-        const double min_dist = dist_vec.minCoeff();
+        gpr::FieldMatrixd dist_mat;
+        distance.dist_emd(R_new_coord, R_all_coord, atoms_config, dist_mat);
+        if (dist_mat.size() == 0) return false;
+        const double min_dist = dist_mat.minCoeff();
         if (!(min_dist > variance_gate_.imspe_emd_novelty_threshold)) {
             // Not novel enough relative to training. Let the
             // standard oracle path decide; EMD dedup elsewhere
