@@ -1046,12 +1046,36 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     // the entire (n_query x p) system at once: U_H^T U_dummy^T = G^T,
     // i.e. (U_H_lower) X = G^T  -> X has same shape as G^T (p x n_q).
     // Then delta_var(q) = ||X(:, q)||^2.
+    //
+    // Conditioning gate + magnitude cap on the DELTA variance
+    // correction (see GaussianProcessRegression::setDeltaUHMinDiag /
+    // setDeltaMaxRatio docstring). H = U_H^T U_H; min(diag(U_H)) is a
+    // lower bound on sqrt(lambda_min(H)). When that bound is below
+    // delta_uh_min_diag_, H is effectively singular along some theta
+    // direction and the Mahalanobis form g^T H^{-1} g is not a
+    // trustworthy variance estimate -> we leave delta_var = 0 (MAP
+    // variance unchanged downstream). Otherwise compute the
+    // correction and clip per-query to delta_max_ratio_ * magnSigma2
+    // so even a marginal H cannot push the corrected variance past a
+    // physically sensible cap.
     const auto U_H_T_lower =
         state.hessian_chol_U.transpose().template triangularView<Eigen::Lower>();
-    const Eigen::MatrixXd X = U_H_T_lower.solve(G.transpose());  // (p x n_q)
-    Eigen::VectorXd delta_var =
-        X.colwise().squaredNorm().transpose();  // (n_query)
-    delta_var = delta_var.cwiseMax(0.0);
+    Eigen::VectorXd delta_var = Eigen::VectorXd::Zero(n_query);
+    const double min_uh_diag =
+        state.hessian_chol_U.diagonal().cwiseAbs().minCoeff();
+    if (!(delta_uh_min_diag_ > 0.0) || min_uh_diag >= delta_uh_min_diag_) {
+        const Eigen::MatrixXd X =
+            U_H_T_lower.solve(G.transpose());  // (p x n_q)
+        delta_var = X.colwise().squaredNorm().transpose();  // (n_query)
+        delta_var = delta_var.cwiseMax(0.0);
+        if (delta_max_ratio_ > 0.0 && sexpat_cov_func != nullptr) {
+            const double magn = sexpat_cov_func->getMagnSigma2();
+            const double cap = delta_max_ratio_ * std::max(magn, 1e-12);
+            if (std::isfinite(cap)) {
+                delta_var = delta_var.cwiseMin(cap);
+            }
+        }
+    }
 
     // Add delta_var to image1.E (energy variance per atom) and
     // image1.G (gradient variance per atom-component). The gate

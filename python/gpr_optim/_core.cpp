@@ -640,6 +640,15 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::setUseDeltaMethod, "enabled"_a,
            "Enable the analytical INLA-Delta variance estimator (replaces "
            "per-call slice / sampling burst).")
+      .def("set_delta_uh_min_diag",
+           &gpr::GaussianProcessRegression::setDeltaUHMinDiag, "v"_a,
+           "Conditioning gate on the DELTA correction: skip the alpha-K "
+           "Hessian Laplace term when min(diag(U_H)) < v. Default 1e-6; "
+           "<= 0 disables.")
+      .def("set_delta_max_ratio",
+           &gpr::GaussianProcessRegression::setDeltaMaxRatio, "v"_a,
+           "Magnitude cap on the DELTA correction: per-query delta_var "
+           "clipped to v * magnSigma2. Default 100.0; <= 0 disables.")
       .def("set_rff_features_requested",
            &gpr::GaussianProcessRegression::setRFFFeaturesRequested,
            "n_features"_a,

@@ -494,6 +494,42 @@ public:
         return use_delta_method_;
     }
 
+    /// DELTA-method robustness knobs. The alpha-K Hessian Laplace
+    /// correction
+    ///   delta_var(x*)  =  g(x*)^T H^{-1} g(x*)
+    /// where H is the NLML Hessian at theta_MAP, blows up when H is
+    /// ill-conditioned (small min(diag(U_H)) at small training-set
+    /// size). Observed 1e15-1e17 eV^2 on Baker-NEB 01_hcn outer iters
+    /// 0 to 8 vs MAP variance of order 1 eV^2; the pure LAPLACE-SLICE
+    /// arm without DELTA stays bounded. Two complementary guards
+    /// applied inside calculateVarianceLaplaceSliceDelta:
+    ///
+    ///   delta_uh_min_diag : skip the correction (delta_var = 0)
+    ///       when min(diag(U_H)) is below this floor. Default 1e-6.
+    ///       Set <= 0 to disable.
+    ///   delta_max_ratio   : cap per-query delta_var at this multiple
+    ///       of max(magnSigma2, 1e-12). Default 100.0 (cap corrected
+    ///       std dev at ~10x signal std dev). Set <= 0 to disable.
+    ///
+    /// Both default to active; bit-identical to the legacy DELTA path
+    /// when both are set to 0.
+    void setDeltaUHMinDiag(double v) noexcept
+    {
+        delta_uh_min_diag_ = v;
+    }
+    [[nodiscard]] double getDeltaUHMinDiag() const noexcept
+    {
+        return delta_uh_min_diag_;
+    }
+    void setDeltaMaxRatio(double v) noexcept
+    {
+        delta_max_ratio_ = v;
+    }
+    [[nodiscard]] double getDeltaMaxRatio() const noexcept
+    {
+        return delta_max_ratio_;
+    }
+
     /// Random Fourier Features (RFF) layered predict path. Approximates
     /// the SE kernel with D_rff random cosine features, then solves
     /// Bayesian linear regression in the feature space. Per-call predict
@@ -1324,6 +1360,10 @@ private:
     // until the PSIS bench shows a real wall + endpoint win.
     bool use_psis_laplace_ = false;
     bool use_delta_method_ = false;
+    // Conditioning gate + magnitude cap on the DELTA variance
+    // correction. See setDeltaUHMinDiag / setDeltaMaxRatio docstring.
+    double delta_uh_min_diag_ = 1e-6;
+    double delta_max_ratio_ = 100.0;
     [[nodiscard]] bool ensureSliceLaplacePosterior();
     [[nodiscard]] bool ensurePsisLaplacePosterior();
     [[nodiscard]] bool ensureLaplaceDeltaCache();
