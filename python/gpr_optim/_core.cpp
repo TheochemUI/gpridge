@@ -850,6 +850,18 @@ NB_MODULE(_core, m) {
       "Result of a gp_neb run. The .path holds the converged image chain.")
       .def_ro("converged", &gpr::neb::GPNEBResult::converged)
       .def_ro("oracle_calls", &gpr::neb::GPNEBResult::oracle_calls)
+      .def_ro("oracle_calls_endpoints",
+              &gpr::neb::GPNEBResult::oracle_calls_endpoints)
+      .def_ro("oracle_calls_initial",
+              &gpr::neb::GPNEBResult::oracle_calls_initial)
+      .def_ro("oracle_calls_outer",
+              &gpr::neb::GPNEBResult::oracle_calls_outer)
+      .def_ro("oracle_calls_validation",
+              &gpr::neb::GPNEBResult::oracle_calls_validation)
+      .def_prop_ro("oracle_calls_to_convergence",
+                   [](const gpr::neb::GPNEBResult& self) {
+                       return self.oracle_calls_to_convergence();
+                   })
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
