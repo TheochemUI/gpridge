@@ -378,7 +378,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     std::mt19937 rng(config.seed);
     bool ci_active = false;
     int ci_image_idx = -1;  // latched at Phase 1->2 transition
-    int ci_stable_count = 0;  // consecutive iters below activation tol
 
     // Evaluate endpoints (always needed) - parallelized to avoid replication
     {
@@ -744,24 +743,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // phase1_min_iter is kept as a lower bound so degenerate
             // sparse-data force estimates at iter 0 do not fire the
             // gate spuriously.
-            // Stability counter: CI activation requires max_inner
-            // below threshold for ci_stability_iters consecutive
-            // outer iters, not just one. The previous one-shot gate
-            // fired on a transient dip (baker_01_hcn: max_gp_F
-            // bounced 1.14 -> 0.81 -> 0.45 -> 6.76 over outer 37-40;
-            // 0.45 transient activated CI prematurely and the chain
-            // post-CI exploded to oracle_F=1592 by outer=42). Same
-            // pattern in eOn's NEB (climbing_image_converged_only):
-            // CI only when the chain is genuinely converged, not
-            // when it briefly dips below tol.
-            if (max_inner > 0.0 && max_inner < config.ci_activation_tol) {
-                ++ci_stable_count;
-            } else {
-                ci_stable_count = 0;
-            }
             if (config.climbing_image && !ci_active &&
                 outer >= config.phase1_min_iter &&
-                ci_stable_count >= config.ci_stability_iters) {
+                max_inner > 0.0 &&
+                max_inner < config.ci_activation_tol) {
                 ci_active = true;
                 // Latch the CI image at activation. After Phase 1 the
                 // chain is GP-relaxed; the current highest-energy
