@@ -161,12 +161,27 @@ public:
         spring_constant_min_ = k_min;
     }
 
+    /**
+     * @brief Toggle the geometric (cubic-potential) spring on the
+     * intermediate-image NEB force. With geometric=true the parallel
+     * spring force becomes ~F_par = k * (d_n^2 - d_p^2) * tau~
+     * (derived from U = (k/3) sum ||R_{i+1}-R_i||^3); the
+     * perpendicular component cancels exactly under right-triangle
+     * perturbations of dense meshes and ~K_eff = 4 k s~ scales
+     * linearly in spacing. The energy-weighted ~spring_constant_min_~
+     * tapering is ignored when geometric mode is on -- the cubic
+     * potential's natural softening replaces it.
+     */
+    void setGeometricSpring(bool on) { use_geometric_spring_ = on; }
+    bool geometricSpring() const { return use_geometric_spring_; }
+
 private:
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;
     double spring_constant_;     // k_max for the energy-weighted spring
     double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
                                          // to 0.1 * spring_constant_
+    bool use_geometric_spring_ = false;
 
     /**
      * @brief Compute normalized tangent at image i.

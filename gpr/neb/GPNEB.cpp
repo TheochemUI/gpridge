@@ -373,6 +373,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.initializeIDPP(config.n_atoms, false);
         }
     }
+    path.setGeometricSpring(config.use_geometric_spring);
 
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);

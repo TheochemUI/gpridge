@@ -117,6 +117,12 @@ struct GPNEBConfig {
     bool use_idpp = true;
     bool use_sidpp = false;           // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
+    // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
+    // d_p^2)*tau. Perpendicular spring contribution cancels exactly
+    // under transverse perturbations of dense meshes; K_eff = 4 k s
+    // auto-softens dense chains. Lets the GP-NEB use significantly
+    // more images without the small-spacing + stiff-k explosion.
+    bool use_geometric_spring = false;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
     double ucb_kappa = 1.0;
     int evals_per_iter = 1;           // OIE: images per outer iteration
