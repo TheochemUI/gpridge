@@ -762,6 +762,10 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::ci_activation_tol)
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
+      .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)
+      .def_rw("sidpp_alpha", &gpr::neb::GPNEBConfig::sidpp_alpha)
+      .def_rw("use_geometric_spring",
+              &gpr::neb::GPNEBConfig::use_geometric_spring)
       .def_rw("acquisition", &gpr::neb::GPNEBConfig::acquisition)
       .def_rw("ucb_kappa", &gpr::neb::GPNEBConfig::ucb_kappa)
       .def_rw("evals_per_iter", &gpr::neb::GPNEBConfig::evals_per_iter)
