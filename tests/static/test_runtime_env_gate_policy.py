@@ -64,6 +64,7 @@ def test_env_replacements_are_public_parameters():
     ):
         assert getter in loader
 
+    gp_flat = " ".join(gp.split())
     for member in (
         "laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value",
         "use_training_geometry_handle_ = parameters.use_training_geometry_handle.value",
@@ -73,7 +74,7 @@ def test_env_replacements_are_public_parameters():
         "log_training_geometry_ = parameters.log_training_geometry.value",
         "log_rank_block_cholesky_ = parameters.log_rank_block_cholesky.value",
     ):
-        assert member in gp
+        assert member in gp_flat
 
 
 def test_debug_and_linalg_env_replacements_are_public_parameters():
