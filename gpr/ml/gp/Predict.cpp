@@ -261,14 +261,10 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                                          a_unpermuted, EG_R_local);
     const auto _t1 = std::chrono::steady_clock::now();
     {
-        // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6) gated on
-        // GPR_ALPHA_K_GG=1: per-test-point per-pair predict-mean,
-        // bypasses the (D_train x D_test) accumulator sub-block loop.
-        // vissue GPOptim-ukx2; design Alpha_K_Design_2026_05_16.org.
-        // Test: GPOptim-d7rh numerical equivalence harness.
-        static const bool _alpha_k_path =
-            std::getenv("GPR_ALPHA_K_GG") != nullptr;
-        if (_alpha_k_path && sexpat_cov_func) {
+        // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
+        // per-test-point per-pair predict-mean, bypassing the
+        // (D_train x D_test) accumulator sub-block loop.
+        if (use_alpha_k_predict_mean_ && sexpat_cov_func) {
             // R_matrix is the per-observation training matrix with each
             // training POSITION repeated (D + 1) times (one row per
             // energy + per gradient component). Extract the unique

@@ -24,7 +24,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -669,9 +668,7 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     }
 
     if (sexpat_cov_func) {
-        const bool use_laplace_alpha_k =
-            std::getenv("GPR_ALPHA_K_LAPLACE") != nullptr;
-        if (use_laplace_alpha_k) {
+        if (use_alpha_k_laplace_mean_) {
             if (R_matrix.cols() < D || R_matrix.rows() % (D + 1) != 0) {
                 return false;
             }

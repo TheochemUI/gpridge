@@ -169,7 +169,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 | =use_cutlass=                | false   | CUDA/CUTLASS GEMM kernels for rank-local dense products.         |
 | =use_rgpot_metatomic=        | false   | Link the metatomic / PET-MAD potential.                          |
 
-** Runtime environment gates
+** Runtime controls
 :PROPERTIES:
 :CUSTOM_ID: env-gates
 :END:
@@ -178,8 +178,6 @@ Per-process env vars (under =mpirun= use =-x VAR= to propagate):
 
 | Variable                       | Effect                                                                                                         |
 |--------------------------------+----------------------------------------------------------------------------------------------------------------|
-| =GPR_ALPHA_K_GG=               | Enable per-pair early alpha contraction on the predict-mean and predict-gradient kernels (Schmitz/Chmiela JPCL 2022 eq. 6). Saves the O(D^2) inner-block walk per training point. |
-| =GPR_ALPHA_K_LAPLACE=          | Extend the per-pair contraction to the Laplace slice mixture (one folded call per factor sample). Implies =GPR_ALPHA_K_GG=1= on the mean. |
 | =GPR_PROFILE_PREDICT=          | Per-process accumulator timers for the predict-mean hot path. Dumps =[predict-profile] calls=... total=... const=... sexpat=...= at exit. |
 | =GPR_PROFILE_ENERGY_SPLIT=     | Per-process accumulator timers for =evaluateEnergy=.                                                          |
 | =GPR_PROFILE_GRADIENT_SPLIT=   | Per-process accumulator timers for =evaluateGradient= (per-cov-function split).                              |
@@ -188,6 +186,12 @@ Per-process env vars (under =mpirun= use =-x VAR= to propagate):
 | =GPR_SCALAPACK_BLOCK_SIZE=     | Override BLACS block size (default 64).                                                                       |
 | =GPR_SCALAPACK_NPROW=          | Override BLACS process-grid row count. Default is sqrt(P) with a derivative-tile-aware override at P >= 4.    |
 | =GPR_CUTLASS_PLUGIN=           | Path to a CUDA/CUTLASS plugin shared library (when =use_cutlass=true=).                                       |
+
+The Schmitz/Chmiela alpha-K contraction is part of the default prediction path
+for MAP and Laplace-mixture means. Cap'n Proto and nanobind parameter fields
+expose =useAlphaKPredictMean= / =use_alpha_k_predict_mean= and
+=useAlphaKLaplaceMean= / =use_alpha_k_laplace_mean= for explicit fixtures and
+configuration round-trips.
 
 ** Profile harnesses
 :PROPERTIES:
@@ -249,7 +253,7 @@ reference host:
   weight is the =ordered_sum_bcast= deterministic reduction tree; toggling
   =deterministic_reductions=false= drops ~3 seconds and recovers the
   super-linear convergence path).
-- Predict-mean with =GPR_ALPHA_K_GG=1=: =[predict-profile]= cuts =sexpat= from
+- Alpha-K predict-mean: =[predict-profile]= cuts =sexpat= from
   ~15 s to ~0.06 s per saddle search at =np=1= (98% reduction in
   predict-mean CPU; ~25% wall reduction because PET-MAD potential
   evaluations now dominate).

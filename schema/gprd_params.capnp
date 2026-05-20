@@ -75,6 +75,8 @@ struct GprModel {
   gpSigma2 @0 :Float64;
   jitterSigma2 @1 :Float64;
   noiseSigma2 @2 :Float64; # from p.sigma2
+  useAlphaKPredictMean @4 :Bool = true;
+  useAlphaKLaplaceMean @5 :Bool = true;
 
   struct Prior {
     mu @0 :Float64;

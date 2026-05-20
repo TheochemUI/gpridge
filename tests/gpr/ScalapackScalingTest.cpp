@@ -556,22 +556,13 @@ TEST_F(ScalapackScalingTest, LaplaceAlphaKMeanMatchesBlockGeometryPath)
     query.G.resize(1, 6);
     query.G.setZero();
 
-    const char* old_env = std::getenv("GPR_ALPHA_K_LAPLACE");
-    const std::string old_value = old_env != nullptr ? old_env : "";
-
-    unsetenv("GPR_ALPHA_K_LAPLACE");
+    gpr_model.setUseAlphaKLaplaceMean(false);
     gpr::Observation block_geometry = query;
     gpr_model.calculatePotentialDispatched(block_geometry);
 
-    setenv("GPR_ALPHA_K_LAPLACE", "1", 1);
+    gpr_model.setUseAlphaKLaplaceMean(true);
     gpr::Observation alpha_k = query;
     gpr_model.calculatePotentialDispatched(alpha_k);
-
-    if (old_env == nullptr) {
-        unsetenv("GPR_ALPHA_K_LAPLACE");
-    } else {
-        setenv("GPR_ALPHA_K_LAPLACE", old_value.c_str(), 1);
-    }
 
     ASSERT_EQ(alpha_k.E.rows(), block_geometry.E.rows());
     ASSERT_EQ(alpha_k.E.cols(), block_geometry.E.cols());

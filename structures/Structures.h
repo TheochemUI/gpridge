@@ -465,6 +465,10 @@ struct InputParameters {
     KeyValuePair<double> sigma2 = {"sigma2", 0.};
     KeyValuePair<double> magnSigma2 = {"magnSigma2", 0.};
     KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
+    KeyValuePair<bool> use_alpha_k_predict_mean = {"use_alpha_k_predict_mean",
+                                                   true};
+    KeyValuePair<bool> use_alpha_k_laplace_mean = {
+        "use_alpha_k_laplace_mean", true};
 
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
     KeyValuePair<double> prior_nu = {"prior_nu", 0.};
@@ -574,6 +578,10 @@ struct InputParameters {
         log_man << sigma2.key << " : " << sigma2.value << "\n";
         log_man << magnSigma2.key << " : " << magnSigma2.value << "\n";
         log_man << constSigma2.key << " : " << constSigma2.value << "\n";
+        log_man << use_alpha_k_predict_mean.key << " : "
+                << use_alpha_k_predict_mean.value << "\n";
+        log_man << use_alpha_k_laplace_mean.key << " : "
+                << use_alpha_k_laplace_mean.value << "\n";
 
         log_man << prior_mu.key << " : " << prior_mu.value << "\n";
         log_man << prior_nu.key << " : " << prior_nu.value << "\n";

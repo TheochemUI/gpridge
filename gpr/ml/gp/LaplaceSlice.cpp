@@ -625,9 +625,8 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     // Alpha-K mean accumulator (Schmitz/Chmiela JPCL 2022 eq.6) for the
     // !want_variance branch. The variance branch needs K_train_query
     // materialised in the within-sample triangular solve below, so it
-    // keeps the mat-vec form for cache reuse. Mirrors the calculate-
-    // Potential alpha-K branch (Predict.cpp:271, GPR_ALPHA_K_GG); same
-    // SexpAt + ConstantCF split.
+    // keeps the mat-vec form for cache reuse. Mirrors the MAP alpha-K
+    // branch; same SexpAt + ConstantCF split.
     const Index_t D_im = D;
     const Eigen::Index num_train_pts =
         (D_im > 0) ? R_matrix.rows() / (D_im + 1) : R_matrix.rows();

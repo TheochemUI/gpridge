@@ -445,6 +445,26 @@ public:
         return uncertainty_mode_;
     }
 
+    /// Enable the alpha-K contraction for MAP mean prediction.
+    void setUseAlphaKPredictMean(bool use) noexcept
+    {
+        use_alpha_k_predict_mean_ = use;
+    }
+    [[nodiscard]] bool getUseAlphaKPredictMean() const noexcept
+    {
+        return use_alpha_k_predict_mean_;
+    }
+
+    /// Enable the alpha-K contraction for Laplace-mixture mean prediction.
+    void setUseAlphaKLaplaceMean(bool use) noexcept
+    {
+        use_alpha_k_laplace_mean_ = use;
+    }
+    [[nodiscard]] bool getUseAlphaKLaplaceMean() const noexcept
+    {
+        return use_alpha_k_laplace_mean_;
+    }
+
     /// Switch the LAPLACE_SLICE arm between the doubling slice sampler
     /// (default, false) and the PSIS-Laplace sampler (Vehtari 2024,
     /// arXiv:1507.02646 v9, vault note PSIS_Laplace_Design_2026_05.org).
@@ -1360,6 +1380,8 @@ private:
     // until the PSIS bench shows a real wall + endpoint win.
     bool use_psis_laplace_ = false;
     bool use_delta_method_ = false;
+    bool use_alpha_k_predict_mean_ = true;
+    bool use_alpha_k_laplace_mean_ = true;
     // Conditioning gate + magnitude cap on the DELTA variance
     // correction. See setDeltaUHMinDiag / setDeltaMaxRatio docstring.
     double delta_uh_min_diag_ = 1e-6;
