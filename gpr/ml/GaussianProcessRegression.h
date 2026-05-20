@@ -298,7 +298,7 @@ public:
     }
 
     /// Compute the Laplace-driven skip-SCG predicate: ||H^{-1} g_new||_2
-    /// where H is the cached Hessian of NLML at the previous theta_MAP
+    /// where H is the cached Hessian of NLML at the reference theta_MAP
     /// (from laplace_posterior_->laplace) and g_new is the gradient of
     /// NLML evaluated at theta_MAP on the augmented training set. Used
     /// by performHyperparameterOptimization to skip the outer SCG call
@@ -857,7 +857,7 @@ protected:
     [[nodiscard]] Eigen::VectorXd permuteTrainingVector(
         const Eigen::VectorXd& input) const;
     /// Inverse of permuteTrainingVector: returns @p input mapped back to
-    /// the original training-row order. Identity when no permutation is
+    /// the caller training-row order. Identity when no permutation is
     /// active. Used by tests and by mixture-mean predict paths that need
     /// posterior alpha in the caller's index space.
     [[nodiscard]] Eigen::VectorXd unpermuteTrainingVector(

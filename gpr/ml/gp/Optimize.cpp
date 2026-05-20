@@ -41,16 +41,12 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     const Eigen::VectorXd fallback_parameters =
         sexpat_cov_func->combineParameters();
 
-    // Bounded INLA-style trust update via SCG cap. Once we have a
-    // previous accepted optimisation (post-warmup), cap SCG's NLML
-    // budget to warm_start_max_iter_ (default 3) so each subsequent
-    // outer dimer iter does at most 2-3 NLML evaluations instead of
-    // the full ~10. The previous theta_* is the warm-start seed; SCG
-    // refines it with a small budget. If SCG returns failedOptimizer
-    // the cap is dropped once and we retry with the original budget
-    // (warm_start_recently_failed_ stays high for the next call so we
-    // don't oscillate). Vault note
-    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org.
+    // Bounded INLA-style trust update via SCG cap. Accepted warm-start
+    // parameters seed SCG with a small NLML budget, so each outer dimer
+    // iteration does only a few NLML evaluations. If SCG returns
+    // failedOptimizer, the retry uses the full budget and raises
+    // warm_start_recently_failed_ so the capped path stays disabled for one
+    // call.
     const int saved_max_iter = scg_opt_settings.common.max_iter;
     bool warm_start_capped = false;
     if (prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
@@ -504,15 +500,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         growth_factor * gpr::coord::numPoints(opt_observation.R);
     auto start = std::chrono::steady_clock::now();
 
-    // Laplace-driven skip-SCG (vault note
-    // Laplace_Driven_Skip_SCG_Design_2026_05_09.org). When the previous
-    // outer iter ran a LAPLACE-mode fit and cached the Hessian H at
-    // theta_MAP, the posterior shift under one new observation is
-    // delta = -H^{-1} g_new where g_new is the NLML gradient at theta_MAP
-    // on the augmented training set. If ||delta||_M is below
-    // skip_scg_threshold, the new observation does not move theta
-    // meaningfully and we skip SCG entirely, reusing theta_MAP.
-    //
+    // Laplace-driven skip-SCG. A cached Hessian H at theta_MAP predicts the
+    // posterior shift under one new observation as delta = -H^{-1} g_new,
+    // where g_new is the augmented-set NLML gradient at theta_MAP. If
+    // ||delta||_M is below skip_scg_threshold, the observation does not move
+    // theta meaningfully and SCG reuses theta_MAP.
     const double skip_scg_threshold = laplace_skip_scg_threshold_;
     const bool has_posterior_hessian =
         (laplace_posterior_ && laplace_posterior_->valid) ||
@@ -539,12 +531,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Per-outer-iter training-kernel geometry handle. Built once here and
     // explicitly passed into the inner sweep via the
     // evaluateEnergyAndGradientFromGeometry callback so the inner-iter K
-    // assembly skips dist_at + per-pair derivative recompute and apply theta
-    // to the cached per-block unit-lengthscale geometry. The original
-    // evaluateEnergyAndGradient callback is used when prepareTrainingKernel-
-    // Geometry rejects the inputs (1D inputs, missing covariance function);
-    // the dispatch is at the driver level (here), not buried inside
-    // evaluateTrainingCovarianceMatrix as a conditional.
+    // assembly skips dist_at + per-pair derivative recompute and applies
+    // theta to the cached per-block unit-lengthscale geometry. The live
+    // evaluateEnergyAndGradient callback handles inputs without a geometry
+    // representation, keeping dispatch at the driver level.
     TrainingKernelGeometry training_geom;
     const bool training_geom_ready =
         use_training_geometry_handle_ &&

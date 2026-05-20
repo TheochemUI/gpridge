@@ -1028,7 +1028,7 @@ TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 
     // Under SCALAPACK, decomposeCovarianceMatrix permutes the training
     // rows (block-tiled layout for the 2D process grid), so `this->a`
-    // lives in the permuted index space. a_ref is in the original
+    // lives in the permuted index space. a_ref is in the caller
     // training-row order, so unpermute before comparing.
     const Eigen::VectorXd a_caller_order =
         this->unpermuteTrainingVector(this->a);
