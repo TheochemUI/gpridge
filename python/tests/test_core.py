@@ -85,6 +85,14 @@ class TestValidateParameters:
     def test_bool_field(self):
         _validate_parameters({"use_prune": True})
 
+    def test_alpha_k_bool_fields(self):
+        _validate_parameters(
+            {
+                "use_alpha_k_predict_mean": True,
+                "use_alpha_k_laplace_mean": True,
+            }
+        )
+
     def test_array_field(self):
         _validate_parameters(
             {
@@ -155,9 +163,16 @@ class TestDefaultParameters:
             "method_rot",
             "method_trans",
             "cell_dimensions",
+            "use_alpha_k_predict_mean",
+            "use_alpha_k_laplace_mean",
         ]
         for key in required:
             assert key in params, f"Missing key: {key}"
+
+    def test_alpha_k_defaults_off(self):
+        params = gpr_optim.default_parameters()
+        assert params["use_alpha_k_predict_mean"] is False
+        assert params["use_alpha_k_laplace_mean"] is False
 
     def test_array_types(self):
         params = gpr_optim.default_parameters()
