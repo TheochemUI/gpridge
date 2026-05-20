@@ -109,6 +109,86 @@ fi
 DIAG_DIR="$REPO/bench/elja/diag_logs"
 mkdir -p "$DIAG_DIR"
 DIAG_LOG="$DIAG_DIR/${SYSTEM}_${CFG}_np${RANKS}_trial${TRIAL}_job${SLURM_JOB_ID:-NA}.log"
+: > "$LOG"
+: > "$DIAG_LOG"
+START_NS=""
+
+emit_json() {
+    local rc=$1
+    local end_ns=${2:-$(date +%s%N)}
+    local wall_s internal_wall evals endpoint converged outer_iters
+
+    [[ -z "${START_NS:-}" ]] && START_NS="$end_ns"
+    wall_s=$(awk -v s="$START_NS" -v e="$end_ns" \
+             'BEGIN{printf "%.3f", (e-s)/1e9}')
+
+    # Parsing. Prefer gprd's own "Elapsed time" line; fall back to the
+    # wrapper wall timer. Partial logs from scheduler termination still
+    # produce a record with null parsed fields.
+    internal_wall=$(grep -aoE 'Elapsed time:[[:space:]]*[0-9.]+' "$LOG" \
+                    | tail -1 | awk '{print $NF}' || true)
+    [[ -z "${internal_wall:-}" ]] && internal_wall="$wall_s"
+
+    # Parse oracle / endpoint from both gprd (dimer) and gprn (NEB) logs.
+    # gprd writes 'total number of image evaluations: N' + an endpoint line
+    # like '-7.18356'. gprn writes 'Oracle calls: N (neb=..., dimer=...)' +
+    # 'Barrier energy (eV): X.YZ' + 'Converged: yes|no'.
+    evals=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
+            | tail -1 | grep -aoE '[0-9]+' || true)
+    if [[ -z "${evals:-}" ]]; then
+        evals=$(grep -aoE 'Oracle calls:[[:space:]]*[0-9]+' "$LOG" \
+                | tail -1 | grep -aoE '[0-9]+' || true)
+    fi
+    [[ -z "${evals:-}" ]] && evals="null"
+
+    endpoint=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
+    if [[ -z "${endpoint:-}" ]]; then
+        endpoint=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
+                   | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
+    fi
+    [[ -z "${endpoint:-}" ]] && endpoint="null"
+
+    # NEB-only: capture convergence + outer iter count for the summary.
+    converged=$(grep -aoE 'Converged: (yes|no)' "$LOG" \
+                | tail -1 | awk '{print $2}' || true)
+    outer_iters=$(grep -aoE 'Outer relaxation iteration:[[:space:]]*[0-9]+' "$LOG" \
+                  | tail -1 | grep -aoE '[0-9]+' || true)
+
+    # Emit JSON. Stick to plain printf to avoid pulling in python on every job.
+    {
+        printf '{'
+        printf '"system":"%s",' "$SYSTEM"
+        printf '"config":"%s",' "$CFG"
+        printf '"ranks":%s,' "$RANKS"
+        printf '"trial":%s,' "$TRIAL"
+        printf '"wall_external_s":%s,' "$wall_s"
+        printf '"wall_internal_s":%s,' "$internal_wall"
+        printf '"evals":%s,' "${evals:-null}"
+        printf '"endpoint_eV":%s,' "${endpoint:-null}"
+        if [[ -n "${converged:-}" ]]; then
+            printf '"converged":"%s",' "$converged"
+        fi
+        if [[ -n "${outer_iters:-}" ]]; then
+            printf '"outer_iters":%s,' "$outer_iters"
+        fi
+        printf '"rc":%s,' "$rc"
+        printf '"hostname":"%s",' "$(hostname)"
+        printf '"slurm_jobid":"%s"' "${SLURM_JOB_ID:-NA}"
+        printf '}\n'
+    } > "$JSON"
+}
+
+RUN_PID=""
+handle_termination() {
+    trap - TERM INT
+    if [[ -n "${RUN_PID:-}" ]]; then
+        kill -TERM "-$RUN_PID" 2>/dev/null || kill -TERM "$RUN_PID" 2>/dev/null || true
+        wait "$RUN_PID" 2>/dev/null || true
+    fi
+    emit_json 124 "$(date +%s%N)"
+    exit 124
+}
+trap handle_termination TERM INT
 
 # Snakemake's slurm executor wraps the rule shell in 'srun -n 1
 # --cpus-per-task=C python -m snakemake' which overrides the
@@ -129,67 +209,23 @@ START_NS=$(date +%s%N)
 # the existing scripts/bench_psis_autoenable.sh does for hung jobs; let
 # slurm's wall-time kill us instead, this script is sbatch-wrapped.
 set +e
-"$PIXI" run --manifest-path "$PIXI_MANIFEST" -e "$PIXI_ENV" bash -c "
-    OMPI_MCA_btl='^ofi' mpirun -np $RANKS \
-        -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
-        -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
-        '$BIN' $SYS_ARGS $CFG_FLAGS
-" 2>&1 | tee "$LOG" >"$DIAG_LOG"
-RC=${PIPESTATUS[0]}
+export PIXI PIXI_MANIFEST PIXI_ENV RANKS BIN SYS_ARGS CFG_FLAGS LOG DIAG_LOG
+setsid bash -c '
+    "$PIXI" run --manifest-path "$PIXI_MANIFEST" -e "$PIXI_ENV" bash -c "
+        OMPI_MCA_btl='\''^ofi'\'' mpirun -np $RANKS \
+            -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
+            -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
+            '\''$BIN'\'' $SYS_ARGS $CFG_FLAGS
+    " 2>&1 | tee "$LOG" >"$DIAG_LOG"
+    exit "${PIPESTATUS[0]}"
+' &
+RUN_PID=$!
+wait "$RUN_PID"
+RC=$?
+RUN_PID=""
 set -e
 END_NS=$(date +%s%N)
-WALL_S=$(awk -v s="$START_NS" -v e="$END_NS" 'BEGIN{printf "%.3f", (e-s)/1e9}')
-
-# Parsing. Prefer gprd's own "Elapsed time" line; fall back to the wall timer.
-INTERNAL_WALL=$(grep -aoE 'Elapsed time:[[:space:]]*[0-9.]+' "$LOG" | tail -1 | awk '{print $NF}' || true)
-[[ -z "${INTERNAL_WALL:-}" ]] && INTERNAL_WALL="$WALL_S"
-
-# Parse oracle / endpoint from both gprd (dimer) and gprn (NEB) logs.
-# gprd writes 'total number of image evaluations: N' + an endpoint line
-# like '-7.18356'. gprn writes 'Oracle calls: N (neb=..., dimer=...)' +
-# 'Barrier energy (eV): X.YZ' + 'Converged: yes|no'.
-EVALS=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
-        | tail -1 | grep -aoE '[0-9]+' || true)
-if [[ -z "${EVALS:-}" ]]; then
-    EVALS=$(grep -aoE 'Oracle calls:[[:space:]]*[0-9]+' "$LOG" \
-            | tail -1 | grep -aoE '[0-9]+' || true)
-fi
-[[ -z "${EVALS:-}" ]] && EVALS="null"
-
-ENDPOINT=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
-if [[ -z "${ENDPOINT:-}" ]]; then
-    ENDPOINT=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
-               | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
-fi
-[[ -z "${ENDPOINT:-}" ]] && ENDPOINT="null"
-
-# NEB-only: capture convergence + outer iter count for the summary.
-CONVERGED=$(grep -aoE 'Converged: (yes|no)' "$LOG" | tail -1 | awk '{print $2}' || true)
-OUTER_ITERS=$(grep -aoE 'Outer relaxation iteration:[[:space:]]*[0-9]+' "$LOG" \
-              | tail -1 | grep -aoE '[0-9]+' || true)
-
-# Emit JSON. Stick to plain printf to avoid pulling in python on every job.
-{
-    printf '{'
-    printf '"system":"%s",' "$SYSTEM"
-    printf '"config":"%s",' "$CFG"
-    printf '"ranks":%s,' "$RANKS"
-    printf '"trial":%s,' "$TRIAL"
-    printf '"wall_external_s":%s,' "$WALL_S"
-    printf '"wall_internal_s":%s,' "$INTERNAL_WALL"
-    printf '"evals":%s,' "${EVALS:-null}"
-    printf '"endpoint_eV":%s,' "${ENDPOINT:-null}"
-    if [[ -n "${CONVERGED:-}" ]]; then
-        printf '"converged":"%s",' "$CONVERGED"
-    fi
-    if [[ -n "${OUTER_ITERS:-}" ]]; then
-        printf '"outer_iters":%s,' "$OUTER_ITERS"
-    fi
-    printf '"rc":%s,' "$RC"
-    printf '"hostname":"%s",' "$(hostname)"
-    printf '"slurm_jobid":"%s"' "${SLURM_JOB_ID:-NA}"
-    printf '}\n'
-} > "$JSON"
+emit_json "$RC" "$END_NS"
 
 # Non-zero rc propagates so Snakemake marks the job failed; the JSON still
 # exists for the aggregator to surface the failure.
