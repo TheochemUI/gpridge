@@ -76,42 +76,27 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // GP-dimer / CatLearn-style amplitude regime but as a smooth
     // additive log-prior rather than an interior-point wall.
     const double half_cauchy_A_sq = 2.0;
-    // Anneal the new Gelman/Koistinen Bayesian priors below by the
-    // same ~current_barrier_strength~ schedule the previous log-
-    // barrier used: ~initial_strength + growth_factor * n_obs~
-    // (~1e-4 + 1e-3 * N~), capped at 0.5. This makes the SCG
-    // additions essentially zero on small training sets (where the
-    // kernel's own data-driven ~PriorGaussian~ + ~PriorSqrtt~ are
-    // already informative and the LIKELIHOOD is too small to need
-    // additional regularisation -- adding constant-strength priors
-    // there over-shrinks theta_MAP and stalls convergence on easy
-    // cells with N ~ 15) and grows them softly as evidence
-    // accumulates (where the hard cells need the smooth half-Cauchy
-    // / half-Student-t pull). N_eff via training-set size is the
-    // standard Bayesian schedule; no new config knobs.
+    // Anneal the Gelman/Koistinen Bayesian priors by the
+    // current_barrier_strength schedule:
+    // initial_strength + growth_factor * n_obs, capped at 0.5.
+    // This keeps the additions near zero on small training sets and lets
+    // them grow as evidence accumulates.
     const double bayes_prior_weight =
         std::min(current_barrier_strength, 0.5);
     if (settings.common.report_level >= 1)
         log_man << "Half-Cauchy prior on sigma_m: A^2 = "
                 << half_cauchy_A_sq
                 << ", weight = " << bayes_prior_weight << "\n";
-    // The lengthscale-lower-barrier path (~use_tail_lower_barrier~)
-    // still uses an interior-point penalty -- a hard floor on
-    // log(lengthscale) is the appropriate shape there to keep the
-    // kernel from collapsing to a delta. Keep the existing
-    // ~barrier_strength~ alias for that path and a sentinel
-    // ~max_log_magnSigma2 = +inf~ (the magnSigma2-barrier checks
-    // below now short-circuit through an infinite gap; the
-    // half-Cauchy prior owns the magnSigma2 regularisation).
-    const double max_log_magnSigma2 =
-        std::numeric_limits<double>::infinity();
+    // The optional lengthscale-lower-barrier path uses an interior-point
+    // penalty on log(lengthscale). The half-Cauchy prior owns the
+    // magnSigma2 regularisation.
     const double barrier_strength = bayes_prior_weight;
 
-    // This lambda calls the original objective function and applies the barrier
-    // penalty.
+    // This lambda calls the base objective function and applies the penalty
+    // terms.
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy, Eigen::VectorXd& gradient) {
-        // 1. Call the original function to get the base energy and gradient
+        // 1. Call the base function to get the data energy and gradient.
         gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
         func_count++;
