@@ -216,33 +216,11 @@ void NEBPath::computeNEBForces()
             if (use_geometric_spring_) {
                 // Geometric (cubic-potential) spring: U_s = (k/3)
                 // sum ||R_{i+1}-R_i||^3 -> F_par = k*(d_n^2 - d_p^2)
-                // tau. The d_n^2 - d_p^2 factor cancels the
-                // perpendicular p^2 term exactly (the headline
-                // property) for ANY per-run scalar k.
-                //
-                // Bare K_eff = 4 k s scales linearly with image
-                // spacing s, so a fixed k over-softens dense meshes:
-                // at 96 images K_eff collapsed ~2.7x vs 36 images and
-                // the band kinked (an image bunched to a 7.5 eV
-                // geometry, the climbing image latched onto the
-                // kink). To keep the band equally well-distributed at
-                // any density, scale k by the image count so
-                //   K_eff = 4 (k0 * n / n_ref) * s
-                //         = 4 k0 (n / n_ref) (L / (n+1))
-                //         ~ 4 k0 L / n_ref            (n-independent).
-                // k stays a single per-run scalar, so the exact
-                // perpendicular cancellation is preserved (scaling by
-                // the LOCAL 1/s instead would reintroduce p-dependence
-                // and break it -- and would collapse the geometric
-                // spring back to the plain linear spring).
-                constexpr double kGeomSpringRefImages = 36.0;
-                const int n_int = n - 2;
-                const double density_scale =
-                    (n_int > 0)
-                        ? static_cast<double>(n_int) / kGeomSpringRefImages
-                        : 1.0;
-                const double k_geo = spring_constant_ * density_scale;
-                F_spring = k_geo *
+                // tau. Perpendicular cancels exactly; K_eff = 4 k s
+                // scales linearly in image spacing so dense meshes
+                // auto-soften. Uses a SINGLE k (= spring_constant_,
+                // the k_max) instead of the energy-weighted taper.
+                F_spring = spring_constant_ *
                            (d_plus * d_plus - d_minus * d_minus);
             } else {
                 const double k_plus = kSpring(i + 1);
