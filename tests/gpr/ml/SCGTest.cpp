@@ -9,6 +9,7 @@
 
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -204,7 +205,7 @@ TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
     EXPECT_NEAR(exact_curvature, fd_curvature, 1e-4 * scale);
 }
 
-TEST_F(SCGTest, exactCurvatureIncludesTailLowerBarrier)
+TEST_F(SCGTest, exactCurvatureIncludesPriorsAndTailLowerBarrier)
 {
     BarrierCurvatureProbe holder;
     Eigen::VectorXd w(2);
@@ -224,16 +225,33 @@ TEST_F(SCGTest, exactCurvatureIncludesTailLowerBarrier)
     settings.tail_lower_barrier = 0.0;
 
     const double barrier_strength = 0.25;
-    const double gap0 = std::log(2.0) - w(0);
+    const double bayes_prior_weight = std::min(barrier_strength, 0.5);
+    const double half_cauchy_A_sq = 2.0;
+    const double sigma_m_sq = std::exp(w(0));
+    const double half_cauchy_grad =
+        bayes_prior_weight *
+        (sigma_m_sq / (half_cauchy_A_sq + sigma_m_sq) - 0.5);
+    const double half_cauchy_curv =
+        bayes_prior_weight * half_cauchy_A_sq * sigma_m_sq /
+        ((half_cauchy_A_sq + sigma_m_sq) *
+         (half_cauchy_A_sq + sigma_m_sq));
+
+    const double ell_sq = std::exp(2.0 * w(1));
+    const double student_grad =
+        bayes_prior_weight * (5.0 * ell_sq / (4.0 + ell_sq) - 1.0);
+    const double student_curv =
+        bayes_prior_weight * 40.0 * ell_sq / ((4.0 + ell_sq) *
+                                              (4.0 + ell_sq));
+
     const double gap1 = w(1) - settings.tail_lower_barrier;
-    const double r0 = barrier_strength / gap0;
-    const double r1 = -barrier_strength / gap1;
+    const double r0 = half_cauchy_grad;
+    const double r1 = student_grad - barrier_strength / gap1;
     const double p0 = -r0;
     const double p1 = -r1;
     const double kappa = p0 * p0 + p1 * p1;
-    const double gamma =
-        barrier_strength * p0 * p0 / (gap0 * gap0) +
-        barrier_strength * p1 * p1 / (gap1 * gap1);
+    const double gamma = half_cauchy_curv * p0 * p0 +
+                         student_curv * p1 * p1 +
+                         barrier_strength * p1 * p1 / (gap1 * gap1);
     const double alpha = kappa / (gamma + settings.lambda * kappa);
     const Eigen::Vector2d expected(w(0) + alpha * p0, w(1) + alpha * p1);
 
