@@ -440,14 +440,25 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
             : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
+    const bool serial_gradient =
+        !linalg::ScalapackState::instance().has_cached_L();
+    if (serial_gradient) {
+        invC = linalg::cholesky_inverse(L);
+    }
     const double inverse_seconds = 0.0;
 #else
     invC = linalg::cholesky_inverse(L);
+    constexpr bool serial_gradient = false;
     const double inverse_seconds = 0.0;
 #endif
 
     if (hasTrainingPermutation()) {
-#ifndef GPR_LINALG_SCALAPACK
+#ifdef GPR_LINALG_SCALAPACK
+        if (serial_gradient) {
+            alpha = gpr::unpermuteVector(alpha, training_permutation_);
+            invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
+        }
+#else
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
         invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
 #endif
@@ -458,7 +469,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
-                                 gdata, gprior);
+                                 gdata, gprior, serial_gradient);
     const double const_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(const_start))
@@ -466,7 +477,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     const auto sexpat_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
-                                 gdata, gprior);
+                                 gdata, gprior, serial_gradient);
     const double sexpat_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(sexpat_start))
