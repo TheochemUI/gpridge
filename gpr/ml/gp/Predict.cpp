@@ -122,8 +122,8 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     // > 99% of trace. Derivative augmentation flattens the decay
     // because the K^{partial-partial} block introduces high-frequency
     // content from the second derivatives of the squared-exponential.
-    // The Wenger argument does not transfer. See vault memo
-    // Wenger_PCG_Critique_2026_05_09.org.
+    // The Wenger argument does not transfer to this derivative-augmented
+    // kernel.
     //
     // K_dense regularisation matches cholesky_distributed:
     //   1. add jitter_sigma2 on the diagonal,
@@ -161,13 +161,10 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     // multi-rank when the preconditioner has the conditioning of K.
     //
     // A matvec-free Nystrom preconditioner with k=108 even-subsampled
-    // anchors was tried first and found inadequate: K's spectrum on
-    // derivative-augmented GP kernels decays slowly, the low-rank
-    // approximation captured insufficient spectrum mass, and PCG
-    // stalled before the dimer's force tolerance was met (forces
-    // stuck at 21+ vs converging baseline). FPS-based anchor
-    // selection or a multi-level Schur preconditioner would close
-    // this gap; that is research-grade follow-up.
+    // anchors is inadequate: K's spectrum on derivative-augmented GP kernels
+    // decays slowly, the low-rank approximation captures insufficient
+    // spectrum mass, and PCG fails to meet the dimer force tolerance. A
+    // stronger preconditioner belongs behind an explicit solver mode.
     Eigen::LLT<EigenMatrix> full_llt(K_dense);
     if (full_llt.info() != Eigen::Success) {
         calculateMeanPrediction(y);
@@ -219,11 +216,11 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
     // When the most recent Cholesky rescue in decomposeCovarianceMatrix fails,
-    // `a` keeps whatever size it had before (stale from a previous iteration
-    // with a differently-sized training set). Emit NaN for energy/gradient so
-    // the caller's existing "Energy is not finite" path handles the failure
-    // cleanly; the path is already wired into the SCG/dimer outer loops as a
-    // retry signal. Same NaN-fallback when the model has no training data
+    // `a` can retain a size from a differently-sized training set. Emit NaN
+    // for energy/gradient so the caller's existing "Energy is not finite"
+    // path handles the failure cleanly; the path is wired into the SCG/dimer
+    // outer loops as a retry signal. Same NaN-fallback when the model has no
+    // training data.
     // at all (R_matrix empty): the per-tile cross-cov assembly downstream
     // would otherwise dereference weights[0] on a zero-size alpha.
     if (R_matrix.rows() == 0 || a.size() == 0 || R_matrix.rows() != a.size()) {
@@ -400,8 +397,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
 
     // G_R = reshape(EG_R((N_im+1):end,1),N_im,D);
-    // EG_R stores gradient columns contiguously (col-major order in the
-    // original loop), so we use a ColMajor map and assign to RowMajor G.
+    // EG_R stores gradient columns contiguously in column-major order, so we
+    // use a ColMajor map and assign to RowMajor G.
     image1.G.resize(N_im, D);
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
@@ -418,10 +415,9 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             calculatePotentialLaplace(image1);
             return;
         case UncertaintyMode::LAPLACE_SLICE:
-            // Cheap-mean path (vault note
-            // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org).
-            // The dimer's mean predict gets called many times per outer
-            // iter (rotation/translation steps) but the variance-gated
+            // Cheap-mean path. The dimer's mean predict gets called many
+            // times per outer iter (rotation/translation steps) but the
+            // variance-gated
             // acquisition only consults variance. Route the mean through
             // MAP (single Cholesky-solve on the trained model, no
             // M-burst) and keep calibrated Bayesian variance via the
@@ -434,9 +430,6 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             // drops from O(N (D+1)) (MAP cross-cov + matvec) to
             // O(D_rff D) (constant in N). INLA-Delta variance is
             // unchanged; only the predict-mean hot path is replaced.
-            // RFF is the third layer on top of EMD pruning + LAPLACE_SLICE
-            // INLA-Delta -- see vault note
-            // RFF_LayeredPredict_2026_05.org.
             //
             // calculatePotentialLaplaceSlice() (the slice mixture mean)
             // is kept reachable for off-dispatch benches and the unit
