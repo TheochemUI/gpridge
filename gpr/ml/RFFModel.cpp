@@ -118,8 +118,6 @@ void RFFModel::build(SexpatCF& kernel,
     // sizes (~200 obs * 15 dim * 256 features vs 257^2).
     int mpi_nprocs = 1;
     int mpi_rank = 0;
-    int mpi_local_nprocs = 1;
-    int mpi_local_rank = 0;
 #ifdef GPR_HAVE_MPI
     {
         int mpi_up = 0;
@@ -127,15 +125,6 @@ void RFFModel::build(SexpatCF& kernel,
         if (mpi_up) {
             MPI_Comm_size(MPI_COMM_WORLD, &mpi_nprocs);
             MPI_Comm_rank(MPI_COMM_WORLD, &mpi_rank);
-            MPI_Comm local_comm = MPI_COMM_NULL;
-            if (MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED,
-                                    mpi_rank, MPI_INFO_NULL,
-                                    &local_comm) == MPI_SUCCESS &&
-                local_comm != MPI_COMM_NULL) {
-                MPI_Comm_size(local_comm, &mpi_local_nprocs);
-                MPI_Comm_rank(local_comm, &mpi_local_rank);
-                MPI_Comm_free(&local_comm);
-            }
         }
     }
 #endif
