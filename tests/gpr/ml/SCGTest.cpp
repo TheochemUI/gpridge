@@ -128,6 +128,47 @@ struct BarrierCurvatureProbe {
     }
 };
 
+struct NonFiniteProbeEnergyHolder {
+    bool saw_retried_probe = false;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+        if (w.size() == 0) {
+            eg.energy = std::numeric_limits<double>::infinity();
+            return;
+        }
+
+        if (std::fabs(w(0)) < 1.0e-15) {
+            eg.energy = 1.0;
+            eg.gradient(0) = 1.0;
+            return;
+        }
+
+        if (w(0) < -1.5e-4) {
+            saw_retried_probe = true;
+            eg.energy = 1.0 + w(0);
+            eg.gradient(0) = 0.5;
+            return;
+        }
+
+        eg.energy = std::numeric_limits<double>::infinity();
+        eg.gradient.setZero();
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double&)
+    {
+        return false;
+    }
+};
+
 }  // namespace
 
 SCGTest::SCGTest()
@@ -255,6 +296,33 @@ TEST_F(SCGTest, exactCurvatureIncludesPriorsAndTailLowerBarrier)
 
     EXPECT_NEAR(w(0), expected(0), 1e-12);
     EXPECT_NEAR(w(1), expected(1), 1e-12);
+}
+
+TEST_F(SCGTest, finiteDifferenceCurvatureRetriesNonFiniteProbeEnergy)
+{
+    NonFiniteProbeEnergyHolder holder;
+    Eigen::VectorXd w(1);
+    w << 0.0;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 1;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+    settings.lambda = 10.0;
+    settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+
+    scg.setAlgorithmSettings(settings);
+    scg.optimize(x, x_ind, y, w,
+                 &NonFiniteProbeEnergyHolder::evaluateEnergyAndGradient, holder,
+                 /*current barrier strength*/ 0.0);
+
+    EXPECT_TRUE(holder.saw_retried_probe)
+        << "SCG accepted a finite-difference curvature probe whose objective "
+           "energy was non-finite.";
 }
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
