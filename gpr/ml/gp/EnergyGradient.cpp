@@ -203,8 +203,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
-    const bool profile_energy_split =
-        std::getenv("GPR_PROFILE_ENERGY_SPLIT") != nullptr;
+    const bool profile_energy_split = profile_energy_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
         int mpi_up = 0;
@@ -387,8 +386,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
 {
-    const bool profile_gradient_split =
-        std::getenv("GPR_PROFILE_GRADIENT_SPLIT") != nullptr;
+    const bool profile_gradient_split = profile_gradient_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
         int mpi_up = 0;

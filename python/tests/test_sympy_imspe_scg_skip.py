@@ -4,7 +4,7 @@
 """
 Symbolic derivation of the analytic IMSPE-flavoured SCG-skip predicate.
 
-Background. The existing skip-SCG predicate (GPR_SKIP_SCG_THRESHOLD)
+Background. The configured skip-SCG predicate
 skips an outer SCG step when
 
     max_i sigma^2_i(theta) < tau

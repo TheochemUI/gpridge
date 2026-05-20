@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
-#include <cstdlib>
 #include <mutex>
 #include <vector>
 
@@ -83,18 +82,40 @@ public:
         return nprow;
     }
 
-    // Idempotent initialization. Call before any ScaLAPACK operation.
-    void initialize(int block_size = 0)
+    void configure(int block_size, int nprow) noexcept
     {
+        configured_block_size_ = block_size > 0 ? block_size : 0;
+        configured_nprow_ = nprow > 0 ? nprow : 0;
+    }
+
+    [[nodiscard]] int configured_block_size() const noexcept
+    {
+        return configured_block_size_;
+    }
+
+    [[nodiscard]] int configured_nprow() const noexcept
+    {
+        return configured_nprow_;
+    }
+
+    // Idempotent initialization. Call before any ScaLAPACK operation.
+    void initialize(int block_size = 0, int nprow = 0)
+    {
+        const int requested_block_size =
+            configured_block_size_ > 0 ? configured_block_size_ : block_size;
+        const int requested_nprow =
+            configured_nprow_ > 0 ? configured_nprow_ : nprow;
         // Hot-path fast exit: when callers pass block_size=0 (the no-override
         // default used by every per-iter site such as
         // applyCrossCovarianceFunction and accumulateCrossCovarianceMatVecLocal),
         // and we are already initialized, the requested grid cannot change.
         // Skip all of MPI_Initialized + MPI_Comm_size + MPI_Comm_rank + the
-        // two getenv calls + the recommended-block / recommended-nprow math.
-        // Cachegrind on synthetic n_obs=200 attributed ~113M instructions to
-        // glibc getenv alone before this fast exit.
-        if (initialized_ && block_size == 0) return;
+        // recommended-block / recommended-nprow math.
+        if (initialized_ &&
+            (requested_block_size <= 0 || requested_block_size == mb_) &&
+            (requested_nprow <= 0 || requested_nprow == nprow_)) {
+            return;
+        }
 
         // Ensure MPI is up (BLACS piggybacks on MPI)
         int mpi_up = 0;
@@ -110,9 +131,9 @@ public:
         MPI_Comm_size(MPI_COMM_WORLD, &next_nprocs);
         MPI_Comm_rank(MPI_COMM_WORLD, &next_myrank);
 
-        if (const char* env_block = std::getenv("GPR_SCALAPACK_BLOCK_SIZE")) {
-            const int parsed = std::atoi(env_block);
-            if (parsed > 0) block_size = parsed;
+        if (requested_block_size > 0) {
+            block_size =
+                recommended_block_size(requested_block_size, next_nprocs);
         } else if (block_size <= 0) {
             block_size = initialized_ ? mb_ : recommended_block_size(64, next_nprocs);
         } else {
@@ -121,9 +142,8 @@ public:
 
         // Create BLACS process grid (as close to square as possible)
         int next_nprow = recommended_nprow(next_nprocs, block_size);
-        if (const char* env_nprow = std::getenv("GPR_SCALAPACK_NPROW")) {
-            const int parsed = std::atoi(env_nprow);
-            if (parsed > 0 && next_nprocs % parsed == 0) next_nprow = parsed;
+        if (requested_nprow > 0 && next_nprocs % requested_nprow == 0) {
+            next_nprow = requested_nprow;
         }
         const int next_npcol = next_nprocs / next_nprow;
 
@@ -673,6 +693,8 @@ private:
     int myrow_ = 0, mycol_ = 0;
     int nprocs_ = 1, myrank_ = 0;
     int mb_ = 64;
+    int configured_block_size_ = 0;
+    int configured_nprow_ = 0;
     bool initialized_ = false;
     bool owns_mpi_ = false;
 

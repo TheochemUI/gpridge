@@ -50,6 +50,13 @@ jitterSigma2 = 0.0
 noiseSigma2 = 1.0e-8 # from p.sigma2
 useAlphaKPredictMean = true
 useAlphaKLaplaceMean = true
+skipScgThreshold = 0.0
+useTrainingGeometryHandle = true
+profilePredictMean = false
+profileEnergySplit = false
+profileGradientSplit = false
+logTrainingGeometry = false
+logRankBlockCholesky = false
 
 [gpr.prior]
 mu = 0.0
@@ -106,3 +113,9 @@ debugOutExt = "dat"
 debugOffsetMidPoint = 3.0
 debugDy = 0.1
 debugDz = 0.1
+profileDimerTimes = false
+
+[linearAlgebra]
+scalapackBlockSize = 0
+scalapackNprow = 0
+cutlassPluginPath = ""

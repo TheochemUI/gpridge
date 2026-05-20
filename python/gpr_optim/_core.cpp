@@ -93,6 +93,10 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.nprune_vals.value = nb::cast<int>(val_obj);
     } else if (key == "fps_history") {
       p.fps_history.value = nb::cast<int>(val_obj);
+    } else if (key == "scalapack_block_size") {
+      p.scalapack_block_size.value = nb::cast<int>(val_obj);
+    } else if (key == "scalapack_nprow") {
+      p.scalapack_nprow.value = nb::cast<int>(val_obj);
     }
     // double fields
     else if (key == "dimer_sep") {
@@ -165,6 +169,8 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.rotation_removal_projection_threshold.value = nb::cast<double>(val_obj);
     } else if (key == "E_init") {
       p.E_init.value = nb::cast<double>(val_obj);
+    } else if (key == "laplace_skip_scg_threshold") {
+      p.laplace_skip_scg_threshold.value = nb::cast<double>(val_obj);
     }
     // bool fields
     else if (key == "use_prune") {
@@ -175,6 +181,20 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.use_alpha_k_predict_mean.value = nb::cast<bool>(val_obj);
     } else if (key == "use_alpha_k_laplace_mean") {
       p.use_alpha_k_laplace_mean.value = nb::cast<bool>(val_obj);
+    } else if (key == "use_training_geometry_handle") {
+      p.use_training_geometry_handle.value = nb::cast<bool>(val_obj);
+    } else if (key == "profile_predict_mean") {
+      p.profile_predict_mean.value = nb::cast<bool>(val_obj);
+    } else if (key == "profile_energy_split") {
+      p.profile_energy_split.value = nb::cast<bool>(val_obj);
+    } else if (key == "profile_gradient_split") {
+      p.profile_gradient_split.value = nb::cast<bool>(val_obj);
+    } else if (key == "profile_dimer_times") {
+      p.profile_dimer_times.value = nb::cast<bool>(val_obj);
+    } else if (key == "log_training_geometry") {
+      p.log_training_geometry.value = nb::cast<bool>(val_obj);
+    } else if (key == "log_rank_block_cholesky") {
+      p.log_rank_block_cholesky.value = nb::cast<bool>(val_obj);
     } else if (key == "amsgrad") {
       p.amsgrad.value = nb::cast<bool>(val_obj);
     }
@@ -205,6 +225,10 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.check_derivative.value = nb::cast<std::string>(val_obj);
     } else if (key == "rot_opt") {
       p.rot_opt.value = nb::cast<std::string>(val_obj);
+    } else if (key == "curvature_mode") {
+      p.curvature_mode.value = nb::cast<std::string>(val_obj);
+    } else if (key == "cutlass_plugin_path") {
+      p.cutlass_plugin_path.value = nb::cast<std::string>(val_obj);
     }
     // array fields
     else if (key == "R_init") {
@@ -543,6 +567,10 @@ NB_MODULE(_core, m) {
       .def("get_gpr_model", &atmd::AtomicDimer::getGPRModel,
            nb::rv_policy::reference_internal,
            "Internal GaussianProcessRegression model owned by the dimer.")
+      .def("set_profile_dimer_times", &atmd::AtomicDimer::setProfileDimerTimes,
+           "enabled"_a, "Enable dimer phase timing output.")
+      .def("get_profile_dimer_times", &atmd::AtomicDimer::getProfileDimerTimes,
+           "Return whether dimer phase timing output is enabled.")
       .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
               "Read/write access to the atomic configuration.");
 
@@ -649,6 +677,69 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::getUseAlphaKLaplaceMean,
            "Return whether the alpha-K Laplace-mixture mean contraction is "
            "enabled.")
+      .def("set_laplace_skip_scg_threshold",
+           &gpr::GaussianProcessRegression::setLaplaceSkipScgThreshold,
+           "threshold"_a,
+           "Set the Laplace shift threshold that skips hyperparameter SCG.")
+      .def("get_laplace_skip_scg_threshold",
+           &gpr::GaussianProcessRegression::getLaplaceSkipScgThreshold,
+           "Return the Laplace shift threshold for skipping SCG.")
+      .def("set_use_training_geometry_handle",
+           &gpr::GaussianProcessRegression::setUseTrainingGeometryHandle,
+           "enabled"_a,
+           "Route hyperparameter objective calls through the cached training "
+           "geometry handle.")
+      .def("get_use_training_geometry_handle",
+           &gpr::GaussianProcessRegression::getUseTrainingGeometryHandle,
+           "Return whether cached training geometry is enabled.")
+      .def("set_profile_predict_mean",
+           &gpr::GaussianProcessRegression::setProfilePredictMean,
+           "enabled"_a, "Enable predict-mean timing accumulation.")
+      .def("get_profile_predict_mean",
+           &gpr::GaussianProcessRegression::getProfilePredictMean,
+           "Return whether predict-mean timing is enabled.")
+      .def("set_profile_energy_split",
+           &gpr::GaussianProcessRegression::setProfileEnergySplit,
+           "enabled"_a, "Enable energy timing split output.")
+      .def("get_profile_energy_split",
+           &gpr::GaussianProcessRegression::getProfileEnergySplit,
+           "Return whether energy timing splits are enabled.")
+      .def("set_profile_gradient_split",
+           &gpr::GaussianProcessRegression::setProfileGradientSplit,
+           "enabled"_a, "Enable gradient timing split output.")
+      .def("get_profile_gradient_split",
+           &gpr::GaussianProcessRegression::getProfileGradientSplit,
+           "Return whether gradient timing splits are enabled.")
+      .def("set_log_training_geometry",
+           &gpr::GaussianProcessRegression::setLogTrainingGeometry,
+           "enabled"_a, "Enable training geometry diagnostic logging.")
+      .def("get_log_training_geometry",
+           &gpr::GaussianProcessRegression::getLogTrainingGeometry,
+           "Return whether training geometry diagnostic logging is enabled.")
+      .def("set_log_rank_block_cholesky",
+           &gpr::GaussianProcessRegression::setLogRankBlockCholesky,
+           "enabled"_a, "Enable rank-block Cholesky append logging.")
+      .def("get_log_rank_block_cholesky",
+           &gpr::GaussianProcessRegression::getLogRankBlockCholesky,
+           "Return whether rank-block Cholesky append logging is enabled.")
+      .def("set_scalapack_block_size",
+           &gpr::GaussianProcessRegression::setScalapackBlockSize,
+           "block_size"_a, "Set the requested ScaLAPACK block size.")
+      .def("get_scalapack_block_size",
+           &gpr::GaussianProcessRegression::getScalapackBlockSize,
+           "Return the requested ScaLAPACK block size.")
+      .def("set_scalapack_nprow",
+           &gpr::GaussianProcessRegression::setScalapackNprow, "nprow"_a,
+           "Set the requested ScaLAPACK process-grid row count.")
+      .def("get_scalapack_nprow",
+           &gpr::GaussianProcessRegression::getScalapackNprow,
+           "Return the requested ScaLAPACK process-grid row count.")
+      .def("set_cutlass_plugin_path",
+           &gpr::GaussianProcessRegression::setCutlassPluginPath, "path"_a,
+           "Set the CUTLASS GEMM plugin path.")
+      .def("get_cutlass_plugin_path",
+           &gpr::GaussianProcessRegression::getCutlassPluginPath,
+           "Return the CUTLASS GEMM plugin path.")
       .def("set_use_psis_laplace",
            &gpr::GaussianProcessRegression::setUsePsisLaplace, "enabled"_a,
            "Enable PSIS-Laplace importance-weighted variance mixture inside "
