@@ -782,6 +782,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
+    gpr::linalg::ScalapackState::instance().initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
