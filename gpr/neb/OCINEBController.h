@@ -78,29 +78,21 @@ struct OCINEBConfig {
     /// the first MMF-eligible NEB outer iter. Default 3.0.
     double trigger_factor = 3.0;
 
-    /// MMF step budget N_mmf (OCI-NEB, Goswami et al.). This is a
-    /// loose safety net, NOT the operative termination: a burst
-    /// terminates on the alignment criterion (|d.tau| < angle_tol)
-    /// or saddle convergence well before this cap. The paper fixes
-    /// N_mmf = 1000; a hard cap of 20 truncated productive bursts
-    /// and was the wrong control knob -- the angle alignment governs
-    /// burst length, not an arbitrary step count.
+    /// MMF step budget N_mmf. This is a safety cap; saddle
+    /// convergence and the alignment criterion usually terminate the
+    /// burst first. Default 1000.
     long max_steps = 1000;
 
     /// Stability count kappa (OCI-NEB): consecutive NEB outer iters
     /// the CI image must hold the same index before MMF can fire.
     /// eOn's ciStabilityCounter compares with > not >=, so this is
-    /// the number of confirmation iters after the first one. Paper
-    /// value kappa = 5.
+    /// the number of confirmation iters after the first one. Default 5.
     long ci_stability_count = 5;
 
-    /// Alignment tolerance alpha_tol (OCI-NEB). The dimer is
-    /// initialized along the NEB tangent; the burst runs while the
-    /// rotated axis stays aligned, |d.tau| >= angle_tol, and aborts
-    /// when alignment drops below it (the force inversion can push
-    /// away from the saddle of interest below the 1/sqrt(2) ~ 0.707
-    /// bound). Paper value 0.85, a margin above the principled
-    /// minimum.
+    /// Alignment tolerance alpha_tol. The dimer is initialized along
+    /// the NEB tangent; the burst runs while the rotated axis stays
+    /// aligned, |d.tau| >= angle_tol, and aborts when alignment drops
+    /// below it. Default 0.85.
     double angle_tol = 0.85;
 
     /// Force tolerance used for the "already converged, no need

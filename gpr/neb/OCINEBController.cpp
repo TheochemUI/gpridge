@@ -22,14 +22,16 @@ namespace {
 gpr::Coord flatToCoord1xD(const Eigen::VectorXd& v)
 {
     gpr::Coord c(1, v.size());
-    for (Eigen::Index j = 0; j < v.size(); ++j) c(0, j) = v(j);
+    for (Eigen::Index j = 0; j < v.size(); ++j)
+        c(0, j) = v(j);
     return c;
 }
 
 Eigen::VectorXd coordToFlat(const gpr::Coord& c)
 {
     Eigen::VectorXd v(c.cols());
-    for (Eigen::Index j = 0; j < c.cols(); ++j) v(j) = c(0, j);
+    for (Eigen::Index j = 0; j < c.cols(); ++j)
+        v(j) = c(0, j);
     return v;
 }
 
@@ -96,7 +98,6 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.i_dist.value = 0;
     parameters.i_run.value = 0;
     parameters.dist_sp.value[0] = 0.02;
-    parameters.actdist_fro.value = 30.3;
     // Early-stop threshold tightened too: the eOn standalone
     // dimer uses 1.2 (in EMD units) but OCINEB bursts should
     // stay tight on the CI image; 0.3 EMD ~ a localized refine.
@@ -129,7 +130,7 @@ bool isRank0()
 
 }  // namespace
 
-OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) {}
+OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
 
 void OCINEBController::initBaseline(double baseline_force)
 {
@@ -146,8 +147,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // EXCEED ci_stability_count, not just match.
     if (ciStabilityCounter_ <= cfg_.ci_stability_count) return false;
     if (convForce <= cfg_.force_tolerance) return false;
-    return (convForce < current_threshold_ ||
-            convForce < cfg_.trigger_force);
+    return (convForce < current_threshold_ || convForce < cfg_.trigger_force);
 }
 
 void OCINEBController::updateStability(long climbingImage)
@@ -161,8 +161,7 @@ void OCINEBController::updateStability(long climbingImage)
     }
 }
 
-void OCINEBController::updateThresholdSuccess(double convForce,
-                                              double newForce)
+void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
 {
     current_threshold_ = newForce * (0.5 + 0.4 * (newForce / convForce));
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
@@ -173,8 +172,7 @@ void OCINEBController::updateThresholdBackoff(double alignment)
 {
     double alpha = std::max(0.0, std::min(1.0, alignment));
     double penalty_factor = 0.5 + 0.5 * alpha;
-    current_threshold_ =
-        baseline_force_ * cfg_.trigger_factor * penalty_factor;
+    current_threshold_ = baseline_force_ * cfg_.trigger_factor * penalty_factor;
     const double min_threshold = std::min(
         cfg_.force_tolerance * 2.0, baseline_force_ * cfg_.trigger_factor);
     current_threshold_ = std::max(current_threshold_, min_threshold);
@@ -284,17 +282,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // and refactorising the per-image L is the same pattern the
     // shared-GP design used, now scoped to one image instead of
     // contaminating every chain prediction.
-    const Eigen::VectorXd theta_snapshot =
-        attach_gp->packInlaHyperparameters();
+    const Eigen::VectorXd theta_snapshot = attach_gp->packInlaHyperparameters();
 
     atmd::AtomicDimer dimer;
     dimer.attachExternalGP(attach_gp);
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
-    // OCI-NEB alignment-governed termination. The burst runs while
-    // the dimer axis stays aligned with the NEB tangent it was
-    // seeded from and aborts when |d.tau| < angle_tol; this is the
-    // operative terminator, with the phase budget only a safety net.
+    // OCI-NEB alignment-governed termination. The dimer axis stays
+    // aligned with the tangent that seeds the burst; the phase budget
+    // is a safety cap.
     dimer.setAlignmentAbortTol(cfg_.angle_tol);
     // Posterior-variance acceptance gate + IMSPE soft-skip. The
     // variance gate is the primary control on dimer oracle traffic:
@@ -341,12 +337,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             dimer.getMidPointCoordForAllObservationPointsRef();
         gpr::FieldMatrixd& dimer_E =
             dimer.getEnergyForAllObservationPointsRef();
-        gpr::Coord& dimer_G =
-            dimer.getGradientForAllObservationPointsRef();
+        gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
         const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
         const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-        const gpr::Index_t n_total =
-            static_cast<gpr::Index_t>(dimer_E.rows());
+        const gpr::Index_t n_total = static_cast<gpr::Index_t>(dimer_E.rows());
         for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
             Eigen::VectorXd pos(dimer_R.cols());
             for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
@@ -432,7 +426,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << cfg_.max_burst_displacement
                       << " A), restored CI position" << std::endl;
         }
-    } else if (dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps)) {
+    } else if (dimer.getIterations() >=
+               static_cast<gpr::Index_t>(cfg_.max_steps)) {
         // MaxIterations: dimer exhausted its step budget without
         // satisfying the convergence criterion. The trajectory may have
         // walked far from ~savedPositions~ along a poorly-conditioned
@@ -448,15 +443,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // the burst's geometry IS progress: keep it. The
         // force-explosion case the restore guards against has a final
         // force far ABOVE pre_force, so it still restores.
-        const Eigen::VectorXd g_final_maxiter =
-            dimer.getFinalForceAtMidPoint();
+        const Eigen::VectorXd g_final_maxiter = dimer.getFinalForceAtMidPoint();
         const double final_force_maxiter =
-            (g_final_maxiter.size() > 0) ? g_final_maxiter.norm()
-                                         : std::numeric_limits<double>::infinity();
-        const bool keep_partial =
-            cfg_.keep_force_improving_burst &&
-            std::isfinite(final_force_maxiter) &&
-            final_force_maxiter < pre_force;
+            (g_final_maxiter.size() > 0)
+                ? g_final_maxiter.norm()
+                : std::numeric_limits<double>::infinity();
+        const bool keep_partial = cfg_.keep_force_improving_burst &&
+                                  std::isfinite(final_force_maxiter) &&
+                                  final_force_maxiter < pre_force;
         result.status = MMFStatus::MaxIterations;
         if (keep_partial) {
             const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
@@ -469,8 +463,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             result.newForce = final_force_maxiter;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
-                          << dimer.getIterations() << " >= "
-                          << cfg_.max_steps << "), kept partial refinement "
+                          << dimer.getIterations() << " >= " << cfg_.max_steps
+                          << "), kept partial refinement "
                           << "(force " << pre_force << " -> "
                           << final_force_maxiter << ")" << std::endl;
             }
@@ -481,8 +475,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             result.newForce = pre_force;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
-                          << dimer.getIterations() << " >= "
-                          << cfg_.max_steps << "), restored CI position "
+                          << dimer.getIterations() << " >= " << cfg_.max_steps
+                          << "), restored CI position "
                           << "(force not improved: " << pre_force << " -> "
                           << final_force_maxiter << ")" << std::endl;
             }
@@ -522,9 +516,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: alignment drift ("
-                      << result.alignment << " < " << cfg_.angle_tol
-                      << "), " << (keep_align ? "kept partial refinement"
-                                              : "restored CI position")
+                      << result.alignment << " < " << cfg_.angle_tol << "), "
+                      << (keep_align ? "kept partial refinement"
+                                     : "restored CI position")
                       << " (force " << pre_force << " -> " << result.newForce
                       << ")" << std::endl;
         }
@@ -549,8 +543,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     if (isRank0()) {
         std::cout << "[ocineb] burst: status="
-                  << static_cast<int>(result.status)
-                  << " force " << pre_force << " -> " << result.newForce
+                  << static_cast<int>(result.status) << " force " << pre_force
+                  << " -> " << result.newForce
                   << " alignment=" << result.alignment
                   << " threshold=" << current_threshold_
                   << " oracle+=" << result.oracle_calls << std::endl;
@@ -606,8 +600,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     OCINEBResult result;
 
     if (!oci_config_in.use_mmf || !neb_config.gp_setup) {
-        result.neb_result = gpNEB(oracle, initial, final_state, n_images,
-                                  neb_config, &session);
+        result.neb_result =
+            gpNEB(oracle, initial, final_state, n_images, neb_config, &session);
         result.barrier_energy = result.neb_result.barrier_energy;
         if (result.neb_result.path) {
             result.ci_final_position =
@@ -631,42 +625,41 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int bursts_fired = 0;
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
-    neb_cfg_with_hook.outer_iter_hook =
-        [controller, &oracle, &neb_config, &total_oracle_calls,
-         &bursts_fired](NEBPath& path, int ci_image_idx, int /*outer_iter*/,
-                        ActiveLearningSession& sess, bool& converged) {
-            // Compute conv_force = oracle force at CI image.
-            const double conv_force =
-                path.image(ci_image_idx).gradient.size() > 0
-                    ? path.image(ci_image_idx).gradient.norm()
-                    : std::numeric_limits<double>::infinity();
+    neb_cfg_with_hook.outer_iter_hook = [controller, &oracle, &neb_config,
+                                         &total_oracle_calls, &bursts_fired](
+                                            NEBPath& path, int ci_image_idx,
+                                            int /*outer_iter*/,
+                                            ActiveLearningSession& sess,
+                                            bool& converged) {
+        // Compute conv_force = oracle force at CI image.
+        const double conv_force = path.image(ci_image_idx).gradient.size() > 0
+                                      ? path.image(ci_image_idx).gradient.norm()
+                                      : std::numeric_limits<double>::infinity();
 
-            // Track stability (mirrors eOn).
-            controller->updateStability(static_cast<long>(ci_image_idx));
+        // Track stability (mirrors eOn).
+        controller->updateStability(static_cast<long>(ci_image_idx));
 
-            // Seed adaptive threshold on the first valid call.
-            if (!controller->baselineSet() &&
-                std::isfinite(conv_force) && conv_force > 0.0) {
-                controller->initBaseline(conv_force);
-            }
+        // Seed adaptive threshold on the first valid call.
+        if (!controller->baselineSet() && std::isfinite(conv_force) &&
+            conv_force > 0.0) {
+            controller->initBaseline(conv_force);
+        }
 
-            if (!controller->shouldTrigger(
-                    conv_force, /*ci_active=*/true,
-                    static_cast<long>(ci_image_idx),
-                    static_cast<long>(path.numImages() - 2))) {
-                return;
-            }
+        if (!controller->shouldTrigger(
+                conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
+                static_cast<long>(path.numImages() - 2))) {
+            return;
+        }
 
-            auto burst =
-                controller->run(path, ci_image_idx, oracle, neb_config, sess);
-            total_oracle_calls += burst.oracle_calls;
-            ++bursts_fired;
-            if (burst.convergedAfterMMF) converged = true;
-        };
+        auto burst =
+            controller->run(path, ci_image_idx, oracle, neb_config, sess);
+        total_oracle_calls += burst.oracle_calls;
+        ++bursts_fired;
+        if (burst.convergedAfterMMF) converged = true;
+    };
 
-    result.neb_result =
-        gpNEB(oracle, initial, final_state, n_images, neb_cfg_with_hook,
-              &session);
+    result.neb_result = gpNEB(oracle, initial, final_state, n_images,
+                              neb_cfg_with_hook, &session);
     result.barrier_energy = result.neb_result.barrier_energy;
     result.dimer_ran = (bursts_fired > 0);
     result.dimer_oracle_calls = total_oracle_calls;
@@ -675,8 +668,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     if (result.neb_result.path) {
         result.ci_final_position =
-            result.neb_result.path
-                ->image(result.neb_result.max_energy_image)
+            result.neb_result.path->image(result.neb_result.max_energy_image)
                 .positions;
     }
     return result;
