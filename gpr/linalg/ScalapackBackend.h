@@ -598,6 +598,64 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
     st.cache_inv(std::move(work), desc, n);
 }
 
+inline double trace_cached_inverse_times_symmetric_distributed(
+    const double* B_dist, const int* desc_b, int n)
+{
+    auto& st = ScalapackState::instance();
+    if (!st.has_cached_inv() || st.cached_inv_n() != n) {
+        if (st.is_root()) {
+            std::fprintf(stderr,
+                         "[gpr::linalg::trace_cached_inverse_times_"
+                         "symmetric_distributed] cached inverse missing: "
+                         "requested n=%d, cached_inv_n=%d, has_cached_inv=%d\n",
+                         n, st.cached_inv_n(),
+                         st.has_cached_inv() ? 1 : 0);
+        }
+        std::abort();
+    }
+    if (B_dist == nullptr || desc_b == nullptr) {
+        if (st.is_root()) {
+            std::fprintf(stderr,
+                         "[gpr::linalg::trace_cached_inverse_times_"
+                         "symmetric_distributed] null distributed matrix\n");
+        }
+        std::abort();
+    }
+
+    const int inv_local_rows = st.local_rows(n);
+    const int b_local_rows = std::max(1, desc_b[8]);
+    const double* inv_dist = st.cached_inv();
+
+    double local_trace = 0.0;
+    for (int global_col = 0; global_col < n; ++global_col) {
+        for (int global_row = global_col; global_row < n; ++global_row) {
+            if (!st.owns_global_entry(global_row, global_col)) continue;
+
+            const int local_i = st.local_index_for_global(
+                global_row, st.block_size(), st.myrow(), st.nprow());
+            const int local_j = st.local_index_for_global(
+                global_col, st.block_size(), st.mycol(), st.npcol());
+            const size_t inv_idx =
+                static_cast<size_t>(local_i) +
+                static_cast<size_t>(local_j) *
+                    static_cast<size_t>(inv_local_rows);
+            const size_t b_idx =
+                static_cast<size_t>(local_i) +
+                static_cast<size_t>(local_j) *
+                    static_cast<size_t>(b_local_rows);
+
+            const double weight = (global_row == global_col) ? 1.0 : 2.0;
+            local_trace += weight * inv_dist[inv_idx] * B_dist[b_idx];
+        }
+    }
+
+    if (st.nprocs() == 1) return local_trace;
+
+    double global_trace = local_trace;
+    ordered_sum_bcast(&global_trace, 1);
+    return global_trace;
+}
+
 inline EigenMatrix cholesky_inverse_root(const EigenMatrix& L)
 {
     auto& st = ScalapackState::instance();
