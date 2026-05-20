@@ -184,7 +184,6 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
                   * tile_size
             : static_cast<Index_t>(n_chain);
 #else
-    const Index_t tile_size = 0;
     const Index_t n_pad = static_cast<Index_t>(n_chain);
 #endif
 

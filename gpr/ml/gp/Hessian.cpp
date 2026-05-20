@@ -133,9 +133,8 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (!is_decomposed_succesfully) return false;
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
-    int mpi_nprocs = 1;
 #ifdef GPR_LINALG_SCALAPACK
-    mpi_nprocs = linalg::ScalapackState::instance().nprocs();
+    const int mpi_nprocs = linalg::ScalapackState::instance().nprocs();
     const bool use_solve_based_trace = mpi_nprocs > 1;
 #else
     constexpr bool use_solve_based_trace = false;

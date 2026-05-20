@@ -256,9 +256,9 @@ void applyQuickMinStep(NEBPath& path, std::vector<Eigen::VectorXd>& velocities,
 //     image lowers monotonically.
 // Returns the chosen image index in [1, n-2] and writes the max
 // chain variance back through `max_var_out`.
-int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
-                   gpr::GaussianProcessRegression& gp,
-                   double& max_var_out)
+[[maybe_unused]] int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
+                                    gpr::GaussianProcessRegression& gp,
+                                    double& max_var_out)
 {
     const int n_im = path.numImages();
     const bool use_variance =
@@ -668,7 +668,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // here within the 50-iter cap because the GP surface has
             // narrow valleys around the saddle.
             int inner;
-            bool inner_converged = false;
             int trust_stop_idx = -1;
             double max_inner = std::numeric_limits<double>::infinity();
             for (inner = 0; inner < config.max_inner_iter_gp; ++inner) {
@@ -702,7 +701,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_inner = std::max(max_inner, path.nebForce(i).norm());
                 }
                 if (max_inner < config.inner_conv_tol) {
-                    inner_converged = true;
                     break;
                 }
                 std::vector<Eigen::VectorXd> pre_step_positions(
