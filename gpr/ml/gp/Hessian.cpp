@@ -12,6 +12,7 @@
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
+#include "DenseCholeskyOps.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -55,9 +56,15 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
+#ifdef GPR_LINALG_SCALAPACK
+    const bool serial_curvature = !training_cholesky_is_distributed_;
+#else
+    constexpr bool serial_curvature = false;
+#endif
+
     EigenMatrix first, second;
-    assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction, first,
-                                             second);
+    assembleDirectionalCovarianceDerivatives(
+        x, x_ind, uDdim, direction, first, second, serial_curvature);
 
     if (first.size() == 0 || second.size() == 0) return false;
 
@@ -68,7 +75,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
 #ifdef GPR_LINALG_SCALAPACK
     const bool use_solve_based_trace =
-        linalg::ScalapackState::instance().nprocs() > 1;
+        !serial_curvature && linalg::ScalapackState::instance().nprocs() > 1;
 #else
     const bool use_solve_based_trace = false;
 #endif
@@ -78,14 +85,30 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (b.rows() != y.rows()) calculateMeanPrediction(y);
 
+#ifdef GPR_LINALG_SCALAPACK
+    Eigen::VectorXd alpha = serial_curvature ? gp_dense::backSolve(L, b)
+                                             : linalg::back_solve(L, b);
+    EigenMatrix solve_first =
+        serial_curvature
+            ? gp_dense::solveMat(L, first)
+            : linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+#else
     Eigen::VectorXd alpha = linalg::back_solve(L, b);
     EigenMatrix solve_first =
         linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+#endif
     const double trace_adad =
         linalg::trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
+#ifdef GPR_LINALG_SCALAPACK
+    const Eigen::VectorXd z = serial_curvature
+                                  ? gp_dense::solve(L, v)
+                                  : linalg::back_solve(
+                                        L, linalg::forward_solve(L, v));
+#else
     const Eigen::VectorXd z =
         linalg::back_solve(L, linalg::forward_solve(L, v));
+#endif
 
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
@@ -93,7 +116,12 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
 #endif
     } else {
+#ifdef GPR_LINALG_SCALAPACK
+        EigenMatrix invC = serial_curvature ? gp_dense::choleskyInverse(L)
+                                            : linalg::cholesky_inverse(L);
+#else
         EigenMatrix invC = linalg::cholesky_inverse(L);
+#endif
         trace_ae = linalg::trace_product(invC, second);
     }
 
@@ -135,14 +163,20 @@ bool GaussianProcessRegression::assembleExactHessian(
 
 #ifdef GPR_LINALG_SCALAPACK
     const int mpi_nprocs = linalg::ScalapackState::instance().nprocs();
-    const bool use_solve_based_trace = mpi_nprocs > 1;
+    const bool serial_hessian = !training_cholesky_is_distributed_;
+    const bool use_solve_based_trace = !serial_hessian && mpi_nprocs > 1;
 #else
+    constexpr bool serial_hessian = false;
     constexpr bool use_solve_based_trace = false;
 #endif
 
-    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    Eigen::VectorXd alpha =
+        serial_hessian ? gp_dense::backSolve(L, b) : linalg::back_solve(L, b);
     EigenMatrix invC;
-    if (!use_solve_based_trace) invC = linalg::cholesky_inverse(L);
+    if (!use_solve_based_trace) {
+        invC = serial_hessian ? gp_dense::choleskyInverse(L)
+                              : linalg::cholesky_inverse(L);
+    }
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
 
@@ -150,7 +184,7 @@ bool GaussianProcessRegression::assembleExactHessian(
         EigenMatrix first, second;
         assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
                                                  first, second,
-                                                 /*serial_per_rank=*/false);
+                                                 serial_hessian);
         if (first.size() == 0 || second.size() == 0) {
             return std::numeric_limits<double>::quiet_NaN();
         }
@@ -163,12 +197,17 @@ bool GaussianProcessRegression::assembleExactHessian(
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
         const EigenMatrix solve_first =
-            linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+            serial_hessian
+                ? gp_dense::solveMat(L, first)
+                : linalg::back_solve_mat(L,
+                                         linalg::forward_solve_mat(L, first));
         const double trace_adad =
             linalg::trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
         const Eigen::VectorXd z =
-            linalg::back_solve(L, linalg::forward_solve(L, v));
+            serial_hessian
+                ? gp_dense::solve(L, v)
+                : linalg::back_solve(L, linalg::forward_solve(L, v));
 
         double trace_ae = 0.0;
         if (use_solve_based_trace) {
@@ -231,7 +270,7 @@ bool GaussianProcessRegression::assembleExactHessian(
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_up = 0;
     MPI_Initialized(&mpi_up);
-    if (mpi_up) {
+    if (mpi_up && !serial_hessian) {
         probe_ctx = linalg::MpiContext::world();
         if (use_solve_based_trace) {
             probe_kind = linalg::KernelInverse::Kind::Distributed;
@@ -345,17 +384,11 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
         return probe(direction_for_probe(probe_idx));
     };
 
-    linalg::MpiContext probe_ctx = linalg::MpiContext::local();
-#ifdef GPR_LINALG_SCALAPACK
-    int mpi_up = 0;
-    MPI_Initialized(&mpi_up);
-    if (mpi_up) probe_ctx = linalg::MpiContext::world();
-#endif
-
     const linalg::ProbeExecutor probe_exec;
     const Eigen::VectorXd probe_values =
         probe_exec.run(n_probes, probe_by_index,
-                       linalg::KernelInverse::Kind::RankLocal, probe_ctx);
+                       linalg::KernelInverse::Kind::RankLocal,
+                       linalg::MpiContext::local());
     if (probe_values.size() != n_probes || !probe_values.allFinite()) {
         return false;
     }

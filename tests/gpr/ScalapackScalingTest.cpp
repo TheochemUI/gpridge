@@ -896,6 +896,81 @@ TEST_F(ScalapackScalingTest,
 #endif
 }
 
+TEST_F(ScalapackScalingTest,
+       UndersubscribedVarianceAndChainCovarianceStayOnDenseFallback)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank fallback policy requires MPI";
+    }
+
+    buildProblem(3);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
+
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+    gpr_model.setTrainingData(x, x_ind);
+
+    gpr::Observation probe;
+    probe.R = obs_.R.topRows(2);
+    gpr_model.calculateVarianceDispatched(probe);
+    ASSERT_TRUE(probe.E.allFinite());
+    ASSERT_TRUE(probe.G.allFinite());
+    EXPECT_FALSE(st.has_cached_L());
+    EXPECT_FALSE(st.has_cached_inv());
+
+    gpr::EigenMatrix chain_pos = obs_.R.topRows(2);
+    gpr::EigenMatrix K_post;
+    gpr_model.calculateChainPosteriorCovariance(chain_pos, K_post);
+    ASSERT_EQ(K_post.rows(), chain_pos.rows());
+    ASSERT_EQ(K_post.cols(), chain_pos.rows());
+    EXPECT_TRUE(K_post.allFinite());
+    EXPECT_FALSE(st.has_cached_L());
+    EXPECT_FALSE(st.has_cached_inv());
+#endif
+}
+
 TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
 {
     buildProblem(6);
