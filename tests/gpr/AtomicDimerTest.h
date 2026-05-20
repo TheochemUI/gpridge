@@ -9,9 +9,9 @@
 #ifndef TESTS_GPR_ATOMICDIMERTEST_H_
 #define TESTS_GPR_ATOMICDIMERTEST_H_
 
-#include <cstddef>
-
 #include <gtest/gtest.h>
+
+#include <cstddef>
 
 #include "../../gpr/AtomicDimer.h"
 
@@ -35,11 +35,11 @@ public:
     void setObservedDataAndFitGPR(const gpr::Observation& observed_data);
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
-        gpr::Coord& orient, gpr::Coord& R_latest_conv,
-        gpr::Coord& R_previous, gpr::Coord& orient_latest_conv,
-        gpr::Coord& orient_previous, gpr::Coord& R_new,
-        gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+        gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+        gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
         const size_t& outer_iter_idx);
+    void appendPhaseRecordForTest(double curvature);
 
     atmd::AtomicDimer dimer;
 

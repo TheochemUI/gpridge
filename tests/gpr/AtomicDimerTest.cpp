@@ -165,23 +165,20 @@ AtomicDimerTest::AtomicDimerTest()
 
 AtomicDimerTest::~AtomicDimerTest() { }
 
-void AtomicDimerTest::defineStartPath(const gpr::Coord& R_latest_conv,
-                                      const gpr::Coord& orient_latest_conv,
-                                      const gpr::Coord& orient_init_gpr,
-                                      const gpr::Index_t outer_iter_idx,
-                                      gpr::Coord& R_previous,
-                                      gpr::Coord& orient_previous,
-                                      gpr::Observation& middle_point,
-                                      gpr::Coord& orient)
+void AtomicDimerTest::defineStartPath(
+    const gpr::Coord& R_latest_conv, const gpr::Coord& orient_latest_conv,
+    const gpr::Coord& orient_init_gpr, const gpr::Index_t outer_iter_idx,
+    gpr::Coord& R_previous, gpr::Coord& orient_previous,
+    gpr::Observation& middle_point, gpr::Coord& orient)
 {
     dimer.defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr,
                           outer_iter_idx, R_previous, orient_previous,
                           middle_point, orient);
 }
 
-bool AtomicDimerTest::isInterAtomicDistanceTooBig(
-    const gpr::Coord& R_new, const gpr::Coord& R_all,
-    gpr::Index_t& num_es1)
+bool AtomicDimerTest::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                                  const gpr::Coord& R_all,
+                                                  gpr::Index_t& num_es1)
 {
     return dimer.isInterAtomicDistanceTooBig(R_new, R_all, num_es1);
 }
@@ -190,8 +187,8 @@ void AtomicDimerTest::setObservedDataAndFitGPR(
     const gpr::Observation& observed_data)
 {
     dimer.all_obs = observed_data;
-    dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config,
-                                         true, true, true);
+    dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config, true,
+                                        true, true);
     dimer.gpr_model->updateModelWithFullData(dimer.all_obs);
 }
 
@@ -206,6 +203,13 @@ double AtomicDimerTest::performRotationAndTranslationWithGPR(
         stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
         orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
         outer_iter_idx);
+}
+
+void AtomicDimerTest::appendPhaseRecordForTest(double curvature)
+{
+    atmd::AtomicDimer::DimerPhaseRecord record;
+    record.curvature = curvature;
+    dimer.phase_history_.push_back(record);
 }
 
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
@@ -269,6 +273,37 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
         EXPECT_LE(fabs(*(middle_point.G.data() + n) - *(G_ref.data() + n)),
                   threshold)
             << "A component of the gradient is not equal to the expected one.";
+}
+
+TEST_F(AtomicDimerTest, ClearDropsPhaseHistory)
+{
+    appendPhaseRecordForTest(-2.0);
+    ASSERT_EQ(dimer.getPhaseHistory().size(), 1);
+
+    dimer.clear();
+
+    EXPECT_TRUE(dimer.getPhaseHistory().empty());
+}
+
+TEST_F(AtomicDimerTest, InitializeDropsPhaseHistory)
+{
+    appendPhaseRecordForTest(-2.0);
+    ASSERT_EQ(dimer.getPhaseHistory().size(), 1);
+
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R.setZero();
+    middle_point.R(0, 5) = 3.0;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+
+    initializeDimerForStartPathTest(dimer, 0, middle_point, orient);
+
+    EXPECT_TRUE(dimer.getPhaseHistory().empty());
 }
 
 TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
@@ -379,8 +414,7 @@ TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
     R_new << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
     gpr::Index_t num_es1 = 0;
 
-    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions,
-                                             num_es1));
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions, num_es1));
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
 }
 
@@ -429,8 +463,7 @@ TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
     R_new << 0.0, 1.0, 0.0, 1.0, 1.0, 0.0;
     gpr::Index_t num_es1 = 0;
 
-    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions,
-                                             num_es1));
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions, num_es1));
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
 }
 
@@ -440,7 +473,7 @@ TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
 
     gpr::Observation observed_data;
     observed_data.clear();
-    for (const double z : {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
         appendHarmonicBondObservation(observed_data, z);
     }
     setObservedDataAndFitGPR(observed_data);
