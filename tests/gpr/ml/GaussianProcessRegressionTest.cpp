@@ -221,6 +221,21 @@ TrainingGeometryInputs configureTrainingGeometryModel(
     return inputs;
 }
 
+void configureNonTileScalapackBlock(
+    gpr::tests::GaussianProcessRegressionTest& model,
+    const gpr::AtomsConfiguration& conf_info)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::InputParameters params;
+    params.scalapack_block_size.value = 32;
+    params.scalapack_nprow.value = 2;
+    model.initialize(params, conf_info);
+#else
+    (void)model;
+    (void)conf_info;
+#endif
+}
+
 void expectTrainingGeometryMatchesLivePath(
     gpr::tests::GaussianProcessRegressionTest& model,
     const TrainingGeometryInputs& inputs)
@@ -636,10 +651,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryConfiguredScalapackBlockFallbackMatchesLivePath)
 {
-    gpr::InputParameters params;
-    params.scalapack_block_size.value = 32;
-    params.scalapack_nprow.value = 2;
-    this->initialize(params, conf_info);
+    configureNonTileScalapackBlock(*this, conf_info);
 
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
@@ -862,6 +874,8 @@ TEST_F(GaussianProcessRegressionTest, calculatePotential)
 
 TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
 {
+    configureNonTileScalapackBlock(*this, conf_info);
+
     gpr::Observation observation_image1;
     gpr::Observation observation_all;
     aux::AuxiliaryFunctionality aux_func;
@@ -1280,6 +1294,8 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        calculateChainPosteriorCovariance_diagonal_matches_variance)
 {
+    configureNonTileScalapackBlock(*this, conf_info);
+
     gpr::Observation observation_all;
     aux::AuxiliaryFunctionality aux_func;
 
