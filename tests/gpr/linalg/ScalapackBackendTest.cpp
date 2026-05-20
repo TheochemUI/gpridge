@@ -279,6 +279,34 @@ TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
     EXPECT_NEAR(solve_trace, dense_trace, 1e-12);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST(ScalapackBackendTest, CachedInverseSymmetricTraceMatchesSolveTrace)
+{
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    gpr::EigenMatrix B(3, 3);
+    B << 2, 1, 0, 1, 3, 1, 0, 1, 4;
+
+    auto& st = gpr::linalg::ScalapackState::instance();
+    int desc_b[9];
+    std::vector<double> b_buf = st.scatter(B, 3, 3, desc_b);
+
+    const double solve_trace =
+        gpr::linalg::trace_cholesky_solve_scalapack_distributed(
+            L, b_buf.data(), desc_b, 3, 3);
+
+    gpr::linalg::cache_cholesky_inverse(L);
+    const double cached_inverse_trace =
+        gpr::linalg::trace_cached_inverse_times_symmetric_distributed(
+            b_buf.data(), desc_b, 3);
+
+    EXPECT_NEAR(cached_inverse_trace, solve_trace,
+                1e-12 * std::max(1.0, std::fabs(solve_trace)));
+}
+#endif
+
 TEST(ScalapackBackendTest, LogDetCholesky)
 {
 #ifdef GPR_LINALG_SCALAPACK
