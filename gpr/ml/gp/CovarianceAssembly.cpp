@@ -520,7 +520,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     const TrainingKernelGeometry& geom, const EigenMatrix& x,
-    const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix)
+    const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
+    bool serial_per_rank)
 {
     if (!geom.valid || geom.n != x.rows() || sexpat_cov_func == nullptr) {
         return false;
@@ -534,17 +535,17 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     auto& _st = linalg::ScalapackState::instance();
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
     _st.initialize(tile_size);
-    if (_st.nprocs() <= 1 || _st.myrank() == 0) {
+    if (serial_per_rank || _st.nprocs() <= 1 || _st.myrank() == 0) {
         addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
                                    cov_matrix);
     }
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
-                                       /*serial_per_rank=*/false)) {
+                                       serial_per_rank)) {
         return false;
     }
     cov_matrix.noalias() += Ktemp;
-    if (_st.nprocs() > 1) {
+    if (!serial_per_rank && _st.nprocs() > 1) {
         EigenMatrix root_cov =
             _st.is_root() ? EigenMatrix::Zero(n, n) : EigenMatrix();
         MPI_Reduce(cov_matrix.data(), _st.is_root() ? root_cov.data() : nullptr,
@@ -562,6 +563,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
         cov_matrix += C_lik;
     }
 #else
+    (void)serial_per_rank;
     addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind, cov_matrix);
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
