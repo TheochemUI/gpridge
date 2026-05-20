@@ -115,6 +115,7 @@ void AtomicDimer::clear()
     all_obs.clear();
 
     E_zero_level.resize(0, 0);
+    phase_history_.clear();
     stop_citeria_dimer.clear();
     stop_citeria_gpr.clear();
 

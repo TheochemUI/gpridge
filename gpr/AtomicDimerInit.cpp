@@ -20,6 +20,8 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
                              const gpr::Coord& init_orientation,
                              const gpr::AtomsConfiguration& init_atoms_config)
 {
+    phase_history_.clear();
+
     if (parameters.method_rot.value == "LBFGS_alg") method_rot = LBFGS_alg;
     if (parameters.method_trans.value == "LBFGS_alg") method_trans = LBFGS_alg;
 
