@@ -10,10 +10,10 @@ skips an outer SCG step when
     max_i sigma^2_i(theta) < tau
 
 where sigma^2_i is the per-image predictive variance at chain image i
-under the current hyperparameter point theta. The vault note
-[[laplace_skip_scg_empirical_loss]] records that this is a net wall
-loss on PET-MAD because oracle calls dominate SCG cost, so skipping
-makes theta drift and acquisition wastes oracle calls.
+under the current hyperparameter point theta. Empirical PET-MAD runs show
+that this is a net wall-time loss when oracle calls dominate SCG cost:
+skipping lets theta drift, and the acquisition path spends oracle calls on
+lower-value images.
 
 The principled improvement is to gate on expected reduction in summed
 chain posterior variance from running SCG, rather than absolute

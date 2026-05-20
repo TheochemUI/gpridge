@@ -1330,10 +1330,9 @@ TEST_F(GaussianProcessRegressionTest,
 
 // Property test for the dimer outer-loop NaN guard. A symmetric LJ-style
 // reference with no saddle, fed into a freshly-initialised GP, produces
-// non-finite curvature on the GP surrogate's directional probes. Without
-// the guard added in commit 0a31c48f, NaN propagates into the LBFGS R_new
-// and hangs the EMD Hungarian solve. This test verifies that the guard
-// catches the non-finite case and breaks out of the inner loop.
+// non-finite curvature on the GP surrogate's directional probes. Non-finite
+// curvature must be rejected before it can propagate into LBFGS state and the
+// EMD Hungarian solve.
 TEST_F(GaussianProcessRegressionTest,
        EvaluateDirectionalCurvature_NonFiniteIsRejected)
 {
@@ -1363,16 +1362,14 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 // =====================================================================
-// AccumulateCrossCovarianceMatVecLocal numerical-equivalence harness
-// (vissue GPOptim-d7rh).
+// AccumulateCrossCovarianceMatVecLocal numerical-equivalence harness.
 //
 // Predict-mean dispatch in calculatePotential routes both the const
 // and the sexpat kernel through accumulateCrossCovarianceMatVecLocal,
 // which computes per-block (D_train x D_test) matvecs into a single
-// (D + 1) * n_test output vector. The Schmitz / Chmiela alpha-K
-// refactor (vissues GPOptim-jopq + GPOptim-ukx2) introduces a contracted
-// GG-block code path. The fixture computes the dense reference KK^T *
-// alpha and asserts the matvec accumulator agrees within
+// (D + 1) * n_test output vector. The Schmitz / Chmiela alpha-K path
+// introduces a contracted GG-block code path. The fixture computes the dense
+// reference KK^T * alpha and asserts the matvec accumulator agrees within
 // DBL_EPSILON-scaled tolerance.
 // =====================================================================
 
@@ -1516,12 +1513,10 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 // =====================================================================
-// Path 2 (predictMeanAlphaK) end-to-end correctness test (vissue
-// GPOptim-ukx2 follow-up; closes the gap noted in the verification
-// audit -- the AccumulateCrossCovMatVecMatchesDenseRef test above
-// exercises only the block accumulateCrossCovarianceMatVecLocal path
-// because predictMeanAlphaK is wired in calculatePotential and
-// bypasses the accumulator entirely).
+// Path 2 (predictMeanAlphaK) end-to-end correctness test. The
+// AccumulateCrossCovMatVecMatchesDenseRef test above exercises only the block
+// accumulateCrossCovarianceMatVecLocal path because predictMeanAlphaK is wired
+// in calculatePotential and bypasses the accumulator entirely.
 //
 // Builds the dense KK_sexpat^T * alpha reference block-by-block, then
 // extracts the SexpAt-only predict-mean energy + gradient at each

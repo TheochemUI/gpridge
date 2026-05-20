@@ -17,30 +17,28 @@ namespace {
 gpr::EigenMatrix make_spd_3x3()
 {
     gpr::EigenMatrix C(3, 3);
-    C << 4, 2, 1,
-         2, 5, 3,
-         1, 3, 6;
+    C << 4, 2, 1, 2, 5, 3, 1, 3, 6;
     return C;
 }
 
 // Materialise a dense lower-triangular factor that is API-equivalent
 // across backends. The Eigen backend writes L directly during cholesky();
-// the ScaLAPACK backend keeps L distributed (by design, see
-// ScaLAPACK_Strong_Scaling_Repro_2026_04 vault note: avoid the
-// per-cholesky bandwidth hub). On the latter we gather the cached L on
-// rank 0 and zero the strict upper triangle so the pdpotrf_ scratch on
-// the upper half does not pollute downstream identity checks.
+// the ScaLAPACK backend keeps L distributed to avoid a per-factorization
+// bandwidth hub. On the latter we gather the cached L on rank 0 and zero the
+// strict upper triangle so the pdpotrf_ scratch on the upper half does not
+// pollute downstream identity checks.
 gpr::EigenMatrix dense_L_for_test(const gpr::EigenMatrix& L_from_cholesky)
 {
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = gpr::linalg::ScalapackState::instance();
     if (!st.has_cached_L()) return L_from_cholesky;
     const int n = st.cached_n();
-    gpr::EigenMatrix L_dense = st.gather(st.cached_L(), st.cached_L_desc(),
-                                         n, n, /*broadcast_result=*/true);
+    gpr::EigenMatrix L_dense = st.gather(st.cached_L(), st.cached_L_desc(), n,
+                                         n, /*broadcast_result=*/true);
     if (L_dense.rows() == n && L_dense.cols() == n) {
         for (int j = 1; j < n; ++j)
-            for (int i = 0; i < j; ++i) L_dense(i, j) = 0.0;
+            for (int i = 0; i < j; ++i)
+                L_dense(i, j) = 0.0;
     }
     return L_dense;
 #else
@@ -72,8 +70,7 @@ TEST(EigenBackendTest, CholeskyPD)
 TEST(EigenBackendTest, CholeskyNonPD)
 {
     gpr::EigenMatrix M(2, 2);
-    M << 1, 0,
-         0, -1;
+    M << 1, 0, 0, -1;
 
     gpr::EigenMatrix L;
     EXPECT_FALSE(gpr::linalg::cholesky(M, L));
@@ -125,9 +122,7 @@ TEST(EigenBackendTest, ForwardSolveMat)
     const gpr::EigenMatrix L_dense = dense_L_for_test(L);
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
     gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
 
@@ -147,9 +142,7 @@ TEST(EigenBackendTest, ForwardSolveMatColumnSquaredNorm)
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
     const gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
     const Eigen::VectorXd expected = X.colwise().squaredNorm().transpose();
@@ -182,12 +175,10 @@ TEST(EigenBackendTest, CholeskyInverse)
 TEST(EigenBackendTest, TraceProduct)
 {
     gpr::EigenMatrix A(2, 2);
-    A << 1, 2,
-         3, 4;
+    A << 1, 2, 3, 4;
 
     gpr::EigenMatrix B(2, 2);
-    B << 5, 6,
-         7, 8;
+    B << 5, 6, 7, 8;
 
     // sum(A .* B) = 1*5 + 2*6 + 3*7 + 4*8 = 5 + 12 + 21 + 32 = 70
     EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(A, B), 70.0);
