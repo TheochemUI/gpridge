@@ -1120,19 +1120,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. In
             // Phase 2 the latched climbing image is the burst target.
-            //
-            // The trigger decision belongs to the controller's
-            // shouldTrigger (OCI-NEB Algorithm 1: fire when the CI
-            // index has held for kappa iters and F_CI is below the
-            // relative adaptive threshold T_mmf). The GP-NEB layer
-            // only gates on being in the climbing phase and calls the
-            // hook every Phase-2 iteration. An absolute-force pre-gate
-            // here (mmf_force_threshold) defeated the paper's relative
-            // scheme: a threshold tuned for stiff bond breakage reads
-            // as already-converged for a soft rearrangement, so the
-            // dimer never fired on cells where the CI force plateaus
-            // above the absolute floor (baker_16_h2po4_anion crept at
-            // ~0.001 eV/A per iter, never reaching it).
+            // The controller owns the relative adaptive trigger; the
+            // GP-NEB layer only provides the climbing-image callback.
             const int hook_ci_idx = (ci_active && ci_image_idx > 0)
                                         ? ci_image_idx
                                         : path.highestEnergyImageIndex();

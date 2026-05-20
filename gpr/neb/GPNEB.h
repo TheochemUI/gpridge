@@ -30,9 +30,9 @@
 
 #include "AcquisitionStrategy.h"
 #include "NEBPath.h"
-#include "Session.h"                 // gpr::neb::ActiveLearningSession
-#include "gpr/Enums.h"               // gpr::HyperparameterOptimizationMode
-#include "structures/Structures.h"   // gpr::UncertaintyMode
+#include "Session.h"                // gpr::neb::ActiveLearningSession
+#include "gpr/Enums.h"              // gpr::HyperparameterOptimizationMode
+#include "structures/Structures.h"  // gpr::UncertaintyMode
 
 namespace gpr {
 namespace neb {
@@ -43,10 +43,10 @@ namespace neb {
 enum class NEBMode {
     Standard,  // All images evaluated every iteration (no GP)
     AIE,       // All Images Evaluated with GP inner relaxation
-                // (legacy: every iter retrains, oracle every image)
+               // (legacy: every iter retrains, oracle every image)
     OIE,       // One Image Evaluated per iteration (GP-accelerated)
     GP_AIE,    // Compatibility spelling for the GP-OIE branch.
-    GP_OIE,    // GP inner relaxation, then one oracle eval at the selected image.
+    GP_OIE,  // GP inner relaxation, then one oracle eval at the selected image.
 };
 
 /**
@@ -58,10 +58,10 @@ enum class NEBMode {
  * Default binding: returns 1.0 (constant) which degrades MaxVariance/UCB/
  * ThompsonSampling to MaxForce + random noise -- the legacy behaviour.
  *
- * Production bindings wrap GaussianProcessRegression::calculateVarianceDispatched
- * so the Laplace mixture variance drives OIE image selection (more force
- * calls on genuinely uncertain images, fewer where the GP is already
- * confident).
+ * Production bindings wrap
+ * GaussianProcessRegression::calculateVarianceDispatched so the Laplace mixture
+ * variance drives OIE image selection (more force calls on genuinely uncertain
+ * images, fewer where the GP is already confident).
  */
 using VarianceEstimator =
     std::function<double(const Eigen::VectorXd& positions)>;
@@ -71,21 +71,21 @@ using VarianceEstimator =
  */
 struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
-    double conv_tol = 0.01;           // max force convergence
+    double conv_tol = 0.01;  // max force convergence
     int max_outer_iter = 50;
-    int max_inner_iter = 100;         // GP inner relaxation iterations
-                                      // (legacy AIE branch only)
-    double inner_step_size = 0.01;    // steepest descent step on GP surface
-    double spring_constant = 0.1;        // = k_max for the energy-
-                                          // weighted variable spring
-    double spring_constant_min = -1.0;   // k_min for the variable
-                                          // spring. Negative => derive
-                                          // as 0.1 * spring_constant
-                                          // at NEBPath construction.
+    int max_inner_iter = 100;           // GP inner relaxation iterations
+                                        // (legacy AIE branch only)
+    double inner_step_size = 0.01;      // steepest descent step on GP surface
+    double spring_constant = 0.1;       // = k_max for the energy-
+                                        // weighted variable spring
+    double spring_constant_min = -1.0;  // k_min for the variable
+                                        // spring. Negative => derive
+                                        // as 0.1 * spring_constant
+                                        // at NEBPath construction.
     bool climbing_image = true;
-    double ci_activation_tol = 0.5;   // GP-relaxed max NEB force at
-                                      // which climbing image activates.
-                                      // Matches MATLAB T_CIon_gp.
+    double ci_activation_tol = 0.5;  // GP-relaxed max NEB force at
+                                     // which climbing image activates.
+                                     // Matches MATLAB T_CIon_gp.
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
@@ -113,9 +113,9 @@ struct GPNEBConfig {
     // gate AND outer >= phase1_min_iter must both hold for the
     // phase transition.
     int phase1_min_iter = 10;
-    int n_atoms = 0;                  // for IDPP
+    int n_atoms = 0;  // for IDPP
     bool use_idpp = true;
-    bool use_sidpp = false;           // sequential IDPP for initial path
+    bool use_sidpp = false;  // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
     // d_p^2)*tau. Perpendicular spring contribution cancels exactly
@@ -125,8 +125,8 @@ struct GPNEBConfig {
     bool use_geometric_spring = false;
     AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
     double ucb_kappa = 1.0;
-    int evals_per_iter = 1;           // OIE: images per outer iteration
-    bool use_triplet = false;         // evaluate i-1, i, i+1
+    int evals_per_iter = 1;    // OIE: images per outer iteration
+    bool use_triplet = false;  // evaluate i-1, i, i+1
     unsigned int seed = 42;
     bool verbose = true;
     bool has_initial_path = false;
@@ -150,23 +150,23 @@ struct GPNEBConfig {
     int rff_features = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
-    int max_inner_iter_gp = 20;       // GP-OIE inner relaxation steps:
-                                      // upper bound on QuickMin steps
-                                      // per outer iter. Both phases
-                                      // typically exit early on the
-                                      // unc gate or trust rejection,
-                                      // so the cap is the safety
-                                      // ceiling that prevents an
-                                      // un-anchored inner loop from
-                                      // drifting the chain far from
-                                      // training in one outer iter
-                                      // (20 steps * 0.04 max_step =
-                                      // 0.8 A movement upper bound).
-    double inner_conv_tol = 0.05;     // GP-OIE inner-loop GP-force tol:
-                                      // matches the outer fmax so the
-                                      // inner relaxation does not run
-                                      // tighter than the outer
-                                      // convergence requires.
+    int max_inner_iter_gp = 20;    // GP-OIE inner relaxation steps:
+                                   // upper bound on QuickMin steps
+                                   // per outer iter. Both phases
+                                   // typically exit early on the
+                                   // unc gate or trust rejection,
+                                   // so the cap is the safety
+                                   // ceiling that prevents an
+                                   // un-anchored inner loop from
+                                   // drifting the chain far from
+                                   // training in one outer iter
+                                   // (20 steps * 0.04 max_step =
+                                   // 0.8 A movement upper bound).
+    double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
+                                   // matches the outer fmax so the
+                                   // inner relaxation does not run
+                                   // tighter than the outer
+                                   // convergence requires.
 
     // Inner-loop uncertainty abort gate: break the inner GP
     // relaxation when max GP posterior variance across the chain
@@ -207,8 +207,8 @@ struct GPNEBConfig {
     // --use-prune true with a NEB-appropriate prune_threshold (>= 100
     // eV/A) when sampling explicitly crashed geometries.
     bool use_prune = false;
-    int start_prune_at = 16;     // start pruning once N_train > this
-    int nprune_vals = 1;         // attempt to drop this many per call
+    int start_prune_at = 16;         // start pruning once N_train > this
+    int nprune_vals = 1;             // attempt to drop this many per call
     double prune_threshold = 100.0;  // eV/A: gradient magnitude cutoff
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
     bool use_adaptive_trust = true;
@@ -248,22 +248,13 @@ struct GPNEBConfig {
     /// so the dimer's translated position feeds back into the next
     /// NEB inner relaxation rather than being dropped at the end of
     /// the run.
-    using OuterIterHook = std::function<void(
-        NEBPath& path, int ci_image_idx, int outer_iter,
-        ActiveLearningSession& session, bool& converged)>;
+    using OuterIterHook =
+        std::function<void(NEBPath& path, int ci_image_idx, int outer_iter,
+                           ActiveLearningSession& session, bool& converged)>;
     OuterIterHook outer_iter_hook;
 
-    /// MMF activation gate: dimer hook fires only when the most
-    /// recent oracle max-NEB-force at the worst image drops below
-    /// this threshold AND the chain's max GP posterior variance is
-    /// below ~unc_convergence~. The variance test alone is
-    /// insufficient -- the GP can be locally confident at a chain
-    /// configuration that is nowhere near a saddle (force still
-    /// large), and a dimer burst there refines a wrong stationary
-    /// point and pollutes the global GP with clustered rows that
-    /// over-fit the next SCG. Both signals are needed: surface
-    /// confident (variance) AND chain close to a saddle (force).
-    double mmf_force_threshold = 0.1;
+    /// MMF activation is owned by the installed controller hook. GP-NEB
+    /// only provides the climbing-image callback point.
 };
 
 /**
@@ -299,7 +290,8 @@ struct GPNEBResult {
     std::vector<double> max_force_history;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
-    int oracle_calls_to_convergence() const {
+    int oracle_calls_to_convergence() const
+    {
         return oracle_calls_endpoints + oracle_calls_initial +
                oracle_calls_outer;
     }

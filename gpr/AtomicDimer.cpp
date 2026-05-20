@@ -1429,15 +1429,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             break;
         }
 
-        // OCI-NEB alignment-governed termination (Goswami et al.).
-        // The dimer is initialized along the NEB tangent
-        // (orient_init_gpr); while the rotated axis stays aligned the
-        // search runs on the reaction coordinate. When the alignment
-        // alpha = |d.tau| drops below alignment_abort_tol_ the force
-        // inversion can drive the configuration away from the saddle
-        // of interest (below the 1/sqrt(2) bound), so the burst
-        // terminates here -- this physically motivated bound replaces
-        // an arbitrary step-count cap as the operative terminator.
+        // OCI-NEB alignment-governed termination. The dimer axis stays
+        // aligned with the tangent that initializes the burst; a low
+        // alignment means the burst is following a different mode.
         if (alignment_abort_tol_ > 0.0 && orient.cols() > 0 &&
             orient.cols() == orient_init_gpr.cols()) {
             double dot = 0.0, na = 0.0, nb = 0.0;
@@ -1450,9 +1444,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                      ? std::abs(dot) / std::sqrt(na * nb)
                                      : 1.0;
             if (align < alignment_abort_tol_) {
-                log_man << "Alignment-governed termination: |d.tau| = "
-                        << align << " < " << alignment_abort_tol_
-                        << " after " << outer_iter + 1 << " phases.\n";
+                log_man << "Alignment-governed termination: |d.tau| = " << align
+                        << " < " << alignment_abort_tol_ << " after "
+                        << outer_iter + 1 << " phases.\n";
                 break;
             }
         }

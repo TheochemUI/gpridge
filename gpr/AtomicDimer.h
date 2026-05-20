@@ -748,14 +748,11 @@ public:
     {
         return imspe_soft_skipped_calls_;
     }
-    /// Alignment-governed termination tolerance alpha_tol (OCI-NEB,
-    /// Goswami et al.). When > 0, each outer dimer phase computes the
-    /// alignment alpha = |d.tau| between the current dimer axis and
-    /// the axis the dimer was initialized along (the NEB tangent);
-    /// the burst terminates when alpha drops below this tolerance,
-    /// since below the 1/sqrt(2) bound the force inversion can push
-    /// the configuration away from the saddle of interest. <= 0
-    /// disables the check (step budget then governs).
+    /// Alignment-governed termination tolerance alpha_tol. When > 0,
+    /// each outer dimer phase computes alpha = |d.tau| between the
+    /// current dimer axis and the axis that initialized the burst.
+    /// The burst terminates when alpha drops below this tolerance.
+    /// <= 0 disables the check.
     void setAlignmentAbortTol(double tol) noexcept
     {
         alignment_abort_tol_ = tol;
