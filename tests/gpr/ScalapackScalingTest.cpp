@@ -780,7 +780,7 @@ TEST_F(ScalapackScalingTest,
 }
 
 TEST_F(ScalapackScalingTest,
-       UndersubscribedScalapackTrainingFallsBackToDense)
+       UndersubscribedScalapackTrainingUsesDistributedCholesky)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -789,7 +789,7 @@ TEST_F(ScalapackScalingTest,
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
-        GTEST_SKIP() << "multi-rank fallback policy requires MPI";
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
 
     buildProblem(3);
@@ -828,13 +828,15 @@ TEST_F(ScalapackScalingTest,
 
     const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
     EXPECT_TRUE(std::isfinite(energy));
-    EXPECT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
-    EXPECT_FALSE(gpr::linalg::ScalapackState::instance().has_cached_L());
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
+    auto& st = gpr::linalg::ScalapackState::instance();
+    EXPECT_TRUE(st.has_cached_L());
+    EXPECT_EQ(st.cached_n(), x.rows());
 #endif
 }
 
 TEST_F(ScalapackScalingTest,
-       UndersubscribedDirectionalCurvatureStaysOnDenseFallback)
+       UndersubscribedDirectionalCurvatureUsesDistributedCholesky)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -844,7 +846,7 @@ TEST_F(ScalapackScalingTest,
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
-        GTEST_SKIP() << "multi-rank fallback policy requires MPI";
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
 
     buildProblem(3);
@@ -883,8 +885,9 @@ TEST_F(ScalapackScalingTest,
 
     const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
     ASSERT_TRUE(std::isfinite(energy));
-    ASSERT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
-    ASSERT_FALSE(st.has_cached_L());
+    ASSERT_EQ(gpr_model.trainingCovarianceRows(), 0);
+    ASSERT_TRUE(st.has_cached_L());
+    ASSERT_EQ(st.cached_n(), x.rows());
 
     const Eigen::VectorXd w =
         gpr_model.getSexpAtCovarianceFunction().combineParameters();
@@ -893,13 +896,14 @@ TEST_F(ScalapackScalingTest,
     ASSERT_TRUE(gpr_model.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                        curvature));
     EXPECT_TRUE(std::isfinite(curvature));
-    EXPECT_FALSE(st.has_cached_L());
+    EXPECT_TRUE(st.has_cached_L());
+    EXPECT_EQ(st.cached_n(), x.rows());
     EXPECT_FALSE(st.has_cached_inv());
 #endif
 }
 
 TEST_F(ScalapackScalingTest,
-       UndersubscribedVarianceAndChainCovarianceStayOnDenseFallback)
+       UndersubscribedVarianceAndChainCovarianceUseDistributedCholesky)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -909,7 +913,7 @@ TEST_F(ScalapackScalingTest,
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
-        GTEST_SKIP() << "multi-rank fallback policy requires MPI";
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
 
     buildProblem(3);
@@ -948,7 +952,9 @@ TEST_F(ScalapackScalingTest,
 
     const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
     ASSERT_TRUE(std::isfinite(energy));
-    ASSERT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
+    ASSERT_EQ(gpr_model.trainingCovarianceRows(), 0);
+    ASSERT_TRUE(st.has_cached_L());
+    ASSERT_EQ(st.cached_n(), x.rows());
 
     gpr_model.calculateMeanPrediction(y);
     gpr_model.calculatePosteriorMeanPrediction();
@@ -959,7 +965,8 @@ TEST_F(ScalapackScalingTest,
     gpr_model.calculateVarianceDispatched(probe);
     ASSERT_TRUE(probe.E.allFinite());
     ASSERT_TRUE(probe.G.allFinite());
-    EXPECT_FALSE(st.has_cached_L());
+    EXPECT_TRUE(st.has_cached_L());
+    EXPECT_EQ(st.cached_n(), x.rows());
     EXPECT_FALSE(st.has_cached_inv());
 
     gpr::EigenMatrix chain_pos = obs_.R.topRows(2);
@@ -968,13 +975,14 @@ TEST_F(ScalapackScalingTest,
     ASSERT_EQ(K_post.rows(), chain_pos.rows());
     ASSERT_EQ(K_post.cols(), chain_pos.rows());
     EXPECT_TRUE(K_post.allFinite());
-    EXPECT_FALSE(st.has_cached_L());
+    EXPECT_TRUE(st.has_cached_L());
+    EXPECT_EQ(st.cached_n(), x.rows());
     EXPECT_FALSE(st.has_cached_inv());
 #endif
 }
 
 TEST_F(ScalapackScalingTest,
-       UndersubscribedGeometryEnergyGradientStaysOnDenseFallback)
+       UndersubscribedGeometryEnergyGradientUsesDistributedCholesky)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -984,7 +992,7 @@ TEST_F(ScalapackScalingTest,
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
-        GTEST_SKIP() << "multi-rank fallback policy requires MPI";
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
 
     buildProblem(3);
@@ -1034,7 +1042,8 @@ TEST_F(ScalapackScalingTest,
     EXPECT_TRUE(std::isfinite(eg.energy));
     ASSERT_EQ(eg.gradient.size(), w.size());
     EXPECT_TRUE(eg.gradient.allFinite());
-    EXPECT_FALSE(st.has_cached_L());
+    EXPECT_TRUE(st.has_cached_L());
+    EXPECT_EQ(st.cached_n(), x.rows());
     EXPECT_FALSE(st.has_cached_inv());
 #endif
 }
