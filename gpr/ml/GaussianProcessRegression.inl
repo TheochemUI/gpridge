@@ -1097,14 +1097,20 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         }
 
         if (!serial_per_rank) {
-            // Per-DK PDTRSM math is unchanged (so the bit-reduction-order
-            // drift from the rejected e47e89b2 cannot recur). The Cdl
-            // ordered_sum_bcast is deferred and coalesced with the Bdl
-            // bcast at the gradient-vector assembly site below.
-            for (Index_t elt = 0; elt < n_hp; ++elt)
-                Cdl[elt] =
-                    linalg::trace_cholesky_solve_scalapack_distributed_local(
-                        L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+            linalg::cache_cholesky_inverse(L);
+            const bool can_use_cached_inverse =
+                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
+            for (Index_t elt = 0; elt < n_hp; ++elt) {
+                if (can_use_cached_inverse) {
+                    Cdl[elt] =
+                        linalg::trace_cached_inverse_times_symmetric_distributed(
+                            DKdist[elt].data(), dk_desc, dk_n);
+                } else {
+                    Cdl[elt] =
+                        linalg::trace_cholesky_solve_scalapack_distributed_local(
+                            L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
+                }
+            }
         }
 #endif
 
