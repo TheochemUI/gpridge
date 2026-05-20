@@ -158,41 +158,17 @@ struct ActiveLearningSession {
         image_training_obs.clear();
         image_gps.reserve(n_images);
         image_training_obs.resize(n_images);
-        // Per-image kernel sizing placeholder: a 1-row observation
-        // with zeros at the dof dimensionality the kernel expects.
-        // ~initialize~ does not size the SExp lengthscale vector (it
-        // stays at ~[0, 0]~); the data-driven cold start in
-        // ~setHyperparameters~ does, but only on a non-empty
-        // observation -- ~mean()~ / ~maxCoeff()~ on empty matrices is
-        // undefined. A 1-row placeholder hits the cold-start branch,
-        // sizes the lengthscale to ~n_pt~, and runs the
-        // ~CovalentBondPrior~ seed; subsequent ~refitImageGP~ calls
-        // overwrite that seed with the global theta. Without this
-        // priming, ~setParameters(global_theta)~ writes past the empty
-        // lengthscale and ~decomposeCovarianceMatrix~ aborts in
-        // ~SexpatCF::calculateCovarianceMatrix~ with an Eigen
-        // out-of-bounds.
-        const Eigen::Index D =
-            static_cast<Eigen::Index>(atoms_config.positions.cols() *
-                                      atoms_config.positions.rows());
+        // Per-image kernel sizing seed. setHyperparameters handles an empty
+        // observation by installing the covalent-radius lengthscale prior, so
+        // setParameters(global_theta) has correctly-sized kernel storage.
         gpr::Observation seed_obs;
-        if (D > 0) {
-            seed_obs.R.resize(1, D);
-            seed_obs.R.setZero();
-            seed_obs.E.resize(1, 1);
-            seed_obs.E.setZero();
-            seed_obs.G.resize(1, D);
-            seed_obs.G.setZero();
-        }
         for (int i = 0; i < n_images; ++i) {
             gpr::InputParameters parameters;
             gpr::AtomsConfiguration ac_local;
             gp_setup(parameters, ac_local);
             auto g = std::make_unique<gpr::GaussianProcessRegression>();
             g->initialize(parameters, ac_local);
-            if (D > 0) {
-                g->setHyperparameters(seed_obs, ac_local, true, true, true);
-            }
+            g->setHyperparameters(seed_obs, ac_local, true, true, true);
             image_gps.push_back(std::move(g));
         }
         active_singleton_owner = -1;
@@ -328,8 +304,7 @@ struct ActiveLearningSession {
     void predictAtImage(int i, gpr::Observation& probe)
     {
         const bool use_local =
-            i >= 0 && i < static_cast<int>(image_gps.size()) &&
-            image_gps[i] &&
+            i >= 0 && i < static_cast<int>(image_gps.size()) && image_gps[i] &&
             image_training_obs[i].E.rows() >= min_per_image_n_train;
         if (use_local) {
             ensureSingletonForImage(i);
@@ -347,8 +322,7 @@ struct ActiveLearningSession {
     void varianceAtImage(int i, gpr::Observation& probe)
     {
         const bool use_local =
-            i >= 0 && i < static_cast<int>(image_gps.size()) &&
-            image_gps[i] &&
+            i >= 0 && i < static_cast<int>(image_gps.size()) && image_gps[i] &&
             image_training_obs[i].E.rows() >= min_per_image_n_train;
         if (use_local) {
             ensureSingletonForImage(i);
@@ -413,9 +387,11 @@ private:
             obs.G.conservativeResize(n0 + 1, D);
         }
         const Eigen::Index k = obs.R.rows() - 1;
-        for (Eigen::Index j = 0; j < D; ++j) obs.R(k, j) = positions(j);
+        for (Eigen::Index j = 0; j < D; ++j)
+            obs.R(k, j) = positions(j);
         obs.E(k, 0) = energy;
-        for (Eigen::Index j = 0; j < D; ++j) obs.G(k, j) = gradient(j);
+        for (Eigen::Index j = 0; j < D; ++j)
+            obs.G(k, j) = gradient(j);
     }
 };
 
