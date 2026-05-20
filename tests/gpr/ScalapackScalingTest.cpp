@@ -732,7 +732,7 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
 TEST_F(ScalapackScalingTest,
        TrainingCovarianceDoesNotStayDenseAfterScalapackFactorization)
 {
-    buildProblem(8);
+    buildProblem(24);
 
     gpr::InputParameters params;
     params.gp_sigma2.value = 1e-8;
@@ -773,6 +773,59 @@ TEST_F(ScalapackScalingTest,
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
 #else
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
+       UndersubscribedScalapackTrainingFallsBackToDense)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank fallback policy requires MPI";
+    }
+
+    buildProblem(3);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
+    EXPECT_TRUE(std::isfinite(energy));
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), x.rows());
+    EXPECT_FALSE(gpr::linalg::ScalapackState::instance().has_cached_L());
 #endif
 }
 
