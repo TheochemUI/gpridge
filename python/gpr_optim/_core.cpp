@@ -171,6 +171,10 @@ static gpr::InputParameters make_input_parameters(nb::dict d) {
       p.use_prune.value = nb::cast<bool>(val_obj);
     } else if (key == "es_use_adaptive_threshold") {
       p.es_use_adaptive_threshold.value = nb::cast<bool>(val_obj);
+    } else if (key == "use_alpha_k_predict_mean") {
+      p.use_alpha_k_predict_mean.value = nb::cast<bool>(val_obj);
+    } else if (key == "use_alpha_k_laplace_mean") {
+      p.use_alpha_k_laplace_mean.value = nb::cast<bool>(val_obj);
     } else if (key == "amsgrad") {
       p.amsgrad.value = nb::cast<bool>(val_obj);
     }
@@ -629,6 +633,22 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::setUncertaintyMode, "mode"_a,
            "Select MAP / BMA / LAPLACE / LAPLACE_SLICE / EB / SVGD as the "
            "posterior estimator.")
+      .def("set_use_alpha_k_predict_mean",
+           &gpr::GaussianProcessRegression::setUseAlphaKPredictMean,
+           "enabled"_a,
+           "Enable the alpha-K contraction for MAP mean prediction.")
+      .def("get_use_alpha_k_predict_mean",
+           &gpr::GaussianProcessRegression::getUseAlphaKPredictMean,
+           "Return whether the alpha-K MAP mean contraction is enabled.")
+      .def("set_use_alpha_k_laplace_mean",
+           &gpr::GaussianProcessRegression::setUseAlphaKLaplaceMean,
+           "enabled"_a,
+           "Enable the alpha-K contraction for Laplace-mixture mean "
+           "prediction.")
+      .def("get_use_alpha_k_laplace_mean",
+           &gpr::GaussianProcessRegression::getUseAlphaKLaplaceMean,
+           "Return whether the alpha-K Laplace-mixture mean contraction is "
+           "enabled.")
       .def("set_use_psis_laplace",
            &gpr::GaussianProcessRegression::setUsePsisLaplace, "enabled"_a,
            "Enable PSIS-Laplace importance-weighted variance mixture inside "

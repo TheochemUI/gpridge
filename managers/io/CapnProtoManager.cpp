@@ -123,6 +123,10 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.gp_sigma2.value = gprReader.getGpSigma2();
     parameters.jitter_sigma2.value = gprReader.getJitterSigma2();
     parameters.sigma2.value = gprReader.getNoiseSigma2();
+    parameters.use_alpha_k_predict_mean.value =
+        gprReader.getUseAlphaKPredictMean();
+    parameters.use_alpha_k_laplace_mean.value =
+        gprReader.getUseAlphaKLaplaceMean();
     auto priorReader = gprReader.getPrior();
     parameters.prior_mu.value = priorReader.getMu();
     parameters.prior_nu.value = priorReader.getNu();
