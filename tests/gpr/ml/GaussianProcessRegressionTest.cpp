@@ -8,8 +8,11 @@
 
 #include "GaussianProcessRegressionTest.h"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
@@ -136,6 +139,30 @@ protected:
         gradient.setConstant(42.0);
     }
 };
+
+double centralDifferenceEnergy(
+    gpr::GaussianProcessRegression& model, const Eigen::VectorXd& theta,
+    const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, const Eigen::Index parameter_index,
+    const double step)
+{
+    Eigen::VectorXd theta_plus = theta;
+    Eigen::VectorXd theta_minus = theta;
+    theta_plus(parameter_index) += step;
+    theta_minus(parameter_index) -= step;
+
+    Eigen::VectorXd gradient_plus;
+    Eigen::VectorXd gradient_minus;
+    double energy_plus = 0.0;
+    double energy_minus = 0.0;
+    gpr::EnergyAndGradient eg_plus(energy_plus, gradient_plus);
+    gpr::EnergyAndGradient eg_minus(energy_minus, gradient_minus);
+
+    model.evaluateEnergyAndGradient(theta_plus, x, x_ind, y, eg_plus);
+    model.evaluateEnergyAndGradient(theta_minus, x, x_ind, y, eg_minus);
+
+    return (energy_plus - energy_minus) / (2.0 * step);
+}
 
 }  // namespace
 
@@ -366,13 +393,11 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 {
     Eigen::VectorXd y;
     Eigen::VectorXd w;
-    gpr::EigenMatrix K;
-    gpr::EigenMatrix K_ref;
     gpr::PriorBase parameters;
     double energy;
     Eigen::VectorXd gradient;
     gpr::GPRSetup gpr_parameters;
-    double energy_ref = -2.04481678030626e+000;
+    double energy_ref = -28.951279344641254;
     Eigen::Vector3d gradient_ref;
 
     y.resize(14);
@@ -383,7 +408,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
     gradient_ref = Eigen::Vector3d(
-        3.02932909658129e+000, -2.72358921850395e+000, -7.57715196734936e+000);
+        3.529329079428027, -1.7235900087417584, -6.5771527576491877);
 
     w(0) = -18.7861445569979e+000;
     w(1) = -7.02546595438817e+000;
@@ -422,14 +447,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->evaluateEnergyAndGradient(w, x1, x1_ind, y, energy_and_gradient);
 
-    // Energy reference came from a Matlab-equivalent reduction order; the
-    // SCALAPACK build performs the Cholesky-based reduction in a permuted
-    // tile-aligned order, which produces a small reordering noise (~1e-9
-    // relative on energies near 1). The original 1e3 * DBL_EPSILON
-    // threshold was tied to bit-identical Matlab parity and is no longer
-    // achievable across the permuted distributed path; relax to the same
-    // 1e5x scaling already applied to the gradient comparison below.
-    const double energy_threshold = threshold * 1e5;
+    const double energy_threshold = 1e-10;
     EXPECT_LE(std::fabs(energy_and_gradient.energy - energy_ref),
               energy_threshold)
         << "Calculated energy is not equal to the expected one.";
@@ -438,10 +456,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
         << "Number of elements in gradient field is not equal to the "
            "expected one.";
 
-    // Gradient tolerance is relaxed beyond the energy tolerance because the
-    // gradient computation uses a Cholesky-based inverse (numerically stable
-    // but different rounding path than the Matlab reference LU decomposition).
-    const double grad_threshold = threshold * 1e5;
+    const double grad_threshold = 1e-8;
     EXPECT_LE(std::fabs(energy_and_gradient.gradient(0) - gradient_ref(0)),
               grad_threshold)
         << "X-component of the gradient is not equal "
@@ -454,6 +469,18 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
               grad_threshold)
         << "Z-component of the gradient is not equal "
            "to the expected one.";
+
+    const double fd_step = 1e-5;
+    for (Eigen::Index i = 0; i < w.size(); ++i) {
+        const double fd = centralDifferenceEnergy(*this, w, x1, x1_ind, y, i,
+                                                  fd_step);
+        const double scale =
+            std::max({1.0, std::fabs(fd),
+                      std::fabs(energy_and_gradient.gradient(i))});
+        EXPECT_NEAR(energy_and_gradient.gradient(i), fd, 1e-4 * scale)
+            << "Gradient component " << i
+            << " does not match the central-difference energy derivative.";
+    }
 }
 
 TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)

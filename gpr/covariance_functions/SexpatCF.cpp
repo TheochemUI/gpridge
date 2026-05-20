@@ -28,9 +28,8 @@ namespace gpr {
 // CovMatrixWithDerivatives* activate without contending with
 // distributed Cholesky / pdtrsm in the SCG path.
 //
-// Defined here as the SexpatCF gradient kernels are the dominant
-// PETMAD per-call cost (vault: 0.2-1.2 s per gradient evaluation at
-// n_obs ~ 430), so the carve-out's payoff lands here.
+// The SexpatCF gradient kernels dominate the local-oracle cost, so the
+// carve-out is closest to the work it gates.
 thread_local bool sexpat_local_oracle_active = false;
 
 }  // namespace gpr
@@ -197,17 +196,11 @@ SexpatCF::~SexpatCF()
 
 double SexpatCF::calculateLogPrior()
 {
-    // The non-hierarchical (global GP) branch USED to add the flat
-    // PriorGaussian on lengthscale + PriorSqrtt on magnSigma2
-    // contributions (with data-driven s2 from setHyperparameters).
-    // Those are now zeroed: the principled Bayesian priors live in
-    // SCG.inl (half-Cauchy on sigma_m + half-Student-t on each
-    // lengthscale, annealed by N_eff via current_barrier_strength).
-    // Keeping both would double-count and over-shrink theta_MAP on
-    // small training sets (observed: baker_13_hf_abstraction
-    // regressed from 16 to 50 evals before this fix). The
-    // hierarchical-Bayes branch below is the per-image GP path
-    // (see ActiveLearningSession::refitImageGP) and is unaffected.
+    // Non-hierarchical global GPs use the SCG objective priors as the
+    // single regularisation source: half-Cauchy on sigma_m and
+    // half-Student-t on each lengthscale, annealed by N_eff via
+    // current_barrier_strength. The hierarchical branch is the per-image
+    // GP path and uses this object's packed log-parameter Gaussian prior.
     if (use_hierarchical_prior_) {
         // Hierarchical-Bayes Gaussian on the packed *log-space*
         // parameters: ~theta_log = [log(magnSigma2),
@@ -237,13 +230,10 @@ double SexpatCF::calculateLogPrior()
                0.5 * sq / s2;
     }
 
-    // Global GP: flat / data-driven kernel priors are zeroed; SCG's
-    // half-Cauchy(sigma_m) + half-Student-t(lengthscale) are the
-    // single source of regularisation (see SCG.inl). Returning 0
-    // here removes the contribution from the NLML objective without
-    // touching ~prior_parameters_gaussian~ / ~prior_parameters_sqrtt~
-    // (still settable / readable for other callers and for the
-    // calculateLogPriorGradient mirror below).
+    // Global GP: flat / data-driven kernel priors are zero. The stored
+    // prior parameters remain settable and readable for callers that inspect
+    // configuration, while the NLML objective keeps regularisation in the
+    // SCG barrier/prior terms.
     return 0.0;
 }
 
@@ -988,7 +978,7 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
                            .matrix();
     DKff.push_back(Kdf);
 
-    // For each pairtype, dKdf/dlog(length_pt) follows the original formula
+    // For each pairtype, dKdf/dlog(length_pt) follows the direct formula
     //   DK_pt = K * (-D1_pt_actual + 0.5 * D1[0]_actual * dist_pt_actual)
     // with:
     //   D1_pt_actual    = -inv_l_pt^2 * geometry.d1[pt]
@@ -1309,7 +1299,7 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives(
     // OpenMP carve-out for the local-oracle path. Activated only when
     // sexpat_local_oracle_active is true (set by the SVGD oracle's
     // RAII guard in fitSVGDFromScratch); the SCG / MAP distributed
-    // path leaves the flag false and runs serially as before, so
+    // path leaves the flag false and runs serially, so
     // ScaLAPACK threading cannot contend with this region. Project-
     // level use_openmp also activates the pragma for the eigen / stdpar
     // builds where MPI is not in play.

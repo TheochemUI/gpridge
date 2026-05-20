@@ -356,11 +356,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
         return;
     }
 
-    // Gradient still uses the live block-walk for dK/dtheta. Extending the
-    // geometry handle to dK/dtheta is the next slice (see vault
-    // SCG_Geometry_Handle_2a_Design); for now the K-assembly half of the
-    // wall (~half of the dist_at + per-pair derivative time) is already
-    // routed through the cached geometry.
+    // The geometry handle covers K(theta) assembly. The dK/dtheta gradient
+    // terms continue through the live block-walk, so both paths share the
+    // same derivative algebra.
     is_training_cov_matrix_evaluated = true;
     evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
 }
