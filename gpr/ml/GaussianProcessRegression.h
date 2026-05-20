@@ -1507,6 +1507,11 @@ private:
     bool inla_warm_valid_ = false;
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
+#ifdef GPR_LINALG_SCALAPACK
+    // True when member L represents the process-wide ScaLAPACK cached
+    // Cholesky factor instead of an Eigen dense factor.
+    bool training_cholesky_is_distributed_ = false;
+#endif
 
     double sigma2;
     double jitter_sigma2;

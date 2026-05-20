@@ -38,6 +38,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     st.initialize(static_cast<int>(x_ind.maxCoeff()) + 1);
     st.invalidate_L();
     st.invalidate_inv();
+    training_cholesky_is_distributed_ = false;
 
     const int n = static_cast<int>(x.rows());
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
@@ -179,6 +180,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     if (attempt_factorization(0.0)) {
         C.resize(0, 0);
         is_training_cov_matrix_evaluated = true;
+        training_cholesky_is_distributed_ = true;
         return true;
     }
 
@@ -187,6 +189,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         if (attempt_factorization(rescue_jitter)) {
             C.resize(0, 0);
             is_training_cov_matrix_evaluated = true;
+            training_cholesky_is_distributed_ = true;
             return true;
         }
         rescue_jitter *= 10.0;
@@ -194,6 +197,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
     C.resize(0, 0);
     is_training_cov_matrix_evaluated = true;
+    training_cholesky_is_distributed_ = false;
     return false;
 }
 #endif
@@ -505,6 +509,7 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     if (info != 0) {
         st.invalidate_L();
         incremental_cholesky_cache_valid_ = false;
+        training_cholesky_is_distributed_ = false;
         return false;
     }
 
@@ -546,6 +551,7 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     incremental_cholesky_cache_valid_ = true;
     C.resize(0, 0);
     is_training_cov_matrix_evaluated = true;
+    training_cholesky_is_distributed_ = true;
     ++incremental_cholesky_updates_for_testing_;
     if (st.is_root() && log_rank_block_cholesky_) {
         std::fprintf(stderr,
@@ -568,6 +574,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         auto& st = linalg::ScalapackState::instance();
         st.invalidate_L();
         st.invalidate_inv();
+        training_cholesky_is_distributed_ = false;
         incremental_cholesky_cache_valid_ = false;
 
         evaluateTrainingCovarianceMatrix(x, x_ind, C,

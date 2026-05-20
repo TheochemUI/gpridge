@@ -327,6 +327,12 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
         }
     }
 
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = linalg::ScalapackState::instance();
+    st.invalidate_L();
+    st.invalidate_inv();
+    training_cholesky_is_distributed_ = false;
+#endif
     is_decomposed_succesfully = linalg::cholesky(C, L);
     if (!is_decomposed_succesfully) {
         energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
@@ -440,8 +446,14 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
             : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    const bool serial_gradient =
-        !linalg::ScalapackState::instance().has_cached_L();
+    const bool serial_gradient = !training_cholesky_is_distributed_;
+    if (!serial_gradient) {
+        auto& st = linalg::ScalapackState::instance();
+        gpr::assertMsg(st.has_cached_L() &&
+                           st.cached_n() == static_cast<int>(x.rows()),
+                       "ScaLAPACK gradient path requires the active "
+                       "distributed Cholesky factor");
+    }
     if (serial_gradient) {
         invC = linalg::cholesky_inverse(L);
     }
