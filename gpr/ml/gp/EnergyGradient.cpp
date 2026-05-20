@@ -12,7 +12,6 @@
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
 #include "../GaussianProcessRegression.h"
-#include "DenseCholeskyOps.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -309,7 +308,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     // prepareTrainingKernelGeometry and is just elementwise-applied here.
     prepareTrainingPermutation(x_ind);
     if (!evaluateTrainingCovarianceMatrixFromGeometry(
-            geom, x, x_ind, C, /*serial_per_rank=*/true)) {
+            geom, x, x_ind, C, /*serial_per_rank=*/false)) {
         energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
@@ -335,8 +334,17 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
 #endif
-    is_decomposed_succesfully = gp_dense::cholesky(C, L);
+    is_decomposed_succesfully = linalg::cholesky(C, L);
+#ifdef GPR_LINALG_SCALAPACK
+    if (is_decomposed_succesfully) {
+        C.resize(0, 0);
+        training_cholesky_is_distributed_ = true;
+    }
+#endif
     if (!is_decomposed_succesfully) {
+#ifdef GPR_LINALG_SCALAPACK
+        training_cholesky_is_distributed_ = false;
+#endif
         energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
@@ -441,43 +449,26 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // Keep the SCG algebra in terms of the Cholesky factor and solves:
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
     const auto alpha_start = std::chrono::steady_clock::now();
-#ifdef GPR_LINALG_SCALAPACK
-    const bool serial_gradient = !training_cholesky_is_distributed_;
-    alpha = serial_gradient ? gp_dense::backSolve(L, b)
-                            : linalg::back_solve(L, b);
-#else
     alpha = linalg::back_solve(L, b);
-#endif
     const double alpha_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(alpha_start))
             : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (!serial_gradient) {
-        auto& st = linalg::ScalapackState::instance();
-        gpr::assertMsg(st.has_cached_L() &&
-                           st.cached_n() == static_cast<int>(x.rows()),
-                       "ScaLAPACK gradient path requires the active "
-                       "distributed Cholesky factor");
-    }
-    if (serial_gradient) {
-        invC = gp_dense::choleskyInverse(L);
-    }
+    auto& st = linalg::ScalapackState::instance();
+    gpr::assertMsg(st.has_cached_L() &&
+                       st.cached_n() == static_cast<int>(x.rows()),
+                   "ScaLAPACK gradient path requires the active distributed "
+                   "Cholesky factor");
     const double inverse_seconds = 0.0;
 #else
     invC = linalg::cholesky_inverse(L);
-    constexpr bool serial_gradient = false;
     const double inverse_seconds = 0.0;
 #endif
 
     if (hasTrainingPermutation()) {
-#ifdef GPR_LINALG_SCALAPACK
-        if (serial_gradient) {
-            alpha = gpr::unpermuteVector(alpha, training_permutation_);
-            invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
-        }
-#else
+#ifndef GPR_LINALG_SCALAPACK
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
         invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
 #endif
@@ -488,7 +479,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
-                                 gdata, gprior, serial_gradient);
+                                 gdata, gprior,
+                                 /*serial_per_rank=*/false);
     const double const_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(const_start))
@@ -496,7 +488,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
     const auto sexpat_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
-                                 gdata, gprior, serial_gradient);
+                                 gdata, gprior,
+                                 /*serial_per_rank=*/false);
     const double sexpat_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(sexpat_start))
@@ -518,7 +511,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace = !serial_gradient;
+    const bool use_solve_based_trace = true;
 #else
     constexpr bool use_solve_based_trace = false;
 #endif
