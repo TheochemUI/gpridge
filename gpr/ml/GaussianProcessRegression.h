@@ -54,13 +54,12 @@ namespace laplace {
 class SteinVariational;  // fwd
 }
 
-// Per-outer-iter training-kernel geometry handle. Populated once by
-// GaussianProcessRegression::prepareTrainingKernelGeometry before the
-// SCG hyperparameter sweep starts, consulted by evaluateTraining-
-// CovarianceMatrix to skip the dist_at + per-pair derivative recompute
-// on every inner-iter K assembly. Each entry stores a SexpatCF cross-
-// block geometry at unit lengthscale; the apply step multiplies by
-// magnSigma2 * exp(-0.5 * inv_l^2 * ...) with the current theta.
+// Per-outer-iter training-kernel geometry handle. The SCG hyperparameter
+// sweep populates it once through prepareTrainingKernelGeometry and consults
+// it from evaluateTrainingCovarianceMatrix to skip repeated dist_at +
+// per-pair derivative work. Each entry stores a SexpatCF cross-block geometry
+// at unit lengthscale; the apply step multiplies by magnSigma2 *
+// exp(-0.5 * inv_l^2 * ...) with the current theta.
 struct TrainingKernelGeometryBlock {
     // Block coordinates in (block_n, block_m) -- the derivative-dim
     // indices that applyCovarianceFunction walks. block_n == block_m == 0
@@ -221,7 +220,6 @@ public:
      * @param x Training input vectors to GP
      * @param cov_matrix Noisy covariance matrix for observations y
      */
-    // used to be trcov
     void evaluateTrainingCovarianceMatrix(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind,
                                           EigenMatrix& cov_matrix,
@@ -557,7 +555,7 @@ public:
 
     /// Switch the LAPLACE_SLICE arm between the doubling slice sampler
     /// (default, false) and the PSIS-Laplace sampler (Vehtari 2024,
-    /// arXiv:1507.02646 v9, vault note PSIS_Laplace_Design_2026_05.org).
+    /// arXiv:1507.02646 v9).
     /// PSIS-Laplace replaces the slice's M*~5 Cholesky burst with K
     /// Cholesky decomps + a Pareto k_hat reliability check.
     void setUsePsisLaplace(bool use) noexcept
@@ -792,10 +790,8 @@ public:
 
     [[nodiscard]] inline Index_t getNumberOfPotentialCalls() const;
 
-    /// Read-only accessors for training-state members. Used by
-    /// downstream Laplace / TCOV-INLA helpers that previously had to
-    /// `friend class` GaussianProcessRegression to reach the protected
-    /// L / a / R_matrix / R_indices fields.
+    /// Read-only accessors for training-state members consumed by downstream
+    /// Laplace / TCOV-INLA helpers.
     [[nodiscard]] const EigenMatrix& getL() const noexcept
     {
         return L;
