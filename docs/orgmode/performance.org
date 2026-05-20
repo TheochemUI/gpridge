@@ -276,6 +276,42 @@ reference host:
   with the handle (21% wall reduction). The dK dispatch fires on every
   =SexpatCF= gradient call but the additional wall saving is below noise:
   the K-side hoist already captured the dominant dist_at recompute.
+- ScaLAPACK training-gradient trace contraction: the GP NLL gradient needs
+  $\operatorname{tr}(K^{-1} dK/d\theta)$ for every hyperparameter. The
+  reference distributed form solves against each materialized =dK/d\theta=
+  with the cached Cholesky factor. The fast form computes one temporary
+  distributed lower-triangle inverse with =pdpotri=, walks only owned
+  lower-triangle derivative entries, weights off-diagonal terms by two, and
+  reduces all traces in one =ordered_sum_bcast=. The temporary inverse is
+  released when the gradient path created it, so optimizer state does not
+  retain an inverse cache. The solve-based trace remains the fallback and
+  reference oracle.
+
+  The algebra is covered by =python/tests/test_sympy_scalapack_gradient_blocks.py=:
+  SymPy proves the blockwise trace contraction, the Cholesky-solve trace
+  identity, the lower-triangle symmetric contraction, and the quadratic-term
+  block contraction. =ScalapackBackendTest.CachedInverseSymmetricTraceMatchesSolveTrace=
+  compares the distributed cached-inverse contraction against the solve-based
+  trace.
+
+  Release A/B on the training-gradient scaling fixture
+  (=scripts/bench_scalapack_scaling.sh=, =nobs=40=, SCG/MAP, one thread per
+  rank) shows positive training-step scaling at the target ranks:
+
+  | Ranks | Baseline train step (ms) | Matrix-free trace (ms) | Ratio |
+  |-------+--------------------------+------------------------+-------|
+  |     4 |                  16.3233 |                10.4007 | 0.637 |
+  |     8 |                  14.0175 |                11.7803 | 0.840 |
+  |    16 |                  11.3607 |                 8.2851 | 0.729 |
+
+  Isolating only the matrix-free accumulation against the cached-trace
+  primitive keeps the trend at the same ranks:
+
+  | Ranks | Cached trace + materialized dK (ms) | Matrix-free trace (ms) | Ratio |
+  |-------+-------------------------------------+------------------------+-------|
+  |     4 |                             15.2623 |                10.6970 | 0.701 |
+  |     8 |                             10.7443 |                10.2430 | 0.953 |
+  |    16 |                             10.7683 |                 8.3323 | 0.774 |
 
 ** Determinism and the reduction-order trade-off
 :PROPERTIES:
