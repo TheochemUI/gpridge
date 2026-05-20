@@ -527,6 +527,7 @@ TEST_F(GaussianProcessRegressionTest,
     parameters.setS2(1.);
     parameters.setNu(20.);
     auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
     sexpat.setPriorParametersGaussian(parameters);
     sexpat.setPriorParametersSqrtt(parameters);
     sexpat.setMagnSigma2(6.93874748072254e-009);
