@@ -603,10 +603,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         int dk_desc[9];
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
         bool use_cached_inverse_trace = false;
+        bool release_cached_inverse_trace = false;
         if (!serial_per_rank) {
+            const bool had_usable_cached_inverse =
+                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             linalg::cache_cholesky_inverse(L);
             use_cached_inverse_trace =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
+            release_cached_inverse_trace =
+                use_cached_inverse_trace && !had_usable_cached_inverse;
         }
         std::vector<std::vector<double>> DKdist;
         if (!serial_per_rank && !use_cached_inverse_trace) {
@@ -1323,6 +1328,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     std::copy_n(trace_and_quad.data() + n_hp, n_hp, Bdl.data());
                 }
             }
+            if (release_cached_inverse_trace) _mpi_st.invalidate_inv();
 #endif
 
             for (Index_t elt = 0; elt < n_hp; ++elt) {
