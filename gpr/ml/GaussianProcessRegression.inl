@@ -602,10 +602,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             serial_per_rank ? 0 : _mpi_st.local_cols(dk_n);
         int dk_desc[9];
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
-        std::vector<std::vector<double>> DKdist(
-            n_hp, std::vector<double>(static_cast<size_t>(dk_local_rows) *
-                                          static_cast<size_t>(dk_local_cols),
-                                      0.0));
+        bool use_cached_inverse_trace = false;
+        if (!serial_per_rank) {
+            linalg::cache_cholesky_inverse(L);
+            use_cached_inverse_trace =
+                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
+        }
+        std::vector<std::vector<double>> DKdist;
+        if (!serial_per_rank && !use_cached_inverse_trace) {
+            DKdist.assign(
+                n_hp, std::vector<double>(static_cast<size_t>(dk_local_rows) *
+                                              static_cast<size_t>(dk_local_cols),
+                                          0.0));
+        }
 
         auto assign_owned_entry =
             [&](std::vector<double>& dk_local, const Index_t global_row,
@@ -624,6 +633,29 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                          static_cast<size_t>(local_j) * dk_local_rows] += value;
             };
         (void)assign_owned_entry;
+
+        auto accumulate_trace_or_store_entry =
+            [&](const Index_t elt, const Index_t global_row,
+                const Index_t global_col, const double value) {
+                if (use_cached_inverse_trace) {
+                    if (global_row < global_col) return;
+                    if (!_mpi_st.owns_global_entry(
+                            static_cast<int>(global_row),
+                            static_cast<int>(global_col)))
+                        return;
+                    const double weight =
+                        (global_row == global_col) ? 1.0 : 2.0;
+                    Cdl[elt] +=
+                        weight *
+                        _mpi_st.cached_inv_local_entry(
+                            static_cast<int>(global_row),
+                            static_cast<int>(global_col)) *
+                        value;
+                    return;
+                }
+                assign_owned_entry(DKdist[elt], global_row, global_col, value);
+            };
+        (void)accumulate_trace_or_store_entry;
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -666,12 +698,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
                     const bool transpose_field = false) {
-                    // Pass 1: DKdist writes in column-major-contiguous order
-                    // (local_j outer, local_i inner) so successive
-                    // assign_owned_entry calls walk the dk_local buffer with
-                    // stride 1 instead of stride dk_local_rows. At synthetic
-                    // n_obs=200 each DKdist[elt] is ~320 KB; the i-outer
-                    // pattern is a high-LL-miss hotspot for this lambda.
+                    // Pass 1 walks owned entries in column-major order. The
+                    // solve-based fallback stores DKdist contiguously, while
+                    // cached-inverse trace mode uses the same traversal for a
+                    // deterministic lower-triangle contraction.
                     for (size_t local_j = 0; local_j < owned_obs_cols.size();
                          ++local_j) {
                         const Index_t obs_j = owned_obs_cols[local_j];
@@ -691,8 +721,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     !transpose_field
                                         ? fields[elt](local_i, local_j)
                                         : fields[elt](local_j, local_i);
-                                assign_owned_entry(DKdist[elt], row_i_idx,
-                                                   col_j_idx, value);
+                                accumulate_trace_or_store_entry(
+                                    elt, row_i_idx, col_j_idx, value);
                             }
                         }
                     }
@@ -951,7 +981,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         } else if (!serial_per_rank) {
             auto accumulate_distributed_block =
                 [&](const Index_t row_val, const Index_t col_val,
-                    const FieldMatrixd& field, std::vector<double>& dk_local,
+                    const FieldMatrixd& field, const Index_t elt,
                     double& quad_accum, const bool transpose_field = false) {
                     const Index_t i_start = row_val * num_rep;
                     const Index_t j_start = col_val * num_rep;
@@ -978,8 +1008,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             if (!_mpi_st.owns_global_entry(perm_i, perm_j))
                                 continue;
 
-                            assign_owned_entry(
-                                dk_local, static_cast<Index_t>(perm_i),
+                            accumulate_trace_or_store_entry(
+                                elt, static_cast<Index_t>(perm_i),
                                 static_cast<Index_t>(perm_j), field_value);
                             if (alpha_k_quadratic.empty())
                                 quad_accum +=
@@ -989,8 +1019,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 };
 
             for (Index_t elt = 0; elt < DKffa.size(); ++elt)
-                accumulate_distributed_block(0, 0, DKffa[elt], DKdist[elt],
-                                             Bdl[elt]);
+                accumulate_distributed_block(0, 0, DKffa[elt], elt, Bdl[elt]);
 
             std::vector<FieldMatrixd> Kdf;
             std::vector<FieldMatrixd> Kdf2;
@@ -1047,11 +1076,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                 for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                     accumulate_distributed_block(uDdim[n], 0, Kdf[elt],
-                                                 DKdist[elt], Bdl[elt]);
+                                                 elt, Bdl[elt]);
                     accumulate_distributed_block(0, uDdim[n], Kdf[elt],
-                                                 DKdist[elt], Bdl[elt], true);
+                                                 elt, Bdl[elt], true);
                     accumulate_distributed_block(uDdim[n], uDdim[n], D[elt],
-                                                 DKdist[elt], Bdl[elt]);
+                                                 elt, Bdl[elt]);
                 }
 
                 for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -1086,30 +1115,20 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                         accumulate_distributed_block(uDdim[n], uDdim[m],
-                                                     Kdf2[elt], DKdist[elt],
-                                                     Bdl[elt]);
+                                                     Kdf2[elt], elt, Bdl[elt]);
                         accumulate_distributed_block(uDdim[m], uDdim[n],
-                                                     Kdf2[elt], DKdist[elt],
-                                                     Bdl[elt], true);
+                                                     Kdf2[elt], elt, Bdl[elt],
+                                                     true);
                     }
                 }
             }
         }
 
-        if (!serial_per_rank) {
-            linalg::cache_cholesky_inverse(L);
-            const bool can_use_cached_inverse =
-                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
+        if (!serial_per_rank && !use_cached_inverse_trace) {
             for (Index_t elt = 0; elt < n_hp; ++elt) {
-                if (can_use_cached_inverse) {
-                    Cdl[elt] =
-                        linalg::trace_cached_inverse_times_symmetric_distributed(
-                            DKdist[elt].data(), dk_desc, dk_n);
-                } else {
-                    Cdl[elt] =
-                        linalg::trace_cholesky_solve_scalapack_distributed_local(
-                            L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
-                }
+                Cdl[elt] =
+                    linalg::trace_cholesky_solve_scalapack_distributed_local(
+                        L, DKdist[elt].data(), dk_desc, dk_n, dk_n);
             }
         }
 #endif
