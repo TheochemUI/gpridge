@@ -598,6 +598,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
     const size_t& outer_iter_idx)
 {
+    (void)outer_iter_idx;
     //    gpr::LBFGSInfo rot_info;               // Information on rotation
     //    gpr::LBFGSInfo trans_info;           // Information on translation
     gpr::LBFGSInfo rot_info;

@@ -561,8 +561,6 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
     if (reduce_factor_means_in_grid_order && factor_mean_vectors == nullptr) {
         factor_mean_vectors = &deterministic_factor_mean_vectors;
     }
-#else
-    const bool reduce_factor_means_in_grid_order = false;
 #endif
     if (factor_mean_vectors != nullptr) {
         factor_mean_vectors->assign(state.factors.size(),
