@@ -455,11 +455,10 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
         linalg::ordered_sum_bcast(block_contribs.data(),
                                   static_cast<int>(block_contribs.size()));
     }
-    // After ordered_sum_bcast, block_contribs is bit-identical on every rank.
-    // block_cols was populated unconditionally per-rank earlier in the loop
-    // (set before the owns_block check) so it is also identical. Output
-    // therefore assembles to the same value on every rank without needing the
-    // previous trailing MPI_Bcast(output) round-trip.
+    // ordered_sum_bcast makes block_contribs bit-identical on every rank.
+    // block_cols is populated unconditionally per-rank at the top of the
+    // block loop, so the output assembles identically without an extra
+    // trailing MPI_Bcast(output) round-trip.
 #endif
     for (Index_t idx = 0; idx < total_blocks; ++idx) {
         const Index_t col_start =
@@ -668,9 +667,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     // (local_j outer, local_i inner) so successive
                     // assign_owned_entry calls walk the dk_local buffer with
                     // stride 1 instead of stride dk_local_rows. At synthetic
-                    // n_obs=200 each DKdist[elt] is ~320 KB; the original
-                    // i-outer pattern was the source of the 36.5 % LL miss
-                    // hotspot cachegrind attributed to this lambda.
+                    // n_obs=200 each DKdist[elt] is ~320 KB; the i-outer
+                    // pattern is a high-LL-miss hotspot for this lambda.
                     for (size_t local_j = 0; local_j < owned_obs_cols.size();
                          ++local_j) {
                         const Index_t obs_j = owned_obs_cols[local_j];
@@ -696,12 +694,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!alpha_k_quadratic.empty()) return;
-                    // Pass 2: Bdl accumulates in the original (local_i outer,
-                    // local_j inner, elt innermost) order so the floating-point
-                    // sum order is byte-for-byte identical to the previous
-                    // implementation. The reduction-order sensitivity that
-                    // sank the rejected e47e89b2 batched PDTRSM is preserved
-                    // here precisely so SCG trajectory does not drift.
+                    // Pass 2: Bdl accumulates in the scalar reference order
+                    // (local_i outer, local_j inner, elt innermost). Keeping
+                    // this sum order stable protects the SCG trajectory from
+                    // reduction-order drift.
                     for (size_t local_i = 0; local_i < owned_obs_rows.size();
                          ++local_i) {
                         const Index_t obs_i = owned_obs_rows[local_i];
@@ -918,8 +914,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                      SexpatCF>) {
                             if (rc_ready) {
                                 // (dg_rows, df_cols) shape -- use rows_cols
-                                // subset block (uDdim[m], uDdim[n]) which the
-                                // updated fill_subset now also builds.
+                                // subset block (uDdim[m], uDdim[n]) provided
+                                // by fill_subset.
                                 const auto* kdf2_t_block =
                                     grad_geom_handle->rows_cols.find(
                                         static_cast<Index_t>(uDdim[m]),
