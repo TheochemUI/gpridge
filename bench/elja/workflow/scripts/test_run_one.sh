@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+WRAPPER="$ROOT/workflow/scripts/run_one.sh"
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+
+REPO="$TMP/repo"
+mkdir -p "$REPO/.pixi/envs/scalapack/lib/python3.12/site-packages"
+mkdir -p "$REPO/build"
+: > "$REPO/pixi.toml"
+: > "$REPO/build/gprn"
+chmod +x "$REPO/build/gprn"
+
+FAKE_PIXI="$TMP/pixi"
+{
+    printf '#!/usr/bin/env bash\n'
+    printf 'set -euo pipefail\n'
+    printf 'case "${FAKE_PIXI_MODE:-success}" in\n'
+    printf '  success)\n'
+    printf '    printf "Elapsed time: 1.25s\\n"\n'
+    printf '    printf "Oracle calls: 17 (neb=17, dimer=0)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 16\\n"\n'
+    printf '    printf "Barrier energy (eV): 2.26\\n"\n'
+    printf '    printf "Converged: yes\\n"\n'
+    printf '    ;;\n'
+    printf '  sleep)\n'
+    printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
+    printf '    sleep 60\n'
+    printf '    ;;\n'
+    printf '  fail)\n'
+    printf '    printf "boom\\n"\n'
+    printf '    exit 7\n'
+    printf '    ;;\n'
+    printf 'esac\n'
+} > "$FAKE_PIXI"
+chmod +x "$FAKE_PIXI"
+
+run_wrapper() {
+    local mode=$1
+    local log=$2
+    local json=$3
+    FAKE_PIXI_MODE="$mode" PIXI="$FAKE_PIXI" "$WRAPPER" \
+        --repo "$REPO" \
+        --build-dir build \
+        --pixi-env scalapack \
+        --bin-name gprn \
+        --ranks 1 \
+        --system baker_02_hcch \
+        --cfg map_scg \
+        --trial 1 \
+        --log "$log" \
+        --json "$json" \
+        --sys-args "--reactant r --product p" \
+        --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg"
+}
+
+SUCCESS_LOG="$TMP/success.log"
+SUCCESS_JSON="$TMP/success.json"
+run_wrapper success "$SUCCESS_LOG" "$SUCCESS_JSON"
+grep -q '"rc":0' "$SUCCESS_JSON"
+grep -q '"evals":17' "$SUCCESS_JSON"
+grep -q '"endpoint_eV":2.26' "$SUCCESS_JSON"
+grep -q '"converged":"yes"' "$SUCCESS_JSON"
+grep -q '"outer_iters":16' "$SUCCESS_JSON"
+
+FAIL_LOG="$TMP/fail.log"
+FAIL_JSON="$TMP/fail.json"
+set +e
+run_wrapper fail "$FAIL_LOG" "$FAIL_JSON"
+FAIL_STATUS=$?
+set -e
+[[ "$FAIL_STATUS" -eq 7 ]]
+grep -q '"rc":7' "$FAIL_JSON"
+grep -q '"evals":null' "$FAIL_JSON"
+grep -q '"endpoint_eV":null' "$FAIL_JSON"
+
+TIMEOUT_LOG="$TMP/timeout.log"
+TIMEOUT_JSON="$TMP/timeout.json"
+set +e
+FAKE_PIXI_MODE=sleep PIXI="$FAKE_PIXI" timeout 2s "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_01_hcn \
+    --cfg map_scg \
+    --trial 1 \
+    --log "$TIMEOUT_LOG" \
+    --json "$TIMEOUT_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg"
+TIMEOUT_STATUS=$?
+set -e
+[[ "$TIMEOUT_STATUS" -eq 124 ]]
+grep -q '"rc":124' "$TIMEOUT_JSON"
+grep -q '"evals":null' "$TIMEOUT_JSON"
+grep -q '"endpoint_eV":null' "$TIMEOUT_JSON"
