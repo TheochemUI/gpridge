@@ -40,6 +40,7 @@ public:
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
         const size_t& outer_iter_idx);
     void appendPhaseRecordForTest(double curvature);
+    void clearDimerForTest();
 
     atmd::AtomicDimer dimer;
 

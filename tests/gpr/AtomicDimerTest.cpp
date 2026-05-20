@@ -212,6 +212,11 @@ void AtomicDimerTest::appendPhaseRecordForTest(double curvature)
     dimer.phase_history_.push_back(record);
 }
 
+void AtomicDimerTest::clearDimerForTest()
+{
+    dimer.clear();
+}
+
 TEST_F(AtomicDimerTest, InterfaceToEONPotential)
 {
     gpr::Observation middle_point;
@@ -278,9 +283,9 @@ TEST_F(AtomicDimerTest, InterfaceToEONPotential)
 TEST_F(AtomicDimerTest, ClearDropsPhaseHistory)
 {
     appendPhaseRecordForTest(-2.0);
-    ASSERT_EQ(dimer.getPhaseHistory().size(), 1);
+    ASSERT_EQ(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
 
-    dimer.clear();
+    clearDimerForTest();
 
     EXPECT_TRUE(dimer.getPhaseHistory().empty());
 }
@@ -288,7 +293,7 @@ TEST_F(AtomicDimerTest, ClearDropsPhaseHistory)
 TEST_F(AtomicDimerTest, InitializeDropsPhaseHistory)
 {
     appendPhaseRecordForTest(-2.0);
-    ASSERT_EQ(dimer.getPhaseHistory().size(), 1);
+    ASSERT_EQ(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
 
     gpr::Observation middle_point;
     middle_point.R.resize(1, 6);
