@@ -135,11 +135,11 @@ struct CliArgs {
                                                 // the gp_setup callback)
     double variance_accept_tau = 0.0;           // --variance-accept-tau
     double variance_accept_tau_relative = -1.0; // --variance-accept-tau-relative
-                                                // (Sentinel < 0 = auto.
-                                                // Currently informational
-                                                // for gprn; gates only
-                                                // active in gprd's
-                                                // AtomicDimer path.)
+                                                // (Sentinel < 0 = leave the
+                                                // OCINEBConfig default; >= 0
+                                                // overrides the dimer's
+                                                // relative variance gate.)
+    double mmf_imspe_soft_threshold = 0.0;      // --mmf-imspe-soft-threshold
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -274,6 +274,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0)
             a.variance_accept_tau_relative =
                 std::atof(next("--variance-accept-tau-relative"));
+        else if (std::strcmp(argv[i], "--mmf-imspe-soft-threshold") == 0)
+            a.mmf_imspe_soft_threshold =
+                std::atof(next("--mmf-imspe-soft-threshold"));
     }
     if (!a.reactant_file || !a.product_file) {
         std::cerr << "Usage: gprn --reactant <r.con> --product <p.con> "
@@ -649,11 +652,6 @@ int main(int argc, char** argv)
         config.mode == gpr::neb::NEBMode::GP_OIE) {
         config.gp_setup = makeGpSetup(cli.reactant_file, cli.use_prune);
     }
-    // The variance gate is only consumed by AtomicDimer (gprd); accept
-    // the flag here so bench scripts can pass identical CLI to both
-    // binaries, but we don't wire it into gprn.
-    (void)cli.variance_accept_tau;
-    (void)cli.variance_accept_tau_relative;
 
     auto t_start = std::chrono::steady_clock::now();
 
@@ -675,6 +673,16 @@ int main(int argc, char** argv)
     oci_config.dimer_max_inner_iter = cli.mmf_max_inner_iter;
     oci_config.perturb_along_tangent = cli.mmf_perturb;
     oci_config.keep_force_improving_burst = cli.mmf_keep_improving;
+    // Dimer posterior-variance gate. The OCINEBConfig default
+    // (dimer_variance_tau_rel = 1e-4) is the active control on dimer
+    // oracle traffic; the CLI flags override it only when set. An
+    // absolute tau > 0 takes precedence; a relative tau is applied
+    // only when the sentinel (< 0) was overridden.
+    if (cli.variance_accept_tau > 0.0)
+        oci_config.dimer_variance_tau_abs = cli.variance_accept_tau;
+    if (cli.variance_accept_tau_relative >= 0.0)
+        oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
+    oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
 
     auto oci = gpr::neb::runOCINEB(oracle, reactant.positions,
                                    product.positions, cli.n_images, config,
