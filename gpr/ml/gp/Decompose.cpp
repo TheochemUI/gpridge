@@ -41,9 +41,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
     const int n = static_cast<int>(x.rows());
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
-    gpr::assertMsg(
-        tile_size > 0 && n % tile_size == 0,
-        "ScaLAPACK tiled covariance assembly requires aligned blocks");
+    if (tile_size <= 0 || n % tile_size != 0) {
+        return false;
+    }
 
     const Index_t n_obs = static_cast<Index_t>(n) / tile_size;
     const int local_rows = st.local_rows(n);
@@ -563,6 +563,46 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 #ifdef GPR_LINALG_SCALAPACK
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
+
+    auto dense_fallback = [&]() {
+        auto& st = linalg::ScalapackState::instance();
+        st.invalidate_L();
+        st.invalidate_inv();
+        incremental_cholesky_cache_valid_ = false;
+
+        evaluateTrainingCovarianceMatrix(x, x_ind, C,
+                                         /*serial_per_rank=*/true);
+        if (hasTrainingPermutation())
+            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+        if (jitter_sigma2 > 0.) {
+            C.diagonal().array() += jitter_sigma2;
+        }
+
+        if (use_correction_) {
+            double K_sum = C.diagonal().sum();
+            Eigen::Index n = C.rows();
+            double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
+            if (std::abs(denom) > 1e-30) {
+                double corr = K_sum * K_sum / denom;
+                C.diagonal().array() += corr;
+            }
+        }
+
+        if (linalg::cholesky(C, L)) return true;
+
+        double rescue_jitter = std::max(jitter_sigma2, 1e-10);
+        for (int attempt = 0; attempt < 5; ++attempt) {
+            evaluateTrainingCovarianceMatrix(x, x_ind, C,
+                                             /*serial_per_rank=*/true);
+            if (hasTrainingPermutation())
+                C = gpr::permuteSymmetricMatrix(C, training_permutation_);
+            C.diagonal().array() += rescue_jitter;
+            if (linalg::cholesky(C, L)) return true;
+            rescue_jitter *= 10.0;
+        }
+        return false;
+    };
+
     if (linalg::ScalapackState::instance().is_root() &&
         log_rank_block_cholesky_) {
         std::fprintf(stderr, "[i2fn] miss: full pdpotrf at n=%lld\n",
@@ -573,7 +613,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
-    return false;
+    return dense_fallback();
 #else
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
