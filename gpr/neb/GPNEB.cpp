@@ -1172,7 +1172,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 !use_variance || max_chain_var < config.unc_convergence;
             const bool mmf_force_low =
                 max_oracle_force < config.mmf_force_threshold;
-            const bool mmf_gate = mmf_unc_low && mmf_force_low;
+            // Stuck-chain escalation. In Phase 2 the GP inner relaxation
+            // can be trust-rejected on its very first step: the non-CI
+            // per-image GPs extrapolate (only the CI image is oracled
+            // in Phase 2), the chain GP force explodes, the QuickMin
+            // step leaves the trust region, and the inner loop breaks
+            // at inner == 0. The chain is then frozen and the outer
+            // loop re-oracles the same CI position every iteration with
+            // zero progress. The dimer is the only mechanism that can
+            // move the CI image off a frozen GP fixed point, so fire it
+            // regardless of the variance / force pre-gate once the
+            // chain has stopped relaxing.
+            const bool chain_stuck =
+                ci_active && !inner_converged && inner == 0;
+            const bool mmf_gate =
+                (mmf_unc_low && mmf_force_low) || chain_stuck;
             if (config.outer_iter_hook && session &&
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
                 mmf_gate) {
