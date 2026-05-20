@@ -168,10 +168,14 @@ The GP pipeline distributes work across MPI ranks at three levels:
    no scatter step needed. Triangular solves (=pdtrsm=) and inverse
    (=pdpotri=) are also distributed and reuse the cached factor.
 
-3. *Gradient matrices*: The =dK/d\theta= matrices for each hyperparameter
-   follow the same tile-based ownership pattern; the per-hyperparameter
-   trace term is computed locally per rank and a single
-   =ordered_sum_bcast= reduces all =n_hp= traces in one collective.
+3. *Gradient trace terms*: The =dK/d\theta= blocks follow the same
+   tile-based ownership pattern. For the ScaLAPACK gradient path, the
+   trace term $\operatorname{tr}(K^{-1} dK/d\theta)$ is accumulated
+   directly from owned lower-triangle entries against a temporary
+   distributed lower-triangle inverse. That avoids materializing every
+   full =dK/d\theta= buffer. If the inverse is unavailable, the backend
+   falls back to the solve-based trace using the cached Cholesky factor.
+   A single =ordered_sum_bcast= reduces all =n_hp= traces.
 
 Force evaluations (including PET-MAD inference) are evaluated on rank 0 and
 broadcast to the other ranks. For systems where force evaluation is cheap
@@ -190,6 +194,23 @@ The =gprd= binary on the hardcoded CuH2 system shows near-linear scaling:
 |     2 |          14.4 |    1.8x |
 |     4 |           8.3 |    3.1x |
 |     8 |           4.7 |    5.6x |
+
+** Training-gradient strong scaling fixture
+
+The release-mode =scripts/bench_scalapack_scaling.sh= fixture isolates GP
+training, prediction, and variance timings with =GPR_HYPERPARAMETER_MODE=scg=,
+=GPR_UNCERTAINTY_MODE=map=, one BLAS/OpenMP thread per MPI rank, and
+=GPR_SCALAPACK_SCALING_NOBS=40=. Comparing the matrix-free distributed
+trace contraction against the previous solve/materialized-gradient path gives:
+
+| Ranks | Baseline train step (ms) | Matrix-free trace (ms) | Ratio |
+|-------+--------------------------+------------------------+-------|
+|     4 |                  16.3233 |                10.4007 | 0.637 |
+|     8 |                  14.0175 |                11.7803 | 0.840 |
+|    16 |                  11.3607 |                 8.2851 | 0.729 |
+
+Prediction and variance are outside this trace path; their single-trial
+timings remain dominated by measurement noise and unrelated backend work.
 
 ** Cyclopentadienyl radical (14 atoms, PET-MAD-s-v1.5.0)
 
