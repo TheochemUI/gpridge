@@ -501,7 +501,7 @@ TEST_F(GaussianProcessRegressionTest, setHyperparametersAcceptsEmptyObservation)
     this->setHyperparameters(empty, conf_info);
 
     const auto& lengthscale =
-        this->getSexpAtCovarianceFunction().getLengthScale();
+        this->getSexpAtCovarianceFunction().getLengthScaleRef();
     ASSERT_EQ(lengthscale.rows(), 1);
     ASSERT_EQ(lengthscale.cols(), conf_info.n_pt);
     EXPECT_TRUE(lengthscale.allFinite());
