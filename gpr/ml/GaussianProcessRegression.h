@@ -1015,11 +1015,9 @@ public:
      * applyCrossCovarianceFunction() but contracts each owned block directly
      * against the relevant segment of \e weights.
      *
-     * Public so that the GPOptim-d7rh numerical-equivalence test in
-     * tests/gpr/ml/GaussianProcessRegressionTest.cpp can call it via a
-     * helper free function without friend gymnastics; that test gates
-     * the alpha-K refactor on bit-equivalence vs the dense
-     * KK^T * alpha reference (vissues GPOptim-jopq, GPOptim-ukx2).
+     * Public so numerical-equivalence tests can call it via a helper free
+     * function without friend gymnastics; those tests gate alpha-K changes on
+     * bit-equivalence vs the dense KK^T * alpha reference.
      */
     template <typename CovFunc>
     void accumulateCrossCovarianceMatVecLocal(
@@ -1434,9 +1432,7 @@ private:
     // common case for accepted slice samples (log_target(prop) is
     // followed by alpha_fn(prop) for every accepted step). Per-sample
     // Cholesky cost on the slice burst drops from 2 to 1 in the
-    // common-case path, additive on top of Commit P's chain
-    // distribution. Vault note Cheap_Mean_Bounded_INLA_Adaptive_
-    // Quadrature_2026_05.org.
+    // common-case path and composes with chain distribution.
     mutable Eigen::VectorXd local_llt_cached_theta_;
     mutable EigenMatrix local_llt_cached_L_;
     mutable bool local_llt_cache_valid_ = false;

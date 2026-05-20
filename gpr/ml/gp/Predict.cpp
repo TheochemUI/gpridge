@@ -272,8 +272,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             // (num_train_pts)]. predictMeanAlphaK indexes
             // alpha_G_flat[d * num_train + i] -- the SAME layout.
 
-            // MPI distribution (vissue GPOptim-wx9q): partition the
-            // training-point loop across ranks. predictMeanAlphaK is
+            // MPI distribution: partition the training-point loop across
+            // ranks. predictMeanAlphaK is
             // linear in training-point index i for both mu_E
             // (Sum_i k_i_m * scalar_i) and A_p (Sum_i k_i_m * [...])
             // which drives mu_G, so per-rank partial sums summed via

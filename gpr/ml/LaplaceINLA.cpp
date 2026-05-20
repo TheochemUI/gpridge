@@ -4,13 +4,13 @@
 
 #include "LaplaceINLA.h"
 
-#include "FactorizedLikelihood.h"
-#include "ObservationLikelihood.h"
-#include "gpr/linalg/Backend.h"
-
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+
+#include "FactorizedLikelihood.h"
+#include "ObservationLikelihood.h"
+#include "gpr/linalg/Backend.h"
 #ifdef USE_OPENMP
 #include <omp.h>
 #endif
@@ -21,7 +21,10 @@ namespace {
 
 // Rue et al. 2009 Sec 6.5 default radius in standardised space. For p = 2
 // gives f0 = 2, which is what test_ccd_grid_moments_p2 validates.
-double ruesDefaultF0(int p) { return std::sqrt(static_cast<double>(p) + 2.0); }
+double ruesDefaultF0(int p)
+{
+    return std::sqrt(static_cast<double>(p) + 2.0);
+}
 
 // CCD weight for non-center points, derived by enforcing Sum w_k z_k z_k^T
 // = I_p against N(0, I). Axial contribution per diagonal element is
@@ -30,7 +33,8 @@ double ruesDefaultF0(int p) { return std::sqrt(static_cast<double>(p) + 2.0); }
 //   Delta = 1 / (2 f0^2 * (1 + 2^(p-1) / p)).
 // For p = 2: 4 corners, Delta = 1 / (2 f0^2 (1 + 2/2)) = 1/(2 f0^2 * 2) = 1/16
 // when f0 = 2. Matches the SymPy V4 test numerically.
-double ruesDelta(int p, double f0) {
+double ruesDelta(int p, double f0)
+{
     const double corner_factor =
         std::pow(2.0, static_cast<double>(p - 1)) / static_cast<double>(p);
     return 1.0 / (2.0 * f0 * f0 * (1.0 + corner_factor));
@@ -109,10 +113,10 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     if (needs_regularization && (lambda_min + prior_precision <= 0.0)) {
         throw std::runtime_error(
             "LaplaceINLA::setHessian: H is indefinite even after "
-            "precision-form regularization (lambda_min = "
-            + std::to_string(lambda_min)
-            + ", prior_precision = " + std::to_string(prior_precision)
-            + "); SCG likely diverged. Caller should fall back to MAP.");
+            "precision-form regularization (lambda_min = " +
+            std::to_string(lambda_min) +
+            ", prior_precision = " + std::to_string(prior_precision) +
+            "); SCG likely diverged. Caller should fall back to MAP.");
     }
     if (needs_regularization) {
         for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
@@ -120,10 +124,10 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
         }
     }
 
-    // L_scale_ maps z-space to theta-space: theta = theta* + U Lambda_eff^{-1/2} z.
-    // Lambda_eff = Lambda + tau * lambda_max * I is well-conditioned
-    // by construction; cond(Lambda_eff) <= (lambda_max + prior) / prior
-    // = 1 + 1/tau = ~100 here, so the CCD grid is bounded.
+    // L_scale_ maps z-space to theta-space: theta = theta* + U
+    // Lambda_eff^{-1/2} z. Lambda_eff = Lambda + tau * lambda_max * I is
+    // well-conditioned by construction; cond(Lambda_eff) <= (lambda_max +
+    // prior) / prior = 1 + 1/tau = ~100 here, so the CCD grid is bounded.
     L_scale_ = U_;
     for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
         L_scale_.col(i) *= 1.0 / std::sqrt(lambda_(i));
@@ -164,8 +168,7 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
     // Skip when p == 1 because corner and axial points coincide (both at
     // z = +/- f0) -- adding them would inflate the grid with duplicates.
     // Skipped when include_corners == false to bound the per-call BMA /
-    // LAPLACE-CCD wall to the K = 1 + 2p axial subset (vault note
-    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org). The
+    // LAPLACE-CCD wall to the K = 1 + 2p axial subset. The
     // axial subset preserves the eigendecomposition geometry (one
     // sample on each principal axis) but loses the off-diagonal
     // covariance information the corners carry.
@@ -184,7 +187,7 @@ void LaplaceINLA::buildGrid(double f0, bool include_corners)
 
     // Map every z to theta = theta* + U Lambda^{-1/2} z.
     theta_k_.reserve(z_k_.size());
-    for (const auto& z : z_k_) {
+    for (const auto& z: z_k_) {
         theta_k_.emplace_back(theta_star_ + L_scale_ * z);
     }
 
@@ -245,8 +248,7 @@ double LaplaceINLA::evaluateNLMLAtTheta(const Eigen::VectorXd& y,
     return -fl.evaluateGP(noise);
 }
 
-void LaplaceINLA::fit(const Eigen::VectorXd& y,
-                      KernelBuilder kb,
+void LaplaceINLA::fit(const Eigen::VectorXd& y, KernelBuilder kb,
                       LogPrior log_prior)
 {
     if (theta_k_.empty()) {
@@ -273,8 +275,7 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y,
 
     // rho_k := exp(-delta_phi_k). Subtract the minimum for numerical
     // stability before the exp (same log-sum-exp trick BMA uses).
-    const double dmin =
-        *std::min_element(delta_phi.begin(), delta_phi.end());
+    const double dmin = *std::min_element(delta_phi.begin(), delta_phi.end());
     Eigen::VectorXd rho(n);
     for (int k = 0; k < n; ++k) {
         rho(k) = std::exp(-(delta_phi[k] - dmin));
@@ -296,7 +297,7 @@ void LaplaceINLA::fit(const Eigen::VectorXd& y,
 }
 
 INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
-                                     KernelBuilder kb) const
+                                    KernelBuilder kb) const
 {
     if (!fitted_) {
         throw std::runtime_error("LaplaceINLA::predict: fit first");
@@ -326,21 +327,18 @@ INLAPrediction LaplaceINLA::predict(const Eigen::VectorXd& y,
         Eigen::VectorXd mu = K_cross * alpha;
         EigenMatrix V = gpr::linalg::back_solve_mat(
             L, gpr::linalg::forward_solve_mat(L, K_cross.transpose()));
-        Eigen::VectorXd var = k_diag - (K_cross.array() * V.transpose().array())
-                                             .rowwise()
-                                             .sum()
-                                             .matrix();
+        Eigen::VectorXd var =
+            k_diag -
+            (K_cross.array() * V.transpose().array()).rowwise().sum().matrix();
         var = var.cwiseMax(0.0);
 
         if (first) {
             weighted_mean = w_final_(k) * mu;
-            weighted_sq = w_final_(k) *
-                          (var + mu.array().square().matrix());
+            weighted_sq = w_final_(k) * (var + mu.array().square().matrix());
             first = false;
         } else {
             weighted_mean += w_final_(k) * mu;
-            weighted_sq += w_final_(k) *
-                           (var + mu.array().square().matrix());
+            weighted_sq += w_final_(k) * (var + mu.array().square().matrix());
         }
     }
 

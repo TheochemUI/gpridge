@@ -359,7 +359,6 @@ void GaussianProcessRegression::setHyperparameters(
         // tests in DimerIntegrationTest depend on the data-driven path
         // remaining in effect at small-but-nonzero n_obs (where range_x
         // is small enough to keep posterior variance near magnSigma2).
-        // See vault note CovalentBondPrior_ColdStart_Revert_2026_05.org.
         if (all_obs.R.rows() < 1) {
             const priors::CovalentBondPrior bond_prior(conf_info);
             const Eigen::VectorXd ls = bond_prior.lengthScalePerPairtype();

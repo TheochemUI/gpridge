@@ -104,13 +104,12 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     // sampler's accept path always calls this immediately after a
     // log_target(theta) evaluation that succeeded with the SAME
     // theta. evaluateEnergyLocalOnly stashes the L factor into
-    // local_llt_cached_* (Commit Q); reuse it here when theta matches
-    // (the common case) -- 2 Cholesky factorisations per accepted
-    // sample collapse to 1, additive on top of Commit P's chain
-    // distribution.
+    // local_llt_cached_*; reuse it here when theta matches (the common
+    // case) so two Cholesky factorizations per accepted sample collapse to
+    // one and compose with chain distribution.
     //
-    // Side channel L_per_sample (Commit S, GPOptim-z1r2): per accepted
-    // sample we also push the lower-triangular Cholesky factor used
+    // Side channel L_per_sample: per accepted sample we also push the
+    // lower-triangular Cholesky factor used
     // for the alpha solve into a parallel vector. Consumed downstream
     // for the law-of-total-variance estimator in
     // calculateVarianceLaplaceSlice (within-sample variance term needs
@@ -152,8 +151,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         return Eigen::VectorXd(llt.solve(y_train));
     };
 
-    // Distribute M slice chains round-robin across MPI ranks (mirror of
-    // Commit D's per-particle SVGD distribution). Each rank runs an
+    // Distribute M slice chains round-robin across MPI ranks. Each rank runs an
     // independent slice chain (different seed = different sample
     // trajectory; chains are independent by construction) producing
     // ~M / mpi_size samples; an Allgatherv at the end collects them
@@ -178,7 +176,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     laplace::SliceSamplerOptions per_rank_opts = slice_laplace_opts_;
     per_rank_opts.n_samples = M_per_rank;
     // Distinct seed per rank so chains diverge into different parts of
-    // the posterior. Same logic as Commit D's seed offset by rank.
+    // the posterior.
     per_rank_opts.seed = slice_laplace_opts_.seed +
                          static_cast<std::uint64_t>(mpi_rank) * 1009ULL;
 
@@ -269,8 +267,8 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     }
 #endif
 
-    // L_samples (Commit S, GPOptim-z1r2): kept LOCAL only (per rank),
-    // not Allgathered (each L is n x n doubles -- gathering across
+    // L_samples: kept LOCAL only (per rank), not Allgathered (each L is
+    // n x n doubles -- gathering across
     // ranks would cost mpi_size * M_per_rank * n^2 bytes Bcast, which
     // dominates the slice burst itself at PET-MAD scale). Each rank
     // owns L's for its OWN slice samples (theta_samples indices
@@ -668,21 +666,20 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     const Eigen::VectorXd mu_avg = mu_sum;
 
     if (want_variance) {
-        // Law-of-total-variance estimator (Commit S, GPOptim-z1r2):
+        // Law-of-total-variance estimator:
         //   Var(y* | y) = E_theta[ Var(y* | y, theta) ]
         //              + Var_theta[ E(y* | y, theta) ]
         // The first term (within-sample) needs K(theta_k)^-1 k_cross
-        // per cached theta per query point; computed via two
-        // triangular solves on the cached L_k (Commit S extends
-        // SliceLaplaceState to hold L per local sample). The second
-        // term (between-sample) is the same one Commit J computed.
+        // per cached theta per query point; computed via two triangular
+        // solves on the cached L_k held per local sample. The second term is
+        // the between-sample mean variance.
         //
         // Within-sample term is partitioned across MPI ranks: each
         // rank owns L_samples for its M_per_rank local slice samples
         // and contributes its piece of the average; MPI_Allreduce
         // sum + divide by M_global gives the global average. Between-
-        // sample term uses the global theta/alpha already Allgathered
-        // by Commit P, so each rank can compute it independently.
+        // sample term uses the global theta/alpha already Allgathered, so
+        // each rank can compute it independently.
         const auto& L_local = slice_laplace_state_->L_samples;
         const std::size_t M_local = L_local.size();
 
@@ -1114,9 +1111,7 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
         // the full 1 + 2p + 2^p (= 25) grid. Drops 16 of the 25
         // per-call Cholesky factorisations the LAPLACE-mixture predict
         // path used to do, at the cost of the off-diagonal covariance
-        // information the corner points carry. Vault note
-        // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org;
-        // Commit M of the K -> L -> M chain.
+        // information the corner points carry.
         out.buildGrid(/*f0=*/-1.0, /*include_corners=*/false);
         // fit() needs a KernelBuilder + y; the predict-site does that
         // step so the closure captures the right training data at call

@@ -50,16 +50,14 @@ public:
     // cumulative -- consuming them as per-pair will silently corrupt
     // predict-mean output.
     //
-    // Symptom of misuse (vault postmortem
-    // Alpha_K_Contraction_Headroom_2026_05_16.org): dimer stuck at
-    // inner relax iter 874+ on CuH2 with forces 0.74 vs target 1.2,
-    // commits 3493b9de + 7cebc75e reverted.
+    // Misusing the cumulative entries as per-pair derivatives corrupts
+    // predict-mean output and can stall the dimer relaxation on CuH2-style
+    // derivative-augmented kernels.
     //
     // The "correct" multi-dim semantics (true per-pair derivatives in
     // one batched call) requires adding D1.setZero()/D2.setZero()/
     // D12.setZero() inside the dim-counter loop AND auditing all
-    // callers for any cumulative-by-design reliance. See vissue
-    // GPOptim-adgk + design doc Alpha_K_Design_2026_05_16.org.
+    // callers for any cumulative-by-design reliance.
     // ============================================================
 
     /**

@@ -4,7 +4,8 @@
 
 /**
  * @file LaplaceINLA.h
- * @brief INLA-style Laplace approximation of the GP/TP hyperparameter posterior.
+ * @brief INLA-style Laplace approximation of the GP/TP hyperparameter
+ * posterior.
  *
  * Implements the outer-level Laplace approximation from Rue et al. (2009)
  * "Approximate Bayesian inference for latent Gaussian models by using
@@ -39,9 +40,9 @@ namespace gpr {
 class ObservationLikelihood;
 
 struct INLAPrediction {
-    Eigen::VectorXd mean;       ///< INLA-averaged predictive mean
-    Eigen::VectorXd variance;   ///< law-of-total-variance over the grid
-    int n_grid_points;          ///< 1 + 2p + 2^p for a p-dim CCD
+    Eigen::VectorXd mean;      ///< INLA-averaged predictive mean
+    Eigen::VectorXd variance;  ///< law-of-total-variance over the grid
+    int n_grid_points;         ///< 1 + 2p + 2^p for a p-dim CCD
 };
 
 /**
@@ -71,17 +72,17 @@ public:
     /// Closed-form NLML path used per-grid-point. Inner-Laplace (NON_GAUSSIAN)
     /// is opt-in scaffolding covered by a separate bead.
     enum class Likelihood {
-        GAUSSIAN_CLOSED_FORM,   ///< FactorizedLikelihood::evaluateGP
-        T_CLOSED_FORM,          ///< FactorizedLikelihood::evaluateTP (MVT marginal)
-        NON_GAUSSIAN            ///< Inner Laplace via ObservationLikelihood (future)
+        GAUSSIAN_CLOSED_FORM,  ///< FactorizedLikelihood::evaluateGP
+        T_CLOSED_FORM,  ///< FactorizedLikelihood::evaluateTP (MVT marginal)
+        NON_GAUSSIAN    ///< Inner Laplace via ObservationLikelihood (future)
     };
 
     /// Builds kernel matrices from the RAW hyperparameter vector theta.
     /// CONVENTION: the last element of theta is always log-noise (natural
     /// log). Callers own the log-base for the other components.
     /// Returns (K_XX, K_test_X, k_test_test_diag).
-    using KernelBuilder = std::function<
-        std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd>(
+    using KernelBuilder =
+        std::function<std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd>(
             const Eigen::VectorXd& theta)>;
 
     /// Log prior over hyperparameters. Called at every grid point.
@@ -94,18 +95,29 @@ public:
     /// p x p observed-information Hessian at theta*. Must be positive-definite.
     void setHessian(const Eigen::MatrixXd& H);
 
-    void setLikelihood(Likelihood lik) { lik_ = lik; }
-    Likelihood likelihood() const { return lik_; }
+    void setLikelihood(Likelihood lik)
+    {
+        lik_ = lik;
+    }
+    Likelihood likelihood() const
+    {
+        return lik_;
+    }
 
     /// TP hyperprior (only used when lik_ == T_CLOSED_FORM).
-    void setTPHyperprior(double a, double b) { tp_a_ = a; tp_b_ = b; }
+    void setTPHyperprior(double a, double b)
+    {
+        tp_a_ = a;
+        tp_b_ = b;
+    }
 
     /// Attach a non-Gaussian observation likelihood. Only consulted when
     /// lik_ == NON_GAUSSIAN; the branch throws if this was never attached
     /// (fail fast rather than silently falling back to Gaussian).
-    void setObservationLikelihood(
-        std::shared_ptr<ObservationLikelihood> ol)
-    { ol_ = std::move(ol); }
+    void setObservationLikelihood(std::shared_ptr<ObservationLikelihood> ol)
+    {
+        ol_ = std::move(ol);
+    }
 
     /**
      * @brief Build the CCD grid in theta-space from (theta*, H).
@@ -129,9 +141,8 @@ public:
      *           skipped. Trade-off: corners contribute ~25-40% of
      *           the total grid weight at p = 4 with f0 = sqrt(6),
      *           so axial-only loses some calibrated-uncertainty
-     *           accuracy but cuts per-call cost from K = 25 to K = 9
-     *           (vault note Cheap_Mean_Bounded_INLA_Adaptive_
-     *           Quadrature_2026_05.org). Use true for paper-quality
+     *           accuracy but cuts per-call cost from K = 25 to K = 9.
+     *           Use true for paper-quality
      *           variance, false for the production-fast variance gate.
      */
     void buildGrid(double f0 = -1.0, bool include_corners = true);
@@ -155,8 +166,7 @@ public:
      * @param log_prior Log prior over hyperparameters (pass a zero-returning
      *                  lambda for a flat improper prior).
      */
-    void fit(const Eigen::VectorXd& y,
-             KernelBuilder kernel_builder,
+    void fit(const Eigen::VectorXd& y, KernelBuilder kernel_builder,
              LogPrior log_prior);
 
     /**
@@ -170,7 +180,8 @@ public:
                            KernelBuilder kernel_builder) const;
 
     /// Grid accessors (for testing).
-    [[nodiscard]] const std::vector<Eigen::VectorXd>& gridPoints() const noexcept
+    [[nodiscard]] const std::vector<Eigen::VectorXd>& gridPoints()
+        const noexcept
     {
         return theta_k_;
     }
@@ -210,34 +221,35 @@ public:
     /// of H; cheaper than calling H_.inverse() and numerically stable
     /// (eigenvalues are strictly positive by the PD guard in setHessian).
     /// Returns an empty matrix if setHessian was never called.
-    [[nodiscard]] Eigen::MatrixXd hessianInverse() const {
+    [[nodiscard]] Eigen::MatrixXd hessianInverse() const
+    {
         if (L_scale_.size() == 0) return Eigen::MatrixXd{};
         return L_scale_ * L_scale_.transpose();
     }
 
     /// Effective observed-information precision used to map the CCD grid.
     /// This includes any precision-form regularization applied by setHessian().
-    [[nodiscard]] Eigen::MatrixXd precisionMatrix() const {
+    [[nodiscard]] Eigen::MatrixXd precisionMatrix() const
+    {
         if (U_.size() == 0 || lambda_.size() == 0) return Eigen::MatrixXd{};
         return U_ * lambda_.asDiagonal() * U_.transpose();
     }
 
 private:
-    double evaluateNLMLAtTheta(const Eigen::VectorXd& y,
-                               KernelBuilder kb,
+    double evaluateNLMLAtTheta(const Eigen::VectorXd& y, KernelBuilder kb,
                                const Eigen::VectorXd& theta) const;
 
     Eigen::VectorXd theta_star_;
     Eigen::MatrixXd H_;
-    Eigen::MatrixXd U_;          ///< eigenvectors of H
-    Eigen::VectorXd lambda_;     ///< eigenvalues of H
-    Eigen::MatrixXd L_scale_;    ///< U * Lambda^{-1/2} for z -> theta
+    Eigen::MatrixXd U_;        ///< eigenvectors of H
+    Eigen::VectorXd lambda_;   ///< eigenvalues of H
+    Eigen::MatrixXd L_scale_;  ///< U * Lambda^{-1/2} for z -> theta
     double f0_ = -1.0;
 
     std::vector<Eigen::VectorXd> theta_k_;
     std::vector<Eigen::VectorXd> z_k_;
-    Eigen::VectorXd w_grid_;     ///< CCD quadrature weights (sum to 1)
-    Eigen::VectorXd w_final_;    ///< w_grid * rho_k / Z  (posterior weights)
+    Eigen::VectorXd w_grid_;   ///< CCD quadrature weights (sum to 1)
+    Eigen::VectorXd w_final_;  ///< w_grid * rho_k / Z  (posterior weights)
 
     Likelihood lik_ = Likelihood::GAUSSIAN_CLOSED_FORM;
     double tp_a_ = 1e-20;

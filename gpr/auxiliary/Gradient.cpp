@@ -57,16 +57,15 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     gpr::Index_t pt = conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                                          conf_info.atoms_mov.type(0, ind.j));
 
-    const double length_scale =
-        lengthScale.size() == 1 ? lengthScale(0, 0)
-                                : *(lengthScale.data() + pt);
+    const double length_scale = lengthScale.size() == 1
+                                    ? lengthScale(0, 0)
+                                    : *(lengthScale.data() + pt);
     double lengtScale2_rec = 1. / (length_scale * length_scale);
 
     // Direct pointer arithmetic instead of gpr::coord::at-returns-
-    // Vector3d-by-value chains; mirrors the Distance::dist_at rewrite
-    // (commit 4e1a48ae). gpr::coord storage is row-major-of-packed-3D,
-    // so &mat.data()[row * mat.cols() + 3 * col] points at the (x, y,
-    // z) triple for row=row, atom=col.
+    // Vector3d-by-value chains. gpr::coord storage is
+    // row-major-of-packed-3D, so &mat.data()[row * mat.cols() + 3 * col]
+    // points at the (x, y, z) triple for row=row, atom=col.
     const double* const x1_data = x1.data();
     const Eigen::Index x1_cols = x1.cols();
     const double* const x2_data = x2.data();
@@ -90,8 +89,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         const double r_ij_2 = std::sqrt(dx * dx + dy * dy + dz * dz);
         const double r_ij_2_inv = 1.0 / r_ij_2;
         invr2[m] = r_ij_2_inv;
-        deriv2[m] = (p2i[dx2] - p2j[dx2]) * r_ij_2_inv * r_ij_2_inv *
-                    r_ij_2_inv;
+        deriv2[m] =
+            (p2i[dx2] - p2j[dx2]) * r_ij_2_inv * r_ij_2_inv * r_ij_2_inv;
     }
 
     for (Eigen::Index n = 0; n < n1; ++n) {
@@ -102,8 +101,7 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         const double dz = p1j[2] - p1i[2];
         const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
         const double invr1 = 1.0 / r_ij_1;
-        const double deriv_x1 =
-            (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
+        const double deriv_x1 = (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 
@@ -141,9 +139,9 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         conf_info.pairtype(conf_info.atoms_mov.type(0, ind.i),
                            conf_info.atoms_froz_active.type(0, ind.j));
 
-    const double length_scale =
-        lengthScale.size() == 1 ? lengthScale(0, 0)
-                                : *(lengthScale.data() + pt);
+    const double length_scale = lengthScale.size() == 1
+                                    ? lengthScale(0, 0)
+                                    : *(lengthScale.data() + pt);
     double lengtScale2_rec = 1. / (length_scale * length_scale);
 
     // Direct pointer arithmetic; matches the Distance::dist_at /
@@ -178,8 +176,7 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         const double r_ij_2 = std::sqrt(dx * dx + dy * dy + dz * dz);
         const double r_ij_2_rec = 1.0 / r_ij_2;
         invr2[m] = r_ij_2_rec;
-        deriv2[m] = (p2[dx2] - coord_x2) * r_ij_2_rec * r_ij_2_rec *
-                    r_ij_2_rec;
+        deriv2[m] = (p2[dx2] - coord_x2) * r_ij_2_rec * r_ij_2_rec * r_ij_2_rec;
     }
 
     for (Eigen::Index n = 0; n < n1; ++n) {
@@ -189,8 +186,8 @@ void Gradient::calculateGradientBetweenMovingAndFrozenAtoms(
         const double dz = p1[2] - fz;
         const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
         const double r_ij_1_rec = 1.0 / r_ij_1;
-        const double deriv_x1 = (p1[dx1] - coord_x1) * r_ij_1_rec *
-                                 r_ij_1_rec * r_ij_1_rec;
+        const double deriv_x1 =
+            (p1[dx1] - coord_x1) * r_ij_1_rec * r_ij_1_rec * r_ij_1_rec;
 
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = r_ij_1_rec - invr2[m];
@@ -366,8 +363,8 @@ void Gradient::calculateDerivativesDiffDim(
                                 calc_options &
                                     (OptionsForGradCalculation::D1 |
                                      OptionsForGradCalculation::D1_pt),
-                                {&D1, &D2, &D12}, derivatives_pt,
-                                invr2_scratch, deriv2_scratch);
+                                {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
+                                deriv2_scratch);
                         }
                     }
                 }
@@ -394,8 +391,8 @@ void Gradient::calculateDerivativesDiffDim(
                                 calc_options &
                                     (OptionsForGradCalculation::D2 |
                                      OptionsForGradCalculation::D2_pt),
-                                {&D1, &D2, &D12}, derivatives_pt,
-                                invr2_scratch, deriv2_scratch);
+                                {&D1, &D2, &D12}, derivatives_pt, invr2_scratch,
+                                deriv2_scratch);
                         }
                     }
                 }
@@ -444,8 +441,7 @@ void Gradient::calculateDerivativesDiffDim(
                             calculateGradientBetweenMovingAtoms(
                                 x1, x2, conf_info, lengthScale, xyz_1, xyz_2,
                                 {i, j}, calc_options, {&D1, &D2, &D12},
-                                derivatives_pt, invr2_scratch,
-                                deriv2_scratch);
+                                derivatives_pt, invr2_scratch, deriv2_scratch);
                         }
                     }
                 }
