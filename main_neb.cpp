@@ -11,6 +11,7 @@
 // energy, gradient} layout gprd uses, so the orchestrator's
 // parse_gprd_log.py reads both fixtures uniformly.
 
+#include <Eigen/Dense>
 #include <chrono>
 #include <cstdlib>
 #include <cstring>
@@ -22,17 +23,14 @@
 #include <utility>
 #include <vector>
 
-#include <Eigen/Dense>
-
 #include "gpr/Enums.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/Session.h"
-#include "gpr/neb/NEBPath.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/H5Dump.h"
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
-
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
 
@@ -42,6 +40,7 @@
 
 #ifdef RGPOT_HAS_METATOMIC
 #include <ATen/Parallel.h>
+
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
 
@@ -53,7 +52,6 @@
 #include "readcon-core.h"
 #endif
 
-
 namespace {
 
 #ifdef RGPOT_HAS_METATOMIC
@@ -63,8 +61,7 @@ void configureMetatomicTorchThreads()
     // multi-threaded torch CPU is non-deterministic for index_add_-
     // shaped reductions inside PET-MAD's message-passing layers and
     // breaks the dimer / NEB trajectory reproducibility. See
-    // main.cpp::configureMetatomicTorchThreads for the full rationale
-    // and the metatrain PhACE regression-determinism vault note.
+    // main.cpp::configureMetatomicTorchThreads for the full rationale.
     // OMP_NUM_THREADS still threads Eigen / OpenBLAS / Distance.cpp.
     at::set_num_threads(1);
     at::set_num_interop_threads(1);
@@ -72,43 +69,43 @@ void configureMetatomicTorchThreads()
 #endif
 
 struct CliArgs {
-    const char* reactant_file = nullptr;   // --reactant r.con
-    const char* product_file = nullptr;    // --product p.con
-    int n_images = 8;                      // --nimages
-    std::string potential = "lj";          // --potential
-    const char* model_path = nullptr;      // --model
-    std::string nebmode = "gp_oie";        // --nebmode standard|aie|oie|gp_oie
-    bool climbing_image = true;            // --climbing-image
-    double converged_force = 0.05;         // --converged-force eV/A
-    int max_iterations = 200;              // --max-iterations
-    double spring_constant = 0.1;          // --spring-constant (k_max)
-    double spring_constant_min = -1.0;     // --spring-constant-min
-                                           // (k_min for variable spring;
-                                           //  < 0 = derive 0.1 * k_max)
+    const char* reactant_file = nullptr;  // --reactant r.con
+    const char* product_file = nullptr;   // --product p.con
+    int n_images = 8;                     // --nimages
+    std::string potential = "lj";         // --potential
+    const char* model_path = nullptr;     // --model
+    std::string nebmode = "gp_oie";       // --nebmode standard|aie|oie|gp_oie
+    bool climbing_image = true;           // --climbing-image
+    double converged_force = 0.05;        // --converged-force eV/A
+    int max_iterations = 200;             // --max-iterations
+    double spring_constant = 0.1;         // --spring-constant (k_max)
+    double spring_constant_min = -1.0;    // --spring-constant-min
+                                          // (k_min for variable spring;
+                                          //  < 0 = derive 0.1 * k_max)
     // OCINEB: interleaved NEB + MMF dimer bursts on the CI image.
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
-    bool use_mmf = false;                  // --use-mmf
-    double mmf_trigger_force = 0.5;        // --mmf-trigger-force
-    double mmf_trigger_factor = 3.0;       // --mmf-trigger-factor
-    long mmf_max_steps = 20;               // --mmf-max-steps
-    long mmf_ci_stability = 3;             // --mmf-ci-stability-count
-    double mmf_angle_tol = 0.5;            // --mmf-angle-tol
-    int mmf_max_phases = 20;               // --mmf-max-phases (dimer outer)
-    int mmf_max_inner_iter = 25;           // --mmf-max-inner-iter (dimer inner)
-    double mmf_perturb = 0.05;             // --mmf-perturb (A along mode)
-    bool mmf_keep_improving = true;        // --mmf-keep-improving (keep
-                                           // partial burst when force drops)
-    bool use_idpp = true;                  // --idpp
-    bool use_sidpp = false;                // --sidpp (sequential IDPP)
-    double sidpp_alpha = 0.33;             // --sidpp-alpha
-    bool use_geometric_spring = false;     // --geometric-spring
+    bool use_mmf = false;               // --use-mmf
+    double mmf_trigger_force = 0.5;     // --mmf-trigger-force
+    double mmf_trigger_factor = 3.0;    // --mmf-trigger-factor
+    long mmf_max_steps = 1000;          // --mmf-max-steps
+    long mmf_ci_stability = 5;          // --mmf-ci-stability-count
+    double mmf_angle_tol = 0.85;        // --mmf-angle-tol
+    int mmf_max_phases = 1000;          // --mmf-max-phases (dimer outer)
+    int mmf_max_inner_iter = 25;        // --mmf-max-inner-iter (dimer inner)
+    double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
+    bool mmf_keep_improving = true;     // --mmf-keep-improving (keep
+                                        // partial burst when force drops)
+    bool use_idpp = true;               // --idpp
+    bool use_sidpp = false;             // --sidpp (sequential IDPP)
+    double sidpp_alpha = 0.33;          // --sidpp-alpha
+    bool use_geometric_spring = false;  // --geometric-spring
     gpr::neb::AcquisitionType acquisition =
-        gpr::neb::AcquisitionType::UCB;    // --acquisition
-    int evals_per_iter = 1;                // --oie-evals
-    unsigned int seed = 42;                // --seed
-    const char* output = "gpr_neb_out.h5"; // --output
-    std::string device = "cpu";            // --device cpu|cuda  (metatomic)
+        gpr::neb::AcquisitionType::UCB;     // --acquisition
+    int evals_per_iter = 1;                 // --oie-evals
+    unsigned int seed = 42;                 // --seed
+    const char* output = "gpr_neb_out.h5";  // --output
+    std::string device = "cpu";             // --device cpu|cuda  (metatomic)
 
     // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
     // The gprn binary forwards each of these onto the GP-OIE GPNEBConfig
@@ -134,12 +131,13 @@ struct CliArgs {
                                                 // into InputParameters via
                                                 // the gp_setup callback)
     double variance_accept_tau = 0.0;           // --variance-accept-tau
-    double variance_accept_tau_relative = -1.0; // --variance-accept-tau-relative
-                                                // (Sentinel < 0 = leave the
-                                                // OCINEBConfig default; >= 0
-                                                // overrides the dimer's
-                                                // relative variance gate.)
-    double mmf_imspe_soft_threshold = 0.0;      // --mmf-imspe-soft-threshold
+    double variance_accept_tau_relative =
+        -1.0;                               // --variance-accept-tau-relative
+                                            // (Sentinel < 0 = leave the
+                                            // OCINEBConfig default; >= 0
+                                            // overrides the dimer's
+                                            // relative variance gate.)
+    double mmf_imspe_soft_threshold = 0.0;  // --mmf-imspe-soft-threshold
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -154,8 +152,8 @@ CliArgs parseCli(int argc, char** argv)
             return argv[++i];
         };
         auto bopt = [&](const char* v) {
-            return std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0
-                   || std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0;
+            return std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
+                   std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0;
         };
         if (std::strcmp(argv[i], "--reactant") == 0)
             a.reactant_file = next("--reactant");
@@ -178,8 +176,7 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--spring-constant") == 0)
             a.spring_constant = std::atof(next("--spring-constant"));
         else if (std::strcmp(argv[i], "--spring-constant-min") == 0)
-            a.spring_constant_min =
-                std::atof(next("--spring-constant-min"));
+            a.spring_constant_min = std::atof(next("--spring-constant-min"));
         else if (std::strcmp(argv[i], "--use-mmf") == 0)
             a.use_mmf = bopt(next("--use-mmf"));
         else if (std::strcmp(argv[i], "--mmf-trigger-force") == 0)
@@ -220,8 +217,7 @@ CliArgs parseCli(int argc, char** argv)
                 a.acquisition = gpr::neb::AcquisitionType::MaxVariance;
             else if (std::strcmp(v, "thompson") == 0)
                 a.acquisition = gpr::neb::AcquisitionType::ThompsonSampling;
-        }
-        else if (std::strcmp(argv[i], "--oie-evals") == 0)
+        } else if (std::strcmp(argv[i], "--oie-evals") == 0)
             a.evals_per_iter = std::atoi(next("--oie-evals"));
         else if (std::strcmp(argv[i], "--seed") == 0)
             a.seed = static_cast<unsigned int>(std::atoi(next("--seed")));
@@ -237,8 +233,7 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--use-psis-laplace") == 0)
             a.use_psis_laplace = bopt(next("--use-psis-laplace"));
         else if (std::strcmp(argv[i], "--use-psis-deterministic") == 0)
-            a.use_psis_deterministic =
-                bopt(next("--use-psis-deterministic"));
+            a.use_psis_deterministic = bopt(next("--use-psis-deterministic"));
         else if (std::strcmp(argv[i], "--use-delta-method") == 0)
             a.use_delta_method = bopt(next("--use-delta-method"));
         else if (std::strcmp(argv[i], "--rff-features") == 0)
@@ -252,25 +247,21 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--trust-adaptive-A") == 0)
             a.trust_adaptive_A = std::atof(next("--trust-adaptive-A"));
         else if (std::strcmp(argv[i], "--trust-adaptive-floor") == 0)
-            a.trust_adaptive_floor =
-                std::atof(next("--trust-adaptive-floor"));
+            a.trust_adaptive_floor = std::atof(next("--trust-adaptive-floor"));
         else if (std::strcmp(argv[i], "--trust-t-min") == 0)
             a.trust_t_min = std::atof(next("--trust-t-min"));
         else if (std::strcmp(argv[i], "--trust-delta-explore") == 0)
-            a.trust_delta_explore =
-                std::atof(next("--trust-delta-explore"));
+            a.trust_delta_explore = std::atof(next("--trust-delta-explore"));
         else if (std::strcmp(argv[i], "--trust-half-life") == 0)
             a.trust_half_life = std::atoi(next("--trust-half-life"));
         else if (std::strcmp(argv[i], "--trust-ratio-at-limit") == 0)
-            a.trust_ratio_at_limit =
-                std::atof(next("--trust-ratio-at-limit"));
+            a.trust_ratio_at_limit = std::atof(next("--trust-ratio-at-limit"));
         else if (std::strcmp(argv[i], "--use-prune") == 0)
             a.use_prune = bopt(next("--use-prune"));
         else if (std::strcmp(argv[i], "--no-prune") == 0)
             a.use_prune = false;
         else if (std::strcmp(argv[i], "--variance-accept-tau") == 0)
-            a.variance_accept_tau =
-                std::atof(next("--variance-accept-tau"));
+            a.variance_accept_tau = std::atof(next("--variance-accept-tau"));
         else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0)
             a.variance_accept_tau_relative =
                 std::atof(next("--variance-accept-tau-relative"));
@@ -279,22 +270,22 @@ CliArgs parseCli(int argc, char** argv)
                 std::atof(next("--mmf-imspe-soft-threshold"));
     }
     if (!a.reactant_file || !a.product_file) {
-        std::cerr << "Usage: gprn --reactant <r.con> --product <p.con> "
-                     "[--nimages N] --potential <name> [--model path.pt] "
-                     "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
-                     "[--max-iterations N] [--output gpr_neb_out.h5]\n";
+        std::cerr
+            << "Usage: gprn --reactant <r.con> --product <p.con> "
+               "[--nimages N] --potential <name> [--model path.pt] "
+               "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
+               "[--max-iterations N] [--output gpr_neb_out.h5]\n";
         std::exit(1);
     }
     return a;
 }
 
-
 // ---- .con loader -----------------------------------------------------
 
 struct LoadedFrame {
-    Eigen::VectorXd positions;       // flat 3*N
-    std::vector<int> atomic_numbers; // length N
-    std::array<double, 9> box{};     // row-major 3x3
+    Eigen::VectorXd positions;        // flat 3*N
+    std::vector<int> atomic_numbers;  // length N
+    std::array<double, 9> box{};      // row-major 3x3
 };
 
 #ifdef USE_READCON
@@ -314,15 +305,17 @@ LoadedFrame loadCon(const char* path)
 
     gpr::AtomsConfiguration atoms_config;
     gpr::Coord R_init;
-    gpr::InputParameters params;  // defaulted; only the geometry path
-                                  // touches it via loadAtomsConfigurationFromFrame.
+    gpr::InputParameters
+        params;  // defaulted; only the geometry path
+                 // touches it via loadAtomsConfigurationFromFrame.
     gpr::io::loadAtomsConfigurationFromFrame(*cf, atoms_config, R_init, params);
 
     LoadedFrame out;
     const Eigen::Index n_cols = R_init.cols();
     const Eigen::Index n_atoms = n_cols / 3;
     out.positions.resize(n_cols);
-    for (Eigen::Index k = 0; k < n_cols; ++k) out.positions[k] = R_init(0, k);
+    for (Eigen::Index k = 0; k < n_cols; ++k)
+        out.positions[k] = R_init(0, k);
 
     out.atomic_numbers.resize(static_cast<size_t>(n_atoms));
     for (Eigen::Index i = 0; i < n_atoms; ++i)
@@ -333,8 +326,8 @@ LoadedFrame loadCon(const char* path)
     // are degrees (assumed 90 for the dimer + NEB prep paths). Fall back
     // to the 25 A^3 box (Hermes ZBL eOn gh-188 workaround) when the .con
     // omits the cell.
-    bool got_cell = (cf->cell[0] > 0.0) && (cf->cell[1] > 0.0)
-                    && (cf->cell[2] > 0.0);
+    bool got_cell =
+        (cf->cell[0] > 0.0) && (cf->cell[1] > 0.0) && (cf->cell[2] > 0.0);
     for (int d = 0; d < 3; ++d) {
         out.box[3 * d + d] = got_cell ? cf->cell[d] : 25.0;
     }
@@ -345,7 +338,6 @@ LoadedFrame loadCon(const char* path)
 }
 #endif
 
-
 // ---- NEB oracle wrapping a PotentialWrapper -------------------------
 
 gpr::neb::NEBOracle makeOracle(pot::PotentialWrapper& pot,
@@ -354,7 +346,7 @@ gpr::neb::NEBOracle makeOracle(pot::PotentialWrapper& pot,
                                int& oracle_call_counter)
 {
     return [&, atomic_numbers, box](const Eigen::VectorXd& positions)
-        -> std::pair<double, Eigen::VectorXd> {
+               -> std::pair<double, Eigen::VectorXd> {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
         if (positions.size() != 3 * n_atoms) {
             throw std::runtime_error(
@@ -376,7 +368,6 @@ gpr::neb::NEBOracle makeOracle(pot::PotentialWrapper& pot,
         return {U, grad};
     };
 }
-
 
 gpr::neb::NEBMode parseNebMode(const std::string& s)
 {
@@ -432,15 +423,15 @@ DistanceMetricType parseTrustMetric(const std::string& s)
 // Defaults mirror main.cpp lines 487-549.
 #ifdef USE_READCON
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
-    makeGpSetup(const char* reactant_path, bool use_prune)
+makeGpSetup(const char* reactant_path, bool use_prune)
 {
     return [reactant_path, use_prune](gpr::InputParameters& params,
                                       gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
         if (!frame) {
-            std::cerr << "gp_setup: could not read .con: "
-                      << reactant_path << "\n";
+            std::cerr << "gp_setup: could not read .con: " << reactant_path
+                      << "\n";
             std::exit(1);
         }
         readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
@@ -488,7 +479,6 @@ std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
 }
 #endif
 
-
 // ---- HDF5 writer for the converged path -----------------------------
 
 #ifdef WITH_HDF5
@@ -500,12 +490,10 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     for (int i = 0; i < n; ++i) {
         const auto& im = result.path->image(i);
         const std::string base = "/converged/" + std::to_string(i);
-        dump.dump(base + "/positions",
-                  im.positions.data(),
+        dump.dump(base + "/positions", im.positions.data(),
                   static_cast<std::size_t>(im.positions.size()));
         if (im.gradient.size() > 0) {
-            dump.dump(base + "/gradient",
-                      im.gradient.data(),
+            dump.dump(base + "/gradient", im.gradient.data(),
                       static_cast<std::size_t>(im.gradient.size()));
         }
         const double e = im.energy;
@@ -540,7 +528,6 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
 #endif
 
 }  // namespace
-
 
 // ---- main -----------------------------------------------------------
 
@@ -607,8 +594,8 @@ int main(int argc, char** argv)
 
     // Reactant and product share the same atomic-number list (NEB
     // assumption); the oracle bakes that in.
-    auto oracle = makeOracle(potential, reactant.atomic_numbers,
-                             reactant.box, oracle_calls);
+    auto oracle = makeOracle(potential, reactant.atomic_numbers, reactant.box,
+                             oracle_calls);
 
     gpr::neb::GPNEBConfig config;
     config.mode = parseNebMode(cli.nebmode);
@@ -634,7 +621,8 @@ int main(int argc, char** argv)
     config.use_psis_deterministic = cli.use_psis_deterministic;
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
-    config.hyperparameter_mode = parseHyperparameterMode(cli.hyperparameter_mode);
+    config.hyperparameter_mode =
+        parseHyperparameterMode(cli.hyperparameter_mode);
     config.trust_metric = parseTrustMetric(cli.trust_metric);
     config.use_adaptive_trust = cli.use_adaptive_trust;
     config.trust_radius = cli.trust_radius;
@@ -673,20 +661,19 @@ int main(int argc, char** argv)
     oci_config.dimer_max_inner_iter = cli.mmf_max_inner_iter;
     oci_config.perturb_along_tangent = cli.mmf_perturb;
     oci_config.keep_force_improving_burst = cli.mmf_keep_improving;
-    // Dimer posterior-variance gate. The OCINEBConfig default
-    // (dimer_variance_tau_rel = 1e-4) is the active control on dimer
-    // oracle traffic; the CLI flags override it only when set. An
-    // absolute tau > 0 takes precedence; a relative tau is applied
-    // only when the sentinel (< 0) was overridden.
+    // Dimer posterior-variance gate. The OCINEBConfig default leaves
+    // the gate disabled; CLI flags opt into absolute or relative
+    // thresholds. An absolute tau > 0 takes precedence, and a relative
+    // tau is applied only when the sentinel (< 0) is overridden.
     if (cli.variance_accept_tau > 0.0)
         oci_config.dimer_variance_tau_abs = cli.variance_accept_tau;
     if (cli.variance_accept_tau_relative >= 0.0)
         oci_config.dimer_variance_tau_rel = cli.variance_accept_tau_relative;
     oci_config.dimer_imspe_soft_threshold = cli.mmf_imspe_soft_threshold;
 
-    auto oci = gpr::neb::runOCINEB(oracle, reactant.positions,
-                                   product.positions, cli.n_images, config,
-                                   oci_config, session);
+    auto oci =
+        gpr::neb::runOCINEB(oracle, reactant.positions, product.positions,
+                            cli.n_images, config, oci_config, session);
     auto& result = oci.neb_result;
     auto t_end = std::chrono::steady_clock::now();
     double elapsed_s = std::chrono::duration<double>(t_end - t_start).count();
@@ -699,18 +686,16 @@ int main(int argc, char** argv)
     // convergence PES validation pass, which only exists so the
     // reported barrier matches a classical-NEB number on the same
     // fixture (GP-predicted barriers drift by O(GP fit error)).
-    const int oracle_to_conv = result.oracle_calls_to_convergence() +
-                               oci.dimer_oracle_calls;
-    const int total_oracle =
-        result.oracle_calls + oci.dimer_oracle_calls;
+    const int oracle_to_conv =
+        result.oracle_calls_to_convergence() + oci.dimer_oracle_calls;
+    const int total_oracle = result.oracle_calls + oci.dimer_oracle_calls;
     std::cout << "Oracle calls (to convergence): " << oracle_to_conv
               << "  (endpoints=" << result.oracle_calls_endpoints
               << ", initial=" << result.oracle_calls_initial
               << ", outer=" << result.oracle_calls_outer
               << ", dimer=" << oci.dimer_oracle_calls << ")\n";
     std::cout << "Oracle calls (with validation): " << total_oracle
-              << "  (validation=" << result.oracle_calls_validation
-              << ")\n";
+              << "  (validation=" << result.oracle_calls_validation << ")\n";
     // Back-compat one-liner for downstream parsers.
     std::cout << "Oracle calls: " << total_oracle
               << "  (neb=" << result.oracle_calls
@@ -739,8 +724,7 @@ int main(int argc, char** argv)
     }
 #else
     (void)cli.output;
-    if (writer_rank == 0)
-        std::cout << "(WITH_HDF5 not set; no .h5 output)\n";
+    if (writer_rank == 0) std::cout << "(WITH_HDF5 not set; no .h5 output)\n";
 #endif
 #ifdef GPR_LINALG_SCALAPACK
     // Synchronise on the rank-0 HDF5 write before MPI_Finalize so the other
