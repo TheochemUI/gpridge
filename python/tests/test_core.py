@@ -93,6 +93,23 @@ class TestValidateParameters:
             }
         )
 
+    def test_runtime_gate_replacement_fields(self):
+        _validate_parameters(
+            {
+                "laplace_skip_scg_threshold": 0.0,
+                "use_training_geometry_handle": True,
+                "profile_predict_mean": False,
+                "profile_energy_split": False,
+                "profile_gradient_split": False,
+                "profile_dimer_times": False,
+                "log_training_geometry": False,
+                "log_rank_block_cholesky": False,
+                "scalapack_block_size": 0,
+                "scalapack_nprow": 0,
+                "cutlass_plugin_path": "",
+            }
+        )
+
     def test_array_field(self):
         _validate_parameters(
             {
@@ -165,6 +182,17 @@ class TestDefaultParameters:
             "cell_dimensions",
             "use_alpha_k_predict_mean",
             "use_alpha_k_laplace_mean",
+            "laplace_skip_scg_threshold",
+            "use_training_geometry_handle",
+            "profile_predict_mean",
+            "profile_energy_split",
+            "profile_gradient_split",
+            "profile_dimer_times",
+            "log_training_geometry",
+            "log_rank_block_cholesky",
+            "scalapack_block_size",
+            "scalapack_nprow",
+            "cutlass_plugin_path",
         ]
         for key in required:
             assert key in params, f"Missing key: {key}"
@@ -173,6 +201,20 @@ class TestDefaultParameters:
         params = gpr_optim.default_parameters()
         assert params["use_alpha_k_predict_mean"] is True
         assert params["use_alpha_k_laplace_mean"] is True
+
+    def test_runtime_gate_replacement_defaults(self):
+        params = gpr_optim.default_parameters()
+        assert params["laplace_skip_scg_threshold"] == 0.0
+        assert params["use_training_geometry_handle"] is True
+        assert params["profile_predict_mean"] is False
+        assert params["profile_energy_split"] is False
+        assert params["profile_gradient_split"] is False
+        assert params["profile_dimer_times"] is False
+        assert params["log_training_geometry"] is False
+        assert params["log_rank_block_cholesky"] is False
+        assert params["scalapack_block_size"] == 0
+        assert params["scalapack_nprow"] == 0
+        assert params["cutlass_plugin_path"] == ""
 
     def test_array_types(self):
         params = gpr_optim.default_parameters()
@@ -350,6 +392,65 @@ class TestGaussianProcessRegression:
         gp.initialize(params, cfg)
         assert gp.get_use_alpha_k_predict_mean() is False
         assert gp.get_use_alpha_k_laplace_mean() is False
+
+    def test_runtime_gate_replacements_roundtrip(self):
+        cfg, _obs, params = self._make_config_and_obs(n_obs=2)
+
+        gp = gpr_optim.GaussianProcessRegression()
+        gp.initialize(params, cfg)
+        assert gp.get_laplace_skip_scg_threshold() == 0.0
+        assert gp.get_use_training_geometry_handle() is True
+        assert gp.get_profile_predict_mean() is False
+        assert gp.get_profile_energy_split() is False
+        assert gp.get_profile_gradient_split() is False
+        assert gp.get_log_training_geometry() is False
+        assert gp.get_log_rank_block_cholesky() is False
+        assert gp.get_scalapack_block_size() == 0
+        assert gp.get_scalapack_nprow() == 0
+        assert gp.get_cutlass_plugin_path() == ""
+
+        gp.set_laplace_skip_scg_threshold(0.25)
+        gp.set_use_training_geometry_handle(False)
+        gp.set_profile_predict_mean(True)
+        gp.set_profile_energy_split(True)
+        gp.set_profile_gradient_split(True)
+        gp.set_log_training_geometry(True)
+        gp.set_log_rank_block_cholesky(True)
+        gp.set_scalapack_block_size(32)
+        gp.set_scalapack_nprow(2)
+        gp.set_cutlass_plugin_path("/tmp/libgpr_cutlass_gemm.so")
+        assert gp.get_laplace_skip_scg_threshold() == 0.25
+        assert gp.get_use_training_geometry_handle() is False
+        assert gp.get_profile_predict_mean() is True
+        assert gp.get_profile_energy_split() is True
+        assert gp.get_profile_gradient_split() is True
+        assert gp.get_log_training_geometry() is True
+        assert gp.get_log_rank_block_cholesky() is True
+        assert gp.get_scalapack_block_size() == 32
+        assert gp.get_scalapack_nprow() == 2
+        assert gp.get_cutlass_plugin_path() == "/tmp/libgpr_cutlass_gemm.so"
+
+        params["laplace_skip_scg_threshold"] = 0.5
+        params["use_training_geometry_handle"] = False
+        params["profile_predict_mean"] = True
+        params["profile_energy_split"] = True
+        params["profile_gradient_split"] = True
+        params["log_training_geometry"] = True
+        params["log_rank_block_cholesky"] = True
+        params["scalapack_block_size"] = 16
+        params["scalapack_nprow"] = 1
+        params["cutlass_plugin_path"] = "/tmp/custom_cutlass.so"
+        gp.initialize(params, cfg)
+        assert gp.get_laplace_skip_scg_threshold() == 0.5
+        assert gp.get_use_training_geometry_handle() is False
+        assert gp.get_profile_predict_mean() is True
+        assert gp.get_profile_energy_split() is True
+        assert gp.get_profile_gradient_split() is True
+        assert gp.get_log_training_geometry() is True
+        assert gp.get_log_rank_block_cholesky() is True
+        assert gp.get_scalapack_block_size() == 16
+        assert gp.get_scalapack_nprow() == 1
+        assert gp.get_cutlass_plugin_path() == "/tmp/custom_cutlass.so"
 
     def test_train_and_predict(self):
         cfg, obs, params = self._make_config_and_obs(n_obs=5)
