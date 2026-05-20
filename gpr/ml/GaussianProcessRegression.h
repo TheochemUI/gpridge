@@ -242,7 +242,8 @@ public:
     // current model state the call returns false.
     [[nodiscard]] bool evaluateTrainingCovarianceMatrixFromGeometry(
         const TrainingKernelGeometry& geom, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix);
+        const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
+        bool serial_per_rank = false);
 
     // Companion to evaluateEnergyAndGradient that reaches the same energy /
     // gradient values but routes the K assembly through the geometry
