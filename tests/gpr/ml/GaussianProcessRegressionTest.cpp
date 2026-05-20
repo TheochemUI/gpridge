@@ -493,6 +493,25 @@ TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
     EXPECT_THROW(this->initialize(params, conf_info), std::invalid_argument);
 }
 
+TEST_F(GaussianProcessRegressionTest, setHyperparametersAcceptsEmptyObservation)
+{
+    gpr::Observation empty;
+    empty.clear();
+
+    this->setHyperparameters(empty, conf_info);
+
+    const auto& lengthscale =
+        this->getSexpAtCovarianceFunction().getLengthScale();
+    ASSERT_EQ(lengthscale.rows(), 1);
+    ASSERT_EQ(lengthscale.cols(), conf_info.n_pt);
+    EXPECT_TRUE(lengthscale.allFinite());
+    EXPECT_GT(lengthscale.minCoeff(), 0.0);
+    EXPECT_TRUE(
+        std::isfinite(this->getSexpAtCovarianceFunction().getMagnSigma2()));
+    EXPECT_TRUE(
+        std::isfinite(this->getConstantCovarianceFunction().getConstSigma2()));
+}
+
 TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
 {
     gpr::InputParameters params;
