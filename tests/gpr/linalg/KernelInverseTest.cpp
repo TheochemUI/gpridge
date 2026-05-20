@@ -206,8 +206,7 @@ constexpr double kScalapackRelTol = 1e-10;
 // through ScalapackState::scatter. At np=1 this is a memcpy under a 1x1
 // BLACS grid; at np>1 Cpdgemr2d redistributes root-owned dense input into the
 // block-cyclic layout. The descriptor is filled in-place by scatter().
-std::vector<double> makeDistributedK(const gpr::EigenMatrix& K,
-                                     int* desc_out)
+std::vector<double> makeDistributedK(const gpr::EigenMatrix& K, int* desc_out)
 {
     auto& st = gpr::linalg::ScalapackState::instance();
     st.initialize();
@@ -225,8 +224,7 @@ std::vector<double> copyScalapackLCache(int n)
         st.cached_L() + static_cast<size_t>(lr) * static_cast<size_t>(lc));
 }
 
-void expectScalapackLCacheUnchanged(const std::vector<double>& expected,
-                                    int n)
+void expectScalapackLCacheUnchanged(const std::vector<double>& expected, int n)
 {
     const std::vector<double> actual = copyScalapackLCache(n);
     ASSERT_EQ(actual.size(), expected.size());

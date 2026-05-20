@@ -27,10 +27,10 @@
 // ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
 
-void RFFModel::build(SexpatCF& kernel,
-                     const AtomsConfiguration& conf_info,
+void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
                      const Observation& training_data, int D_rff,
-                     double noise_var, double grad_noise_var) {
+                     double noise_var, double grad_noise_var)
+{
     D_rff_ = D_rff;
     normal_equation_backend_ = NormalEquationBackend::Eigen;
     conf_info_.copy(conf_info);
@@ -167,8 +167,8 @@ void RFFModel::build(SexpatCF& kernel,
             Coord xi(1, D);
             xi.row(0) = training_data.R.row(i);
 
-            InverseDistanceDescriptor::computeWithJacobian(
-                xi, conf_info, phi, J_phi);
+            InverseDistanceDescriptor::computeWithJacobian(xi, conf_info, phi,
+                                                           J_phi);
 
             Eigen::VectorXd u = W_ * phi + b_;
             Eigen::VectorXd z = c_ * u.array().cos().matrix();
@@ -187,7 +187,8 @@ void RFFModel::build(SexpatCF& kernel,
                 const Eigen::Index row = n_loc + i_loc * D + d;
                 Z_loc.row(row).head(D_rff) =
                     (-c_ * sin_u.array() * WJ.col(d).array())
-                        .matrix().transpose();
+                        .matrix()
+                        .transpose();
                 y_loc(row) = training_data.G(i, d);
                 prec_loc(row) = 1.0 / grad_noise_var;
             }
@@ -280,9 +281,8 @@ void RFFModel::build(SexpatCF& kernel,
             auto& st = linalg::ScalapackState::instance();
             st.initialize();
             int desc[9];
-            std::vector<double> A_dist =
-                st.scatter(A, static_cast<int>(D_eff),
-                           static_cast<int>(D_eff), desc);
+            std::vector<double> A_dist = st.scatter(
+                A, static_cast<int>(D_eff), static_cast<int>(D_eff), desc);
             auto inv = std::make_unique<linalg::ScalapackPDPotrfInverse>();
             if (!inv->factorise(std::move(A_dist), desc,
                                 static_cast<int>(D_eff))) {
@@ -314,7 +314,8 @@ void RFFModel::build(SexpatCF& kernel,
     built_ = true;
 }
 
-void RFFModel::calculatePotential(Observation& image) const {
+void RFFModel::calculatePotential(Observation& image) const
+{
     Eigen::Index N_test = image.R.rows();
     Eigen::Index D = image.R.cols();
 
@@ -336,15 +337,14 @@ void RFFModel::calculatePotential(Observation& image) const {
     // to energy but never to the gradient.
     const Eigen::Index D_rff = W_.rows();
     const auto alpha_cos = alpha_.head(D_rff);
-    const double alpha_const =
-        (alpha_.size() > D_rff) ? alpha_(D_rff) : 0.0;
+    const double alpha_const = (alpha_.size() > D_rff) ? alpha_(D_rff) : 0.0;
 
     for (Eigen::Index i = 0; i < N_test; ++i) {
         Coord xi(1, D);
         xi.row(0) = image.R.row(i);
 
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info_, phi, J_phi);
+        InverseDistanceDescriptor::computeWithJacobian(xi, conf_info_, phi,
+                                                       J_phi);
 
         Eigen::VectorXd u = W_ * phi + b_;
         Eigen::VectorXd z = c_ * u.array().cos().matrix();
@@ -368,7 +368,8 @@ void RFFModel::calculatePotential(Observation& image) const {
     }
 }
 
-void RFFModel::calculateVariance(Observation& image) const {
+void RFFModel::calculateVariance(Observation& image) const
+{
     Eigen::Index N_test = image.R.rows();
     Eigen::Index D = image.R.cols();
 
@@ -389,8 +390,8 @@ void RFFModel::calculateVariance(Observation& image) const {
         Coord xi(1, D);
         xi.row(0) = image.R.row(i);
 
-        InverseDistanceDescriptor::computeWithJacobian(
-            xi, conf_info_, phi, J_phi);
+        InverseDistanceDescriptor::computeWithJacobian(xi, conf_info_, phi,
+                                                       J_phi);
 
         Eigen::VectorXd u = W_ * phi + b_;
 

@@ -140,11 +140,13 @@ protected:
     }
 };
 
-double centralDifferenceEnergy(
-    gpr::GaussianProcessRegression& model, const Eigen::VectorXd& theta,
-    const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, const Eigen::Index parameter_index,
-    const double step)
+double centralDifferenceEnergy(gpr::GaussianProcessRegression& model,
+                               const Eigen::VectorXd& theta,
+                               const gpr::EigenMatrix& x,
+                               const Eigen::VectorXd& x_ind,
+                               const Eigen::VectorXd& y,
+                               const Eigen::Index parameter_index,
+                               const double step)
 {
     Eigen::VectorXd theta_plus = theta;
     Eigen::VectorXd theta_minus = theta;
@@ -407,8 +409,8 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
 
-    gradient_ref = Eigen::Vector3d(
-        3.529329079428027, -1.7235900087417584, -6.5771527576491877);
+    gradient_ref = Eigen::Vector3d(3.529329079428027, -1.7235900087417584,
+                                   -6.5771527576491877);
 
     w(0) = -18.7861445569979e+000;
     w(1) = -7.02546595438817e+000;
@@ -472,11 +474,10 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
 
     const double fd_step = 1e-4;
     for (Eigen::Index i = 0; i < w.size(); ++i) {
-        const double fd = centralDifferenceEnergy(*this, w, x1, x1_ind, y, i,
-                                                  fd_step);
-        const double scale =
-            std::max({1.0, std::fabs(fd),
-                      std::fabs(energy_and_gradient.gradient(i))});
+        const double fd =
+            centralDifferenceEnergy(*this, w, x1, x1_ind, y, i, fd_step);
+        const double scale = std::max(
+            {1.0, std::fabs(fd), std::fabs(energy_and_gradient.gradient(i))});
         EXPECT_NEAR(energy_and_gradient.gradient(i), fd, 1e-4 * scale)
             << "Gradient component " << i
             << " does not match the central-difference energy derivative.";
@@ -1315,8 +1316,8 @@ TEST_F(GaussianProcessRegressionTest,
         const double v_post = K_post(i, i);
         EXPECT_NEAR(v_post, v_ref, 1e-12)
             << "K_post diagonal (" << i << ") = " << v_post
-            << " does not match (calculateVariance - sigma_n^2) ("
-            << v_ref << ")";
+            << " does not match (calculateVariance - sigma_n^2) (" << v_ref
+            << ")";
     }
 
     // Positive semidefinite: smallest eigenvalue >= 0 to numeric noise.
@@ -1449,7 +1450,6 @@ TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
         << "accumulateCrossCovarianceMatVecLocal disagrees with the "
            "dense KK^T * alpha reference. max-abs error = "
         << err << ", tol = " << tol;
-
 }
 
 TEST_F(GaussianProcessRegressionTest,
@@ -1473,9 +1473,8 @@ TEST_F(GaussianProcessRegressionTest,
     this->R_indices = x1_ind;
     this->energy_and_gradient.resize(x1.rows());
     for (Eigen::Index i = 0; i < this->energy_and_gradient.size(); ++i) {
-        this->energy_and_gradient(i) =
-            0.1 + 0.07 * static_cast<double>(i) -
-            0.013 * static_cast<double>(i * i);
+        this->energy_and_gradient(i) = 0.1 + 0.07 * static_cast<double>(i) -
+                                       0.013 * static_cast<double>(i * i);
     }
     this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
     this->calculateMeanPrediction(this->energy_and_gradient);

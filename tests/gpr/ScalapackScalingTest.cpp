@@ -12,21 +12,22 @@
 
 #include <gtest/gtest.h>
 
-#include <chrono>
 #include <algorithm>
-#include <cmath>
 #include <cctype>
+#include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
-#include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../gpr/auxiliary/Distance.h"
+#include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
-#include "../../gpr/linalg/ScalapackState.h"
 #include <mpi.h>
+
+#include "../../gpr/linalg/ScalapackState.h"
 #endif
 
 namespace {
@@ -59,10 +60,9 @@ std::string benchmarkOptimizationAlg()
 gpr::UncertaintyMode benchmarkUncertaintyMode()
 {
     std::string mode = readEnvString("GPR_UNCERTAINTY_MODE", "map");
-    std::transform(mode.begin(), mode.end(), mode.begin(),
-                   [](unsigned char c) {
-                       return static_cast<char>(std::tolower(c));
-                   });
+    std::transform(mode.begin(), mode.end(), mode.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+    });
     if (mode == "laplace") return gpr::UncertaintyMode::LAPLACE;
     if (mode == "svgd") return gpr::UncertaintyMode::SVGD;
     if (mode == "eb") return gpr::UncertaintyMode::EB;
@@ -73,12 +73,17 @@ gpr::UncertaintyMode benchmarkUncertaintyMode()
 std::string benchmarkUncertaintyModeName()
 {
     switch (benchmarkUncertaintyMode()) {
-    case gpr::UncertaintyMode::LAPLACE: return "laplace";
-    case gpr::UncertaintyMode::SVGD: return "svgd";
-    case gpr::UncertaintyMode::EB: return "eb";
-    case gpr::UncertaintyMode::BMA: return "bma";
-    case gpr::UncertaintyMode::MAP:
-    default: return "map";
+        case gpr::UncertaintyMode::LAPLACE:
+            return "laplace";
+        case gpr::UncertaintyMode::SVGD:
+            return "svgd";
+        case gpr::UncertaintyMode::EB:
+            return "eb";
+        case gpr::UncertaintyMode::BMA:
+            return "bma";
+        case gpr::UncertaintyMode::MAP:
+        default:
+            return "map";
     }
 }
 
@@ -86,9 +91,13 @@ class ScalapackScalingTest : public ::testing::Test {
 protected:
     // Build a synthetic GP problem with n_obs observations.
     // 2 moving atoms, D=3 spatial dims -> block_size=7, matrix dim = 7*n_obs.
-    void buildProblem(int n_obs) { buildProblem(n_obs, 2); }
+    void buildProblem(int n_obs)
+    {
+        buildProblem(n_obs, 2);
+    }
 
-    void buildProblem(int n_obs, int n_atoms) {
+    void buildProblem(int n_obs, int n_atoms)
+    {
         n_obs_ = n_obs;
         const int n_dim = 3 * n_atoms;
 
@@ -107,7 +116,8 @@ protected:
         cfg_.is_frozen.resize(1, n_atoms);
         cfg_.is_frozen.setConstant(MOVING_ATOM);
         cfg_.id.resize(1, n_atoms);
-        for (int atom = 0; atom < n_atoms; ++atom) cfg_.id(0, atom) = atom;
+        for (int atom = 0; atom < n_atoms; ++atom)
+            cfg_.id(0, atom) = atom;
         cfg_.atomicNrs.resize(1, n_atoms);
         cfg_.atomicNrs.setConstant(1);
         cfg_.type.resize(1, n_atoms);
@@ -130,9 +140,8 @@ protected:
             for (int c = 0; c < n_dim; ++c) {
                 const int atom = c / 3;
                 const int axis = c % 3;
-                const double phase =
-                    0.07 * static_cast<double>(i + 1) *
-                    static_cast<double>(axis + 1);
+                const double phase = 0.07 * static_cast<double>(i + 1) *
+                                     static_cast<double>(axis + 1);
                 const double displacement =
                     0.04 * std::sin(phase + 0.11 * atom) +
                     0.015 * std::cos(0.13 * i + 0.17 * c);
@@ -155,10 +164,11 @@ public:
         gpr::GaussianProcessRegression::LaplaceTrainingCovarianceGeometry;
     using gpr::GaussianProcessRegression::
         assembleLaplaceTrainingCovarianceFromGeometry;
-    using gpr::GaussianProcessRegression::buildLaplaceTrainingCovarianceGeometry;
+    using gpr::GaussianProcessRegression::
+        buildLaplaceTrainingCovarianceGeometry;
     using gpr::GaussianProcessRegression::calculateMeanPrediction;
-    using gpr::GaussianProcessRegression::calculatePotential;
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
+    using gpr::GaussianProcessRegression::calculatePotential;
     using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateGradient;
 
@@ -177,7 +187,10 @@ public:
                    : alpha;
     }
 
-    Eigen::Index trainingCovarianceRows() const { return C.rows(); }
+    Eigen::Index trainingCovarianceRows() const
+    {
+        return C.rows();
+    }
 };
 
 TEST_F(ScalapackScalingTest,
@@ -229,11 +242,10 @@ TEST_F(ScalapackScalingTest,
         const gpr::EigenMatrix diff = assembled - direct;
         Eigen::Index max_row = 0;
         Eigen::Index max_col = 0;
-        const double max_abs =
-            diff.cwiseAbs().maxCoeff(&max_row, &max_col);
+        const double max_abs = diff.cwiseAbs().maxCoeff(&max_row, &max_col);
         EXPECT_TRUE(assembled.isApprox(direct, 1.0e-10))
-            << "max_abs=" << max_abs << " at (" << max_row << ", "
-            << max_col << ") assembled=" << assembled(max_row, max_col)
+            << "max_abs=" << max_abs << " at (" << max_row << ", " << max_col
+            << ") assembled=" << assembled(max_row, max_col)
             << " direct=" << direct(max_row, max_col);
     };
 
@@ -304,11 +316,10 @@ TEST_F(ScalapackScalingTest,
         const gpr::EigenMatrix diff = assembled - direct;
         Eigen::Index max_row = 0;
         Eigen::Index max_col = 0;
-        const double max_abs =
-            diff.cwiseAbs().maxCoeff(&max_row, &max_col);
+        const double max_abs = diff.cwiseAbs().maxCoeff(&max_row, &max_col);
         EXPECT_TRUE(assembled.isApprox(direct, 1.0e-10))
-            << "max_abs=" << max_abs << " at (" << max_row << ", "
-            << max_col << ") assembled=" << assembled(max_row, max_col)
+            << "max_abs=" << max_abs << " at (" << max_row << ", " << max_col
+            << ") assembled=" << assembled(max_row, max_col)
             << " direct=" << direct(max_row, max_col);
     };
 
@@ -358,8 +369,7 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
     gpr_model.optimize(obs_);
 
     // Timed run
-    const int n_repeats =
-        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    const int n_repeats = readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
         gpr_model.optimize(obs_);
@@ -373,10 +383,9 @@ TEST_F(ScalapackScalingTest, OptimizeTimingScales)
 #endif
 
     // Print timing (visible in meson test -v output)
-    std::cout << "  [Scaling] nprocs=" << nprocs
-              << " optimize=" << per_call_ms << "ms"
-              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
-              << "\n";
+    std::cout << "  [Scaling] nprocs=" << nprocs << " optimize=" << per_call_ms
+              << "ms"
+              << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
 }
@@ -432,8 +441,7 @@ TEST_F(ScalapackScalingTest,
               std::size_t{0});
 }
 
-TEST_F(ScalapackScalingTest,
-       LaplaceMeanDefaultPathMatchesFactorOwnerPartition)
+TEST_F(ScalapackScalingTest, LaplaceMeanDefaultPathMatchesFactorOwnerPartition)
 {
     buildProblem(8);
 
@@ -500,9 +508,8 @@ TEST_F(ScalapackScalingTest,
     EXPECT_TRUE(block_partition.G.isApprox(factor_owner.G, 1.0e-10));
 
 #ifdef GPR_LINALG_SCALAPACK
-    Eigen::VectorXd local(
-        static_cast<Eigen::Index>(block_partition.E.size() +
-                                  block_partition.G.size()));
+    Eigen::VectorXd local(static_cast<Eigen::Index>(block_partition.E.size() +
+                                                    block_partition.G.size()));
     std::copy_n(block_partition.E.data(), block_partition.E.size(),
                 local.data());
     std::copy_n(block_partition.G.data(), block_partition.G.size(),
@@ -574,12 +581,10 @@ TEST_F(ScalapackScalingTest, LaplaceAlphaKMeanMatchesBlockGeometryPath)
         (alpha_k.G - block_geometry.G).cwiseAbs().maxCoeff();
     EXPECT_TRUE(alpha_k.E.isApprox(block_geometry.E, 1.0e-10))
         << "max energy diff = " << energy_diff
-        << ", block = " << block_geometry.E
-        << ", alpha-k = " << alpha_k.E;
+        << ", block = " << block_geometry.E << ", alpha-k = " << alpha_k.E;
     EXPECT_TRUE(alpha_k.G.isApprox(block_geometry.G, 1.0e-10))
         << "max gradient diff = " << gradient_diff
-        << ", block = " << block_geometry.G
-        << ", alpha-k = " << alpha_k.G;
+        << ", block = " << block_geometry.G << ", alpha-k = " << alpha_k.G;
 }
 
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
@@ -669,8 +674,7 @@ TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
     gpr::FieldMatrixd unit_lengthscale(1, 1);
     unit_lengthscale.setConstant(1.0);
     distance.dist_at(obs_.R, obs_.R, cfg_, unit_lengthscale, dist);
-    const double min_lengthscale =
-        std::max(1e-6, dist.maxCoeff() * 1e-3);
+    const double min_lengthscale = std::max(1e-6, dist.maxCoeff() * 1e-3);
 
     gpr_model.optimize(obs_);
 
@@ -725,7 +729,8 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
 #endif
 }
 
-TEST_F(ScalapackScalingTest, TrainingCovarianceDoesNotStayDenseAfterScalapackFactorization)
+TEST_F(ScalapackScalingTest,
+       TrainingCovarianceDoesNotStayDenseAfterScalapackFactorization)
 {
     buildProblem(8);
 
@@ -820,7 +825,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     int rank = 0;
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 #endif
-        gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C);
 #ifdef GPR_LINALG_SCALAPACK
     if (rank == 0) {
 #endif
@@ -863,12 +868,14 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     gpr_model.evaluateCovarianceMatrix(x, probe_x, x_ind, probe_ind, KK);
     const Eigen::VectorXd eg_ref = KK.transpose() * dense_alpha;
 
-    const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(), probe.R.rows());
+    const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(),
+                                                          probe.R.rows());
     EXPECT_TRUE(probe.E.isApprox(energy_map, 1e-8));
 
     const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                          Eigen::ColMajor>>
-        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
+        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(),
+                 probe.R.cols());
     EXPECT_TRUE(probe.G.isApprox(grad_map, 1e-8));
 
     const Eigen::VectorXd w =
@@ -893,10 +900,10 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     Eigen::VectorXd probe_energy_min =
         Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size());
     Eigen::VectorXd probe_energy_max = probe_energy_min;
-    MPI_Allreduce(MPI_IN_PLACE, probe_energy_min.data(), probe_energy_min.size(),
-                  MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
-    MPI_Allreduce(MPI_IN_PLACE, probe_energy_max.data(), probe_energy_max.size(),
-                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, probe_energy_min.data(),
+                  probe_energy_min.size(), MPI_DOUBLE, MPI_MIN, MPI_COMM_WORLD);
+    MPI_Allreduce(MPI_IN_PLACE, probe_energy_max.data(),
+                  probe_energy_max.size(), MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
     EXPECT_TRUE(probe_energy_min.isApprox(probe_energy_max, 1e-12));
 
     Eigen::VectorXd probe_grad_min =
@@ -918,7 +925,8 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
 #endif
 }
 
-TEST_F(ScalapackScalingTest, PermutedScalapackGradientStaysRankStableAtLargerObsCount)
+TEST_F(ScalapackScalingTest,
+       PermutedScalapackGradientStaysRankStableAtLargerObsCount)
 {
     buildProblem(12);
 
@@ -1039,11 +1047,9 @@ TEST_F(ScalapackScalingTest, PetmadTileGradientMatchesDenseLocalOracle)
     ASSERT_TRUE(distributed.gradient.allFinite());
     ASSERT_TRUE(local.gradient.allFinite());
 
-    const double energy_diff =
-        std::abs(distributed.energy - local.energy);
+    const double energy_diff = std::abs(distributed.energy - local.energy);
     const double energy_scale =
-        std::max({1.0, std::abs(distributed.energy),
-                  std::abs(local.energy)});
+        std::max({1.0, std::abs(distributed.energy), std::abs(local.energy)});
     EXPECT_LE(energy_diff, 2e-13 * energy_scale);
 #ifdef GPR_LINALG_SCALAPACK
     double energy_min = distributed.energy;
@@ -1054,8 +1060,7 @@ TEST_F(ScalapackScalingTest, PetmadTileGradientMatchesDenseLocalOracle)
                   MPI_COMM_WORLD);
     EXPECT_NEAR(energy_min, energy_max, 1e-12);
 #endif
-    const Eigen::VectorXd gradient_diff =
-        distributed.gradient - local.gradient;
+    const Eigen::VectorXd gradient_diff = distributed.gradient - local.gradient;
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1e-10))
         << "max |gradient diff| = " << gradient_diff.cwiseAbs().maxCoeff();
 }
@@ -1111,8 +1116,8 @@ TEST_F(ScalapackScalingTest,
     ASSERT_GT(direction.norm(), 0.0);
 
     double exact_curvature = 0.0;
-    ASSERT_TRUE(gpr_model.evaluateDirectionalCurvature(
-        x_ind, x, y, direction, exact_curvature));
+    ASSERT_TRUE(gpr_model.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                       exact_curvature));
     ASSERT_TRUE(std::isfinite(exact_curvature));
 
     auto finite_difference_curvature = [&](const double sigma) {
@@ -1284,7 +1289,8 @@ TEST_F(ScalapackScalingTest,
 
     const Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                          Eigen::ColMajor>>
-        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(), probe.R.cols());
+        grad_map(eg_ref.data() + probe.R.rows(), probe.R.rows(),
+                 probe.R.cols());
     const Eigen::VectorXd grad_diff =
         Eigen::Map<const Eigen::VectorXd>(probe.G.data(), probe.G.size()) -
         Eigen::Map<const Eigen::VectorXd>(grad_map.data(), grad_map.size());
@@ -1303,8 +1309,9 @@ TEST_F(ScalapackScalingTest,
     Eigen::VectorXd probe_energy =
         Eigen::Map<const Eigen::VectorXd>(probe.E.data(), probe.E.size());
     Eigen::VectorXd probe_energy_ref = probe_energy;
-    MPI_Bcast(probe_energy_ref.data(), static_cast<int>(probe_energy_ref.size()),
-              MPI_DOUBLE, 0, MPI_COMM_WORLD);
+    MPI_Bcast(probe_energy_ref.data(),
+              static_cast<int>(probe_energy_ref.size()), MPI_DOUBLE, 0,
+              MPI_COMM_WORLD);
     EXPECT_TRUE(probe_energy.isApprox(probe_energy_ref, 1e-12));
 
     Eigen::VectorXd probe_grad =
@@ -1361,8 +1368,7 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
 
     gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg);
 
-    const int n_repeats =
-        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    const int n_repeats = readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
         gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, eg);
@@ -1375,8 +1381,8 @@ TEST_F(ScalapackScalingTest, TrainingStepTimingScales)
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
 #endif
 
-    std::cout << "  [Scaling] nprocs=" << nprocs
-              << " trainstep=" << per_call_ms << "ms"
+    std::cout << "  [Scaling] nprocs=" << nprocs << " trainstep=" << per_call_ms
+              << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_ << "\n";
 
     EXPECT_GT(per_call_ms, 0.0);
@@ -1427,8 +1433,7 @@ TEST_F(ScalapackScalingTest, TrainingPhaseTimingScales)
     Eigen::VectorXd warmup_gradient;
     gpr_model.evaluateGradient(x, x_ind, y, warmup_gradient);
 
-    const int n_repeats =
-        readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
+    const int n_repeats = readEnvInt("GPR_SCALAPACK_SCALING_OPT_REPEATS", 3);
     auto e0 = std::chrono::high_resolution_clock::now();
     double energy = 0.0;
     for (int i = 0; i < n_repeats; ++i)
@@ -1509,8 +1514,7 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     gpr_model.calculatePotentialDispatched(test_pt);
 
     // Timed run
-    const int n_repeats =
-        readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
+    const int n_repeats = readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
         gpr_model.calculatePotentialDispatched(test_pt);
@@ -1523,8 +1527,8 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
 #endif
 
-    std::cout << "  [Scaling] nprocs=" << nprocs
-              << " predict=" << per_call_ms << "ms"
+    std::cout << "  [Scaling] nprocs=" << nprocs << " predict=" << per_call_ms
+              << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
               << " uq=" << benchmarkUncertaintyModeName() << "\n";
 
@@ -1534,7 +1538,8 @@ TEST_F(ScalapackScalingTest, PredictionTimingScales)
         EXPECT_TRUE(std::isfinite(test_pt.G(0, i)));
 }
 
-TEST_F(ScalapackScalingTest, DirectionalDerivativeSerialAssemblyMatchesDistributed)
+TEST_F(ScalapackScalingTest,
+       DirectionalDerivativeSerialAssemblyMatchesDistributed)
 {
     buildProblem(30);
 
@@ -1644,8 +1649,7 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
 
     gpr_model.calculateVarianceDispatched(test_pt);
 
-    const int n_repeats =
-        readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
+    const int n_repeats = readEnvInt("GPR_SCALAPACK_SCALING_PRED_REPEATS", 20);
     auto t0 = std::chrono::high_resolution_clock::now();
     for (int i = 0; i < n_repeats; ++i)
         gpr_model.calculateVarianceDispatched(test_pt);
@@ -1658,8 +1662,8 @@ TEST_F(ScalapackScalingTest, VarianceTimingScales)
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
 #endif
 
-    std::cout << "  [Scaling] nprocs=" << nprocs
-              << " variance=" << per_call_ms << "ms"
+    std::cout << "  [Scaling] nprocs=" << nprocs << " variance=" << per_call_ms
+              << "ms"
               << " n_obs=" << n_obs_ << " D=" << 7 * n_obs_
               << " uq=" << benchmarkUncertaintyModeName() << "\n";
 

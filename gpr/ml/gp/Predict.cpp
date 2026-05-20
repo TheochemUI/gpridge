@@ -302,8 +302,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 // dimer loop).
                 sexpat_cov_func->predictMeanAlphaK(
                     R_matrix.topRows(num_train_pts), image1.R,
-                    a_unpermuted.head(num_train_pts), a_unpermuted,
-                    mu_E_out, mu_G_out);
+                    a_unpermuted.head(num_train_pts), a_unpermuted, mu_E_out,
+                    mu_G_out);
             } else {
                 // Multi-rank: partition the training-point loop across
                 // ranks. predictMeanAlphaK is linear in i for both
@@ -312,8 +312,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 // full-train answer.
                 const Eigen::Index per_rank =
                     (num_train_pts + mpi_np - 1) / mpi_np;
-                const Eigen::Index slice_start = std::min<Eigen::Index>(
-                    mpi_rank * per_rank, num_train_pts);
+                const Eigen::Index slice_start =
+                    std::min<Eigen::Index>(mpi_rank * per_rank, num_train_pts);
                 const Eigen::Index slice_count = std::min<Eigen::Index>(
                     per_rank, num_train_pts - slice_start);
 

@@ -228,7 +228,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value;
     use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value;
     laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
-    use_training_geometry_handle_ = parameters.use_training_geometry_handle.value;
+    use_training_geometry_handle_ =
+        parameters.use_training_geometry_handle.value;
     profile_predict_mean_ = parameters.profile_predict_mean.value;
     profile_energy_split_ = parameters.profile_energy_split.value;
     profile_gradient_split_ = parameters.profile_gradient_split.value;

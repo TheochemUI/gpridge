@@ -6,12 +6,11 @@
 
 #ifdef GPR_HAVE_CUTLASS
 
-#include <gpulite/gpulite.hpp>
-
 #include <dlfcn.h>
 
 #include <array>
 #include <filesystem>
+#include <gpulite/gpulite.hpp>
 #include <mutex>
 #include <stdexcept>
 #include <string>
@@ -25,11 +24,8 @@ namespace {
 
 using CompiledFn = bool (*)() noexcept;
 using AvailableFn = bool (*)() noexcept;
-using GemmFn = int (*)(int, int, int,
-                       const double*, int,
-                       const double*, int,
-                       double*, int,
-                       char*, std::size_t) noexcept;
+using GemmFn = int (*)(int, int, int, const double*, int, const double*, int,
+                       double*, int, char*, std::size_t) noexcept;
 
 struct Plugin {
     void* handle = nullptr;
@@ -64,8 +60,7 @@ std::vector<std::string> pluginCandidates()
 
     const std::filesystem::path lib_dir = libraryDirectory();
     if (!lib_dir.empty()) {
-        candidates.emplace_back(
-            (lib_dir / "libgpr_cutlass_gemm.so").string());
+        candidates.emplace_back((lib_dir / "libgpr_cutlass_gemm.so").string());
     }
     candidates.emplace_back("libgpr_cutlass_gemm.so");
     return candidates;
@@ -86,12 +81,13 @@ Plugin loadPlugin()
     Plugin plugin;
     std::vector<std::string> errors;
 
-    for (const std::string& candidate : pluginCandidates()) {
+    for (const std::string& candidate: pluginCandidates()) {
         void* handle = dlopen(candidate.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (handle == nullptr) {
             const char* err = dlerror();
-            errors.emplace_back(candidate + ": " +
-                                (err != nullptr ? err : "unknown dlopen error"));
+            errors.emplace_back(
+                candidate + ": " +
+                (err != nullptr ? err : "unknown dlopen error"));
             continue;
         }
 
@@ -100,8 +96,7 @@ Plugin loadPlugin()
                 loadSymbol<CompiledFn>(handle, "gpr_cutlass_compiled");
             plugin.available =
                 loadSymbol<AvailableFn>(handle, "gpr_cutlass_available");
-            plugin.gemm_nn =
-                loadSymbol<GemmFn>(handle, "gpr_cutlass_gemm_nn");
+            plugin.gemm_nn = loadSymbol<GemmFn>(handle, "gpr_cutlass_gemm_nn");
             plugin.handle = handle;
             return plugin;
         } catch (const std::exception& exc) {
@@ -198,11 +193,10 @@ EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B)
     }
 
     std::array<char, 1024> error{};
-    const int status = p.gemm_nn(m, n, k,
-                                 A.data(), static_cast<int>(A.outerStride()),
-                                 B.data(), static_cast<int>(B.outerStride()),
-                                 C.data(), static_cast<int>(C.outerStride()),
-                                 error.data(), error.size());
+    const int status = p.gemm_nn(
+        m, n, k, A.data(), static_cast<int>(A.outerStride()), B.data(),
+        static_cast<int>(B.outerStride()), C.data(),
+        static_cast<int>(C.outerStride()), error.data(), error.size());
     if (status != 0) {
         throw std::runtime_error(error.data());
     }

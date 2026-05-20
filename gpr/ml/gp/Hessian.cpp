@@ -8,11 +8,10 @@
 // full p x p Hessian via the symbolic kernel derivatives), and
 // assembleExactHessianLocalDense (rank-local dense fallback).
 
-#include "../GaussianProcessRegression.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
+#include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -85,7 +84,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const double trace_adad =
         linalg::trace_product(solve_first, solve_first.transpose());
     const Eigen::VectorXd v = first * alpha;
-    const Eigen::VectorXd z = linalg::back_solve(L, linalg::forward_solve(L, v));
+    const Eigen::VectorXd z =
+        linalg::back_solve(L, linalg::forward_solve(L, v));
 
     double trace_ae = 0.0;
     if (use_solve_based_trace) {
@@ -360,7 +360,8 @@ bool GaussianProcessRegression::assembleExactHessianLocalDense(
         return false;
     }
 
-    for (int i = 0; i < p; ++i) H(i, i) = probe_values(i);
+    for (int i = 0; i < p; ++i)
+        H(i, i) = probe_values(i);
     int off_idx = 0;
     for (int i = 0; i < p; ++i) {
         for (int j = i + 1; j < p; ++j, ++off_idx) {
