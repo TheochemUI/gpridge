@@ -59,9 +59,9 @@ AtomicDimer::AtomicDimer()
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
 
     // Legacy self-owned path. ~attachExternalGP~ (if called before
-     // ~initialize~) will repoint ~gpr_model~ at the external GP and
-     // release this allocation. Allocate eagerly so existing callers
-     // that never attach see the same behaviour as before.
+    // ~initialize~) will repoint ~gpr_model~ at the external GP and
+    // release this allocation. Allocate eagerly so existing callers
+    // that never attach see the same behaviour as before.
     owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
     gpr_model = owned_gpr_model_.get();
 
@@ -311,8 +311,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     orient_old = orient;
 
     dimer.rotate(middle_point.R, orient_old, approx_obs.G, POTENTIAL_GP,
-                 stop_criteria, false, all_obs, gpr_model, rot_info,
-                 orient, curv_dummy, observed);
+                 stop_criteria, false, all_obs, gpr_model, rot_info, orient,
+                 curv_dummy, observed);
 
     if (observed.R.size() != 0) {
         // NOTE: inline updateLocation for image 1
@@ -1064,8 +1064,7 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
     // R_query to the ring buffer and let the oracle fire normally.
     // This pays the cost of the first K oracle calls per dimer burst
     // to seed the soft-gate state.
-    if (imspe_query_history_.cols() != D ||
-        imspe_query_history_.rows() != K) {
+    if (imspe_query_history_.cols() != D || imspe_query_history_.rows() != K) {
         imspe_query_history_ = Eigen::MatrixXd::Zero(K, D);
         imspe_query_history_count_ = 0;
         imspe_query_history_head_ = 0;
@@ -1073,8 +1072,7 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
     auto push_to_history = [&]() {
         imspe_query_history_.row(imspe_query_history_head_) =
             R_query.row(0).template cast<double>();
-        imspe_query_history_head_ =
-            (imspe_query_history_head_ + 1) % K;
+        imspe_query_history_head_ = (imspe_query_history_head_ + 1) % K;
         if (imspe_query_history_count_ < K) {
             ++imspe_query_history_count_;
         }
@@ -1117,8 +1115,7 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
     }
 
     const Eigen::Index query_idx = chain_pos.rows() - 1;
-    const double sigma_n2 =
-        gpr_model->getLikGaussian().getSigma2();
+    const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
     const double denom = K_post(query_idx, query_idx) + sigma_n2;
     if (!(denom > 0.0)) {
         push_to_history();

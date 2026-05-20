@@ -7,9 +7,8 @@
 // fit-from-scratch helper, and the calculatePotentialLaplace
 // dispatcher that the main predict path delegates to.
 
-#include "../GaussianProcessRegression.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../GaussianProcessRegression.h"
 #include "../LaplaceINLA.h"
 #include "../laplace/PsisLaplace.h"
 #include "../laplace/ScopedKernelState.h"
@@ -18,12 +17,13 @@
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "../../linalg/Backend.h"
 #include "../../linalg/ScalapackState.h"
 #endif
 
-#include <Eigen/Core>
 #include <Eigen/Cholesky>
+#include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -84,8 +84,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     // MAP-path callers see the original kernel.
     laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
                                          lik_gaussian.get());
-    const bool saved_theta_includes_noise =
-        theta_includes_likelihood_noise_;
+    const bool saved_theta_includes_noise = theta_includes_likelihood_noise_;
 
     // log-target: -NLML(theta). evaluateEnergyLocalOnly does an Eigen
     // LLT internally (no MPI collectives). Slice burst must be local-
@@ -93,8 +92,8 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     // fitSVGDFromScratch -- the slice chain on rank k diverges from
     // rank k+1, so a collective inside the target would deadlock.
     auto log_target = [this, &y_train](const Eigen::VectorXd& theta) {
-        const double e = evaluateEnergyLocalOnly(theta, R_matrix,
-                                                 R_indices, y_train);
+        const double e =
+            evaluateEnergyLocalOnly(theta, R_matrix, R_indices, y_train);
         if (!std::isfinite(e)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
@@ -118,8 +117,8 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     // K^{-1} k_cross per query, computed via two triangular solves
     // against the cached L_k).
     std::vector<EigenMatrix> L_per_sample;
-    auto alpha_fn = [this, &y_train, &L_per_sample](
-                        const Eigen::VectorXd& theta) {
+    auto alpha_fn = [this, &y_train,
+                     &L_per_sample](const Eigen::VectorXd& theta) {
         if (local_llt_cache_valid_ &&
             local_llt_cached_theta_.size() == theta.size() &&
             local_llt_cached_L_.rows() == y_train.size() &&
@@ -127,8 +126,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
             // Same theta as the most recent successful local LLT;
             // reuse the cached L factor for K^{-1} y.
             const Eigen::VectorXd b =
-                local_llt_cached_L_
-                    .template triangularView<Eigen::Lower>()
+                local_llt_cached_L_.template triangularView<Eigen::Lower>()
                     .solve(y_train);
             const Eigen::VectorXd alpha =
                 local_llt_cached_L_.transpose()
@@ -149,8 +147,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         if (llt.info() != Eigen::Success) {
             return Eigen::VectorXd();  // signals failure to the sampler
         }
-        EigenMatrix L =
-            llt.matrixLLT().template triangularView<Eigen::Lower>();
+        EigenMatrix L = llt.matrixLLT().template triangularView<Eigen::Lower>();
         L_per_sample.push_back(L);
         return Eigen::VectorXd(llt.solve(y_train));
     };
@@ -187,14 +184,14 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
 
     laplace::SliceSampler sampler(per_rank_opts);
     laplace::SliceSamplerState sampler_state;
-    const bool ok_local = sampler.sample(theta_init, log_target, alpha_fn,
-                                         sampler_state);
+    const bool ok_local =
+        sampler.sample(theta_init, log_target, alpha_fn, sampler_state);
     fit_guard.restore();
     theta_includes_likelihood_noise_ = saved_theta_includes_noise;
 
-    bool any_failed = !ok_local || sampler_state.theta_samples.empty() ||
-                      sampler_state.alpha_cache.size() !=
-                          sampler_state.theta_samples.size();
+    bool any_failed =
+        !ok_local || sampler_state.theta_samples.empty() ||
+        sampler_state.alpha_cache.size() != sampler_state.theta_samples.size();
 
 #ifdef GPR_LINALG_SCALAPACK
     if (mpi_up && mpi_size > 1) {
@@ -243,14 +240,12 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
         std::vector<double> alpha_recv(static_cast<size_t>(M_per_rank) *
                                        static_cast<size_t>(mpi_size) *
                                        static_cast<size_t>(n));
-        MPI_Allgather(theta_send.data(),
-                      static_cast<int>(M_per_rank * p), MPI_DOUBLE,
-                      theta_recv.data(),
+        MPI_Allgather(theta_send.data(), static_cast<int>(M_per_rank * p),
+                      MPI_DOUBLE, theta_recv.data(),
                       static_cast<int>(M_per_rank * p), MPI_DOUBLE,
                       MPI_COMM_WORLD);
-        MPI_Allgather(alpha_send.data(),
-                      static_cast<int>(M_per_rank * n), MPI_DOUBLE,
-                      alpha_recv.data(),
+        MPI_Allgather(alpha_send.data(), static_cast<int>(M_per_rank * n),
+                      MPI_DOUBLE, alpha_recv.data(),
                       static_cast<int>(M_per_rank * n), MPI_DOUBLE,
                       MPI_COMM_WORLD);
 
@@ -355,12 +350,11 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     // per-sample and the dtor restores at scope exit.
     laplace::ScopedKernelState fit_guard(*sexpat_cov_func, sigma2,
                                          lik_gaussian.get());
-    const bool saved_theta_includes_noise =
-        theta_includes_likelihood_noise_;
+    const bool saved_theta_includes_noise = theta_includes_likelihood_noise_;
 
     auto log_target = [this, &y_train](const Eigen::VectorXd& theta) {
-        const double e = evaluateEnergyLocalOnly(theta, R_matrix,
-                                                 R_indices, y_train);
+        const double e =
+            evaluateEnergyLocalOnly(theta, R_matrix, R_indices, y_train);
         if (!std::isfinite(e)) {
             return std::numeric_limits<double>::quiet_NaN();
         }
@@ -368,15 +362,14 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     };
 
     std::vector<EigenMatrix> L_per_sample;
-    auto alpha_fn = [this, &y_train, &L_per_sample](
-                        const Eigen::VectorXd& theta) {
+    auto alpha_fn = [this, &y_train,
+                     &L_per_sample](const Eigen::VectorXd& theta) {
         if (local_llt_cache_valid_ &&
             local_llt_cached_theta_.size() == theta.size() &&
             local_llt_cached_L_.rows() == y_train.size() &&
             local_llt_cached_theta_.isApprox(theta)) {
             const Eigen::VectorXd b_solve =
-                local_llt_cached_L_
-                    .template triangularView<Eigen::Lower>()
+                local_llt_cached_L_.template triangularView<Eigen::Lower>()
                     .solve(y_train);
             const Eigen::VectorXd alpha =
                 local_llt_cached_L_.transpose()
@@ -394,8 +387,7 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
         }
         Eigen::LLT<EigenMatrix> llt(C_local);
         if (llt.info() != Eigen::Success) return Eigen::VectorXd();
-        EigenMatrix L =
-            llt.matrixLLT().template triangularView<Eigen::Lower>();
+        EigenMatrix L = llt.matrixLLT().template triangularView<Eigen::Lower>();
         L_per_sample.push_back(L);
         return Eigen::VectorXd(llt.solve(y_train));
     };
@@ -433,11 +425,10 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
 
     laplace::PsisLaplaceOptions per_rank_opts = psis_laplace_opts_;
     per_rank_opts.n_samples = K_per_rank;
-    per_rank_opts.seed =
-        deterministic
-            ? psis_laplace_opts_.seed
-            : (psis_laplace_opts_.seed +
-               static_cast<std::uint64_t>(mpi_rank) * 1009ULL);
+    per_rank_opts.seed = deterministic
+                             ? psis_laplace_opts_.seed
+                             : (psis_laplace_opts_.seed +
+                                static_cast<std::uint64_t>(mpi_rank) * 1009ULL);
 
     laplace::PsisLaplace sampler(per_rank_opts);
     laplace::PsisLaplaceState psis_state;
@@ -447,8 +438,8 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
     fit_guard.restore();
     theta_includes_likelihood_noise_ = saved_theta_includes_noise;
 
-    bool any_failed = !ok_local || !psis_state.valid ||
-                      psis_state.theta_samples.empty();
+    bool any_failed =
+        !ok_local || !psis_state.valid || psis_state.theta_samples.empty();
 
 #ifdef GPR_LINALG_SCALAPACK
     if (mpi_up && mpi_size > 1) {
@@ -488,9 +479,8 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
             std::copy(theta_k.data(), theta_k.data() + p_h,
                       theta_send.data() + static_cast<size_t>(k) * p_h);
             if (alpha_k.size() == n_y) {
-                std::copy(
-                    alpha_k.data(), alpha_k.data() + n_y,
-                    alpha_send.data() + static_cast<size_t>(k) * n_y);
+                std::copy(alpha_k.data(), alpha_k.data() + n_y,
+                          alpha_send.data() + static_cast<size_t>(k) * n_y);
             }
             logw_send[k] = psis_state.log_weights_raw[k];
         }
@@ -502,19 +492,16 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
                                        static_cast<size_t>(n_y));
         std::vector<double> logw_recv(static_cast<size_t>(K_per_rank) *
                                       static_cast<size_t>(mpi_size));
-        MPI_Allgather(theta_send.data(),
-                      static_cast<int>(K_per_rank * p_h), MPI_DOUBLE,
-                      theta_recv.data(),
+        MPI_Allgather(theta_send.data(), static_cast<int>(K_per_rank * p_h),
+                      MPI_DOUBLE, theta_recv.data(),
                       static_cast<int>(K_per_rank * p_h), MPI_DOUBLE,
                       MPI_COMM_WORLD);
-        MPI_Allgather(alpha_send.data(),
-                      static_cast<int>(K_per_rank * n_y), MPI_DOUBLE,
-                      alpha_recv.data(),
+        MPI_Allgather(alpha_send.data(), static_cast<int>(K_per_rank * n_y),
+                      MPI_DOUBLE, alpha_recv.data(),
                       static_cast<int>(K_per_rank * n_y), MPI_DOUBLE,
                       MPI_COMM_WORLD);
         MPI_Allgather(logw_send.data(), K_per_rank, MPI_DOUBLE,
-                      logw_recv.data(), K_per_rank, MPI_DOUBLE,
-                      MPI_COMM_WORLD);
+                      logw_recv.data(), K_per_rank, MPI_DOUBLE, MPI_COMM_WORLD);
 
         const int K_global = K_per_rank * mpi_size;
         state->theta_samples.clear();
@@ -540,12 +527,9 @@ bool GaussianProcessRegression::ensurePsisLaplacePosterior()
         // we re-derive it from the global weights.
         state->sample_weights = laplace::selfNormalisedWeights(log_w_global);
         std::vector<double> w_sorted = state->sample_weights;
-        std::sort(w_sorted.begin(), w_sorted.end(),
-                  std::greater<double>());
-        const int M_pareto = std::min(
-            std::max(K_global / 5, 4), K_global - 1);
-        state->k_hat =
-            laplace::estimateParetoKHat(w_sorted, M_pareto);
+        std::sort(w_sorted.begin(), w_sorted.end(), std::greater<double>());
+        const int M_pareto = std::min(std::max(K_global / 5, 4), K_global - 1);
+        state->k_hat = laplace::estimateParetoKHat(w_sorted, M_pareto);
     } else
 #endif
     {
@@ -585,8 +569,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
 
     const Eigen::Index n_query = R_mod.rows();
-    const Eigen::Index expected =
-        static_cast<Eigen::Index>(N_im) * (D + 1);
+    const Eigen::Index expected = static_cast<Eigen::Index>(N_im) * (D + 1);
     if (n_query != expected) return false;
 
     // Snapshot kernel state; per-sample setParameters mutates and we
@@ -619,8 +602,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
     // the between-sample variance Var_theta[mu(theta)] in one pass.
     Eigen::VectorXd mu_sum = Eigen::VectorXd::Zero(n_query);
     Eigen::VectorXd mu_sq_sum =
-        want_variance ? Eigen::VectorXd::Zero(n_query)
-                      : Eigen::VectorXd();
+        want_variance ? Eigen::VectorXd::Zero(n_query) : Eigen::VectorXd();
 
     // Alpha-K mean accumulator (Schmitz/Chmiela JPCL 2022 eq.6) for the
     // !want_variance branch. The variance branch needs K_train_query
@@ -648,14 +630,12 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
                                          Eigen::RowMajor>::Zero(N_im, D);
             sexpat_cov_func->predictMeanAlphaK(
                 R_matrix.topRows(num_train_pts), image1.R,
-                alphas[k].head(num_train_pts), alphas[k], mu_E_out,
-                mu_G_out);
+                alphas[k].head(num_train_pts), alphas[k], mu_E_out, mu_G_out);
             // ConstantCF contribution via the existing accumulator.
             Eigen::VectorXd uDdim, uDdim2;
             extractUniqueIndices(R_indices, uDdim);
             extractUniqueIndices(R_mod_ind, uDdim2);
-            Eigen::VectorXd const_contrib =
-                Eigen::VectorXd::Zero(n_query);
+            Eigen::VectorXd const_contrib = Eigen::VectorXd::Zero(n_query);
             accumulateCrossCovarianceMatVecLocal(
                 R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
                 *const_cov_fun, alphas[k], const_contrib);
@@ -682,8 +662,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         if (mu_k.size() != n_query) continue;
 
         mu_sum += w[k] * mu_k;
-        if (want_variance)
-            mu_sq_sum.array() += w[k] * mu_k.array().square();
+        if (want_variance) mu_sq_sum.array() += w[k] * mu_k.array().square();
     }
 
     const Eigen::VectorXd mu_avg = mu_sum;
@@ -710,8 +689,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         // Local within-sample accumulator. Each rank's L_local[i]
         // corresponds to global theta_samples[mpi_rank * M_per_rank + i]
         // (per the partitioning convention in ensureSliceLaplacePosterior).
-        Eigen::VectorXd within_sample_local =
-            Eigen::VectorXd::Zero(n_query);
+        Eigen::VectorXd within_sample_local = Eigen::VectorXd::Zero(n_query);
         int mpi_rank = 0;
         int mpi_size = 1;
 #ifdef GPR_LINALG_SCALAPACK
@@ -730,8 +708,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         // trailing Allreduce on within_sample_local is skipped --
         // all ranks already compute the same value redundantly.
         const bool deterministic_layout =
-            use_psis_laplace_ &&
-            psis_laplace_opts_.deterministic_axial_grid;
+            use_psis_laplace_ && psis_laplace_opts_.deterministic_axial_grid;
         const std::size_t M_per_rank =
             deterministic_layout
                 ? M
@@ -762,9 +739,9 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
             // on cached L_k. Then take per-column squared norms of the
             // intermediate forward-solve vector for the quadratic
             // term: ||L^-1 k_cross||^2 = k_cross^T K^-1 k_cross.
-            const EigenMatrix beta = L_k
-                .template triangularView<Eigen::Lower>()
-                .solve(K_train_query);
+            const EigenMatrix beta =
+                L_k.template triangularView<Eigen::Lower>().solve(
+                    K_train_query);
             // Per query point j: k_diag(j) - sum_i beta(i,j)^2
             const Eigen::VectorXd quad_form =
                 beta.colwise().squaredNorm().transpose();
@@ -775,8 +752,7 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
                                              /*serial_per_rank=*/true);
             const Eigen::VectorXd k_diag = K_query_query.diagonal();
 
-            const Eigen::VectorXd sigma2_k =
-                (k_diag - quad_form).cwiseMax(0.0);
+            const Eigen::VectorXd sigma2_k = (k_diag - quad_form).cwiseMax(0.0);
             // Weighted sum: w_k * sigma_k^2. Slice arm w_k = 1/M
             // recovers the unweighted average post-Allreduce. PSIS arm
             // uses the per-sample importance weight directly.
@@ -793,8 +769,8 @@ bool GaussianProcessRegression::runSliceLaplacePredict(Observation& image1,
         // partition).
         if (!deterministic_layout && mpi_up && mpi_size > 1) {
             MPI_Allreduce(MPI_IN_PLACE, within_sample_local.data(),
-                          static_cast<int>(n_query), MPI_DOUBLE,
-                          MPI_SUM, MPI_COMM_WORLD);
+                          static_cast<int>(n_query), MPI_DOUBLE, MPI_SUM,
+                          MPI_COMM_WORLD);
         }
 #endif
         // Weights already contain the 1/M factor (uniform when slice,
@@ -912,7 +888,10 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
             Eigen::MatrixXd Hj = H;
             Hj.diagonal().array() += jitter;
             llt_H.compute(Hj);
-            if (llt_H.info() == Eigen::Success) { ok = true; break; }
+            if (llt_H.info() == Eigen::Success) {
+                ok = true;
+                break;
+            }
             jitter *= 10.0;
         }
         if (!ok) {
@@ -940,9 +919,8 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
     {
         Coord R_train_coord = R_matrix;
         Coord R_train_coord_copy = R_matrix;
-        sexpat_cov_func->calculateGradOfCovMatrix(R_train_coord,
-                                                  R_train_coord_copy,
-                                                  dK_dtheta);
+        sexpat_cov_func->calculateGradOfCovMatrix(
+            R_train_coord, R_train_coord_copy, dK_dtheta);
     }
 
     // dalpha/dtheta_j = -L^{-T} L^{-1} (dK/dtheta_j alpha).
@@ -951,7 +929,8 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
     dalpha_dtheta.reserve(dK_dtheta.size());
     const Eigen::Index n_train = b.size();
     const auto L_lower = L.template triangularView<Eigen::Lower>();
-    const auto L_upper_T = L.transpose().template triangularView<Eigen::Upper>();
+    const auto L_upper_T =
+        L.transpose().template triangularView<Eigen::Upper>();
     for (std::size_t j = 0; j < dK_dtheta.size(); ++j) {
         const FieldMatrixd& dKj = dK_dtheta[j];
         if (dKj.rows() != n_train || dKj.cols() != n_train) {
@@ -960,8 +939,8 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
             slice_laplace_state_.reset();
             return false;
         }
-        const Eigen::VectorXd v = dKj * b;          // (dK/dtheta_j) alpha
-        const Eigen::VectorXd t = L_lower.solve(v);  // L^{-1} v
+        const Eigen::VectorXd v = dKj * b;              // (dK/dtheta_j) alpha
+        const Eigen::VectorXd t = L_lower.solve(v);     // L^{-1} v
         Eigen::VectorXd dalpha_j = L_upper_T.solve(t);  // L^{-T} L^{-1} v
         dalpha_j *= -1.0;
         dalpha_dtheta.push_back(std::move(dalpha_j));
@@ -1057,14 +1036,14 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     // correction and clip per-query to delta_max_ratio_ * magnSigma2
     // so even a marginal H cannot push the corrected variance past a
     // physically sensible cap.
-    const auto U_H_T_lower =
-        state.hessian_chol_U.transpose().template triangularView<Eigen::Lower>();
+    const auto U_H_T_lower = state.hessian_chol_U.transpose()
+                                 .template triangularView<Eigen::Lower>();
     Eigen::VectorXd delta_var = Eigen::VectorXd::Zero(n_query);
     const double min_uh_diag =
         state.hessian_chol_U.diagonal().cwiseAbs().minCoeff();
     if (!(delta_uh_min_diag_ > 0.0) || min_uh_diag >= delta_uh_min_diag_) {
         const Eigen::MatrixXd X =
-            U_H_T_lower.solve(G.transpose());  // (p x n_q)
+            U_H_T_lower.solve(G.transpose());               // (p x n_q)
         delta_var = X.colwise().squaredNorm().transpose();  // (n_query)
         delta_var = delta_var.cwiseMax(0.0);
         if (delta_max_ratio_ > 0.0 && sexpat_cov_func != nullptr) {
@@ -1085,15 +1064,13 @@ void GaussianProcessRegression::calculateVarianceLaplaceDelta(
     for (Index_t i = 0; i < N_im; ++i) {
         image1.E(0, i) += delta_var(static_cast<Eigen::Index>(i));
     }
-    if (delta_var.size() ==
-        static_cast<Eigen::Index>(N_im) * (D + 1)) {
+    if (delta_var.size() == static_cast<Eigen::Index>(N_im) * (D + 1)) {
         for (Index_t i = 0; i < N_im; ++i) {
             for (Index_t d = 0; d < D; ++d) {
-                const Eigen::Index idx =
-                    static_cast<Eigen::Index>(N_im) +
-                    static_cast<Eigen::Index>(d) *
-                        static_cast<Eigen::Index>(N_im) +
-                    static_cast<Eigen::Index>(i);
+                const Eigen::Index idx = static_cast<Eigen::Index>(N_im) +
+                                         static_cast<Eigen::Index>(d) *
+                                             static_cast<Eigen::Index>(N_im) +
+                                         static_cast<Eigen::Index>(i);
                 if (idx < delta_var.size()) {
                     image1.G(i, d) += delta_var(idx);
                 }
@@ -1120,8 +1097,10 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     // calculateMeanPrediction(y)` guard fires correctly when b is stale.
     const int p = static_cast<int>(theta_star.size());
     Eigen::VectorXd y_for_curv;
-    if (energy_and_gradient.size() > 0) y_for_curv = energy_and_gradient;
-    else if (b.size() > 0) y_for_curv = b;  // solved target fallback
+    if (energy_and_gradient.size() > 0)
+        y_for_curv = energy_and_gradient;
+    else if (b.size() > 0)
+        y_for_curv = b;  // solved target fallback
     Eigen::MatrixXd H;
     const bool hessian_ok =
         assembleExactHessian(R_indices, R_matrix, y_for_curv, p, H);
@@ -1157,8 +1136,8 @@ void GaussianProcessRegression::calculatePotentialLaplace(Observation& image1)
     }
 
     Observation mean_out = image1;
-    if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1,
-                                          mean_out, nullptr)) {
+    if (!calculateLaplacePosteriorMoments(*laplace_posterior_, image1, mean_out,
+                                          nullptr)) {
         calculatePotential(image1);
         return;
     }

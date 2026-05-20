@@ -7,11 +7,11 @@
 
 #include "SCGTest.h"
 
-#include "../../gpr/ml/GaussianProcessRegressionTest.h"
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
+
+#include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
 namespace gpr {
 namespace tests {
@@ -54,12 +54,10 @@ void setupScgFixture(ScgFixtureData& data)
         -7.02546595438817e+000;
 
     data.y << 0.00000000000000e+000, 370.498489473903e-006,
-        22.2174753484639e-003, 21.4452456338877e-003,
-        -22.2402530044595e-003, -33.1231900862804e-003,
-        18.5353722102027e-003, 28.3157675762483e-003,
-        -17.3837548235882e-003, -15.8030003032378e-003,
-        21.9137885404279e-003, 20.8628464314946e-003,
-        -25.8161071576406e-003, -38.3251019392285e-003;
+        22.2174753484639e-003, 21.4452456338877e-003, -22.2402530044595e-003,
+        -33.1231900862804e-003, 18.5353722102027e-003, 28.3157675762483e-003,
+        -17.3837548235882e-003, -15.8030003032378e-003, 21.9137885404279e-003,
+        20.8628464314946e-003, -25.8161071576406e-003, -38.3251019392285e-003;
 
     tmp.resize((gpr::Index_t)tmp_matrix.rows(),
                (gpr::Index_t)tmp_matrix.cols());
@@ -107,7 +105,6 @@ void setupScgFixture(ScgFixtureData& data)
     data.settings.common.tolerance_func = 1e-4;
     data.settings.common.tolerance_sol = 1e-4;
     data.settings.common.report_level = 0;
-
 }
 
 struct BarrierCurvatureProbe {
@@ -124,8 +121,7 @@ struct BarrierCurvatureProbe {
     bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
                                       const gpr::EigenMatrix&,
                                       const Eigen::VectorXd&,
-                                      const Eigen::VectorXd&,
-                                      double& curvature)
+                                      const Eigen::VectorXd&, double& curvature)
     {
         curvature = 0.0;
         return true;
@@ -233,15 +229,13 @@ TEST_F(SCGTest, exactCurvatureIncludesPriorsAndTailLowerBarrier)
         (sigma_m_sq / (half_cauchy_A_sq + sigma_m_sq) - 0.5);
     const double half_cauchy_curv =
         bayes_prior_weight * half_cauchy_A_sq * sigma_m_sq /
-        ((half_cauchy_A_sq + sigma_m_sq) *
-         (half_cauchy_A_sq + sigma_m_sq));
+        ((half_cauchy_A_sq + sigma_m_sq) * (half_cauchy_A_sq + sigma_m_sq));
 
     const double ell_sq = std::exp(2.0 * w(1));
     const double student_grad =
         bayes_prior_weight * (5.0 * ell_sq / (4.0 + ell_sq) - 1.0);
     const double student_curv =
-        bayes_prior_weight * 40.0 * ell_sq / ((4.0 + ell_sq) *
-                                              (4.0 + ell_sq));
+        bayes_prior_weight * 40.0 * ell_sq / ((4.0 + ell_sq) * (4.0 + ell_sq));
 
     const double gap1 = w(1) - settings.tail_lower_barrier;
     const double r0 = half_cauchy_grad;
@@ -249,8 +243,7 @@ TEST_F(SCGTest, exactCurvatureIncludesPriorsAndTailLowerBarrier)
     const double p0 = -r0;
     const double p1 = -r1;
     const double kappa = p0 * p0 + p1 * p1;
-    const double gamma = half_cauchy_curv * p0 * p0 +
-                         student_curv * p1 * p1 +
+    const double gamma = half_cauchy_curv * p0 * p0 + student_curv * p1 * p1 +
                          barrier_strength * p1 * p1 / (gap1 * gap1);
     const double alpha = kappa / (gamma + settings.lambda * kappa);
     const Eigen::Vector2d expected(w(0) + alpha * p0, w(1) + alpha * p1);
@@ -317,16 +310,16 @@ TEST_F(SCGTest, trailingLaplaceNoiseGradientMatchesFiniteDifference)
     double e_minus = 0.0;
     gpr::EnergyAndGradient eg_plus(e_plus, g_dummy);
     gpr::EnergyAndGradient eg_minus(e_minus, g_dummy);
-    data.model.evaluateEnergyAndGradient(theta_plus, data.x, data.x_ind,
-                                         data.y, eg_plus);
+    data.model.evaluateEnergyAndGradient(theta_plus, data.x, data.x_ind, data.y,
+                                         eg_plus);
     data.model.evaluateEnergyAndGradient(theta_minus, data.x, data.x_ind,
                                          data.y, eg_minus);
     ASSERT_TRUE(std::isfinite(eg_plus.energy));
     ASSERT_TRUE(std::isfinite(eg_minus.energy));
 
     const double fd = (eg_plus.energy - eg_minus.energy) / (2.0 * h);
-    const double scale = std::max({1.0, std::fabs(fd),
-                                   std::fabs(eg.gradient(theta.size() - 1))});
+    const double scale = std::max(
+        {1.0, std::fabs(fd), std::fabs(eg.gradient(theta.size() - 1))});
     EXPECT_NEAR(eg.gradient(theta.size() - 1), fd, 1.0e-4 * scale);
 }
 
@@ -366,8 +359,7 @@ TEST_F(SCGTest, trailingLaplaceNoiseHessianMatchesGradientFiniteDifference)
         Eigen::VectorXd g(w.size());
         double e = 0.0;
         gpr::EnergyAndGradient eg(e, g);
-        data.model.evaluateEnergyAndGradient(w, data.x, data.x_ind, data.y,
-                                             eg);
+        data.model.evaluateEnergyAndGradient(w, data.x, data.x_ind, data.y, eg);
         return eg.gradient;
     };
 
@@ -377,9 +369,8 @@ TEST_F(SCGTest, trailingLaplaceNoiseHessianMatchesGradientFiniteDifference)
     ASSERT_TRUE(h_col_fd.allFinite());
 
     const int noise_col = static_cast<int>(theta.size() - 1);
-    const double scale =
-        std::max({1.0, H.col(noise_col).cwiseAbs().maxCoeff(),
-                  h_col_fd.cwiseAbs().maxCoeff()});
+    const double scale = std::max({1.0, H.col(noise_col).cwiseAbs().maxCoeff(),
+                                   h_col_fd.cwiseAbs().maxCoeff()});
     for (int i = 0; i < H.rows(); ++i) {
         EXPECT_NEAR(H(i, noise_col), h_col_fd(i), 2.0e-3 * scale)
             << "noise Hessian column mismatch at row " << i;
@@ -406,8 +397,8 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
                                          eg0);
 
     Eigen::MatrixXd H;
-    ASSERT_TRUE(data.model.assembleExactHessian(data.x_ind, data.x, data.y,
-                                                p, H));
+    ASSERT_TRUE(
+        data.model.assembleExactHessian(data.x_ind, data.x, data.y, p, H));
     ASSERT_EQ(H.rows(), p);
     ASSERT_EQ(H.cols(), p);
     for (int i = 0; i < p; ++i) {
@@ -431,8 +422,7 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
         Eigen::VectorXd g(w.size());
         double e = 0.0;
         gpr::EnergyAndGradient eg(e, g);
-        data.model.evaluateEnergyAndGradient(w, data.x, data.x_ind, data.y,
-                                             eg);
+        data.model.evaluateEnergyAndGradient(w, data.x, data.x_ind, data.y, eg);
         return g;
     };
 
@@ -462,7 +452,8 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
     }
 }
 
-TEST_F(SCGTest, calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit)
+TEST_F(SCGTest,
+       calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit)
 {
     // On a freshly-fitted GP whose log-posterior at theta* is well-
     // approximated by its Gaussian surrogate, the Laplace mixture mean
@@ -524,9 +515,8 @@ TEST_F(SCGTest, calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLi
     // Agreement is within 10% (relative) on this fixture: the curvature
     // at the SCG-found MAP is not perfectly quadratic, so some grid
     // spread is expected.
-    const double scale =
-        std::max({1.0, img_map.E.cwiseAbs().maxCoeff(),
-                  img_lap.E.cwiseAbs().maxCoeff()});
+    const double scale = std::max({1.0, img_map.E.cwiseAbs().maxCoeff(),
+                                   img_lap.E.cwiseAbs().maxCoeff()});
     for (Eigen::Index i = 0; i < img_map.E.size(); ++i) {
         EXPECT_NEAR(img_lap.E(i), img_map.E(i), 0.10 * scale)
             << "Laplace mean diverges from MAP at index " << i;
@@ -587,7 +577,8 @@ void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
     model.evaluateEnergyAndGradient(initial_parameters, x, x_ind, y, seed_eg);
     ASSERT_TRUE(std::isfinite(seed_energy));
 
-    model.setHyperparameterOptimizationMode(gpr::HyperparameterOptimizationMode::INLA);
+    model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::INLA);
     model.setScgMaxIterationsForTesting(0);
     const double initial_noise = model.getLikGaussian().getSigma2();
 
@@ -627,8 +618,8 @@ TEST_F(SCGTest, inlaOptimizerNewtonModeEscapesTinyHeuristicLengthscaleSeed)
 {
     ScgFixtureData data;
     setupScgFixture(data);
-    expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
-        data.model, data.y, data.x, data.x_ind);
+    expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(data.model, data.y,
+                                                           data.x, data.x_ind);
 }
 
 } /* namespace tests */

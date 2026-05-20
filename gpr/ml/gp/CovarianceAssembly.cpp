@@ -7,12 +7,12 @@
 // (assignBlockToMatrix, accumulateBlockContribution,
 // extractCoordinatesByIndex, removeColumn, extractUniqueIndices).
 
-#include "../GaussianProcessRegression.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "../../linalg/ScalapackState.h"
 #endif
 
@@ -76,7 +76,7 @@ namespace {
 #define GPR_OWN_BLOCK_GEOM() true
 #endif
 
-    for (const auto& block : geom.blocks) {
+    for (const auto& block: geom.blocks) {
         const bool own = GPR_OWN_BLOCK_GEOM();
         if (!own) continue;
 
@@ -96,21 +96,21 @@ namespace {
         } else if (block.block_n != 0 && block.block_m == 0) {
             // Kdf at (block_n, 0): write block + transpose.
             gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
-                                block_out, Ktemp);
+                                    block_out, Ktemp);
             gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
-                                block_out, Ktemp, /*transpose=*/true);
+                                    block_out, Ktemp, /*transpose=*/true);
         } else if (block.block_n == block.block_m) {
             // D at (block_n, block_n): diagonal derivative block.
             gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                block.block_n, block_out, Ktemp);
+                                    block.block_n, block_out, Ktemp);
         } else {
             // Kdf2 at (block_n, block_m) with block_m > block_n: write
             // block + transpose for the symmetric partner.
             gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
-                                block.block_m, block_out, Ktemp);
+                                    block.block_m, block_out, Ktemp);
             gpr.assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
-                                block.block_n, block_out, Ktemp,
-                                /*transpose=*/true);
+                                    block.block_n, block_out, Ktemp,
+                                    /*transpose=*/true);
         }
     }
 
@@ -185,9 +185,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         out.blocks.push_back(std::move(b));
     }
 
-    const uint8_t full_grad =
-        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
-        OptionsForGradCalculation::D12;
+    const uint8_t full_grad = OptionsForGradCalculation::D1 |
+                              OptionsForGradCalculation::D2 |
+                              OptionsForGradCalculation::D12;
 
     for (Index_t n = 0; n < out.uDdim.size(); ++n) {
         dims1(0, 0) = static_cast<Index_t>(out.uDdim[n]);
@@ -258,10 +258,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 #ifdef GPR_LINALG_SCALAPACK
     auto& _mpi_st_subset = linalg::ScalapackState::instance();
     _mpi_st_subset.initialize();
-    const Index_t proc_rows =
-        static_cast<Index_t>(_mpi_st_subset.nprow());
-    const Index_t proc_cols =
-        static_cast<Index_t>(_mpi_st_subset.npcol());
+    const Index_t proc_rows = static_cast<Index_t>(_mpi_st_subset.nprow());
+    const Index_t proc_cols = static_cast<Index_t>(_mpi_st_subset.npcol());
     const Index_t my_row = static_cast<Index_t>(_mpi_st_subset.myrow());
     const Index_t my_col = static_cast<Index_t>(_mpi_st_subset.mycol());
     std::vector<Index_t> owned_obs_rows;
@@ -270,21 +268,21 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
         if (obs % proc_rows == my_row) owned_obs_rows.push_back(obs);
         if (obs % proc_cols == my_col) owned_obs_cols.push_back(obs);
     }
-    const auto build_obs_subset =
-        [&](Index_t dim_ind, const std::vector<Index_t>& obs_inds,
-            FieldMatrixd& x_loc_subset) {
-            x_loc_subset.resize(
-                static_cast<Index_t>(obs_inds.size()), x.cols() + 1);
-            x_loc_subset.setZero();
-            for (std::size_t local_idx = 0; local_idx < obs_inds.size();
-                 ++local_idx) {
-                x_loc_subset.block(static_cast<Index_t>(local_idx), 0, 1,
-                                   x.cols()) =
-                    x.block(dim_ind * out.num_repetitive_indices +
-                                obs_inds[local_idx],
-                            0, 1, x.cols());
-            }
-        };
+    const auto build_obs_subset = [&](Index_t dim_ind,
+                                      const std::vector<Index_t>& obs_inds,
+                                      FieldMatrixd& x_loc_subset) {
+        x_loc_subset.resize(static_cast<Index_t>(obs_inds.size()),
+                            x.cols() + 1);
+        x_loc_subset.setZero();
+        for (std::size_t local_idx = 0; local_idx < obs_inds.size();
+             ++local_idx) {
+            x_loc_subset.block(static_cast<Index_t>(local_idx), 0, 1,
+                               x.cols()) =
+                x.block(
+                    dim_ind * out.num_repetitive_indices + obs_inds[local_idx],
+                    0, 1, x.cols());
+        }
+    };
     const auto fill_subset = [&](TrainingKernelGeometrySubset& subset,
                                  const std::vector<Index_t>& obs_rows,
                                  const std::vector<Index_t>& obs_cols) -> bool {
@@ -299,7 +297,8 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 
         // Shared distance for this rank's (rows × cols) shape.
         {
-            FieldMatrixd unit_length_scale(1, sexpat_cov_func->getConfInfo().n_pt);
+            FieldMatrixd unit_length_scale(1,
+                                           sexpat_cov_func->getConfInfo().n_pt);
             unit_length_scale.setOnes();
             aux::Distance distance_calc;
             std::vector<FieldMatrixd> dist_pt;
@@ -358,10 +357,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                 TrainingKernelGeometryBlock b;
                 b.block_n = ds1(0, 0);
                 b.block_m = ds1(0, 0);
-                b.derivative_options =
-                    OptionsForGradCalculation::D1 |
-                    OptionsForGradCalculation::D2 |
-                    OptionsForGradCalculation::D12;
+                b.derivative_options = OptionsForGradCalculation::D1 |
+                                       OptionsForGradCalculation::D2 |
+                                       OptionsForGradCalculation::D12;
                 if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                         x_loc_1_rows, x_loc_1_cols, b.derivative_options, ds1,
                         ds1, b.geometry)) {
@@ -381,10 +379,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     TrainingKernelGeometryBlock b;
                     b.block_n = ds1(0, 0);
                     b.block_m = ds2(0, 0);
-                    b.derivative_options =
-                        OptionsForGradCalculation::D1 |
-                        OptionsForGradCalculation::D2 |
-                        OptionsForGradCalculation::D12;
+                    b.derivative_options = OptionsForGradCalculation::D1 |
+                                           OptionsForGradCalculation::D2 |
+                                           OptionsForGradCalculation::D12;
                     if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                             x_loc_1_rows, x_loc_2_cols, b.derivative_options,
                             ds1, ds2, b.geometry)) {
@@ -396,10 +393,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     TrainingKernelGeometryBlock b;
                     b.block_n = ds2(0, 0);
                     b.block_m = ds1(0, 0);
-                    b.derivative_options =
-                        OptionsForGradCalculation::D1 |
-                        OptionsForGradCalculation::D2 |
-                        OptionsForGradCalculation::D12;
+                    b.derivative_options = OptionsForGradCalculation::D1 |
+                                           OptionsForGradCalculation::D2 |
+                                           OptionsForGradCalculation::D12;
                     if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
                             x_loc_2_rows, x_loc_1_cols, b.derivative_options,
                             ds2, ds1, b.geometry)) {
@@ -482,8 +478,8 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
                 _st.is_root() ? EigenMatrix::Zero(n, n) : EigenMatrix();
             MPI_Reduce(cov_matrix.data(),
                        _st.is_root() ? root_cov.data() : nullptr,
-                       static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
-                       MPI_SUM, 0, MPI_COMM_WORLD);
+                       static_cast<int>(cov_matrix.size()), MPI_DOUBLE, MPI_SUM,
+                       0, MPI_COMM_WORLD);
 
             if (_st.is_root()) {
                 FieldMatrixd C_lik;
@@ -551,10 +547,9 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     if (_st.nprocs() > 1) {
         EigenMatrix root_cov =
             _st.is_root() ? EigenMatrix::Zero(n, n) : EigenMatrix();
-        MPI_Reduce(cov_matrix.data(),
-                   _st.is_root() ? root_cov.data() : nullptr,
-                   static_cast<int>(cov_matrix.size()), MPI_DOUBLE, MPI_SUM,
-                   0, MPI_COMM_WORLD);
+        MPI_Reduce(cov_matrix.data(), _st.is_root() ? root_cov.data() : nullptr,
+                   static_cast<int>(cov_matrix.size()), MPI_DOUBLE, MPI_SUM, 0,
+                   MPI_COMM_WORLD);
         if (_st.is_root()) {
             FieldMatrixd C_lik;
             lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
@@ -618,9 +613,8 @@ void GaussianProcessRegression::evaluateCovarianceMatrix(
 
 #ifdef GPR_LINALG_SCALAPACK
 void GaussianProcessRegression::assembleCrossCovarianceDistributed(
-    const EigenMatrix& x1, const EigenMatrix& x2,
-    const Eigen::VectorXd& x1_ind, const Eigen::VectorXd& x2_ind,
-    std::vector<double>& cov_dist, int* desc)
+    const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
+    const Eigen::VectorXd& x2_ind, std::vector<double>& cov_dist, int* desc)
 {
     auto& st = linalg::ScalapackState::instance();
     st.initialize(static_cast<int>(x1_ind.maxCoeff()) + 1);
@@ -628,8 +622,9 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     const int m = static_cast<int>(x1.rows());
     const int n = static_cast<int>(x2.rows());
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
-    gpr::assertMsg(tile_size > 0 && m % tile_size == 0 && n % tile_size == 0,
-                   "ScaLAPACK cross-covariance assembly requires aligned blocks");
+    gpr::assertMsg(
+        tile_size > 0 && m % tile_size == 0 && n % tile_size == 0,
+        "ScaLAPACK cross-covariance assembly requires aligned blocks");
 
     st.make_desc(m, n, desc);
     const int local_rows = st.local_rows(m);
@@ -664,16 +659,13 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
             addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
                                        tile_ind2, tile_cov);
 
-            const int local_row_start =
-                st.local_index_for_global(row_start, st.block_size(),
-                                          st.myrow(), st.nprow());
-            const int local_col_start =
-                st.local_index_for_global(col_start, st.block_size(),
-                                          st.mycol(), st.npcol());
+            const int local_row_start = st.local_index_for_global(
+                row_start, st.block_size(), st.myrow(), st.nprow());
+            const int local_col_start = st.local_index_for_global(
+                col_start, st.block_size(), st.mycol(), st.npcol());
             for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
                 const size_t col_offset =
-                    static_cast<size_t>(local_col_start + local_j) *
-                    local_rows;
+                    static_cast<size_t>(local_col_start + local_j) * local_rows;
                 for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
                     cov_dist[static_cast<size_t>(local_row_start + local_i) +
                              col_offset] = tile_cov(local_i, local_j);

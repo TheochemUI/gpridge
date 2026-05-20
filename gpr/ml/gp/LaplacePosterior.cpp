@@ -742,8 +742,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 if (!factor_contributes(factor)) continue;
                 const bool owns_factor =
                     laplace_mpi_size <= 1 ||
-                    static_cast<int>(k % static_cast<std::size_t>(
-                                             laplace_mpi_size)) ==
+                    static_cast<int>(
+                        k % static_cast<std::size_t>(laplace_mpi_size)) ==
                         laplace_mpi_rank;
                 if (!owns_factor) {
                     if (factor_mean_vectors != nullptr) {

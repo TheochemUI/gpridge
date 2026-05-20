@@ -35,9 +35,15 @@ void setPluginPath(std::string path);
 
 #else
 
-[[nodiscard]] inline bool compiled() noexcept { return false; }
+[[nodiscard]] inline bool compiled() noexcept
+{
+    return false;
+}
 
-[[nodiscard]] inline bool available() noexcept { return false; }
+[[nodiscard]] inline bool available() noexcept
+{
+    return false;
+}
 
 inline void setPluginPath(std::string path)
 {

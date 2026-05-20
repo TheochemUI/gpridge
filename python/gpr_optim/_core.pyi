@@ -16,7 +16,6 @@ from typing import Any
 import numpy as np
 from numpy.typing import NDArray
 
-
 # ---------- Enums ----------------------------------------------------
 
 class DistanceMetricType(IntEnum):
@@ -49,7 +48,6 @@ class HyperparameterOptimizationMode(IntEnum):
     SCG: HyperparameterOptimizationMode
     INLA: HyperparameterOptimizationMode
 
-
 # ---------- Containers ----------------------------------------------
 
 class Observation:
@@ -80,7 +78,6 @@ class AtomsConfiguration:
     def clear(self) -> None: ...
     def count_moving_atoms(self) -> int: ...
 
-
 # ---------- Priors ---------------------------------------------------
 
 class PriorBase:
@@ -100,7 +97,6 @@ class PriorSqrtt(PriorBase): ...
 class PriorUnif(PriorBase): ...
 class PriorLogUnif(PriorBase): ...
 
-
 # ---------- Potential plumbing --------------------------------------
 
 ForceFn = Callable[
@@ -113,7 +109,6 @@ class PotentialWrapper:
     returns (forces, energy) for a given (positions, atomic_nrs, box)."""
 
     def __init__(self, fn: ForceFn) -> None: ...
-
 
 # ---------- Core models ---------------------------------------------
 
@@ -187,7 +182,6 @@ class StudentTProcessRegression(GaussianProcessRegression):
     def get_hyperprior_b(self) -> float: ...
     def get_tp_prefactor(self) -> float: ...
 
-
 # ---------- Drivers --------------------------------------------------
 
 class AtomicDimer:
@@ -204,7 +198,6 @@ class AtomicDimer:
     def run(self) -> int: ...
     def set_profile_dimer_times(self, on: bool) -> None: ...
     def get_profile_dimer_times(self) -> bool: ...
-
 
 # ---------- Module-level helpers ------------------------------------
 

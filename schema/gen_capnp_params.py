@@ -167,12 +167,8 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         params.gpr.gpSigma2 = cfg.get("gpSigma2", 0.0)
         params.gpr.jitterSigma2 = cfg.get("jitterSigma2", 0.0)
         params.gpr.noiseSigma2 = cfg.get("noiseSigma2", 0.0)
-        params.gpr.useAlphaKPredictMean = cfg.get(
-            "useAlphaKPredictMean", True
-        )
-        params.gpr.useAlphaKLaplaceMean = cfg.get(
-            "useAlphaKLaplaceMean", True
-        )
+        params.gpr.useAlphaKPredictMean = cfg.get("useAlphaKPredictMean", True)
+        params.gpr.useAlphaKLaplaceMean = cfg.get("useAlphaKLaplaceMean", True)
         params.gpr.skipScgThreshold = cfg.get("skipScgThreshold", 0.0)
         params.gpr.useTrainingGeometryHandle = cfg.get(
             "useTrainingGeometryHandle", True
@@ -181,9 +177,7 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         params.gpr.profileEnergySplit = cfg.get("profileEnergySplit", False)
         params.gpr.profileGradientSplit = cfg.get("profileGradientSplit", False)
         params.gpr.logTrainingGeometry = cfg.get("logTrainingGeometry", False)
-        params.gpr.logRankBlockCholesky = cfg.get(
-            "logRankBlockCholesky", False
-        )
+        params.gpr.logRankBlockCholesky = cfg.get("logRankBlockCholesky", False)
         if "prior" in cfg:
             params.gpr.prior.mu = cfg["prior"].get("mu", 0.0)
             params.gpr.prior.nu = cfg["prior"].get("nu", 0.0)
@@ -226,9 +220,7 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
 
     if "linearAlgebra" in config:
         cfg = config["linearAlgebra"]
-        params.linearAlgebra.scalapackBlockSize = cfg.get(
-            "scalapackBlockSize", 0
-        )
+        params.linearAlgebra.scalapackBlockSize = cfg.get("scalapackBlockSize", 0)
         params.linearAlgebra.scalapackNprow = cfg.get("scalapackNprow", 0)
         params.linearAlgebra.cutlassPluginPath = cfg.get("cutlassPluginPath", "")
 

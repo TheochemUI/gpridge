@@ -19,10 +19,10 @@
 #include <cstdint>
 #include <deque>
 #include <limits>
+#include <map>
 #include <memory>
 #include <string>
 #include <type_traits>
-#include <map>
 #include <utility>
 #include <vector>
 
@@ -97,8 +97,8 @@ struct TrainingKernelGeometrySubset {
         n_cols = 0;
         valid = false;
     }
-    [[nodiscard]] const TrainingKernelGeometryBlock* find(
-        Index_t block_n, Index_t block_m) const
+    [[nodiscard]] const TrainingKernelGeometryBlock* find(Index_t block_n,
+                                                          Index_t block_m) const
     {
         auto it = block_index_by_nm.find({block_n, block_m});
         if (it == block_index_by_nm.end()) return nullptr;
@@ -150,8 +150,8 @@ struct TrainingKernelGeometry {
         cols_rows.clear();
         has_per_rank_subset = false;
     }
-    [[nodiscard]] const TrainingKernelGeometryBlock* find(
-        Index_t block_n, Index_t block_m) const
+    [[nodiscard]] const TrainingKernelGeometryBlock* find(Index_t block_n,
+                                                          Index_t block_m) const
     {
         auto it = block_index_by_nm.find({block_n, block_m});
         if (it == block_index_by_nm.end()) return nullptr;
@@ -273,8 +273,7 @@ public:
             gp_.current_training_kernel_geometry_ = nullptr;
         }
         TrainingGeometryGuard(const TrainingGeometryGuard&) = delete;
-        TrainingGeometryGuard& operator=(const TrainingGeometryGuard&) =
-            delete;
+        TrainingGeometryGuard& operator=(const TrainingGeometryGuard&) = delete;
 
     private:
         GaussianProcessRegression& gp_;
@@ -305,8 +304,7 @@ public:
     /// when the shift is below the configured threshold. Returns +infinity
     /// when no usable Laplace Hessian is cached.
     [[nodiscard]] double computeLaplaceSkipScgShiftNorm(
-        const EigenMatrix& opt_R_matrix,
-        const Eigen::VectorXd& opt_R_indices,
+        const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
         const Eigen::VectorXd& opt_y);
 
     /**
@@ -943,8 +941,8 @@ private:
     bool tryIncrementalCholeskyAppend(const EigenMatrix& x,
                                       const Eigen::VectorXd& x_ind);
 #ifdef GPR_LINALG_SCALAPACK
-    bool tryIncrementalCholeskyAppendScalapack(
-        const EigenMatrix& x, const Eigen::VectorXd& x_ind);
+    bool tryIncrementalCholeskyAppendScalapack(const EigenMatrix& x,
+                                               const Eigen::VectorXd& x_ind);
 #endif
     void updateIncrementalCholeskyCache(const EigenMatrix& x,
                                         const Eigen::VectorXd& x_ind,
