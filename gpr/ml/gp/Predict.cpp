@@ -38,6 +38,7 @@ namespace gpr {
 
 namespace {
 
+#ifdef GPR_LINALG_SCALAPACK
 struct PredictProfile {
     std::atomic<long long> nanos_total{0};
     std::atomic<long long> nanos_const{0};
@@ -61,6 +62,7 @@ PredictProfile& predict_profile()
     static PredictProfile pp;
     return pp;
 }
+#endif
 
 }  // namespace
 

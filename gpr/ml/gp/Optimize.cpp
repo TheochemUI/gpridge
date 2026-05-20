@@ -447,12 +447,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
     aux::AuxiliaryFunctionality aux_func;
-    aux::Distance distance;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
-    FieldMatrixd dist;
-    FieldMatrixd unit_lengthscale(1, 1);
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
                                                    opt_R_matrix, opt_R_indices);
@@ -468,20 +465,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         parameters_cf(0) = std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
     }
 
-    unit_lengthscale.setConstant(1.0);
-    distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
-                     unit_lengthscale, dist);
-    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
-    const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
-    // Drop the lengthscale lower-barrier interior-point penalty: the
-    // half-Student-t(4, 1) prior on each log-lengthscale in SCG.inl
-    // is the principled weakly-informative regulariser (Koistinen
-    // 2017/2019), and the SCG Cholesky-rescue path (incremental
-    // jitter in decomposeCovarianceMatrix) handles the rare
-    // numerical collapse at very small ell that the floor used to
-    // catch. Removing the floor closes the only double-counting
-    // path between SCG.inl's Bayesian additions and the legacy
-    // interior-point machinery.
+    // Lengthscale regularisation lives in SCG.inl as a half-Student-t(4, 1)
+    // prior on each log-lengthscale. The incremental-jitter Cholesky rescue
+    // path handles non-positive-definite kernels without an additional
+    // interior-point floor.
     scg_opt_settings.use_tail_lower_barrier = false;
     scg_opt_settings.tail_lower_barrier =
         -std::numeric_limits<double>::infinity();

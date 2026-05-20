@@ -190,6 +190,9 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     const Eigen::VectorXd& ind_Ddim2, const Eigen::VectorXd& uDdim2,
     CovFunc& cov_func, EigenMatrix& Ktemp, bool do_reduce) const
 {
+#ifndef GPR_LINALG_SCALAPACK
+    (void)do_reduce;
+#endif
     // PERF: For both sexpat and const functions the same matrices x1/x2 and
     // vectors ind_Ddim/ind_Ddim2 are passed. The coordinate extraction is
     // therefore redundant and repeated inside the loop. Optimization possible:
@@ -1299,6 +1302,9 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& direction,
     EigenMatrix& first, EigenMatrix& second, bool serial_per_rank) const
 {
+#ifndef GPR_LINALG_SCALAPACK
+    (void)serial_per_rank;
+#endif
     FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
     FieldMatrixIdx dims1, dims2;
     FieldMatrixd block_first, block_second;
