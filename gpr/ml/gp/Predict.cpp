@@ -14,7 +14,6 @@
 #endif
 
 #include "../../auxiliary/AdditionalFunctionality.h"
-#include "DenseCholeskyOps.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -71,12 +70,6 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
-#ifdef GPR_LINALG_SCALAPACK
-    if (!training_cholesky_is_distributed_) {
-        a = gp_dense::backSolve(L, b);
-        return;
-    }
-#endif
     a = linalg::back_solve(L, b);
 }
 
@@ -205,12 +198,6 @@ void GaussianProcessRegression::calculateMeanPrediction(
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
-#ifdef GPR_LINALG_SCALAPACK
-    if (!training_cholesky_is_distributed_) {
-        b = gp_dense::forwardSolve(L, y_perm);
-        return;
-    }
-#endif
     b = linalg::forward_solve(L, y_perm);
 }
 

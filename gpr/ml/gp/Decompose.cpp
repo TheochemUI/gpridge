@@ -6,11 +6,10 @@
 // decomposeCovarianceMatrixScalapack drives the distributed pdpotrf
 // path via build_distributed_covariance + cholesky_distributed;
 // decomposeCovarianceMatrix is the dispatcher that selects between
-// the ScaLAPACK distributed and Eigen serial paths.
+// the tiled ScaLAPACK path and the root-assembled ScaLAPACK path.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
-#include "DenseCholeskyOps.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -31,32 +30,6 @@
 
 namespace gpr {
 
-namespace {
-
-#ifdef GPR_LINALG_SCALAPACK
-bool shouldUseDistributedCholesky(const linalg::ScalapackState& st,
-                                  const Index_t n_obs)
-{
-    if (st.nprocs() <= 1) return true;
-
-    const Index_t process_columns =
-        static_cast<Index_t>(std::max(1, st.npcol()));
-    const Index_t process_rows =
-        static_cast<Index_t>(std::max(1, st.nprow()));
-    const Index_t active_process_rows = std::min(n_obs, process_rows);
-    const Index_t active_process_columns = std::min(n_obs, process_columns);
-    const Index_t active_processes =
-        active_process_rows * active_process_columns;
-
-    if (active_processes < static_cast<Index_t>(st.nprocs())) return false;
-
-    const Index_t min_tiles_per_process_column = 2;
-    return n_obs >= min_tiles_per_process_column * process_columns;
-}
-#endif
-
-}  // namespace
-
 #ifdef GPR_LINALG_SCALAPACK
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
@@ -74,9 +47,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     }
 
     const Index_t n_obs = static_cast<Index_t>(n) / tile_size;
-    if (!shouldUseDistributedCholesky(st, n_obs)) {
-        return false;
-    }
 
     const int local_rows = st.local_rows(n);
     const EigenMatrix x_tiled = permuteTrainingRows(x);
@@ -601,15 +571,14 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
 
-    auto dense_fallback = [&]() {
+    auto root_assembled_scalapack = [&]() {
         auto& st = linalg::ScalapackState::instance();
         st.invalidate_L();
         st.invalidate_inv();
         training_cholesky_is_distributed_ = false;
         incremental_cholesky_cache_valid_ = false;
 
-        evaluateTrainingCovarianceMatrix(x, x_ind, C,
-                                         /*serial_per_rank=*/true);
+        evaluateTrainingCovarianceMatrix(x, x_ind, C);
         if (hasTrainingPermutation())
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
         if (jitter_sigma2 > 0.) {
@@ -626,18 +595,26 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             }
         }
 
-        if (gp_dense::cholesky(C, L)) return true;
+        if (linalg::cholesky(C, L)) {
+            C.resize(0, 0);
+            training_cholesky_is_distributed_ = true;
+            return true;
+        }
 
         double rescue_jitter = std::max(jitter_sigma2, 1e-10);
         for (int attempt = 0; attempt < 5; ++attempt) {
-            evaluateTrainingCovarianceMatrix(x, x_ind, C,
-                                             /*serial_per_rank=*/true);
+            evaluateTrainingCovarianceMatrix(x, x_ind, C);
             if (hasTrainingPermutation())
                 C = gpr::permuteSymmetricMatrix(C, training_permutation_);
             C.diagonal().array() += rescue_jitter;
-            if (gp_dense::cholesky(C, L)) return true;
+            if (linalg::cholesky(C, L)) {
+                C.resize(0, 0);
+                training_cholesky_is_distributed_ = true;
+                return true;
+            }
             rescue_jitter *= 10.0;
         }
+        training_cholesky_is_distributed_ = false;
         return false;
     };
 
@@ -651,7 +628,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
-    return dense_fallback();
+    return root_assembled_scalapack();
 #else
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
