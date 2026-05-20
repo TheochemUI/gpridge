@@ -64,7 +64,7 @@ class GPNEB:
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
-        dimer_variance_tau_rel: float = 1e-4,
+        dimer_variance_tau_rel: float = 0.0,
         dimer_variance_tau_abs: float = 0.0,
         dimer_imspe_soft_threshold: float = 0.0,
     ):

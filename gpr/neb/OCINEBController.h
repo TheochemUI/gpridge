@@ -154,18 +154,22 @@ struct OCINEBConfig {
     double max_burst_displacement = -1.0;
 
     /// Dimer posterior-variance acceptance gate, expressed as a
-    /// fraction of the GP signal variance (magnSigma2). When a dimer
-    /// outer phase queries the true potential, the gate first probes
-    /// the posterior variance at the candidate; if it is below
-    /// ~dimer_variance_tau_rel * magnSigma2(now)~ the GP is confident
-    /// enough that the GP mean replaces the oracle call. This is the
-    /// primary fix for dimer thrashing -- without it every dimer
-    /// outer phase fires an oracle call regardless of GP confidence.
-    /// System-adaptive: magnSigma2 is re-fit each outer iteration so
-    /// the same relative knob works across systems. Default 1e-4
-    /// (posterior std < 1% of signal std triggers the GP-only
-    /// branch). 0 disables the relative gate.
-    double dimer_variance_tau_rel = 1e-4;
+    /// fraction of the GP signal variance (magnSigma2). When > 0, a
+    /// dimer outer phase that would query the true potential first
+    /// probes the posterior variance at the candidate; if it is below
+    /// ~dimer_variance_tau_rel * magnSigma2(now)~ the GP mean replaces
+    /// the oracle call.
+    ///
+    /// OFF by default (0). An A/B over baker_02_hcch /
+    /// baker_13_hf_abstraction showed posterior energy-variance is a
+    /// poor signal for the dimer-call decision: a low-variance
+    /// near-saddle query still harvests a gradient row that sharpens
+    /// the GP curvature, which the energy-variance does not see.
+    /// Gating at 1e-4 cut a productive 21-call/1-burst 02_hcch run to
+    /// 4-call/4-burst and raised total oracle-to-convergence 38 -> 51.
+    /// The knob is retained for callers that want it; the default
+    /// leaves the dimer free to sample.
+    double dimer_variance_tau_rel = 0.0;
 
     /// Absolute dimer posterior-variance gate (eV^2). Takes
     /// precedence over ~dimer_variance_tau_rel~ when > 0. Default 0
