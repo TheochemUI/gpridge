@@ -250,26 +250,24 @@ class GPNEB:
         )
 
         t0 = time.time()
-        if self.use_mmf:
-            # OCINEB: GP-NEB with the interleaved MMF dimer-burst
-            # phase. Without this the dimer never engages and the
-            # chain plateaus just above the force tolerance.
-            from gpr_optim._core import OCINEBConfig, run_ocineb
-            oci_cfg = OCINEBConfig()
-            oci_cfg.use_mmf = True
-            oci_cfg.force_tolerance = float(fmax)
-            oci = run_ocineb(
-                _oracle, R_initial, R_final, self.n_intermediate, cfg,
-                oci_cfg, gp_params, ac,
-            )
-            result = oci.neb_result
-            self.dimer_oracle_calls = int(oci.dimer_oracle_calls)
-            self.mmf_bursts = int(oci.mmf_bursts)
-        else:
-            result = gp_neb(
-                _oracle, R_initial, R_final, self.n_intermediate, cfg,
-                gp_params, ac,
-            )
+        # Always run through run_ocineb: it carries the
+        # ActiveLearningSession that owns the per-image GPs. The
+        # per-image GP is the production design -- it is what lets a
+        # dense chain converge (the no-session gp_neb path kinks at
+        # high image count). use_mmf only gates whether the dimer
+        # burst phase fires on top; the per-image GP machinery is
+        # active either way.
+        from gpr_optim._core import OCINEBConfig, run_ocineb
+        oci_cfg = OCINEBConfig()
+        oci_cfg.use_mmf = bool(self.use_mmf)
+        oci_cfg.force_tolerance = float(fmax)
+        oci = run_ocineb(
+            _oracle, R_initial, R_final, self.n_intermediate, cfg,
+            oci_cfg, gp_params, ac,
+        )
+        result = oci.neb_result
+        self.dimer_oracle_calls = int(oci.dimer_oracle_calls)
+        self.mmf_bursts = int(oci.mmf_bursts)
         self.elapsed_s = time.time() - t0
 
         # Push relaxed geometries back into self.images
