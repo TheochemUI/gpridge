@@ -78,17 +78,16 @@ struct OCINEBConfig {
     /// the first MMF-eligible NEB outer iter. Default 3.0.
     double trigger_factor = 3.0;
 
-    /// Max dimer iters per MMF burst. Default 6. An MMF burst
-    /// REFINES a near-saddle climbing image -- it is not a
-    /// from-scratch saddle search. The dimer oracles ~once per
-    /// iteration (the per-image GP is data-starved at burst start),
-    /// so a 20-step budget spends ~20 oracle calls and, when the
-    /// burst does not converge, the whole walk is discarded
-    /// (MaxIterations restores the pre-burst CI). 6 steps cap the
-    /// wasted-burst cost; if the dimer cannot refine the saddle in
-    /// 6 steps the chain was not ready and MMF re-fires on a later
-    /// outer iter once the NEB loop has relaxed further.
-    long max_steps = 6;
+    /// Max dimer iters per MMF burst. Default 20. The dimer needs
+    /// enough steps to BOTH rotate its axis onto the
+    /// negative-curvature mode AND translate to the saddle; a budget
+    /// of ~6 was empirically too small (the burst spent all its
+    /// steps rotating and never translated, so the saddle force did
+    /// not move). The 23-dimer-call burst in the attempt-25 vault
+    /// run is the working reference -- each dimer oracle call is a
+    /// genuine PES sample harvested into the session training set,
+    /// so a burst that runs longer is sampling, not wasting.
+    long max_steps = 20;
 
     /// Number of consecutive NEB outer iters the CI image must
     /// stay on the same index BEFORE MMF can fire (eOn's
@@ -108,11 +107,10 @@ struct OCINEBConfig {
     double force_tolerance = 0.05;
 
     /// Per-burst dimer outer-iter cap (passes through to
-    /// AtomicDimer's ~num_bigiter~). Default 4: an MMF burst
-    /// refines a near-saddle CI, so it needs a refinement-sized
-    /// phase budget, not the from-scratch saddle-search budget of
-    /// the standalone dimer. See ~max_steps~.
-    int dimer_max_phases = 4;
+    /// AtomicDimer's ~num_bigiter~). Default 20: the dimer needs a
+    /// real phase budget to rotate + translate to the saddle. See
+    /// ~max_steps~.
+    int dimer_max_phases = 20;
 
     /// Per-burst dimer inner-iter cap (passes through to
     /// AtomicDimer's ~num_iter~). Default 25.
