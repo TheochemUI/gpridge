@@ -84,6 +84,37 @@ def test_trace_cholesky_operator_matches_inverse_trace_symbolically():
     assert sp.simplify(inverse_trace - solve_trace) == 0
 
 
+def test_cached_lower_triangle_symmetric_trace_matches_dense_symbolically():
+    """Lower-triangle inverse storage is enough for trace(invC * dK)."""
+    a00, a10, a11, a20, a21, a22 = sp.symbols("a00 a10 a11 a20 a21 a22")
+    d00, d10, d11, d20, d21, d22 = sp.symbols("d00 d10 d11 d20 d21 d22")
+
+    inv_c = sp.Matrix(
+        [
+            [a00, a10, a20],
+            [a10, a11, a21],
+            [a20, a21, a22],
+        ]
+    )
+    dk = sp.Matrix(
+        [
+            [d00, d10, d20],
+            [d10, d11, d21],
+            [d20, d21, d22],
+        ]
+    )
+
+    dense = sp.trace(inv_c * dk)
+    lower = (
+        a00 * d00
+        + a11 * d11
+        + a22 * d22
+        + 2 * (a10 * d10 + a20 * d20 + a21 * d21)
+    )
+
+    assert sp.simplify(dense - lower) == 0
+
+
 def test_quadratic_block_contraction_matches_dense_formula_symbolically():
     """Sum of block vector contractions equals b^T dK b exactly."""
     p = sp.Matrix([[sp.Symbol("p00"), sp.Symbol("p01")],
