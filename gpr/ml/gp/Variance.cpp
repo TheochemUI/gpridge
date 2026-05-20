@@ -8,6 +8,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
+#include "DenseCholeskyOps.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
@@ -140,7 +141,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         for (Index_t r = 0; r < mod_rows; ++r)
             VarEG_R(q_perm[r]) = VarEG_perm(r);
     } else {
-        VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
+        VarEG_R =
+            V - gp_dense::forwardSolveMatColwiseSquaredNorm(L, KK);
     }
 #else
     VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
@@ -240,7 +242,7 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
         evaluateCovarianceMatrix(R_matrix, R_q, R_indices, R_q_ind, KK,
                                  /*serial_per_rank=*/true);
         if (hasTrainingPermutation()) KK = permuteTrainingRows(KK);
-        EigenMatrix Y = linalg::forward_solve_mat(L, KK);
+        EigenMatrix Y = gp_dense::forwardSolveMat(L, KK);
         M = Y.transpose() * Y;
     }
 #else
