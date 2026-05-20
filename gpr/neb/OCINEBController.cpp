@@ -373,37 +373,66 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     }
 
-    // ---- Status decision (mirror eOn runDimer) ----
-    const double eigenvalue = dimer.getFinalCurvature();
+    // ---- Recovery configuration from the dimer trajectory history --
+    // OCI-NEB (Goswami et al.): a burst that converged to the saddle
+    // writes that converged configuration back and caches its mode.
+    // A burst that did NOT converge -- the alignment criterion aborted
+    // it, or it exhausted the N_mmf step budget -- advances the
+    // climbing image to the configuration with the most negative
+    // curvature found anywhere along the dimer trajectory, recovered
+    // from the per-phase history. A trajectory that never found a
+    // negative-curvature mode never approached a saddle: restore.
     Eigen::VectorXd dimer_final_pos = dimer.getFinalCoordOfMidPoint();
     gpr::Coord final_orient_coord = dimer.getFinalOrientation();
     const Eigen::VectorXd finalMode =
         final_orient_coord.cols() > 0
             ? coordToFlat(final_orient_coord).normalized()
             : Eigen::VectorXd();
-
     Eigen::VectorXd currentTangent = path.tangentAt(ci_image_idx).normalized();
     result.alignment =
         (finalMode.size() == currentTangent.size() && finalMode.size() > 0)
             ? std::abs(finalMode.dot(currentTangent))
             : 0.0;
 
-    // Displacement-cap check: if the dimer walked further than
-    // cfg_.max_burst_displacement from the pre-burst CI position,
-    // it landed in a different basin (not a refinement of the
-    // current saddle). Treat as Skipped + restore.
-    const double burst_displacement =
-        (dimer_final_pos.size() == savedPositions.size() &&
-         dimer_final_pos.size() > 0)
-            ? (dimer_final_pos - savedPositions).norm()
-            : 0.0;
-    const bool walked_too_far =
-        (cfg_.max_burst_displacement > 0.0 &&
-         burst_displacement > cfg_.max_burst_displacement);
+    const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+    const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
 
-    if (eigenvalue > 0.0) {
-        // PositiveCurvature: CI was a minimum, not a saddle.
-        // Restore the pre-MMF position; do NOT cache the mode.
+    // Scan the dimer trajectory for the most-negative-curvature phase.
+    const std::vector<atmd::AtomicDimer::DimerPhaseRecord>& history =
+        dimer.getPhaseHistory();
+    int best_phase = -1;
+    double best_curv = std::numeric_limits<double>::infinity();
+    for (int h = 0; h < static_cast<int>(history.size()); ++h) {
+        if (std::isfinite(history[h].curvature) &&
+            history[h].curvature < best_curv) {
+            best_curv = history[h].curvature;
+            best_phase = h;
+        }
+    }
+    const bool found_saddle_mode = (best_phase >= 0 && best_curv < 0.0);
+    const bool hit_step_budget =
+        dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps);
+
+    if (dimer.getConverged()) {
+        // Helped: the dimer reached the saddle-force criterion. Write
+        // the converged configuration back and cache the mode.
+        cached_mode_ = finalMode;
+        has_cached_mode_ = true;
+        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        path.image(ci_image_idx).positions = dimer_final_pos;
+        path.image(ci_image_idx).energy = dimer.getFinalEnergy() + e0;
+        path.image(ci_image_idx).gradient = g_final;
+        path.image(ci_image_idx).evaluated = true;
+        result.newForce = g_final.norm();
+        result.status = MMFStatus::Helped;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
+                      << "converged to saddle (force " << pre_force << " -> "
+                      << result.newForce << ")" << std::endl;
+        }
+    } else if (!found_saddle_mode) {
+        // PositiveCurvature: no negative-curvature mode anywhere along
+        // the trajectory -- the CI never approached a saddle. Restore.
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
@@ -411,134 +440,53 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce = pre_force;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: PositiveCurvature "
-                      << "(eig=" << eigenvalue << "), restored CI position"
-                      << std::endl;
-        }
-    } else if (walked_too_far) {
-        path.image(ci_image_idx).positions = savedPositions;
-        path.image(ci_image_idx).evaluated = true;
-        has_cached_mode_ = false;
-        result.status = MMFStatus::Skipped;
-        result.newForce = pre_force;
-        if (isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: walked too far ("
-                      << burst_displacement << " > "
-                      << cfg_.max_burst_displacement
-                      << " A), restored CI position" << std::endl;
-        }
-    } else if (dimer.getIterations() >=
-               static_cast<gpr::Index_t>(cfg_.max_steps)) {
-        // MaxIterations: dimer exhausted its step budget without
-        // satisfying the convergence criterion. The trajectory may have
-        // walked far from ~savedPositions~ along a poorly-conditioned
-        // mode (observed: 4.45 -> 4538.21 eV/A final force, surrogate
-        // barrier inflating to 55 eV).
-        //
-        // Whether to keep the partial walk depends on the final force.
-        // The legacy behaviour unconditionally restored the pre-burst
-        // CI -- discarding every oracle call of a burst that did make
-        // partial progress toward the saddle. When
-        // cfg_.keep_force_improving_burst is set (default) and the
-        // dimer's final force is strictly below the pre-burst force,
-        // the burst's geometry IS progress: keep it. The
-        // force-explosion case the restore guards against has a final
-        // force far ABOVE pre_force, so it still restores.
-        const Eigen::VectorXd g_final_maxiter = dimer.getFinalForceAtMidPoint();
-        const double final_force_maxiter =
-            (g_final_maxiter.size() > 0)
-                ? g_final_maxiter.norm()
-                : std::numeric_limits<double>::infinity();
-        const bool keep_partial = cfg_.keep_force_improving_burst &&
-                                  std::isfinite(final_force_maxiter) &&
-                                  final_force_maxiter < pre_force;
-        result.status = MMFStatus::MaxIterations;
-        if (keep_partial) {
-            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-            path.image(ci_image_idx).positions = dimer_final_pos;
-            path.image(ci_image_idx).energy = dimer.getFinalEnergy() + e0;
-            path.image(ci_image_idx).gradient = g_final_maxiter;
-            path.image(ci_image_idx).evaluated = true;
-            has_cached_mode_ = false;
-            result.newForce = final_force_maxiter;
-            if (isRank0()) {
-                std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
-                          << dimer.getIterations() << " >= " << cfg_.max_steps
-                          << "), kept partial refinement "
-                          << "(force " << pre_force << " -> "
-                          << final_force_maxiter << ")" << std::endl;
-            }
-        } else {
-            path.image(ci_image_idx).positions = savedPositions;
-            path.image(ci_image_idx).evaluated = true;
-            has_cached_mode_ = false;
-            result.newForce = pre_force;
-            if (isRank0()) {
-                std::cout << "[ocineb] burst @ outer hook: MaxIterations ("
-                          << dimer.getIterations() << " >= " << cfg_.max_steps
-                          << "), restored CI position "
-                          << "(force not improved: " << pre_force << " -> "
-                          << final_force_maxiter << ")" << std::endl;
-            }
-        }
-    } else if (result.alignment < cfg_.angle_tol) {
-        // Alignment failure (OCI-NEB termination mode): the dimer
-        // mode rotated outside ~angle_tol~ of the NEB tangent. Per
-        // the OCI-NEB algorithm the climbing image advances to the
-        // best configuration found during the search rather than
-        // discarding the burst, so keep the partial refinement when
-        // the dimer's final force improved on the pre-burst force
-        // (same keep_force_improving_burst rule as the MaxIterations
-        // mode); otherwise restore, since a worse force along a mode
-        // we no longer trust is not progress.
-        const Eigen::VectorXd g_final_align = dimer.getFinalForceAtMidPoint();
-        const double final_force_align =
-            (g_final_align.size() > 0)
-                ? g_final_align.norm()
-                : std::numeric_limits<double>::infinity();
-        const bool keep_align = cfg_.keep_force_improving_burst &&
-                                std::isfinite(final_force_align) &&
-                                final_force_align < pre_force;
-        result.status = MMFStatus::Skipped;
-        has_cached_mode_ = false;
-        if (keep_align) {
-            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-            path.image(ci_image_idx).positions = dimer_final_pos;
-            path.image(ci_image_idx).energy = dimer.getFinalEnergy() + e0;
-            path.image(ci_image_idx).gradient = g_final_align;
-            path.image(ci_image_idx).evaluated = true;
-            result.newForce = final_force_align;
-        } else {
-            path.image(ci_image_idx).positions = savedPositions;
-            path.image(ci_image_idx).evaluated = true;
-            result.newForce = pre_force;
-        }
-        if (isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: alignment drift ("
-                      << result.alignment << " < " << cfg_.angle_tol << "), "
-                      << (keep_align ? "kept partial refinement"
-                                     : "restored CI position")
-                      << " (force " << pre_force << " -> " << result.newForce
-                      << ")" << std::endl;
+                      << "(no negative mode along trajectory, min curv = "
+                      << best_curv << "), restored CI position" << std::endl;
         }
     } else {
-        // Helped: cache the mode and write the dimer's final mid-point
-        // back into the CI image. Final energy and gradient come from
-        // the dimer's converged state (the harvest above already
-        // appended the corresponding training row).
-        cached_mode_ = finalMode;
-        has_cached_mode_ = true;
-        const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-        const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-        const double e_final = dimer.getFinalEnergy() + e0;
-        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
-        path.image(ci_image_idx).positions = dimer_final_pos;
-        path.image(ci_image_idx).energy = e_final;
-        path.image(ci_image_idx).gradient = g_final;
-        path.image(ci_image_idx).evaluated = true;
-        result.newForce = g_final.norm();
-        result.status = MMFStatus::Helped;
+        // Alignment failure or step-budget exhaustion: advance the
+        // climbing image to the most-negative-curvature configuration
+        // recorded in the dimer trajectory history.
+        const atmd::AtomicDimer::DimerPhaseRecord& best = history[best_phase];
+        const Eigen::VectorXd best_pos = coordToFlat(best.position);
+        const Eigen::VectorXd best_grad = coordToFlat(best.gradient);
+        const double best_force =
+            (best_grad.size() > 0) ? best_grad.norm()
+                                   : std::numeric_limits<double>::infinity();
+        const double recov_disp =
+            (best_pos.size() == savedPositions.size() && best_pos.size() > 0)
+                ? (best_pos - savedPositions).norm()
+                : 0.0;
+        const bool recov_too_far = (cfg_.max_burst_displacement > 0.0 &&
+                                    recov_disp > cfg_.max_burst_displacement);
+        has_cached_mode_ = false;
+        result.status =
+            hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
+        if (recov_too_far || best_pos.size() != savedPositions.size()) {
+            path.image(ci_image_idx).positions = savedPositions;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = pre_force;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: recovery config "
+                          << "left the basin (" << recov_disp
+                          << " A), restored CI position" << std::endl;
+            }
+        } else {
+            path.image(ci_image_idx).positions = best_pos;
+            path.image(ci_image_idx).energy = best.energy + e0;
+            path.image(ci_image_idx).gradient = best_grad;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = best_force;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: "
+                          << (hit_step_budget ? "step-budget" : "alignment")
+                          << " termination, advanced CI to most-negative-"
+                          << "curvature phase " << best_phase << "/"
+                          << history.size() << " (curv = " << best_curv
+                          << ", force " << pre_force << " -> " << best_force
+                          << ")" << std::endl;
+            }
+        }
     }
 
     if (isRank0()) {

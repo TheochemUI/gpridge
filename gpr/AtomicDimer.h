@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "../data_types/Field.h"
 #include "../managers/io/LogManager.h"
@@ -144,6 +145,32 @@ public:
      * @brief Return final orientation of the dimer.
      */
     [[nodiscard]] inline const gpr::Coord& getFinalOrientation() const;
+
+    /**
+     * @brief One entry of the dimer trajectory history -- the
+     *        midpoint configuration and dimer curvature estimate at
+     *        the end of one relaxation phase.
+     *
+     * The OCI-NEB recovery mechanism (Goswami et al.) scans this
+     * history for the configuration with the most negative curvature
+     * when a burst terminates without converging to the saddle
+     * (alignment failure or step-budget exhaustion).
+     */
+    struct DimerPhaseRecord {
+        gpr::Coord position;     ///< midpoint coordinates (1 x D)
+        gpr::Coord gradient;     ///< true gradient at the midpoint (1 x D)
+        double energy = 0.0;     ///< true energy, relative to E_zero_level
+        double curvature = 0.0;  ///< dimer curvature estimate this phase
+    };
+
+    /**
+     * @brief Return the per-phase dimer trajectory history.
+     */
+    [[nodiscard]] const std::vector<DimerPhaseRecord>& getPhaseHistory()
+        const noexcept
+    {
+        return phase_history_;
+    }
 
     /**
      * @brief Return gpr::Coordinates of all observed points.
@@ -781,6 +808,7 @@ public:
 
 private:
     VarianceGateConfig variance_gate_{};
+    std::vector<DimerPhaseRecord> phase_history_;
     double alignment_abort_tol_ = 0.0;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
     gpr::Index_t imspe_soft_skipped_calls_ = 0;

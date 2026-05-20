@@ -1421,6 +1421,20 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             evaluateAccurateEnergyAndForce(middle_point, potential);
         }
 
+        // Record this phase in the dimer trajectory history. The
+        // OCI-NEB recovery mechanism scans this history for the
+        // most-negative-curvature configuration when a burst ends
+        // without converging to the saddle.
+        {
+            DimerPhaseRecord rec;
+            rec.position = middle_point.R;
+            rec.gradient = middle_point.G;
+            rec.energy =
+                (middle_point.E.size() > 0) ? middle_point.E(0, 0) : 0.0;
+            rec.curvature = curvature;
+            phase_history_.push_back(rec);
+        }
+
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
             final_converged_ = true;
             log_man << "Final convergence obtained after " << outer_iter + 1
@@ -1478,6 +1492,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         return;
     }
     final_converged_ = false;
+    phase_history_.clear();
 
     gpr::coord::normalizeRow(orient_init, 0);
     middle_point.R = middle_point_init.R;
