@@ -64,12 +64,30 @@ PredictProfile& predict_profile()
 }
 #endif
 
+Eigen::VectorXd denseForwardSolve(const EigenMatrix& lower,
+                                  const Eigen::VectorXd& rhs)
+{
+    return lower.triangularView<Eigen::Lower>().solve(rhs);
+}
+
+Eigen::VectorXd denseBackSolve(const EigenMatrix& lower,
+                               const Eigen::VectorXd& rhs)
+{
+    return lower.transpose().triangularView<Eigen::Upper>().solve(rhs);
+}
+
 }  // namespace
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
 {
     // This function mimics the following MATLAB code
     // a = L'\(L\[E_all;G_all(:)]);
+#ifdef GPR_LINALG_SCALAPACK
+    if (!training_cholesky_is_distributed_) {
+        a = denseBackSolve(L, b);
+        return;
+    }
+#endif
     a = linalg::back_solve(L, b);
 }
 
@@ -197,7 +215,14 @@ void GaussianProcessRegression::calculateMeanPrediction(
 {
     // This function mimics the following MATLAB code
     // b = L\[E_all;G_all(:)];
-    b = linalg::forward_solve(L, permuteTrainingVector(y));
+    const Eigen::VectorXd y_perm = permuteTrainingVector(y);
+#ifdef GPR_LINALG_SCALAPACK
+    if (!training_cholesky_is_distributed_) {
+        b = denseForwardSolve(L, y_perm);
+        return;
+    }
+#endif
+    b = linalg::forward_solve(L, y_perm);
 }
 
 void GaussianProcessRegression::calculatePotential(Observation& image1)
