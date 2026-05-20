@@ -40,9 +40,18 @@ def test_alpha_k_gates_are_public_parameters():
     for key in ("use_alpha_k_predict_mean", "use_alpha_k_laplace_mean"):
         assert key in structures
         assert key in bindings
-        assert f'"{key}": False' in api
+        assert f'"{key}": True' in api
 
-    assert "useAlphaKPredictMean" in schema
-    assert "useAlphaKLaplaceMean" in schema
+    assert "useAlphaKPredictMean @4 :Bool = true;" in schema
+    assert "useAlphaKLaplaceMean @5 :Bool = true;" in schema
     assert "getUseAlphaKPredictMean" in capnp_loader
     assert "getUseAlphaKLaplaceMean" in capnp_loader
+    assert "use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value" in (
+        ROOT / "gpr/ml/GaussianProcessRegression.cpp"
+    ).read_text()
+    assert "use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value" in (
+        ROOT / "gpr/ml/GaussianProcessRegression.cpp"
+    ).read_text()
+    stubs = (ROOT / "python/gpr_optim/_core.pyi").read_text()
+    assert "get_use_alpha_k_predict_mean" in stubs
+    assert "get_use_alpha_k_laplace_mean" in stubs

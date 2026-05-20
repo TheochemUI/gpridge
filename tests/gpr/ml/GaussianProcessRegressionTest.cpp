@@ -1247,15 +1247,10 @@ TEST_F(GaussianProcessRegressionTest,
 // and the sexpat kernel through accumulateCrossCovarianceMatVecLocal,
 // which computes per-block (D_train x D_test) matvecs into a single
 // (D + 1) * n_test output vector. The Schmitz / Chmiela alpha-K
-// refactor (vissues GPOptim-jopq + GPOptim-ukx2) introduces an
-// alternative GG-block code path gated by GPR_ALPHA_K_GG. To gate that
-// landing on bit-equivalence (not "dimer eventually converges"), this
-// fixture computes the dense reference KK^T * alpha and asserts the
-// matvec accumulator agrees within DBL_EPSILON-scaled tolerance.
-//
-// When the alpha-K paths land, extend the test to set GPR_ALPHA_K_GG
-// and re-run -- a single fixture covers both legacy and contracted
-// paths.
+// refactor (vissues GPOptim-jopq + GPOptim-ukx2) introduces a contracted
+// GG-block code path. The fixture computes the dense reference KK^T *
+// alpha and asserts the matvec accumulator agrees within
+// DBL_EPSILON-scaled tolerance.
 // =====================================================================
 
 namespace {
@@ -1316,8 +1311,7 @@ TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
     Eigen::VectorXd expected_const = KK_const.transpose() * alpha;
     Eigen::VectorXd expected = expected_sexpat + expected_const;
 
-    // Production path: per-block matvec accumulator (legacy path,
-    // bit-for-bit what calculatePotential drives).
+    // Per-block matvec accumulator.
     Eigen::VectorXd actual_sexpat = accumulateMatVecViaPublicHelper(
         *this, x1, x2, x1_ind, x2_ind, this->getSexpAtCovarianceFunction(),
         alpha);
@@ -1334,19 +1328,77 @@ TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
            "dense KK^T * alpha reference. max-abs error = "
         << err << ", tol = " << tol;
 
-    // When GPR_ALPHA_K_GG paths land (vissues GPOptim-jopq,
-    // GPOptim-ukx2), add a sub-block here that sets the env var,
-    // re-runs accumulateMatVecViaPublicHelper, and asserts the same
-    // equivalence against `expected`. The alpha-K code path is then
-    // shipped only when this test stays green for ALL setting values
-    // of the env var.
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       CalculatePotentialAlphaKMatchesBlockMatVecPath)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    this->getLikGaussian().setSigma2(1e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    this->R_matrix = x1;
+    this->R_indices = x1_ind;
+    this->energy_and_gradient.resize(x1.rows());
+    for (Eigen::Index i = 0; i < this->energy_and_gradient.size(); ++i) {
+        this->energy_and_gradient(i) =
+            0.1 + 0.07 * static_cast<double>(i) -
+            0.013 * static_cast<double>(i * i);
+    }
+    this->decomposeCovarianceMatrix(this->R_matrix, this->R_indices);
+    this->calculateMeanPrediction(this->energy_and_gradient);
+    this->calculatePosteriorMeanPrediction();
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_test_pts = x2.rows() / (D + 1);
+    ASSERT_EQ(num_test_pts * (D + 1), x2.rows());
+
+    gpr::Observation query;
+    query.R = x2.topRows(num_test_pts);
+    query.E = gpr::FieldMatrixd::Zero(num_test_pts, 1);
+    query.G = gpr::FieldMatrixd::Zero(num_test_pts, D);
+
+    this->setUseAlphaKPredictMean(false);
+    gpr::Observation block_path = query;
+    this->calculatePotential(block_path);
+
+    this->setUseAlphaKPredictMean(true);
+    gpr::Observation alpha_k_path = query;
+    this->calculatePotential(alpha_k_path);
+
+    ASSERT_EQ(alpha_k_path.E.rows(), block_path.E.rows());
+    ASSERT_EQ(alpha_k_path.E.cols(), block_path.E.cols());
+    ASSERT_EQ(alpha_k_path.G.rows(), block_path.G.rows());
+    ASSERT_EQ(alpha_k_path.G.cols(), block_path.G.cols());
+
+    const double energy_scale =
+        std::max(1.0, block_path.E.cwiseAbs().maxCoeff());
+    const double gradient_scale =
+        std::max(1.0, block_path.G.cwiseAbs().maxCoeff());
+    const double energy_tol = 1e4 * DBL_EPSILON * energy_scale;
+    const double gradient_tol = 1e4 * DBL_EPSILON * gradient_scale;
+
+    EXPECT_LE((alpha_k_path.E - block_path.E).cwiseAbs().maxCoeff(),
+              energy_tol);
+    EXPECT_LE((alpha_k_path.G - block_path.G).cwiseAbs().maxCoeff(),
+              gradient_tol);
 }
 
 // =====================================================================
 // Path 2 (predictMeanAlphaK) end-to-end correctness test (vissue
 // GPOptim-ukx2 follow-up; closes the gap noted in the verification
 // audit -- the AccumulateCrossCovMatVecMatchesDenseRef test above
-// exercises only the legacy accumulateCrossCovarianceMatVecLocal path
+// exercises only the block accumulateCrossCovarianceMatVecLocal path
 // because predictMeanAlphaK is wired in calculatePotential and
 // bypasses the accumulator entirely).
 //
@@ -1355,7 +1407,7 @@ TEST_F(GaussianProcessRegressionTest, AccumulateCrossCovMatVecMatchesDenseRef)
 // test point and compares against SexpatCF::predictMeanAlphaK
 // directly. The CuH2 fixture provides 2 moving H + 26 frozen Cu, so
 // 1 moving-moving pair + 52 moving-frozen pairs exercise both the
-// is_frozen=false and is_frozen=true branches of the new method.
+// is_frozen=false and is_frozen=true branches.
 // =====================================================================
 TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
 {

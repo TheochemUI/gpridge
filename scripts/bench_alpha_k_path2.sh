@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Alpha-K Path 2 (per-pair predict-mean alpha-K, vissue GPOptim-ukx2)
-# vs baseline. Correctness smoke on CuH2 and PETMAD MAP at np=1, then
-# strong scaling at np in {1, 2, 4, 8, 16}.
+# correctness smoke on CuH2 and PETMAD MAP at np=1, then strong scaling
+# at np in {1, 2, 4, 8, 16}.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -42,7 +42,7 @@ export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
-MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING -x GPR_PROFILE_PREDICT -x GPR_ALPHA_K_GG)
+MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING -x GPR_PROFILE_PREDICT)
 
 PETMAD_ARGS=(
     --pos      "${PETMAD_DIR}/d016_pos.con"
@@ -60,14 +60,9 @@ printf '%-22s %-14s %-4s %-12s %-8s %-14s\n' \
     | tee -a "${SUMMARY}"
 
 run_one() {
-    local sys="$1" mode="$2" np="$3" alphak="$4"
-    local tag="${sys}_${mode}_np${np}_alphak${alphak}"
+    local sys="$1" mode="$2" np="$3"
+    local tag="${sys}_${mode}_np${np}"
     local log="${LOG_DIR}/${tag}.log"
-    if [[ "${alphak}" == "1" ]]; then
-        export GPR_ALPHA_K_GG=1
-    else
-        unset GPR_ALPHA_K_GG
-    fi
     local cmd
     if [[ "${sys}" == "cuh2" ]]; then
         cmd=(mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
@@ -91,21 +86,18 @@ run_one() {
     endpoint=$(grep -aoE '^-[0-9]+\.[0-9]+' "${log}" | head -1 || echo NA)
     if [[ "${rc}" != 0 ]]; then wall="${wall}!"; fi
     printf '%-22s %-14s %-4s %-12s %-8s %-14s\n' \
-        "${sys}_alphak${alphak}" "${mode}" "${np}" "${wall}" "${n_img}" \
-        "${endpoint}" | tee -a "${SUMMARY}"
+        "${sys}" "${mode}" "${np}" "${wall}" "${n_img}" "${endpoint}" \
+        | tee -a "${SUMMARY}"
 }
 
 # Correctness smoke (np=1 only).
-run_one cuh2   map           1  0
-run_one cuh2   map           1  1
-run_one petmad map           1  0
-run_one petmad map           1  1
+run_one cuh2   map           1
+run_one petmad map           1
 
 # Strong scaling for PETMAD (the system that actually benefits from
 # alpha-K -- D = 42 is large enough for the per-pair fold to pay off).
 for np in 2 4 8 16; do
-    run_one petmad map           "${np}"  0
-    run_one petmad map           "${np}"  1
+    run_one petmad map           "${np}"
 done
 
 echo "Summary: ${SUMMARY}"

@@ -224,6 +224,8 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     sigma2 = parameters.gp_sigma2.value;
     jitter_sigma2 = parameters.jitter_sigma2.value;
     report_level = parameters.report_level.value;
+    use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value;
+    use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value;
 
     if (parameters.optimization_alg.value == "INLA_opt") {
         hyperparameter_optimization_mode_ =

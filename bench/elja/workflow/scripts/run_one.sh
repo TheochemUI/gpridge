@@ -96,8 +96,6 @@ LIB_DIRS=$(IFS=:; echo "${LIB_PATHS[*]}")
 export LD_LIBRARY_PATH="${LIB_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
-# Alpha-K paths on by default (production default; matches paper).
-export GPR_ALPHA_K_GG=1 GPR_ALPHA_K_LAPLACE=1
 
 BIN="$REPO/$BUILD_DIR/$BIN_NAME"
 if [[ ! -x "$BIN" ]]; then
@@ -135,7 +133,6 @@ set +e
     OMPI_MCA_btl='^ofi' mpirun -np $RANKS \
         -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
         -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
-        -x GPR_ALPHA_K_GG -x GPR_ALPHA_K_LAPLACE \
         '$BIN' $SYS_ARGS $CFG_FLAGS
 " 2>&1 | tee "$LOG" >"$DIAG_LOG"
 RC=${PIPESTATUS[0]}

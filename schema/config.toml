@@ -48,6 +48,8 @@ force = 0.001
 gpSigma2 = 1.0e-8
 jitterSigma2 = 0.0
 noiseSigma2 = 1.0e-8 # from p.sigma2
+useAlphaKPredictMean = true
+useAlphaKLaplaceMean = true
 
 [gpr.prior]
 mu = 0.0

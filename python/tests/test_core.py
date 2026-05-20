@@ -169,10 +169,10 @@ class TestDefaultParameters:
         for key in required:
             assert key in params, f"Missing key: {key}"
 
-    def test_alpha_k_defaults_off(self):
+    def test_alpha_k_defaults_enabled(self):
         params = gpr_optim.default_parameters()
-        assert params["use_alpha_k_predict_mean"] is False
-        assert params["use_alpha_k_laplace_mean"] is False
+        assert params["use_alpha_k_predict_mean"] is True
+        assert params["use_alpha_k_laplace_mean"] is True
 
     def test_array_types(self):
         params = gpr_optim.default_parameters()
@@ -331,6 +331,25 @@ class TestGaussianProcessRegression:
     def test_failed_optimizer_default(self):
         gp = gpr_optim.GaussianProcessRegression()
         assert gp.failed_optimizer is False
+
+    def test_alpha_k_controls_default_on_and_roundtrip(self):
+        cfg, _obs, params = self._make_config_and_obs(n_obs=2)
+
+        gp = gpr_optim.GaussianProcessRegression()
+        gp.initialize(params, cfg)
+        assert gp.get_use_alpha_k_predict_mean() is True
+        assert gp.get_use_alpha_k_laplace_mean() is True
+
+        gp.set_use_alpha_k_predict_mean(False)
+        gp.set_use_alpha_k_laplace_mean(False)
+        assert gp.get_use_alpha_k_predict_mean() is False
+        assert gp.get_use_alpha_k_laplace_mean() is False
+
+        params["use_alpha_k_predict_mean"] = False
+        params["use_alpha_k_laplace_mean"] = False
+        gp.initialize(params, cfg)
+        assert gp.get_use_alpha_k_predict_mean() is False
+        assert gp.get_use_alpha_k_laplace_mean() is False
 
     def test_train_and_predict(self):
         cfg, obs, params = self._make_config_and_obs(n_obs=5)

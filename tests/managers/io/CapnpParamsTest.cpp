@@ -67,6 +67,10 @@ TEST(ParameterLoading, LegacyVsCapnp)
               params_capnp.es_use_adaptive_threshold.value);
     EXPECT_EQ(params_legacy.es_half_life.value,
               params_capnp.es_half_life.value);
+    EXPECT_EQ(params_legacy.use_alpha_k_predict_mean.value,
+              params_capnp.use_alpha_k_predict_mean.value);
+    EXPECT_EQ(params_legacy.use_alpha_k_laplace_mean.value,
+              params_capnp.use_alpha_k_laplace_mean.value);
 
     // Doubles
     EXPECT_DOUBLE_EQ(params_legacy.dimer_sep.value,

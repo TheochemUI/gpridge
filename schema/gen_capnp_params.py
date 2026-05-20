@@ -167,6 +167,12 @@ def populate_message_from_toml(config: Dict[str, Any]) -> schema.InputParameters
         params.gpr.gpSigma2 = cfg.get("gpSigma2", 0.0)
         params.gpr.jitterSigma2 = cfg.get("jitterSigma2", 0.0)
         params.gpr.noiseSigma2 = cfg.get("noiseSigma2", 0.0)
+        params.gpr.useAlphaKPredictMean = cfg.get(
+            "useAlphaKPredictMean", True
+        )
+        params.gpr.useAlphaKLaplaceMean = cfg.get(
+            "useAlphaKLaplaceMean", True
+        )
         if "prior" in cfg:
             params.gpr.prior.mu = cfg["prior"].get("mu", 0.0)
             params.gpr.prior.nu = cfg["prior"].get("nu", 0.0)
