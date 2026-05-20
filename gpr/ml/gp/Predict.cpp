@@ -14,6 +14,7 @@
 #endif
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "DenseCholeskyOps.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -64,18 +65,6 @@ PredictProfile& predict_profile()
 }
 #endif
 
-Eigen::VectorXd denseForwardSolve(const EigenMatrix& lower,
-                                  const Eigen::VectorXd& rhs)
-{
-    return lower.triangularView<Eigen::Lower>().solve(rhs);
-}
-
-Eigen::VectorXd denseBackSolve(const EigenMatrix& lower,
-                               const Eigen::VectorXd& rhs)
-{
-    return lower.transpose().triangularView<Eigen::Upper>().solve(rhs);
-}
-
 }  // namespace
 
 void GaussianProcessRegression::calculatePosteriorMeanPrediction()
@@ -84,7 +73,7 @@ void GaussianProcessRegression::calculatePosteriorMeanPrediction()
     // a = L'\(L\[E_all;G_all(:)]);
 #ifdef GPR_LINALG_SCALAPACK
     if (!training_cholesky_is_distributed_) {
-        a = denseBackSolve(L, b);
+        a = gp_dense::backSolve(L, b);
         return;
     }
 #endif
@@ -218,7 +207,7 @@ void GaussianProcessRegression::calculateMeanPrediction(
     const Eigen::VectorXd y_perm = permuteTrainingVector(y);
 #ifdef GPR_LINALG_SCALAPACK
     if (!training_cholesky_is_distributed_) {
-        b = denseForwardSolve(L, y_perm);
+        b = gp_dense::forwardSolve(L, y_perm);
         return;
     }
 #endif
@@ -276,9 +265,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         _pp.enabled.store(true, std::memory_order_relaxed);
     }
     const auto _t0 = std::chrono::steady_clock::now();
-    accumulateCrossCovarianceMatVecLocal(R_matrix, R_mod, R_indices, uDdim,
-                                         R_mod_ind, uDdim2, *const_cov_fun,
-                                         a_unpermuted, EG_R_local);
+    accumulateCrossCovarianceMatVecLocal(
+        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2, *const_cov_fun,
+        a_unpermuted, EG_R_local, training_cholesky_is_distributed_);
     const auto _t1 = std::chrono::steady_clock::now();
     {
         // Alpha-K Path 2 (Schmitz/Chmiela JPCL 2022 eq.6):
@@ -305,10 +294,14 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             // ordered_sum_bcast equal the full-train answer. Replaces
             // the earlier root-only-computes pattern that serialized
             // the alpha-K predict on rank 0 and lost the np=16 win.
-            auto& alpha_st = linalg::ScalapackState::instance();
-            alpha_st.initialize();
-            const int mpi_np = alpha_st.nprocs();
-            const int mpi_rank = alpha_st.myrank();
+            int mpi_np = 1;
+            int mpi_rank = 0;
+            if (training_cholesky_is_distributed_) {
+                auto& alpha_st = linalg::ScalapackState::instance();
+                alpha_st.initialize();
+                mpi_np = alpha_st.nprocs();
+                mpi_rank = alpha_st.myrank();
+            }
 
             Eigen::VectorXd alpha_k_mean = Eigen::VectorXd::Zero(R_mod.rows());
             Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
@@ -317,7 +310,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                          Eigen::RowMajor>::Zero(N_im, D);
 
-            if (mpi_np <= 1) {
+            if (mpi_np <= 1 || !training_cholesky_is_distributed_) {
                 // Fast single-rank path: no slicing, no reduce. The
                 // multi-rank slicing below would otherwise copy
                 // (D + 1) * num_train_pts doubles per call into a
@@ -378,7 +371,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 }
             }
 
-            if (mpi_np > 1) {
+            if (training_cholesky_is_distributed_ && mpi_np > 1) {
                 linalg::ordered_sum_bcast(
                     alpha_k_mean.data(), static_cast<int>(alpha_k_mean.size()));
             }
@@ -387,7 +380,8 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
             accumulateCrossCovarianceMatVecLocal(
                 R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
-                *sexpat_cov_func, a_unpermuted, tmp);
+                *sexpat_cov_func, a_unpermuted, tmp,
+                training_cholesky_is_distributed_);
             EG_R_local += tmp;
         }
     }
