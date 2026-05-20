@@ -91,11 +91,10 @@ struct CliArgs {
     bool use_mmf = false;                  // --use-mmf
     double mmf_trigger_force = 0.5;        // --mmf-trigger-force
     double mmf_trigger_factor = 3.0;       // --mmf-trigger-factor
-    long mmf_max_steps = 6;                // --mmf-max-steps (refiner
-                                           // budget; see OCINEBConfig)
+    long mmf_max_steps = 20;               // --mmf-max-steps
     long mmf_ci_stability = 3;             // --mmf-ci-stability-count
     double mmf_angle_tol = 0.5;            // --mmf-angle-tol
-    int mmf_max_phases = 4;                // --mmf-max-phases (dimer outer)
+    int mmf_max_phases = 20;               // --mmf-max-phases (dimer outer)
     int mmf_max_inner_iter = 25;           // --mmf-max-inner-iter (dimer inner)
     double mmf_perturb = 0.05;             // --mmf-perturb (A along mode)
     bool mmf_keep_improving = true;        // --mmf-keep-improving (keep
