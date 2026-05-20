@@ -997,7 +997,17 @@ NB_MODULE(_core, m) {
       .def_rw("keep_force_improving_burst",
               &gpr::neb::OCINEBConfig::keep_force_improving_burst)
       .def_rw("perturb_along_tangent",
-              &gpr::neb::OCINEBConfig::perturb_along_tangent);
+              &gpr::neb::OCINEBConfig::perturb_along_tangent)
+      .def_rw("dimer_variance_tau_rel",
+              &gpr::neb::OCINEBConfig::dimer_variance_tau_rel)
+      .def_rw("dimer_variance_tau_abs",
+              &gpr::neb::OCINEBConfig::dimer_variance_tau_abs)
+      .def_rw("dimer_imspe_soft_threshold",
+              &gpr::neb::OCINEBConfig::dimer_imspe_soft_threshold)
+      .def_rw("dimer_imspe_history_size",
+              &gpr::neb::OCINEBConfig::dimer_imspe_history_size)
+      .def_rw("dimer_imspe_emd_novelty",
+              &gpr::neb::OCINEBConfig::dimer_imspe_emd_novelty);
 
   nb::class_<gpr::neb::OCINEBResult>(
       m, "OCINEBResult",

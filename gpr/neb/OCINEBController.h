@@ -152,6 +152,42 @@ struct OCINEBConfig {
     /// non-physical extrapolation regime). Set to a positive
     /// value to re-enable the cap; negative or 0 disables.
     double max_burst_displacement = -1.0;
+
+    /// Dimer posterior-variance acceptance gate, expressed as a
+    /// fraction of the GP signal variance (magnSigma2). When a dimer
+    /// outer phase queries the true potential, the gate first probes
+    /// the posterior variance at the candidate; if it is below
+    /// ~dimer_variance_tau_rel * magnSigma2(now)~ the GP is confident
+    /// enough that the GP mean replaces the oracle call. This is the
+    /// primary fix for dimer thrashing -- without it every dimer
+    /// outer phase fires an oracle call regardless of GP confidence.
+    /// System-adaptive: magnSigma2 is re-fit each outer iteration so
+    /// the same relative knob works across systems. Default 1e-4
+    /// (posterior std < 1% of signal std triggers the GP-only
+    /// branch). 0 disables the relative gate.
+    double dimer_variance_tau_rel = 1e-4;
+
+    /// Absolute dimer posterior-variance gate (eV^2). Takes
+    /// precedence over ~dimer_variance_tau_rel~ when > 0. Default 0
+    /// (defer to the relative gate).
+    double dimer_variance_tau_abs = 0.0;
+
+    /// IMSPE soft-skip threshold for the dimer. When > 0, a
+    /// candidate that passes the variance gate (var >= tau) is
+    /// additionally scored by IMSPE over the dimer's EMD-filtered
+    /// recent-query ring buffer; a score below the threshold
+    /// suppresses the oracle call (GP mean used instead). Default 0
+    /// leaves the soft gate disabled; the variance gate alone fixes
+    /// the thrashing, and the soft threshold has no system-adaptive
+    /// default.
+    double dimer_imspe_soft_threshold = 0.0;
+
+    /// EMD-filtered ring-buffer size for the dimer IMSPE soft-skip.
+    int dimer_imspe_history_size = 16;
+
+    /// EMD-distance novelty threshold for admitting a probe into the
+    /// dimer IMSPE history.
+    double dimer_imspe_emd_novelty = 1e-3;
 };
 
 /// Stateful controller. Persistent state (current_threshold,
