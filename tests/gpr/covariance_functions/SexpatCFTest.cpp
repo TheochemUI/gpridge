@@ -104,7 +104,7 @@ TEST_F(SexpAtTest, sexpat_lp)
 {
     gpr::PriorBase parameters;
     double lp;
-    double lp_ref = -26.9064625685046e+000;
+    double lp_ref = 0.0;
 
     parameters.setMu(0.);
     parameters.setS2(1.);
@@ -127,8 +127,7 @@ TEST_F(SexpAtTest, sexpat_lpg)
 {
     gpr::PriorBase parameters;
     gpr::FieldMatrixd lpg;
-    double lpg_ref[3] = {499.999996357158e-003, 999.999209762188e-003,
-                         999.999209762188e-003};
+    double lpg_ref[3] = {0.0, 0.0, 0.0};
 
     parameters.setMu(0.);
     parameters.setS2(1.);
@@ -150,6 +149,54 @@ TEST_F(SexpAtTest, sexpat_lpg)
 
     EXPECT_LE(fabs(*(lpg.data() + 2) - lpg_ref[2]), threshold)
         << "Value of `lpg[2]` is not equal to the expected one.";
+}
+
+TEST_F(SexpAtTest, sexpat_hierarchical_lp)
+{
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
+
+    const Eigen::VectorXd theta = sexpat.combineParameters();
+    Eigen::VectorXd mu(theta.size());
+    mu << theta(0) + 0.1, theta(1) - 0.2, theta(2) + 0.3;
+    const double s2 = 2.0;
+    sexpat.setHierarchicalPrior(mu, s2);
+
+    const double sq = (theta - mu).squaredNorm();
+    const double lp_ref =
+        -0.5 * static_cast<double>(theta.size()) *
+            (std::log(2.0 * M_PI) + std::log(s2)) -
+        0.5 * sq / s2;
+
+    const double lp = sexpat.calculateLogPrior();
+
+    EXPECT_LE(fabs(lp - lp_ref), threshold)
+        << "Hierarchical log-prior is not equal to the expected one.";
+}
+
+TEST_F(SexpAtTest, sexpat_hierarchical_lpg)
+{
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setLengthScale(888.953211438594e-006);
+
+    const Eigen::VectorXd theta = sexpat.combineParameters();
+    Eigen::VectorXd mu(theta.size());
+    mu << theta(0) + 0.1, theta(1) - 0.2, theta(2) + 0.3;
+    const double s2 = 2.0;
+    sexpat.setHierarchicalPrior(mu, s2);
+
+    const Eigen::VectorXd lpg_ref = -(theta - mu) / s2;
+    const gpr::FieldMatrixd lpg = sexpat.calculateLogPriorGradient();
+
+    ASSERT_EQ(lpg.rows(), 1);
+    ASSERT_EQ(lpg.cols(), lpg_ref.size());
+    for (Eigen::Index i = 0; i < lpg_ref.size(); ++i) {
+        EXPECT_LE(fabs(lpg(0, i) - lpg_ref(i)), threshold)
+            << "Hierarchical log-prior gradient component " << i
+            << " is not equal to the expected one.";
+    }
 }
 
 TEST_F(SexpAtTest, sexpat_cfg)

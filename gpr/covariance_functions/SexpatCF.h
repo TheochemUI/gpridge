@@ -34,7 +34,7 @@ namespace gpr {
 extern thread_local bool sexpat_local_oracle_active;
 
 /// RAII guard: flips sexpat_local_oracle_active to true on
-/// construction and restores the previous value on destruction.
+/// construction and restores the saved value on destruction.
 /// Used by GaussianProcessRegression::fitSVGDFromScratch's grad_oracle
 /// lambda so the per-particle gradient compute picks up the OpenMP
 /// parallelism gated by use_openmp_local_oracle.
@@ -511,25 +511,22 @@ public:
     /// log(lengthScale[0]), ..., log(lengthScale[K-1])]~, same layout
     /// as ~combineParameters()~) and ~s2_log~ is the shared variance.
     /// When enabled, ~calculateLogPrior~ /
-    /// ~calculateLogPriorGradient~ skip the flat ~PriorGaussian~ +
-    /// ~PriorSqrtt~ terms and use this hierarchical density instead.
-    /// The density operates in log-space directly, so no
+    /// ~calculateLogPriorGradient~ use this hierarchical density instead of
+    /// the global-GP zero-prior branch. The density operates in log-space
+    /// directly, so no
     /// linear-to-log Jacobian terms are added (the SCG optimiser
     /// already runs on the packed log-parameters returned by
     /// ~combineParameters~).
     ///
-    /// Designed for per-image GPs in the hierarchical-Bayes per-image
-    /// design: each per-image GP gets ~mu_log = theta_global~ from
-    /// the session GP's MAP and a shared ~s2_log = tau^2~ regulariser
-    /// that pulls per-image ~theta_i~ back toward the global MAP when
-    /// the per-image data set is small. Without this prior, per-image
-    /// SCG on 3-10 rows produced noisy ~theta_i~ that inflated
-    /// per-image variance and stalled NEB acquisition.
+    /// Per-image GP fits use ~mu_log = theta_global~ from the session GP's
+    /// MAP and a shared ~s2_log = tau^2~ regulariser that pulls per-image
+    /// ~theta_i~ back toward the global MAP when the per-image data set is
+    /// small.
     inline void setHierarchicalPrior(const Eigen::VectorXd& mu_log,
                                      double s2_log);
 
     /// Disable the hierarchical prior set via ~setHierarchicalPrior~.
-    /// Restores the flat ~PriorGaussian~ + ~PriorSqrtt~ behaviour.
+    /// Restores the global-GP zero-prior branch.
     inline void clearHierarchicalPrior();
 
     [[nodiscard]] bool hasHierarchicalPrior() const
@@ -585,9 +582,9 @@ private:
     PriorBase prior_parameters_gaussian;
     PriorBase prior_parameters_sqrtt;
 
-    // Hierarchical-Bayes log-space Gaussian prior (see
-    // setHierarchicalPrior). Active only when use_hierarchical_prior_
-    // is true; otherwise the flat PriorGaussian + PriorSqrtt path runs.
+    // Hierarchical-Bayes log-space Gaussian prior. Active only when
+    // use_hierarchical_prior_ is true; otherwise the global-GP prior
+    // contribution is zero.
     bool use_hierarchical_prior_ = false;
     Eigen::VectorXd hierarchical_mu_log_;
     double hierarchical_s2_log_ = 0.0;
