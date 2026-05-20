@@ -1118,58 +1118,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // lower; reassigning each iter moves the target image
             // around the saddle ridge and prevents convergence.
 
-            // Per-outer-iter hook (e.g. OCINEB MMF burst). The hook
-            // gets the latched CI image when Phase 2 is active,
-            // otherwise the current highest-energy intermediate.
-            // OCINEB's own ci_stability_count + ciStabilityCounter
-            // suppress spurious bursts when the high-E image is
-            // moving around; the hook also no-ops silently when
-            // the target image's gradient has not been oracle'd
-            // (conv_force = infinity in that path).
+            // Per-outer-iter hook: the OCI-NEB MMF dimer burst. In
+            // Phase 2 the latched climbing image is the burst target.
             //
-            // Information-gain MMF gate. The dimer's job is to MOVE
-            // the CI image off the GP-min trap (a GP fixed point that
-            // is not the true saddle), so the gate should fire when
-            // *passive oracling has nothing left to learn* -- not on
-            // an absolute force threshold. The principled signal is
-            // ~max_chain_var < unc_convergence~: with per-image GPs
-            // carrying meaningful hyperparameter-uncertainty variance
-            // (hierarchical-Bayes prior on per-image theta), a chain-
-            // wide low variance means every image's predictive
-            // posterior is tight, so the next oracle at any picked
-            // image carries near-zero expected information gain. At
-            // that point the dimer is the only mechanism that gives
-            // genuinely new training data (it moves sample locations
-            // to a refined saddle estimate). The prior absolute-force
-            // gate left this signal unread: oracle force could pin
-            // just above ~mmf_force_threshold~ for many iters with
-            // ~max_chain_var = 0~ and the dimer never fired
-            // (observed on baker_02_hcch outer=88, max_oracle_F
-            // pinned at 0.108 with the chain stuck at a wrong saddle).
+            // The trigger decision belongs to the controller's
+            // shouldTrigger (OCI-NEB Algorithm 1: fire when the CI
+            // index has held for kappa iters and F_CI is below the
+            // relative adaptive threshold T_mmf). The GP-NEB layer
+            // only gates on being in the climbing phase and calls the
+            // hook every Phase-2 iteration. An absolute-force pre-gate
+            // here (mmf_force_threshold) defeated the paper's relative
+            // scheme: a threshold tuned for stiff bond breakage reads
+            // as already-converged for a soft rearrangement, so the
+            // dimer never fired on cells where the CI force plateaus
+            // above the absolute floor (baker_16_h2po4_anion crept at
+            // ~0.001 eV/A per iter, never reaching it).
             const int hook_ci_idx = (ci_active && ci_image_idx > 0)
                                         ? ci_image_idx
                                         : path.highestEnergyImageIndex();
-            const bool mmf_unc_low =
-                !use_variance || max_chain_var < config.unc_convergence;
-            const bool mmf_force_low =
-                max_oracle_force < config.mmf_force_threshold;
-            // Stuck-chain escalation. In Phase 2 the GP inner relaxation
-            // can be trust-rejected on its very first step: the non-CI
-            // per-image GPs extrapolate (only the CI image is oracled
-            // in Phase 2), the chain GP force explodes, the QuickMin
-            // step leaves the trust region, and the inner loop breaks
-            // at inner == 0. The chain is then frozen and the outer
-            // loop re-oracles the same CI position every iteration with
-            // zero progress. The dimer is the only mechanism that can
-            // move the CI image off a frozen GP fixed point, so fire it
-            // regardless of the variance / force pre-gate once the
-            // chain has stopped relaxing.
-            const bool chain_stuck =
-                ci_active && inner == 0 &&
-                max_inner >= config.inner_conv_tol;
-            const bool mmf_gate = (mmf_unc_low && mmf_force_low) || chain_stuck;
-            if (config.outer_iter_hook && session && hook_ci_idx > 0 &&
-                hook_ci_idx < path.numImages() - 1 && mmf_gate) {
+            if (config.outer_iter_hook && session && ci_active &&
+                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged);
