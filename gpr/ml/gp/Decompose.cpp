@@ -31,6 +31,30 @@
 namespace gpr {
 
 #ifdef GPR_LINALG_SCALAPACK
+namespace {
+
+bool shouldUseDistributedCholesky(const linalg::ScalapackState& st,
+                                  const Index_t n_obs)
+{
+    if (st.nprocs() <= 1) return true;
+
+    const Index_t process_columns =
+        static_cast<Index_t>(std::max(1, st.npcol()));
+    const Index_t process_rows =
+        static_cast<Index_t>(std::max(1, st.nprow()));
+    const Index_t active_process_rows = std::min(n_obs, process_rows);
+    const Index_t active_process_columns = std::min(n_obs, process_columns);
+    const Index_t active_processes =
+        active_process_rows * active_process_columns;
+
+    if (active_processes < static_cast<Index_t>(st.nprocs())) return false;
+
+    const Index_t min_tiles_per_process_column = 2;
+    return n_obs >= min_tiles_per_process_column * process_columns;
+}
+
+}  // namespace
+
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
@@ -47,6 +71,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     }
 
     const Index_t n_obs = static_cast<Index_t>(n) / tile_size;
+    if (!shouldUseDistributedCholesky(st, n_obs)) {
+        return false;
+    }
+
     const int local_rows = st.local_rows(n);
     const EigenMatrix x_tiled = permuteTrainingRows(x);
     const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
