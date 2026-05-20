@@ -19,36 +19,30 @@
 
 // ScaLAPACK computational routines (Fortran, lowercase + underscore)
 extern "C" {
-void pdpotrf_(const char* uplo, const int* n, double* a,
-              const int* ia, const int* ja, const int* desca, int* info);
-void pdpotri_(const char* uplo, const int* n, double* a,
-              const int* ia, const int* ja, const int* desca, int* info);
+void pdpotrf_(const char* uplo, const int* n, double* a, const int* ia,
+              const int* ja, const int* desca, int* info);
+void pdpotri_(const char* uplo, const int* n, double* a, const int* ia,
+              const int* ja, const int* desca, int* info);
 void pdtrsm_(const char* side, const char* uplo, const char* trans,
-             const char* diag, const int* m, const int* n,
-             const double* alpha,
+             const char* diag, const int* m, const int* n, const double* alpha,
              const double* a, const int* ia, const int* ja, const int* desca,
              double* b, const int* ib, const int* jb, const int* descb);
-void pdgemv_(const char* trans, const int* m, const int* n,
-             const double* alpha,
+void pdgemv_(const char* trans, const int* m, const int* n, const double* alpha,
              const double* a, const int* ia, const int* ja, const int* desca,
              const double* x, const int* ix, const int* jx, const int* descx,
-             const int* incx,
-             const double* beta,
-             double* y, const int* iy, const int* jy, const int* descy,
-             const int* incy);
-// Used by the incremental Cholesky append path (vissue GPOptim-5rp9):
+             const int* incx, const double* beta, double* y, const int* iy,
+             const int* jy, const int* descy, const int* incy);
+// Used by the incremental Cholesky append path:
 //  - pdsyrk: rank-k symmetric update for the Schur complement
 //    D - Y^T Y via uplo='L', trans='T'.
 //  - pdtran: transpose Y into the bottom-left block of the appended
 //    L_new at sub-position (cached_n+1, 1).
 void pdsyrk_(const char* uplo, const char* trans, const int* n, const int* k,
-             const double* alpha,
-             const double* a, const int* ia, const int* ja, const int* desca,
-             const double* beta,
-             double* c, const int* ic, const int* jc, const int* descc);
-void pdtran_(const int* m, const int* n, const double* alpha,
-             const double* a, const int* ia, const int* ja, const int* desca,
-             const double* beta,
+             const double* alpha, const double* a, const int* ia, const int* ja,
+             const int* desca, const double* beta, double* c, const int* ic,
+             const int* jc, const int* descc);
+void pdtran_(const int* m, const int* n, const double* alpha, const double* a,
+             const int* ia, const int* ja, const int* desca, const double* beta,
              double* c, const int* ic, const int* jc, const int* descc);
 }
 
@@ -176,8 +170,7 @@ inline bool cholesky_distributed(std::vector<double> C_dist, const int* desc,
     return true;
 }
 
-inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
-                                     const EigenMatrix& B)
+inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
     auto& st = ScalapackState::instance();
     const int m = static_cast<int>(B.rows());
@@ -193,9 +186,8 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L,
     int desc_b[9], one = 1;
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
     double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            b_buf.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
@@ -216,9 +208,8 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
     double alpha = 1.0;
     // Solve L^T X = B  (Left, Lower, Trans, NonUnit)
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            b_buf.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
@@ -240,23 +231,23 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
     int desc_b[9], one = 1;
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
     double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            b_buf.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
     Eigen::VectorXd local_sq = Eigen::VectorXd::Zero(ncols);
     for (int local_j = 0; local_j < local_cols; ++local_j) {
-        const int global_j = st.global_index_for_local(
-            local_j, st.block_size(), st.mycol(), st.npcol());
+        const int global_j = st.global_index_for_local(local_j, st.block_size(),
+                                                       st.mycol(), st.npcol());
         if (global_j >= ncols) continue;
 
         double accum = 0.0;
         const size_t col_offset =
             static_cast<size_t>(local_j) * static_cast<size_t>(local_rows);
         for (int local_i = 0; local_i < local_rows; ++local_i) {
-            const double value = b_buf[col_offset + static_cast<size_t>(local_i)];
+            const double value =
+                b_buf[col_offset + static_cast<size_t>(local_i)];
             accum += value * value;
         }
         local_sq(global_j) = accum;
@@ -298,14 +289,14 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
 /// existing L cache (which is already reused across the variance and
 /// IMSPE paths) and the standard scatter/gather collectives.
 inline EigenMatrix forward_solve_mat_bilinear_distributed(
-    const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b,
-    int m, int ncols)
+    const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
+    int ncols)
 {
     auto& st = ScalapackState::instance();
 
     if (!st.has_cached_L() || st.cached_n() != m) {
-        requireRebuildableDenseL(
-            L, m, "forward_solve_mat_bilinear_distributed");
+        requireRebuildableDenseL(L, m,
+                                 "forward_solve_mat_bilinear_distributed");
         int desc[9];
         std::vector<double> Lbuf = st.scatter(L, m, m, desc);
         st.cache_L(std::move(Lbuf), desc, m);
@@ -315,9 +306,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
     double alpha = 1.0;
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            b_buf.data(), &one, &one, local_desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf.data(), &one, &one, local_desc_b);
 
     // Gather Y = L^{-1} KK back to a local EigenMatrix on every rank.
     // Y has shape (m, ncols); for typical training sizes (m ~ 100-500)
@@ -327,8 +317,8 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
 }
 
 inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
-    const EigenMatrix& L, std::vector<double> b_buf,
-    const int* desc_b, int m, int ncols)
+    const EigenMatrix& L, std::vector<double> b_buf, const int* desc_b, int m,
+    int ncols)
 {
     auto& st = ScalapackState::instance();
 
@@ -344,23 +334,23 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
     double alpha = 1.0;
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            b_buf.data(), &one, &one, local_desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf.data(), &one, &one, local_desc_b);
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
     Eigen::VectorXd local_sq = Eigen::VectorXd::Zero(ncols);
     for (int local_j = 0; local_j < local_cols; ++local_j) {
-        const int global_j = st.global_index_for_local(
-            local_j, st.block_size(), st.mycol(), st.npcol());
+        const int global_j = st.global_index_for_local(local_j, st.block_size(),
+                                                       st.mycol(), st.npcol());
         if (global_j >= ncols) continue;
 
         double accum = 0.0;
         const size_t col_offset =
             static_cast<size_t>(local_j) * static_cast<size_t>(local_rows);
         for (int local_i = 0; local_i < local_rows; ++local_i) {
-            const double value = b_buf[col_offset + static_cast<size_t>(local_i)];
+            const double value =
+                b_buf[col_offset + static_cast<size_t>(local_i)];
             accum += value * value;
         }
         local_sq(global_j) = accum;
@@ -391,9 +381,8 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
     EigenMatrix B = b;
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
     double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            b_buf.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
     EigenMatrix X = st.gather(b_buf.data(), desc_b, m, ncols);
     return X.col(0);
 }
@@ -415,9 +404,8 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
     EigenMatrix B = b;
     std::vector<double> x_buf = st.scatter(B, m, ncols, desc_b);
     double alpha = 1.0;
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            x_buf.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), x_buf.data(), &one, &one, desc_b);
     EigenMatrix X = st.gather(x_buf.data(), desc_b, m, ncols);
     return X.col(0);
 }
@@ -440,13 +428,12 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
     std::vector<double> work = st.scatter(B, m, ncols, desc_b);
     double alpha = 1.0;
     // Evaluate trace(C^{-1} B) via the Cholesky factor C = L L^T without
-    // materializing C^{-1}: first solve L X = B, then L^T Y = X, so Y = C^{-1} B.
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            work.data(), &one, &one, desc_b);
+    // materializing C^{-1}: first solve L X = B, then L^T Y = X, so Y = C^{-1}
+    // B.
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), work.data(), &one, &one, desc_b);
 
     const int diag_n = std::min(m, ncols);
     const int local_rows = st.local_rows(m);
@@ -479,8 +466,8 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
 // PDTRSM math (so the reduction-order sensitivity that sank e47e89b2 cannot
 // reappear here).
 inline double trace_cholesky_solve_scalapack_distributed_local(
-    const EigenMatrix& L, const double* B_dist, const int* desc_b,
-    int m, int ncols)
+    const EigenMatrix& L, const double* B_dist, const int* desc_b, int m,
+    int ncols)
 {
     auto& st = ScalapackState::instance();
 
@@ -494,17 +481,15 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
-    std::vector<double> work(B_dist,
-                             B_dist + static_cast<size_t>(local_rows) * local_cols);
+    std::vector<double> work(
+        B_dist, B_dist + static_cast<size_t>(local_rows) * local_cols);
 
     int one = 1;
     double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha,
-            st.cached_L(), &one, &one, st.cached_L_desc(),
-            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
+            st.cached_L_desc(), work.data(), &one, &one, desc_b);
 
     const int diag_n = std::min(m, ncols);
     double local_trace = 0.0;
@@ -524,13 +509,13 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
     return local_trace;
 }
 
-inline double trace_cholesky_solve_scalapack_distributed(
-    const EigenMatrix& L, const double* B_dist, const int* desc_b,
-    int m, int ncols)
+inline double trace_cholesky_solve_scalapack_distributed(const EigenMatrix& L,
+                                                         const double* B_dist,
+                                                         const int* desc_b,
+                                                         int m, int ncols)
 {
-    double local_trace =
-        trace_cholesky_solve_scalapack_distributed_local(L, B_dist, desc_b,
-                                                         m, ncols);
+    double local_trace = trace_cholesky_solve_scalapack_distributed_local(
+        L, B_dist, desc_b, m, ncols);
     auto& st = ScalapackState::instance();
     if (st.nprocs() == 1) return local_trace;
     double global_trace = local_trace;
@@ -575,7 +560,8 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     }
     st.cache_inv(std::move(work), desc, n);
 
-    EigenMatrix invC = st.gather(st.cached_inv(), st.cached_inv_desc(), n, n, true);
+    EigenMatrix invC =
+        st.gather(st.cached_inv(), st.cached_inv_desc(), n, n, true);
     if (invC.size() != 0) {
         for (int j = 0; j < n; ++j)
             for (int i = 0; i < j; ++i)
@@ -698,9 +684,9 @@ inline double log_det_cholesky(const EigenMatrix& L)
                                                       st.myrow(), st.nprow());
         const int local_j = st.local_index_for_global(i, st.block_size(),
                                                       st.mycol(), st.npcol());
-        local_sum += std::log(
-            st.cached_L()[static_cast<size_t>(local_i) +
-                           static_cast<size_t>(local_j) * local_rows]);
+        local_sum +=
+            std::log(st.cached_L()[static_cast<size_t>(local_i) +
+                                   static_cast<size_t>(local_j) * local_rows]);
     }
 
     if (st.nprocs() == 1) return local_sum;

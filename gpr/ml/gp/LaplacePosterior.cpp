@@ -723,8 +723,8 @@ bool GaussianProcessRegression::calculateLaplacePosteriorMean(
                 return true;
             };
 
-            // vissue GPOptim-pybr: distribute factors across MPI ranks
-            // round-robin. Without this filter every rank computes the
+            // Distribute factors across MPI ranks round-robin. Without this
+            // filter every rank computes the
             // same alpha_k_factor_mean for every factor, then
             // reduce_laplace_factor_vectors_in_grid_order /
             // ordered_sum_bcast (line ~875 below) SUMS them across

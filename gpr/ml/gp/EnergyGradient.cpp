@@ -53,7 +53,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
         // When energy is non-finite, fall back to a sized zero gradient.
         // setConstant(NaN) cascades through SCG's evaluate_penalized retry
         // loop and corrupts the next iteration's gamma = (p.dot(r_new - r))
-        // / sigma step (per source-branch fix 352edc83).
+        // / sigma step.
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
     } else {
@@ -69,9 +69,9 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     // Local-only NLML + gradient evaluator. Uses Eigen LLT on a stack-
     // local copy of the training kernel; never enters the ScaLAPACK
     // collective Cholesky path. Required by the SVGD particle oracle
-    // distributed across MPI ranks (Commit D): each rank holds a
-    // different theta_k and a collective Cholesky would either deadlock
-    // or feed different matrices into the same global call.
+    // distributed across MPI ranks: each rank holds a different theta_k
+    // and a collective Cholesky would either deadlock or feed different
+    // matrices into the same global call.
     setParameters(w);
 
     const Eigen::Index n = x.rows();

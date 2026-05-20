@@ -538,9 +538,8 @@ public:
 
 #ifdef GPR_NATIVE_REDUCTIONS
         // Native MPI_Allreduce: rank-count-dependent reduction order, used
-        // intentionally to expose the FP-drift trajectory effect described
-        // in the JCIM paper (super-linear convergence at parallel rank
-        // counts).
+        // intentionally in diagnostic builds to expose floating-point drift
+        // across process counts.
         if (broadcast_result) {
             MPI_Allreduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
                           MPI_SUM, gpr_comm_);

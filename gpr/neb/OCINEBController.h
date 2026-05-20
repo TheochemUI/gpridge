@@ -81,12 +81,11 @@ struct OCINEBConfig {
     /// Max dimer iters per MMF burst. Default 20. The dimer needs
     /// enough steps to BOTH rotate its axis onto the
     /// negative-curvature mode AND translate to the saddle; a budget
-    /// of ~6 was empirically too small (the burst spent all its
+    /// of ~6 is empirically too small (the burst spends all its
     /// steps rotating and never translated, so the saddle force did
-    /// not move). The 23-dimer-call burst in the attempt-25 vault
-    /// run is the working reference -- each dimer oracle call is a
-    /// genuine PES sample harvested into the session training set,
-    /// so a burst that runs longer is sampling, not wasting.
+    /// not move). Each dimer oracle call is a genuine PES sample harvested
+    /// into the session training set, so a burst that runs longer is
+    /// sampling, not wasting.
     long max_steps = 20;
 
     /// Number of consecutive NEB outer iters the CI image must
