@@ -270,8 +270,7 @@ void applyQuickMinStep(NEBPath& path, std::vector<Eigen::VectorXd>& velocities,
         for (int i = 1; i < n_im - 1; ++i) {
             gpr::Observation probe;
             probe.R.resize(1, path.image(i).positions.size());
-            for (Eigen::Index j = 0; j < path.image(i).positions.size();
-                 ++j) {
+            for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
                 probe.R(0, j) = path.image(i).positions(j);
             }
             gp.calculateVarianceDispatched(probe);
@@ -347,8 +346,7 @@ double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
 
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   const Eigen::VectorXd& final_state, int n_images,
-                  const GPNEBConfig& config,
-                  ActiveLearningSession* session)
+                  const GPNEBConfig& config, ActiveLearningSession* session)
 {
     GPNEBResult result;
 
@@ -414,8 +412,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.image(i + 1).evaluated = true;
         }
         result.oracle_calls += static_cast<int>(intermediates.size());
-        result.oracle_calls_initial +=
-            static_cast<int>(intermediates.size());
+        result.oracle_calls_initial += static_cast<int>(intermediates.size());
     }
 
     // Compute initial NEB forces
@@ -508,8 +505,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return session && i >= 0 &&
                    i < static_cast<int>(session->image_gps.size()) &&
                    session->image_gps[i] &&
-                   static_cast<int>(session->image_training_obs[i].E.rows())
-                       >= session->min_per_image_n_train;
+                   static_cast<int>(session->image_training_obs[i].E.rows()) >=
+                       session->min_per_image_n_train;
         };
 
         auto predictAt = [&](int i, gpr::Observation& pt) {
@@ -550,8 +547,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 pg.G.cols() == pl.G.cols()) {
                 pt.G.resize(1, pg.G.cols());
                 for (Eigen::Index j = 0; j < pg.G.cols(); ++j) {
-                    pt.G(0, j) =
-                        (wg * pg.G(0, j) + wl * pl.G(0, j)) / wsum;
+                    pt.G(0, j) = (wg * pg.G(0, j) + wl * pl.G(0, j)) / wsum;
                 }
             } else if (pg.G.size() > 0) {
                 pt.G = pg.G;
@@ -579,9 +575,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                    : std::numeric_limits<double>::infinity();
             const double inv_sum = 1.0 / sg2 + 1.0 / sl2;
             pt.E.resize(1, 1);
-            pt.E(0, 0) = (inv_sum > 0.0 && std::isfinite(inv_sum))
-                             ? 1.0 / inv_sum
-                             : sg2;
+            pt.E(0, 0) =
+                (inv_sum > 0.0 && std::isfinite(inv_sum)) ? 1.0 / inv_sum : sg2;
         };
 
         // Initial training set: include the just-evaluated endpoints
@@ -603,8 +598,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                                    path.image(i).energy,
                                                    path.image(i).gradient);
                     } else {
-                        appendObservation(training_obs,
-                                          path.image(i).positions,
+                        appendObservation(training_obs, path.image(i).positions,
                                           path.image(i).energy,
                                           path.image(i).gradient);
                     }
@@ -736,17 +730,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             probe.R(0, j) = path.image(i).positions(j);
                         }
                         varianceAt(i, probe);
-                        const double v =
-                            (probe.E.size() > 0)
-                                ? std::abs(probe.E(0, 0))
-                                : 0.0;
+                        const double v = (probe.E.size() > 0)
+                                             ? std::abs(probe.E(0, 0))
+                                             : 0.0;
                         if (std::isfinite(v) && v > max_var) {
                             max_var = v;
                             max_var_idx = i;
                         }
                     }
-                    if (max_var_idx > 0 &&
-                        max_var > config.unc_inner_abort) {
+                    if (max_var_idx > 0 && max_var > config.unc_inner_abort) {
                         trust_stop_idx = max_var_idx;
                         break;
                     }
@@ -793,15 +785,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < n_im - 1; ++i) {
                     gpr::Observation probe;
                     probe.R.resize(1, path.image(i).positions.size());
-                    for (Eigen::Index j = 0;
-                         j < path.image(i).positions.size(); ++j) {
+                    for (Eigen::Index j = 0; j < path.image(i).positions.size();
+                         ++j) {
                         probe.R(0, j) = path.image(i).positions(j);
                     }
                     varianceAt(i, probe);
                     const double v =
-                        (probe.E.size() > 0)
-                            ? std::abs(probe.E(0, 0))
-                            : 0.0;
+                        (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
                     per_image_var[i] = std::isfinite(v) ? v : 0.0;
                     if (per_image_var[i] > max_chain_var) {
                         max_chain_var = per_image_var[i];
@@ -844,16 +834,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     gp.calculateChainPosteriorCovariance(chain_pos, K_post);
                     for (int i = 1; i < n_im - 1; ++i) {
                         const Eigen::Index ki = i - 1;
-                        const double denom =
-                            K_post(ki, ki) + sigma_n_sq;
+                        const double denom = K_post(ki, ki) + sigma_n_sq;
                         double s = 0.0;
                         for (int j = 1; j < n_im - 1; ++j) {
                             const Eigen::Index kj = j - 1;
                             const double k_post_ij = K_post(ki, kj);
                             s += k_post_ij * k_post_ij;
                         }
-                        const double score =
-                            (denom > 0.0) ? s / denom : 0.0;
+                        const double score = (denom > 0.0) ? s / denom : 0.0;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
                             max_var_idx = i;
@@ -879,12 +867,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         const double z = (mu - mu_best) / sigma;
                         // Standard-normal cdf via erfc; pdf via the
                         // exp(-z^2/2)/sqrt(2 pi) closed form.
-                        const double Phi =
-                            0.5 * std::erfc(-z / std::sqrt(2.0));
+                        const double Phi = 0.5 * std::erfc(-z / std::sqrt(2.0));
                         const double phi =
                             std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
-                        const double score =
-                            (mu - mu_best) * Phi + sigma * phi;
+                        const double score = (mu - mu_best) * Phi + sigma * phi;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
                             max_var_idx = i;
@@ -901,8 +887,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             per_image_var[i] + v_minus + v_plus;
                         const double f_neb = path.nebForce(i).norm();
                         const double score =
-                            f_neb + kappa
-                                        * std::sqrt(std::max(0.0, v_triplet));
+                            f_neb + kappa * std::sqrt(std::max(0.0, v_triplet));
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
                             max_var_idx = i;
@@ -925,8 +910,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // sparse-data force estimates at iter 0 do not fire the
             // gate spuriously.
             if (config.climbing_image && !ci_active &&
-                outer >= config.phase1_min_iter &&
-                max_inner > 0.0 &&
+                outer >= config.phase1_min_iter && max_inner > 0.0 &&
                 max_inner < config.ci_activation_tol) {
                 ci_active = true;
                 // Latch the CI image at activation. After Phase 1 the
@@ -980,8 +964,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // every outer iter by the climb logic so the
                 // climb-image force gating is unaffected.
                 const int n_im = path.numImages();
-                worst_idx = (ci_image_idx > 0 &&
-                             ci_image_idx < n_im - 1)
+                worst_idx = (ci_image_idx > 0 && ci_image_idx < n_im - 1)
                                 ? ci_image_idx
                                 : path.highestEnergyImageIndex();
                 if (use_variance) {
@@ -998,16 +981,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         -std::numeric_limits<double>::infinity();
                     for (int i = 1; i < n_im - 1; ++i) {
                         const Eigen::Index ki = i - 1;
-                        const double denom =
-                            K_post(ki, ki) + sigma_n_sq;
+                        const double denom = K_post(ki, ki) + sigma_n_sq;
                         double s = 0.0;
                         for (int j = 1; j < n_im - 1; ++j) {
                             const Eigen::Index kj = j - 1;
                             const double k_post_ij = K_post(ki, kj);
                             s += k_post_ij * k_post_ij;
                         }
-                        const double score =
-                            (denom > 0.0) ? s / denom : 0.0;
+                        const double score = (denom > 0.0) ? s / denom : 0.0;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
                             worst_idx = i;
@@ -1054,8 +1035,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // there is no per-image storage; fall back to a
             // global-only append.
             if (session) {
-                session->appendObservation(worst_idx, worst_positions,
-                                           e_oracle, g_oracle);
+                session->appendObservation(worst_idx, worst_positions, e_oracle,
+                                           g_oracle);
             } else {
                 appendObservation(training_obs, worst_positions, e_oracle,
                                   g_oracle);
@@ -1118,7 +1099,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_force_ok ||
                 (config.uncertainty_mode == gpr::UncertaintyMode::MAP) ||
                 (config.unc_convergence <= 0.0) ||
-                (max_chain_var > 0.0 && max_chain_var <= config.unc_convergence);
+                (max_chain_var > 0.0 &&
+                 max_chain_var <= config.unc_convergence);
             if (unc_ok && oracle_force_ok) {
                 result.converged = true;
                 // worst_idx was just oracled this iter (see the
@@ -1164,10 +1146,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // ~max_chain_var = 0~ and the dimer never fired
             // (observed on baker_02_hcch outer=88, max_oracle_F
             // pinned at 0.108 with the chain stuck at a wrong saddle).
-            const int hook_ci_idx =
-                (ci_active && ci_image_idx > 0)
-                    ? ci_image_idx
-                    : path.highestEnergyImageIndex();
+            const int hook_ci_idx = (ci_active && ci_image_idx > 0)
+                                        ? ci_image_idx
+                                        : path.highestEnergyImageIndex();
             const bool mmf_unc_low =
                 !use_variance || max_chain_var < config.unc_convergence;
             const bool mmf_force_low =
@@ -1184,15 +1165,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // regardless of the variance / force pre-gate once the
             // chain has stopped relaxing.
             const bool chain_stuck =
-                ci_active && !inner_converged && inner == 0;
-            const bool mmf_gate =
-                (mmf_unc_low && mmf_force_low) || chain_stuck;
-            if (config.outer_iter_hook && session &&
-                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
-                mmf_gate) {
+                ci_active && inner == 0 &&
+                max_inner >= config.inner_conv_tol;
+            const bool mmf_gate = (mmf_unc_low && mmf_force_low) || chain_stuck;
+            if (config.outer_iter_hook && session && hook_ci_idx > 0 &&
+                hook_ci_idx < path.numImages() - 1 && mmf_gate) {
                 bool hook_converged = false;
-                config.outer_iter_hook(path, hook_ci_idx, outer,
-                                       *session, hook_converged);
+                config.outer_iter_hook(path, hook_ci_idx, outer, *session,
+                                       hook_converged);
                 if (hook_converged) {
                     result.converged = true;
                     break;
@@ -1203,25 +1183,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 #ifdef GPR_HAVE_MPI
             int log_mpi_up = 0;
             MPI_Initialized(&log_mpi_up);
-            if (log_mpi_up)
-                MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
+            if (log_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
 #endif
             if (config.verbose && log_rank == 0) {
                 int hi = path.highestEnergyImageIndex();
                 double bar = path.image(hi).energy -
                              std::min(path.image(0).energy,
                                       path.image(path.numImages() - 1).energy);
-                std::cout << "[gp_oie] outer=" << outer
-                          << " inner=" << inner
+                std::cout << "[gp_oie] outer=" << outer << " inner=" << inner
                           << " max_gp_F=" << max_inner
                           << " max_oracle_F=" << max_oracle_force
                           << " max_var=" << max_chain_var
                           << " worst=" << worst_idx
-                          << " ci=" << (ci_active ? 1 : 0)
-                          << " hi=" << hi
+                          << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                           << " bar=" << bar
-                          << " ntrain=" << training_obs.R.rows()
-                          << std::endl;
+                          << " ntrain=" << training_obs.R.rows() << std::endl;
             }
         }
 
@@ -1252,12 +1228,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         path.computeNEBForces();
         if (result.converged) {
             const int gp_max_idx = path.highestEnergyImageIndex();
-            if (converged_worst_idx >= 0 &&
-                gp_max_idx == converged_worst_idx) {
+            if (converged_worst_idx >= 0 && gp_max_idx == converged_worst_idx) {
                 // Saddle already carries true-PES energy from the gate.
                 result.max_energy_image = converged_worst_idx;
-            } else if (gp_max_idx > 0 &&
-                       gp_max_idx < path.numImages() - 1) {
+            } else if (gp_max_idx > 0 && gp_max_idx < path.numImages() - 1) {
                 // Phase-1 case: oracle the highest-energy image once so
                 // the reported barrier is true-PES.
                 const Eigen::VectorXd saddle_pos =
@@ -1270,9 +1244,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(gp_max_idx).evaluated = true;
                 result.max_energy_image = gp_max_idx;
             } else {
-                result.max_energy_image =
-                    (converged_worst_idx >= 0) ? converged_worst_idx
-                                               : gp_max_idx;
+                result.max_energy_image = (converged_worst_idx >= 0)
+                                              ? converged_worst_idx
+                                              : gp_max_idx;
             }
         } else {
             result.max_energy_image = path.highestEnergyImageIndex();
@@ -1344,8 +1318,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(i + 1).gradient = res[i].gradient;
                 }
                 result.oracle_calls += static_cast<int>(pts.size());
-                result.oracle_calls_outer +=
-                    static_cast<int>(pts.size());
+                result.oracle_calls_outer += static_cast<int>(pts.size());
                 break;
             }
 
@@ -1418,8 +1391,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(idx).gradient = res[i].gradient;
                 }
                 result.oracle_calls += static_cast<int>(to_eval.size());
-                result.oracle_calls_outer +=
-                    static_cast<int>(to_eval.size());
+                result.oracle_calls_outer += static_cast<int>(to_eval.size());
                 break;
             }
         }
