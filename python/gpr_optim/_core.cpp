@@ -628,8 +628,8 @@ NB_MODULE(_core, m) {
             gpr::Observation query;
             query.R = positions;
             query.E = gpr::FieldMatrixd::Zero(positions.rows(), 1);
-            query.G = gpr::FieldMatrixd::Zero(positions.rows(),
-                                              positions.cols());
+            query.G =
+                gpr::FieldMatrixd::Zero(positions.rows(), positions.cols());
             self.calculatePotentialDispatched(query);
             return nb::make_tuple(query.E, query.G);
           },
@@ -642,8 +642,8 @@ NB_MODULE(_core, m) {
             gpr::Observation query;
             query.R = positions;
             query.E = gpr::FieldMatrixd::Zero(positions.rows(), 1);
-            query.G = gpr::FieldMatrixd::Zero(positions.rows(),
-                                              positions.cols());
+            query.G =
+                gpr::FieldMatrixd::Zero(positions.rows(), positions.cols());
             self.calculateVarianceDispatched(query);
             return nb::make_tuple(query.E, query.G);
           },
@@ -693,14 +693,14 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::getUseTrainingGeometryHandle,
            "Return whether cached training geometry is enabled.")
       .def("set_profile_predict_mean",
-           &gpr::GaussianProcessRegression::setProfilePredictMean,
-           "enabled"_a, "Enable predict-mean timing accumulation.")
+           &gpr::GaussianProcessRegression::setProfilePredictMean, "enabled"_a,
+           "Enable predict-mean timing accumulation.")
       .def("get_profile_predict_mean",
            &gpr::GaussianProcessRegression::getProfilePredictMean,
            "Return whether predict-mean timing is enabled.")
       .def("set_profile_energy_split",
-           &gpr::GaussianProcessRegression::setProfileEnergySplit,
-           "enabled"_a, "Enable energy timing split output.")
+           &gpr::GaussianProcessRegression::setProfileEnergySplit, "enabled"_a,
+           "Enable energy timing split output.")
       .def("get_profile_energy_split",
            &gpr::GaussianProcessRegression::getProfileEnergySplit,
            "Return whether energy timing splits are enabled.")
@@ -711,8 +711,8 @@ NB_MODULE(_core, m) {
            &gpr::GaussianProcessRegression::getProfileGradientSplit,
            "Return whether gradient timing splits are enabled.")
       .def("set_log_training_geometry",
-           &gpr::GaussianProcessRegression::setLogTrainingGeometry,
-           "enabled"_a, "Enable training geometry diagnostic logging.")
+           &gpr::GaussianProcessRegression::setLogTrainingGeometry, "enabled"_a,
+           "Enable training geometry diagnostic logging.")
       .def("get_log_training_geometry",
            &gpr::GaussianProcessRegression::getLogTrainingGeometry,
            "Return whether training geometry diagnostic logging is enabled.")
@@ -769,8 +769,7 @@ NB_MODULE(_core, m) {
            "predict path (0 disables; layered ON TOP of LAPLACE_SLICE).")
       .def("set_hyperparameter_optimization_mode",
            &gpr::GaussianProcessRegression::setHyperparameterOptimizationMode,
-           "mode"_a,
-           "Select SCG (default) or INLA hyperparameter optimiser.");
+           "mode"_a, "Select SCG (default) or INLA hyperparameter optimiser.");
 
   // --- Student-t Process Regression ---
   nb::class_<gpr::StudentTProcessRegression, gpr::GaussianProcessRegression>(
@@ -780,17 +779,13 @@ NB_MODULE(_core, m) {
       "signal variance for robustness to outlier observations.")
       .def(nb::init<>())
       .def("set_hyperprior_parameters",
-           &gpr::StudentTProcessRegression::setHyperpriorParameters,
-           "a"_a, "b"_a,
-           "Set inverse-gamma hyperprior shape (a) and scale (b).")
-      .def("get_hyperprior_a",
-           &gpr::StudentTProcessRegression::getHyperpriorA,
+           &gpr::StudentTProcessRegression::setHyperpriorParameters, "a"_a,
+           "b"_a, "Set inverse-gamma hyperprior shape (a) and scale (b).")
+      .def("get_hyperprior_a", &gpr::StudentTProcessRegression::getHyperpriorA,
            "Get inverse-gamma shape parameter.")
-      .def("get_hyperprior_b",
-           &gpr::StudentTProcessRegression::getHyperpriorB,
+      .def("get_hyperprior_b", &gpr::StudentTProcessRegression::getHyperpriorB,
            "Get inverse-gamma scale parameter.")
-      .def("get_tp_prefactor",
-           &gpr::StudentTProcessRegression::getTPPrefactor,
+      .def("get_tp_prefactor", &gpr::StudentTProcessRegression::getTPPrefactor,
            "Get the TP prefactor (signal variance estimate from hyperprior).");
 
   // --- Prior classes ---
@@ -804,44 +799,39 @@ NB_MODULE(_core, m) {
       .def("calculate_log_prior_gradient",
            &gpr::PriorBase::calculateLogPriorGradient, "x"_a,
            "Evaluate d/dx log p(x) under this prior.")
-      .def_prop_rw("mu",
-                    [](gpr::PriorBase& self) { return self.getMu(); },
-                    [](gpr::PriorBase& self, double v) { self.setMu(v); })
-      .def_prop_rw("s2",
-                    [](gpr::PriorBase& self) { return self.getS2(); },
-                    [](gpr::PriorBase& self, double v) { self.setS2(v); })
-      .def_prop_rw("nu",
-                    [](gpr::PriorBase& self) { return self.getNu(); },
-                    [](gpr::PriorBase& self, double v) { self.setNu(v); });
+      .def_prop_rw(
+          "mu", [](gpr::PriorBase &self) { return self.getMu(); },
+          [](gpr::PriorBase &self, double v) { self.setMu(v); })
+      .def_prop_rw(
+          "s2", [](gpr::PriorBase &self) { return self.getS2(); },
+          [](gpr::PriorBase &self, double v) { self.setS2(v); })
+      .def_prop_rw(
+          "nu", [](gpr::PriorBase &self) { return self.getNu(); },
+          [](gpr::PriorBase &self, double v) { self.setNu(v); });
 
   nb::class_<gpr::PriorGaussian, gpr::PriorBase>(
       m, "PriorGaussian",
       "Gaussian prior: log p(x) = -0.5 * sum_j [log(2*pi*s2) + (x_j-mu)^2/s2]")
       .def(nb::init<>());
 
-  nb::class_<gpr::PriorLogNormal, gpr::PriorBase>(
-      m, "PriorLogNormal",
-      "Log-normal prior on exp(x).")
+  nb::class_<gpr::PriorLogNormal, gpr::PriorBase>(m, "PriorLogNormal",
+                                                  "Log-normal prior on exp(x).")
       .def(nb::init<>());
 
   nb::class_<gpr::PriorT, gpr::PriorBase>(
-      m, "PriorT",
-      "Student's t prior with nu degrees of freedom.")
+      m, "PriorT", "Student's t prior with nu degrees of freedom.")
       .def(nb::init<>());
 
   nb::class_<gpr::PriorSqrtt, gpr::PriorBase>(
-      m, "PriorSqrtt",
-      "Prior on sqrt(exp(x)) with Student's t distribution.")
+      m, "PriorSqrtt", "Prior on sqrt(exp(x)) with Student's t distribution.")
       .def(nb::init<>());
 
   nb::class_<gpr::PriorUnif, gpr::PriorBase>(
-      m, "PriorUnif",
-      "Uniform (uninformative) prior: log p(x) = 0.")
+      m, "PriorUnif", "Uniform (uninformative) prior: log p(x) = 0.")
       .def(nb::init<>());
 
-  nb::class_<gpr::PriorLogUnif, gpr::PriorBase>(
-      m, "PriorLogUnif",
-      "Log-uniform prior on exp(x).")
+  nb::class_<gpr::PriorLogUnif, gpr::PriorBase>(m, "PriorLogUnif",
+                                                "Log-uniform prior on exp(x).")
       .def(nb::init<>());
 
   // ========================================================================
@@ -865,8 +855,7 @@ NB_MODULE(_core, m) {
       .value("MaxForce", gpr::neb::AcquisitionType::MaxForce)
       .value("MaxVariance", gpr::neb::AcquisitionType::MaxVariance)
       .value("UCB", gpr::neb::AcquisitionType::UCB)
-      .value("ThompsonSampling",
-             gpr::neb::AcquisitionType::ThompsonSampling);
+      .value("ThompsonSampling", gpr::neb::AcquisitionType::ThompsonSampling);
 
   nb::class_<gpr::neb::GPNEBConfig>(
       m, "GPNEBConfig",
@@ -880,8 +869,7 @@ NB_MODULE(_core, m) {
       .def_rw("inner_step_size", &gpr::neb::GPNEBConfig::inner_step_size)
       .def_rw("spring_constant", &gpr::neb::GPNEBConfig::spring_constant)
       .def_rw("climbing_image", &gpr::neb::GPNEBConfig::climbing_image)
-      .def_rw("ci_activation_tol",
-              &gpr::neb::GPNEBConfig::ci_activation_tol)
+      .def_rw("ci_activation_tol", &gpr::neb::GPNEBConfig::ci_activation_tol)
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
       .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)
@@ -897,26 +885,20 @@ NB_MODULE(_core, m) {
       .def_rw("has_initial_path", &gpr::neb::GPNEBConfig::has_initial_path)
       .def_rw("initial_path", &gpr::neb::GPNEBConfig::initial_path)
       // Layered-chain knobs (post Stream A)
-      .def_rw("uncertainty_mode",
-              &gpr::neb::GPNEBConfig::uncertainty_mode)
-      .def_rw("use_psis_laplace",
-              &gpr::neb::GPNEBConfig::use_psis_laplace)
+      .def_rw("uncertainty_mode", &gpr::neb::GPNEBConfig::uncertainty_mode)
+      .def_rw("use_psis_laplace", &gpr::neb::GPNEBConfig::use_psis_laplace)
       .def_rw("use_psis_deterministic",
               &gpr::neb::GPNEBConfig::use_psis_deterministic)
-      .def_rw("use_delta_method",
-              &gpr::neb::GPNEBConfig::use_delta_method)
+      .def_rw("use_delta_method", &gpr::neb::GPNEBConfig::use_delta_method)
       .def_rw("rff_features", &gpr::neb::GPNEBConfig::rff_features)
       .def_rw("hyperparameter_mode",
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
-      .def_rw("max_inner_iter_gp",
-              &gpr::neb::GPNEBConfig::max_inner_iter_gp)
+      .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
-      .def_rw("use_adaptive_trust",
-              &gpr::neb::GPNEBConfig::use_adaptive_trust)
+      .def_rw("use_adaptive_trust", &gpr::neb::GPNEBConfig::use_adaptive_trust)
       .def_rw("trust_radius", &gpr::neb::GPNEBConfig::trust_radius)
-      .def_rw("trust_adaptive_A",
-              &gpr::neb::GPNEBConfig::trust_adaptive_A)
+      .def_rw("trust_adaptive_A", &gpr::neb::GPNEBConfig::trust_adaptive_A)
       .def_rw("trust_adaptive_floor",
               &gpr::neb::GPNEBConfig::trust_adaptive_floor)
       .def_rw("trust_t_min", &gpr::neb::GPNEBConfig::trust_t_min)
@@ -934,8 +916,8 @@ NB_MODULE(_core, m) {
   // Image and NEBPath are returned by reference inside GPNEBResult.path;
   // we expose just enough API for users to extract per-image energies +
   // positions after the run.
-  nb::class_<gpr::neb::Image>(m, "Image",
-                              "One image in a NEB path: positions, energy, gradient.")
+  nb::class_<gpr::neb::Image>(
+      m, "Image", "One image in a NEB path: positions, energy, gradient.")
       .def(nb::init<>())
       .def_rw("positions", &gpr::neb::Image::positions)
       .def_rw("energy", &gpr::neb::Image::energy)
@@ -944,27 +926,28 @@ NB_MODULE(_core, m) {
       .def_rw("is_climbing", &gpr::neb::Image::is_climbing)
       .def_rw("evaluated", &gpr::neb::Image::evaluated);
 
-  nb::class_<gpr::neb::NEBPath>(
-      m, "NEBPath",
-      "NEB chain of images between two endpoints.")
-      .def(nb::init<const Eigen::VectorXd&, const Eigen::VectorXd&,
-                    int, double>(),
+  nb::class_<gpr::neb::NEBPath>(m, "NEBPath",
+                                "NEB chain of images between two endpoints.")
+      .def(nb::init<const Eigen::VectorXd &, const Eigen::VectorXd &, int,
+                    double>(),
            "initial"_a, "final_state"_a, "n_images"_a,
            "spring_constant"_a = 0.1)
-      .def(nb::init<const gpr::EigenMatrix&, double>(),
-           "image_positions"_a, "spring_constant"_a = 0.1)
+      .def(nb::init<const gpr::EigenMatrix &, double>(), "image_positions"_a,
+           "spring_constant"_a = 0.1)
       .def("num_images", &gpr::neb::NEBPath::numImages)
       .def("num_intermediate", &gpr::neb::NEBPath::numIntermediate)
-      .def("image",
-           [](gpr::neb::NEBPath& self, int i) -> gpr::neb::Image& {
-               return self.image(i);
-           },
-           "i"_a, nb::rv_policy::reference_internal,
-           "Get image i (0 = reactant, num_images-1 = product).")
-      .def("compute_neb_forces",
-           [](gpr::neb::NEBPath& self) { self.computeNEBForces(); },
-           "Recompute spring + tangent + climbing forces given current "
-           "image energies/gradients.")
+      .def(
+          "image",
+          [](gpr::neb::NEBPath &self, int i) -> gpr::neb::Image & {
+            return self.image(i);
+          },
+          "i"_a, nb::rv_policy::reference_internal,
+          "Get image i (0 = reactant, num_images-1 = product).")
+      .def(
+          "compute_neb_forces",
+          [](gpr::neb::NEBPath &self) { self.computeNEBForces(); },
+          "Recompute spring + tangent + climbing forces given current "
+          "image energies/gradients.")
       .def("highest_energy_image_index",
            &gpr::neb::NEBPath::highestEnergyImageIndex);
 
@@ -980,106 +963,103 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBResult::oracle_calls_endpoints)
       .def_ro("oracle_calls_initial",
               &gpr::neb::GPNEBResult::oracle_calls_initial)
-      .def_ro("oracle_calls_outer",
-              &gpr::neb::GPNEBResult::oracle_calls_outer)
+      .def_ro("oracle_calls_outer", &gpr::neb::GPNEBResult::oracle_calls_outer)
       .def_ro("oracle_calls_validation",
               &gpr::neb::GPNEBResult::oracle_calls_validation)
       .def_prop_ro("oracle_calls_to_convergence",
-                   [](const gpr::neb::GPNEBResult& self) {
-                       return self.oracle_calls_to_convergence();
+                   [](const gpr::neb::GPNEBResult &self) {
+                     return self.oracle_calls_to_convergence();
                    })
       .def_ro("outer_iterations", &gpr::neb::GPNEBResult::outer_iterations)
       .def_ro("max_energy_image", &gpr::neb::GPNEBResult::max_energy_image)
       .def_ro("barrier_energy", &gpr::neb::GPNEBResult::barrier_energy)
-      .def_ro("max_force_history",
-              &gpr::neb::GPNEBResult::max_force_history)
-      .def_prop_ro("path",
-                   [](gpr::neb::GPNEBResult& self) -> gpr::neb::NEBPath* {
-                       return self.path.get();
-                   },
-                   nb::rv_policy::reference_internal,
-                   "The relaxed NEB path (NEBPath instance).")
-      .def("image_energies",
-           [](const gpr::neb::GPNEBResult& self) -> Eigen::VectorXd {
-               if (!self.path) return Eigen::VectorXd();
-               const int n = self.path->numImages();
-               Eigen::VectorXd out(n);
-               for (int i = 0; i < n; ++i) {
-                   out[i] = self.path->image(i).energy;
-               }
-               return out;
-           },
-           "Return the per-image energies as a 1D numpy array.")
-      .def("image_positions",
-           [](const gpr::neb::GPNEBResult& self, int i) -> Eigen::VectorXd {
-               if (!self.path) return Eigen::VectorXd();
-               return self.path->image(i).positions;
-           },
-           "i"_a, "Return the positions of image i as a 1D numpy array.");
+      .def_ro("max_force_history", &gpr::neb::GPNEBResult::max_force_history)
+      .def_prop_ro(
+          "path",
+          [](gpr::neb::GPNEBResult &self) -> gpr::neb::NEBPath * {
+            return self.path.get();
+          },
+          nb::rv_policy::reference_internal,
+          "The relaxed NEB path (NEBPath instance).")
+      .def(
+          "image_energies",
+          [](const gpr::neb::GPNEBResult &self) -> Eigen::VectorXd {
+            if (!self.path)
+              return Eigen::VectorXd();
+            const int n = self.path->numImages();
+            Eigen::VectorXd out(n);
+            for (int i = 0; i < n; ++i) {
+              out[i] = self.path->image(i).energy;
+            }
+            return out;
+          },
+          "Return the per-image energies as a 1D numpy array.")
+      .def(
+          "image_positions",
+          [](const gpr::neb::GPNEBResult &self, int i) -> Eigen::VectorXd {
+            if (!self.path)
+              return Eigen::VectorXd();
+            return self.path->image(i).positions;
+          },
+          "i"_a, "Return the positions of image i as a 1D numpy array.");
 
   // The actual entry point. Wraps the C++ NEBOracle in a Python
   // callable that takes a 1D positions array and returns a
   // (float energy, 1D gradient array) pair. Releases the GIL during
   // the inner-loop call so Python potentials can be threaded if they
   // hold the GIL only inside the user code.
-  m.def("gp_neb",
-        [](nb::callable py_oracle,
-           const Eigen::VectorXd& initial,
-           const Eigen::VectorXd& final_state,
-           int n_images, gpr::neb::GPNEBConfig config,
-           nb::object gp_params,
-           nb::object atoms_config)
-            -> gpr::neb::GPNEBResult {
-            // Synthesize gp_setup callback when params + atoms_config
-            // are supplied; required for the GP-OIE branch to build its
-            // internal surrogate.
-            if (!gp_params.is_none() && !atoms_config.is_none()) {
-                auto p_dict = nb::cast<nb::dict>(gp_params);
-                auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
-                auto built = make_input_parameters(p_dict);
-                config.gp_setup =
-                    [built, a_cfg](gpr::InputParameters& out_params,
-                                   gpr::AtomsConfiguration& out_cfg) {
-                        out_params = built;
-                        out_cfg = a_cfg;
-                    };
-            }
-            gpr::neb::NEBOracle cpp_oracle =
-                [py_oracle](const Eigen::VectorXd& pos)
-                    -> std::pair<double, Eigen::VectorXd> {
-                    nb::gil_scoped_acquire acquire;
-                    return nb::cast<
-                        std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
-                };
-            nb::gil_scoped_release release;
-            return gpr::neb::gpNEB(cpp_oracle, initial, final_state,
-                                   n_images, config);
-        },
-        "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
-        "config"_a = gpr::neb::GPNEBConfig(),
-        "gp_params"_a = nb::none(),
-        "atoms_config"_a = nb::none(),
-        "Run the gpr::neb::gpNEB driver.\n\n"
-        "Parameters\n"
-        "----------\n"
-        "oracle : callable(positions: 1D ndarray) -> (energy: float,\n"
-        "                                              gradient: 1D ndarray)\n"
-        "    The expensive force/energy callback. Called once per oracle\n"
-        "    eval inside the GP-AIE loop.\n"
-        "initial, final_state : 1D ndarray, len 3*N_atoms\n"
-        "    Reactant + product positions (minimised on the same\n"
-        "    PES the oracle returns).\n"
-        "n_images : int\n"
-        "    Number of intermediate images (excluding endpoints).\n"
-        "config : GPNEBConfig, optional\n"
-        "    Defaults match the gprn binary; flip uncertainty_mode +\n"
-        "    use_psis_laplace + use_delta_method + rff_features to step\n"
-        "    through the layered chain.\n\n"
-        "Returns\n"
-        "-------\n"
-        "GPNEBResult\n"
-        "    Holds .converged, .oracle_calls, .barrier_energy, and the\n"
-        "    relaxed .path of NEBImages.");
+  m.def(
+      "gp_neb",
+      [](nb::callable py_oracle, const Eigen::VectorXd &initial,
+         const Eigen::VectorXd &final_state, int n_images,
+         gpr::neb::GPNEBConfig config, nb::object gp_params,
+         nb::object atoms_config) -> gpr::neb::GPNEBResult {
+        // Synthesize gp_setup callback when params + atoms_config
+        // are supplied; required for the GP-OIE branch to build its
+        // internal surrogate.
+        if (!gp_params.is_none() && !atoms_config.is_none()) {
+          auto p_dict = nb::cast<nb::dict>(gp_params);
+          auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
+          auto built = make_input_parameters(p_dict);
+          config.gp_setup = [built, a_cfg](gpr::InputParameters &out_params,
+                                           gpr::AtomsConfiguration &out_cfg) {
+            out_params = built;
+            out_cfg = a_cfg;
+          };
+        }
+        gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
+            -> std::pair<double, Eigen::VectorXd> {
+          nb::gil_scoped_acquire acquire;
+          return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
+        };
+        nb::gil_scoped_release release;
+        return gpr::neb::gpNEB(cpp_oracle, initial, final_state, n_images,
+                               config);
+      },
+      "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
+      "config"_a = gpr::neb::GPNEBConfig(), "gp_params"_a = nb::none(),
+      "atoms_config"_a = nb::none(),
+      "Run the gpr::neb::gpNEB driver.\n\n"
+      "Parameters\n"
+      "----------\n"
+      "oracle : callable(positions: 1D ndarray) -> (energy: float,\n"
+      "                                              gradient: 1D ndarray)\n"
+      "    The expensive force/energy callback. Called once per oracle\n"
+      "    eval inside the GP-AIE loop.\n"
+      "initial, final_state : 1D ndarray, len 3*N_atoms\n"
+      "    Reactant + product positions (minimised on the same\n"
+      "    PES the oracle returns).\n"
+      "n_images : int\n"
+      "    Number of intermediate images (excluding endpoints).\n"
+      "config : GPNEBConfig, optional\n"
+      "    Defaults match the gprn binary; flip uncertainty_mode +\n"
+      "    use_psis_laplace + use_delta_method + rff_features to step\n"
+      "    through the layered chain.\n\n"
+      "Returns\n"
+      "-------\n"
+      "GPNEBResult\n"
+      "    Holds .converged, .oracle_calls, .barrier_energy, and the\n"
+      "    relaxed .path of NEBImages.");
 
   // OCINEB: GP-NEB with the interleaved MMF dimer-burst phase. The
   // plain gp_neb() driver leaves the per-outer-iter hook null, so the
@@ -1089,20 +1069,16 @@ NB_MODULE(_core, m) {
   // the dimer fires once the climbing image is active and the chain
   // force is in the MMF window.
   nb::class_<gpr::neb::OCINEBConfig>(
-      m, "OCINEBConfig",
-      "Configuration for the OCINEB MMF dimer-burst phase.")
+      m, "OCINEBConfig", "Configuration for the OCINEB MMF dimer-burst phase.")
       .def(nb::init<>())
       .def_rw("use_mmf", &gpr::neb::OCINEBConfig::use_mmf)
       .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
       .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
       .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)
-      .def_rw("ci_stability_count",
-              &gpr::neb::OCINEBConfig::ci_stability_count)
+      .def_rw("ci_stability_count", &gpr::neb::OCINEBConfig::ci_stability_count)
       .def_rw("angle_tol", &gpr::neb::OCINEBConfig::angle_tol)
-      .def_rw("force_tolerance",
-              &gpr::neb::OCINEBConfig::force_tolerance)
-      .def_rw("dimer_max_phases",
-              &gpr::neb::OCINEBConfig::dimer_max_phases)
+      .def_rw("force_tolerance", &gpr::neb::OCINEBConfig::force_tolerance)
+      .def_rw("dimer_max_phases", &gpr::neb::OCINEBConfig::dimer_max_phases)
       .def_rw("dimer_max_inner_iter",
               &gpr::neb::OCINEBConfig::dimer_max_inner_iter)
       .def_rw("keep_force_improving_burst",
@@ -1125,55 +1101,46 @@ NB_MODULE(_core, m) {
       "Result of a run_ocineb run: NEB summary + dimer accounting.")
       .def_ro("neb_result", &gpr::neb::OCINEBResult::neb_result)
       .def_ro("dimer_ran", &gpr::neb::OCINEBResult::dimer_ran)
-      .def_ro("dimer_converged",
-              &gpr::neb::OCINEBResult::dimer_converged)
-      .def_ro("dimer_oracle_calls",
-              &gpr::neb::OCINEBResult::dimer_oracle_calls)
+      .def_ro("dimer_converged", &gpr::neb::OCINEBResult::dimer_converged)
+      .def_ro("dimer_oracle_calls", &gpr::neb::OCINEBResult::dimer_oracle_calls)
       .def_ro("mmf_bursts", &gpr::neb::OCINEBResult::mmf_bursts)
-      .def_ro("barrier_energy",
-              &gpr::neb::OCINEBResult::barrier_energy);
+      .def_ro("barrier_energy", &gpr::neb::OCINEBResult::barrier_energy);
 
-  m.def("run_ocineb",
-        [](nb::callable py_oracle, const Eigen::VectorXd& initial,
-           const Eigen::VectorXd& final_state, int n_images,
-           gpr::neb::GPNEBConfig config,
-           gpr::neb::OCINEBConfig oci_config, nb::object gp_params,
-           nb::object atoms_config) -> gpr::neb::OCINEBResult {
-            // gp_setup callback: required for the GP-OIE branch and
-            // for the OCINEB dimer to build the per-image surrogate.
-            if (!gp_params.is_none() && !atoms_config.is_none()) {
-                auto p_dict = nb::cast<nb::dict>(gp_params);
-                auto a_cfg =
-                    nb::cast<gpr::AtomsConfiguration>(atoms_config);
-                auto built = make_input_parameters(p_dict);
-                config.gp_setup =
-                    [built, a_cfg](gpr::InputParameters& out_params,
-                                   gpr::AtomsConfiguration& out_cfg) {
-                        out_params = built;
-                        out_cfg = a_cfg;
-                    };
-            }
-            gpr::neb::NEBOracle cpp_oracle =
-                [py_oracle](const Eigen::VectorXd& pos)
-                    -> std::pair<double, Eigen::VectorXd> {
-                    nb::gil_scoped_acquire acquire;
-                    return nb::cast<
-                        std::pair<double, Eigen::VectorXd>>(
-                        py_oracle(pos));
-                };
-            // Session shared across the NEB + dimer phases.
-            gpr::neb::ActiveLearningSession session;
-            session.gp_setup = config.gp_setup;
-            nb::gil_scoped_release release;
-            return gpr::neb::runOCINEB(cpp_oracle, initial, final_state,
-                                       n_images, config, oci_config,
-                                       session);
-        },
-        "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
-        "config"_a = gpr::neb::GPNEBConfig(),
-        "oci_config"_a = gpr::neb::OCINEBConfig(),
-        "gp_params"_a = nb::none(),
-        "atoms_config"_a = nb::none(),
-        "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
-        "dimer-burst phase. Returns OCINEBResult.");
+  m.def(
+      "run_ocineb",
+      [](nb::callable py_oracle, const Eigen::VectorXd &initial,
+         const Eigen::VectorXd &final_state, int n_images,
+         gpr::neb::GPNEBConfig config, gpr::neb::OCINEBConfig oci_config,
+         nb::object gp_params,
+         nb::object atoms_config) -> gpr::neb::OCINEBResult {
+        // gp_setup callback: required for the GP-OIE branch and
+        // for the OCINEB dimer to build the per-image surrogate.
+        if (!gp_params.is_none() && !atoms_config.is_none()) {
+          auto p_dict = nb::cast<nb::dict>(gp_params);
+          auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
+          auto built = make_input_parameters(p_dict);
+          config.gp_setup = [built, a_cfg](gpr::InputParameters &out_params,
+                                           gpr::AtomsConfiguration &out_cfg) {
+            out_params = built;
+            out_cfg = a_cfg;
+          };
+        }
+        gpr::neb::NEBOracle cpp_oracle = [py_oracle](const Eigen::VectorXd &pos)
+            -> std::pair<double, Eigen::VectorXd> {
+          nb::gil_scoped_acquire acquire;
+          return nb::cast<std::pair<double, Eigen::VectorXd>>(py_oracle(pos));
+        };
+        // Session shared across the NEB + dimer phases.
+        gpr::neb::ActiveLearningSession session;
+        session.gp_setup = config.gp_setup;
+        nb::gil_scoped_release release;
+        return gpr::neb::runOCINEB(cpp_oracle, initial, final_state, n_images,
+                                   config, oci_config, session);
+      },
+      "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
+      "config"_a = gpr::neb::GPNEBConfig(),
+      "oci_config"_a = gpr::neb::OCINEBConfig(), "gp_params"_a = nb::none(),
+      "atoms_config"_a = nb::none(),
+      "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
+      "dimer-burst phase. Returns OCINEBResult.");
 }

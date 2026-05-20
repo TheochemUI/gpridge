@@ -10,7 +10,9 @@ def test_map_alpha_k_partitions_training_points_and_reduces_mean_under_mpi():
 
     assert 'std::getenv("GPR_ALPHA_K_GG")' not in predict
     assert "use_alpha_k_predict_mean_" in predict
-    assert "Eigen::VectorXd alpha_k_mean = Eigen::VectorXd::Zero(R_mod.rows())" in predict
+    assert (
+        "Eigen::VectorXd alpha_k_mean = Eigen::VectorXd::Zero(R_mod.rows())" in predict
+    )
     assert "const int mpi_np = alpha_st.nprocs();" in predict
     assert "const int mpi_rank = alpha_st.myrank();" in predict
     assert "const Eigen::Index per_rank =" in predict
@@ -46,12 +48,14 @@ def test_alpha_k_gates_are_public_parameters():
     assert "useAlphaKLaplaceMean @5 :Bool = true;" in schema
     assert "getUseAlphaKPredictMean" in capnp_loader
     assert "getUseAlphaKLaplaceMean" in capnp_loader
-    assert "use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value" in (
-        ROOT / "gpr/ml/GaussianProcessRegression.cpp"
-    ).read_text()
-    assert "use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value" in (
-        ROOT / "gpr/ml/GaussianProcessRegression.cpp"
-    ).read_text()
+    assert (
+        "use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value"
+        in (ROOT / "gpr/ml/GaussianProcessRegression.cpp").read_text()
+    )
+    assert (
+        "use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value"
+        in (ROOT / "gpr/ml/GaussianProcessRegression.cpp").read_text()
+    )
     stubs = (ROOT / "python/gpr_optim/_core.pyi").read_text()
     assert "get_use_alpha_k_predict_mean" in stubs
     assert "get_use_alpha_k_laplace_mean" in stubs

@@ -118,12 +118,8 @@ def populate_message_from_toml(config: dict, schema_module):
         params.gpr.gpSigma2 = gpr_cfg.get("gpSigma2", 0.0)
         params.gpr.jitterSigma2 = gpr_cfg.get("jitterSigma2", 0.0)
         params.gpr.noiseSigma2 = gpr_cfg.get("noiseSigma2", 0.0)
-        params.gpr.useAlphaKPredictMean = gpr_cfg.get(
-            "useAlphaKPredictMean", True
-        )
-        params.gpr.useAlphaKLaplaceMean = gpr_cfg.get(
-            "useAlphaKLaplaceMean", True
-        )
+        params.gpr.useAlphaKPredictMean = gpr_cfg.get("useAlphaKPredictMean", True)
+        params.gpr.useAlphaKLaplaceMean = gpr_cfg.get("useAlphaKLaplaceMean", True)
         if "prior" in gpr_cfg:
             prior = gpr_cfg["prior"]
             params.gpr.prior.mu = prior.get("mu", 0.0)
@@ -253,7 +249,9 @@ def prepare_petmad_assets(
 
     for key in ("pos", "orient"):
         if not assets[key].exists():
-            raise FileNotFoundError(f"Missing committed PET-MAD source asset: {assets[key]}")
+            raise FileNotFoundError(
+                f"Missing committed PET-MAD source asset: {assets[key]}"
+            )
 
     if prepare_config:
         write_capnp_params(config_toml, schema_path, assets["config"])

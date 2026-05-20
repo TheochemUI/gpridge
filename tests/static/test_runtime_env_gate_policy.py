@@ -88,7 +88,7 @@ def test_debug_and_linalg_env_replacements_are_public_parameters():
         "profile_dimer_times": "profileDimerTimes @10 :Bool = false;",
         "scalapack_block_size": "scalapackBlockSize @0 :Int32 = 0;",
         "scalapack_nprow": "scalapackNprow @1 :Int32 = 0;",
-        "cutlass_plugin_path": "cutlassPluginPath @2 :Text = \"\";",
+        "cutlass_plugin_path": 'cutlassPluginPath @2 :Text = "";',
     }
     for snake, capnp_line in expected.items():
         assert snake in structures

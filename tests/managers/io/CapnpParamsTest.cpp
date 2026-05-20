@@ -128,8 +128,7 @@ TEST(ParameterLoading, LegacyVsCapnp)
                      params_capnp.es_adaptive_A.value);
     EXPECT_DOUBLE_EQ(params_legacy.es_adaptive_floor.value,
                      params_capnp.es_adaptive_floor.value);
-    EXPECT_DOUBLE_EQ(params_legacy.es_t_min.value,
-                     params_capnp.es_t_min.value);
+    EXPECT_DOUBLE_EQ(params_legacy.es_t_min.value, params_capnp.es_t_min.value);
     EXPECT_DOUBLE_EQ(params_legacy.es_delta_explore.value,
                      params_capnp.es_delta_explore.value);
 

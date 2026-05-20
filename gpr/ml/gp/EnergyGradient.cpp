@@ -8,11 +8,10 @@
 // MPI/ScaLAPACK collectives so per-rank theta_k chains in SVGD can use
 // them without deadlocking the global Cholesky.
 
-#include "../GaussianProcessRegression.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../linalg/MpiContext.h"
 #include "../../linalg/ProbeExecutor.h"
+#include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
@@ -89,8 +88,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     EigenMatrix C_factor = C_local;
     Eigen::VectorXd y_factor = y;
     if (hasTrainingPermutation()) {
-        C_factor = gpr::permuteSymmetricMatrix(C_factor,
-                                               training_permutation_);
+        C_factor = gpr::permuteSymmetricMatrix(C_factor, training_permutation_);
         y_factor = permuteTrainingVector(y_factor);
     }
     if (jitter_sigma2 > 0.0) C_factor.diagonal().array() += jitter_sigma2;
@@ -112,13 +110,11 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         const auto& matrix_llt = llt.matrixLLT();
         const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
         b_local = lower.solve(y_factor);
-        alpha_factor =
-            lower.adjoint().solve(b_local);
+        alpha_factor = lower.adjoint().solve(b_local);
         log_det = matrix_llt.diagonal().array().log().sum();
         // invC = L^{-T} L^{-1}; cf. gpr/linalg/EigenBackend.h.
-        const EigenMatrix L_inv =
-            lower.solve(EigenMatrix::Identity(C_factor.rows(),
-                                              C_factor.cols()));
+        const EigenMatrix L_inv = lower.solve(
+            EigenMatrix::Identity(C_factor.rows(), C_factor.cols()));
         invC_factor.noalias() = L_inv.transpose() * L_inv;
         if (hasTrainingPermutation()) {
             alpha_local =
@@ -143,9 +139,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
 
     // log marginal likelihood: 0.5 n log(2 pi) + sum(log diag(L))
     //                          + 0.5 ||L^{-1} y||^2 - log p(theta).
-    const double e_data =
-        0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) + log_det +
-        0.5 * b_local.squaredNorm();
+    const double e_data = 0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) +
+                          log_det + 0.5 * b_local.squaredNorm();
     double e_prior = 0.0;
     if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
@@ -216,8 +211,8 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
-        MPI_Allreduce(&send_seconds, &global_seconds, 1,
-                      MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+        MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
+                      MPI_COMM_WORLD);
         return global_seconds;
 #else
         return local_seconds;
@@ -237,8 +232,9 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     const auto decompose_start = std::chrono::steady_clock::now();
     is_decomposed_succesfully = decomposeCovarianceMatrix(x, x_ind);
     const double decompose_seconds =
-        profile_energy_split ? reduce_max_seconds(elapsed_seconds(decompose_start))
-                             : 0.0;
+        profile_energy_split
+            ? reduce_max_seconds(elapsed_seconds(decompose_start))
+            : 0.0;
 
     // Test if the matrix is positive definite
     if (!is_decomposed_succesfully) {
@@ -280,9 +276,8 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
             if (linalg::ScalapackState::instance().is_root())
 #endif
             {
-                log_man << "Energy phase split: decompose="
-                        << decompose_seconds << "s posterior="
-                        << posterior_seconds << "s\n";
+                log_man << "Energy phase split: decompose=" << decompose_seconds
+                        << "s posterior=" << posterior_seconds << "s\n";
             }
         }
     }
@@ -397,8 +392,8 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
 
         const double send_seconds = local_seconds;
         double global_seconds = 0.0;
-        MPI_Allreduce(&send_seconds, &global_seconds, 1,
-                      MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+        MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
+                      MPI_COMM_WORLD);
         return global_seconds;
 #else
         return local_seconds;
@@ -440,8 +435,9 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     const auto alpha_start = std::chrono::steady_clock::now();
     alpha = linalg::back_solve(L, b);
     const double alpha_seconds =
-        profile_gradient_split ? reduce_max_seconds(elapsed_seconds(alpha_start))
-                               : 0.0;
+        profile_gradient_split
+            ? reduce_max_seconds(elapsed_seconds(alpha_start))
+            : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
     const double inverse_seconds = 0.0;
@@ -464,12 +460,13 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior);
     const double const_seconds =
-        profile_gradient_split ? reduce_max_seconds(elapsed_seconds(const_start))
-                               : 0.0;
+        profile_gradient_split
+            ? reduce_max_seconds(elapsed_seconds(const_start))
+            : 0.0;
 
     const auto sexpat_start = std::chrono::steady_clock::now();
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC,
-                                 *sexpat_cov_func, gdata, gprior);
+    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
+                                 gdata, gprior);
     const double sexpat_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(sexpat_start))

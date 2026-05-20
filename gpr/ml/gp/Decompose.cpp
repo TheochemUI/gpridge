@@ -333,8 +333,7 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
         !hasTrainingPermutation() ||
         x.rows() <= incremental_cholesky_x_.rows() ||
         x.rows() != x_ind.rows() ||
-        x.cols() != incremental_cholesky_x_.cols() ||
-        !st.has_cached_L() ||
+        x.cols() != incremental_cholesky_x_.cols() || !st.has_cached_L() ||
         st.cached_n() != incremental_cholesky_x_.rows()) {
         return false;
     }
@@ -365,8 +364,7 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     if (delta_n <= 0) return false;
 
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
-    if (tile_size <= 0 || n % tile_size != 0 ||
-        cached_n_int % tile_size != 0) {
+    if (tile_size <= 0 || n % tile_size != 0 || cached_n_int % tile_size != 0) {
         return false;
     }
 
@@ -418,9 +416,9 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
                     x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
                     tile_uDdim, *sexpat_cov_func, tile_temp, false);
                 tile_cov.noalias() += tile_temp;
-                applyCrossCovarianceFunction(
-                    x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                    tile_uDdim, *const_cov_fun, tile_temp, false);
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *const_cov_fun, tile_temp, false);
                 tile_cov.noalias() += tile_temp;
 
                 if (obs_i == obs_j) {
@@ -471,7 +469,8 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
         const double* cached_L = st.cached_L();
         for (int lj = 0; lj < local_cols_cached; ++lj) {
             const size_t src_col_offset =
-                static_cast<size_t>(lj) * static_cast<size_t>(local_rows_cached);
+                static_cast<size_t>(lj) *
+                static_cast<size_t>(local_rows_cached);
             const size_t dst_col_offset =
                 static_cast<size_t>(lj) * static_cast<size_t>(local_rows_n);
             for (int li = 0; li < local_rows_cached; ++li) {
@@ -530,10 +529,10 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     for (int gj = cached_n_int; gj < n; ++gj) {
         for (int gi = 0; gi < cached_n_int; ++gi) {
             if (!st.owns_global_entry(gi, gj)) continue;
-            const int li = st.local_index_for_global(
-                gi, st.block_size(), st.myrow(), st.nprow());
-            const int lj = st.local_index_for_global(
-                gj, st.block_size(), st.mycol(), st.npcol());
+            const int li = st.local_index_for_global(gi, st.block_size(),
+                                                     st.myrow(), st.nprow());
+            const int lj = st.local_index_for_global(gj, st.block_size(),
+                                                     st.mycol(), st.npcol());
             K_dist[static_cast<size_t>(li) +
                    static_cast<size_t>(lj) *
                        static_cast<size_t>(local_rows_n)] = 0.0;
@@ -566,8 +565,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
     if (linalg::ScalapackState::instance().is_root() &&
         log_rank_block_cholesky_) {
-        std::fprintf(stderr,
-                     "[i2fn] miss: full pdpotrf at n=%lld\n",
+        std::fprintf(stderr, "[i2fn] miss: full pdpotrf at n=%lld\n",
                      static_cast<long long>(x.rows()));
     }
     const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();

@@ -14,9 +14,7 @@ namespace {
 gpr::EigenMatrix make_spd_3x3()
 {
     gpr::EigenMatrix C(3, 3);
-    C << 4, 2, 1,
-         2, 5, 3,
-         1, 3, 6;
+    C << 4, 2, 1, 2, 5, 3, 1, 3, 6;
     return C;
 }
 
@@ -60,8 +58,7 @@ TEST(ScalapackBackendTest, CholeskyPD)
 TEST(ScalapackBackendTest, CholeskyNonPD)
 {
     gpr::EigenMatrix M(2, 2);
-    M << 1, 0,
-         0, -1;
+    M << 1, 0, 0, -1;
 
     gpr::EigenMatrix L;
     EXPECT_FALSE(gpr::linalg::cholesky(M, L));
@@ -122,9 +119,7 @@ TEST(ScalapackBackendTest, ForwardSolveMat)
 #endif
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
     gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
 
@@ -148,9 +143,7 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNorm)
 #endif
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
     const gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
     const Eigen::VectorXd expected = X.colwise().squaredNorm().transpose();
@@ -173,9 +166,7 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNormDistributedBuffer)
     if (L_dense.size() == 0) GTEST_SKIP() << "Root-only dense verification";
 
     gpr::EigenMatrix B(3, 2);
-    B << 1, 4,
-         2, 5,
-         3, 6;
+    B << 1, 4, 2, 5, 3, 6;
 
     auto& st = gpr::linalg::ScalapackState::instance();
     int desc_b[9];
@@ -220,12 +211,10 @@ TEST(ScalapackBackendTest, CholeskyInverse)
 TEST(ScalapackBackendTest, TraceProduct)
 {
     gpr::EigenMatrix A(2, 2);
-    A << 1, 2,
-         3, 4;
+    A << 1, 2, 3, 4;
 
     gpr::EigenMatrix B(2, 2);
-    B << 5, 6,
-         7, 8;
+    B << 5, 6, 7, 8;
 
     // sum(A .* B) = 1*5 + 2*6 + 3*7 + 4*8 = 5 + 12 + 21 + 32 = 70
     EXPECT_DOUBLE_EQ(gpr::linalg::trace_product(A, B), 70.0);
@@ -280,9 +269,7 @@ TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
 #endif
 
     gpr::EigenMatrix B(3, 3);
-    B << 2, 1, 0,
-         1, 3, 1,
-         0, 1, 4;
+    B << 2, 1, 0, 1, 3, 1, 0, 1, 4;
 
     const gpr::EigenMatrix Cinv = C.inverse();
     const double dense_trace = (Cinv * B).trace();

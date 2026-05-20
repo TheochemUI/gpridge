@@ -6,12 +6,12 @@
 // variance estimator and the rank-local prediction helpers used inside
 // the Laplace K-grid loop and the SVGD per-particle predict loop.
 
-#include "../GaussianProcessRegression.h"
-
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
+
 #include "../../linalg/Backend.h"
 #include "../../linalg/ScalapackState.h"
 #endif
@@ -108,13 +108,13 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
         R_mod_ind_perm(r) = R_mod_ind(q_perm[r]);
     }
     Eigen::VectorXd V_perm(V.size());
-    for (Index_t r = 0; r < mod_rows; ++r) V_perm(r) = V(q_perm[r]);
+    for (Index_t r = 0; r < mod_rows; ++r)
+        V_perm(r) = V(q_perm[r]);
 
     EigenMatrix R_train =
         hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
     Eigen::VectorXd R_train_ind =
-        hasTrainingPermutation() ? permuteTrainingVector(R_indices)
-                                 : R_indices;
+        hasTrainingPermutation() ? permuteTrainingVector(R_indices) : R_indices;
     int desc_kk[9];
     std::vector<double> KK_dist;
     assembleCrossCovarianceDistributed(R_train, R_mod_perm, R_train_ind,
@@ -126,7 +126,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
                      static_cast<int>(R_mod_perm.rows()));
 
     VarEG_R.resize(VarEG_perm.size());
-    for (Index_t r = 0; r < mod_rows; ++r) VarEG_R(q_perm[r]) = VarEG_perm(r);
+    for (Index_t r = 0; r < mod_rows; ++r)
+        VarEG_R(q_perm[r]) = VarEG_perm(r);
 #else
     VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
 #endif
@@ -180,8 +181,8 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
     const Index_t n_pad =
         (tile_size > 0)
-            ? ((static_cast<Index_t>(n_chain) + tile_size - 1) / tile_size)
-                  * tile_size
+            ? ((static_cast<Index_t>(n_chain) + tile_size - 1) / tile_size) *
+                  tile_size
             : static_cast<Index_t>(n_chain);
 #else
     const Index_t n_pad = static_cast<Index_t>(n_chain);
@@ -193,8 +194,7 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     EigenMatrix R_q(static_cast<Eigen::Index>(n_pad), D_q + 1);
     R_q.setZero();
     for (Eigen::Index r = 0; r < n_pad; ++r) {
-        const Eigen::Index src =
-            (r < n_chain) ? r : (n_chain - 1);
+        const Eigen::Index src = (r < n_chain) ? r : (n_chain - 1);
         R_q.block(r, 0, 1, D_q) = positions.row(src);
     }
     Eigen::VectorXd R_q_ind = Eigen::VectorXd::Zero(n_pad);
@@ -203,9 +203,8 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     // Permute training rows into obs-major as the variance path does.
     EigenMatrix R_train =
         hasTrainingPermutation() ? permuteTrainingRows(R_matrix) : R_matrix;
-    Eigen::VectorXd R_train_ind = hasTrainingPermutation()
-                                      ? permuteTrainingVector(R_indices)
-                                      : R_indices;
+    Eigen::VectorXd R_train_ind =
+        hasTrainingPermutation() ? permuteTrainingVector(R_indices) : R_indices;
 
     int desc_kk[9];
     std::vector<double> KK_dist;
@@ -250,9 +249,9 @@ void GaussianProcessRegression::calculatePotentialLocal(
     extractUniqueIndices(R_mod_ind, uDdim2);
 
     Eigen::VectorXd mu = Eigen::VectorXd::Zero(R_mod.rows());
-    accumulateCrossCovarianceMatVecLocal(
-        R_matrix, R_mod, R_indices, uDdim, R_mod_ind, uDdim2,
-        *const_cov_fun, alpha_local, mu, /*do_reduce=*/false);
+    accumulateCrossCovarianceMatVecLocal(R_matrix, R_mod, R_indices, uDdim,
+                                         R_mod_ind, uDdim2, *const_cov_fun,
+                                         alpha_local, mu, /*do_reduce=*/false);
     {
         Eigen::VectorXd tmp = Eigen::VectorXd::Zero(R_mod.rows());
         accumulateCrossCovarianceMatVecLocal(
@@ -266,9 +265,9 @@ void GaussianProcessRegression::calculatePotentialLocal(
     image1.E.resize(1, n);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(mu.data(), n);
     image1.G.resize(n, D);
-    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
-                                              Eigen::Dynamic, Eigen::ColMajor>>(
-        mu.data() + n, n, D);
+    image1.G =
+        Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                       Eigen::ColMajor>>(mu.data() + n, n, D);
 }
 
 void GaussianProcessRegression::calculateVarianceLocal(
@@ -290,10 +289,8 @@ void GaussianProcessRegression::calculateVarianceLocal(
                                      /*serial_per_rank=*/true);
 
     const Eigen::VectorXd V = cov_matrix.diagonal();
-    const EigenMatrix W =
-        L_local.triangularView<Eigen::Lower>().solve(KK);
-    const Eigen::VectorXd VarEG_R =
-        V - W.colwise().squaredNorm().transpose();
+    const EigenMatrix W = L_local.triangularView<Eigen::Lower>().solve(KK);
+    const Eigen::VectorXd VarEG_R = V - W.colwise().squaredNorm().transpose();
 
     const Index_t D = image1.R.cols();
     image1.E.resize(1, n);

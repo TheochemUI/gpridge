@@ -3,11 +3,12 @@
 # See LICENSE for details.
 
 """GPNEB driver: list-of-images + oracle calculator + a GP."""
+
 from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import List, Sequence
 
 import numpy as np
 
@@ -69,15 +70,12 @@ class GPNEB:
         dimer_imspe_soft_threshold: float = 0.0,
     ):
         if len(images) < 3:
-            raise ValueError(
-                f"NEB needs >= 3 images; got {len(images)}"
-            )
+            raise ValueError(f"NEB needs >= 3 images; got {len(images)}")
         n_atoms = len(images[0])
         for i, img in enumerate(images):
             if len(img) != n_atoms:
                 raise ValueError(
-                    f"images[{i}] has {len(img)} atoms, "
-                    f"images[0] has {n_atoms}"
+                    f"images[{i}] has {len(img)} atoms, images[0] has {n_atoms}"
                 )
 
         self.images = list(images)
@@ -138,15 +136,17 @@ class GPNEB:
         (``'linear'`` or ``'idpp'``).
         """
         from ase.mep import NEB
-        ase_neb = NEB(self.images, k=self.spring_constant,
-                      method="improvedtangent")
+
+        ase_neb = NEB(self.images, k=self.spring_constant, method="improvedtangent")
         ase_neb.interpolate(method=method)
 
     def _initial_path_matrix(self) -> np.ndarray:
-        return np.vstack([
-            atoms.get_positions().reshape(-1).astype(np.float64)
-            for atoms in self.images
-        ])
+        return np.vstack(
+            [
+                atoms.get_positions().reshape(-1).astype(np.float64)
+                for atoms in self.images
+            ]
+        )
 
     def run(
         self,
@@ -161,7 +161,6 @@ class GPNEB:
             AtomsConfiguration,
             GPNEBConfig,
             NEBMode,
-            gp_neb,
             initialize_atoms_config,
         )
         from gpr_optim._api import default_gpr_parameters
@@ -176,8 +175,7 @@ class GPNEB:
         def _oracle(positions_flat):
             atoms = template.copy()
             atoms.set_positions(
-                np.asarray(positions_flat, dtype=np.float64)
-                .reshape(n_atoms, 3)
+                np.asarray(positions_flat, dtype=np.float64).reshape(n_atoms, 3)
             )
             atoms.calc = self.oracle
             e = float(atoms.get_potential_energy())
@@ -206,6 +204,7 @@ class GPNEB:
         # dependency on the nanobind module at construction time.
         try:
             from gpr_optim._core import AcquisitionType
+
             _acq_map = {
                 "ucb": AcquisitionType.UCB,
                 "maxvar": AcquisitionType.MaxVariance,
@@ -229,12 +228,8 @@ class GPNEB:
             pass
         self.gp.chain._apply_to_neb_config(cfg)
 
-        R_initial = self.images[0].get_positions().reshape(-1).astype(
-            np.float64
-        )
-        R_final = self.images[-1].get_positions().reshape(-1).astype(
-            np.float64
-        )
+        R_initial = self.images[0].get_positions().reshape(-1).astype(np.float64)
+        R_final = self.images[-1].get_positions().reshape(-1).astype(np.float64)
 
         # Build the (gp_params, atoms_config) pair the GP-OIE branch
         # needs for its internal GP. Without these the C++ gpNEB falls
@@ -250,7 +245,9 @@ class GPNEB:
         ac.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, n_atoms)
         ac.atomic_nrs = np.array(atom_types, dtype=np.int32).reshape(1, n_atoms)
         initialize_atoms_config(
-            ac, mapped, ac.positions.copy(),
+            ac,
+            mapped,
+            ac.positions.copy(),
             float(gp_params.get("actdist_fro", -1.0)),
             len(unique_types),
         )
@@ -264,6 +261,7 @@ class GPNEB:
         # burst phase fires on top; the per-image GP machinery is
         # active either way.
         from gpr_optim._core import OCINEBConfig, run_ocineb
+
         oci_cfg = OCINEBConfig()
         oci_cfg.use_mmf = bool(self.use_mmf)
         oci_cfg.force_tolerance = float(fmax)
@@ -271,8 +269,14 @@ class GPNEB:
         oci_cfg.dimer_variance_tau_abs = self.dimer_variance_tau_abs
         oci_cfg.dimer_imspe_soft_threshold = self.dimer_imspe_soft_threshold
         oci = run_ocineb(
-            _oracle, R_initial, R_final, self.n_intermediate, cfg,
-            oci_cfg, gp_params, ac,
+            _oracle,
+            R_initial,
+            R_final,
+            self.n_intermediate,
+            cfg,
+            oci_cfg,
+            gp_params,
+            ac,
         )
         result = oci.neb_result
         self.dimer_oracle_calls = int(oci.dimer_oracle_calls)
@@ -283,13 +287,9 @@ class GPNEB:
         for i in range(self.n_images):
             positions = result.image_positions(i)
             self.images[i].set_positions(positions.reshape(-1, 3))
-            self.images[i].info["energy"] = float(
-                result.image_energies()[i]
-            )
+            self.images[i].info["energy"] = float(result.image_energies()[i])
             self.images[i].info["image_index"] = i
-            self.images[i].info["is_endpoint"] = (
-                i == 0 or i == self.n_images - 1
-            )
+            self.images[i].info["is_endpoint"] = i == 0 or i == self.n_images - 1
 
         self.converged = bool(result.converged)
         self.oracle_calls = int(result.oracle_calls)
@@ -363,15 +363,17 @@ class GPNEB:
         for i, atoms in enumerate(self.images):
             rc_atoms = []
             for j, ase_atom in enumerate(atoms):
-                rc_atoms.append(readcon.Atom(
-                    symbol=str(ase_atom.symbol),
-                    x=float(ase_atom.position[0]),
-                    y=float(ase_atom.position[1]),
-                    z=float(ase_atom.position[2]),
-                    fixed=[False, False, False],
-                    atom_id=int(j),
-                    mass=float(ase_atom.mass),
-                ))
+                rc_atoms.append(
+                    readcon.Atom(
+                        symbol=str(ase_atom.symbol),
+                        x=float(ase_atom.position[0]),
+                        y=float(ase_atom.position[1]),
+                        z=float(ase_atom.position[2]),
+                        fixed=[False, False, False],
+                        atom_id=int(j),
+                        mass=float(ase_atom.mass),
+                    )
+                )
             frame = readcon.ConFrame(
                 cell=[float(c) for c in cell0],
                 angles=[float(a) for a in angles0],

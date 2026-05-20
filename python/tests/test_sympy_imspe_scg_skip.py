@@ -62,6 +62,7 @@ acquisition); Rue 2009 INLA grad-of-marginal-variance trick used in
 our INLA-Delta path; Conn-Gould-Toint 2000 ``Trust-Region Methods''
 for the Newton-step argument.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -73,6 +74,7 @@ import sympy as sp
 # We use generic symbolic sigma^2_i and NLML so the proof is structural,
 # not tied to a specific kernel.
 # ----------------------------------------------------------------------
+
 
 def _setup_symbols():
     """Return (theta_vec, sigma2_list, nlml, coeffs).
@@ -128,6 +130,7 @@ def _summed_grad_sigma2(theta_vec, sigma2):
 #      closed-form expression.
 # ----------------------------------------------------------------------
 
+
 def test_S1_newton_step_first_order_summed_variance_change():
     theta_vec, sigma2, nlml, coeffs = _setup_symbols()
     t0, t1 = theta_vec
@@ -158,6 +161,7 @@ def test_S1_newton_step_first_order_summed_variance_change():
 # (S2) Self-justifying behaviour at theta_MAP (g = 0): Delta V = 0.
 # ----------------------------------------------------------------------
 
+
 def test_S2_zero_reduction_at_NLML_MAP():
     theta_vec, sigma2, nlml, coeffs = _setup_symbols()
     t0, t1 = theta_vec
@@ -180,6 +184,7 @@ def test_S2_zero_reduction_at_NLML_MAP():
 # (S3) Second-order correction bound: |true - first_order| <=
 #      (1/2) ||delta||^2 * ||sum_i hess_theta sigma^2_i||_op.
 # ----------------------------------------------------------------------
+
 
 def test_S3_second_order_correction_bound():
     theta_vec, sigma2, nlml, coeffs = _setup_symbols()
@@ -225,10 +230,7 @@ def test_S3_second_order_correction_bound():
     for s in sigma2:
         hess_sum = hess_sum + sp.hessian(s, theta_vec)
     hess_num = np.array(
-        [
-            [float(hess_sum[i, j].subs(concrete)) for j in range(2)]
-            for i in range(2)
-        ]
+        [[float(hess_sum[i, j].subs(concrete)) for j in range(2)] for i in range(2)]
     )
     op_norm = float(np.linalg.svd(hess_num, compute_uv=False)[0])
     bound = 0.5 * (delta_val @ delta_val) * op_norm
@@ -245,6 +247,7 @@ def test_S3_second_order_correction_bound():
 # we will put in C++ (Newton step on NLML, dot with summed gradient of
 # predictive variance).
 # ----------------------------------------------------------------------
+
 
 def test_S4_numerical_match_implementation():
     """Run the implementation algorithm in numpy on a small synthetic
@@ -273,15 +276,11 @@ def test_S4_numerical_match_implementation():
 
     # Implementation-side numerical computation: take g, H, and
     # grad_sum at the same concrete point, dot it out as Eq.3.
-    g_num = np.array(
-        [float(g[i, 0].subs(concrete)) for i in range(2)]
-    )
+    g_num = np.array([float(g[i, 0].subs(concrete)) for i in range(2)])
     H_num = np.array(
         [[float(H[i, j].subs(concrete)) for j in range(2)] for i in range(2)]
     )
-    grad_sum_num = np.array(
-        [float(grad_sum[i, 0].subs(concrete)) for i in range(2)]
-    )
+    grad_sum_num = np.array([float(grad_sum[i, 0].subs(concrete)) for i in range(2)])
     impl_estimate = -grad_sum_num @ np.linalg.solve(H_num, g_num)
 
     eq3_num = float(eq3.subs(concrete))

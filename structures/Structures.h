@@ -126,7 +126,12 @@ enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
 /// new Cholesky); BMA uses BayesianModelAveraging's uniform grid (for
 /// reference timing only -- rarely used in production).
 enum class UncertaintyMode {
-    MAP = 0, BMA = 1, LAPLACE = 2, EB = 3, SVGD = 4, LAPLACE_SLICE = 5
+    MAP = 0,
+    BMA = 1,
+    LAPLACE = 2,
+    EB = 3,
+    SVGD = 4,
+    LAPLACE_SLICE = 5
 };
 
 /**
@@ -139,7 +144,10 @@ struct OptimizerCommonSettings {
     double tolerance_func;
     double tolerance_sol;
 
-    OptimizerCommonSettings() { setDefault(); }
+    OptimizerCommonSettings()
+    {
+        setDefault();
+    }
 
     void setDefault()
     {
@@ -163,7 +171,10 @@ struct ScgOptimizationSettings {
     double tail_lower_barrier;
     ScgCurvatureMode curvature_mode;
 
-    ScgOptimizationSettings() { setDefault(); }
+    ScgOptimizationSettings()
+    {
+        setDefault();
+    }
 
     void setDefault()
     {
@@ -189,7 +200,10 @@ struct AdamOptimizationSettings {
     double weight_decay;
     bool amsgrad;
 
-    AdamOptimizationSettings() { setDefault(); }
+    AdamOptimizationSettings()
+    {
+        setDefault();
+    }
 
     void setDefault()
     {
@@ -212,7 +226,10 @@ struct AdamOptimizationSettings {
 struct CeresOptimizationSettings {
     OptimizerCommonSettings common;
 
-    CeresOptimizationSettings() { common.setDefault(); }
+    CeresOptimizationSettings()
+    {
+        common.setDefault();
+    }
 };
 
 /**
@@ -221,7 +238,8 @@ struct CeresOptimizationSettings {
 struct EnergyAndGradient {
     double& energy;
     Eigen::VectorXd& gradient;
-    EnergyAndGradient(double& e, Eigen::VectorXd& g) : energy(e), gradient(g) {}
+    EnergyAndGradient(double& e, Eigen::VectorXd& g)
+        : energy(e), gradient(g) { }
 };
 
 /**
@@ -467,8 +485,8 @@ struct InputParameters {
     KeyValuePair<double> constSigma2 = {"constSigma2", 0.};
     KeyValuePair<bool> use_alpha_k_predict_mean = {"use_alpha_k_predict_mean",
                                                    true};
-    KeyValuePair<bool> use_alpha_k_laplace_mean = {
-        "use_alpha_k_laplace_mean", true};
+    KeyValuePair<bool> use_alpha_k_laplace_mean = {"use_alpha_k_laplace_mean",
+                                                   true};
     KeyValuePair<double> laplace_skip_scg_threshold = {
         "laplace_skip_scg_threshold", 0.0};
     KeyValuePair<bool> use_training_geometry_handle = {
@@ -478,8 +496,7 @@ struct InputParameters {
     KeyValuePair<bool> profile_gradient_split = {"profile_gradient_split",
                                                  false};
     KeyValuePair<bool> profile_dimer_times = {"profile_dimer_times", false};
-    KeyValuePair<bool> log_training_geometry = {"log_training_geometry",
-                                                false};
+    KeyValuePair<bool> log_training_geometry = {"log_training_geometry", false};
     KeyValuePair<bool> log_rank_block_cholesky = {"log_rank_block_cholesky",
                                                   false};
     KeyValuePair<int> scalapack_block_size = {"scalapack_block_size", 0};
@@ -493,8 +510,8 @@ struct InputParameters {
     KeyValuePair<DistanceMetricType> es_dist_metric = {"es_dist_metric",
                                                        DistanceMetricType::EMD};
     KeyValuePair<double> es_threshold = {"es_threshold", 1.2};
-    KeyValuePair<bool> es_use_adaptive_threshold = {
-        "es_use_adaptive_threshold", false};
+    KeyValuePair<bool> es_use_adaptive_threshold = {"es_use_adaptive_threshold",
+                                                    false};
     KeyValuePair<double> es_adaptive_A = {"es_adaptive_A", 1.3};
     KeyValuePair<double> es_adaptive_floor = {"es_adaptive_floor", 0.25};
     KeyValuePair<double> es_t_min = {"es_t_min", 0.15};
@@ -608,8 +625,8 @@ struct InputParameters {
                 << profile_energy_split.value << "\n";
         log_man << profile_gradient_split.key << " : "
                 << profile_gradient_split.value << "\n";
-        log_man << profile_dimer_times.key << " : "
-                << profile_dimer_times.value << "\n";
+        log_man << profile_dimer_times.key << " : " << profile_dimer_times.value
+                << "\n";
         log_man << log_training_geometry.key << " : "
                 << log_training_geometry.value << "\n";
         log_man << log_rank_block_cholesky.key << " : "
@@ -618,8 +635,8 @@ struct InputParameters {
                 << scalapack_block_size.value << "\n";
         log_man << scalapack_nprow.key << " : " << scalapack_nprow.value
                 << "\n";
-        log_man << cutlass_plugin_path.key << " : "
-                << cutlass_plugin_path.value << "\n";
+        log_man << cutlass_plugin_path.key << " : " << cutlass_plugin_path.value
+                << "\n";
 
         log_man << prior_mu.key << " : " << prior_mu.value << "\n";
         log_man << prior_nu.key << " : " << prior_nu.value << "\n";
@@ -633,8 +650,7 @@ struct InputParameters {
         log_man << tolerance_sol.key << " : " << tolerance_sol.value << "\n";
         log_man << lambda_limit.key << " : " << lambda_limit.value << "\n";
         log_man << lambda.key << " : " << lambda.value << "\n";
-        log_man << curvature_mode.key << " : " << curvature_mode.value
-                << "\n";
+        log_man << curvature_mode.key << " : " << curvature_mode.value << "\n";
 
         log_man << start_prune_at.key << " : " << start_prune_at.value << "\n";
         log_man << nprune_vals.key << " : " << nprune_vals.value << "\n";

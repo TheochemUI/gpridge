@@ -629,7 +629,8 @@ private:
     gpr::Index_t totalIterations;
 
     gpr::Index_t num_of_gen_potential_calls;
-    // GPR surrogate call count is read from gpr_model->getNumberOfPotentialCalls()
+    // GPR surrogate call count is read from
+    // gpr_model->getNumberOfPotentialCalls()
 
     bool profile_phase_timing_ = false;
     double accurate_potential_seconds_ = 0.0;
@@ -708,7 +709,8 @@ public:
     {
         variance_gate_ = cfg;
     }
-    [[nodiscard]] const VarianceGateConfig& getVarianceGateConfig() const noexcept
+    [[nodiscard]] const VarianceGateConfig& getVarianceGateConfig()
+        const noexcept
     {
         return variance_gate_;
     }
@@ -762,6 +764,7 @@ public:
     {
         return getProfilePhaseTiming();
     }
+
 private:
     VarianceGateConfig variance_gate_{};
     gpr::Index_t variance_skipped_accurate_calls_ = 0;

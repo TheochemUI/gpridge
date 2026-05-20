@@ -81,11 +81,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // initial_strength + growth_factor * n_obs, capped at 0.5.
     // This keeps the additions near zero on small training sets and lets
     // them grow as evidence accumulates.
-    const double bayes_prior_weight =
-        std::min(current_barrier_strength, 0.5);
+    const double bayes_prior_weight = std::min(current_barrier_strength, 0.5);
     if (settings.common.report_level >= 1)
-        log_man << "Half-Cauchy prior on sigma_m: A^2 = "
-                << half_cauchy_A_sq
+        log_man << "Half-Cauchy prior on sigma_m: A^2 = " << half_cauchy_A_sq
                 << ", weight = " << bayes_prior_weight << "\n";
     // The optional lengthscale-lower-barrier path uses an interior-point
     // penalty on log(lengthscale). The half-Cauchy prior owns the
@@ -130,10 +128,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const double denom = half_cauchy_A_sq + sigma_m_sq;
         if (denom > 0.0) {
             energy += bayes_prior_weight *
-                      (std::log1p(sigma_m_sq / half_cauchy_A_sq) -
-                       0.5 * w0);
-            gradient(0) += bayes_prior_weight *
-                           (sigma_m_sq / denom - 0.5);
+                      (std::log1p(sigma_m_sq / half_cauchy_A_sq) - 0.5 * w0);
+            gradient(0) += bayes_prior_weight * (sigma_m_sq / denom - 0.5);
         }
 
         // Half-Student-t(nu=4, scale=1) prior on each lengthscale,
@@ -159,13 +155,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             if (denom_ls > 0.0) {
                 energy += bayes_prior_weight *
                           (student_t_norm *
-                               std::log1p(
-                                   ell_sq /
-                                   (student_t_nu * student_t_sigma_sq)) -
+                               std::log1p(ell_sq /
+                                          (student_t_nu * student_t_sigma_sq)) -
                            wi);
-                gradient(i) += bayes_prior_weight *
-                               ((2.0 * student_t_norm) * ell_sq / denom_ls -
-                                1.0);
+                gradient(i) +=
+                    bayes_prior_weight *
+                    ((2.0 * student_t_norm) * ell_sq / denom_ls - 1.0);
             }
         }
 
@@ -173,8 +168,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         if (settings.use_tail_lower_barrier && w_current.size() > 1) {
             for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-                const double gap =
-                    w_current(i) - settings.tail_lower_barrier;
+                const double gap = w_current(i) - settings.tail_lower_barrier;
                 if (gap <= 1e-9) {
                     energy = std::numeric_limits<double>::infinity();
                     gradient.setZero();
@@ -258,13 +252,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             // finite and non-negative.
             const double w0 = w(0);
             const double sigma_m_sq_step = std::exp(w0);
-            const double denom_step =
-                half_cauchy_A_sq + sigma_m_sq_step;
+            const double denom_step = half_cauchy_A_sq + sigma_m_sq_step;
             const double half_cauchy_curv =
-                denom_step > 0.0
-                    ? half_cauchy_A_sq * sigma_m_sq_step /
-                          (denom_step * denom_step)
-                    : 0.0;
+                denom_step > 0.0 ? half_cauchy_A_sq * sigma_m_sq_step /
+                                       (denom_step * denom_step)
+                                 : 0.0;
             double barrier_curvature =
                 bayes_prior_weight * half_cauchy_curv * p(0) * p(0);
             for (Eigen::Index i = 1; i < w.size(); ++i) {
@@ -273,8 +265,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 const double denom_ls_step = 4.0 + ell_sq_step;
                 if (denom_ls_step > 0.0) {
                     const double ls_curv =
-                        40.0 * ell_sq_step /
-                        (denom_ls_step * denom_ls_step);
+                        40.0 * ell_sq_step / (denom_ls_step * denom_ls_step);
                     barrier_curvature +=
                         bayes_prior_weight * ls_curv * p(i) * p(i);
                 }

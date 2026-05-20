@@ -8,13 +8,13 @@
 #ifndef GPR_LINALG_SCALAPACKSTATE_H_
 #define GPR_LINALG_SCALAPACKSTATE_H_
 
+#include <mpi.h>
+
 #include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <mutex>
 #include <vector>
-
-#include <mpi.h>
 
 #include "../../backend/Macros.h"
 
@@ -26,8 +26,8 @@ extern "C" {
 void Cblacs_pinfo(int* mypnum, int* nprocs);
 void Cblacs_get(int context, int request, int* value);
 void Cblacs_gridinit(int* context, const char* order, int np_row, int np_col);
-void Cblacs_gridinfo(int context, int* np_row, int* np_col,
-                     int* my_row, int* my_col);
+void Cblacs_gridinfo(int context, int* np_row, int* np_col, int* my_row,
+                     int* my_col);
 void Cblacs_gridexit(int context);
 void Cblacs_exit(int doneflag);
 int Cblacs2sys_handle(int context);
@@ -36,12 +36,11 @@ int Cblacs2sys_handle(int context);
 void descinit_(int* desc, const int* m, const int* n, const int* mb,
                const int* nb, const int* irsrc, const int* icsrc,
                const int* ictxt, const int* lld, int* info);
-int numroc_(const int* n, const int* nb, const int* iproc,
-            const int* isrcproc, const int* nprocs);
+int numroc_(const int* n, const int* nb, const int* iproc, const int* isrcproc,
+            const int* nprocs);
 
 // Redistribution
-void Cpdgemr2d(int m, int n,
-               const double* a, int ia, int ja, const int* desca,
+void Cpdgemr2d(int m, int n, const double* a, int ia, int ja, const int* desca,
                double* b, int ib, int jb, const int* descb, int ictxt);
 
 }  // extern "C"
@@ -78,7 +77,8 @@ public:
             }
         }
         if (nprow < 1) nprow = 1;
-        while (nprocs % nprow != 0) --nprow;
+        while (nprocs % nprow != 0)
+            --nprow;
         return nprow;
     }
 
@@ -107,9 +107,10 @@ public:
             configured_nprow_ > 0 ? configured_nprow_ : nprow;
         // Hot-path fast exit: when callers pass block_size=0 (the no-override
         // default used by every per-iter site such as
-        // applyCrossCovarianceFunction and accumulateCrossCovarianceMatVecLocal),
-        // and we are already initialized, the requested grid cannot change.
-        // Skip all of MPI_Initialized + MPI_Comm_size + MPI_Comm_rank + the
+        // applyCrossCovarianceFunction and
+        // accumulateCrossCovarianceMatVecLocal), and we are already
+        // initialized, the requested grid cannot change. Skip all of
+        // MPI_Initialized + MPI_Comm_size + MPI_Comm_rank + the
         // recommended-block / recommended-nprow math.
         if (initialized_ &&
             (requested_block_size <= 0 || requested_block_size == mb_) &&
@@ -135,7 +136,8 @@ public:
             block_size =
                 recommended_block_size(requested_block_size, next_nprocs);
         } else if (block_size <= 0) {
-            block_size = initialized_ ? mb_ : recommended_block_size(64, next_nprocs);
+            block_size =
+                initialized_ ? mb_ : recommended_block_size(64, next_nprocs);
         } else {
             block_size = recommended_block_size(block_size, next_nprocs);
         }
@@ -148,10 +150,10 @@ public:
         const int next_npcol = next_nprocs / next_nprow;
 
         if (initialized_) {
-            const bool same_grid =
-                mb_ == block_size && nprocs_ == next_nprocs &&
-                myrank_ == next_myrank && nprow_ == next_nprow &&
-                npcol_ == next_npcol;
+            const bool same_grid = mb_ == block_size &&
+                                   nprocs_ == next_nprocs &&
+                                   myrank_ == next_myrank &&
+                                   nprow_ == next_nprow && npcol_ == next_npcol;
             if (same_grid) return;
 
             Cblacs_gridexit(ictxt_);
@@ -198,8 +200,8 @@ public:
         Cblacs_get(-1, 0, &lin_ictxt_);
         Cblacs_gridinit(&lin_ictxt_, "Row-major", nprocs_, 1);
         int lin_nprow = 0, lin_npcol = 0;
-        Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol,
-                        &lin_myrow_, &lin_mycol_);
+        Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol, &lin_myrow_,
+                        &lin_mycol_);
 
         initialized_ = true;
     }
@@ -233,8 +235,8 @@ public:
     // (nprocs x 1) grid. Returns the local block-cyclic buffer and fills
     // desc. nprocs == 1 collapses to a Cpdgemr2d 1x1 -> 1x1 redistribution
     // which is a memcpy on root with the same descriptor on both sides.
-    std::vector<double> scatter_lin(const EigenMatrix& global,
-                                    int m, int n, int* desc) const
+    std::vector<double> scatter_lin(const EigenMatrix& global, int m, int n,
+                                    int* desc) const
     {
         make_lin_desc(m, n, desc);
         const int lr = lin_local_rows(m);
@@ -255,8 +257,8 @@ public:
              global.size() == static_cast<Eigen::Index>(m) * n)
                 ? global.data()
                 : &dummy;
-        Cpdgemr2d(m, n, global_data, 1, 1, desc_g,
-                  local.data(), 1, 1, desc, lin_ictxt_);
+        Cpdgemr2d(m, n, global_data, 1, 1, desc_g, local.data(), 1, 1, desc,
+                  lin_ictxt_);
         return local;
     }
 
@@ -282,8 +284,8 @@ public:
         for (int i = 0; i < m; ++i) {
             const int owner_row = (i / mb_) % nprocs_;
             if (owner_row != lin_myrow_) continue;
-            const int local_i = local_index_for_global(
-                i, mb_, lin_myrow_, nprocs_);
+            const int local_i =
+                local_index_for_global(i, mb_, lin_myrow_, nprocs_);
             local[static_cast<size_t>(local_i)] = replicated(i);
         }
         return local;
@@ -303,13 +305,13 @@ public:
         for (int i = 0; i < m; ++i) {
             const int owner_row = (i / mb_) % nprocs_;
             if (owner_row != lin_myrow_) continue;
-            const int local_i = local_index_for_global(
-                i, mb_, lin_myrow_, nprocs_);
+            const int local_i =
+                local_index_for_global(i, mb_, lin_myrow_, nprocs_);
             result(i) = local[static_cast<size_t>(local_i)];
         }
         if (nprocs_ > 1) {
-            MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE,
-                          MPI_SUM, gpr_comm_);
+            MPI_Allreduce(MPI_IN_PLACE, result.data(), m, MPI_DOUBLE, MPI_SUM,
+                          gpr_comm_);
         }
         return result;
     }
@@ -335,7 +337,7 @@ public:
         // call, ~10 ns); under multi-threaded callers it serialises
         // cache access without affecting the cached descinit_ output.
         std::lock_guard<std::mutex> guard(desc_cache_mutex_);
-        for (const auto& entry : desc_cache_) {
+        for (const auto& entry: desc_cache_) {
             if (entry.m == m && entry.n == n) {
                 std::copy_n(entry.desc, 9, desc);
                 return;
@@ -367,8 +369,8 @@ public:
         return numroc_(&n, &mb_, &mycol_, &zero, &npcol_);
     }
 
-    int local_index_for_global(int global_index, int block_size,
-                               int proc_coord, int nprocs_dim) const
+    int local_index_for_global(int global_index, int block_size, int proc_coord,
+                               int nprocs_dim) const
     {
         const int block = global_index / block_size;
         const int intra = global_index % block_size;
@@ -382,8 +384,8 @@ public:
         return local_block * block_size + intra;
     }
 
-    int global_index_for_local(int local_index, int block_size,
-                               int proc_coord, int nprocs_dim) const
+    int global_index_for_local(int local_index, int block_size, int proc_coord,
+                               int nprocs_dim) const
     {
         const int local_block = local_index / block_size;
         const int intra = local_index % block_size;
@@ -394,8 +396,8 @@ public:
     // Scatter a global ColMajor matrix (meaningful on rank 0) into a
     // block-cyclic distributed buffer. Returns local buffer; fills desc.
     //
-    std::vector<double> scatter(const EigenMatrix& global,
-                                int m, int n, int* desc) const
+    std::vector<double> scatter(const EigenMatrix& global, int m, int n,
+                                int* desc) const
     {
         make_desc(m, n, desc);
         int lr = local_rows(m);
@@ -427,9 +429,7 @@ public:
             (is_root() && global.size() == static_cast<Eigen::Index>(m) * n)
                 ? global.data()
                 : &dummy;
-        Cpdgemr2d(m, n,
-                  global_data, 1, 1, desc_g,
-                  local.data(), 1, 1, desc,
+        Cpdgemr2d(m, n, global_data, 1, 1, desc_g, local.data(), 1, 1, desc,
                   ictxt_);
         return local;
     }
@@ -463,8 +463,7 @@ public:
         for (int i = 0; i < m; ++i) {
             const int owner_row = (i / mb_) % nprow_;
             if (owner_row != myrow_) continue;
-            const int local_i =
-                local_index_for_global(i, mb_, myrow_, nprow_);
+            const int local_i = local_index_for_global(i, mb_, myrow_, nprow_);
             local[static_cast<size_t>(local_i)] = replicated(i);
         }
         return local;
@@ -474,8 +473,8 @@ public:
     // By default the gathered matrix is broadcast to all ranks for callers
     // that still need replicated results; large square intermediates can stay
     // root-local by passing broadcast_result=false.
-    EigenMatrix gather(const double* local, const int* desc,
-                       int m, int n, bool broadcast_result = true) const
+    EigenMatrix gather(const double* local, const int* desc, int m, int n,
+                       bool broadcast_result = true) const
     {
         EigenMatrix global;
 
@@ -502,10 +501,7 @@ public:
         assert(info == 0);
 
         // Redistribute: distributed -> rank-0 global
-        Cpdgemr2d(m, n,
-                  local, 1, 1, desc,
-                  global.data(), 1, 1, desc_g,
-                  ictxt_);
+        Cpdgemr2d(m, n, local, 1, 1, desc, global.data(), 1, 1, desc_g, ictxt_);
 
         if (broadcast_result) {
             MPI_Bcast(global.data(), m * n, MPI_DOUBLE, 0, gpr_comm_);
@@ -551,8 +547,8 @@ public:
             return local_full;
         }
         if (is_root()) {
-            MPI_Reduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE,
-                       MPI_SUM, 0, gpr_comm_);
+            MPI_Reduce(MPI_IN_PLACE, local_full.data(), m, MPI_DOUBLE, MPI_SUM,
+                       0, gpr_comm_);
             return local_full;
         }
         MPI_Reduce(local_full.data(), nullptr, m, MPI_DOUBLE, MPI_SUM, 0,
@@ -574,8 +570,8 @@ public:
             for (int i = 0; i < m; ++i) {
                 long double accum = 0.0L;
                 for (int rank = 0; rank < nprocs_; ++rank) {
-                    accum += static_cast<long double>(gathered[
-                        static_cast<size_t>(rank) * m + i]);
+                    accum += static_cast<long double>(
+                        gathered[static_cast<size_t>(rank) * m + i]);
                 }
                 local_full(i) = static_cast<double>(accum);
             }
@@ -601,12 +597,31 @@ public:
         has_inv_ = false;
     }
 
-    bool has_cached_L() const { return has_L_; }
-    const double* cached_L() const { return L_cache_.data(); }
-    double* cached_L_mut() { return L_cache_.data(); }
-    const int* cached_L_desc() const { return L_desc_; }
-    int cached_n() const { return L_n_; }
-    void invalidate_L() { has_L_ = false; has_L_lin_ = false; }
+    bool has_cached_L() const
+    {
+        return has_L_;
+    }
+    const double* cached_L() const
+    {
+        return L_cache_.data();
+    }
+    double* cached_L_mut()
+    {
+        return L_cache_.data();
+    }
+    const int* cached_L_desc() const
+    {
+        return L_desc_;
+    }
+    int cached_n() const
+    {
+        return L_n_;
+    }
+    void invalidate_L()
+    {
+        has_L_ = false;
+        has_L_lin_ = false;
+    }
 
     // Linear-context (1 x nprocs) cached L for deterministic solves.
     void cache_L_lin(std::vector<double> L_dist, const int* desc, int n)
@@ -617,11 +632,26 @@ public:
         has_L_lin_ = true;
     }
 
-    bool has_cached_L_lin() const { return has_L_lin_; }
-    const double* cached_L_lin() const { return L_lin_cache_.data(); }
-    double* cached_L_lin_mut() { return L_lin_cache_.data(); }
-    const int* cached_L_lin_desc() const { return L_lin_desc_; }
-    int cached_lin_n() const { return L_lin_n_; }
+    bool has_cached_L_lin() const
+    {
+        return has_L_lin_;
+    }
+    const double* cached_L_lin() const
+    {
+        return L_lin_cache_.data();
+    }
+    double* cached_L_lin_mut()
+    {
+        return L_lin_cache_.data();
+    }
+    const int* cached_L_lin_desc() const
+    {
+        return L_lin_desc_;
+    }
+    int cached_lin_n() const
+    {
+        return L_lin_n_;
+    }
 
     void cache_inv(std::vector<double> inv_dist, const int* desc, int n)
     {
@@ -631,11 +661,26 @@ public:
         has_inv_ = true;
     }
 
-    bool has_cached_inv() const { return has_inv_; }
-    const double* cached_inv() const { return Inv_cache_.data(); }
-    const int* cached_inv_desc() const { return Inv_desc_; }
-    int cached_inv_n() const { return Inv_n_; }
-    void invalidate_inv() { has_inv_ = false; }
+    bool has_cached_inv() const
+    {
+        return has_inv_;
+    }
+    const double* cached_inv() const
+    {
+        return Inv_cache_.data();
+    }
+    const int* cached_inv_desc() const
+    {
+        return Inv_desc_;
+    }
+    int cached_inv_n() const
+    {
+        return Inv_n_;
+    }
+    void invalidate_inv()
+    {
+        has_inv_ = false;
+    }
 
     bool owns_global_entry(int global_row, int global_col) const
     {
@@ -659,19 +704,58 @@ public:
     }
 
     // Accessors
-    int context() const { return ictxt_; }
-    int lin_context() const { return lin_ictxt_; }
-    MPI_Comm world_comm() const { return gpr_comm_; }
-    int lin_myrow() const { return lin_myrow_; }
-    int lin_mycol() const { return lin_mycol_; }
-    int nprocs() const { return nprocs_; }
-    int myrank() const { return myrank_; }
-    int myrow() const { return myrow_; }
-    int mycol() const { return mycol_; }
-    int nprow() const { return nprow_; }
-    int npcol() const { return npcol_; }
-    int block_size() const { return mb_; }
-    bool is_root() const { return myrank_ == 0; }
+    int context() const
+    {
+        return ictxt_;
+    }
+    int lin_context() const
+    {
+        return lin_ictxt_;
+    }
+    MPI_Comm world_comm() const
+    {
+        return gpr_comm_;
+    }
+    int lin_myrow() const
+    {
+        return lin_myrow_;
+    }
+    int lin_mycol() const
+    {
+        return lin_mycol_;
+    }
+    int nprocs() const
+    {
+        return nprocs_;
+    }
+    int myrank() const
+    {
+        return myrank_;
+    }
+    int myrow() const
+    {
+        return myrow_;
+    }
+    int mycol() const
+    {
+        return mycol_;
+    }
+    int nprow() const
+    {
+        return nprow_;
+    }
+    int npcol() const
+    {
+        return npcol_;
+    }
+    int block_size() const
+    {
+        return mb_;
+    }
+    bool is_root() const
+    {
+        return myrank_ == 0;
+    }
 
 private:
     ScalapackState() = default;

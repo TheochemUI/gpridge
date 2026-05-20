@@ -135,8 +135,7 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.profile_energy_split.value = gprReader.getProfileEnergySplit();
     parameters.profile_gradient_split.value =
         gprReader.getProfileGradientSplit();
-    parameters.log_training_geometry.value =
-        gprReader.getLogTrainingGeometry();
+    parameters.log_training_geometry.value = gprReader.getLogTrainingGeometry();
     parameters.log_rank_block_cholesky.value =
         gprReader.getLogRankBlockCholesky();
     auto priorReader = gprReader.getPrior();
@@ -166,11 +165,9 @@ void loadParametersFromCapnp(const std::string& binary_filename,
     parameters.es_use_adaptive_threshold.value =
         earlyStoppingReader.getUseAdaptiveThreshold();
     parameters.es_adaptive_A.value = earlyStoppingReader.getAdaptiveA();
-    parameters.es_adaptive_floor.value =
-        earlyStoppingReader.getAdaptiveFloor();
+    parameters.es_adaptive_floor.value = earlyStoppingReader.getAdaptiveFloor();
     parameters.es_t_min.value = earlyStoppingReader.getTMin();
-    parameters.es_delta_explore.value =
-        earlyStoppingReader.getDeltaExplore();
+    parameters.es_delta_explore.value = earlyStoppingReader.getDeltaExplore();
     parameters.es_half_life.value = earlyStoppingReader.getHalfLife();
 
     // --- Hyperparameter Optimizer ---

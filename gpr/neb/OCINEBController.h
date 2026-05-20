@@ -35,10 +35,10 @@ namespace neb {
 
 /// Outcome of one MMF burst, mirroring eOn's enum class.
 enum class MMFStatus : int {
-    Helped = 0,            ///< Mode converged, alignment in tol.
-    MaxIterations = 1,     ///< Hit dimer iter cap; usable but no signal.
-    Skipped = -1,          ///< Invalid input or mode drifted outside tol.
-    PositiveCurvature = -2,///< CI was a minimum; restore position.
+    Helped = 0,              ///< Mode converged, alignment in tol.
+    MaxIterations = 1,       ///< Hit dimer iter cap; usable but no signal.
+    Skipped = -1,            ///< Invalid input or mode drifted outside tol.
+    PositiveCurvature = -2,  ///< CI was a minimum; restore position.
 };
 
 /// Result of one ~OCINEBController::run~ invocation.
@@ -204,13 +204,16 @@ public:
     /// Seed the adaptive threshold from the first MMF-eligible
     /// conv_force. Must be called once before ~shouldTrigger~.
     void initBaseline(double baseline_force);
-    bool baselineSet() const { return baseline_force_ > 0.0; }
+    bool baselineSet() const
+    {
+        return baseline_force_ > 0.0;
+    }
 
     /// True iff the trigger conditions are met for the current
     /// NEB state. Mirrors eOn's
     /// ~OCINEBController::shouldTrigger~ exactly.
-    bool shouldTrigger(double convForce, bool ci_active,
-                       long climbingImage, long numImages) const;
+    bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
+                       long numImages) const;
 
     /// Update the stability counter for the current climbing
     /// image. Reset on CI-index change; also invalidates the
@@ -222,14 +225,19 @@ public:
     /// harvest result + status + alignment. Writes the
     /// dimer-translated coord into ~path.image(ci_image_idx)~
     /// on Helped; restores pre-kick coord on PositiveCurvature.
-    MMFRunResult run(NEBPath& path, int ci_image_idx,
-                     NEBOracle& oracle,
+    MMFRunResult run(NEBPath& path, int ci_image_idx, NEBOracle& oracle,
                      const GPNEBConfig& neb_config,
                      ActiveLearningSession& session);
 
     /// Current adaptive trigger threshold (eOn ~current_threshold_~).
-    double threshold() const { return current_threshold_; }
-    long stabilityCount() const { return ciStabilityCounter_; }
+    double threshold() const
+    {
+        return current_threshold_;
+    }
+    long stabilityCount() const
+    {
+        return ciStabilityCounter_;
+    }
 
 private:
     OCINEBConfig cfg_;
