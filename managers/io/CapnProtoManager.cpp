@@ -127,6 +127,18 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         gprReader.getUseAlphaKPredictMean();
     parameters.use_alpha_k_laplace_mean.value =
         gprReader.getUseAlphaKLaplaceMean();
+    parameters.laplace_skip_scg_threshold.value =
+        gprReader.getSkipScgThreshold();
+    parameters.use_training_geometry_handle.value =
+        gprReader.getUseTrainingGeometryHandle();
+    parameters.profile_predict_mean.value = gprReader.getProfilePredictMean();
+    parameters.profile_energy_split.value = gprReader.getProfileEnergySplit();
+    parameters.profile_gradient_split.value =
+        gprReader.getProfileGradientSplit();
+    parameters.log_training_geometry.value =
+        gprReader.getLogTrainingGeometry();
+    parameters.log_rank_block_cholesky.value =
+        gprReader.getLogRankBlockCholesky();
     auto priorReader = gprReader.getPrior();
     parameters.prior_mu.value = priorReader.getMu();
     parameters.prior_nu.value = priorReader.getNu();
@@ -222,6 +234,15 @@ void loadParametersFromCapnp(const std::string& binary_filename,
         debugReader.getDebugOffsetMidPoint();
     parameters.debug_dy.value = debugReader.getDebugDy();
     parameters.debug_dz.value = debugReader.getDebugDz();
+    parameters.profile_dimer_times.value = debugReader.getProfileDimerTimes();
+
+    // --- Linear algebra ---
+    auto linalgReader = paramsReader.getLinearAlgebra();
+    parameters.scalapack_block_size.value =
+        linalgReader.getScalapackBlockSize();
+    parameters.scalapack_nprow.value = linalgReader.getScalapackNprow();
+    parameters.cutlass_plugin_path.value =
+        linalgReader.getCutlassPluginPath().cStr();
 
     // --- Cell Dimensions ---
     auto cellDimsReader = paramsReader.getCellDimensions();

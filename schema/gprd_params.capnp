@@ -77,6 +77,13 @@ struct GprModel {
   noiseSigma2 @2 :Float64; # from p.sigma2
   useAlphaKPredictMean @4 :Bool = true;
   useAlphaKLaplaceMean @5 :Bool = true;
+  skipScgThreshold @6 :Float64 = 0.0;
+  useTrainingGeometryHandle @7 :Bool = true;
+  profilePredictMean @8 :Bool = false;
+  profileEnergySplit @9 :Bool = false;
+  profileGradientSplit @10 :Bool = false;
+  logTrainingGeometry @11 :Bool = false;
+  logRankBlockCholesky @12 :Bool = false;
 
   struct Prior {
     mu @0 :Float64;
@@ -134,6 +141,13 @@ struct Debug {
   debugOffsetMidPoint @7 :Float64;
   debugDy @8 :Float64;
   debugDz @9 :Float64;
+  profileDimerTimes @10 :Bool = false;
+}
+
+struct LinearAlgebra {
+  scalapackBlockSize @0 :Int32 = 0;
+  scalapackNprow @1 :Int32 = 0;
+  cutlassPluginPath @2 :Text = "";
 }
 
 # --- Run-Specific Setup (Not part of the core algorithm parameters) ---
@@ -205,4 +219,5 @@ struct InputParameters {
   orientStart @19 :List(Float64);
   displacedPositions @20 :List(Float64);
   configFile @21 :Text;  # Path to atomic config file (for chemfiles)
+  linearAlgebra @23 :LinearAlgebra;
 }

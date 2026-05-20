@@ -18,7 +18,6 @@
 #include <mpi.h>
 #endif
 #include <cstddef>
-#include <cstdlib>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -67,7 +66,7 @@ AtomicDimer::AtomicDimer()
     gpr_model = owned_gpr_model_.get();
 
     num_of_gen_potential_calls = 0;
-    profile_phase_timing_ = std::getenv("GPR_PROFILE_DIMER_TIMES") != nullptr;
+    profile_phase_timing_ = false;
     early_params._threshold = 0.4;
     early_params._use_adaptive_threshold = false;
     early_params._adaptive_A = 1.3;

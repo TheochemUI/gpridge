@@ -118,6 +118,7 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     debug_output_info.dy = parameters.debug_dy.value;
     debug_output_info.dz = parameters.debug_dz.value;
     debug_level = parameters.debug_level.value;
+    profile_phase_timing_ = parameters.profile_dimer_times.value;
 }
 
 } /* namespace atmd */

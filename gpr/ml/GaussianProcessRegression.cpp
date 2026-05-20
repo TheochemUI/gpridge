@@ -27,6 +27,7 @@
 #include "gpr/Enums.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #include "gpr/linalg/Backend.h"
+#include "gpr/linalg/CutlassGemm.h"
 #include "gpr/linalg/KernelInverse.h"
 #include "gpr/linalg/MpiContext.h"
 #include "gpr/linalg/ProbeExecutor.h"
@@ -226,6 +227,21 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     report_level = parameters.report_level.value;
     use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value;
     use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value;
+    laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
+    use_training_geometry_handle_ = parameters.use_training_geometry_handle.value;
+    profile_predict_mean_ = parameters.profile_predict_mean.value;
+    profile_energy_split_ = parameters.profile_energy_split.value;
+    profile_gradient_split_ = parameters.profile_gradient_split.value;
+    log_training_geometry_ = parameters.log_training_geometry.value;
+    log_rank_block_cholesky_ = parameters.log_rank_block_cholesky.value;
+    scalapack_block_size_ = parameters.scalapack_block_size.value;
+    scalapack_nprow_ = parameters.scalapack_nprow.value;
+    cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;
+#ifdef GPR_LINALG_SCALAPACK
+    linalg::ScalapackState::instance().configure(scalapack_block_size_,
+                                                 scalapack_nprow_);
+#endif
+    linalg::cutlass::setPluginPath(cutlass_plugin_path_);
 
     if (parameters.optimization_alg.value == "INLA_opt") {
         hyperparameter_optimization_mode_ =

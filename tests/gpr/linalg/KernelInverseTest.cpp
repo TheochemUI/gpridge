@@ -84,8 +84,8 @@ constexpr double kRelTol = 1e-10;
 // Tile-aligned fixture for the np=4 ScalapackPDPotrfInverse path.
 //
 // The default ScalapackState::block_size_ is 64 (see ScalapackState::initialize
-// fall-through when neither GPR_SCALAPACK_BLOCK_SIZE is set nor the caller
-// passes a non-zero override). At np=4 the ScalapackState::recommended_nprow
+// fall-through when the caller does not configure an override. At np=4 the
+// ScalapackState::recommended_nprow
 // rule (block_size > 16 branch) returns sqrt(nprocs) = 2, giving a 2x2 BLACS
 // grid. block-cyclic divisibility on a 2x2 grid with mb=64 wants
 // N % (block_size * sqrt(nprocs)) == 0, so 64 * 2 = 128 must divide N.

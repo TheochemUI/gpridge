@@ -174,18 +174,19 @@ Performance-relevant options live in =meson_options.txt= and are set with
 :CUSTOM_ID: env-gates
 :END:
 
-Per-process env vars (under =mpirun= use =-x VAR= to propagate):
+Runtime controls are explicit parameters, not process-environment branches.
+Set them through the Cap'n Proto/TOML config or the nanobind API:
 
-| Variable                       | Effect                                                                                                         |
-|--------------------------------+----------------------------------------------------------------------------------------------------------------|
-| =GPR_PROFILE_PREDICT=          | Per-process accumulator timers for the predict-mean hot path. Dumps =[predict-profile] calls=... total=... const=... sexpat=...= at exit. |
-| =GPR_PROFILE_ENERGY_SPLIT=     | Per-process accumulator timers for =evaluateEnergy=.                                                          |
-| =GPR_PROFILE_GRADIENT_SPLIT=   | Per-process accumulator timers for =evaluateGradient= (per-cov-function split).                              |
-| =GPR_PROFILE_DIMER_TIMES=      | Per-process accumulator timers for the dimer outer loop phases.                                              |
-| =GPR_LOG_I2FN=                 | Stderr trace of the distributed rank-block Cholesky append cache: one =[i2fn] append cached_n=... -> n=... count=N= per fast-path fire, one =[i2fn] miss: full pdpotrf at n=...= per fall-through. |
-| =GPR_SCALAPACK_BLOCK_SIZE=     | Override BLACS block size (default 64).                                                                       |
-| =GPR_SCALAPACK_NPROW=          | Override BLACS process-grid row count. Default is sqrt(P) with a derivative-tile-aware override at P >= 4.    |
-| =GPR_CUTLASS_PLUGIN=           | Path to a CUDA/CUTLASS plugin shared library (when =use_cutlass=true=).                                       |
+| Parameter                         | Effect                                                                                                         |
+|-----------------------------------+----------------------------------------------------------------------------------------------------------------|
+| =profilePredictMean=              | Per-process accumulator timers for the predict-mean hot path. Dumps =[predict-profile] calls=... total=... const=... sexpat=...= at exit. |
+| =profileEnergySplit=              | Per-process accumulator timers for =evaluateEnergy=.                                                          |
+| =profileGradientSplit=            | Per-process accumulator timers for =evaluateGradient= (per-cov-function split).                              |
+| =profileDimerTimes=               | Per-process accumulator timers for the dimer outer loop phases.                                              |
+| =logRankBlockCholesky=            | Stderr trace of the distributed rank-block Cholesky append cache: one =[i2fn] append cached_n=... -> n=... count=N= per fast-path fire, one =[i2fn] miss: full pdpotrf at n=...= per fall-through. |
+| =scalapackBlockSize=              | Override BLACS block size (default 64).                                                                       |
+| =scalapackNprow=                  | Override BLACS process-grid row count. Default is sqrt(P) with a derivative-tile-aware override at P >= 4.    |
+| =cutlassPluginPath=               | Path to a CUDA/CUTLASS plugin shared library (when =use_cutlass=true=).                                       |
 
 The Schmitz/Chmiela alpha-K contraction is part of the default prediction path
 for MAP and Laplace-mixture means. Cap'n Proto and nanobind parameter fields
@@ -257,7 +258,7 @@ reference host:
   ~15 s to ~0.06 s per saddle search at =np=1= (98% reduction in
   predict-mean CPU; ~25% wall reduction because PET-MAD potential
   evaluations now dominate).
-- Distributed rank-block Cholesky append (=GPR_LOG_I2FN=1=): fires once per
+- Distributed rank-block Cholesky append (=logRankBlockCholesky=true=): fires once per
   outer iteration; the inner self-consistent hyperparameter sweep
   invalidates the cache 5-7 times per outer iter, so per-saddle wall
   reduction is <1%. The append is most useful with =--hyperparameter-mode

@@ -31,7 +31,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -39,21 +38,15 @@ namespace gpr {
 
 namespace {
 
-// GPR_PROFILE_PREDICT=1 enables per-process accumulator timers for the
-// MAP predict-mean hot path. Atomics so multi-rank reduces in caller-
-// land if needed; here each rank just dumps its own totals at process
-// exit. Used to size the alpha-K (Schmitz/Chmiela JPCL 2022 eq.6)
-// extension headroom before committing to the dim-fused kernel
-// refactor on SexpAt.
 struct PredictProfile {
     std::atomic<long long> nanos_total{0};
     std::atomic<long long> nanos_const{0};
     std::atomic<long long> nanos_sexpat{0};
     std::atomic<long long> calls{0};
-    bool enabled = std::getenv("GPR_PROFILE_PREDICT") != nullptr;
+    std::atomic<bool> enabled{false};
     ~PredictProfile()
     {
-        if (!enabled) return;
+        if (!enabled.load(std::memory_order_relaxed)) return;
         const double s = 1e-9;
         std::fprintf(stderr,
                      "[predict-profile] calls=%lld total=%.6fs const=%.6fs "
@@ -255,6 +248,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     extractUniqueIndices(R_mod_ind, uDdim2);
 
     auto& _pp = predict_profile();
+    if (profile_predict_mean_) {
+        _pp.enabled.store(true, std::memory_order_relaxed);
+    }
     const auto _t0 = std::chrono::steady_clock::now();
     accumulateCrossCovarianceMatVecLocal(R_matrix, R_mod, R_indices, uDdim,
                                          R_mod_ind, uDdim2, *const_cov_fun,
@@ -372,7 +368,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         }
     }
     const auto _t2 = std::chrono::steady_clock::now();
-    if (_pp.enabled) {
+    if (profile_predict_mean_) {
         const auto to_ns = [](auto a, auto b) {
             return std::chrono::duration_cast<std::chrono::nanoseconds>(b - a)
                 .count();

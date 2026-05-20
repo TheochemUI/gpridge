@@ -465,6 +465,100 @@ TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)
     EXPECT_THROW(this->initialize(params, conf_info), std::invalid_argument);
 }
 
+TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
+{
+    gpr::InputParameters params;
+
+    params.laplace_skip_scg_threshold.value = 0.25;
+    params.use_training_geometry_handle.value = false;
+    params.profile_predict_mean.value = true;
+    params.profile_energy_split.value = true;
+    params.profile_gradient_split.value = true;
+    params.log_training_geometry.value = true;
+    params.log_rank_block_cholesky.value = true;
+    params.scalapack_block_size.value = 32;
+    params.scalapack_nprow.value = 2;
+    params.cutlass_plugin_path.value = "/tmp/libgpr_cutlass_gemm.so";
+
+    this->initialize(params, conf_info);
+
+    EXPECT_DOUBLE_EQ(this->getLaplaceSkipScgThreshold(), 0.25);
+    EXPECT_FALSE(this->getUseTrainingGeometryHandle());
+    EXPECT_TRUE(this->getProfilePredictMean());
+    EXPECT_TRUE(this->getProfileEnergySplit());
+    EXPECT_TRUE(this->getProfileGradientSplit());
+    EXPECT_TRUE(this->getLogTrainingGeometry());
+    EXPECT_TRUE(this->getLogRankBlockCholesky());
+    EXPECT_EQ(this->getScalapackBlockSize(), 32);
+    EXPECT_EQ(this->getScalapackNprow(), 2);
+    EXPECT_EQ(this->getCutlassPluginPath(), "/tmp/libgpr_cutlass_gemm.so");
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryEnergyAndGradientMatchesLivePath)
+{
+    Eigen::VectorXd y(14);
+    Eigen::VectorXd w(3);
+    gpr::PriorBase parameters;
+    gpr::GPRSetup gpr_parameters;
+
+    w(0) = -18.7861445569979e+000;
+    w(1) = -7.02546595438817e+000;
+    w(2) = -7.02546595438817e+000;
+
+    y(0) = 0.00000000000000e+000;
+    y(1) = 370.498489473903e-006;
+    y(2) = 22.2174753484639e-003;
+    y(3) = 21.4452456338877e-003;
+    y(4) = -22.2402530044595e-003;
+    y(5) = -33.1231900862804e-003;
+    y(6) = 18.5353722102027e-003;
+    y(7) = 28.3157675762483e-003;
+    y(8) = -17.3837548235882e-003;
+    y(9) = -15.8030003032378e-003;
+    y(10) = 21.9137885404279e-003;
+    y(11) = 20.8628464314946e-003;
+    y(12) = -25.8161071576406e-003;
+    y(13) = -38.3251019392285e-003;
+
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
+
+    parameters.setMu(0.);
+    parameters.setS2(1.);
+    parameters.setNu(20.);
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.setPriorParametersGaussian(parameters);
+    sexpat.setPriorParametersSqrtt(parameters);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setLengthScale(888.953211438594e-006);
+    sexpat.setConfInfo(conf_info);
+
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    double live_energy = 0.0;
+    Eigen::VectorXd live_gradient;
+    gpr::EnergyAndGradient live(live_energy, live_gradient);
+    this->evaluateEnergyAndGradient(w, x1, x1_ind, y, live);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(x1, x1_ind, geom));
+
+    double geometry_energy = 0.0;
+    Eigen::VectorXd geometry_gradient;
+    gpr::EnergyAndGradient geometry(geometry_energy, geometry_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(w, geom, x1, x1_ind, y,
+                                                geometry);
+
+    ASSERT_EQ(geometry.gradient.rows(), live.gradient.rows());
+    const double scale = std::max(1.0, std::fabs(live.energy));
+    EXPECT_LE(std::fabs(geometry.energy - live.energy), 1e-10 * scale);
+    EXPECT_LE((geometry.gradient - live.gradient).cwiseAbs().maxCoeff(), 1e-10);
+    EXPECT_GT(this->trainingGeometryApplyCallsForTesting(), 0U);
+}
+
 TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient_skips_nonfinite)
 {
     NonFiniteEnergyRegression reg;
