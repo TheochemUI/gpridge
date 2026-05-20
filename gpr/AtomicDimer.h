@@ -748,6 +748,23 @@ public:
     {
         return imspe_soft_skipped_calls_;
     }
+    /// Alignment-governed termination tolerance alpha_tol (OCI-NEB,
+    /// Goswami et al.). When > 0, each outer dimer phase computes the
+    /// alignment alpha = |d.tau| between the current dimer axis and
+    /// the axis the dimer was initialized along (the NEB tangent);
+    /// the burst terminates when alpha drops below this tolerance,
+    /// since below the 1/sqrt(2) bound the force inversion can push
+    /// the configuration away from the saddle of interest. <= 0
+    /// disables the check (step budget then governs).
+    void setAlignmentAbortTol(double tol) noexcept
+    {
+        alignment_abort_tol_ = tol;
+    }
+    [[nodiscard]] double getAlignmentAbortTol() const noexcept
+    {
+        return alignment_abort_tol_;
+    }
+
     void setProfilePhaseTiming(bool enabled) noexcept
     {
         profile_phase_timing_ = enabled;
@@ -767,6 +784,7 @@ public:
 
 private:
     VarianceGateConfig variance_gate_{};
+    double alignment_abort_tol_ = 0.0;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
     gpr::Index_t imspe_soft_skipped_calls_ = 0;
     // EMD-filtered ring buffer of recent dimer GP-query points. The
