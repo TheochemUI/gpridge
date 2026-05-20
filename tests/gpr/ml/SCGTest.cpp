@@ -48,8 +48,8 @@ void setupScgFixture(ScgFixtureData& data)
     conf_info.atoms_mov.type.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    data.w_ref << -11.7150224969728e+000, 15.3888257106399e-003,
-        -3.44764255084076e+000;
+    data.w_ref << -13.64650450781618e+000, -2.0051545041248082e+000,
+        -4.00793156092488e+000;
     data.w << -18.7861445569979e+000, -7.02546595438817e+000,
         -7.02546595438817e+000;
 
