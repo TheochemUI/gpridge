@@ -18,6 +18,7 @@
 #include "../../linalg/ScalapackState.h"
 #endif
 
+#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <algorithm>
 #include <chrono>
@@ -30,6 +31,33 @@ namespace gpr {
 using detail::addConstantCovarianceBlock;
 using detail::priorParametersVector;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
+
+namespace {
+
+bool denseCholesky(const EigenMatrix& covariance, EigenMatrix& factor)
+{
+    Eigen::LLT<EigenMatrix> llt(covariance);
+    if (llt.info() != Eigen::Success) return false;
+    factor = llt.matrixL().toDenseMatrix();
+    return true;
+}
+
+Eigen::VectorXd denseBackSolve(const EigenMatrix& lower,
+                               const Eigen::VectorXd& rhs)
+{
+    return lower.transpose().triangularView<Eigen::Upper>().solve(rhs);
+}
+
+EigenMatrix denseCholeskyInverse(const EigenMatrix& lower)
+{
+    const EigenMatrix identity =
+        EigenMatrix::Identity(lower.rows(), lower.cols());
+    const EigenMatrix lower_inverse =
+        lower.triangularView<Eigen::Lower>().solve(identity);
+    return lower_inverse.transpose() * lower_inverse;
+}
+
+}  // namespace
 
 void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& w, const EigenMatrix& x,
@@ -333,7 +361,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
 #endif
-    is_decomposed_succesfully = linalg::cholesky(C, L);
+    is_decomposed_succesfully = denseCholesky(C, L);
     if (!is_decomposed_succesfully) {
         energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
         energy_and_gradient.gradient.resize(w.size());
@@ -439,14 +467,18 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     // Keep the SCG algebra in terms of the Cholesky factor and solves:
     // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
     const auto alpha_start = std::chrono::steady_clock::now();
+#ifdef GPR_LINALG_SCALAPACK
+    const bool serial_gradient = !training_cholesky_is_distributed_;
+    alpha = serial_gradient ? denseBackSolve(L, b) : linalg::back_solve(L, b);
+#else
     alpha = linalg::back_solve(L, b);
+#endif
     const double alpha_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(alpha_start))
             : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    const bool serial_gradient = !training_cholesky_is_distributed_;
     if (!serial_gradient) {
         auto& st = linalg::ScalapackState::instance();
         gpr::assertMsg(st.has_cached_L() &&
@@ -455,7 +487,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                        "distributed Cholesky factor");
     }
     if (serial_gradient) {
-        invC = linalg::cholesky_inverse(L);
+        invC = denseCholeskyInverse(L);
     }
     const double inverse_seconds = 0.0;
 #else
@@ -511,7 +543,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    constexpr bool use_solve_based_trace = true;
+    const bool use_solve_based_trace = !serial_gradient;
 #else
     constexpr bool use_solve_based_trace = false;
 #endif

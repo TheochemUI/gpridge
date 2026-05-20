@@ -30,9 +30,17 @@
 
 namespace gpr {
 
-#ifdef GPR_LINALG_SCALAPACK
 namespace {
 
+bool denseCholesky(const EigenMatrix& covariance, EigenMatrix& factor)
+{
+    Eigen::LLT<EigenMatrix> llt(covariance);
+    if (llt.info() != Eigen::Success) return false;
+    factor = llt.matrixL().toDenseMatrix();
+    return true;
+}
+
+#ifdef GPR_LINALG_SCALAPACK
 bool shouldUseDistributedCholesky(const linalg::ScalapackState& st,
                                   const Index_t n_obs)
 {
@@ -52,9 +60,11 @@ bool shouldUseDistributedCholesky(const linalg::ScalapackState& st,
     const Index_t min_tiles_per_process_column = 2;
     return n_obs >= min_tiles_per_process_column * process_columns;
 }
+#endif
 
 }  // namespace
 
+#ifdef GPR_LINALG_SCALAPACK
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
@@ -623,7 +633,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             }
         }
 
-        if (linalg::cholesky(C, L)) return true;
+        if (denseCholesky(C, L)) return true;
 
         double rescue_jitter = std::max(jitter_sigma2, 1e-10);
         for (int attempt = 0; attempt < 5; ++attempt) {
@@ -632,7 +642,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             if (hasTrainingPermutation())
                 C = gpr::permuteSymmetricMatrix(C, training_permutation_);
             C.diagonal().array() += rescue_jitter;
-            if (linalg::cholesky(C, L)) return true;
+            if (denseCholesky(C, L)) return true;
             rescue_jitter *= 10.0;
         }
         return false;
