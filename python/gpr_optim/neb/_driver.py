@@ -63,6 +63,7 @@ class GPNEB:
         geometric_spring: bool = False,
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
+        use_mmf: bool = False,
     ):
         if len(images) < 3:
             raise ValueError(
@@ -88,9 +89,12 @@ class GPNEB:
         self.geometric_spring = bool(geometric_spring)
         self.use_sidpp = bool(use_sidpp)
         self.sidpp_alpha = float(sidpp_alpha)
+        self.use_mmf = bool(use_mmf)
 
         # Populated by .run()
         self.converged = False
+        self.dimer_oracle_calls = 0
+        self.mmf_bursts = 0
         # Aggregate count (back-compat). Equal to
         #   oracle_calls_endpoints + oracle_calls_initial
         #   + oracle_calls_outer + oracle_calls_validation.
@@ -246,10 +250,26 @@ class GPNEB:
         )
 
         t0 = time.time()
-        result = gp_neb(
-            _oracle, R_initial, R_final, self.n_intermediate, cfg,
-            gp_params, ac,
-        )
+        if self.use_mmf:
+            # OCINEB: GP-NEB with the interleaved MMF dimer-burst
+            # phase. Without this the dimer never engages and the
+            # chain plateaus just above the force tolerance.
+            from gpr_optim._core import OCINEBConfig, run_ocineb
+            oci_cfg = OCINEBConfig()
+            oci_cfg.use_mmf = True
+            oci_cfg.force_tolerance = float(fmax)
+            oci = run_ocineb(
+                _oracle, R_initial, R_final, self.n_intermediate, cfg,
+                oci_cfg, gp_params, ac,
+            )
+            result = oci.neb_result
+            self.dimer_oracle_calls = int(oci.dimer_oracle_calls)
+            self.mmf_bursts = int(oci.mmf_bursts)
+        else:
+            result = gp_neb(
+                _oracle, R_initial, R_final, self.n_intermediate, cfg,
+                gp_params, ac,
+            )
         self.elapsed_s = time.time() - t0
 
         # Push relaxed geometries back into self.images

@@ -18,6 +18,8 @@
 #include "gpr/neb/AcquisitionStrategy.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/NEBPath.h"
+#include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "gpr/prior/PriorBase.h"
 #include "gpr/prior/PriorGaussian.h"
@@ -967,4 +969,90 @@ NB_MODULE(_core, m) {
         "GPNEBResult\n"
         "    Holds .converged, .oracle_calls, .barrier_energy, and the\n"
         "    relaxed .path of NEBImages.");
+
+  // OCINEB: GP-NEB with the interleaved MMF dimer-burst phase. The
+  // plain gp_neb() driver leaves the per-outer-iter hook null, so the
+  // dimer phase never engages -- the chain plateaus just above the
+  // force tolerance instead of being driven home by the dimer. The
+  // run_ocineb() entry point installs the OCINEB controller hook so
+  // the dimer fires once the climbing image is active and the chain
+  // force is in the MMF window.
+  nb::class_<gpr::neb::OCINEBConfig>(
+      m, "OCINEBConfig",
+      "Configuration for the OCINEB MMF dimer-burst phase.")
+      .def(nb::init<>())
+      .def_rw("use_mmf", &gpr::neb::OCINEBConfig::use_mmf)
+      .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
+      .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
+      .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)
+      .def_rw("ci_stability_count",
+              &gpr::neb::OCINEBConfig::ci_stability_count)
+      .def_rw("angle_tol", &gpr::neb::OCINEBConfig::angle_tol)
+      .def_rw("force_tolerance",
+              &gpr::neb::OCINEBConfig::force_tolerance)
+      .def_rw("dimer_max_phases",
+              &gpr::neb::OCINEBConfig::dimer_max_phases)
+      .def_rw("dimer_max_inner_iter",
+              &gpr::neb::OCINEBConfig::dimer_max_inner_iter)
+      .def_rw("keep_force_improving_burst",
+              &gpr::neb::OCINEBConfig::keep_force_improving_burst)
+      .def_rw("perturb_along_tangent",
+              &gpr::neb::OCINEBConfig::perturb_along_tangent);
+
+  nb::class_<gpr::neb::OCINEBResult>(
+      m, "OCINEBResult",
+      "Result of a run_ocineb run: NEB summary + dimer accounting.")
+      .def_ro("neb_result", &gpr::neb::OCINEBResult::neb_result)
+      .def_ro("dimer_ran", &gpr::neb::OCINEBResult::dimer_ran)
+      .def_ro("dimer_converged",
+              &gpr::neb::OCINEBResult::dimer_converged)
+      .def_ro("dimer_oracle_calls",
+              &gpr::neb::OCINEBResult::dimer_oracle_calls)
+      .def_ro("mmf_bursts", &gpr::neb::OCINEBResult::mmf_bursts)
+      .def_ro("barrier_energy",
+              &gpr::neb::OCINEBResult::barrier_energy);
+
+  m.def("run_ocineb",
+        [](nb::callable py_oracle, const Eigen::VectorXd& initial,
+           const Eigen::VectorXd& final_state, int n_images,
+           gpr::neb::GPNEBConfig config,
+           gpr::neb::OCINEBConfig oci_config, nb::object gp_params,
+           nb::object atoms_config) -> gpr::neb::OCINEBResult {
+            // gp_setup callback: required for the GP-OIE branch and
+            // for the OCINEB dimer to build the per-image surrogate.
+            if (!gp_params.is_none() && !atoms_config.is_none()) {
+                auto p_dict = nb::cast<nb::dict>(gp_params);
+                auto a_cfg =
+                    nb::cast<gpr::AtomsConfiguration>(atoms_config);
+                auto built = make_input_parameters(p_dict);
+                config.gp_setup =
+                    [built, a_cfg](gpr::InputParameters& out_params,
+                                   gpr::AtomsConfiguration& out_cfg) {
+                        out_params = built;
+                        out_cfg = a_cfg;
+                    };
+            }
+            gpr::neb::NEBOracle cpp_oracle =
+                [py_oracle](const Eigen::VectorXd& pos)
+                    -> std::pair<double, Eigen::VectorXd> {
+                    nb::gil_scoped_acquire acquire;
+                    return nb::cast<
+                        std::pair<double, Eigen::VectorXd>>(
+                        py_oracle(pos));
+                };
+            // Session shared across the NEB + dimer phases.
+            gpr::neb::ActiveLearningSession session;
+            session.gp_setup = config.gp_setup;
+            nb::gil_scoped_release release;
+            return gpr::neb::runOCINEB(cpp_oracle, initial, final_state,
+                                       n_images, config, oci_config,
+                                       session);
+        },
+        "oracle"_a, "initial"_a, "final_state"_a, "n_images"_a,
+        "config"_a = gpr::neb::GPNEBConfig(),
+        "oci_config"_a = gpr::neb::OCINEBConfig(),
+        "gp_params"_a = nb::none(),
+        "atoms_config"_a = nb::none(),
+        "Run gpr::neb::runOCINEB -- GP-NEB with the interleaved MMF "
+        "dimer-burst phase. Returns OCINEBResult.");
 }
