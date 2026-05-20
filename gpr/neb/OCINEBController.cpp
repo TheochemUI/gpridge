@@ -291,6 +291,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     dimer.attachExternalGP(attach_gp);
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
+    // OCI-NEB alignment-governed termination. The burst runs while
+    // the dimer axis stays aligned with the NEB tangent it was
+    // seeded from and aborts when |d.tau| < angle_tol; this is the
+    // operative terminator, with the phase budget only a safety net.
+    dimer.setAlignmentAbortTol(cfg_.angle_tol);
     // Posterior-variance acceptance gate + IMSPE soft-skip. The
     // variance gate is the primary control on dimer oracle traffic:
     // a dimer outer phase only queries the true potential where the
@@ -483,21 +488,45 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             }
         }
     } else if (result.alignment < cfg_.angle_tol) {
-        // Skipped: dimer converged but the final mode rotated outside
-        // ~angle_tol~ of the NEB tangent, meaning the dimer locked
-        // onto a different direction than the saddle channel we cached.
-        // The position is correlated with that wrong direction, so
-        // restore the pre-burst CI rather than translate along a mode
-        // we no longer trust.
-        path.image(ci_image_idx).positions = savedPositions;
-        path.image(ci_image_idx).evaluated = true;
-        has_cached_mode_ = false;
+        // Alignment failure (OCI-NEB termination mode): the dimer
+        // mode rotated outside ~angle_tol~ of the NEB tangent. Per
+        // the OCI-NEB algorithm the climbing image advances to the
+        // best configuration found during the search rather than
+        // discarding the burst, so keep the partial refinement when
+        // the dimer's final force improved on the pre-burst force
+        // (same keep_force_improving_burst rule as the MaxIterations
+        // mode); otherwise restore, since a worse force along a mode
+        // we no longer trust is not progress.
+        const Eigen::VectorXd g_final_align = dimer.getFinalForceAtMidPoint();
+        const double final_force_align =
+            (g_final_align.size() > 0)
+                ? g_final_align.norm()
+                : std::numeric_limits<double>::infinity();
+        const bool keep_align = cfg_.keep_force_improving_burst &&
+                                std::isfinite(final_force_align) &&
+                                final_force_align < pre_force;
         result.status = MMFStatus::Skipped;
-        result.newForce = pre_force;
+        has_cached_mode_ = false;
+        if (keep_align) {
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            path.image(ci_image_idx).positions = dimer_final_pos;
+            path.image(ci_image_idx).energy = dimer.getFinalEnergy() + e0;
+            path.image(ci_image_idx).gradient = g_final_align;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = final_force_align;
+        } else {
+            path.image(ci_image_idx).positions = savedPositions;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = pre_force;
+        }
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: alignment drift ("
                       << result.alignment << " < " << cfg_.angle_tol
-                      << "), restored CI position" << std::endl;
+                      << "), " << (keep_align ? "kept partial refinement"
+                                              : "restored CI position")
+                      << " (force " << pre_force << " -> " << result.newForce
+                      << ")" << std::endl;
         }
     } else {
         // Helped: cache the mode and write the dimer's final mid-point
