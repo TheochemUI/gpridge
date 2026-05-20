@@ -19,7 +19,11 @@ The config matrix is data-driven from =config/config.yaml=. Defaults cover:
 | =lslice_psis_tau1e6= | =laplace-slice= | =scg=  | =--use-psis-laplace true= + tau=1e-6       |
 | =lslice_delta=     | =laplace-slice= | =scg=    | =--use-delta-method true= (new default)    |
 
-Rank grid: =[1, 4, 8, 16]=. Trials: =1= by default; bump for error bars.
+Rank grid: =[1, 4, 8, 16]= for scaling sweeps. Endpoint-validation sweeps
+for Baker NEB systems use =np=1= so every cell follows the same serial
+trajectory. Multi-rank Baker cells are scaling probes: small PET-MAD molecules
+can be dominated by MPI launch, reduction, and broadcast latency even when the
+same endpoint is reached.
 
 * Prerequisites on Elja
 
@@ -48,6 +52,12 @@ Single-system fast loop (just d016):
 
 #+begin_src bash
 pixi run elja-d016
+#+end_src
+
+Baker MAP+SCG endpoint validation:
+
+#+begin_src bash
+pixi run elja-baker-mapscg
 #+end_src
 
 Re-aggregate after a partial sweep (idempotent):

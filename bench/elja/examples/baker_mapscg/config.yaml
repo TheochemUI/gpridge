@@ -1,6 +1,8 @@
 # Baker 24-system NEB comparison sweep using MAP+SCG instead of
 # LSLICE+DELTA. Companion to examples/baker/config.yaml; same
-# system list, same nimages/converged_force, same np=8.
+# system list and same nimages/converged_force. Endpoint validation is pinned
+# to np=1; multi-rank Baker runs are scaling probes, not the validation
+# baseline, because small PET-MAD molecules can be MPI-latency dominated.
 #
 # Run after pixi run prep-baker:
 #   pixi run elja-baker-mapscg
@@ -12,7 +14,7 @@ configs:
     flags: []
     notes: "Conservative NEB default."
 
-ranks: [8]
+ranks: [1]
 trials: 1
 
 restrict_configs: [map_scg]
