@@ -323,13 +323,20 @@ void GaussianProcessRegression::setHyperparameters(
     aux::AuxiliaryFunctionality aux_func;
     FieldMatrixd R_all2;
 
-    mean_y = all_obs.E.mean();
-    range_y = all_obs.E.maxCoeff() - all_obs.E.minCoeff();
+    const bool has_energy = all_obs.E.size() > 0;
+    const bool has_positions = all_obs.R.rows() > 0 && all_obs.R.cols() > 0;
+
+    mean_y = has_energy ? all_obs.E.mean() : 0.0;
+    range_y = has_energy ? all_obs.E.maxCoeff() - all_obs.E.minCoeff() : 0.0;
 
     // range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
     dummy.setConstant(1);
-    distance.dist_at(all_obs.R, all_obs.R, conf_info, dummy, dist);
-    range_x = dist.maxCoeff();
+    if (has_positions) {
+        distance.dist_at(all_obs.R, all_obs.R, conf_info, dummy, dist);
+        range_x = dist.size() > 0 ? dist.maxCoeff() : 0.0;
+    } else {
+        range_x = 0.0;
+    }
 
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
@@ -348,18 +355,13 @@ void GaussianProcessRegression::setHyperparameters(
         }
 
         sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
-        // Empty-observation cold-start guard. With all_obs.R.rows() == 0
-        // the data-driven path computes range_x = dist.maxCoeff() on an
-        // empty matrix (Eigen returns 0), then
-        // normalCDFInverse(0.75, 0, 0) = 0, planting a length scale of
-        // exactly zero (delta-function kernel). Replace with the Cordero
-        // 2008 covalent-radius sum per pairtype so the kernel has a
-        // physically plausible length scale instead. Threshold is
-        // intentionally narrow (n_obs == 0 only): the variance-gate
-        // tests in DimerIntegrationTest depend on the data-driven path
-        // remaining in effect at small-but-nonzero n_obs (where range_x
-        // is small enough to keep posterior variance near magnSigma2).
-        if (all_obs.R.rows() < 1) {
+        // Empty-observation cold-start guard. Without positions, the
+        // data-driven range estimate is undefined and the inverse-CDF seed
+        // collapses to zero. Use the Cordero 2008 covalent-radius sum per
+        // pairtype so the kernel has a physically plausible length scale.
+        // The threshold is intentionally narrow: small-but-nonzero training
+        // sets keep the data-driven range used by the variance gate.
+        if (!has_positions) {
             const priors::CovalentBondPrior bond_prior(conf_info);
             const Eigen::VectorXd ls = bond_prior.lengthScalePerPairtype();
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
