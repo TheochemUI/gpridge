@@ -470,7 +470,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
         << "Z-component of the gradient is not equal "
            "to the expected one.";
 
-    const double fd_step = 1e-5;
+    const double fd_step = 1e-4;
     for (Eigen::Index i = 0; i < w.size(); ++i) {
         const double fd = centralDifferenceEnergy(*this, w, x1, x1_ind, y, i,
                                                   fd_step);
