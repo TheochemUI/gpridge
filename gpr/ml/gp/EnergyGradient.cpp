@@ -308,7 +308,8 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     // (dist_at + per-pair derivatives) was paid once in
     // prepareTrainingKernelGeometry and is just elementwise-applied here.
     prepareTrainingPermutation(x_ind);
-    if (!evaluateTrainingCovarianceMatrixFromGeometry(geom, x, x_ind, C)) {
+    if (!evaluateTrainingCovarianceMatrixFromGeometry(
+            geom, x, x_ind, C, /*serial_per_rank=*/true)) {
         energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();

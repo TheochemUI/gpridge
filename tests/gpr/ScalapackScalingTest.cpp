@@ -172,6 +172,8 @@ public:
     using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateDirectionalCurvature;
     using gpr::GaussianProcessRegression::evaluateGradient;
+    using gpr::GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry;
+    using gpr::GaussianProcessRegression::prepareTrainingKernelGeometry;
 
     void setTrainingData(const gpr::EigenMatrix& x,
                          const Eigen::VectorXd& x_ind)
@@ -966,6 +968,72 @@ TEST_F(ScalapackScalingTest,
     ASSERT_EQ(K_post.rows(), chain_pos.rows());
     ASSERT_EQ(K_post.cols(), chain_pos.rows());
     EXPECT_TRUE(K_post.allFinite());
+    EXPECT_FALSE(st.has_cached_L());
+    EXPECT_FALSE(st.has_cached_inv());
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
+       UndersubscribedGeometryEnergyGradientStaysOnDenseFallback)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank fallback policy requires MPI";
+    }
+
+    buildProblem(3);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(gpr_model.prepareTrainingKernelGeometry(x, x_ind, geom));
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    gpr_model.evaluateEnergyAndGradientFromGeometry(w, geom, x, x_ind, y, eg);
+
+    EXPECT_TRUE(std::isfinite(eg.energy));
+    ASSERT_EQ(eg.gradient.size(), w.size());
+    EXPECT_TRUE(eg.gradient.allFinite());
     EXPECT_FALSE(st.has_cached_L());
     EXPECT_FALSE(st.has_cached_inv());
 #endif
