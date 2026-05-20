@@ -16,6 +16,7 @@
 #define GPR_LINALG_CUTLASS_GEMM_H_
 
 #include <stdexcept>
+#include <string>
 
 #include "../../backend/Macros.h"
 
@@ -30,12 +31,18 @@ namespace cutlass {
 [[nodiscard]] bool availableForLocalRank(int local_rank,
                                          int local_nprocs) noexcept;
 [[nodiscard]] EigenMatrix gemm_nn(const EigenMatrix& A, const EigenMatrix& B);
+void setPluginPath(std::string path);
 
 #else
 
 [[nodiscard]] inline bool compiled() noexcept { return false; }
 
 [[nodiscard]] inline bool available() noexcept { return false; }
+
+inline void setPluginPath(std::string path)
+{
+    (void)path;
+}
 
 [[nodiscard]] inline bool availableForLocalRank(int local_rank,
                                                 int local_nprocs) noexcept

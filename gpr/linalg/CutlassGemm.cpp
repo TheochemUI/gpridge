@@ -11,11 +11,11 @@
 #include <dlfcn.h>
 
 #include <array>
-#include <cstdlib>
 #include <filesystem>
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace gpr {
@@ -49,11 +49,17 @@ std::filesystem::path libraryDirectory()
     return std::filesystem::path(info.dli_fname).parent_path();
 }
 
+std::string& configuredPluginPath()
+{
+    static std::string path;
+    return path;
+}
+
 std::vector<std::string> pluginCandidates()
 {
     std::vector<std::string> candidates;
-    if (const char* env = std::getenv("GPR_CUTLASS_PLUGIN")) {
-        if (*env != '\0') candidates.emplace_back(env);
+    if (!configuredPluginPath().empty()) {
+        candidates.emplace_back(configuredPluginPath());
     }
 
     const std::filesystem::path lib_dir = libraryDirectory();
@@ -138,6 +144,11 @@ bool cudaRuntimeAvailable() noexcept
 }
 
 }  // namespace
+
+void setPluginPath(std::string path)
+{
+    configuredPluginPath() = std::move(path);
+}
 
 bool compiled() noexcept
 {

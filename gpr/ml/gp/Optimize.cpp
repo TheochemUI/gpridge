@@ -17,7 +17,6 @@
 
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
-#include <cstdlib>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -527,14 +526,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // skip_scg_threshold, the new observation does not move theta
     // meaningfully and we skip SCG entirely, reusing theta_MAP.
     //
-    // Gated by GPR_SKIP_SCG_THRESHOLD (env). Default off so existing
-    // benches and bit-equivalence tests are unchanged. Predicate fires
-    // only when laplace_posterior_ has a valid Hessian; pure-MAP paths
-    // (no LAPLACE arm) leave laplace_posterior_ null and always fall
-    // through to SCG.
-    const char* skip_scg_env = std::getenv("GPR_SKIP_SCG_THRESHOLD");
-    const double skip_scg_threshold = skip_scg_env ? std::atof(skip_scg_env)
-                                                   : 0.0;
+    const double skip_scg_threshold = laplace_skip_scg_threshold_;
     const bool has_posterior_hessian =
         (laplace_posterior_ && laplace_posterior_->valid) ||
         (slice_laplace_state_ && slice_laplace_state_->valid &&
@@ -567,11 +559,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // the dispatch is at the driver level (here), not buried inside
     // evaluateTrainingCovarianceMatrix as a conditional.
     TrainingKernelGeometry training_geom;
-    // Operator-side switch for bench A/B: GPR_DISABLE_GEOM_HANDLE=1 skips
-    // the geometry handoff and uses the live evaluateEnergyAndGradient
-    // callback. Identical binary on either side of the comparison.
     const bool training_geom_ready =
-        std::getenv("GPR_DISABLE_GEOM_HANDLE") == nullptr &&
+        use_training_geometry_handle_ &&
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
                                       training_geom);
 

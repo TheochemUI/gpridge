@@ -255,6 +255,18 @@ TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
     st.initialize(initial_block);
     EXPECT_EQ(st.block_size(), initial_block);
 }
+
+TEST(ScalapackBackendTest, ConfigureOverridesCallSiteBlockSize)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.configure(11, 0);
+    st.initialize(7);
+    EXPECT_EQ(st.block_size(), 11);
+
+    st.configure(0, 0);
+    st.initialize(7);
+    EXPECT_EQ(st.block_size(), 7);
+}
 #endif
 
 TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)

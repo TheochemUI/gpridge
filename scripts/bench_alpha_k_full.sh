@@ -43,7 +43,7 @@ export OMP_NUM_THREADS=1
 export OPENBLAS_NUM_THREADS=1
 export MKL_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
-MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING -x GPR_PROFILE_PREDICT)
+MPI_ENV=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING)
 
 PETMAD_ARGS=(
     --pos      "${PETMAD_DIR}/d016_pos.con"
@@ -64,8 +64,6 @@ run_one() {
     local cfg="$1" mode="$2" np="$3"
     local tag="${cfg}_${mode}_np${np}"
     local log="${LOG_DIR}/${tag}.log"
-
-    export GPR_PROFILE_PREDICT=1
 
     local cmd=(mpirun "${MPI_ENV[@]}" -np "${np}" "${BUILD_DIR}/gprd"
                "${PETMAD_ARGS[@]}" --uncertainty-mode "${mode}"

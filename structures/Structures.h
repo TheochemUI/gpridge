@@ -469,6 +469,22 @@ struct InputParameters {
                                                    true};
     KeyValuePair<bool> use_alpha_k_laplace_mean = {
         "use_alpha_k_laplace_mean", true};
+    KeyValuePair<double> laplace_skip_scg_threshold = {
+        "laplace_skip_scg_threshold", 0.0};
+    KeyValuePair<bool> use_training_geometry_handle = {
+        "use_training_geometry_handle", true};
+    KeyValuePair<bool> profile_predict_mean = {"profile_predict_mean", false};
+    KeyValuePair<bool> profile_energy_split = {"profile_energy_split", false};
+    KeyValuePair<bool> profile_gradient_split = {"profile_gradient_split",
+                                                 false};
+    KeyValuePair<bool> profile_dimer_times = {"profile_dimer_times", false};
+    KeyValuePair<bool> log_training_geometry = {"log_training_geometry",
+                                                false};
+    KeyValuePair<bool> log_rank_block_cholesky = {"log_rank_block_cholesky",
+                                                  false};
+    KeyValuePair<int> scalapack_block_size = {"scalapack_block_size", 0};
+    KeyValuePair<int> scalapack_nprow = {"scalapack_nprow", 0};
+    KeyValuePair<std::string> cutlass_plugin_path = {"cutlass_plugin_path", ""};
 
     KeyValuePair<double> prior_mu = {"prior_mu", 0.};
     KeyValuePair<double> prior_nu = {"prior_nu", 0.};
@@ -582,6 +598,28 @@ struct InputParameters {
                 << use_alpha_k_predict_mean.value << "\n";
         log_man << use_alpha_k_laplace_mean.key << " : "
                 << use_alpha_k_laplace_mean.value << "\n";
+        log_man << laplace_skip_scg_threshold.key << " : "
+                << laplace_skip_scg_threshold.value << "\n";
+        log_man << use_training_geometry_handle.key << " : "
+                << use_training_geometry_handle.value << "\n";
+        log_man << profile_predict_mean.key << " : "
+                << profile_predict_mean.value << "\n";
+        log_man << profile_energy_split.key << " : "
+                << profile_energy_split.value << "\n";
+        log_man << profile_gradient_split.key << " : "
+                << profile_gradient_split.value << "\n";
+        log_man << profile_dimer_times.key << " : "
+                << profile_dimer_times.value << "\n";
+        log_man << log_training_geometry.key << " : "
+                << log_training_geometry.value << "\n";
+        log_man << log_rank_block_cholesky.key << " : "
+                << log_rank_block_cholesky.value << "\n";
+        log_man << scalapack_block_size.key << " : "
+                << scalapack_block_size.value << "\n";
+        log_man << scalapack_nprow.key << " : " << scalapack_nprow.value
+                << "\n";
+        log_man << cutlass_plugin_path.key << " : "
+                << cutlass_plugin_path.value << "\n";
 
         log_man << prior_mu.key << " : " << prior_mu.value << "\n";
         log_man << prior_nu.key << " : " << prior_nu.value << "\n";

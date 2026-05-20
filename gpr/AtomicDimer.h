@@ -746,6 +746,22 @@ public:
     {
         return imspe_soft_skipped_calls_;
     }
+    void setProfilePhaseTiming(bool enabled) noexcept
+    {
+        profile_phase_timing_ = enabled;
+    }
+    [[nodiscard]] bool getProfilePhaseTiming() const noexcept
+    {
+        return profile_phase_timing_;
+    }
+    void setProfileDimerTimes(bool enabled) noexcept
+    {
+        setProfilePhaseTiming(enabled);
+    }
+    [[nodiscard]] bool getProfileDimerTimes() const noexcept
+    {
+        return getProfilePhaseTiming();
+    }
 private:
     VarianceGateConfig variance_gate_{};
     gpr::Index_t variance_skipped_accurate_calls_ = 0;

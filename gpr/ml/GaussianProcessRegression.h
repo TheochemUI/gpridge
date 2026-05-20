@@ -20,6 +20,7 @@
 #include <deque>
 #include <limits>
 #include <memory>
+#include <string>
 #include <type_traits>
 #include <map>
 #include <utility>
@@ -303,9 +304,8 @@ public:
     /// (from laplace_posterior_->laplace) and g_new is the gradient of
     /// NLML evaluated at theta_MAP on the augmented training set. Used
     /// by performHyperparameterOptimization to skip the outer SCG call
-    /// when the shift is below an operator-supplied threshold (env var
-    /// GPR_SKIP_SCG_THRESHOLD). Returns +infinity when no usable Laplace
-    /// Hessian is cached (signal: always run SCG).
+    /// when the shift is below the configured threshold. Returns +infinity
+    /// when no usable Laplace Hessian is cached.
     [[nodiscard]] double computeLaplaceSkipScgShiftNorm(
         const EigenMatrix& opt_R_matrix,
         const Eigen::VectorXd& opt_R_indices,
@@ -463,6 +463,96 @@ public:
     [[nodiscard]] bool getUseAlphaKLaplaceMean() const noexcept
     {
         return use_alpha_k_laplace_mean_;
+    }
+
+    void setLaplaceSkipScgThreshold(double threshold) noexcept
+    {
+        laplace_skip_scg_threshold_ = threshold;
+    }
+    [[nodiscard]] double getLaplaceSkipScgThreshold() const noexcept
+    {
+        return laplace_skip_scg_threshold_;
+    }
+
+    void setUseTrainingGeometryHandle(bool use) noexcept
+    {
+        use_training_geometry_handle_ = use;
+    }
+    [[nodiscard]] bool getUseTrainingGeometryHandle() const noexcept
+    {
+        return use_training_geometry_handle_;
+    }
+
+    void setProfilePredictMean(bool enabled) noexcept
+    {
+        profile_predict_mean_ = enabled;
+    }
+    [[nodiscard]] bool getProfilePredictMean() const noexcept
+    {
+        return profile_predict_mean_;
+    }
+
+    void setProfileEnergySplit(bool enabled) noexcept
+    {
+        profile_energy_split_ = enabled;
+    }
+    [[nodiscard]] bool getProfileEnergySplit() const noexcept
+    {
+        return profile_energy_split_;
+    }
+
+    void setProfileGradientSplit(bool enabled) noexcept
+    {
+        profile_gradient_split_ = enabled;
+    }
+    [[nodiscard]] bool getProfileGradientSplit() const noexcept
+    {
+        return profile_gradient_split_;
+    }
+
+    void setLogTrainingGeometry(bool enabled) noexcept
+    {
+        log_training_geometry_ = enabled;
+    }
+    [[nodiscard]] bool getLogTrainingGeometry() const noexcept
+    {
+        return log_training_geometry_;
+    }
+
+    void setLogRankBlockCholesky(bool enabled) noexcept
+    {
+        log_rank_block_cholesky_ = enabled;
+    }
+    [[nodiscard]] bool getLogRankBlockCholesky() const noexcept
+    {
+        return log_rank_block_cholesky_;
+    }
+
+    void setScalapackBlockSize(int block_size) noexcept
+    {
+        scalapack_block_size_ = block_size;
+    }
+    [[nodiscard]] int getScalapackBlockSize() const noexcept
+    {
+        return scalapack_block_size_;
+    }
+
+    void setScalapackNprow(int nprow) noexcept
+    {
+        scalapack_nprow_ = nprow;
+    }
+    [[nodiscard]] int getScalapackNprow() const noexcept
+    {
+        return scalapack_nprow_;
+    }
+
+    void setCutlassPluginPath(std::string path)
+    {
+        cutlass_plugin_path_ = std::move(path);
+    }
+    [[nodiscard]] const std::string& getCutlassPluginPath() const noexcept
+    {
+        return cutlass_plugin_path_;
     }
 
     /// Switch the LAPLACE_SLICE arm between the doubling slice sampler
@@ -1382,6 +1472,16 @@ private:
     bool use_delta_method_ = false;
     bool use_alpha_k_predict_mean_ = true;
     bool use_alpha_k_laplace_mean_ = true;
+    double laplace_skip_scg_threshold_ = 0.0;
+    bool use_training_geometry_handle_ = true;
+    bool profile_predict_mean_ = false;
+    bool profile_energy_split_ = false;
+    bool profile_gradient_split_ = false;
+    bool log_training_geometry_ = false;
+    bool log_rank_block_cholesky_ = false;
+    int scalapack_block_size_ = 0;
+    int scalapack_nprow_ = 0;
+    std::string cutlass_plugin_path_;
     // Conditioning gate + magnitude cap on the DELTA variance
     // correction. See setDeltaUHMinDiag / setDeltaMaxRatio docstring.
     double delta_uh_min_diag_ = 1e-6;

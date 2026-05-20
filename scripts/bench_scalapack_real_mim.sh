@@ -54,15 +54,6 @@ exec 9>"${LOCK_PATH}"
 flock 9
 
 MPI_ENV_ARGS=(-x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x BLIS_NUM_THREADS -x VECLIB_MAXIMUM_THREADS -x NUMEXPR_NUM_THREADS)
-if [[ -n "${GPR_SCALAPACK_BLOCK_SIZE:-}" ]]; then
-    MPI_ENV_ARGS+=(-x GPR_SCALAPACK_BLOCK_SIZE)
-fi
-if [[ -n "${GPR_SCALAPACK_NPROW:-}" ]]; then
-    MPI_ENV_ARGS+=(-x GPR_SCALAPACK_NPROW)
-fi
-if [[ -n "${GPR_PROFILE_DIMER_TIMES:-}" ]]; then
-    MPI_ENV_ARGS+=(-x GPR_PROFILE_DIMER_TIMES)
-fi
 if [[ -n "${GPR_MPI_LD_PRELOAD:-}" ]]; then
     MPI_ENV_ARGS+=(-x "LD_PRELOAD=${GPR_MPI_LD_PRELOAD}")
 fi
@@ -90,8 +81,8 @@ write_header() {
 # benchmark ${label}
 # host $(hostname)
 # commit $(git rev-parse HEAD)
-# block_size ${GPR_SCALAPACK_BLOCK_SIZE:-auto}
-# nprow ${GPR_SCALAPACK_NPROW:-auto}
+# block_size config
+# nprow config
 # omp_threads ${OMP_NUM_THREADS}
 # openblas_threads ${OPENBLAS_NUM_THREADS}
 # mkl_threads ${MKL_NUM_THREADS}
