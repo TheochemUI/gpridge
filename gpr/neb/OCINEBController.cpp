@@ -12,6 +12,7 @@
 
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
+#include "gpr/auxiliary/Distance.h"
 
 namespace gpr {
 namespace neb {
@@ -52,6 +53,25 @@ Eigen::VectorXd coordToFlat(const gpr::Coord& c)
     for (Eigen::Index j = 0; j < c.cols(); ++j)
         v(j) = c(0, j);
     return v;
+}
+
+/// Earth-mover distance between two flat configurations. The dimer
+/// burst climbs along the NEB tangent when it runs away, so the
+/// alignment check stays satisfied -- but the run-away travels far,
+/// which an EMD displacement bound catches.
+double emdDistance(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
+                   const gpr::AtomsConfiguration& atoms_config)
+{
+    if (a.size() != b.size() || a.size() == 0) {
+        return std::numeric_limits<double>::infinity();
+    }
+    gpr::Coord ca = flatToCoord1xD(a);
+    gpr::Coord cb = flatToCoord1xD(b);
+    gpr::FieldMatrixd dist;
+    gpr::aux::Distance distance;
+    distance.dist_emd(ca, cb, atoms_config, dist);
+    if (dist.size() == 0) return std::numeric_limits<double>::infinity();
+    return dist(0, 0);
 }
 
 /// Construct an InputParameters tuned for one MMF burst on a CI
@@ -405,7 +425,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool hit_step_budget =
         dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps);
 
-    if (dimer.getConverged()) {
+    const double helped_emd_disp =
+        (dimer.getConverged() &&
+         dimer_final_pos.size() == savedPositions.size())
+            ? emdDistance(dimer_final_pos, savedPositions, session.atoms_config)
+            : std::numeric_limits<double>::infinity();
+    const bool helped_ran_away =
+        cfg_.max_burst_displacement > 0.0 &&
+        (!std::isfinite(helped_emd_disp) ||
+         helped_emd_disp > cfg_.max_burst_displacement);
+
+    if (dimer.getConverged() && !helped_ran_away) {
         // Helped: the dimer reached the saddle-force criterion. Write
         // the converged configuration back and cache the mode.
         cached_mode_ = finalMode;
@@ -421,6 +451,23 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
                       << result.newForce << ")" << std::endl;
+        }
+    } else if (dimer.getConverged() && helped_ran_away) {
+        // The dimer reported convergence but translated the CI past the
+        // EMD displacement bound: it followed a spurious downhill mode
+        // of the per-image GP off the reaction path. A run-away climbs
+        // along the NEB tangent, so the alignment check stays satisfied
+        // -- only the EMD bound catches it. Reject and restore.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped rejected "
+                      << "(EMD displacement " << helped_emd_disp << " > cap "
+                      << cfg_.max_burst_displacement
+                      << "), restored CI position" << std::endl;
         }
     } else if (!found_saddle_mode) {
         // PositiveCurvature: no negative-curvature mode anywhere along
@@ -447,7 +494,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                    : std::numeric_limits<double>::infinity();
         const double recov_disp =
             (best_pos.size() == savedPositions.size() && best_pos.size() > 0)
-                ? (best_pos - savedPositions).norm()
+                ? emdDistance(best_pos, savedPositions, session.atoms_config)
                 : 0.0;
         const bool accept_recovery = detail::shouldAcceptMmfRecovery(
             pre_force, best_force, recov_disp, cfg_.max_burst_displacement);
