@@ -905,11 +905,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // (atomic_GP_NEB_OIE2.m:425, `max(maxF_R) < T_CIon_gp`)
             // and CatLearn / gprd_zbl, all of which gate on the
             // chain force, not the predictive variance.
-            // The variance gate (max_chain_var <= unc_convergence)
-            // earlier here was strictly stronger and unsatisfiable
-            // when magnSigma2 pinned at its barrier ceiling: CI
-            // never activated, the climbing image never refined,
-            // and runs walked off their outer-iter budget.
+            // Including the variance gate
+            // (max_chain_var <= unc_convergence) in this activation
+            // criterion is strictly stronger and unsatisfiable when
+            // magnSigma2 pins at its barrier ceiling: CI never
+            // activates, the climbing image never refines, and runs
+            // walk off their outer-iter budget.
             // phase1_min_iter is kept as a lower bound so degenerate
             // sparse-data force estimates at iter 0 do not fire the
             // gate spuriously.
@@ -1110,11 +1111,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  max_chain_var <= config.unc_convergence);
             if (unc_ok && oracle_force_ok) {
                 result.converged = true;
-                // worst_idx was just oracled this iter (see the
-                // oracle() call above), so path.image(worst_idx)
-                // holds true-PES energy + gradient at its converged
-                // position. Record the index so the post-loop
-                // barrier reads that stored oracle data directly.
+                // The distributed oracle evaluation stores true-PES
+                // energy + gradient on path.image(worst_idx) at its
+                // converged position. Record the index so the
+                // post-loop barrier reads that stored oracle data
+                // directly.
                 converged_worst_idx = worst_idx;
                 break;
             }
@@ -1168,12 +1169,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Barrier from the convergence-gate's stored oracle data,
         // plus a single saddle-image oracle when needed.
         //
-        // The convergence gate oracle-evaluates worst_idx every outer
-        // iter (the oracle() call above stores true E + G into
-        // path.image(worst_idx)). In Phase 2 worst_idx is the latched
-        // climbing image = the highest-energy image, so the converged
-        // worst_idx already carries the saddle's true-PES energy and
-        // the barrier needs no recompute.
+        // The convergence gate evaluates worst_idx through the
+        // distributed oracle every outer iter and stores true E + G
+        // into path.image(worst_idx). In Phase 2 worst_idx is the
+        // latched climbing image = the highest-energy image, so the
+        // converged worst_idx already carries the saddle's true-PES
+        // energy and the barrier needs no recompute.
         //
         // In a Phase-1 convergence (the chain force fell everywhere
         // below tol before the climbing image ever activated),
@@ -1183,8 +1184,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // baker_04_ch3o: 0.006 eV vs the true ~2 eV). So when the
         // GP-predicted highest-energy image differs from the oracled
         // worst_idx, evaluate that one image on the true PES -- a
-        // single oracle call, not the full n_im re-evaluation of the
-        // old validation pass.
+        // single oracle call, not a full n_im chain validation pass.
         //
         // Non-converged runs (hit max_outer_iter) have no oracled
         // saddle; fall back to the GP-predicted highest-energy image
