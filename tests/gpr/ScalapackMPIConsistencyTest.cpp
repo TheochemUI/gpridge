@@ -15,6 +15,7 @@
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/Enums.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../gpr/neb/GPNEB.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../structures/Structures.h"
 
@@ -227,6 +228,55 @@ TEST_F(ScalapackMPIConsistencyTest, DeterministicCallCounts)
         << "All ranks must make the same number of GPR calls";
 #endif
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
+{
+    gpr::linalg::ScalapackState::instance().initialize();
+
+    int local_oracle_calls = 0;
+    auto oracle = [&local_oracle_calls](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        ++local_oracle_calls;
+        const double energy = 0.5 * x.squaredNorm();
+        return {energy, x};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.max_outer_iter = 1;
+    cfg.max_inner_iter_gp = 1;
+    cfg.inner_conv_tol = -1.0;
+    cfg.conv_tol = -1.0;
+    cfg.inner_step_size = 0.0;
+    cfg.evals_per_iter = 1;
+    cfg.acquisition = gpr::neb::AcquisitionType::MaxForce;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.n_atoms = 2;
+    cfg.use_prune = false;
+    cfg.gp_setup = [this](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeParams();
+        params.max_iter.value = 1;
+        params.scalapack_block_size.value = 4;
+        atoms_config = makeConfig();
+    };
+
+    Eigen::VectorXd initial(6), final_state(6);
+    initial << 0.0, 0.0, 0.0, 0.0, 0.0, 3.0;
+    final_state << 0.0, 0.0, 0.0, 0.2, 0.0, 3.2;
+
+    const auto result = gpr::neb::gpNEB(oracle, initial, final_state, 1, cfg);
+
+    int global_oracle_calls = 0;
+    MPI_Allreduce(&local_oracle_calls, &global_oracle_calls, 1, MPI_INT,
+                  MPI_SUM, MPI_COMM_WORLD);
+
+    EXPECT_EQ(result.oracle_calls, 2 + cfg.evals_per_iter);
+    EXPECT_EQ(global_oracle_calls, result.oracle_calls);
+}
+#endif
 
 // The ScaLAPACK backend must produce identical results to the Eigen backend
 // for nprocs=1 (within floating-point tolerance from different BLAS impl).
