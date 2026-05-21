@@ -56,6 +56,12 @@ bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
            oracle_force > conv_tol;
 }
 
+bool shouldApplyTrustRejectionFallback(bool ci_active, int trust_stop_idx,
+                                       bool oracle_force_ok)
+{
+    return !ci_active && trust_stop_idx > 0 && !oracle_force_ok;
+}
+
 int consumePendingOracleImage(int& pending_oracle_idx, int num_images)
 {
     const int idx = pending_oracle_idx;
@@ -884,6 +890,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // narrow valleys around the saddle.
             int inner = 0;
             int trust_stop_idx = -1;
+            int uncertainty_stop_idx = -1;
             double max_inner = std::numeric_limits<double>::infinity();
             for (; !has_forced_oracle && inner < config.max_inner_iter_gp;
                  ++inner) {
@@ -961,7 +968,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                     if (max_var_idx > 0 && max_var > config.unc_inner_abort) {
-                        trust_stop_idx = max_var_idx;
+                        uncertainty_stop_idx = max_var_idx;
                         break;
                     }
                 }
@@ -1179,6 +1186,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.numImages());
             } else if (trust_stop_idx > 0) {
                 worst_idx = trust_stop_idx;
+            } else if (uncertainty_stop_idx > 0) {
+                worst_idx = uncertainty_stop_idx;
             } else if (use_variance) {
                 // Phase 1: max-variance image
                 worst_idx = max_var_idx;
@@ -1339,7 +1348,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
 
             if ((gp_min_trap_fallback_needed && !hook_moved_worst) ||
-                (!ci_active && trust_stop_idx > 0 && !oracle_force_ok)) {
+                detail::shouldApplyTrustRejectionFallback(
+                    ci_active, trust_stop_idx, oracle_force_ok)) {
                 const bool fallback_applied = detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
                     quickmin_max_step);
