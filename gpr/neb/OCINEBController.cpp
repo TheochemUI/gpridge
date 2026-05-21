@@ -63,7 +63,7 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     // perpendicular direction and walk the dimer off the saddle.
     parameters.initrot_nogp.value = 1;
     parameters.num_iter_initrot.value = 0;
-    parameters.num_iter_rot_gp.value = 10;
+    parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.divisor_T_dimer_gp.value = 10;
     // Tight translation cap for MMF bursts. The standalone dimer
     // uses disp_max = 0.5 A on a from-scratch saddle search; an
