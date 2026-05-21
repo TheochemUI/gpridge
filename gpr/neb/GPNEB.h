@@ -271,6 +271,13 @@ namespace detail {
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
 
+[[nodiscard]] int consumePendingOracleImage(int& pending_oracle_idx,
+                                            int num_images);
+
+bool queuePendingOracleImageAfterFallback(bool fallback_applied, int image_idx,
+                                          int num_images,
+                                          int& pending_oracle_idx);
+
 [[nodiscard]] bool precisionPoolEnergyGradient(
     double global_energy, const Eigen::VectorXd& global_gradient,
     double global_variance, double local_energy,
