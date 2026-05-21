@@ -221,13 +221,14 @@ TEST(ScalapackBackendTest, TraceProduct)
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-TEST(ScalapackBackendTest, RecommendedGridKeepsDerivativeTilesPanelWide)
+TEST(ScalapackBackendTest, DefaultGridUsesSquareFactorization)
 {
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 43), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 64), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 79), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 128), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 129), 4);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(1, 4), 1);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 4), 1);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 4), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(8, 4), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(12, 4), 3);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 4), 4);
 }
 
 TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
@@ -341,12 +342,12 @@ TEST(ScalapackBackendTest, RecommendedBlockSizeIsStableAcrossRanks)
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 16), 7);
 }
 
-TEST(ScalapackBackendTest, RecommendedProcessGridFavorsTallTwoRankSplit)
+TEST(ScalapackBackendTest, RecommendedProcessGridStaysCloseToSquare)
 {
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 7), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 7), 1);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 7), 2);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(8, 7), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 2);
+    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 4);
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 129), 4);
 }
 #endif
