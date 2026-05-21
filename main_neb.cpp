@@ -93,6 +93,7 @@ struct CliArgs {
     double mmf_angle_tol = 0.85;        // --mmf-angle-tol
     int mmf_max_phases = 1000;          // --mmf-max-phases (dimer outer)
     int mmf_max_inner_iter = 25;        // --mmf-max-inner-iter (dimer inner)
+    int mmf_max_rot_iter = 0;           // --mmf-max-rot-iter
     double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
     bool mmf_keep_improving = true;     // --mmf-keep-improving (keep
                                         // partial burst when force drops)
@@ -195,6 +196,8 @@ CliArgs parseCli(int argc, char** argv)
             a.mmf_max_phases = std::atoi(next("--mmf-max-phases"));
         else if (std::strcmp(argv[i], "--mmf-max-inner-iter") == 0)
             a.mmf_max_inner_iter = std::atoi(next("--mmf-max-inner-iter"));
+        else if (std::strcmp(argv[i], "--mmf-max-rot-iter") == 0)
+            a.mmf_max_rot_iter = std::atoi(next("--mmf-max-rot-iter"));
         else if (std::strcmp(argv[i], "--mmf-perturb") == 0)
             a.mmf_perturb = std::atof(next("--mmf-perturb"));
         else if (std::strcmp(argv[i], "--mmf-keep-improving") == 0)
@@ -673,6 +676,7 @@ int main(int argc, char** argv)
     oci_config.force_tolerance = config.conv_tol;
     oci_config.dimer_max_phases = cli.mmf_max_phases;
     oci_config.dimer_max_inner_iter = cli.mmf_max_inner_iter;
+    oci_config.dimer_max_rot_iter = cli.mmf_max_rot_iter;
     oci_config.perturb_along_tangent = cli.mmf_perturb;
     oci_config.keep_force_improving_burst = cli.mmf_keep_improving;
     // Dimer posterior-variance gate. The OCINEBConfig default leaves
