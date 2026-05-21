@@ -78,6 +78,11 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
     V = cov_matrix.diagonal();
 #endif
 
+    const bool has_training_factor =
+        R_matrix.rows() > 0 && R_indices.size() > 0 && L.rows() > 0;
+    if (!has_training_factor) {
+        VarEG_R = V;
+    } else {
     // VarEG_R = diag(Cov) - sum((L\KK)'.*(L\KK)',2)
 #ifdef GPR_LINALG_SCALAPACK
     // assembleCrossCovarianceDistributed assumes both x1_ind and x2_ind come
@@ -125,6 +130,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 #else
     VarEG_R = V - linalg::forward_solve_mat_colwise_squared_norm(L, KK);
 #endif
+    }
 
     // VarE_R = VarEG_R(1:n,:);
     image1.E.resize(1, n);

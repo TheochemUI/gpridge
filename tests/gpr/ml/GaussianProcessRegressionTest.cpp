@@ -1016,6 +1016,53 @@ TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
     }
 }
 
+TEST_F(GaussianProcessRegressionTest, calculateVarianceEmptyTrainingReturnsPrior)
+{
+    configureNonTileScalapackBlock(*this, conf_info);
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R << 8.98237316483057e+000, 9.93723083577204e+000,
+        7.89441632385049e+000, 7.65248322727496e+000,
+        9.95590549457398e+000, 7.87787958998366e+000;
+    query.E.resize(0, 0);
+    query.G.resize(0, 0);
+
+    this->getLikGaussian().setSigma2(10.0000000000000e-009);
+    this->getConstantCovarianceFunction().setConstSigma2(1.);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->setJitterSigma2(0.);
+
+    this->R_matrix.resize(0, query.R.cols());
+    this->R_indices.resize(0);
+    this->L.resize(0, 0);
+
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    gpr::EigenMatrix query_cov;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(query.R, R_mod, R_mod_ind);
+    this->evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, query_cov);
+    const Eigen::VectorXd expected_var = query_cov.diagonal();
+
+    this->calculateVariance(query);
+
+    ASSERT_EQ(query.E.rows(), 1);
+    ASSERT_EQ(query.E.cols(), 1);
+    ASSERT_EQ(query.G.rows(), 1);
+    ASSERT_EQ(query.G.cols(), query.R.cols());
+    EXPECT_NEAR(query.E(0, 0), expected_var(0), 1e-12);
+    for (Eigen::Index c = 0; c < query.R.cols(); ++c) {
+        EXPECT_NEAR(query.G(0, c), expected_var(c + 1), 1e-12);
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest, calculatePosteriorMeanPrediction)
 {
     gpr::FieldMatrixd tmp;
