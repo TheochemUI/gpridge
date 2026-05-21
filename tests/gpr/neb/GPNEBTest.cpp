@@ -134,36 +134,36 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
-TEST(GPNEBTest, OracleConfirmedHighestImageActivatesClimbingImage)
+TEST(GPNEBTest, GpRelaxedForceActivatesClimbingImage)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
     cfg.phase1_min_iter = 10;
     cfg.ci_activation_tol = 0.5;
 
-    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 4, 4, 0.49));
+    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+        cfg, false, 10, 0.49));
 }
 
-TEST(GPNEBTest, OracleConfirmedActivationRejectsExploreAndInactiveCases)
+TEST(GPNEBTest, GpRelaxedForceActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
     cfg.phase1_min_iter = 10;
     cfg.ci_activation_tol = 0.5;
 
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 9, 4, 4, 0.49));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 3, 4, 0.49));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 4, 4, 0.5));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, true, 10, 4, 4, 0.49));
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+        cfg, false, 9, 0.49));
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+        cfg, false, 10, 0.5));
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+        cfg, false, 10, 4.3));
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+        cfg, true, 10, 0.49));
 
     cfg.climbing_image = false;
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 4, 4, 0.49));
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+        cfg, false, 10, 0.49));
 }
 
 TEST(GPNEBTest, Phase2OracleImageStaysOnLatchedClimbingImage)
