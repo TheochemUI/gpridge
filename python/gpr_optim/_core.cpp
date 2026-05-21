@@ -891,6 +891,9 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::use_psis_deterministic)
       .def_rw("use_delta_method", &gpr::neb::GPNEBConfig::use_delta_method)
       .def_rw("rff_features", &gpr::neb::GPNEBConfig::rff_features)
+      .def_rw("scalapack_block_size",
+              &gpr::neb::GPNEBConfig::scalapack_block_size)
+      .def_rw("scalapack_nprow", &gpr::neb::GPNEBConfig::scalapack_nprow)
       .def_rw("hyperparameter_mode",
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
@@ -1021,9 +1024,17 @@ NB_MODULE(_core, m) {
           auto p_dict = nb::cast<nb::dict>(gp_params);
           auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
           auto built = make_input_parameters(p_dict);
-          config.gp_setup = [built, a_cfg](gpr::InputParameters &out_params,
-                                           gpr::AtomsConfiguration &out_cfg) {
+          const int scalapack_block_size = config.scalapack_block_size;
+          const int scalapack_nprow = config.scalapack_nprow;
+          config.gp_setup = [built, a_cfg, scalapack_block_size,
+                             scalapack_nprow](
+                                gpr::InputParameters &out_params,
+                                gpr::AtomsConfiguration &out_cfg) {
             out_params = built;
+            if (scalapack_block_size > 0)
+              out_params.scalapack_block_size.value = scalapack_block_size;
+            if (scalapack_nprow > 0)
+              out_params.scalapack_nprow.value = scalapack_nprow;
             out_cfg = a_cfg;
           };
         }
@@ -1119,9 +1130,17 @@ NB_MODULE(_core, m) {
           auto p_dict = nb::cast<nb::dict>(gp_params);
           auto a_cfg = nb::cast<gpr::AtomsConfiguration>(atoms_config);
           auto built = make_input_parameters(p_dict);
-          config.gp_setup = [built, a_cfg](gpr::InputParameters &out_params,
-                                           gpr::AtomsConfiguration &out_cfg) {
+          const int scalapack_block_size = config.scalapack_block_size;
+          const int scalapack_nprow = config.scalapack_nprow;
+          config.gp_setup = [built, a_cfg, scalapack_block_size,
+                             scalapack_nprow](
+                                gpr::InputParameters &out_params,
+                                gpr::AtomsConfiguration &out_cfg) {
             out_params = built;
+            if (scalapack_block_size > 0)
+              out_params.scalapack_block_size.value = scalapack_block_size;
+            if (scalapack_nprow > 0)
+              out_params.scalapack_nprow.value = scalapack_nprow;
             out_cfg = a_cfg;
           };
         }

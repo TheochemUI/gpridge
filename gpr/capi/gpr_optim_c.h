@@ -413,6 +413,10 @@ typedef struct {
     double trust_delta_explore;                  /**< Adaptive span. Default: 0.35 */
     int trust_half_life;                         /**< Training half-life. Default: 50 */
     double trust_ratio_at_limit;                 /**< MAX_1D_LOG ratio. Default: 0.4 */
+
+    /* ScaLAPACK controls for GP-backed NEB modes. */
+    int scalapack_block_size;                    /**< 0=backend default; >0 requests ScaLAPACK block size. Default: 0 */
+    int scalapack_nprow;                         /**< 0=backend default; >0 requests BLACS process rows. Default: 0 */
 } gpr_neb_config_t;
 
 gpr_neb_config_t gpr_neb_config_defaults(void);
