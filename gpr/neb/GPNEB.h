@@ -271,6 +271,10 @@ namespace detail {
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
 
+[[nodiscard]] bool shouldApplyTrustRejectionFallback(bool ci_active,
+                                                    int trust_stop_idx,
+                                                    bool oracle_force_ok);
+
 [[nodiscard]] int consumePendingOracleImage(int& pending_oracle_idx,
                                             int num_images);
 
