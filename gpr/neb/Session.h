@@ -30,8 +30,11 @@
 #define GPR_NEB_SESSION_H_
 
 #include <Eigen/Dense>
+#include <cstdint>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "gpr/ml/GaussianProcessRegression.h"
@@ -39,6 +42,32 @@
 
 namespace gpr {
 namespace neb {
+
+namespace detail {
+inline void appendObservationRow(gpr::Observation& obs,
+                                 const Eigen::VectorXd& positions,
+                                 double energy,
+                                 const Eigen::VectorXd& gradient)
+{
+    const Eigen::Index D = positions.size();
+    const Eigen::Index n0 = obs.R.rows();
+    if (n0 == 0) {
+        obs.R.resize(1, D);
+        obs.E.resize(1, 1);
+        obs.G.resize(1, D);
+    } else {
+        obs.R.conservativeResize(n0 + 1, D);
+        obs.E.conservativeResize(n0 + 1, 1);
+        obs.G.conservativeResize(n0 + 1, D);
+    }
+    const Eigen::Index k = obs.R.rows() - 1;
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.R(k, j) = positions(j);
+    obs.E(k, 0) = energy;
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.G(k, j) = gradient(j);
+}
+}  // namespace detail
 
 /// Shared GP + training data state for an active-learning saddle
 /// search session. Caller-owned, passed by pointer to ~gpNEB~ and
@@ -69,41 +98,97 @@ struct ActiveLearningSession {
     /// distributed Cholesky used for chain-wide variance probes.
     gpr::GaussianProcessRegression gp;
 
-    /// Per-image local model slot. Observations, GP object, and
-    /// materialization metadata live together so validity follows the
-    /// model rather than parallel session-side bookkeeping.
+    /// Per-image local model slot. The slot owns both its observations and the
+    /// factor materialization state, so every mutation invalidates through the
+    /// same object that hands out model leases.
     struct ImageModel {
-        gpr::Observation observations;
-        std::unique_ptr<gpr::GaussianProcessRegression> gp;
-        Eigen::Index materialized_rows = -1;
-        Eigen::VectorXd materialized_theta;
+        void setGP(std::unique_ptr<gpr::GaussianProcessRegression> next_gp)
+        {
+            gp_ = std::move(next_gp);
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] gpr::GaussianProcessRegression* gp()
+        {
+            return gp_.get();
+        }
+
+        [[nodiscard]] const gpr::GaussianProcessRegression* gp() const
+        {
+            return gp_.get();
+        }
+
+        [[nodiscard]] const gpr::Observation& observations() const
+        {
+            return observations_;
+        }
 
         /// Rows of the global ~training_obs~ currently selected into
         /// ~observations~ -- the EMD k-nearest neighbourhood of this
         /// image's position. Ascending-sorted so a caller can compare
         /// it against a freshly computed selection to decide whether
         /// the neighbourhood membership turned over.
-        std::vector<int> selected_indices;
+        [[nodiscard]] const std::vector<int>& selectedIndices() const
+        {
+            return selected_indices_;
+        }
 
         [[nodiscard]] bool hasEnoughRows(int n_min) const
         {
-            return observations.E.rows() >= n_min;
+            return observations_.E.rows() >= n_min;
+        }
+
+        void appendObservation(const Eigen::VectorXd& positions,
+                               double energy,
+                               const Eigen::VectorXd& gradient,
+                               int global_row_index)
+        {
+            detail::appendObservationRow(observations_, positions, energy,
+                                         gradient);
+            if (global_row_index >= 0)
+                selected_indices_.push_back(global_row_index);
+            invalidateMaterialization();
+        }
+
+        void replaceNeighborhood(gpr::Observation observations,
+                                 std::vector<int> selected_indices)
+        {
+            observations_ = std::move(observations);
+            selected_indices_ = std::move(selected_indices);
+            invalidateMaterialization();
         }
 
         [[nodiscard]] bool materializedFor(
             const Eigen::VectorXd& theta_global) const
         {
-            if (materialized_rows != observations.E.rows()) return false;
-            if (materialized_theta.size() != theta_global.size()) return false;
+            if (materialized_revision_ != observation_revision_) return false;
+            if (materialized_theta_.size() != theta_global.size()) return false;
             if (theta_global.size() == 0) return true;
-            return materialized_theta.isApprox(theta_global);
+            return materialized_theta_.isApprox(theta_global);
         }
 
         void recordMaterialized(const Eigen::VectorXd& theta_global)
         {
-            materialized_rows = observations.E.rows();
-            materialized_theta = theta_global;
+            materialized_revision_ = observation_revision_;
+            materialized_theta_ = theta_global;
         }
+
+    private:
+        void invalidateMaterialization()
+        {
+            ++observation_revision_;
+            materialized_revision_ =
+                std::numeric_limits<std::uint64_t>::max();
+            materialized_theta_.resize(0);
+        }
+
+        gpr::Observation observations_;
+        std::unique_ptr<gpr::GaussianProcessRegression> gp_;
+        std::vector<int> selected_indices_;
+        std::uint64_t observation_revision_ = 0;
+        std::uint64_t materialized_revision_ =
+            std::numeric_limits<std::uint64_t>::max();
+        Eigen::VectorXd materialized_theta_;
     };
 
     /// Per-image local GPs. One slot per path image; endpoints are
@@ -156,7 +241,7 @@ struct ActiveLearningSession {
 
     /// Tracks which GP currently owns the ScalapackState singleton's
     /// distributed L factor. ~-1~ means the global ~gp~; ~i >= 0~ means
-    /// ~image_models[i].gp~. All ~calculate*Dispatched~ predict / variance
+    /// ~image_models[i].gp()~. All ~calculate*Dispatched~ predict / variance
     /// paths read from this singleton, so the session refactorises
     /// before handing the singleton to a different owner. Lazy: an
     /// owner switch only triggers a refactor when the next predict
@@ -204,7 +289,7 @@ struct ActiveLearningSession {
             g->initialize(parameters, ac_local);
             g->setHyperparameters(seed_obs, ac_local, true, true, true);
             ImageModel model;
-            model.gp = std::move(g);
+            model.setGP(std::move(g));
             image_models.push_back(std::move(model));
         }
         active_singleton_owner = -1;
@@ -217,7 +302,8 @@ struct ActiveLearningSession {
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient)
     {
-        appendRow(training_obs, positions, energy, gradient);
+        detail::appendObservationRow(training_obs, positions, energy,
+                                     gradient);
     }
 
     /// Dual-update overload: append to the global ~training_obs~ AND
@@ -230,11 +316,13 @@ struct ActiveLearningSession {
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
                            double energy, const Eigen::VectorXd& gradient)
     {
-        appendRow(training_obs, positions, energy, gradient);
+        const int global_row_index = static_cast<int>(training_obs.R.rows());
+        detail::appendObservationRow(training_obs, positions, energy,
+                                     gradient);
         if (image_idx >= 0 &&
             image_idx < static_cast<int>(image_models.size())) {
-            appendRow(image_models[image_idx].observations, positions, energy,
-                      gradient);
+            image_models[image_idx].appendObservation(
+                positions, energy, gradient, global_row_index);
         }
     }
 
@@ -253,7 +341,7 @@ struct ActiveLearningSession {
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return;
         ImageModel& model = image_models[i];
-        if (model.selected_indices == indices) return;
+        if (model.selectedIndices() == indices) return;
 
         const Eigen::Index n_sel = static_cast<Eigen::Index>(indices.size());
         const Eigen::Index D = training_obs.R.cols();
@@ -273,12 +361,7 @@ struct ActiveLearningSession {
                 neigh.G.row(r) = training_obs.G.row(src);
             }
         }
-        model.observations = std::move(neigh);
-        model.selected_indices = indices;
-        // Row set changed: the cached factor and theta are stale even
-        // when the row count is unchanged, so force the next
-        // ensureSingletonForImage to refit.
-        model.materialized_rows = -1;
+        model.replaceNeighborhood(std::move(neigh), indices);
     }
 
     /// Refit image ~i~'s local GP on its current training data, with
@@ -293,23 +376,25 @@ struct ActiveLearningSession {
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return;
         ImageModel& model = image_models[i];
-        if (!model.gp) return;
-        if (model.observations.R.rows() == 0) return;
+        gpr::GaussianProcessRegression* local_gp = model.gp();
+        if (!local_gp) return;
+        const gpr::Observation& local_obs = model.observations();
+        if (local_obs.R.rows() == 0) return;
         // Hierarchical-Bayes per-image fit. The local model starts
         // from the global MAP and optimizes against only the rows for
         // its image, with a log-parameter prior centered on the
         // global MAP. This keeps sparse local fits image-specific
         // without letting small-N hyperparameters drift freely.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
-        model.gp->setHyperparameters(model.observations, atoms_config, true,
-                                     true, true);
-        if (theta_global.size() > 0) model.gp->setParameters(theta_global);
+        local_gp->setHyperparameters(local_obs, atoms_config, true, true,
+                                     true);
+        if (theta_global.size() > 0) local_gp->setParameters(theta_global);
         if (theta_global.size() > 0 && per_image_prior_s2_log > 0.0) {
-            model.gp->setHierarchicalPrior(theta_global,
+            local_gp->setHierarchicalPrior(theta_global,
                                            per_image_prior_s2_log);
         }
-        model.gp->optimize(model.observations);
-        model.gp->updateModelWithFullData(model.observations);
+        local_gp->optimize(local_obs);
+        local_gp->updateModelWithFullData(local_obs);
         model.recordMaterialized(theta_global);
         active_singleton_owner = i;
     }
@@ -329,21 +414,31 @@ struct ActiveLearningSession {
     /// Ensure image ~i~'s local GP owns the singleton, refitting on
     /// demand. Cheap when already active; otherwise re-syncs theta
     /// from the global and refactorises the per-image K. Call before
-    /// any ~image_models[i].gp.calculate*~ predict.
+    /// any ~image_models[i].gp()->calculate*~ predict.
     void ensureSingletonForImage(int i)
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return;
         ImageModel& model = image_models[i];
-        if (!model.gp) return;
-        if (model.observations.R.rows() == 0) return;
+        gpr::GaussianProcessRegression* local_gp = model.gp();
+        if (!local_gp) return;
+        const gpr::Observation& local_obs = model.observations();
+        if (local_obs.R.rows() == 0) return;
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         if (model.materializedFor(theta_global)) {
             if (active_singleton_owner == i) return;
-            model.gp->updateModelWithFullData(model.observations);
+            local_gp->updateModelWithFullData(local_obs);
             active_singleton_owner = i;
             return;
         }
         refitImageGP(i);
+    }
+
+    void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
+    {
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            image_models[owner].recordMaterialized(theta);
+        }
+        active_singleton_owner = owner;
     }
 
     /// Scoped handle to a materialized model. Construction ensures
@@ -362,8 +457,8 @@ struct ActiveLearningSession {
             }
             session_->ensureSingletonForImage(owner_);
             ImageModel& model = session_->image_models[owner_];
-            gp_ = model.gp.get();
-            observations_ = &model.observations;
+            gp_ = model.gp();
+            observations_ = &model.observations();
         }
 
         ModelLease(const ModelLease&) = delete;
@@ -376,18 +471,57 @@ struct ActiveLearningSession {
             return *gp_;
         }
 
-        [[nodiscard]] gpr::Observation& observations() const
+        [[nodiscard]] const gpr::Observation& observations() const
         {
             return *observations_;
         }
 
         [[nodiscard]] int owner() const { return owner_; }
 
+        class ScopedParameterRestore {
+        public:
+            explicit ScopedParameterRestore(ModelLease& lease)
+                : lease_(&lease),
+                  theta_(lease.gp().packInlaHyperparameters())
+            { }
+
+            ScopedParameterRestore(const ScopedParameterRestore&) = delete;
+            ScopedParameterRestore& operator=(
+                const ScopedParameterRestore&) = delete;
+            ScopedParameterRestore(ScopedParameterRestore&&) = delete;
+            ScopedParameterRestore& operator=(ScopedParameterRestore&&) =
+                delete;
+
+            ~ScopedParameterRestore() noexcept(false) { restore(); }
+
+            void restore()
+            {
+                if (!lease_) return;
+                if (lease_->observations().R.rows() > 0) {
+                    if (theta_.size() > 0) lease_->gp().setParameters(theta_);
+                    lease_->gp().updateModelWithFullData(
+                        lease_->observations());
+                    lease_->session_->markModelMaterialized(lease_->owner_,
+                                                            theta_);
+                }
+                lease_ = nullptr;
+            }
+
+        private:
+            ModelLease* lease_;
+            Eigen::VectorXd theta_;
+        };
+
+        [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &
+        {
+            return ScopedParameterRestore(*this);
+        }
+
     private:
         ActiveLearningSession* session_;
         int owner_;
         gpr::GaussianProcessRegression* gp_ = nullptr;
-        gpr::Observation* observations_ = nullptr;
+        const gpr::Observation* observations_ = nullptr;
     };
 
     [[nodiscard]] ModelLease acquireGlobalModel()
@@ -410,7 +544,7 @@ struct ActiveLearningSession {
     {
         const bool use_local =
             i >= 0 && i < static_cast<int>(image_models.size()) &&
-            image_models[i].gp &&
+            image_models[i].gp() &&
             image_models[i].hasEnoughRows(min_per_image_n_train);
         if (use_local) {
             auto model = acquireImageModel(i);
@@ -429,7 +563,7 @@ struct ActiveLearningSession {
     {
         const bool use_local =
             i >= 0 && i < static_cast<int>(image_models.size()) &&
-            image_models[i].gp &&
+            image_models[i].gp() &&
             image_models[i].hasEnoughRows(min_per_image_n_train);
         if (use_local) {
             auto model = acquireImageModel(i);
@@ -475,32 +609,6 @@ struct ActiveLearningSession {
         active_singleton_owner = -1;
     }
 
-private:
-    /// Shared row-append helper for both the global and per-image
-    /// ~training_obs~ buffers. Conservative-resizes preserve previously
-    /// committed rows when growing the Observation in place.
-    static void appendRow(gpr::Observation& obs,
-                          const Eigen::VectorXd& positions, double energy,
-                          const Eigen::VectorXd& gradient)
-    {
-        const Eigen::Index D = positions.size();
-        const Eigen::Index n0 = obs.R.rows();
-        if (n0 == 0) {
-            obs.R.resize(1, D);
-            obs.E.resize(1, 1);
-            obs.G.resize(1, D);
-        } else {
-            obs.R.conservativeResize(n0 + 1, D);
-            obs.E.conservativeResize(n0 + 1, 1);
-            obs.G.conservativeResize(n0 + 1, D);
-        }
-        const Eigen::Index k = obs.R.rows() - 1;
-        for (Eigen::Index j = 0; j < D; ++j)
-            obs.R(k, j) = positions(j);
-        obs.E(k, 0) = energy;
-        for (Eigen::Index j = 0; j < D; ++j)
-            obs.G(k, j) = gradient(j);
-    }
 };
 
 }  // namespace neb
