@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,9 +57,10 @@ def test_gprn_cli_forwards_laplace_flags_to_gpneb_config():
     assert "config.rff_features = cli.rff_features" in config_block
     assert "config.scalapack_block_size = cli.scalapack_block_size" in config_block
     assert "config.scalapack_nprow = cli.scalapack_nprow" in config_block
-    assert (
-        "config.hyperparameter_mode = parseHyperparameterMode"
-        in config_block
+    assert re.search(
+        r"config\.hyperparameter_mode\s*=\s*"
+        r"parseHyperparameterMode\(cli\.hyperparameter_mode\)",
+        config_block,
     )
 
 
@@ -111,10 +113,16 @@ def test_gpneb_scalapack_controls_are_bound_in_python():
 
 def test_gpneb_gpoie_uses_dispatched_mean_and_variance_paths():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    predict_block = _between(gpneb_cpp, "auto predictAt", "auto varianceAt")
+    variance_block = _between(gpneb_cpp, "auto varianceAt", "// ---- Initial")
 
     assert gpneb_cpp.count("applyConfigToGP(config, gp)") >= 2
-    assert "gp.calculatePotentialDispatched(single_pt)" in gpneb_cpp
-    assert gpneb_cpp.count("gp.calculateVarianceDispatched(probe)") >= 3
+    assert "predictAt(i, single_pt)" in gpneb_cpp
+    assert "gp.calculatePotentialDispatched(pt)" in predict_block
+    assert "session->image_gps[i]->calculatePotentialDispatched(pl)" in predict_block
+    assert "varianceAt(i, probe)" in gpneb_cpp
+    assert "gp.calculateVarianceDispatched(pt)" in variance_block
+    assert "session->image_gps[i]->calculateVarianceDispatched(vl)" in variance_block
 
 
 def test_integration_smoke_exercises_laplace_slice_psis_delta_and_rff():
