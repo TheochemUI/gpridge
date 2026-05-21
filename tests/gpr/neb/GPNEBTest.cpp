@@ -134,11 +134,10 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
-TEST(GPNEBTest, ActiveLearningSessionTracksPerImageDirtyRows)
+TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
 {
     gpr::neb::ActiveLearningSession session;
-    session.image_training_obs.resize(4);
-    session.image_gp_dirty.assign(4, false);
+    session.image_models.resize(4);
 
     Eigen::VectorXd pos(2);
     Eigen::VectorXd grad(2);
@@ -148,33 +147,37 @@ TEST(GPNEBTest, ActiveLearningSessionTracksPerImageDirtyRows)
     session.appendObservation(2, pos, 3.0, grad);
 
     ASSERT_EQ(session.training_obs.R.rows(), 1);
-    ASSERT_EQ(session.image_training_obs[2].R.rows(), 1);
-    EXPECT_FALSE(session.image_gp_dirty[0]);
-    EXPECT_FALSE(session.image_gp_dirty[1]);
-    EXPECT_TRUE(session.image_gp_dirty[2]);
-    EXPECT_FALSE(session.image_gp_dirty[3]);
+    ASSERT_EQ(session.image_models[2].observations.R.rows(), 1);
+    EXPECT_EQ(session.image_models[0].observations.R.rows(), 0);
+    EXPECT_EQ(session.image_models[1].observations.R.rows(), 0);
+    EXPECT_EQ(session.image_models[3].observations.R.rows(), 0);
 
     session.appendObservation(99, pos, 4.0, grad);
 
     EXPECT_EQ(session.training_obs.R.rows(), 2);
-    EXPECT_EQ(session.image_training_obs[2].R.rows(), 1);
-    EXPECT_TRUE(session.image_gp_dirty[2]);
+    EXPECT_EQ(session.image_models[2].observations.R.rows(), 1);
 }
 
-TEST(GPNEBTest, ActiveLearningSessionMarksLocalModelsDirtyAfterGlobalRefit)
+TEST(GPNEBTest, ImageModelMaterializationFollowsRowsAndTheta)
 {
-    gpr::neb::ActiveLearningSession session;
-    session.image_training_obs.resize(3);
-    session.image_gp_dirty.assign(3, false);
-    session.active_singleton_owner = 1;
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    model.observations.E.resize(2, 1);
 
-    session.markImageGPsDirty();
+    Eigen::VectorXd theta0(2);
+    theta0 << 1.0, 2.0;
+    Eigen::VectorXd theta1(2);
+    theta1 << 1.0, 3.0;
 
-    ASSERT_EQ(session.image_gp_dirty.size(), 3);
-    EXPECT_TRUE(session.image_gp_dirty[0]);
-    EXPECT_TRUE(session.image_gp_dirty[1]);
-    EXPECT_TRUE(session.image_gp_dirty[2]);
-    EXPECT_EQ(session.active_singleton_owner, -1);
+    EXPECT_FALSE(model.materializedFor(theta0));
+
+    model.recordMaterialized(theta0);
+
+    EXPECT_TRUE(model.materializedFor(theta0));
+    EXPECT_FALSE(model.materializedFor(theta1));
+
+    model.observations.E.conservativeResize(3, 1);
+
+    EXPECT_FALSE(model.materializedFor(theta0));
 }
 
 TEST(GPNEBTest, GpRelaxedForceActivatesClimbingImage)

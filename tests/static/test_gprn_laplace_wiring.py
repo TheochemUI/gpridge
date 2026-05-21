@@ -118,11 +118,11 @@ def test_gpneb_gpoie_uses_dispatched_mean_and_variance_paths():
 
     assert gpneb_cpp.count("applyConfigToGP(config, gp)") >= 2
     assert "predictAt(i, single_pt)" in gpneb_cpp
-    assert "gp.calculatePotentialDispatched(pt)" in predict_block
-    assert "session->image_gps[i]->calculatePotentialDispatched(pl)" in predict_block
+    assert "model.gp().calculatePotentialDispatched(pt)" in predict_block
+    assert "model.gp().calculatePotentialDispatched(pl)" in predict_block
     assert "varianceAt(i, probe)" in gpneb_cpp
-    assert "gp.calculateVarianceDispatched(pt)" in variance_block
-    assert "session->image_gps[i]->calculateVarianceDispatched(vl)" in variance_block
+    assert "model.gp().calculateVarianceDispatched(pt)" in variance_block
+    assert "model.gp().calculateVarianceDispatched(vl)" in variance_block
 
 
 def test_integration_smoke_exercises_laplace_slice_psis_delta_and_rff():
