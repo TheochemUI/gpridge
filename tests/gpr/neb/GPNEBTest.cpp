@@ -296,6 +296,20 @@ TEST(GPNEBTest, OracleFallbackDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
+TEST(GPNEBTest, Phase1FallbackRequiresGeometricTrustRejection)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldApplyTrustRejectionFallback(
+        /*ci_active=*/false, /*trust_stop_idx=*/3, /*oracle_force_ok=*/false));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldApplyTrustRejectionFallback(
+        /*ci_active=*/false, /*trust_stop_idx=*/-1,
+        /*oracle_force_ok=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldApplyTrustRejectionFallback(
+        /*ci_active=*/true, /*trust_stop_idx=*/3, /*oracle_force_ok=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldApplyTrustRejectionFallback(
+        /*ci_active=*/false, /*trust_stop_idx=*/3, /*oracle_force_ok=*/true));
+}
+
 TEST(GPNEBTest, PendingOracleImageConsumesValidInteriorIndexOnce)
 {
     int pending = 2;
