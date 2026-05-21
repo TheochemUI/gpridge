@@ -44,6 +44,25 @@ int selectPhase2OracleImage(int ci_image_idx, int highest_idx, int num_images)
     return highest_idx;
 }
 
+bool applyOracleFallbackStep(NEBPath& path, int image_idx,
+                             const Eigen::VectorXd& projected_force,
+                             double conv_tol, double max_step)
+{
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
+    if (max_step <= 0.0 || !std::isfinite(max_step)) return false;
+    if (projected_force.size() != path.image(image_idx).positions.size()) {
+        return false;
+    }
+    if (!projected_force.allFinite()) return false;
+    const double force_norm = projected_force.norm();
+    if (!std::isfinite(force_norm) || force_norm <= conv_tol) return false;
+
+    path.image(image_idx).positions +=
+        max_step * (projected_force / force_norm);
+    path.image(image_idx).evaluated = false;
+    return true;
+}
+
 }  // namespace detail
 
 namespace {
@@ -1096,6 +1115,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // directly.
                 converged_worst_idx = worst_idx;
                 break;
+            }
+            if (!ci_active && trust_stop_idx > 0 && !oracle_force_ok) {
+                detail::applyOracleFallbackStep(
+                    path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
+                    quickmin_max_step);
             }
             // Climb marker latched at Phase-1->2 transition (see
             // ci_active activation block above). Do NOT reassign

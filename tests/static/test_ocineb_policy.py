@@ -106,6 +106,19 @@ def test_gp_oie_ci_activation_uses_gp_relaxed_chain_force():
     assert "max_gp_force < config.ci_activation_tol" in activation_predicate
 
 
+def test_gp_oie_trust_rejection_uses_oracle_fallback():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    fallback_block = _between(
+        gpneb_cpp,
+        "if (!ci_active && trust_stop_idx > 0 && !oracle_force_ok) {",
+        "Climb marker latched",
+    )
+
+    assert "applyOracleFallbackStep" in fallback_block
+    assert "path.nebForce(worst_idx)" in fallback_block
+    assert "quickmin_max_step" in fallback_block
+
+
 def test_gprn_summary_and_exit_use_global_mpi_state():
     main_neb = _read("main_neb.cpp")
 
