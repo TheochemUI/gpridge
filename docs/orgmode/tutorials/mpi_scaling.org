@@ -155,13 +155,13 @@ model).
 The GP pipeline distributes work across MPI ranks at three levels:
 
 1. *Kernel matrix assembly*: The covariance matrix =K= is built tile by tile
-   directly into a 2D block-cyclic distributed buffer. Each rank walks the
-   lower-triangle of observation tile pairs and the BLACS ownership predicate
-   selects exactly one rank per tile; owned tiles are evaluated locally and
-   written into the rank's block-cyclic slice. No replicated full =K= is
-   materialized and no =MPI_Allreduce= fires on the assembled matrix. A
-   legacy round-robin + Allreduce assembly (=do_reduce=true=) remains for
-   non-ScaLAPACK callers and unit tests.
+   directly into a 2D block-cyclic distributed buffer. The observation tile
+   size is the energy-plus-gradient block size, while the BLACS block size can
+   be configured independently. Each rank walks the lower-triangle of
+   observation tile pairs and writes the entries owned by its BLACS coordinates.
+   No replicated full =K= is materialized and no =MPI_Allreduce= fires on the
+   assembled matrix. A legacy round-robin + Allreduce assembly (=do_reduce=true=)
+   remains for non-ScaLAPACK callers and unit tests.
 
 2. *Cholesky factorization*: =K = L L^T= via ScaLAPACK =pdpotrf= over the
    same 2D block-cyclic BLACS process grid that owns the assembled tiles --
@@ -169,13 +169,11 @@ The GP pipeline distributes work across MPI ranks at three levels:
    (=pdpotri=) are also distributed and reuse the cached factor.
 
 3. *Gradient trace terms*: The =dK/d\theta= blocks follow the same
-   tile-based ownership pattern. For the ScaLAPACK gradient path, the
-   trace term $\operatorname{tr}(K^{-1} dK/d\theta)$ is accumulated
-   directly from owned lower-triangle entries against a temporary
-   distributed lower-triangle inverse. That avoids materializing every
-   full =dK/d\theta= buffer. If the inverse is unavailable, the backend
-   falls back to the solve-based trace using the cached Cholesky factor.
-   A single =ordered_sum_bcast= reduces all =n_hp= traces.
+   tile-based ownership pattern. When the BLACS block size matches the
+   observation tile, the cached inverse trace avoids materializing every full
+   =dK/d\theta= buffer. For independently configured BLACS block sizes, the
+   backend uses the solve-based trace with the cached Cholesky factor. A single
+   =ordered_sum_bcast= reduces all =n_hp= traces.
 
 Force evaluations (including PET-MAD inference) are evaluated on rank 0 and
 broadcast to the other ranks. For systems where force evaluation is cheap
