@@ -619,39 +619,59 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     const Eigen::VectorXd& x2_ind, std::vector<double>& cov_dist, int* desc)
 {
     auto& st = linalg::ScalapackState::instance();
-    st.initialize(static_cast<int>(x1_ind.maxCoeff()) + 1);
+    const Index_t obs_tile_size1 =
+        static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
+    const Index_t obs_tile_size2 =
+        static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
+    st.initialize(static_cast<int>(obs_tile_size1));
 
     const int m = static_cast<int>(x1.rows());
     const int n = static_cast<int>(x2.rows());
-    const Index_t tile_size = static_cast<Index_t>(st.block_size());
     gpr::assertMsg(
-        tile_size > 0 && m % tile_size == 0 && n % tile_size == 0,
-        "ScaLAPACK cross-covariance assembly requires aligned blocks");
+        obs_tile_size1 > 0 && obs_tile_size2 > 0 &&
+            m % obs_tile_size1 == 0 && n % obs_tile_size2 == 0,
+        "ScaLAPACK cross-covariance assembly requires observation blocks");
 
     st.make_desc(m, n, desc);
     const int local_rows = st.local_rows(m);
     cov_dist.assign(static_cast<size_t>(local_rows) * st.local_cols(n), 0.0);
 
-    const Index_t n_obs1 = static_cast<Index_t>(m) / tile_size;
-    const Index_t n_obs2 = static_cast<Index_t>(n) / tile_size;
-    const Eigen::VectorXd tile_ind1 = x1_ind.head(tile_size);
-    const Eigen::VectorXd tile_ind2 = x2_ind.head(tile_size);
+    const Index_t n_obs1 = static_cast<Index_t>(m) / obs_tile_size1;
+    const Index_t n_obs2 = static_cast<Index_t>(n) / obs_tile_size2;
+    const Eigen::VectorXd tile_ind1 = x1_ind.head(obs_tile_size1);
+    const Eigen::VectorXd tile_ind2 = x2_ind.head(obs_tile_size2);
     Eigen::VectorXd tile_uDdim1, tile_uDdim2;
     extractUniqueIndices(tile_ind1, tile_uDdim1);
     extractUniqueIndices(tile_ind2, tile_uDdim2);
 
+    auto owns_any_entry = [&](const int row_start, const Index_t row_count,
+                              const int col_start, const Index_t col_count) {
+        for (Index_t local_j = 0; local_j < col_count; ++local_j) {
+            const int global_j = col_start + static_cast<int>(local_j);
+            for (Index_t local_i = 0; local_i < row_count; ++local_i) {
+                const int global_i = row_start + static_cast<int>(local_i);
+                if (st.owns_global_entry(global_i, global_j)) return true;
+            }
+        }
+        return false;
+    };
+
     EigenMatrix tile_cov;
     EigenMatrix tile_temp;
     for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
-        const int row_start = static_cast<int>(obs_i * tile_size);
-        const EigenMatrix x_tile_i = x1.middleRows(row_start, tile_size);
+        const int row_start = static_cast<int>(obs_i * obs_tile_size1);
+        const EigenMatrix x_tile_i =
+            x1.middleRows(row_start, obs_tile_size1);
 
         for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
-            const int col_start = static_cast<int>(obs_j * tile_size);
-            if (!st.owns_global_entry(row_start, col_start)) continue;
+            const int col_start = static_cast<int>(obs_j * obs_tile_size2);
+            if (!owns_any_entry(row_start, obs_tile_size1, col_start,
+                                obs_tile_size2))
+                continue;
 
-            const EigenMatrix x_tile_j = x2.middleRows(col_start, tile_size);
-            tile_cov.resize(tile_size, tile_size);
+            const EigenMatrix x_tile_j =
+                x2.middleRows(col_start, obs_tile_size2);
+            tile_cov.resize(obs_tile_size1, obs_tile_size2);
             tile_cov.setZero();
 
             applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind1,
@@ -661,16 +681,20 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
             addConstantCovarianceBlock(const_cov_fun.get(), tile_ind1,
                                        tile_ind2, tile_cov);
 
-            const int local_row_start = st.local_index_for_global(
-                row_start, st.block_size(), st.myrow(), st.nprow());
-            const int local_col_start = st.local_index_for_global(
-                col_start, st.block_size(), st.mycol(), st.npcol());
-            for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
-                const size_t col_offset =
-                    static_cast<size_t>(local_col_start + local_j) * local_rows;
-                for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
-                    cov_dist[static_cast<size_t>(local_row_start + local_i) +
-                             col_offset] = tile_cov(local_i, local_j);
+            for (Index_t local_j = 0; local_j < obs_tile_size2; ++local_j) {
+                const int global_j = col_start + static_cast<int>(local_j);
+                for (Index_t local_i = 0; local_i < obs_tile_size1;
+                     ++local_i) {
+                    const int global_i = row_start + static_cast<int>(local_i);
+                    if (!st.owns_global_entry(global_i, global_j)) continue;
+
+                    const int dist_i = st.local_index_for_global(
+                        global_i, st.block_size(), st.myrow(), st.nprow());
+                    const int dist_j = st.local_index_for_global(
+                        global_j, st.block_size(), st.mycol(), st.npcol());
+                    cov_dist[static_cast<size_t>(dist_i) +
+                             static_cast<size_t>(dist_j) * local_rows] =
+                        tile_cov(local_i, local_j);
                 }
             }
         }

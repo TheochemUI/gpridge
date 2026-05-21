@@ -3,10 +3,8 @@
 // See LICENSE for details.
 
 // Cholesky decomposition entrypoints for the training covariance.
-// decomposeCovarianceMatrixScalapack drives the distributed pdpotrf
-// path via build_distributed_covariance + cholesky_distributed;
-// decomposeCovarianceMatrix is the dispatcher that selects between
-// the tiled ScaLAPACK path and the root-assembled ScaLAPACK path.
+// decomposeCovarianceMatrixScalapack assembles the training kernel
+// directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../GaussianProcessRegression.h"
@@ -35,65 +33,68 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     auto& st = linalg::ScalapackState::instance();
-    st.initialize(static_cast<int>(x_ind.maxCoeff()) + 1);
+    const Index_t obs_tile_size =
+        static_cast<Index_t>(x_ind.maxCoeff()) + 1;
+    st.initialize(static_cast<int>(obs_tile_size));
     st.invalidate_L();
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
 
     const int n = static_cast<int>(x.rows());
-    const Index_t tile_size = static_cast<Index_t>(st.block_size());
-    if (tile_size <= 0 || n % tile_size != 0) {
+    if (obs_tile_size <= 0 || n % obs_tile_size != 0) {
         return false;
     }
 
-    const Index_t n_obs = static_cast<Index_t>(n) / tile_size;
+    const Index_t n_obs = static_cast<Index_t>(n) / obs_tile_size;
 
     const int local_rows = st.local_rows(n);
     const EigenMatrix x_tiled = permuteTrainingRows(x);
     const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
-    const Eigen::VectorXd tile_ind = x_ind_tiled.head(tile_size);
+    const Eigen::VectorXd tile_ind = x_ind_tiled.head(obs_tile_size);
     Eigen::VectorXd tile_uDdim;
     extractUniqueIndices(tile_ind, tile_uDdim);
 
     int desc[9];
     st.make_desc(n, n, desc);
 
+    auto owns_any_entry = [&](const int row_start, const Index_t row_count,
+                              const int col_start, const Index_t col_count) {
+        for (Index_t local_j = 0; local_j < col_count; ++local_j) {
+            const int global_j = col_start + static_cast<int>(local_j);
+            for (Index_t local_i = 0; local_i < row_count; ++local_i) {
+                const int global_i = row_start + static_cast<int>(local_i);
+                if (st.owns_global_entry(global_i, global_j)) return true;
+            }
+        }
+        return false;
+    };
+
     auto add_diagonal_shift = [&](std::vector<double>& cov_dist,
                                   const double shift) {
         if (shift == 0.0) return;
-        for (Index_t obs = 0; obs < n_obs; ++obs) {
-            const int start = static_cast<int>(obs * tile_size);
-            if (!st.owns_global_entry(start, start)) continue;
-
+        for (int i = 0; i < n; ++i) {
+            if (!st.owns_global_entry(i, i)) continue;
             const int local_row_start = st.local_index_for_global(
-                start, st.block_size(), st.myrow(), st.nprow());
+                i, st.block_size(), st.myrow(), st.nprow());
             const int local_col_start = st.local_index_for_global(
-                start, st.block_size(), st.mycol(), st.npcol());
-
-            for (Index_t d = 0; d < tile_size; ++d) {
-                cov_dist[static_cast<size_t>(local_row_start + d) +
-                         static_cast<size_t>(local_col_start + d) *
-                             local_rows] += shift;
-            }
+                i, st.block_size(), st.mycol(), st.npcol());
+            cov_dist[static_cast<size_t>(local_row_start) +
+                     static_cast<size_t>(local_col_start) * local_rows] +=
+                shift;
         }
     };
 
     auto diagonal_sum = [&](const std::vector<double>& cov_dist) {
         double local_sum = 0.0;
-        for (Index_t obs = 0; obs < n_obs; ++obs) {
-            const int start = static_cast<int>(obs * tile_size);
-            if (!st.owns_global_entry(start, start)) continue;
-
+        for (int i = 0; i < n; ++i) {
+            if (!st.owns_global_entry(i, i)) continue;
             const int local_row_start = st.local_index_for_global(
-                start, st.block_size(), st.myrow(), st.nprow());
+                i, st.block_size(), st.myrow(), st.nprow());
             const int local_col_start = st.local_index_for_global(
-                start, st.block_size(), st.mycol(), st.npcol());
-
-            for (Index_t d = 0; d < tile_size; ++d) {
-                local_sum += cov_dist[static_cast<size_t>(local_row_start + d) +
-                                      static_cast<size_t>(local_col_start + d) *
-                                          local_rows];
-            }
+                i, st.block_size(), st.mycol(), st.npcol());
+            local_sum += cov_dist[static_cast<size_t>(local_row_start) +
+                                  static_cast<size_t>(local_col_start) *
+                                      local_rows];
         }
 
         if (st.nprocs() == 1) return local_sum;
@@ -111,17 +112,19 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
         FieldMatrixd C_lik;
 
         for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
-            const int row_start = static_cast<int>(obs_i * tile_size);
+            const int row_start = static_cast<int>(obs_i * obs_tile_size);
             const EigenMatrix x_tile_i =
-                x_tiled.middleRows(row_start, tile_size);
+                x_tiled.middleRows(row_start, obs_tile_size);
 
             for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
-                const int col_start = static_cast<int>(obs_j * tile_size);
-                if (!st.owns_global_entry(row_start, col_start)) continue;
+                const int col_start = static_cast<int>(obs_j * obs_tile_size);
+                if (!owns_any_entry(row_start, obs_tile_size, col_start,
+                                    obs_tile_size))
+                    continue;
 
                 const EigenMatrix x_tile_j =
-                    x_tiled.middleRows(col_start, tile_size);
-                tile_cov.resize(tile_size, tile_size);
+                    x_tiled.middleRows(col_start, obs_tile_size);
+                tile_cov.resize(obs_tile_size, obs_tile_size);
                 tile_cov.setZero();
 
                 applyCrossCovarianceFunction(
@@ -139,18 +142,24 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                     tile_cov += C_lik;
                 }
 
-                const int local_row_start = st.local_index_for_global(
-                    row_start, st.block_size(), st.myrow(), st.nprow());
-                const int local_col_start = st.local_index_for_global(
-                    col_start, st.block_size(), st.mycol(), st.npcol());
-                for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
-                    const size_t col_offset =
-                        static_cast<size_t>(local_col_start + local_j) *
-                        local_rows;
-                    for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
-                        cov_dist[static_cast<size_t>(local_row_start +
-                                                     local_i) +
-                                 col_offset] = tile_cov(local_i, local_j);
+                for (Index_t local_j = 0; local_j < obs_tile_size; ++local_j) {
+                    const int global_j = col_start + static_cast<int>(local_j);
+                    for (Index_t local_i = 0; local_i < obs_tile_size;
+                         ++local_i) {
+                        const int global_i =
+                            row_start + static_cast<int>(local_i);
+                        if (!st.owns_global_entry(global_i, global_j)) {
+                            continue;
+                        }
+                        const int dist_i = st.local_index_for_global(
+                            global_i, st.block_size(), st.myrow(),
+                            st.nprow());
+                        const int dist_j = st.local_index_for_global(
+                            global_j, st.block_size(), st.mycol(),
+                            st.npcol());
+                        cov_dist[static_cast<size_t>(dist_i) +
+                                 static_cast<size_t>(dist_j) * local_rows] =
+                            tile_cov(local_i, local_j);
                     }
                 }
             }
@@ -160,6 +169,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     };
 
     const std::vector<double> base_covariance = build_distributed_covariance();
+    ++distributed_training_covariance_assemblies_for_testing_;
 
     auto attempt_factorization = [&](const double extra_jitter) {
         std::vector<double> trial = base_covariance;
@@ -571,53 +581,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
 
-    auto root_assembled_scalapack = [&]() {
-        auto& st = linalg::ScalapackState::instance();
-        st.invalidate_L();
-        st.invalidate_inv();
-        training_cholesky_is_distributed_ = false;
-        incremental_cholesky_cache_valid_ = false;
-
-        evaluateTrainingCovarianceMatrix(x, x_ind, C);
-        if (hasTrainingPermutation())
-            C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-        if (jitter_sigma2 > 0.) {
-            C.diagonal().array() += jitter_sigma2;
-        }
-
-        if (use_correction_) {
-            double K_sum = C.diagonal().sum();
-            Eigen::Index n = C.rows();
-            double denom = 1.0 / correction_eps_ - static_cast<double>(n * n);
-            if (std::abs(denom) > 1e-30) {
-                double corr = K_sum * K_sum / denom;
-                C.diagonal().array() += corr;
-            }
-        }
-
-        if (linalg::cholesky(C, L)) {
-            C.resize(0, 0);
-            training_cholesky_is_distributed_ = true;
-            return true;
-        }
-
-        double rescue_jitter = std::max(jitter_sigma2, 1e-10);
-        for (int attempt = 0; attempt < 5; ++attempt) {
-            evaluateTrainingCovarianceMatrix(x, x_ind, C);
-            if (hasTrainingPermutation())
-                C = gpr::permuteSymmetricMatrix(C, training_permutation_);
-            C.diagonal().array() += rescue_jitter;
-            if (linalg::cholesky(C, L)) {
-                C.resize(0, 0);
-                training_cholesky_is_distributed_ = true;
-                return true;
-            }
-            rescue_jitter *= 10.0;
-        }
-        training_cholesky_is_distributed_ = false;
-        return false;
-    };
-
     if (linalg::ScalapackState::instance().is_root() &&
         log_rank_block_cholesky_) {
         std::fprintf(stderr, "[i2fn] miss: full pdpotrf at n=%lld\n",
@@ -628,7 +591,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
-    return root_assembled_scalapack();
+    return false;
 #else
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
