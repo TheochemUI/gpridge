@@ -5,7 +5,6 @@
 #include "GPNEB.h"
 
 #include "IDPP.h"
-#include "TrustGuard.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -56,12 +55,6 @@ bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
            oracle_force > conv_tol;
 }
 
-bool shouldApplyTrustRejectionFallback(bool ci_active, int trust_stop_idx,
-                                       bool oracle_force_ok)
-{
-    return !ci_active && trust_stop_idx > 0 && !oracle_force_ok;
-}
-
 int consumePendingOracleImage(int& pending_oracle_idx, int num_images)
 {
     const int idx = pending_oracle_idx;
@@ -81,6 +74,28 @@ bool queuePendingOracleImageAfterFallback(bool fallback_applied, int image_idx,
     }
     pending_oracle_idx = -1;
     return false;
+}
+
+bool clipImageToOuterTrust(Eigen::VectorXd& positions,
+                           const gpr::Observation& training_obs,
+                           const gpr::TrustRadius& trust,
+                           double trust_threshold)
+{
+    if (!(trust_threshold > 0.0) || training_obs.R.rows() == 0 ||
+        training_obs.R.cols() != positions.size()) {
+        return false;
+    }
+    const double dist = trust.distanceToTraining(positions);
+    if (!std::isfinite(dist) || dist <= trust_threshold) return false;
+
+    const std::vector<int> nearest = trust.kNearestIndices(positions, 1);
+    if (nearest.empty()) return false;
+
+    const Eigen::VectorXd nearest_position =
+        training_obs.R.row(nearest.front()).transpose();
+    const double scale = 0.95 * trust_threshold / dist;
+    positions = nearest_position + scale * (positions - nearest_position);
+    return true;
 }
 
 namespace {
@@ -889,11 +904,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // here within the 50-iter cap because the GP surface has
             // narrow valleys around the saddle.
             int inner = 0;
-            int trust_stop_idx = -1;
-            int uncertainty_stop_idx = -1;
+            int outer_trust_clip_idx = -1;
             double max_inner = std::numeric_limits<double>::infinity();
-            for (; !has_forced_oracle && inner < config.max_inner_iter_gp;
-                 ++inner) {
+            auto refreshGpPath = [&]() {
                 bool gp_failed = false;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     gpr::Observation single_pt;
@@ -905,9 +918,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     predictAt(i, single_pt);
                     if (single_pt.E.size() == 0 ||
                         !std::isfinite(single_pt.E(0, 0))) {
-                        // GP returned a NaN (e.g. Cholesky failure on
-                        // first-iter cold start). Bail out of inner;
-                        // outer loop will oracle-eval and retrain.
                         gp_failed = true;
                         break;
                     }
@@ -915,62 +925,46 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(i).gradient = single_pt.G.row(0).transpose();
                 }
                 if (gp_failed) {
-                    inner = config.max_inner_iter_gp;
-                    break;
+                    max_inner = std::numeric_limits<double>::infinity();
+                    return false;
                 }
                 path.computeNEBForces();
                 max_inner = 0.0;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     max_inner = std::max(max_inner, path.nebForce(i).norm());
                 }
+                return true;
+            };
+            for (; !has_forced_oracle && inner < config.max_inner_iter_gp;
+                 ++inner) {
+                if (!refreshGpPath()) {
+                    inner = config.max_inner_iter_gp;
+                    break;
+                }
                 if (max_inner < config.inner_conv_tol) {
                     break;
                 }
-                std::vector<Eigen::VectorXd> pre_step_positions(
-                    path.numImages());
-                for (int i = 0; i < path.numImages(); ++i) {
-                    pre_step_positions[i] = path.image(i).positions;
-                }
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
-                trust_stop_idx = rejectUntrustedStep(path, pre_step_positions,
-                                                     trust, trust_threshold);
-                if (trust_stop_idx > 0) break;
-
-                // Uncertainty-based inner abort gate. ACTIVE in
-                // Phase 1 only: the explore picker may chase
-                // variance into unphysical regions, this gate
-                // aborts when any image's variance crosses
-                // unc_inner_abort. DISABLED in Phase 2 because the
-                // climbed CI image is naturally in a high-variance
-                // region (the saddle ridge is where the GP is
-                // least certain) and aborting there leaves the
-                // chain frozen; the conservative max_inner_iter_gp
-                // cap (20 steps * 0.04 max step = 0.8 A) bounds
-                // the per-outer drift.
-                if (!ci_active && config.unc_inner_abort > 0.0) {
-                    double max_var = 0.0;
-                    int max_var_idx = -1;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        gpr::Observation probe;
-                        probe.R.resize(1, path.image(i).positions.size());
-                        for (Eigen::Index j = 0;
-                             j < path.image(i).positions.size(); ++j) {
-                            probe.R(0, j) = path.image(i).positions(j);
-                        }
-                        varianceAt(i, probe);
-                        const double v = (probe.E.size() > 0)
-                                             ? std::abs(probe.E(0, 0))
-                                             : 0.0;
-                        if (std::isfinite(v) && v > max_var) {
-                            max_var = v;
-                            max_var_idx = i;
+            }
+            if (!has_forced_oracle) {
+                (void)refreshGpPath();
+                double largest_clip = 0.0;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const Eigen::VectorXd before = path.image(i).positions;
+                    if (detail::clipImageToOuterTrust(
+                            path.image(i).positions, training_obs, trust,
+                            trust_threshold)) {
+                        const double delta =
+                            (path.image(i).positions - before).norm();
+                        if (delta > largest_clip) {
+                            largest_clip = delta;
+                            outer_trust_clip_idx = i;
                         }
                     }
-                    if (max_var_idx > 0 && max_var > config.unc_inner_abort) {
-                        uncertainty_stop_idx = max_var_idx;
-                        break;
-                    }
+                }
+                if (outer_trust_clip_idx > 0) {
+                    (void)refreshGpPath();
                 }
             }
 
@@ -1162,17 +1156,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
 
             // worst_idx by phase.
-            //   Phase 2 (ci_active): latched ci_image_idx ONLY. The
-            //     trust/unc inner-loop abort does NOT override the
-            //     CI image -- in Phase 2 the oracle pivot must stay
-            //     on the climbing image so its force can lower
-            //     monotonically; redirecting the oracle to whatever
-            //     trust-rejected image scatters samples across the
-            //     saddle ridge and prevents convergence.
-            //   Phase 1 (explore): trust rejection takes priority
-            //     (the inner loop reached a region the GP cannot
-            //     resolve, sample there). Otherwise max-variance
-            //     image (use_variance) or max-NEB-force (MAP).
+            //   Phase 2 (ci_active): latched ci_image_idx ONLY. In
+            //     Phase 2 the oracle pivot stays on the climbing
+            //     image so its force can lower monotonically.
+            //   Phase 1 (explore): an outer trust clip takes priority.
+            //     Otherwise max-variance image (use_variance) or
+            //     max-NEB-force (MAP).
             int worst_idx;
             if (has_forced_oracle) {
                 worst_idx = forced_oracle_idx;
@@ -1184,10 +1173,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 worst_idx = detail::selectPhase2OracleImage(
                     ci_image_idx, path.highestEnergyImageIndex(),
                     path.numImages());
-            } else if (trust_stop_idx > 0) {
-                worst_idx = trust_stop_idx;
-            } else if (uncertainty_stop_idx > 0) {
-                worst_idx = uncertainty_stop_idx;
+            } else if (outer_trust_clip_idx > 0) {
+                worst_idx = outer_trust_clip_idx;
             } else if (use_variance) {
                 // Phase 1: max-variance image
                 worst_idx = max_var_idx;
@@ -1347,9 +1334,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
 
-            if ((gp_min_trap_fallback_needed && !hook_moved_worst) ||
-                detail::shouldApplyTrustRejectionFallback(
-                    ci_active, trust_stop_idx, oracle_force_ok)) {
+            if (gp_min_trap_fallback_needed && !hook_moved_worst) {
                 const bool fallback_applied = detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
                     quickmin_max_step);
