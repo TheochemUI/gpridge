@@ -236,16 +236,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // image's neighbourhood, so its trajectory + harvested rows are
     // legitimate data for image ~ci_image_idx~'s local surrogate but
     // would re-anchor a global theta to the clustered burst region.
-    // The MMF gate in gpNEB ensures the CI image's local set already
-    // exceeds ~min_per_image_n_train~ before this hook fires, so the
+    // The MMF gate in gpNEB ensures the CI image has enough direct
+    // active-learning samples before this hook fires, so the
     // per-image attach is the common path. Fall back to the global GP
-    // only if the per-image surrogate is missing (sessions that did
-    // not call ~initializePerImage~).
+    // only if the per-image surrogate is missing.
     const bool per_image_ready =
         ci_image_idx >= 0 &&
         ci_image_idx < static_cast<int>(session.image_models.size()) &&
         session.image_models[ci_image_idx].gp() &&
-        session.image_models[ci_image_idx].hasEnoughRows(
+        session.image_models[ci_image_idx].hasEnoughDirectRows(
             session.min_per_image_n_train);
 
     atmd::AtomicDimer dimer;

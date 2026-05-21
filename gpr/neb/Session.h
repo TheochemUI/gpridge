@@ -86,8 +86,8 @@ inline void appendObservationRow(gpr::Observation& obs,
 ///     burst). Local GPs warm-start from the global theta and carry a
 ///     hierarchical prior centered on it. The per-image GP for image i
 ///     answers ~predictAtImage~ when the slot has at least
-///     ~min_per_image_n_train~ rows; otherwise the call falls back to
-///     the global GP.
+///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
+///     falls back to the global GP.
 struct ActiveLearningSession {
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
@@ -138,6 +138,16 @@ struct ActiveLearningSession {
             return observations_.E.rows() >= n_min;
         }
 
+        [[nodiscard]] int directObservationCount() const
+        {
+            return direct_observation_count_;
+        }
+
+        [[nodiscard]] bool hasEnoughDirectRows(int n_min) const
+        {
+            return direct_observation_count_ >= n_min;
+        }
+
         void appendObservation(const Eigen::VectorXd& positions,
                                double energy,
                                const Eigen::VectorXd& gradient,
@@ -147,6 +157,7 @@ struct ActiveLearningSession {
                                          gradient);
             if (global_row_index >= 0)
                 selected_indices_.push_back(global_row_index);
+            ++direct_observation_count_;
             invalidateMaterialization();
         }
 
@@ -185,6 +196,7 @@ struct ActiveLearningSession {
         gpr::Observation observations_;
         std::unique_ptr<gpr::GaussianProcessRegression> gp_;
         std::vector<int> selected_indices_;
+        int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
         std::uint64_t materialized_revision_ =
             std::numeric_limits<std::uint64_t>::max();
@@ -308,11 +320,12 @@ struct ActiveLearningSession {
 
     /// Dual-update overload: append to the global ~training_obs~ AND
     /// to image ~image_idx~'s local training set. The per-image set
-    /// drives ~predictAtImage(image_idx, ...)~ once it crosses the
-    /// ~min_per_image_n_train~ threshold; below threshold those calls
-    /// fall through to the global ~gp~. Out-of-range ~image_idx~ (or
-    /// per-image storage uninitialised) just degenerates to a
-    /// global-only append, matching the single-argument overload.
+    /// drives ~predictAtImage(image_idx, ...)~ once its direct row
+    /// count crosses the ~min_per_image_n_train~ threshold; below
+    /// threshold those calls fall through to the global ~gp~.
+    /// Out-of-range ~image_idx~ (or per-image storage uninitialised)
+    /// just degenerates to a global-only append, matching the
+    /// single-argument overload.
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
                            double energy, const Eigen::VectorXd& gradient)
     {
@@ -536,16 +549,15 @@ struct ActiveLearningSession {
 
     /// Per-image predict with global fallback. Returns the predicted
     /// (energy, gradient) in ~probe~. If image ~i~'s local set has at
-    /// least ~min_per_image_n_train~ rows the call goes through the
-    /// local GP; otherwise it routes through the global ~gp~ (the
-    /// usual case during the first few outer iters before any image
-    /// has been oracled repeatedly).
+    /// least ~min_per_image_n_train~ direct image rows the call goes
+    /// through the local GP; otherwise it routes through the global
+    /// ~gp~.
     void predictAtImage(int i, gpr::Observation& probe)
     {
         const bool use_local =
             i >= 0 && i < static_cast<int>(image_models.size()) &&
             image_models[i].gp() &&
-            image_models[i].hasEnoughRows(min_per_image_n_train);
+            image_models[i].hasEnoughDirectRows(min_per_image_n_train);
         if (use_local) {
             auto model = acquireImageModel(i);
             model.gp().calculatePotentialDispatched(probe);
@@ -564,7 +576,7 @@ struct ActiveLearningSession {
         const bool use_local =
             i >= 0 && i < static_cast<int>(image_models.size()) &&
             image_models[i].gp() &&
-            image_models[i].hasEnoughRows(min_per_image_n_train);
+            image_models[i].hasEnoughDirectRows(min_per_image_n_train);
         if (use_local) {
             auto model = acquireImageModel(i);
             model.gp().calculateVarianceDispatched(probe);

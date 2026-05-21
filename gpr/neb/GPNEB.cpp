@@ -661,11 +661,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
 
         // Per-image prediction regime. The local GP at image i is the
-        // production surrogate once image i owns enough oracle rows of
-        // its own: the global GP, fit across the whole reaction path,
-        // must compromise its stationary length scale and carries no
-        // usable signal at image i's own stationary point. Three
-        // regimes, keyed on image i's local row count against
+        // production surrogate once image i owns enough direct oracle
+        // rows: the global GP, fit across the whole reaction path, must
+        // compromise its stationary length scale and carries no usable
+        // signal at image i's own stationary point. Three regimes,
+        // keyed on image i's direct active-learning row count against
         // min_per_image_n_train:
         //   - Local  (rows >= min) : image i is resolved by its local
         //     GP alone; the global posterior is not pooled back in.
@@ -684,11 +684,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 !session->image_models[i].gp()) {
                 return PredRegime::Global;
             }
-            const Eigen::Index rows =
-                session->image_models[i].observations().E.rows();
+            const int rows =
+                session->image_models[i].directObservationCount();
             if (rows <= 0) return PredRegime::Global;
-            if (rows < static_cast<Eigen::Index>(
-                           session->min_per_image_n_train))
+            if (!session->image_models[i].hasEnoughDirectRows(
+                    session->min_per_image_n_train))
                 return PredRegime::Pool;
             return PredRegime::Local;
         };
