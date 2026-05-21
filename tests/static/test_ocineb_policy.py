@@ -68,7 +68,7 @@ def test_gprn_summary_and_exit_use_global_mpi_state():
     rank_setup = main_neb.index("int writer_rank = 0;")
     rank_guard = main_neb.index("if (writer_rank == 0) {", rank_setup)
     summary = main_neb.index('std::cout << "Oracle calls (to convergence): "')
-    hdf5 = main_neb.index("#ifdef WITH_HDF5")
+    hdf5 = main_neb.index("#ifdef WITH_HDF5", summary)
 
     assert rank_setup < rank_guard < summary < hdf5
     assert 'std::cout << "Converged: "' in main_neb[rank_guard:hdf5]

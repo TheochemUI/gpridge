@@ -692,37 +692,6 @@ int main(int argc, char** argv)
     auto t_end = std::chrono::steady_clock::now();
     double elapsed_s = std::chrono::duration<double>(t_end - t_start).count();
 
-    std::cout << "Elapsed time: " << elapsed_s << "s\n";
-    std::cout << "Outer relaxation iteration: " << result.outer_iterations
-              << "\n";
-    // Algorithmic cost-to-convergence: endpoints + initial design +
-    // outer-iter acquisitions + dimer bursts. Excludes the post-
-    // convergence PES validation pass, which only exists so the
-    // reported barrier matches a classical-NEB number on the same
-    // fixture (GP-predicted barriers drift by O(GP fit error)).
-    const int oracle_to_conv =
-        result.oracle_calls_to_convergence() + oci.dimer_oracle_calls;
-    const int total_oracle = result.oracle_calls + oci.dimer_oracle_calls;
-    std::cout << "Oracle calls (to convergence): " << oracle_to_conv
-              << "  (endpoints=" << result.oracle_calls_endpoints
-              << ", initial=" << result.oracle_calls_initial
-              << ", outer=" << result.oracle_calls_outer
-              << ", dimer=" << oci.dimer_oracle_calls << ")\n";
-    std::cout << "Oracle calls (with validation): " << total_oracle
-              << "  (validation=" << result.oracle_calls_validation << ")\n";
-    // Back-compat one-liner for downstream parsers.
-    std::cout << "Oracle calls: " << total_oracle
-              << "  (neb=" << result.oracle_calls
-              << ", dimer=" << oci.dimer_oracle_calls << ")\n";
-    std::cout << "Barrier energy (eV): " << oci.barrier_energy << "\n";
-    std::cout << "Max-energy image index: " << result.max_energy_image << "\n";
-    const bool overall_converged =
-        oci.dimer_ran ? oci.dimer_converged : result.converged;
-    std::cout << "Converged: " << (overall_converged ? "yes" : "no")
-              << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
-
-    // HDF5 single-writer: only rank 0 performs the filesystem side effect.
-    // Other MPI ranks wait below before finalizing MPI.
     int writer_rank = 0;
     bool mpi_active = false;
 #ifdef GPR_LINALG_SCALAPACK
@@ -731,6 +700,43 @@ int main(int argc, char** argv)
     mpi_active = (mpi_up != 0);
     if (mpi_active) MPI_Comm_rank(MPI_COMM_WORLD, &writer_rank);
 #endif
+
+    // Algorithmic cost-to-convergence: endpoints + initial design +
+    // outer-iter acquisitions + dimer bursts. Excludes the post-
+    // convergence PES validation pass, which only exists so the
+    // reported barrier matches a classical-NEB number on the same
+    // fixture (GP-predicted barriers drift by O(GP fit error)).
+    const int oracle_to_conv =
+        result.oracle_calls_to_convergence() + oci.dimer_oracle_calls;
+    const int total_oracle = result.oracle_calls + oci.dimer_oracle_calls;
+    const bool overall_converged =
+        oci.dimer_ran ? oci.dimer_converged : result.converged;
+
+    if (writer_rank == 0) {
+        std::cout << "Elapsed time: " << elapsed_s << "s\n";
+        std::cout << "Outer relaxation iteration: " << result.outer_iterations
+                  << "\n";
+        std::cout << "Oracle calls (to convergence): " << oracle_to_conv
+                  << "  (endpoints=" << result.oracle_calls_endpoints
+                  << ", initial=" << result.oracle_calls_initial
+                  << ", outer=" << result.oracle_calls_outer
+                  << ", dimer=" << oci.dimer_oracle_calls << ")\n";
+        std::cout << "Oracle calls (with validation): " << total_oracle
+                  << "  (validation=" << result.oracle_calls_validation
+                  << ")\n";
+        // Back-compat one-liner for downstream parsers.
+        std::cout << "Oracle calls: " << total_oracle
+                  << "  (neb=" << result.oracle_calls
+                  << ", dimer=" << oci.dimer_oracle_calls << ")\n";
+        std::cout << "Barrier energy (eV): " << oci.barrier_energy << "\n";
+        std::cout << "Max-energy image index: " << result.max_energy_image
+                  << "\n";
+        std::cout << "Converged: " << (overall_converged ? "yes" : "no")
+                  << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
+    }
+
+    // HDF5 single-writer: only rank 0 performs the filesystem side effect.
+    // Other MPI ranks wait below before finalizing MPI.
 #ifdef WITH_HDF5
     if (writer_rank == 0) {
         writePathH5(cli.output, result);
@@ -752,6 +758,6 @@ int main(int argc, char** argv)
 #ifdef GPR_LINALG_SCALAPACK
     MPI_Finalize();
 #endif
-    return result.converged ? 0 : 2;
+    return overall_converged ? 0 : 2;
 #endif  // USE_READCON
 }
