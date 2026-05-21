@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <typeinfo>
 #include <unordered_set>
 #include <utility>
 
@@ -52,6 +53,11 @@ struct TrainingGeometryObjective {
 };
 
 }  // namespace
+
+bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
+{
+    return typeid(*this) == typeid(GaussianProcessRegression);
+}
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
@@ -560,7 +566,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // dispatch at the driver level.
     TrainingKernelGeometry training_geom;
     const bool training_geom_ready =
-        use_training_geometry_handle_ &&
+        canUseTrainingGeometryObjective() && use_training_geometry_handle_ &&
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
                                       training_geom);
 
