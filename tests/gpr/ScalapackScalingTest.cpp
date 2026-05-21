@@ -221,7 +221,6 @@ TEST_F(ScalapackScalingTest,
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
-    st.initialize();
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.updateModelWithFullData(obs_);
 
@@ -298,6 +297,7 @@ TEST_F(ScalapackScalingTest,
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    st.initialize();
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.updateModelWithFullData(obs_);
 
