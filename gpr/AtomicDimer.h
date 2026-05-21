@@ -545,6 +545,7 @@ private:
     gpr::IterationsLimits max_iter_relax_rot;
 
     bool assume_many_iterations;
+    bool evaluate_image1_each_phase_;
 
     /**
      * Limit for the ratio (< 1) of inter-atomic distances between image and its
