@@ -117,6 +117,9 @@ def test_training_geometry_objective_is_lexically_scoped():
     assert re.search(
         r"&TrainingGeometryObjective::\s*evaluateEnergyAndGradient", optimize_cpp
     )
+    assert "evaluateDirectionalCurvature" in _between(
+        optimize_cpp, "struct TrainingGeometryObjective", "}  // namespace"
+    )
 
 
 def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
