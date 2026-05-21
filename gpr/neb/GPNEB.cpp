@@ -56,6 +56,90 @@ bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
            oracle_force > conv_tol;
 }
 
+namespace {
+
+bool precisionWeight(double variance, double& weight)
+{
+    if (!std::isfinite(variance)) return false;
+    const double v = std::max(std::abs(variance), 1e-12);
+    weight = 1.0 / v;
+    return std::isfinite(weight) && weight > 0.0;
+}
+
+bool finiteGradient(const Eigen::VectorXd& gradient)
+{
+    return gradient.size() > 0 && gradient.allFinite();
+}
+
+}  // namespace
+
+bool precisionPoolEnergyGradient(
+    double global_energy, const Eigen::VectorXd& global_gradient,
+    double global_variance, double local_energy,
+    const Eigen::VectorXd& local_gradient, double local_variance,
+    double& pooled_energy, Eigen::VectorXd& pooled_gradient)
+{
+    double wg = 0.0;
+    double wl = 0.0;
+    const bool global_ok = std::isfinite(global_energy) &&
+                           finiteGradient(global_gradient) &&
+                           precisionWeight(global_variance, wg);
+    const bool local_ok = std::isfinite(local_energy) &&
+                          finiteGradient(local_gradient) &&
+                          precisionWeight(local_variance, wl);
+
+    if (global_ok && local_ok) {
+        const double wsum = wg + wl;
+        if (!(wsum > 0.0) || !std::isfinite(wsum)) return false;
+        pooled_energy = (wg * global_energy + wl * local_energy) / wsum;
+        if (global_gradient.size() == local_gradient.size()) {
+            pooled_gradient =
+                (wg * global_gradient + wl * local_gradient) / wsum;
+        } else if (wg >= wl) {
+            pooled_gradient = global_gradient;
+        } else {
+            pooled_gradient = local_gradient;
+        }
+        return std::isfinite(pooled_energy) && pooled_gradient.allFinite();
+    }
+
+    if (global_ok) {
+        pooled_energy = global_energy;
+        pooled_gradient = global_gradient;
+        return true;
+    }
+    if (local_ok) {
+        pooled_energy = local_energy;
+        pooled_gradient = local_gradient;
+        return true;
+    }
+    return false;
+}
+
+bool precisionPoolVariance(double global_variance, double local_variance,
+                           double& pooled_variance)
+{
+    double wg = 0.0;
+    double wl = 0.0;
+    const bool global_ok = precisionWeight(global_variance, wg);
+    const bool local_ok = precisionWeight(local_variance, wl);
+    if (global_ok && local_ok) {
+        const double inv_sum = wg + wl;
+        if (!(inv_sum > 0.0) || !std::isfinite(inv_sum)) return false;
+        pooled_variance = 1.0 / inv_sum;
+        return std::isfinite(pooled_variance);
+    }
+    if (global_ok) {
+        pooled_variance = std::max(std::abs(global_variance), 1e-12);
+        return true;
+    }
+    if (local_ok) {
+        pooled_variance = std::max(std::abs(local_variance), 1e-12);
+        return true;
+    }
+    return false;
+}
+
 bool applyOracleFallbackStep(NEBPath& path, int image_idx,
                              const Eigen::VectorXd& projected_force,
                              double conv_tol, double max_step)
@@ -605,29 +689,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 model.gp().calculateVarianceDispatched(vl);
             }
 
-            const double sg2 = (vg.E.size() > 0 && std::isfinite(vg.E(0, 0)))
-                                   ? std::max(std::abs(vg.E(0, 0)), 1e-12)
-                                   : std::numeric_limits<double>::infinity();
-            const double sl2 = (vl.E.size() > 0 && std::isfinite(vl.E(0, 0)))
-                                   ? std::max(std::abs(vl.E(0, 0)), 1e-12)
-                                   : std::numeric_limits<double>::infinity();
-            const double wg = 1.0 / sg2;
-            const double wl = 1.0 / sl2;
-            const double wsum = wg + wl;
-            if (!(wsum > 0.0) || !std::isfinite(wsum)) {
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            const double sg2 = (vg.E.size() > 0) ? vg.E(0, 0) : nan;
+            const double sl2 = (vl.E.size() > 0) ? vl.E(0, 0) : nan;
+            double pooled_energy = nan;
+            Eigen::VectorXd pooled_gradient;
+            const Eigen::VectorXd global_gradient =
+                (pg.G.size() > 0) ? pg.G.row(0).transpose()
+                                  : Eigen::VectorXd();
+            const Eigen::VectorXd local_gradient =
+                (pl.G.size() > 0) ? pl.G.row(0).transpose()
+                                  : Eigen::VectorXd();
+            if (!detail::precisionPoolEnergyGradient(
+                    pg.E.size() > 0 ? pg.E(0, 0) : nan, global_gradient, sg2,
+                    pl.E.size() > 0 ? pl.E(0, 0) : nan, local_gradient, sl2,
+                    pooled_energy, pooled_gradient)) {
                 pt = pg;
                 return;
             }
             pt.E.resize(1, 1);
-            pt.E(0, 0) = (wg * pg.E(0, 0) + wl * pl.E(0, 0)) / wsum;
-            if (pg.G.size() > 0 && pl.G.size() > 0 &&
-                pg.G.cols() == pl.G.cols()) {
-                pt.G.resize(1, pg.G.cols());
-                for (Eigen::Index j = 0; j < pg.G.cols(); ++j) {
-                    pt.G(0, j) = (wg * pg.G(0, j) + wl * pl.G(0, j)) / wsum;
-                }
-            } else if (pg.G.size() > 0) {
-                pt.G = pg.G;
+            pt.E(0, 0) = pooled_energy;
+            pt.G.resize(1, pooled_gradient.size());
+            for (Eigen::Index j = 0; j < pooled_gradient.size(); ++j) {
+                pt.G(0, j) = pooled_gradient(j);
             }
         };
         auto varianceAt = [&](int i, gpr::Observation& pt) {
@@ -658,16 +742,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 auto model = session->acquireImageModel(i);
                 model.gp().calculateVarianceDispatched(vl);
             }
-            const double sg2 = (vg.E.size() > 0 && std::isfinite(vg.E(0, 0)))
-                                   ? std::max(std::abs(vg.E(0, 0)), 1e-12)
-                                   : std::numeric_limits<double>::infinity();
-            const double sl2 = (vl.E.size() > 0 && std::isfinite(vl.E(0, 0)))
-                                   ? std::max(std::abs(vl.E(0, 0)), 1e-12)
-                                   : std::numeric_limits<double>::infinity();
-            const double inv_sum = 1.0 / sg2 + 1.0 / sl2;
+            const double nan = std::numeric_limits<double>::quiet_NaN();
+            const double sg2 = (vg.E.size() > 0) ? vg.E(0, 0) : nan;
+            const double sl2 = (vl.E.size() > 0) ? vl.E(0, 0) : nan;
+            double pooled_variance = nan;
             pt.E.resize(1, 1);
-            pt.E(0, 0) =
-                (inv_sum > 0.0 && std::isfinite(inv_sum)) ? 1.0 / inv_sum : sg2;
+            if (detail::precisionPoolVariance(sg2, sl2, pooled_variance)) {
+                pt.E(0, 0) = pooled_variance;
+            } else {
+                pt = vg;
+            }
         };
 
         // Initial training set: include the just-evaluated endpoints
