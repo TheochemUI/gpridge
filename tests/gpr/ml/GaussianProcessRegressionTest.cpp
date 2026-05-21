@@ -16,6 +16,9 @@
 
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/ScalapackState.h"
+#endif
 
 namespace gpr {
 namespace tests {
@@ -638,6 +641,27 @@ TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
     EXPECT_EQ(this->getScalapackNprow(), 2);
     EXPECT_EQ(this->getCutlassPluginPath(), "/tmp/libgpr_cutlass_gemm.so");
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       ScalapackSettersConfigureDistributedState)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.configure(0, 0);
+
+    gpr::InputParameters params;
+    this->initialize(params, conf_info);
+    this->setScalapackBlockSize(4);
+    this->setScalapackNprow(2);
+
+    EXPECT_EQ(st.configured_block_size(), 4);
+    EXPECT_EQ(st.configured_nprow(), 2);
+
+    st.initialize(7);
+    EXPECT_EQ(st.block_size(), 4);
+    st.configure(0, 0);
+}
+#endif
 
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryEnergyAndGradientMatchesLivePath)

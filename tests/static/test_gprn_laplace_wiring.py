@@ -22,6 +22,8 @@ def test_gprn_cli_accepts_layered_laplace_flags():
         "--use-psis-deterministic",
         "--use-delta-method",
         "--rff-features",
+        "--scalapack-block-size",
+        "--scalapack-nprow",
     ]:
         assert flag in main_neb
 
@@ -52,6 +54,8 @@ def test_gprn_cli_forwards_laplace_flags_to_gpneb_config():
     )
     assert "config.use_delta_method = cli.use_delta_method" in config_block
     assert "config.rff_features = cli.rff_features" in config_block
+    assert "config.scalapack_block_size = cli.scalapack_block_size" in config_block
+    assert "config.scalapack_nprow = cli.scalapack_nprow" in config_block
     assert (
         "config.hyperparameter_mode = parseHyperparameterMode"
         in config_block
@@ -67,6 +71,8 @@ def test_gpneb_config_exposes_gprd_layered_chain_knobs():
         "bool use_psis_deterministic",
         "bool use_delta_method",
         "int rff_features",
+        "int scalapack_block_size",
+        "int scalapack_nprow",
         "gpr::HyperparameterOptimizationMode hyperparameter_mode",
     ]:
         assert field in gpneb_h
@@ -90,6 +96,8 @@ def test_gpneb_applies_laplace_config_to_internal_gp():
     )
     assert "gp.setUseDeltaMethod(config.use_delta_method)" in apply_block
     assert "gp.setRFFFeaturesRequested(config.rff_features)" in apply_block
+    assert "gp.setScalapackBlockSize(config.scalapack_block_size)" in apply_block
+    assert "gp.setScalapackNprow(config.scalapack_nprow)" in apply_block
 
 
 def test_gpneb_gpoie_uses_dispatched_mean_and_variance_paths():
