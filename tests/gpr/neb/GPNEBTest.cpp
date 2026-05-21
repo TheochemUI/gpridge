@@ -236,6 +236,14 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetIsShortBurst)
     EXPECT_EQ(cfg.dimer_max_phases, cfg.max_steps);
 }
 
+TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
+{
+    gpr::neb::OCINEBConfig cfg;
+
+    EXPECT_EQ(cfg.max_steps, 1000);
+    EXPECT_EQ(cfg.dimer_max_phases, 1000);
+}
+
 TEST(OCINEBControllerTest, MmfRecoveryRejectsForceWorseningBurst)
 {
     gpr::neb::OCINEBConfig cfg;
