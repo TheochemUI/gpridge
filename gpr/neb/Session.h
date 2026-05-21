@@ -31,6 +31,7 @@
 
 #include <Eigen/Dense>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -251,16 +252,6 @@ struct ActiveLearningSession {
     /// from ~gp_setup~. Idempotent across calls.
     bool initialised = false;
 
-    /// Tracks which GP currently owns the ScalapackState singleton's
-    /// distributed L factor. ~-1~ means the global ~gp~; ~i >= 0~ means
-    /// ~image_models[i].gp()~. All ~calculate*Dispatched~ predict / variance
-    /// paths read from this singleton, so the session refactorises
-    /// before handing the singleton to a different owner. Lazy: an
-    /// owner switch only triggers a refactor when the next predict
-    /// actually arrives, so consecutive predicts on the same GP cost
-    /// nothing extra.
-    int active_singleton_owner = -1;
-
     /// Idempotent: build ~gp~ + ~atoms_config~ from ~gp_setup~. After
     /// this the GP is ready for ~setHyperparameters~ + ~optimize~ but
     /// holds no training data yet.
@@ -304,7 +295,7 @@ struct ActiveLearningSession {
             model.setGP(std::move(g));
             image_models.push_back(std::move(model));
         }
-        active_singleton_owner = -1;
+        markActiveModel(-1);
     }
 
     /// Append one observation row to ~training_obs~. Mirrors the
@@ -381,10 +372,8 @@ struct ActiveLearningSession {
     /// theta inherited from the global ~gp~ (no per-image SCG: the
     /// local data is too sparse to give a meaningful hyperparameter
     /// fit, and the shared theta makes the local + global predictions
-    /// consistent at the per-image data boundary). After this call
-    /// the ScalapackState singleton holds image ~i~'s factor, so
-    /// ~active_singleton_owner~ is updated accordingly. No-op if the
-    /// local training set is empty.
+    /// consistent at the per-image data boundary). No-op if the local
+    /// training set is empty.
     void refitImageGP(int i)
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return;
@@ -409,7 +398,7 @@ struct ActiveLearningSession {
         local_gp->optimize(local_obs);
         local_gp->updateModelWithFullData(local_obs);
         model.recordMaterialized(theta_global);
-        active_singleton_owner = i;
+        markActiveModel(i);
     }
 
     /// Ensure the global ~gp~ owns the singleton. Cheap when already
@@ -418,10 +407,10 @@ struct ActiveLearningSession {
     /// or any ~gp~ predict that needs the cached factor.
     void ensureSingletonForGlobal()
     {
-        if (active_singleton_owner == -1) return;
+        if (activeModelIs(-1)) return;
         if (training_obs.R.rows() == 0) return;
         gp.updateModelWithFullData(training_obs);
-        active_singleton_owner = -1;
+        markActiveModel(-1);
     }
 
     /// Ensure image ~i~'s local GP owns the singleton, refitting on
@@ -438,9 +427,9 @@ struct ActiveLearningSession {
         if (local_obs.R.rows() == 0) return;
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         if (model.materializedFor(theta_global)) {
-            if (active_singleton_owner == i) return;
+            if (activeModelIs(i)) return;
             local_gp->updateModelWithFullData(local_obs);
-            active_singleton_owner = i;
+            markActiveModel(i);
             return;
         }
         refitImageGP(i);
@@ -451,7 +440,7 @@ struct ActiveLearningSession {
         if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
             image_models[owner].recordMaterialized(theta);
         }
-        active_singleton_owner = owner;
+        markActiveModel(owner);
     }
 
     /// Scoped handle to a materialized model. Construction ensures
@@ -505,7 +494,14 @@ struct ActiveLearningSession {
             ScopedParameterRestore& operator=(ScopedParameterRestore&&) =
                 delete;
 
-            ~ScopedParameterRestore() noexcept(false) { restore(); }
+            ~ScopedParameterRestore() noexcept
+            {
+                try {
+                    restore();
+                } catch (...) {
+                    std::terminate();
+                }
+            }
 
             void restore()
             {
@@ -596,7 +592,7 @@ struct ActiveLearningSession {
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         gp.optimize(training_obs);
-        active_singleton_owner = -1;
+        markActiveModel(-1);
     }
 
     /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
@@ -618,9 +614,18 @@ struct ActiveLearningSession {
         if (!initialised) return;
         if (training_obs.R.rows() == 0) return;
         gp.updateModelWithFullData(training_obs);
-        active_singleton_owner = -1;
+        markActiveModel(-1);
     }
 
+private:
+    int active_model_owner_ = -1;
+
+    [[nodiscard]] bool activeModelIs(int owner) const noexcept
+    {
+        return active_model_owner_ == owner;
+    }
+
+    void markActiveModel(int owner) noexcept { active_model_owner_ = owner; }
 };
 
 }  // namespace neb
