@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
@@ -271,6 +272,52 @@ TEST(GPNEBTest, OracleFallbackDecisionRequiresGpFixedPointAndOracleMismatch)
     EXPECT_FALSE(gpr::neb::detail::shouldApplyOracleFallbackForGpMinTrap(
         /*max_gp_force=*/0.01, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.0));
+}
+
+TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
+{
+    Eigen::VectorXd global_grad(2);
+    Eigen::VectorXd local_grad(2);
+    global_grad << 1.0, -2.0;
+    local_grad << 5.0, 6.0;
+
+    double pooled_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd pooled_grad;
+
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolEnergyGradient(
+        /*global_energy=*/3.0, global_grad, /*global_variance=*/0.25,
+        /*local_energy=*/std::numeric_limits<double>::quiet_NaN(), local_grad,
+        /*local_variance=*/0.01, pooled_energy, pooled_grad));
+
+    EXPECT_DOUBLE_EQ(pooled_energy, 3.0);
+    EXPECT_TRUE(pooled_grad.isApprox(global_grad));
+}
+
+TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidVariance)
+{
+    Eigen::VectorXd global_grad(2);
+    Eigen::VectorXd local_grad(2);
+    global_grad << 1.0, -2.0;
+    local_grad << 5.0, 6.0;
+
+    double pooled_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd pooled_grad;
+
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolEnergyGradient(
+        /*global_energy=*/3.0, global_grad, /*global_variance=*/0.25,
+        /*local_energy=*/9.0, local_grad,
+        /*local_variance=*/std::numeric_limits<double>::quiet_NaN(),
+        pooled_energy, pooled_grad));
+
+    EXPECT_DOUBLE_EQ(pooled_energy, 3.0);
+    EXPECT_TRUE(pooled_grad.isApprox(global_grad));
+
+    double pooled_variance = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolVariance(
+        /*global_variance=*/0.25,
+        /*local_variance=*/std::numeric_limits<double>::quiet_NaN(),
+        pooled_variance));
+    EXPECT_DOUBLE_EQ(pooled_variance, 0.25);
 }
 
 TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)

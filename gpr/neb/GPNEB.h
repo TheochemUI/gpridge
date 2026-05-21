@@ -271,6 +271,16 @@ namespace detail {
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
 
+[[nodiscard]] bool precisionPoolEnergyGradient(
+    double global_energy, const Eigen::VectorXd& global_gradient,
+    double global_variance, double local_energy,
+    const Eigen::VectorXd& local_gradient, double local_variance,
+    double& pooled_energy, Eigen::VectorXd& pooled_gradient);
+
+[[nodiscard]] bool precisionPoolVariance(double global_variance,
+                                         double local_variance,
+                                         double& pooled_variance);
+
 [[nodiscard]] bool applyOracleFallbackStep(
     NEBPath& path, int image_idx, const Eigen::VectorXd& projected_force,
     double conv_tol, double max_step);
