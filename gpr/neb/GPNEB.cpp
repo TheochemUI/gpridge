@@ -1117,9 +1117,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 break;
             }
             if (!ci_active && trust_stop_idx > 0 && !oracle_force_ok) {
-                detail::applyOracleFallbackStep(
+                const bool fallback_applied = detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
                     quickmin_max_step);
+                (void)fallback_applied;
             }
             // Climb marker latched at Phase-1->2 transition (see
             // ci_active activation block above). Do NOT reassign
