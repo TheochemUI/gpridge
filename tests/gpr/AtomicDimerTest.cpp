@@ -311,6 +311,108 @@ TEST_F(AtomicDimerTest, InitializeDropsPhaseHistory)
     EXPECT_TRUE(dimer.getPhaseHistory().empty());
 }
 
+TEST_F(AtomicDimerTest, EvalImage1AddsForwardProbeWithWarmStartData)
+{
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.method_rot.value = "LBFGS_alg";
+    params.method_trans.value = "LBFGS_alg";
+    params.param_trans.value[0] = 0.1;
+    params.param_trans.value[1] = 0.1;
+    params.T_dimer.value = 0.01;
+    params.T_anglerot_init.value = 0.0873;
+    params.T_anglerot_gp.value = 0.01;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+    params.num_iter_rot_gp.value = 0;
+    params.divisor_T_dimer_gp.value = 10;
+    params.disp_max.value = 0.5;
+    params.ratio_at_limit.value = 0.666666666666667;
+    params.num_bigiter.value = 1;
+    params.num_iter.value = 1;
+    params.islarge_num_iter.value = 2;
+    params.eval_image1.value = 1;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 1.2;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.rot_opt.value = "lbfgs";
+    params.use_prune.value = false;
+    params.start_prune_at.value = 10;
+    params.rotation_removal_projection_threshold.value =
+        std::numeric_limits<double>::infinity();
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.5});
+
+    gpr::Observation init_obs;
+    appendHarmonicBondObservation(init_obs, 3.0);
+    appendHarmonicBondObservation(init_obs, 3.2);
+
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord expected_probe = init_mid.R + orient * params.dimer_sep.value;
+
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    pot::PotentialWrapper potential(
+        [](long N, const double* R, const int* /*atomicNrs*/, double* F,
+           double* U, double* /*variance*/, const double* /*box*/) {
+            U[0] = 0.0;
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = 0.0;
+            F[5] = 1.0 + 0.01 * R[5];
+        });
+    dimer.execute(potential);
+
+    const gpr::Coord& observed = dimer.getMidPointCoordForAllObservationPointsRef();
+    bool found_probe = false;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if ((observed.row(row) - expected_probe.row(0)).norm() < 1e-12) {
+            found_probe = true;
+            break;
+        }
+    }
+    EXPECT_TRUE(found_probe);
+}
+
 TEST_F(AtomicDimerTest, SyncFrozenAtomsWithGPR)
 {
     // Setup Dimer with 1 moving atom and 1 frozen atom (initially inactive/far)
