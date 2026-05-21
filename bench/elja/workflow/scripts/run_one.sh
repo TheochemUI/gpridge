@@ -228,5 +228,10 @@ END_NS=$(date +%s%N)
 emit_json "$RC" "$END_NS"
 
 # Non-zero rc propagates so Snakemake marks the job failed; the JSON still
-# exists for the aggregator to surface the failure.
+# exists for the aggregator to surface the failure. gprn returns rc=2 for a
+# clean non-converged optimization; keep that status in the JSON but preserve
+# the benchmark row.
+if [[ "$BIN_NAME" == "gprn" && "$RC" -eq 2 ]]; then
+    exit 0
+fi
 exit "$RC"
