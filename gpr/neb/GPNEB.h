@@ -259,6 +259,14 @@ struct GPNEBConfig {
     /// only provides the climbing-image callback point.
 };
 
+namespace detail {
+
+[[nodiscard]] bool shouldActivateClimbingImageFromOracle(
+    const GPNEBConfig& config, bool ci_active, int outer, int worst_idx,
+    int highest_idx, double max_oracle_force);
+
+}  // namespace detail
+
 /**
  * @brief Result of GP-NEB optimization.
  */
