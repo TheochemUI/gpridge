@@ -236,6 +236,17 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetIsShortBurst)
     EXPECT_EQ(cfg.dimer_max_phases, cfg.max_steps);
 }
 
+TEST(OCINEBControllerTest, MmfRecoveryRejectsForceWorseningBurst)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.keep_force_improving_burst = true;
+
+    EXPECT_FALSE(gpr::neb::detail::shouldKeepMmfRecovery(
+        cfg, gpr::neb::MMFStatus::MaxIterations, 9.0, 11.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldKeepMmfRecovery(
+        cfg, gpr::neb::MMFStatus::MaxIterations, 9.0, 4.0));
+}
+
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
 // instead of the 1.0 placeholder. Stub variance is a spike at the middle
 // image; under MaxVariance the first acquisition call should hit that image.
