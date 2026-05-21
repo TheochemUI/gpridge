@@ -706,7 +706,20 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // inter-atomic distance of the observed data point, i.e.,
         // |log(r_im/r_nearobs)| < |log(ratio_at_limit)| ( = |log(2/3)| = 0.4055
         // )
-        if (isInterAtomicDistanceTooBig(R_new, all_obs.R, num_es1)) {
+        // Measure the early-stop EMD distance against the observations
+        // that existed when the burst started, not the growing all_obs.
+        // The dimer appends every probe to all_obs, so checking against
+        // the full set lets a run-away ratchet outward -- each probe is
+        // ~es_threshold from the dimer's own previous probe and never
+        // from a fixed reference. Slicing to the first N_obs_init rows
+        // pins the bound to the pre-burst data so a dephased burst that
+        // walks off the reaction path is caught.
+        const Eigen::Index n_init_ref = std::min<Eigen::Index>(
+            N_obs_init, all_obs.R.rows());
+        const gpr::Coord es_reference =
+            (n_init_ref > 0) ? gpr::Coord(all_obs.R.topRows(n_init_ref))
+                             : all_obs.R;
+        if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
             if (!assume_many_iterations) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
