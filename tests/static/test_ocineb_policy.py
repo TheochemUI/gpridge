@@ -60,3 +60,17 @@ def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     assert "mmf_force_threshold" not in hook_block
     assert "mmf_gate" not in hook_block
     assert "config.outer_iter_hook && session && ci_active" in hook_block
+
+
+def test_gprn_summary_and_exit_use_global_mpi_state():
+    main_neb = _read("main_neb.cpp")
+
+    rank_setup = main_neb.index("int writer_rank = 0;")
+    rank_guard = main_neb.index("if (writer_rank == 0) {", rank_setup)
+    summary = main_neb.index('std::cout << "Oracle calls (to convergence): "')
+    hdf5 = main_neb.index("#ifdef WITH_HDF5")
+
+    assert rank_setup < rank_guard < summary < hdf5
+    assert 'std::cout << "Converged: "' in main_neb[rank_guard:hdf5]
+    assert "return overall_converged ? 0 : 2;" in main_neb
+    assert "return result.converged ? 0 : 2;" not in main_neb
