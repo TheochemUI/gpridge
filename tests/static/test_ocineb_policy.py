@@ -136,6 +136,19 @@ def test_gp_oie_trust_rejection_uses_oracle_fallback():
     assert "quickmin_max_step" in fallback_block
 
 
+def test_gp_oie_emd_trust_is_outer_clip_not_inner_abort():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    inner_block = _between(
+        gpneb_cpp,
+        "Inner GP relaxation",
+        "Pick worst image",
+    )
+
+    assert "rejectUntrustedStep" not in inner_block
+    assert "unc_inner_abort" not in inner_block
+    assert "clipImageToOuterTrust" in gpneb_cpp
+
+
 def test_gprn_summary_and_exit_use_global_mpi_state():
     main_neb = _read("main_neb.cpp")
 
