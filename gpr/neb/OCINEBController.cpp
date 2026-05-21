@@ -68,7 +68,7 @@ double emdDistance(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
     gpr::Coord ca = flatToCoord1xD(a);
     gpr::Coord cb = flatToCoord1xD(b);
     gpr::FieldMatrixd dist;
-    gpr::aux::Distance distance;
+    aux::Distance distance;
     distance.dist_emd(ca, cb, atoms_config, dist);
     if (dist.size() == 0) return std::numeric_limits<double>::infinity();
     return dist(0, 0);
