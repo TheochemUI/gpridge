@@ -270,8 +270,8 @@ reference host:
   FromGeometry=) and the dK assembly path (=calculateGradOfCovMatrix*-
   FromGeometry= on =SexpatCF=) both consume a single shared distance and
   a single shared kernel built once per inner iter. The =SCG/ADAM= driver
-  installs a =TrainingGeometryGuard= around =opt.optimize()=; both paths
-  fall back to the live assembly when the guard is not held. 5-trial
+  passes a lexical =TrainingGeometryObjective= into =opt.optimize()=; the
+  live objective is used when no geometry representation is available. 5-trial
   median PETMAD d016 MAP =np=1= shows 42.3 s without the handle vs 33.2 s
   with the handle (21% wall reduction). The dK dispatch fires on every
   =SexpatCF= gradient call but the additional wall saving is below noise:
