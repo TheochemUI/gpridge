@@ -265,6 +265,9 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, int worst_idx,
     int highest_idx, double max_oracle_force);
 
+[[nodiscard]] int selectPhase2OracleImage(int ci_image_idx, int highest_idx,
+                                          int num_images);
+
 }  // namespace detail
 
 /**
