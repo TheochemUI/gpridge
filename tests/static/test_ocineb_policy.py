@@ -85,24 +85,25 @@ def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     assert "config.outer_iter_hook && session && ci_active" in hook_block
 
 
-def test_gp_oie_oracle_confirmed_highest_image_can_activate_ci():
+def test_gp_oie_ci_activation_uses_gp_relaxed_chain_force():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
-    oracle_force_block = _between(
+    activation_block = _between(
         gpneb_cpp,
-        "double max_oracle_force = path.nebForce(worst_idx).norm();",
-        "result.max_force_history.push_back(max_oracle_force);",
+        "Phase 1 -> Phase 2 (CI activation)",
+        "worst_idx by phase.",
     )
 
-    assert "shouldActivateClimbingImageFromOracle" in oracle_force_block
-    assert "worst_idx" in oracle_force_block
-    assert "path.highestEnergyImageIndex()" in oracle_force_block
+    assert "shouldActivateClimbingImageFromGpForce" in activation_block
+    assert "max_inner" in activation_block
+    assert "max_oracle_force" not in activation_block
 
     activation_predicate = _between(
         gpneb_cpp,
-        "bool shouldActivateClimbingImageFromOracle",
+        "bool shouldActivateClimbingImageFromGpForce",
         "}  // namespace detail",
     )
     assert "config.ci_activation_tol" in activation_predicate
+    assert "max_gp_force < config.ci_activation_tol" in activation_predicate
 
 
 def test_gprn_summary_and_exit_use_global_mpi_state():
