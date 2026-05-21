@@ -1583,6 +1583,7 @@ protected:
         const Observation& full_observation) const;
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
+    [[nodiscard]] bool canUseTrainingGeometryObjective() const noexcept;
     void optimizeLaplaceINLA(const Observation& observation);
     void calculateInlaModeLogBounds(const Eigen::VectorXd& theta_seed,
                                     double min_lengthscale,

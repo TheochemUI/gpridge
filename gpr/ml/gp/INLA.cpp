@@ -335,6 +335,7 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     // so the K-assembly and dK/dtheta geometry path applies identically.
     TrainingKernelGeometry inla_geom;
     const bool inla_geom_ready =
+        canUseTrainingGeometryObjective() &&
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices, inla_geom);
     const TrainingKernelGeometry* inla_geom_ptr =
         inla_geom_ready ? &inla_geom : nullptr;
