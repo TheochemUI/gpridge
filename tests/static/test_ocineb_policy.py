@@ -110,10 +110,12 @@ def test_gp_oie_trust_rejection_uses_oracle_fallback():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     fallback_block = _between(
         gpneb_cpp,
-        "if (!ci_active && trust_stop_idx > 0 && !oracle_force_ok) {",
-        "Climb marker latched",
+        "if ((gp_min_trap_fallback_needed && !hook_moved_worst) ||",
+        "int log_rank = 0;",
     )
 
+    assert "shouldApplyOracleFallbackForGpMinTrap" in gpneb_cpp
+    assert "gp_min_trap_fallback_needed" in gpneb_cpp
     assert "applyOracleFallbackStep" in fallback_block
     assert "path.nebForce(worst_idx)" in fallback_block
     assert "quickmin_max_step" in fallback_block

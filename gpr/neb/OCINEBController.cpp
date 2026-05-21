@@ -246,20 +246,20 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     int attach_image_idx = -1;
     const bool per_image_ready =
         ci_image_idx >= 0 &&
-        ci_image_idx < static_cast<int>(session.image_gps.size()) &&
-        session.image_gps[ci_image_idx] &&
-        session.image_training_obs[ci_image_idx].E.rows() >=
-            session.min_per_image_n_train;
+        ci_image_idx < static_cast<int>(session.image_models.size()) &&
+        session.image_models[ci_image_idx].gp &&
+        session.image_models[ci_image_idx].hasEnoughRows(
+            session.min_per_image_n_train);
     if (per_image_ready) {
-        attach_gp = session.image_gps[ci_image_idx].get();
-        attach_init_obs = &session.image_training_obs[ci_image_idx];
+        auto model = session.acquireImageModel(ci_image_idx);
+        attach_gp = &model.gp();
+        attach_init_obs = &model.observations();
         attach_image_idx = ci_image_idx;
-        session.ensureSingletonForImage(ci_image_idx);
     } else {
-        attach_gp = &session.gp;
-        attach_init_obs = &session.training_obs;
+        auto model = session.acquireGlobalModel();
+        attach_gp = &model.gp();
+        attach_init_obs = &model.observations();
         attach_image_idx = -1;
-        session.ensureSingletonForGlobal();
     }
 
     gpr::Observation init_observations = *attach_init_obs;
@@ -327,7 +327,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // (rows ~[0, pre_burst_count)~), then grew by the seed row plus
     // every dimer-driven oracle evaluation. Each new row is a genuine
     // PES sample, so dual-update them into BOTH the global
-    // ~training_obs~ AND ~image_training_obs[ci_image_idx]~ via the
+    // ~training_obs~ AND ~image_models[ci_image_idx].observations~ via the
     // session's ~appendObservation(int image_idx, ...)~ overload.
     // (When the per-image attach was chosen above, the per-image set
     // already contains the seed rows; the harvest only appends rows
@@ -367,7 +367,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         attach_gp->setParameters(theta_snapshot);
         if (attach_image_idx >= 0) {
             attach_gp->updateModelWithFullData(
-                session.image_training_obs[ci_image_idx]);
+                session.image_models[ci_image_idx].observations);
+            session.image_models[ci_image_idx].recordMaterialized(
+                theta_snapshot);
             session.active_singleton_owner = ci_image_idx;
         } else {
             attach_gp->updateModelWithFullData(session.training_obs);

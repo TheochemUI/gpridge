@@ -267,6 +267,10 @@ namespace detail {
 [[nodiscard]] int selectPhase2OracleImage(int ci_image_idx, int highest_idx,
                                           int num_images);
 
+[[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
+    double max_gp_force, double oracle_force, double conv_tol,
+    double inner_conv_tol);
+
 [[nodiscard]] bool applyOracleFallbackStep(
     NEBPath& path, int image_idx, const Eigen::VectorXd& projected_force,
     double conv_tol, double max_step);

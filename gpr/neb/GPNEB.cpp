@@ -44,6 +44,18 @@ int selectPhase2OracleImage(int ci_image_idx, int highest_idx, int num_images)
     return highest_idx;
 }
 
+bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
+                                           double oracle_force,
+                                           double conv_tol,
+                                           double inner_conv_tol)
+{
+    return inner_conv_tol > 0.0 && conv_tol >= 0.0 &&
+           std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
+           std::isfinite(conv_tol) && std::isfinite(inner_conv_tol) &&
+           max_gp_force >= 0.0 && max_gp_force < inner_conv_tol &&
+           oracle_force > conv_tol;
+}
+
 bool applyOracleFallbackStep(NEBPath& path, int image_idx,
                              const Eigen::VectorXd& projected_force,
                              double conv_tol, double max_step)
@@ -511,8 +523,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // re-enter ~gpNEB~ on the same path size hit the no-op
             // branch.
             session->initializePerImage(path.numImages());
-            for (auto& g: session->image_gps) {
-                if (g) applyConfigToGP(config, *g);
+            for (auto& model: session->image_models) {
+                if (model.gp) applyConfigToGP(config, *model.gp);
             }
         } else {
             config.gp_setup(parameters, local_atoms_config);
@@ -521,25 +533,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             local_training_obs.clear();
         }
 
-        // Inner-loop predict + variance probes route through the
-        // GLOBAL GP. The per-image GPs in ~session~ are scoped to
-        // OCINEB dimer attachment (the legitimate value of per-image
-        // surrogates: the dimer's burst stays inside one image's
-        // local set and doesn't contaminate the global theta). Using
-        // per-image GPs at the picker / inner-relax level inflated the
-        // variance signal (hierarchical prior on per-image theta adds
-        // hyperparameter-uncertainty spread even at well-sampled
-        // points), kept Phase 1 chasing noise, and blew oracle counts
-        // past the 50-call baker_02_hcch baseline. Keep the global
-        // GP as the chain's single predictive model; route through
-        // the session only to make sure the ScalapackState singleton
-        // holds the global L before any ~gp.calculate*~ call (no-op
-        // when active_singleton_owner is already -1).
         // Partial-pooling predict/variance: combine the global GP
         // posterior (fit on the full training set) with the image i's
-        // local GP posterior (fit on its K-nearest-EMD training
-        // subset) using precision-weighted Bayesian mixing. No tuning
-        // knob: sparse local data -> high local variance -> the
+        // local GP posterior (fit on that image's local active-
+        // learning rows) using precision-weighted Bayesian mixing.
+        // No tuning knob: sparse local data -> high local variance -> the
         // global posterior dominates the pool. Rich local data ->
         // low local variance -> local dominates. Reduces to the
         // global GP when no per-image GP exists for i, and to the
@@ -548,30 +546,44 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // precision weights.
         auto useLocal = [&](int i) {
             return session && i >= 0 &&
-                   i < static_cast<int>(session->image_gps.size()) &&
-                   session->image_gps[i] &&
-                   static_cast<int>(session->image_training_obs[i].E.rows()) >=
-                       session->min_per_image_n_train;
+                   i < static_cast<int>(session->image_models.size()) &&
+                   session->image_models[i].gp &&
+                   session->image_models[i].hasEnoughRows(
+                       session->min_per_image_n_train);
         };
 
         auto predictAt = [&](int i, gpr::Observation& pt) {
             if (!session || !useLocal(i)) {
-                if (session) session->ensureSingletonForGlobal();
-                gp.calculatePotentialDispatched(pt);
+                if (session) {
+                    auto model = session->acquireGlobalModel();
+                    model.gp().calculatePotentialDispatched(pt);
+                } else {
+                    gp.calculatePotentialDispatched(pt);
+                }
                 return;
             }
             // Global potential + variance.
             gpr::Observation pg = pt;
-            session->ensureSingletonForGlobal();
-            gp.calculatePotentialDispatched(pg);
+            {
+                auto model = session->acquireGlobalModel();
+                model.gp().calculatePotentialDispatched(pg);
+            }
             gpr::Observation vg = pt;
-            gp.calculateVarianceDispatched(vg);
+            {
+                auto model = session->acquireGlobalModel();
+                model.gp().calculateVarianceDispatched(vg);
+            }
             // Local potential + variance.
             gpr::Observation pl = pt;
-            session->ensureSingletonForImage(i);
-            session->image_gps[i]->calculatePotentialDispatched(pl);
+            {
+                auto model = session->acquireImageModel(i);
+                model.gp().calculatePotentialDispatched(pl);
+            }
             gpr::Observation vl = pt;
-            session->image_gps[i]->calculateVarianceDispatched(vl);
+            {
+                auto model = session->acquireImageModel(i);
+                model.gp().calculateVarianceDispatched(vl);
+            }
 
             const double sg2 = (vg.E.size() > 0 && std::isfinite(vg.E(0, 0)))
                                    ? std::max(std::abs(vg.E(0, 0)), 1e-12)
@@ -600,16 +612,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
         auto varianceAt = [&](int i, gpr::Observation& pt) {
             if (!session || !useLocal(i)) {
-                if (session) session->ensureSingletonForGlobal();
-                gp.calculateVarianceDispatched(pt);
+                if (session) {
+                    auto model = session->acquireGlobalModel();
+                    model.gp().calculateVarianceDispatched(pt);
+                } else {
+                    gp.calculateVarianceDispatched(pt);
+                }
                 return;
             }
             gpr::Observation vg = pt;
-            session->ensureSingletonForGlobal();
-            gp.calculateVarianceDispatched(vg);
+            {
+                auto model = session->acquireGlobalModel();
+                model.gp().calculateVarianceDispatched(vg);
+            }
             gpr::Observation vl = pt;
-            session->ensureSingletonForImage(i);
-            session->image_gps[i]->calculateVarianceDispatched(vl);
+            {
+                auto model = session->acquireImageModel(i);
+                model.gp().calculateVarianceDispatched(vl);
+            }
             // Pooled variance under precision-weighted mixing:
             // 1/sigma_pooled^2 = 1/sigma_g^2 + 1/sigma_l^2.
             const double sg2 = (vg.E.size() > 0 && std::isfinite(vg.E(0, 0)))
@@ -659,6 +679,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         gp.setHyperparameters(training_obs, atoms_config, cold_start,
                               cold_start, cold_start);
         gp.optimize(training_obs);
+        if (session) session->active_singleton_owner = -1;
 
         // Prune state mirrors AtomicDimer's; tightens as the training
         // set grows past start_prune_at_state (doubles each tightening).
@@ -1070,6 +1091,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   reinit_hyperparams, reinit_hyperparams,
                                   reinit_hyperparams);
             gp.optimize(training_obs);
+            if (session) session->active_singleton_owner = -1;
 
             // ---- Convergence check (Acq. 2: variance + force) -----------
             //
@@ -1087,6 +1109,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.outer_iterations = outer + 1;
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
+            const bool gp_min_trap_fallback_needed =
+                detail::shouldApplyOracleFallbackForGpMinTrap(
+                    max_inner, max_oracle_force, config.conv_tol,
+                    config.inner_conv_tol);
             // Variance-gate has a force-convergence override: the
             // oracle force at the worst image dropping below
             // conv_tol is the physics-grounded saddle criterion. If
@@ -1116,12 +1142,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 converged_worst_idx = worst_idx;
                 break;
             }
-            if (!ci_active && trust_stop_idx > 0 && !oracle_force_ok) {
-                const bool fallback_applied = detail::applyOracleFallbackStep(
-                    path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
-                    quickmin_max_step);
-                (void)fallback_applied;
-            }
             // Climb marker latched at Phase-1->2 transition (see
             // ci_active activation block above). Do NOT reassign
             // per outer iter: in Phase 2 the oracle pivot must stay
@@ -1136,15 +1156,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int hook_ci_idx = (ci_active && ci_image_idx > 0)
                                         ? ci_image_idx
                                         : path.highestEnergyImageIndex();
+            bool hook_moved_worst = false;
             if (config.outer_iter_hook && session && ci_active &&
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
+                const Eigen::VectorXd hook_positions_before =
+                    path.image(hook_ci_idx).positions;
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged);
+                hook_moved_worst =
+                    hook_ci_idx == worst_idx &&
+                    (path.image(hook_ci_idx).positions - hook_positions_before)
+                            .norm() > 1e-12;
                 if (hook_converged) {
                     result.converged = true;
                     break;
                 }
+            }
+
+            if ((gp_min_trap_fallback_needed && !hook_moved_worst) ||
+                (!ci_active && trust_stop_idx > 0 && !oracle_force_ok)) {
+                const bool fallback_applied = detail::applyOracleFallbackStep(
+                    path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
+                    quickmin_max_step);
+                (void)fallback_applied;
             }
 
             int log_rank = 0;

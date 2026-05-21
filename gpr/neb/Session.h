@@ -51,16 +51,14 @@ namespace neb {
 ///     for hyperparameter optimisation and for prediction when the
 ///     local GP at a given image lacks data.
 ///
-///   - ~image_gps[i]~ + ~image_training_obs[i]~ :: per-image *local*
-///     GPs. Each image i owns the subset of oracle calls evaluated
-///     while it was the worst image (NEB picker) or while it was the
-///     CI image (OCINEB burst). Local GPs share theta with the global
-///     (kernel optimisation only happens on global) and use Eigen-only
-///     Cholesky -- they bypass the distributed ScalapackState
-///     singleton because their training sets are small (a few rows
-///     per image). The per-image GP for image i answers ~predictAtImage~
-///     when ~image_training_obs[i].E.rows() >= min_per_image_n_train~;
-///     otherwise the call falls back to the global GP.
+///   - ~image_models[i]~ :: per-image *local* GP slot. Each image i
+///     owns the subset of oracle calls evaluated while it was the
+///     worst image (NEB picker) or while it was the CI image (OCINEB
+///     burst). Local GPs warm-start from the global theta and carry a
+///     hierarchical prior centered on it. The per-image GP for image i
+///     answers ~predictAtImage~ when the slot has at least
+///     ~min_per_image_n_train~ rows; otherwise the call falls back to
+///     the global GP.
 struct ActiveLearningSession {
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
@@ -71,21 +69,40 @@ struct ActiveLearningSession {
     /// distributed Cholesky used for chain-wide variance probes.
     gpr::GaussianProcessRegression gp;
 
-    /// Per-image local training data. Populated by ~initializePerImage~;
-    /// each oracle call at image i appends through the
-    /// ~appendObservation(int image_idx, ...)~ overload, which writes
-    /// to both the global ~training_obs~ AND the image's local set.
-    std::vector<gpr::Observation> image_training_obs;
+    /// Per-image local model slot. Observations, GP object, and
+    /// materialization metadata live together so validity follows the
+    /// model rather than parallel session-side bookkeeping.
+    struct ImageModel {
+        gpr::Observation observations;
+        std::unique_ptr<gpr::GaussianProcessRegression> gp;
+        Eigen::Index materialized_rows = -1;
+        Eigen::VectorXd materialized_theta;
 
-    /// Per-image local GPs. One per intermediate image; the endpoints
-    /// are not modelled (they are fixed-energy reference frames).
-    /// Index alignment matches ~image_training_obs~ -- entry i holds
-    /// image i's local surrogate. Theta is synced from ~gp~ on each
-    /// refit; per-image Cholesky uses Eigen LLT (small training size).
-    /// Heap-stored because ~GaussianProcessRegression~ holds members
-    /// that are not move-constructible (kernel objects, distributed
-    /// state handles), so a contiguous vector of values cannot resize.
-    std::vector<std::unique_ptr<gpr::GaussianProcessRegression>> image_gps;
+        [[nodiscard]] bool hasEnoughRows(int n_min) const
+        {
+            return observations.E.rows() >= n_min;
+        }
+
+        [[nodiscard]] bool materializedFor(
+            const Eigen::VectorXd& theta_global) const
+        {
+            if (materialized_rows != observations.E.rows()) return false;
+            if (materialized_theta.size() != theta_global.size()) return false;
+            if (theta_global.size() == 0) return true;
+            return materialized_theta.isApprox(theta_global);
+        }
+
+        void recordMaterialized(const Eigen::VectorXd& theta_global)
+        {
+            materialized_rows = observations.E.rows();
+            materialized_theta = theta_global;
+        }
+    };
+
+    /// Per-image local GPs. One slot per path image; endpoints are
+    /// present for index alignment but are only used when explicitly
+    /// sampled.
+    std::vector<ImageModel> image_models;
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
     /// global ~gp~ until image i has accumulated this many oracle
@@ -122,7 +139,7 @@ struct ActiveLearningSession {
 
     /// Tracks which GP currently owns the ScalapackState singleton's
     /// distributed L factor. ~-1~ means the global ~gp~; ~i >= 0~ means
-    /// ~image_gps[i]~. All ~calculate*Dispatched~ predict / variance
+    /// ~image_models[i].gp~. All ~calculate*Dispatched~ predict / variance
     /// paths read from this singleton, so the session refactorises
     /// before handing the singleton to a different owner. Lazy: an
     /// owner switch only triggers a refactor when the next predict
@@ -153,11 +170,11 @@ struct ActiveLearningSession {
     {
         if (!initialised) initialise();
         if (!gp_setup) return;
-        if (static_cast<int>(image_gps.size()) == n_images) return;
-        image_gps.clear();
-        image_training_obs.clear();
-        image_gps.reserve(n_images);
-        image_training_obs.resize(n_images);
+        if (static_cast<int>(image_models.size()) == n_images) {
+            return;
+        }
+        image_models.clear();
+        image_models.reserve(n_images);
         // Per-image kernel sizing seed. setHyperparameters handles an empty
         // observation by installing the covalent-radius lengthscale prior, so
         // setParameters(global_theta) has correctly-sized kernel storage.
@@ -169,7 +186,9 @@ struct ActiveLearningSession {
             auto g = std::make_unique<gpr::GaussianProcessRegression>();
             g->initialize(parameters, ac_local);
             g->setHyperparameters(seed_obs, ac_local, true, true, true);
-            image_gps.push_back(std::move(g));
+            ImageModel model;
+            model.gp = std::move(g);
+            image_models.push_back(std::move(model));
         }
         active_singleton_owner = -1;
     }
@@ -196,8 +215,8 @@ struct ActiveLearningSession {
     {
         appendRow(training_obs, positions, energy, gradient);
         if (image_idx >= 0 &&
-            image_idx < static_cast<int>(image_training_obs.size())) {
-            appendRow(image_training_obs[image_idx], positions, energy,
+            image_idx < static_cast<int>(image_models.size())) {
+            appendRow(image_models[image_idx].observations, positions, energy,
                       gradient);
         }
     }
@@ -212,62 +231,26 @@ struct ActiveLearningSession {
     /// local training set is empty.
     void refitImageGP(int i)
     {
-        if (i < 0 || i >= static_cast<int>(image_gps.size())) return;
-        if (!image_gps[i]) return;
-        if (image_training_obs[i].R.rows() == 0) return;
-        // Hierarchical-Bayes per-image fit. The earlier
-        // ~setParameters(global_theta)~ shortcut collapsed each
-        // per-image GP to the global MAP, so per-image variance at
-        // well-sampled points pinned to zero (same as global) and
-        // the acquisition picker had no signal to distinguish images
-        // by information content. The user's "hyperparams are stuck"
-        // diagnosis: at the GP-min trap, repeated oracle pings on
-        // the same geometry add near-redundant rows; if every image
-        // shares one theta and that theta is at a flat SCG MAP, the
-        // chain pins.
-        //
-        // Per-image SCG warm-started from the global theta gives
-        // each image its own theta_i that drifts under per-image
-        // data (the warm-start anchors the search near the global
-        // optimum, the data-driven cold-start priors from
-        // ~setHyperparameters~ regularise the small-N fit). Combined
-        // with the per-image GP's LAPLACE_SLICE uncertainty mode
-        // already wired through ~applyConfigToGP~, the per-image
-        // predictive distribution now integrates over a per-image
-        // theta posterior -- so per-image variance carries genuine
-        // hyperparameter-uncertainty signal even at well-sampled
-        // points.
-        //
-        // This is a first-pass hierarchical fit: it warm-starts at
-        // the global MAP but adds no explicit prior density on
-        // ~theta_i - theta_global~. The full hierarchy
-        // (~theta_i ~ N(theta_global, tau^2)~ with a Gaussian prior
-        // on the kernel parameters centred at the global MAP) is
-        // the next layer if the warm-start anchor turns out to be
-        // too loose under sparse per-image data.
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        ImageModel& model = image_models[i];
+        if (!model.gp) return;
+        if (model.observations.R.rows() == 0) return;
+        // Hierarchical-Bayes per-image fit. The local model starts
+        // from the global MAP and optimizes against only the rows for
+        // its image, with a log-parameter prior centered on the
+        // global MAP. This keeps sparse local fits image-specific
+        // without letting small-N hyperparameters drift freely.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
-        image_gps[i]->setHyperparameters(image_training_obs[i], atoms_config,
-                                         true, true, true);
-        if (theta_global.size() > 0) image_gps[i]->setParameters(theta_global);
-        // Activate the hierarchical-Bayes prior on the per-image
-        // kernel log-parameters. The first-pass version of this method
-        // ran per-image SCG with only the data-driven seeds from
-        // ~setHyperparameters~ + a warm start at the global MAP --
-        // unregularised on 3-10 rows, so ~theta_i~ drifted to noisy
-        // local optima, inflating per-image variance and stalling the
-        // NEB picker in Phase 1 (~ntrain~ blew to 90+ on baker_02_hcch
-        // before CI activation). The hierarchical prior
-        // ~log(theta_i) ~ N(log(theta_global), s2_log)~ adds a
-        // log-space Gaussian density to the SCG NLML objective; the
-        // posterior shrinks per-image ~theta_i~ back toward the global
-        // anchor while still allowing data-driven drift when per-image
-        // observations genuinely disagree with the global fit.
+        model.gp->setHyperparameters(model.observations, atoms_config, true,
+                                     true, true);
+        if (theta_global.size() > 0) model.gp->setParameters(theta_global);
         if (theta_global.size() > 0 && per_image_prior_s2_log > 0.0) {
-            image_gps[i]->setHierarchicalPrior(theta_global,
-                                               per_image_prior_s2_log);
+            model.gp->setHierarchicalPrior(theta_global,
+                                           per_image_prior_s2_log);
         }
-        image_gps[i]->optimize(image_training_obs[i]);
-        image_gps[i]->updateModelWithFullData(image_training_obs[i]);
+        model.gp->optimize(model.observations);
+        model.gp->updateModelWithFullData(model.observations);
+        model.recordMaterialized(theta_global);
         active_singleton_owner = i;
     }
 
@@ -286,13 +269,75 @@ struct ActiveLearningSession {
     /// Ensure image ~i~'s local GP owns the singleton, refitting on
     /// demand. Cheap when already active; otherwise re-syncs theta
     /// from the global and refactorises the per-image K. Call before
-    /// any ~image_gps[i].calculate*~ predict.
+    /// any ~image_models[i].gp.calculate*~ predict.
     void ensureSingletonForImage(int i)
     {
-        if (i < 0 || i >= static_cast<int>(image_gps.size())) return;
-        if (image_training_obs[i].R.rows() == 0) return;
-        if (active_singleton_owner == i) return;
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        ImageModel& model = image_models[i];
+        if (!model.gp) return;
+        if (model.observations.R.rows() == 0) return;
+        const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        if (model.materializedFor(theta_global)) {
+            if (active_singleton_owner == i) return;
+            model.gp->updateModelWithFullData(model.observations);
+            active_singleton_owner = i;
+            return;
+        }
         refitImageGP(i);
+    }
+
+    /// Scoped handle to a materialized model. Construction ensures
+    /// that the referenced GP owns the active factor for the requested
+    /// observation set.
+    class ModelLease {
+    public:
+        ModelLease(ActiveLearningSession& session, int owner)
+            : session_(&session), owner_(owner)
+        {
+            if (owner_ < 0) {
+                session_->ensureSingletonForGlobal();
+                gp_ = &session_->gp;
+                observations_ = &session_->training_obs;
+                return;
+            }
+            session_->ensureSingletonForImage(owner_);
+            ImageModel& model = session_->image_models[owner_];
+            gp_ = model.gp.get();
+            observations_ = &model.observations;
+        }
+
+        ModelLease(const ModelLease&) = delete;
+        ModelLease& operator=(const ModelLease&) = delete;
+        ModelLease(ModelLease&&) = default;
+        ModelLease& operator=(ModelLease&&) = default;
+
+        [[nodiscard]] gpr::GaussianProcessRegression& gp() const
+        {
+            return *gp_;
+        }
+
+        [[nodiscard]] gpr::Observation& observations() const
+        {
+            return *observations_;
+        }
+
+        [[nodiscard]] int owner() const { return owner_; }
+
+    private:
+        ActiveLearningSession* session_;
+        int owner_;
+        gpr::GaussianProcessRegression* gp_ = nullptr;
+        gpr::Observation* observations_ = nullptr;
+    };
+
+    [[nodiscard]] ModelLease acquireGlobalModel()
+    {
+        return ModelLease(*this, -1);
+    }
+
+    [[nodiscard]] ModelLease acquireImageModel(int i)
+    {
+        return ModelLease(*this, i);
     }
 
     /// Per-image predict with global fallback. Returns the predicted
@@ -304,14 +349,15 @@ struct ActiveLearningSession {
     void predictAtImage(int i, gpr::Observation& probe)
     {
         const bool use_local =
-            i >= 0 && i < static_cast<int>(image_gps.size()) && image_gps[i] &&
-            image_training_obs[i].E.rows() >= min_per_image_n_train;
+            i >= 0 && i < static_cast<int>(image_models.size()) &&
+            image_models[i].gp &&
+            image_models[i].hasEnoughRows(min_per_image_n_train);
         if (use_local) {
-            ensureSingletonForImage(i);
-            image_gps[i]->calculatePotentialDispatched(probe);
+            auto model = acquireImageModel(i);
+            model.gp().calculatePotentialDispatched(probe);
         } else {
-            ensureSingletonForGlobal();
-            gp.calculatePotentialDispatched(probe);
+            auto model = acquireGlobalModel();
+            model.gp().calculatePotentialDispatched(probe);
         }
     }
 
@@ -322,14 +368,15 @@ struct ActiveLearningSession {
     void varianceAtImage(int i, gpr::Observation& probe)
     {
         const bool use_local =
-            i >= 0 && i < static_cast<int>(image_gps.size()) && image_gps[i] &&
-            image_training_obs[i].E.rows() >= min_per_image_n_train;
+            i >= 0 && i < static_cast<int>(image_models.size()) &&
+            image_models[i].gp &&
+            image_models[i].hasEnoughRows(min_per_image_n_train);
         if (use_local) {
-            ensureSingletonForImage(i);
-            image_gps[i]->calculateVarianceDispatched(probe);
+            auto model = acquireImageModel(i);
+            model.gp().calculateVarianceDispatched(probe);
         } else {
-            ensureSingletonForGlobal();
-            gp.calculateVarianceDispatched(probe);
+            auto model = acquireGlobalModel();
+            model.gp().calculateVarianceDispatched(probe);
         }
     }
 
@@ -343,6 +390,7 @@ struct ActiveLearningSession {
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         gp.optimize(training_obs);
+        active_singleton_owner = -1;
     }
 
     /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
