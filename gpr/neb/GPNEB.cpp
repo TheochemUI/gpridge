@@ -1160,21 +1160,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldActivateClimbingImageFromGpForce(
                     config, ci_active, outer, ci_candidate_gp_force)) {
                 ci_active = true;
-                // Latch the CI image at activation. After Phase 1 the
-                // chain is GP-relaxed; the current highest-energy
-                // intermediate is the right climb target. Latching
-                // (instead of dynamically reassigning each iter)
-                // means oracle samples accumulate at one image and
-                // the force at that image lowers monotonically.
-                // Dynamic reassignment in Phase 2 moves the oracle
-                // pivot around the saddle ridge and prevents any
-                // single image's force from converging.
-                ci_image_idx = ci_candidate_idx;
-                // Set the is_climbing marker once at the transition.
-                // enableClimbingImage clears all flags then sets
-                // is_climbing=true on the current max-E image, which
-                // is ci_image_idx at this point. The marker stays on
-                // ci_image_idx for the rest of the run.
+            }
+            // Climbing-image reassignment. Standard CI-NEB keeps the
+            // climbing image on the *current* highest-energy image and
+            // moves it as the chain redistributes around the saddle;
+            // the eOn / Rust / MATLAB references all reassign every
+            // iteration. Latching it at the Phase-1 candidate strands
+            // the climb on whichever image the crude early GP happened
+            // to rank highest -- on baker_01_hcn that is image 1, next
+            // to the reactant, so the climb never reaches the real
+            // saddle. Reassign every Phase-2 iteration so the
+            // is_climbing marker and ci_image_idx track the
+            // highest-energy image.
+            if (ci_active) {
+                ci_image_idx = path.highestEnergyImageIndex();
                 path.enableClimbingImage();
             }
 
@@ -1333,15 +1332,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 converged_worst_idx = worst_idx;
                 break;
             }
-            // Climb marker latched at Phase-1->2 transition (see
-            // ci_active activation block above). Do NOT reassign
-            // per outer iter: in Phase 2 the oracle pivot must stay
-            // on a single image so its force can monotonically
-            // lower; reassigning each iter moves the target image
-            // around the saddle ridge and prevents convergence.
-
-            // Per-outer-iter hook: the OCI-NEB MMF dimer burst. In
-            // Phase 2 the latched climbing image is the burst target.
+            // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
+            // burst target is the current climbing image, which the
+            // reassignment above keeps on the highest-energy image.
             // The controller owns the relative adaptive trigger; the
             // GP-NEB layer only provides the climbing-image callback.
             const int hook_ci_idx = (ci_active && ci_image_idx > 0)
