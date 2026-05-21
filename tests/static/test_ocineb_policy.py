@@ -30,6 +30,7 @@ def test_ocineb_defaults_are_consistent_between_config_and_cli():
         ("double", "angle_tol", "mmf_angle_tol", "0.85"),
         ("int", "dimer_max_phases", "mmf_max_phases", "1000"),
         ("int", "dimer_max_rot_iter", "mmf_max_rot_iter", "0"),
+        ("bool", "dimer_eval_image1", "mmf_eval_image1", "true"),
     ]
     for ctype, config_field, cli_field, value in expected:
         assert _has_default(header, ctype, config_field, value)
@@ -46,6 +47,10 @@ def test_ocineb_dimer_parameters_keep_tight_active_distance():
 
     assert "parameters.actdist_fro.value = 1.0;" in build_params
     assert "parameters.actdist_fro.value = 30.3;" not in build_params
+    assert (
+        "parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;"
+        in build_params
+    )
 
 
 def test_ocineb_molecular_burst_disables_gp_rotation_by_default():

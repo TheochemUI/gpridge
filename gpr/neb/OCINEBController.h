@@ -116,6 +116,11 @@ struct OCINEBConfig {
     /// outer oracle/refit loop update the mode.
     int dimer_max_rot_iter = 0;
 
+    /// Evaluate the forward dimer image through the oracle at each
+    /// dimer phase. The improved dimer curvature is a one-sided
+    /// finite difference, so molecular OCINEB keeps this enabled.
+    bool dimer_eval_image1 = true;
+
     /// Keep the dimer's final position when a burst hits the
     /// step cap (MaxIterations) but the final oracle force is
     /// strictly lower than the pre-burst force. The legacy

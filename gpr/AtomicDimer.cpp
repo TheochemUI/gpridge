@@ -125,6 +125,7 @@ void AtomicDimer::clear()
     max_iter_new_pairs.setZero();
     max_iter_relax_rot.setZero();
 
+    evaluate_image1_each_phase_ = false;
     ratio_at_limit = 0;
     actdist_fro = 0.;
     num_bigiter_initparam = 0;
@@ -1421,6 +1422,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         if (!maybeSkipAccurateViaVariance(middle_point)) {
             evaluateAccurateEnergyAndForce(middle_point, potential);
         }
+        if (evaluate_image1_each_phase_) {
+            updateLocation(orient, middle_point.R, image1.R);
+            if (!maybeSkipAccurateViaVariance(image1)) {
+                evaluateAccurateEnergyAndForce(image1, potential);
+            }
+        }
 
         // Record this phase in the dimer trajectory history. The
         // OCI-NEB recovery mechanism scans this history for the
@@ -1527,7 +1534,8 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         performInitialRotations(middle_point, orient, general_potential);
     }
 
-    if (all_obs.R.rows() < 2) {
+    if (max_iter_init_rot.outer == 0 &&
+        (evaluate_image1_each_phase_ || all_obs.R.rows() < 2)) {
         updateLocation(orient, middle_point.R, image1.R);
         evaluateAccurateEnergyAndForce(image1, general_potential);
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
