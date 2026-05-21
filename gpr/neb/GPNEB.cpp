@@ -54,6 +54,27 @@ bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
            oracle_force > conv_tol;
 }
 
+double oieGpInnerTolerance(const GPNEBConfig& config,
+                           double smallest_oracle_force)
+{
+    const double floor_tol =
+        (config.inner_conv_tol > 0.0 && std::isfinite(config.inner_conv_tol))
+            ? config.inner_conv_tol
+            : std::max(0.0, config.conv_tol);
+    if (!(config.gp_tol_divisor > 0.0) ||
+        !std::isfinite(smallest_oracle_force) ||
+        !(smallest_oracle_force > 0.0) || !(config.conv_tol > 0.0)) {
+        return floor_tol;
+    }
+
+    const double ratio =
+        std::clamp(smallest_oracle_force / config.conv_tol, 1.0, 10.0);
+    const double t = 1.0 - (ratio - 1.0) / 9.0;
+    const double divisor = 2.0 + t * (config.gp_tol_divisor - 2.0);
+    if (!(divisor > 0.0) || !std::isfinite(divisor)) return floor_tol;
+    return std::max(floor_tol, smallest_oracle_force / divisor);
+}
+
 int consumePendingOracleImage(int& pending_oracle_idx, int num_images)
 {
     const int idx = pending_oracle_idx;
@@ -864,6 +885,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // needed to get a true-PES barrier.
         int converged_worst_idx = -1;
         int pending_oracle_idx = -1;
+        double smallest_oracle_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v: velocities)
@@ -898,8 +920,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // ---- Inner GP relaxation ------------------------------------
             // Relaxes every intermediate image on the GP mean surface
             // until the max GP NEB-force across the path drops below
-            // inner_conv_tol or the inner cap is hit. Reaching the tol
-            // means the path is a GP fixed point at this iteration.
+            // the adaptive inner tolerance or the inner cap is hit.
+            // Reaching the tolerance means the path is a GP fixed
+            // point at this iteration.
             // Optimizer: QuickMin (per-image velocity, projected onto
             // force direction every step, zeroed when force-velocity
             // dot becomes negative). Pure clipped-SD never converges
@@ -908,6 +931,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int inner = 0;
             int outer_trust_clip_idx = -1;
             double max_inner = std::numeric_limits<double>::infinity();
+            const double effective_inner_conv_tol =
+                detail::oieGpInnerTolerance(config, smallest_oracle_force);
             auto refreshGpPath = [&]() {
                 bool gp_failed = false;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -943,7 +968,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                if (max_inner < config.inner_conv_tol) {
+                if (max_inner < effective_inner_conv_tol) {
                     break;
                 }
                 applyQuickMinStep(path, velocities, quickmin_dt,
@@ -1261,6 +1286,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //      criterion).
             path.computeNEBForces();
             double max_oracle_force = path.nebForce(worst_idx).norm();
+            if (std::isfinite(max_oracle_force) &&
+                max_oracle_force > 0.0) {
+                smallest_oracle_force =
+                    std::min(smallest_oracle_force, max_oracle_force);
+            }
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
