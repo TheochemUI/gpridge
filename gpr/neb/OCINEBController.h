@@ -83,10 +83,8 @@ struct OCINEBConfig {
     /// burst first. Default 1000.
     long max_steps = 1000;
 
-    /// Stability count kappa (OCI-NEB): consecutive NEB outer iters
-    /// the CI image must hold the same index before MMF can fire.
-    /// eOn's ciStabilityCounter compares with > not >=, so this is
-    /// the number of confirmation iters after the first one. Default 5.
+    /// Stability count kappa (OCI-NEB): consecutive same-CI updates
+    /// required before MMF can fire. Default 5.
     long ci_stability_count = 5;
 
     /// Alignment tolerance alpha_tol. The dimer is initialized along
@@ -213,8 +211,7 @@ public:
     }
 
     /// True iff the trigger conditions are met for the current
-    /// NEB state. Mirrors eOn's
-    /// ~OCINEBController::shouldTrigger~ exactly.
+    /// NEB state.
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
                        long numImages) const;
 

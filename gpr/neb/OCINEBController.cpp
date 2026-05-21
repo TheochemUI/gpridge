@@ -145,9 +145,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
     if (convForce <= cfg_.force_tolerance) return false;
-    // The comparator is >, not >=. So ciStabilityCounter has to
-    // exceed ci_stability_count, not just match.
-    if (ciStabilityCounter_ <= cfg_.ci_stability_count) return false;
+    if (ciStabilityCounter_ < cfg_.ci_stability_count) return false;
     return (convForce < current_threshold_ || convForce < cfg_.trigger_force);
 }
 
@@ -543,10 +541,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             int /*outer_iter*/,
                                             ActiveLearningSession& sess,
                                             bool& converged) {
-        // Compute conv_force = oracle force at CI image.
-        const double conv_force = path.image(ci_image_idx).gradient.size() > 0
-                                      ? path.image(ci_image_idx).gradient.norm()
-                                      : std::numeric_limits<double>::infinity();
+        path.computeNEBForces();
+        const double conv_force = path.nebForce(ci_image_idx).norm();
 
         // Track stability (mirrors eOn).
         controller->updateStability(static_cast<long>(ci_image_idx));
