@@ -173,7 +173,7 @@ TEST(GPNEBTest, Phase2OracleImageStaysOnLatchedClimbingImage)
               3);
 }
 
-TEST(OCINEBControllerTest, InitialClimbingImageTriggersHandoffBurst)
+TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
@@ -185,11 +185,13 @@ TEST(OCINEBControllerTest, InitialClimbingImageTriggersHandoffBurst)
     gpr::neb::OCINEBController controller(cfg);
     controller.initBaseline(10.0);
     controller.updateStability(4);
-    EXPECT_TRUE(controller.shouldTrigger(40.0, true, 4, 16));
+    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
 
     controller.updateStability(4);
+    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
+
     controller.updateStability(4);
-    EXPECT_TRUE(controller.shouldTrigger(40.0, true, 4, 16));
+    EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
 }
 
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
