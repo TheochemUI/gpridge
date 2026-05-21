@@ -100,7 +100,7 @@ def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     assert "config.outer_iter_hook && session && ci_active" in hook_block
 
 
-def test_gp_oie_ci_activation_uses_gp_relaxed_chain_force():
+def test_gp_oie_ci_activation_uses_gp_relaxed_ci_force():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     activation_block = _between(
         gpneb_cpp,
@@ -109,7 +109,7 @@ def test_gp_oie_ci_activation_uses_gp_relaxed_chain_force():
     )
 
     assert "shouldActivateClimbingImageFromGpForce" in activation_block
-    assert "max_inner" in activation_block
+    assert "ci_candidate_gp_force" in activation_block
     assert "max_oracle_force" not in activation_block
 
     activation_predicate = _between(
@@ -118,7 +118,7 @@ def test_gp_oie_ci_activation_uses_gp_relaxed_chain_force():
         "}  // namespace detail",
     )
     assert "config.ci_activation_tol" in activation_predicate
-    assert "max_gp_force < config.ci_activation_tol" in activation_predicate
+    assert "gp_force < config.ci_activation_tol" in activation_predicate
 
 
 def test_gp_oie_gp_min_trap_uses_oracle_fallback():
