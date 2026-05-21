@@ -533,27 +533,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             local_training_obs.clear();
         }
 
-        // Partial-pooling predict/variance: combine the global GP
-        // posterior (fit on the full training set) with the image i's
-        // local GP posterior (fit on that image's local active-
-        // learning rows) using precision-weighted Bayesian mixing.
-        // No tuning knob: sparse local data -> high local variance -> the
-        // global posterior dominates the pool. Rich local data ->
-        // low local variance -> local dominates. Reduces to the
-        // global GP when no per-image GP exists for i, and to the
-        // local GP when global variance is huge (degenerate cold
-        // start). Energy and gradient pool with the same scalar
-        // precision weights.
-        auto useLocal = [&](int i) {
-            return session && i >= 0 &&
-                   i < static_cast<int>(session->image_models.size()) &&
-                   session->image_models[i].gp &&
-                   session->image_models[i].hasEnoughRows(
-                       session->min_per_image_n_train);
+        // Per-image prediction regime. The local GP at image i is the
+        // production surrogate once image i owns enough oracle rows of
+        // its own: the global GP, fit across the whole reaction path,
+        // must compromise its stationary length scale and carries no
+        // usable signal at image i's own stationary point. Three
+        // regimes, keyed on image i's local row count against
+        // min_per_image_n_train:
+        //   - Local  (rows >= min) : image i is resolved by its local
+        //     GP alone; the global posterior is not pooled back in.
+        //   - Pool   (0 < rows < min) : a thin local set is precision-
+        //     weight pooled with the global posterior so it is
+        //     regularised toward the global rather than trusted on its
+        //     own.
+        //   - Global (rows == 0, or no session / per-image GP) : the
+        //     global GP answers. Under one-image-evaluated acquisition
+        //     most images never get a direct oracle call, so this is
+        //     the common case early in a run.
+        enum class PredRegime { Global, Pool, Local };
+        auto regimeAt = [&](int i) -> PredRegime {
+            if (!session || i < 0 ||
+                i >= static_cast<int>(session->image_models.size()) ||
+                !session->image_models[i].gp) {
+                return PredRegime::Global;
+            }
+            const Eigen::Index rows =
+                session->image_models[i].observations.E.rows();
+            if (rows <= 0) return PredRegime::Global;
+            if (rows < static_cast<Eigen::Index>(
+                           session->min_per_image_n_train))
+                return PredRegime::Pool;
+            return PredRegime::Local;
         };
 
         auto predictAt = [&](int i, gpr::Observation& pt) {
-            if (!session || !useLocal(i)) {
+            const PredRegime regime = regimeAt(i);
+            if (regime == PredRegime::Global) {
                 if (session) {
                     auto model = session->acquireGlobalModel();
                     model.gp().calculatePotentialDispatched(pt);
@@ -562,7 +577,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return;
             }
-            // Global potential + variance.
+            if (regime == PredRegime::Local) {
+                auto model = session->acquireImageModel(i);
+                model.gp().calculatePotentialDispatched(pt);
+                return;
+            }
+            // Pool: precision-weighted partial pooling of the global
+            // and local posteriors for a thin local set.
             gpr::Observation pg = pt;
             {
                 auto model = session->acquireGlobalModel();
@@ -573,7 +594,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 auto model = session->acquireGlobalModel();
                 model.gp().calculateVarianceDispatched(vg);
             }
-            // Local potential + variance.
             gpr::Observation pl = pt;
             {
                 auto model = session->acquireImageModel(i);
@@ -611,7 +631,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
         };
         auto varianceAt = [&](int i, gpr::Observation& pt) {
-            if (!session || !useLocal(i)) {
+            const PredRegime regime = regimeAt(i);
+            if (regime == PredRegime::Global) {
                 if (session) {
                     auto model = session->acquireGlobalModel();
                     model.gp().calculateVarianceDispatched(pt);
@@ -620,6 +641,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return;
             }
+            if (regime == PredRegime::Local) {
+                auto model = session->acquireImageModel(i);
+                model.gp().calculateVarianceDispatched(pt);
+                return;
+            }
+            // Pool: precision-weighted variance fusion for a thin
+            // local set, 1/sigma_pooled^2 = 1/sigma_g^2 + 1/sigma_l^2.
             gpr::Observation vg = pt;
             {
                 auto model = session->acquireGlobalModel();
@@ -630,8 +658,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 auto model = session->acquireImageModel(i);
                 model.gp().calculateVarianceDispatched(vl);
             }
-            // Pooled variance under precision-weighted mixing:
-            // 1/sigma_pooled^2 = 1/sigma_g^2 + 1/sigma_l^2.
             const double sg2 = (vg.E.size() > 0 && std::isfinite(vg.E(0, 0)))
                                    ? std::max(std::abs(vg.E(0, 0)), 1e-12)
                                    : std::numeric_limits<double>::infinity();
