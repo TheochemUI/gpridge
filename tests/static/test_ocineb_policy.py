@@ -103,6 +103,20 @@ def test_scoped_parameter_restore_destructor_is_noexcept():
     assert "~ScopedParameterRestore() noexcept" in session_h
 
 
+def test_training_geometry_objective_is_lexically_scoped():
+    header = _read("gpr/ml/GaussianProcessRegression.h")
+    optimize_cpp = _read("gpr/ml/gp/Optimize.cpp")
+    energy_gradient_cpp = _read("gpr/ml/gp/EnergyGradient.cpp")
+
+    assert "TrainingGeometryGuard" not in header
+    assert "current_training_kernel_geometry_" not in header
+    assert "evaluateEnergyAndGradientViaActiveGeometry" not in header
+    assert "evaluateEnergyAndGradientViaActiveGeometry" not in energy_gradient_cpp
+    assert "TrainingGeometryObjective" in optimize_cpp
+    assert "TrainingGeometryObjective geometry_objective" in optimize_cpp
+    assert "&TrainingGeometryObjective::evaluateEnergyAndGradient" in optimize_cpp
+
+
 def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     gpneb_h = _read("gpr/neb/GPNEB.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
