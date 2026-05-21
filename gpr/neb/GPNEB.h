@@ -247,7 +247,7 @@ struct GPNEBConfig {
 namespace detail {
 
 [[nodiscard]] bool shouldActivateClimbingImageFromGpForce(
-    const GPNEBConfig& config, bool ci_active, int outer, double max_gp_force);
+    const GPNEBConfig& config, bool ci_active, int outer, double gp_force);
 
 [[nodiscard]] int selectPhase2OracleImage(int ci_image_idx, int highest_idx,
                                           int num_images);
