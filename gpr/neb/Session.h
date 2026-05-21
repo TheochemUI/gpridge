@@ -78,6 +78,13 @@ struct ActiveLearningSession {
         Eigen::Index materialized_rows = -1;
         Eigen::VectorXd materialized_theta;
 
+        /// Rows of the global ~training_obs~ currently selected into
+        /// ~observations~ -- the EMD k-nearest neighbourhood of this
+        /// image's position. Ascending-sorted so a caller can compare
+        /// it against a freshly computed selection to decide whether
+        /// the neighbourhood membership turned over.
+        std::vector<int> selected_indices;
+
         [[nodiscard]] bool hasEnoughRows(int n_min) const
         {
             return observations.E.rows() >= n_min;
@@ -110,6 +117,16 @@ struct ActiveLearningSession {
     /// bound (CatLearn / MATLAB GPR-dimer convention). Once reached,
     /// the local GP takes over for image-resolved predictions.
     int min_per_image_n_train = 3;
+
+    /// Neighbourhood size for the per-image local GP: image i's local
+    /// training set is the ~per_image_knn~ observations of the global
+    /// ~training_obs~ nearest (EMD) to image i's current position,
+    /// recomputed every outer iteration. Keying the local set on
+    /// geometry rather than on the picker index keeps the per-image
+    /// surrogate tracking the moving chain: an image picks up its
+    /// chain neighbours' oracle calls, and a converged image is no
+    /// longer conditioned on the scattered positions it has left.
+    int per_image_knn = 10;
 
     /// Variance of the hierarchical-Bayes prior on the per-image
     /// log-kernel-parameters: ~log(theta_i) ~ N(log(theta_global),
@@ -219,6 +236,49 @@ struct ActiveLearningSession {
             appendRow(image_models[image_idx].observations, positions, energy,
                       gradient);
         }
+    }
+
+    /// Rebuild image ~i~'s local training set from a geometric
+    /// neighbourhood of the global data: the rows of ~training_obs~
+    /// listed in ~indices~ (the EMD k-nearest observations to image
+    /// ~i~'s current position). Recomputed every outer iteration so
+    /// the per-image surrogate tracks the moving chain rather than an
+    /// index-frozen bucket -- an image picks up its chain neighbours'
+    /// oracle calls, and a converged image stops being conditioned on
+    /// the positions it has left. No-op when ~indices~ already matches
+    /// the slot's selection; otherwise the row set changed, so the
+    /// cached per-image factor is invalidated and the next predict
+    /// refits.
+    void setImageNeighborhood(int i, const std::vector<int>& indices)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        ImageModel& model = image_models[i];
+        if (model.selected_indices == indices) return;
+
+        const Eigen::Index n_sel = static_cast<Eigen::Index>(indices.size());
+        const Eigen::Index D = training_obs.R.cols();
+        gpr::Observation neigh;
+        if (n_sel > 0 && D > 0) {
+            neigh.R.resize(n_sel, D);
+            neigh.E.resize(n_sel, 1);
+            neigh.G.resize(n_sel, D);
+            for (Eigen::Index r = 0; r < n_sel; ++r) {
+                const int src = indices[static_cast<size_t>(r)];
+                if (src < 0 ||
+                    src >= static_cast<int>(training_obs.R.rows())) {
+                    continue;
+                }
+                neigh.R.row(r) = training_obs.R.row(src);
+                neigh.E(r, 0) = training_obs.E(src, 0);
+                neigh.G.row(r) = training_obs.G.row(src);
+            }
+        }
+        model.observations = std::move(neigh);
+        model.selected_indices = indices;
+        // Row set changed: the cached factor and theta are stale even
+        // when the row count is unchanged, so force the next
+        // ensureSingletonForImage to refit.
+        model.materialized_rows = -1;
     }
 
     /// Refit image ~i~'s local GP on its current training data, with
