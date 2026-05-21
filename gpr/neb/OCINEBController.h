@@ -80,8 +80,8 @@ struct OCINEBConfig {
 
     /// MMF step budget N_mmf. This is a safety cap; saddle
     /// convergence and the alignment criterion usually terminate the
-    /// burst first. Default 10.
-    long max_steps = 10;
+    /// burst first. Default 1000.
+    long max_steps = 1000;
 
     /// Stability count kappa (OCI-NEB): consecutive NEB outer iters
     /// the CI image must hold the same index before MMF can fire.
@@ -103,7 +103,7 @@ struct OCINEBConfig {
     /// Per-burst dimer outer-iter cap (passes through to
     /// AtomicDimer's ~num_bigiter~). Matches the N_mmf safety net in
     /// ~max_steps~; the alignment criterion is the real terminator.
-    int dimer_max_phases = 10;
+    int dimer_max_phases = 1000;
 
     /// Per-burst dimer inner-iter cap (passes through to
     /// AtomicDimer's ~num_iter~). Default 25.
@@ -198,14 +198,6 @@ struct OCINEBConfig {
     /// dimer IMSPE history.
     double dimer_imspe_emd_novelty = 1e-3;
 };
-
-namespace detail {
-
-[[nodiscard]] bool shouldKeepMmfRecovery(const OCINEBConfig& cfg,
-                                         MMFStatus status, double pre_force,
-                                         double recovered_force);
-
-}  // namespace detail
 
 /// Stateful controller. Persistent state (current_threshold,
 /// cached_mode, ci_stability_counter, ...) lives across calls so
