@@ -149,6 +149,21 @@ def test_gp_oie_emd_trust_is_outer_clip_not_inner_abort():
     assert "clipImageToOuterTrust" in gpneb_cpp
 
 
+def test_gp_oie_local_gp_requires_direct_image_samples():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    session_h = _read("gpr/neb/Session.h")
+    regime_block = _between(
+        gpneb_cpp,
+        "auto regimeAt = [&](int i) -> PredRegime",
+        "auto predictAt = [&](int i, gpr::Observation& pt)",
+    )
+
+    assert "directObservationCount" in session_h
+    assert "hasEnoughDirectRows" in session_h
+    assert "hasEnoughDirectRows" in regime_block
+    assert "hasEnoughRows" not in regime_block
+
+
 def test_gprn_summary_and_exit_use_global_mpi_state():
     main_neb = _read("main_neb.cpp")
 

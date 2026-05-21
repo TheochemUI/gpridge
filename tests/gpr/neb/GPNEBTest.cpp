@@ -204,6 +204,31 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     EXPECT_EQ(model.selectedIndices()[2], 2);
 }
 
+TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+    model.replaceNeighborhood(makeRows(10, 2),
+                              std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+
+    EXPECT_EQ(model.directObservationCount(), 0);
+    EXPECT_FALSE(model.hasEnoughDirectRows(3));
+
+    Eigen::VectorXd pos(2);
+    Eigen::VectorXd grad(2);
+    pos << 0.25, -0.5;
+    grad << 1.5, -2.0;
+    model.appendObservation(pos, 3.0, grad, 10);
+    model.appendObservation(pos, 4.0, grad, 11);
+
+    EXPECT_EQ(model.directObservationCount(), 2);
+    EXPECT_FALSE(model.hasEnoughDirectRows(3));
+
+    model.appendObservation(pos, 5.0, grad, 12);
+
+    EXPECT_EQ(model.directObservationCount(), 3);
+    EXPECT_TRUE(model.hasEnoughDirectRows(3));
+}
+
 TEST(GPNEBTest, GpRelaxedForceActivatesClimbingImage)
 {
     gpr::neb::GPNEBConfig cfg;
