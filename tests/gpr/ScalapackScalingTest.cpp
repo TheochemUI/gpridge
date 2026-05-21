@@ -1048,6 +1048,103 @@ TEST_F(ScalapackScalingTest,
 #endif
 }
 
+TEST_F(ScalapackScalingTest,
+       ConfiguredBlockSizeFourUsesDistributedScalapackForTrainingGradientAndVariance)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.configure(0, 0);
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(3);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+    params.scalapack_block_size.value = 4;
+    params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+    ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
+
+    const Eigen::VectorXd w =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    double distributed_energy = 0.0;
+    Eigen::VectorXd distributed_gradient;
+    gpr::EnergyAndGradient distributed(distributed_energy,
+                                       distributed_gradient);
+
+    gpr_model.resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, distributed);
+
+    ASSERT_TRUE(std::isfinite(distributed.energy));
+    ASSERT_EQ(distributed.gradient.size(), w.size());
+    ASSERT_TRUE(distributed.gradient.allFinite());
+    EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
+    EXPECT_TRUE(st.has_cached_L());
+    EXPECT_EQ(st.cached_n(), x.rows());
+    EXPECT_GE(gpr_model.distributedTrainingCovarianceAssemblyCallsForTesting(),
+              std::size_t{1});
+
+    double local_energy = 0.0;
+    Eigen::VectorXd local_gradient;
+    gpr::EnergyAndGradient local(local_energy, local_gradient);
+    gpr_model.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+    ASSERT_TRUE(std::isfinite(local.energy));
+    ASSERT_TRUE(local.gradient.allFinite());
+    EXPECT_NEAR(distributed.energy, local.energy, 1e-10);
+    EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1e-10))
+        << "max |gradient diff| = "
+        << (distributed.gradient - local.gradient).cwiseAbs().maxCoeff();
+
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+    gpr_model.setTrainingData(x, x_ind);
+
+    gpr::Observation probe;
+    probe.R = obs_.R.topRows(2);
+    gpr_model.calculateVarianceDispatched(probe);
+    ASSERT_TRUE(probe.E.allFinite());
+    ASSERT_TRUE(probe.G.allFinite());
+    EXPECT_TRUE(st.has_cached_L());
+    EXPECT_EQ(st.cached_n(), x.rows());
+    EXPECT_FALSE(st.has_cached_inv());
+#endif
+}
+
 TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
 {
     buildProblem(6);
