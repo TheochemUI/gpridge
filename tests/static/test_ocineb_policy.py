@@ -114,7 +114,9 @@ def test_training_geometry_objective_is_lexically_scoped():
     assert "evaluateEnergyAndGradientViaActiveGeometry" not in energy_gradient_cpp
     assert "TrainingGeometryObjective" in optimize_cpp
     assert "TrainingGeometryObjective geometry_objective" in optimize_cpp
-    assert "&TrainingGeometryObjective::evaluateEnergyAndGradient" in optimize_cpp
+    assert re.search(
+        r"&TrainingGeometryObjective::\s*evaluateEnergyAndGradient", optimize_cpp
+    )
 
 
 def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():

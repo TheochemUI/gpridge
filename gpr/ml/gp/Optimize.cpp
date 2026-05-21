@@ -24,6 +24,24 @@
 #include "LaplacePosteriorTypes.h"
 
 namespace gpr {
+namespace {
+
+struct TrainingGeometryObjective {
+    GaussianProcessRegression& gp;
+    const TrainingKernelGeometry& geometry;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   EnergyAndGradient& energy_and_gradient)
+    {
+        gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                 energy_and_gradient);
+    }
+};
+
+}  // namespace
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
@@ -525,12 +543,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
 
     // Per-outer-iter training-kernel geometry handle. Built once here and
-    // explicitly passed into the inner sweep via the
-    // evaluateEnergyAndGradientFromGeometry callback so the inner-iter K
-    // assembly skips dist_at + per-pair derivative recompute and applies
-    // theta to the cached per-block unit-lengthscale geometry. The live
-    // evaluateEnergyAndGradient callback handles inputs without a geometry
-    // representation, keeping dispatch at the driver level.
+    // owned by a lexical objective holder so the inner-iter K assembly skips
+    // dist_at + per-pair derivative recompute and applies theta to the
+    // per-block unit-lengthscale geometry. The live evaluateEnergyAndGradient
+    // callback handles inputs without a geometry representation, keeping
+    // dispatch at the driver level.
     TrainingKernelGeometry training_geom;
     const bool training_geom_ready =
         use_training_geometry_handle_ &&
@@ -538,21 +555,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                       training_geom);
 
     if (training_geom_ready) {
-        // Install the geometry handle for the SCG/ADAM inner sweep. The
-        // trampoline evaluateEnergyAndGradientViaActiveGeometry reads this
-        // through current_training_kernel_geometry_ and forwards every call
-        // to evaluateEnergyAndGradientFromGeometry. The guard guarantees
-        // the pointer is non-null for the optimize() body, so the
-        // trampoline's null branch is dead code under correct usage and
-        // not a runtime dispatch.
-        TrainingGeometryGuard scoped_geometry(*this, training_geom);
+        TrainingGeometryObjective geometry_objective{*this, training_geom};
         std::visit(
             [&](auto& _popt) {
                 _popt.optimize(opt_R_matrix, opt_R_indices,
                                opt_energy_and_gradient, parameters_cf,
-                               &gpr::GaussianProcessRegression::
-                                   evaluateEnergyAndGradientViaActiveGeometry,
-                               *this, current_barrier_strength);
+                               &TrainingGeometryObjective::
+                                   evaluateEnergyAndGradient,
+                               geometry_objective, current_barrier_strength);
                 failedOptimizer = _popt.failedOptim;
             },
             popt);

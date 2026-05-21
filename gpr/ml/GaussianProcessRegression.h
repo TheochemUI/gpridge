@@ -257,44 +257,6 @@ public:
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
 
-    // RAII guard installed by the SCG / ADAM driver around opt.optimize().
-    // The trampoline member function below reads the stashed geometry
-    // pointer; the guard guarantees the pointer is non-null for the
-    // duration of the inner sweep, so the trampoline's null-check is a
-    // precondition assertion (never taken when the contract holds) and
-    // not a dispatch branch. The current_training_kernel_geometry_ pointer
-    // is private and is never read from any other code path.
-    class TrainingGeometryGuard {
-    public:
-        TrainingGeometryGuard(GaussianProcessRegression& gp,
-                              const TrainingKernelGeometry& geom)
-            : gp_(gp)
-        {
-            gp_.current_training_kernel_geometry_ = &geom;
-        }
-        ~TrainingGeometryGuard()
-        {
-            gp_.current_training_kernel_geometry_ = nullptr;
-        }
-        TrainingGeometryGuard(const TrainingGeometryGuard&) = delete;
-        TrainingGeometryGuard& operator=(const TrainingGeometryGuard&) = delete;
-
-    private:
-        GaussianProcessRegression& gp_;
-    };
-
-    // Trampoline used as the SCG / ADAM callback pointer-to-member-function.
-    // Precondition: a TrainingGeometryGuard is held by the caller -- the
-    // driver in Optimize.cpp installs one immediately before opt.optimize()
-    // and releases it after. When the contract holds this is a pure forward
-    // to evaluateEnergyAndGradientFromGeometry; the null-branch only fires
-    // on a programming error (unscoped invocation) and falls back to the
-    // live evaluateEnergyAndGradient for safety.
-    void evaluateEnergyAndGradientViaActiveGeometry(
-        const Eigen::VectorXd& w, const EigenMatrix& x,
-        const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
-        EnergyAndGradient& energy_and_gradient);
-
     [[nodiscard]] std::size_t trainingGeometryApplyCallsForTesting() const
     {
         return training_geometry_apply_calls_for_testing_;
@@ -866,6 +828,10 @@ protected:
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,
                                   Eigen::VectorXd& gradient);
+    void evaluateGradientWithGeometry(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, Eigen::VectorXd& gradient,
+        const TrainingKernelGeometry* training_geom);
 
     [[nodiscard]] Eigen::Index covarianceParameterCount() const;
     [[nodiscard]] bool currentThetaIncludesLikelihoodNoise() const noexcept;
@@ -990,7 +956,9 @@ private:
                                       [[maybe_unused]] const EigenMatrix& invC,
                                       CovFunc& cov_func, FieldMatrixd& gdata,
                                       FieldMatrixd& gprior,
-                                      bool serial_per_rank = false);
+                                      bool serial_per_rank = false,
+                                      const TrainingKernelGeometry*
+                                          training_geom = nullptr);
 
     /**
      * @brief Apply covariance function to build the kernel matrix.
@@ -1516,11 +1484,6 @@ private:
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
-    // Stashed by TrainingGeometryGuard for the duration of opt.optimize();
-    // read only by evaluateEnergyAndGradientViaActiveGeometry. No other code
-    // path consults this; the lifetime is bounded lexically by the guard.
-    const TrainingKernelGeometry* current_training_kernel_geometry_ = nullptr;
-
     // Warm-start cache for the INLA mode quasi-Newton loop. Saved at the
     // exit of a successful computeInlaPosteriorMode and reused as the
     // seed (theta + inverse-Hessian) on the next call so the loop
@@ -1628,7 +1591,8 @@ protected:
     bool computeInlaPosteriorMode(const EigenMatrix& x,
                                   const Eigen::VectorXd& x_ind,
                                   const Eigen::VectorXd& y,
-                                  Eigen::VectorXd& theta_mode);
+                                  Eigen::VectorXd& theta_mode,
+                                  const TrainingKernelGeometry* training_geom);
     double evaluateEnergyLocalOnly(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
                                    const Eigen::VectorXd& x_ind,
