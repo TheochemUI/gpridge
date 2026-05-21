@@ -118,6 +118,19 @@ def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     assert "config.outer_iter_hook && session && ci_active" in hook_block
 
 
+def test_ocineb_hook_uses_climbing_neb_force_for_trigger():
+    controller = _read("gpr/neb/OCINEBController.cpp")
+    hook_block = _between(
+        controller,
+        "neb_cfg_with_hook.outer_iter_hook",
+        "auto burst =",
+    )
+
+    assert "path.computeNEBForces();" in hook_block
+    assert "path.nebForce(ci_image_idx).norm()" in hook_block
+    assert "path.image(ci_image_idx).gradient.norm()" not in hook_block
+
+
 def test_gp_oie_ci_activation_uses_gp_relaxed_ci_force():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     activation_block = _between(

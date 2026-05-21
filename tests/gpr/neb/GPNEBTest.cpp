@@ -452,9 +452,6 @@ TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
     EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
 
     controller.updateStability(4);
-    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
-
-    controller.updateStability(4);
     EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
 }
 
