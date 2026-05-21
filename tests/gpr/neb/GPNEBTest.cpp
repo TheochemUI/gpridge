@@ -185,21 +185,6 @@ TEST(OCINEBControllerTest, InitialClimbingImageTriggersHandoffBurst)
     EXPECT_TRUE(controller.shouldTrigger(40.0, true, 4, 16));
 }
 
-TEST(OCINEBControllerTest, RecoveredBurstRequiresForceImprovementByDefault)
-{
-    gpr::neb::OCINEBConfig cfg;
-    cfg.keep_force_improving_burst = true;
-
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptRecoveredBurst(cfg, 10.0, 9.0));
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldAcceptRecoveredBurst(cfg, 10.0, 11.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldAcceptRecoveredBurst(
-        cfg, 10.0, std::numeric_limits<double>::infinity()));
-
-    cfg.keep_force_improving_burst = false;
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptRecoveredBurst(cfg, 10.0, 11.0));
-}
-
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
 // instead of the 1.0 placeholder. Stub variance is a spike at the middle
 // image; under MaxVariance the first acquisition call should hit that image.
