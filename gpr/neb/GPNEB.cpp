@@ -877,6 +877,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         trust.setAtomsConfiguration(atoms_config);
         trust.setDistanceMetric(config.trust_metric);
 
+        // Per-image trust. The predictor at image i is its per-image
+        // GP, fit on image i's own neighbourhood. The outer trust clip
+        // must bound image i to *that* neighbourhood, not to the global
+        // training set: a global trust passes an image that has
+        // wandered next to some other image's data, where image i's
+        // own GP is extrapolating -- garbage gradient, chain runaway.
+        TrustRadius image_trust;
+        image_trust.setAtomsConfiguration(atoms_config);
+        image_trust.setDistanceMetric(config.trust_metric);
+
         // Index of the image the convergence gate last oracled. When
         // the run converges this is the saddle (in Phase 2 it is the
         // latched climbing image), and path.image(converged_worst_idx)
@@ -978,9 +988,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (void)refreshGpPath();
                 double largest_clip = 0.0;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
+                    // Clip image i against its own per-image
+                    // neighbourhood -- the training set of the GP that
+                    // actually predicts at image i. The global set is
+                    // used only when image i has no per-image
+                    // observations yet.
+                    const gpr::Observation* clip_obs = &training_obs;
+                    const gpr::TrustRadius* clip_trust = &trust;
+                    if (session &&
+                        i < static_cast<int>(
+                                session->image_models.size()) &&
+                        session->image_models[i].observations().R.rows() >
+                            0) {
+                        image_trust.setTrainingData(
+                            session->image_models[i].observations().R);
+                        clip_obs = &session->image_models[i].observations();
+                        clip_trust = &image_trust;
+                    }
                     const Eigen::VectorXd before = path.image(i).positions;
                     if (detail::clipImageToOuterTrust(
-                            path.image(i).positions, training_obs, trust,
+                            path.image(i).positions, *clip_obs, *clip_trust,
                             trust_threshold)) {
                         const double delta =
                             (path.image(i).positions - before).norm();
