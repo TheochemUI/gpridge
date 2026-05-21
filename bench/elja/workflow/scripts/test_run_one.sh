@@ -25,6 +25,14 @@ FAKE_PIXI="$TMP/pixi"
     printf '    printf "Barrier energy (eV): 2.26\\n"\n'
     printf '    printf "Converged: yes\\n"\n'
     printf '    ;;\n'
+    printf '  nonconverged)\n'
+    printf '    printf "Elapsed time: 2.00s\\n"\n'
+    printf '    printf "Oracle calls: 4 (neb=4, dimer=0)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 2\\n"\n'
+    printf '    printf "Barrier energy (eV): 3.05\\n"\n'
+    printf '    printf "Converged: no\\n"\n'
+    printf '    exit 2\n'
+    printf '    ;;\n'
     printf '  sleep)\n'
     printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
     printf '    sleep 60\n'
@@ -64,6 +72,15 @@ grep -q '"evals":17' "$SUCCESS_JSON"
 grep -q '"endpoint_eV":2.26' "$SUCCESS_JSON"
 grep -q '"converged":"yes"' "$SUCCESS_JSON"
 grep -q '"outer_iters":16' "$SUCCESS_JSON"
+
+NONCONV_LOG="$TMP/nonconverged.log"
+NONCONV_JSON="$TMP/nonconverged.json"
+run_wrapper nonconverged "$NONCONV_LOG" "$NONCONV_JSON"
+grep -q '"rc":2' "$NONCONV_JSON"
+grep -q '"evals":4' "$NONCONV_JSON"
+grep -q '"endpoint_eV":3.05' "$NONCONV_JSON"
+grep -q '"converged":"no"' "$NONCONV_JSON"
+grep -q '"outer_iters":2' "$NONCONV_JSON"
 
 FAIL_LOG="$TMP/fail.log"
 FAIL_JSON="$TMP/fail.json"
