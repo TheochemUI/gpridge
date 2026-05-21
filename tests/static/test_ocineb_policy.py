@@ -73,7 +73,13 @@ def test_gp_oie_oracle_confirmed_highest_image_can_activate_ci():
     assert "shouldActivateClimbingImageFromOracle" in oracle_force_block
     assert "worst_idx" in oracle_force_block
     assert "path.highestEnergyImageIndex()" in oracle_force_block
-    assert "config.ci_activation_tol" in oracle_force_block
+
+    activation_predicate = _between(
+        gpneb_cpp,
+        "bool shouldActivateClimbingImageFromOracle",
+        "}  // namespace detail",
+    )
+    assert "config.ci_activation_tol" in activation_predicate
 
 
 def test_gprn_summary_and_exit_use_global_mpi_state():
