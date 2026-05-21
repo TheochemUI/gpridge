@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <vector>
 
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
@@ -20,6 +21,20 @@ auto mb_oracle = [](const Eigen::VectorXd& x)
     auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
     return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
 };
+
+gpr::Observation makeRows(int n_rows, int dim)
+{
+    gpr::Observation obs;
+    obs.R.resize(n_rows, dim);
+    obs.E.resize(n_rows, 1);
+    obs.G.resize(n_rows, dim);
+    for (int i = 0; i < n_rows; ++i) {
+        obs.R.row(i).setConstant(static_cast<double>(i));
+        obs.E(i, 0) = static_cast<double>(i);
+        obs.G.row(i).setConstant(-static_cast<double>(i));
+    }
+    return obs;
+}
 
 TEST(GPNEBTest, StandardNEB)
 {
@@ -148,21 +163,21 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
     session.appendObservation(2, pos, 3.0, grad);
 
     ASSERT_EQ(session.training_obs.R.rows(), 1);
-    ASSERT_EQ(session.image_models[2].observations.R.rows(), 1);
-    EXPECT_EQ(session.image_models[0].observations.R.rows(), 0);
-    EXPECT_EQ(session.image_models[1].observations.R.rows(), 0);
-    EXPECT_EQ(session.image_models[3].observations.R.rows(), 0);
+    ASSERT_EQ(session.image_models[2].observations().R.rows(), 1);
+    EXPECT_EQ(session.image_models[0].observations().R.rows(), 0);
+    EXPECT_EQ(session.image_models[1].observations().R.rows(), 0);
+    EXPECT_EQ(session.image_models[3].observations().R.rows(), 0);
 
     session.appendObservation(99, pos, 4.0, grad);
 
     EXPECT_EQ(session.training_obs.R.rows(), 2);
-    EXPECT_EQ(session.image_models[2].observations.R.rows(), 1);
+    EXPECT_EQ(session.image_models[2].observations().R.rows(), 1);
 }
 
-TEST(GPNEBTest, ImageModelMaterializationFollowsRowsAndTheta)
+TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
-    model.observations.E.resize(2, 1);
+    model.replaceNeighborhood(makeRows(2, 2), std::vector<int>{0, 1});
 
     Eigen::VectorXd theta0(2);
     theta0 << 1.0, 2.0;
@@ -176,9 +191,16 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRowsAndTheta)
     EXPECT_TRUE(model.materializedFor(theta0));
     EXPECT_FALSE(model.materializedFor(theta1));
 
-    model.observations.E.conservativeResize(3, 1);
+    Eigen::VectorXd pos(2);
+    Eigen::VectorXd grad(2);
+    pos << 0.25, -0.5;
+    grad << 1.5, -2.0;
+    model.appendObservation(pos, 3.0, grad, 2);
 
     EXPECT_FALSE(model.materializedFor(theta0));
+    EXPECT_EQ(model.observations().E.rows(), 3);
+    ASSERT_EQ(model.selectedIndices().size(), 3U);
+    EXPECT_EQ(model.selectedIndices()[2], 2);
 }
 
 TEST(GPNEBTest, GpRelaxedForceActivatesClimbingImage)
