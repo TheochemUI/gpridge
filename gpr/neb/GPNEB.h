@@ -261,13 +261,9 @@ struct GPNEBConfig {
 
 namespace detail {
 
-[[nodiscard]] double candidateClimbingImageForce(const NEBPath& path,
-                                                 int image_idx);
-
 [[nodiscard]] bool shouldActivateClimbingImageFromOracle(
     const GPNEBConfig& config, bool ci_active, int outer, int worst_idx,
-    int highest_idx, double regular_neb_force,
-    double candidate_climbing_force);
+    int highest_idx, double max_oracle_force);
 
 }  // namespace detail
 
