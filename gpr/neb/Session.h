@@ -412,20 +412,21 @@ struct ActiveLearningSession {
         if (!local_gp) return;
         const gpr::Observation& local_obs = model.observations();
         if (local_obs.R.rows() == 0) return;
-        // Hierarchical-Bayes per-image fit. The local model starts
-        // from the global MAP and optimizes against only the rows for
-        // its image, with a log-parameter prior centered on the
-        // global MAP. This keeps sparse local fits image-specific
-        // without letting small-N hyperparameters drift freely.
+        // No per-image SCG. The local set is a geometric
+        // neighbourhood of an image that may have been oracled many
+        // times at nearly the same geometry, so it carries
+        // near-duplicate rows. A per-image hyperparameter search on
+        // that ill-conditioned covariance drives theta_i to extremes
+        // and the per-image variance blows up -- the chain barrier
+        // then runs away. The local GP instead inherits the global
+        // MAP theta and only conditions on its local rows: the
+        // localisation lives in the data subset, and the shared theta
+        // keeps the local and global predictions consistent at the
+        // neighbourhood boundary.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         local_gp->setHyperparameters(local_obs, atoms_config, true, true,
                                      true);
         if (theta_global.size() > 0) local_gp->setParameters(theta_global);
-        if (theta_global.size() > 0 && per_image_prior_s2_log > 0.0) {
-            local_gp->setHierarchicalPrior(theta_global,
-                                           per_image_prior_s2_log);
-        }
-        local_gp->optimize(local_obs);
         local_gp->updateModelWithFullData(local_obs);
         model.recordMaterialized(theta_global);
         markActiveModel(i);
