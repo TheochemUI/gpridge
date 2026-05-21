@@ -1128,7 +1128,9 @@ TEST_F(ScalapackScalingTest,
     EXPECT_NEAR(distributed.energy, local.energy, 1e-10);
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1e-10))
         << "max |gradient diff| = "
-        << (distributed.gradient - local.gradient).cwiseAbs().maxCoeff();
+        << (distributed.gradient - local.gradient).cwiseAbs().maxCoeff()
+        << "\ndistributed = " << distributed.gradient.transpose()
+        << "\nlocal = " << local.gradient.transpose();
 
     gpr_model.calculateMeanPrediction(y);
     gpr_model.calculatePosteriorMeanPrediction();
