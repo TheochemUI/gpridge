@@ -35,6 +35,9 @@
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gpr/Enums.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "gpr/linalg/ScalapackState.h"
+#endif
 #include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
 #include "laplace/SteinVariational.h"  // for SteinVariationalConfig (POD)
@@ -528,6 +531,10 @@ public:
     void setScalapackBlockSize(int block_size) noexcept
     {
         scalapack_block_size_ = block_size;
+#ifdef GPR_LINALG_SCALAPACK
+        linalg::ScalapackState::instance().configure(scalapack_block_size_,
+                                                     scalapack_nprow_);
+#endif
     }
     [[nodiscard]] int getScalapackBlockSize() const noexcept
     {
@@ -537,6 +544,10 @@ public:
     void setScalapackNprow(int nprow) noexcept
     {
         scalapack_nprow_ = nprow;
+#ifdef GPR_LINALG_SCALAPACK
+        linalg::ScalapackState::instance().configure(scalapack_block_size_,
+                                                     scalapack_nprow_);
+#endif
     }
     [[nodiscard]] int getScalapackNprow() const noexcept
     {

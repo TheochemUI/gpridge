@@ -402,6 +402,8 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.use_psis_deterministic = 1;
     c.use_delta_method = 0;
     c.rff_features = 0;
+    c.scalapack_block_size = 0;
+    c.scalapack_nprow = 0;
     c.hyperparameter_mode = GPR_HOPT_SCG;
     c.max_inner_iter_gp = 50;
     c.inner_conv_tol = 1e-3;
@@ -1178,6 +1180,8 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.use_psis_deterministic = (config->use_psis_deterministic != 0);
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
     neb_cfg.rff_features = config->rff_features;
+    neb_cfg.scalapack_block_size = config->scalapack_block_size;
+    neb_cfg.scalapack_nprow = config->scalapack_nprow;
     neb_cfg.hyperparameter_mode =
         static_cast<gpr::HyperparameterOptimizationMode>(
             config->hyperparameter_mode);
