@@ -121,11 +121,11 @@ def test_gp_oie_ci_activation_uses_gp_relaxed_chain_force():
     assert "max_gp_force < config.ci_activation_tol" in activation_predicate
 
 
-def test_gp_oie_trust_rejection_uses_oracle_fallback():
+def test_gp_oie_gp_min_trap_uses_oracle_fallback():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     fallback_block = _between(
         gpneb_cpp,
-        "if ((gp_min_trap_fallback_needed && !hook_moved_worst) ||",
+        "if (gp_min_trap_fallback_needed && !hook_moved_worst) {",
         "int log_rank = 0;",
     )
 
