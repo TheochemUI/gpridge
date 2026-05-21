@@ -1304,6 +1304,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_inner, max_oracle_force, config.conv_tol,
                     config.inner_conv_tol) ||
                 oracle_fallback_continuation;
+            // CI-image GP fixed-point trap: the climbing image's own GP
+            // NEB force has converged below inner_conv_tol while its
+            // true oracle force stays above conv_tol. This is keyed on
+            // the CI image alone, not on max_inner over the whole
+            // chain -- other images carrying large GP force must not
+            // mask the CI's trap, or the MMF dimer never triggers.
+            const bool ci_gp_min_trap =
+                detail::shouldApplyOracleFallbackForGpMinTrap(
+                    ci_candidate_gp_force, max_oracle_force, config.conv_tol,
+                    config.inner_conv_tol);
             // Variance-gate has a force-convergence override: the
             // oracle force at the worst image dropping below
             // conv_tol is the physics-grounded saddle criterion. If
@@ -1348,8 +1358,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(hook_ci_idx).positions;
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
-                                       hook_converged,
-                                       gp_min_trap_fallback_needed);
+                                       hook_converged, ci_gp_min_trap);
                 hook_moved_worst =
                     hook_ci_idx == worst_idx &&
                     (path.image(hook_ci_idx).positions - hook_positions_before)
