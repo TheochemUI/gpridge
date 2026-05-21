@@ -164,6 +164,13 @@ def test_gp_oie_local_gp_requires_direct_image_samples():
     assert "hasEnoughRows" not in regime_block
 
 
+def test_gp_oie_quickmin_uses_reference_step_scale():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+
+    assert "const double quickmin_dt = 0.1;" in gpneb_cpp
+    assert "const double quickmin_max_step = 0.1;" in gpneb_cpp
+
+
 def test_gprn_summary_and_exit_use_global_mpi_state():
     main_neb = _read("main_neb.cpp")
 
