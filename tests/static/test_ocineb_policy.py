@@ -29,7 +29,7 @@ def test_ocineb_defaults_are_consistent_between_config_and_cli():
         ("long", "ci_stability_count", "mmf_ci_stability", "5"),
         ("double", "angle_tol", "mmf_angle_tol", "0.85"),
         ("int", "dimer_max_phases", "mmf_max_phases", "1000"),
-        ("int", "dimer_max_rot_iter", "mmf_max_rot_iter", "0"),
+        ("int", "dimer_max_rot_iter", "mmf_max_rot_iter", "10"),
         ("bool", "dimer_eval_image1", "mmf_eval_image1", "true"),
     ]
     for ctype, config_field, cli_field, value in expected:
@@ -53,7 +53,7 @@ def test_ocineb_dimer_parameters_keep_tight_active_distance():
     )
 
 
-def test_ocineb_molecular_burst_disables_gp_rotation_by_default():
+def test_ocineb_molecular_burst_uses_configured_gp_rotations():
     header = _read("gpr/neb/OCINEBController.h")
     controller = _read("gpr/neb/OCINEBController.cpp")
     build_params = _between(
@@ -62,7 +62,7 @@ def test_ocineb_molecular_burst_disables_gp_rotation_by_default():
         "bool isRank0",
     )
 
-    assert _has_default(header, "int", "dimer_max_rot_iter", "0")
+    assert _has_default(header, "int", "dimer_max_rot_iter", "10")
     assert (
         "parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;"
         in build_params

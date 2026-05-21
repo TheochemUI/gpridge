@@ -369,6 +369,7 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 
     EXPECT_EQ(cfg.max_steps, 1000);
     EXPECT_EQ(cfg.dimer_max_phases, 1000);
+    EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
 }
 
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
