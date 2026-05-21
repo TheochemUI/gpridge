@@ -157,18 +157,18 @@ struct OCINEBConfig {
     /// 0 disables.
     double perturb_along_tangent = 0.05;
 
-    /// Hard cap on per-burst CI image displacement (Angstroms).
-    /// Disabled by default in the GP-era design: when the dimer
-    /// shares the session GP, the dimer's eigenvalue + alignment
-    /// checks are the principled gates on "did this find a real
-    /// saddle". Capping by Euclidean displacement would discard
-    /// legitimate convergence trajectories that happen to walk
-    /// >0.5 A from the pre-burst CI position (observed on
-    /// baker_02_hcch: dimer walked 0.69 A to a true negative-
-    /// curvature point and was rejected, leaving the chain in a
-    /// non-physical extrapolation regime). Set to a positive
-    /// value to re-enable the cap; negative or 0 disables.
-    double max_burst_displacement = -1.0;
+    /// Hard cap on per-burst CI image displacement, measured in EMD
+    /// (earth-mover) units -- the same metric the dimer's early-stop
+    /// uses. A burst that runs away climbs along the NEB tangent, so
+    /// the eigenvalue and alignment checks stay satisfied and never
+    /// catch it; it does, however, travel far, which an EMD bound
+    /// does catch. Any burst outcome (Helped or recovery) that moves
+    /// the CI more than this from the pre-burst position is rejected
+    /// and the CI is restored. A Euclidean cap was wrong here -- it
+    /// discarded legitimate localized walks while an EMD cap
+    /// separates a localized refine from a run-away. Negative or 0
+    /// disables the cap.
+    double max_burst_displacement = 0.5;
 
     /// Dimer posterior-variance acceptance gate, expressed as a
     /// fraction of the GP signal variance (magnSigma2). When > 0, a
