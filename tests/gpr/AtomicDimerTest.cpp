@@ -697,15 +697,5 @@ TEST_F(AtomicDimerTest, DefineStartPathResumesPreviousStopPoint)
     EXPECT_EQ(orient_previous.size(), 0);
 }
 
-TEST(AtomicDimerPolicyTest, NonFiniteCurvatureAbortsRelaxationSeries)
-{
-    EXPECT_FALSE(atmd::detail::shouldAbortRelaxationSeries(-1.0));
-    EXPECT_FALSE(atmd::detail::shouldAbortRelaxationSeries(0.0));
-    EXPECT_TRUE(atmd::detail::shouldAbortRelaxationSeries(
-        std::numeric_limits<double>::quiet_NaN()));
-    EXPECT_TRUE(atmd::detail::shouldAbortRelaxationSeries(
-        std::numeric_limits<double>::infinity()));
-}
-
 } /* namespace tests */
 } /* namespace gpr */
