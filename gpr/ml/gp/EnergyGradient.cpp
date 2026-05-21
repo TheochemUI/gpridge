@@ -367,33 +367,25 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
         return;
     }
 
-    // The geometry handle covers K(theta) assembly. The dK/dtheta gradient
-    // terms continue through the live block-walk, so both paths share the
-    // same derivative algebra.
+    // The geometry handle covers K(theta) assembly and the SExp dK/dtheta
+    // block walk. Other covariance functions keep the live assembly path.
     is_training_cov_matrix_evaluated = true;
-    evaluateGradient(x, x_ind, y, energy_and_gradient.gradient);
-}
-
-void GaussianProcessRegression::evaluateEnergyAndGradientViaActiveGeometry(
-    const Eigen::VectorXd& w, const EigenMatrix& x,
-    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
-    EnergyAndGradient& energy_and_gradient)
-{
-    if (current_training_kernel_geometry_ == nullptr) {
-        // Contract violation: this trampoline is only meant to be invoked
-        // while the SCG driver holds a TrainingGeometryGuard. Fall back to
-        // the live path so callers still get a well-defined answer.
-        evaluateEnergyAndGradient(w, x, x_ind, y, energy_and_gradient);
-        return;
-    }
-    evaluateEnergyAndGradientFromGeometry(w, *current_training_kernel_geometry_,
-                                          x, x_ind, y, energy_and_gradient);
+    evaluateGradientWithGeometry(x, x_ind, y, energy_and_gradient.gradient,
+                                 &geom);
 }
 
 void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y,
                                                  Eigen::VectorXd& gradient)
+{
+    evaluateGradientWithGeometry(x, x_ind, y, gradient, nullptr);
+}
+
+void GaussianProcessRegression::evaluateGradientWithGeometry(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, Eigen::VectorXd& gradient,
+    const TrainingKernelGeometry* training_geom)
 {
     const bool profile_gradient_split = profile_gradient_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
@@ -480,7 +472,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior,
-                                 /*serial_per_rank=*/false);
+                                 /*serial_per_rank=*/false, training_geom);
     const double const_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(const_start))
@@ -489,7 +481,7 @@ void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
     const auto sexpat_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
                                  gdata, gprior,
-                                 /*serial_per_rank=*/false);
+                                 /*serial_per_rank=*/false, training_geom);
     const double sexpat_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(sexpat_start))

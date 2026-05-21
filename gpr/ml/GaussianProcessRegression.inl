@@ -476,7 +476,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     const EigenMatrix& x, const Eigen::VectorXd& ind_Ddim,
     const Eigen::VectorXd& uDdim, const Eigen::VectorXd& b,
     const EigenMatrix& invC, CovFunc& cov_func, FieldMatrixd& gdata,
-    FieldMatrixd& gprior, bool serial_per_rank)
+    FieldMatrixd& gprior, bool serial_per_rank,
+    const TrainingKernelGeometry* training_geom)
 {
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank) (void)invC;
@@ -507,20 +508,19 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
 
     // dK-from-geometry fast path. Active only for SexpatCF and only when the
-    // SCG/ADAM driver has installed a TrainingGeometryGuard. shared_kernel is
-    // built once per evaluateGradient call and reused across all per-block dK
-    // computations below. When the precondition is unmet (other CovFunc,
-    // serial-per-rank SVGD path with no permutation match, or geometry n
-    // mismatch) we leave grad_geom_active false and fall back to the live
-    // calculateGradOfCovMatrix* calls.
+    // caller supplied a training geometry for this objective evaluation.
+    // shared_kernel is built once per evaluateGradient call and reused across
+    // all per-block dK computations below. When the precondition is unmet
+    // (other CovFunc, serial-per-rank SVGD path with no permutation match, or
+    // geometry n mismatch) we leave grad_geom_active false and fall back to the
+    // live calculateGradOfCovMatrix* calls.
     bool grad_geom_active = false;
     FieldMatrixd grad_geom_shared_kernel;
     [[maybe_unused]] const TrainingKernelGeometry* grad_geom_handle = nullptr;
     if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-        if (!serial_per_rank && current_training_kernel_geometry_ != nullptr &&
-            current_training_kernel_geometry_->valid &&
-            current_training_kernel_geometry_->n == x.rows()) {
-            grad_geom_handle = current_training_kernel_geometry_;
+        if (!serial_per_rank && training_geom != nullptr &&
+            training_geom->valid && training_geom->n == x.rows()) {
+            grad_geom_handle = training_geom;
             const Eigen::VectorXd theta = cov_func.combineParameters();
             if (cov_func.buildSharedKernel(
                     grad_geom_handle->shared_distance_neg_per_pt, theta,
