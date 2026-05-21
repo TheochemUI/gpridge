@@ -847,8 +847,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         for (auto& v: velocities) {
             v = Eigen::VectorXd::Zero(initial.size());
         }
-        const double quickmin_dt = 0.1;
-        const double quickmin_max_step = 0.1;
+        const double quickmin_dt = 0.02;
+        const double quickmin_max_step = 0.04;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
