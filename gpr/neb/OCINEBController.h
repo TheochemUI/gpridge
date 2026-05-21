@@ -228,8 +228,13 @@ public:
 
     /// True iff the trigger conditions are met for the current
     /// NEB state.
+    /// ~trap_detected~ marks a GP fixed-point trap: the inner GP
+    /// relaxation has converged but the true oracle force at the
+    /// climbing image is still above conv_tol. In that state the
+    /// relative threshold never fires (conv_force cannot fall further
+    /// on the surrogate), so the trap is its own trigger path.
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
-                       long numImages) const;
+                       long numImages, bool trap_detected = false) const;
 
     /// Update the stability counter for the current climbing
     /// image. Reset on CI-index change; also invalidates the
