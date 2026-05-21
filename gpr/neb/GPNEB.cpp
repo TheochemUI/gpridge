@@ -190,6 +190,10 @@ void applyConfigToGP(const GPNEBConfig& config,
 {
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     gp.setUncertaintyMode(config.uncertainty_mode);
+    if (config.scalapack_block_size > 0)
+        gp.setScalapackBlockSize(config.scalapack_block_size);
+    if (config.scalapack_nprow > 0)
+        gp.setScalapackNprow(config.scalapack_nprow);
     if (config.uncertainty_mode == gpr::UncertaintyMode::LAPLACE_SLICE) {
         gp.setUsePsisLaplace(config.use_psis_laplace);
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);

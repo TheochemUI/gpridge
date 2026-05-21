@@ -100,6 +100,15 @@ def test_gpneb_applies_laplace_config_to_internal_gp():
     assert "gp.setScalapackNprow(config.scalapack_nprow)" in apply_block
 
 
+def test_gpneb_scalapack_controls_are_bound_in_python():
+    bindings = _read("python/gpr_optim/_core.cpp")
+
+    assert '"scalapack_block_size"' in bindings
+    assert "GPNEBConfig::scalapack_block_size" in bindings
+    assert '"scalapack_nprow"' in bindings
+    assert "GPNEBConfig::scalapack_nprow" in bindings
+
+
 def test_gpneb_gpoie_uses_dispatched_mean_and_variance_paths():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
 

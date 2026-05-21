@@ -93,6 +93,8 @@ TEST(CapiUqDispatch, NebConfigDefaultsUseAdaptiveEmdTrust)
     EXPECT_DOUBLE_EQ(c.trust_delta_explore, 0.35);
     EXPECT_EQ(c.trust_half_life, 50);
     EXPECT_DOUBLE_EQ(c.trust_ratio_at_limit, 0.4);
+    EXPECT_EQ(c.scalapack_block_size, 0);
+    EXPECT_EQ(c.scalapack_nprow, 0);
 }
 
 }  // namespace

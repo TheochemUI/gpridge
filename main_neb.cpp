@@ -118,6 +118,8 @@ struct CliArgs {
     bool use_psis_deterministic = true;         // --use-psis-deterministic
     bool use_delta_method = false;              // --use-delta-method
     int rff_features = 0;                       // --rff-features
+    int scalapack_block_size = 0;               // --scalapack-block-size
+    int scalapack_nprow = 0;                    // --scalapack-nprow
     std::string trust_metric = "emd";           // --trust-metric
     bool use_adaptive_trust = true;             // --use-adaptive-trust
     double trust_radius = 0.5;                  // --trust-radius
@@ -238,6 +240,11 @@ CliArgs parseCli(int argc, char** argv)
             a.use_delta_method = bopt(next("--use-delta-method"));
         else if (std::strcmp(argv[i], "--rff-features") == 0)
             a.rff_features = std::atoi(next("--rff-features"));
+        else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
+            a.scalapack_block_size =
+                std::atoi(next("--scalapack-block-size"));
+        else if (std::strcmp(argv[i], "--scalapack-nprow") == 0)
+            a.scalapack_nprow = std::atoi(next("--scalapack-nprow"));
         else if (std::strcmp(argv[i], "--trust-metric") == 0)
             a.trust_metric = next("--trust-metric");
         else if (std::strcmp(argv[i], "--use-adaptive-trust") == 0)
@@ -423,10 +430,11 @@ DistanceMetricType parseTrustMetric(const std::string& s)
 // Defaults mirror main.cpp lines 487-549.
 #ifdef USE_READCON
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
-makeGpSetup(const char* reactant_path, bool use_prune)
+makeGpSetup(const char* reactant_path, bool use_prune,
+            int scalapack_block_size, int scalapack_nprow)
 {
-    return [reactant_path, use_prune](gpr::InputParameters& params,
-                                      gpr::AtomsConfiguration& atoms) {
+    return [reactant_path, use_prune, scalapack_block_size, scalapack_nprow](
+               gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
         if (!frame) {
@@ -475,6 +483,8 @@ makeGpSetup(const char* reactant_path, bool use_prune)
         params.nprune_vals.value = 4;
         params.prune_threshold.value = 0.5;
         params.rotation_removal_projection_threshold.value = 50000;
+        params.scalapack_block_size.value = scalapack_block_size;
+        params.scalapack_nprow.value = scalapack_nprow;
     };
 }
 #endif
@@ -621,6 +631,8 @@ int main(int argc, char** argv)
     config.use_psis_deterministic = cli.use_psis_deterministic;
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
+    config.scalapack_block_size = cli.scalapack_block_size;
+    config.scalapack_nprow = cli.scalapack_nprow;
     config.hyperparameter_mode =
         parseHyperparameterMode(cli.hyperparameter_mode);
     config.trust_metric = parseTrustMetric(cli.trust_metric);
@@ -638,7 +650,9 @@ int main(int argc, char** argv)
     // shouldn't pay the .con re-load cost.
     if (config.mode == gpr::neb::NEBMode::GP_AIE ||
         config.mode == gpr::neb::NEBMode::GP_OIE) {
-        config.gp_setup = makeGpSetup(cli.reactant_file, cli.use_prune);
+        config.gp_setup =
+            makeGpSetup(cli.reactant_file, cli.use_prune,
+                        cli.scalapack_block_size, cli.scalapack_nprow);
     }
 
     auto t_start = std::chrono::steady_clock::now();

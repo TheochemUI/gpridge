@@ -148,6 +148,8 @@ struct GPNEBConfig {
     bool use_psis_deterministic = true;
     bool use_delta_method = false;
     int rff_features = 0;
+    int scalapack_block_size = 0;
+    int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
     int max_inner_iter_gp = 20;    // GP-OIE inner relaxation steps:
