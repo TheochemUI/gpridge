@@ -1094,6 +1094,8 @@ NB_MODULE(_core, m) {
               &gpr::neb::OCINEBConfig::dimer_max_inner_iter)
       .def_rw("dimer_max_rot_iter",
               &gpr::neb::OCINEBConfig::dimer_max_rot_iter)
+      .def_rw("dimer_eval_image1",
+              &gpr::neb::OCINEBConfig::dimer_eval_image1)
       .def_rw("keep_force_improving_burst",
               &gpr::neb::OCINEBConfig::keep_force_improving_burst)
       .def_rw("perturb_along_tangent",

@@ -81,7 +81,7 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
     parameters.islarge_num_iter.value = 2;
-    parameters.eval_image1.value = 0;
+    parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;
     parameters.load_file.value = "none";
     parameters.save_file.value = "none";
     parameters.debug_level.value = 0;
