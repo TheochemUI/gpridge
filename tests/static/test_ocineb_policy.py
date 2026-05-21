@@ -25,10 +25,10 @@ def test_ocineb_defaults_are_consistent_between_config_and_cli():
     main_neb = _read("main_neb.cpp")
 
     expected = [
-        ("long", "max_steps", "mmf_max_steps", "1000"),
+        ("long", "max_steps", "mmf_max_steps", "10"),
         ("long", "ci_stability_count", "mmf_ci_stability", "5"),
         ("double", "angle_tol", "mmf_angle_tol", "0.85"),
-        ("int", "dimer_max_phases", "mmf_max_phases", "1000"),
+        ("int", "dimer_max_phases", "mmf_max_phases", "10"),
         ("int", "dimer_max_rot_iter", "mmf_max_rot_iter", "0"),
         ("bool", "dimer_eval_image1", "mmf_eval_image1", "true"),
     ]
