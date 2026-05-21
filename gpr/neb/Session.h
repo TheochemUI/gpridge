@@ -180,6 +180,10 @@ struct ActiveLearningSession {
             return direct_observation_count_;
         }
 
+        /// Number of distinct direct-image rows retained after position
+        /// deduplication. Repeated oracle calls at the same geometry do not
+        /// make the local GP eligible because they do not add independent
+        /// conditioning information.
         [[nodiscard]] bool hasEnoughDirectRows(int n_min) const
         {
             return direct_observation_count_ >= n_min;

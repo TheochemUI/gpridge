@@ -214,19 +214,41 @@ TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 
     Eigen::VectorXd pos(2);
+    Eigen::VectorXd pos1(2);
+    Eigen::VectorXd pos2(2);
     Eigen::VectorXd grad(2);
     pos << 0.25, -0.5;
+    pos1 << 0.35, -0.5;
+    pos2 << 0.45, -0.5;
     grad << 1.5, -2.0;
     model.appendObservation(pos, 3.0, grad, 10);
-    model.appendObservation(pos, 4.0, grad, 11);
+    model.appendObservation(pos1, 4.0, grad, 11);
 
     EXPECT_EQ(model.directObservationCount(), 2);
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 
-    model.appendObservation(pos, 5.0, grad, 12);
+    model.appendObservation(pos2, 5.0, grad, 12);
 
     EXPECT_EQ(model.directObservationCount(), 3);
     EXPECT_TRUE(model.hasEnoughDirectRows(3));
+}
+
+TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
+{
+    gpr::neb::ActiveLearningSession::ImageModel model;
+
+    Eigen::VectorXd pos(2);
+    Eigen::VectorXd grad(2);
+    pos << 0.25, -0.5;
+    grad << 1.5, -2.0;
+
+    model.appendObservation(pos, 3.0, grad, 10);
+    model.appendObservation(pos, 4.0, grad, 11);
+    model.appendObservation(pos, 5.0, grad, 12);
+
+    EXPECT_EQ(model.observations().E.rows(), 1);
+    EXPECT_EQ(model.directObservationCount(), 1);
+    EXPECT_FALSE(model.hasEnoughDirectRows(3));
 }
 
 TEST(GPNEBTest, GpRelaxedForceActivatesClimbingImage)
