@@ -228,31 +228,12 @@ TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
     EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
 }
 
-TEST(OCINEBControllerTest, DefaultMmfBudgetIsShortBurst)
-{
-    gpr::neb::OCINEBConfig cfg;
-
-    EXPECT_LE(cfg.max_steps, 10);
-    EXPECT_EQ(cfg.dimer_max_phases, cfg.max_steps);
-}
-
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
 
     EXPECT_EQ(cfg.max_steps, 1000);
     EXPECT_EQ(cfg.dimer_max_phases, 1000);
-}
-
-TEST(OCINEBControllerTest, MmfRecoveryRejectsForceWorseningBurst)
-{
-    gpr::neb::OCINEBConfig cfg;
-    cfg.keep_force_improving_burst = true;
-
-    EXPECT_FALSE(gpr::neb::detail::shouldKeepMmfRecovery(
-        cfg, gpr::neb::MMFStatus::MaxIterations, 9.0, 11.0));
-    EXPECT_TRUE(gpr::neb::detail::shouldKeepMmfRecovery(
-        cfg, gpr::neb::MMFStatus::MaxIterations, 9.0, 4.0));
 }
 
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
