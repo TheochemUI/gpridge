@@ -455,11 +455,9 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
         cov_matrix += C_lik;
     } else {
-        // Fused distributed path: compute both kernels without reduction,
-        // accumulate into cov_matrix, then reduce only to the root rank
-        // which hands the matrix to ScaLAPACK for factorization. Avoids
-        // replicating the dense training covariance on every rank before
-        // immediately redistributing it.
+        // Public dense assembly contract: every rank receives the same
+        // covariance matrix. The direct Cholesky path uses
+        // decomposeCovarianceMatrixScalapack and bypasses this dense API.
         auto& _st = linalg::ScalapackState::instance();
         const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
         _st.initialize(tile_size);
@@ -474,24 +472,13 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         cov_matrix.noalias() += Ktemp;
 
         if (_st.nprocs() > 1) {
-            EigenMatrix root_cov =
-                _st.is_root() ? EigenMatrix::Zero(n, n) : EigenMatrix();
-            MPI_Reduce(cov_matrix.data(),
-                       _st.is_root() ? root_cov.data() : nullptr,
-                       static_cast<int>(cov_matrix.size()), MPI_DOUBLE, MPI_SUM,
-                       0, MPI_COMM_WORLD);
-
-            if (_st.is_root()) {
-                FieldMatrixd C_lik;
-                lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-                root_cov += C_lik;
-                cov_matrix = std::move(root_cov);
-            }
-        } else {
-            FieldMatrixd C_lik;
-            lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-            cov_matrix += C_lik;
+            MPI_Allreduce(MPI_IN_PLACE, cov_matrix.data(),
+                          static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
         }
+        FieldMatrixd C_lik;
+        lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
+        cov_matrix += C_lik;
     }
 #else
     (void)serial_per_rank;
@@ -546,22 +533,13 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     }
     cov_matrix.noalias() += Ktemp;
     if (!serial_per_rank && _st.nprocs() > 1) {
-        EigenMatrix root_cov =
-            _st.is_root() ? EigenMatrix::Zero(n, n) : EigenMatrix();
-        MPI_Reduce(cov_matrix.data(), _st.is_root() ? root_cov.data() : nullptr,
-                   static_cast<int>(cov_matrix.size()), MPI_DOUBLE, MPI_SUM, 0,
-                   MPI_COMM_WORLD);
-        if (_st.is_root()) {
-            FieldMatrixd C_lik;
-            lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-            root_cov += C_lik;
-            cov_matrix = std::move(root_cov);
-        }
-    } else {
-        FieldMatrixd C_lik;
-        lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
-        cov_matrix += C_lik;
+        MPI_Allreduce(MPI_IN_PLACE, cov_matrix.data(),
+                      static_cast<int>(cov_matrix.size()), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
     }
+    FieldMatrixd C_lik;
+    lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
+    cov_matrix += C_lik;
 #else
     (void)serial_per_rank;
     addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind, cov_matrix);
