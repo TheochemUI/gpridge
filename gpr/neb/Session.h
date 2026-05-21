@@ -30,6 +30,7 @@
 #define GPR_NEB_SESSION_H_
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -134,6 +135,16 @@ struct ActiveLearningSession {
             return selected_indices_;
         }
 
+        /// Global ~training_obs~ rows this image was oracled at
+        /// directly -- its own search / climb trajectory. Append-only;
+        /// unlike ~selected_indices_~ it survives ~replaceNeighborhood~
+        /// so the trajectory-aware neighbourhood union can always
+        /// re-include it.
+        [[nodiscard]] const std::vector<int>& directIndices() const
+        {
+            return direct_indices_;
+        }
+
         [[nodiscard]] bool hasEnoughRows(int n_min) const
         {
             return observations_.E.rows() >= n_min;
@@ -156,8 +167,10 @@ struct ActiveLearningSession {
         {
             detail::appendObservationRow(observations_, positions, energy,
                                          gradient);
-            if (global_row_index >= 0)
+            if (global_row_index >= 0) {
                 selected_indices_.push_back(global_row_index);
+                direct_indices_.push_back(global_row_index);
+            }
             ++direct_observation_count_;
             invalidateMaterialization();
         }
@@ -197,6 +210,7 @@ struct ActiveLearningSession {
         gpr::Observation observations_;
         std::unique_ptr<gpr::GaussianProcessRegression> gp_;
         std::vector<int> selected_indices_;
+        std::vector<int> direct_indices_;
         int direct_observation_count_ = 0;
         std::uint64_t observation_revision_ = 0;
         std::uint64_t materialized_revision_ =
@@ -330,21 +344,41 @@ struct ActiveLearningSession {
         }
     }
 
-    /// Rebuild image ~i~'s local training set from a geometric
-    /// neighbourhood of the global data: the rows of ~training_obs~
-    /// listed in ~indices~ (the EMD k-nearest observations to image
-    /// ~i~'s current position). Recomputed every outer iteration so
-    /// the per-image surrogate tracks the moving chain rather than an
-    /// index-frozen bucket -- an image picks up its chain neighbours'
-    /// oracle calls, and a converged image stops being conditioned on
-    /// the positions it has left. No-op when ~indices~ already matches
-    /// the slot's selection; otherwise the row set changed, so the
-    /// cached per-image factor is invalidated and the next predict
-    /// refits.
-    void setImageNeighborhood(int i, const std::vector<int>& indices)
+    /// Rebuild image ~i~'s local training set as the trajectory-aware
+    /// union of two index sets over the global ~training_obs~:
+    ///
+    ///   - ~emd_indices~ :: the EMD k-nearest observations to image
+    ///     ~i~'s current position. Tracks the moving chain so an image
+    ///     picks up its neighbours' oracle calls.
+    ///   - ~model.directIndices()~ :: every row image ~i~ was oracled
+    ///     at directly -- its own search / climb trajectory.
+    ///
+    /// The EMD set alone is a recent spatial cluster: for a climbing
+    /// image it is the last few uphill steps, and a GP fit on that
+    /// extrapolates the ascent without bound. Unioning the image's own
+    /// oracle history keeps the trajectory that bounds the climb.
+    /// Recomputed every outer iteration; a no-op when the union
+    /// already matches the slot's selection, otherwise the row set
+    /// changed and the cached per-image factor is invalidated so the
+    /// next predict refits.
+    void setImageNeighborhood(int i, const std::vector<int>& emd_indices)
     {
         if (i < 0 || i >= static_cast<int>(image_models.size())) return;
         ImageModel& model = image_models[i];
+
+        const int n_train = static_cast<int>(training_obs.R.rows());
+        std::vector<int> indices;
+        indices.reserve(emd_indices.size() + model.directIndices().size());
+        for (int src: emd_indices) {
+            if (src >= 0 && src < n_train) indices.push_back(src);
+        }
+        for (int src: model.directIndices()) {
+            if (src >= 0 && src < n_train) indices.push_back(src);
+        }
+        std::sort(indices.begin(), indices.end());
+        indices.erase(std::unique(indices.begin(), indices.end()),
+                      indices.end());
+
         if (model.selectedIndices() == indices) return;
 
         const Eigen::Index n_sel = static_cast<Eigen::Index>(indices.size());
@@ -356,16 +390,12 @@ struct ActiveLearningSession {
             neigh.G.resize(n_sel, D);
             for (Eigen::Index r = 0; r < n_sel; ++r) {
                 const int src = indices[static_cast<size_t>(r)];
-                if (src < 0 ||
-                    src >= static_cast<int>(training_obs.R.rows())) {
-                    continue;
-                }
                 neigh.R.row(r) = training_obs.R.row(src);
                 neigh.E(r, 0) = training_obs.E(src, 0);
                 neigh.G.row(r) = training_obs.G.row(src);
             }
         }
-        model.replaceNeighborhood(std::move(neigh), indices);
+        model.replaceNeighborhood(std::move(neigh), std::move(indices));
     }
 
     /// Refit image ~i~'s local GP on its current training data, with
