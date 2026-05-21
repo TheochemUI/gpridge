@@ -150,6 +150,8 @@ void AtomicDimer::clear()
     gp_predict_calls_ = 0;
     gp_predict_mean_calls_ = 0;
     gp_predict_variance_calls_ = 0;
+    dedup_rejected_observations_ = 0;
+    consecutive_degenerate_probes_ = 0;
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -1222,8 +1224,53 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     return true;
 }
 
-void AtomicDimer::evaluateAccurateEnergyAndForce(
-    gpr::Observation& obs, pot::PotentialWrapper& general_potential)
+bool AtomicDimer::appendObservationIfEmdDistinct(const gpr::Observation& obs)
+{
+    // First row is always kept: there is nothing to dedup against, and
+    // an empty all_obs would leave the GP without conditioning data.
+    if (all_obs.R.rows() == 0 || obs.R.rows() == 0) {
+        all_obs.append(obs);
+        consecutive_degenerate_probes_ = 0;
+        return true;
+    }
+
+    // Minimum EMD distance from the new row to every existing
+    // observation. dist_emd returns one distance per existing row
+    // (1 x N_obs); the smallest is the distance to the nearest
+    // neighbour. Same metric and call shape as the early-stop
+    // trust-region check isInterAtomicDistanceTooBig.
+    aux::Distance distance;
+    gpr::FieldMatrixd dist;
+    distance.dist_emd(obs.R, all_obs.R, atoms_config, dist);
+
+    const double min_emd =
+        (dist.size() > 0) ? dist.minCoeff()
+                          : std::numeric_limits<double>::infinity();
+    const bool degenerate =
+        std::isfinite(min_emd) && min_emd < emd_dedup_threshold_;
+
+    if (degenerate) {
+        // Near-duplicate of an existing observation: it adds no
+        // conditioning information and would push the GP covariance
+        // toward rank deficiency. Drop it and count it toward the
+        // early-handback criterion.
+        ++dedup_rejected_observations_;
+        ++consecutive_degenerate_probes_;
+        log_man << "EMD dedup: rejected near-duplicate observation (min EMD "
+                << min_emd << " < " << emd_dedup_threshold_
+                << "); consecutive degenerate probes "
+                << consecutive_degenerate_probes_ << ".\n";
+        return false;
+    }
+
+    all_obs.append(obs);
+    consecutive_degenerate_probes_ = 0;
+    return true;
+}
+
+bool AtomicDimer::evaluateAccurateEnergyAndForce(
+    gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+    bool apply_emd_dedup)
 {
     aux::ProblemSetUp problem_setup;
 
@@ -1246,7 +1293,16 @@ void AtomicDimer::evaluateAccurateEnergyAndForce(
         ++accurate_potential_calls_;
     }
     problem_setup.cutOffEnergy(E_zero_level, obs.E);
-    all_obs.append(obs);
+    if (!apply_emd_dedup) {
+        // Structural companion probe (image 1): always appended.
+        all_obs.append(obs);
+        return true;
+    }
+    // EMD dedup at the all_obs entry point: a near-duplicate row makes
+    // the GP covariance singular and per-burst SCG diverge. Reject it
+    // here so the dimer's own hyperparameter optimisation always runs
+    // on an EMD-distinct training set.
+    return appendObservationIfEmdDistinct(obs);
 }
 
 void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
@@ -1365,7 +1421,9 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             }
             updateLocation(orient, middle_point.R, image1.R);
             if (!maybeSkipAccurateViaVariance(image1)) {
-                evaluateAccurateEnergyAndForce(image1, potential);
+                // Structural image-1 companion: never EMD-deduped.
+                evaluateAccurateEnergyAndForce(image1, potential,
+                                               /*apply_emd_dedup=*/false);
             }
         }
     }
@@ -1432,13 +1490,19 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
 
+        // Oracle the midpoint of this phase. A variance-gated skip is
+        // not a degenerate probe (no oracle call was made), so it does
+        // not advance the handback counter; only an actual EMD-rejected
+        // oracle row does.
         if (!maybeSkipAccurateViaVariance(middle_point)) {
             evaluateAccurateEnergyAndForce(middle_point, potential);
         }
         if (evaluate_image1_each_phase_) {
             updateLocation(orient, middle_point.R, image1.R);
             if (!maybeSkipAccurateViaVariance(image1)) {
-                evaluateAccurateEnergyAndForce(image1, potential);
+                // Structural image-1 companion: never EMD-deduped.
+                evaluateAccurateEnergyAndForce(image1, potential,
+                                               /*apply_emd_dedup=*/false);
             }
         }
 
@@ -1461,6 +1525,24 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             log_man << "Final convergence obtained after " << outer_iter + 1
                     << " relaxation phases (total number of image evaluations: "
                     << getNumEvaluations() << ").\n";
+            break;
+        }
+
+        // OCI-NEB degenerate-probe handback. When successive burst
+        // phases keep oracling EMD near-duplicate geometries, the dimer
+        // is re-probing one region without gathering distinct data: the
+        // GP has nothing new to condition on and SCG cannot move theta
+        // usefully. Rather than thrash, abort the burst early and hand
+        // control back to the NEB (the dimer can re-trigger later). This
+        // is a Skipped-equivalent termination, alongside the alignment
+        // and positive-curvature handback criteria; the OCI-NEB
+        // controller restores the pre-burst CI position.
+        if (consecutive_degenerate_probes_ >=
+            kMaxConsecutiveDegenerateProbes) {
+            log_man << "Degenerate-probe handback: " << consecutive_degenerate_probes_
+                    << " consecutive EMD near-duplicate probes after "
+                    << outer_iter + 1
+                    << " phases; aborting burst, handing back to NEB.\n";
             break;
         }
 
@@ -1514,6 +1596,8 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     }
     final_converged_ = false;
     phase_history_.clear();
+    dedup_rejected_observations_ = 0;
+    consecutive_degenerate_probes_ = 0;
 
     gpr::coord::normalizeRow(orient_init, 0);
     middle_point.R = middle_point_init.R;
@@ -1541,7 +1625,10 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     if (max_iter_init_rot.outer > 0) {
         // 3) Evaluate energy E1 and force F1 at R1
         updateLocation(orient, middle_point.R, image1.R);
-        evaluateAccurateEnergyAndForce(image1, general_potential);
+        // Structural image-1 companion for the initial GP model: never
+        // EMD-deduped.
+        evaluateAccurateEnergyAndForce(image1, general_potential,
+                                       /*apply_emd_dedup=*/false);
 
         // 5) Repeat initial rotations until rotational convergence
         performInitialRotations(middle_point, orient, general_potential);
@@ -1550,7 +1637,10 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     if (max_iter_init_rot.outer == 0 &&
         (evaluate_image1_each_phase_ || all_obs.R.rows() < 2)) {
         updateLocation(orient, middle_point.R, image1.R);
-        evaluateAccurateEnergyAndForce(image1, general_potential);
+        // Structural image-1 companion for the initial GP model: never
+        // EMD-deduped.
+        evaluateAccurateEnergyAndForce(image1, general_potential,
+                                       /*apply_emd_dedup=*/false);
         log_man << "Evaluated image 1 of the dimer for the initial GP model.\n";
     }
 

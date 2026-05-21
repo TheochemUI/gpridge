@@ -334,9 +334,27 @@ private:
 
     /**
      * @brief Evaluate accurate energy and force at image 1 of the dimer.
+     *
+     * @param apply_emd_dedup When true (the default, used for the
+     * per-phase midpoint oracle), the freshly oracled row is appended
+     * to ~all_obs~ only if it is EMD-distinct from every existing
+     * observation; a near-duplicate is rejected and counts toward the
+     * degenerate-probe handback. When false, the row is always
+     * appended -- used for the structural image-1 companion probe,
+     * which sits exactly ~dimer_sep~ from the midpoint by construction
+     * and so is a legitimate finite-difference sample rather than a
+     * re-probe of the same region.
+     *
+     * @return True if the freshly oracled row was appended to
+     * ~all_obs~; false if it was rejected as an EMD near-duplicate of
+     * an existing observation (see ~emd_dedup_threshold_~). A rejected
+     * probe contributes no conditioning information to the GP, so the
+     * caller treats a run of rejections as a "GP has nothing new to
+     * learn here" handback signal.
      */
-    void evaluateAccurateEnergyAndForce(
-        gpr::Observation& obs, pot::PotentialWrapper& general_potential);
+    bool evaluateAccurateEnergyAndForce(
+        gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+        bool apply_emd_dedup = true);
 
     /// Variance-gated acquisition helper: checks whether the GPR
     /// posterior variance at obs.R is below variance_accept_tau_, and
@@ -776,6 +794,14 @@ public:
     {
         return imspe_soft_skipped_calls_;
     }
+    /// Number of freshly oracled rows the dimer rejected as EMD
+    /// near-duplicates of an existing observation during ~execute~.
+    /// A degenerate probe carries no conditioning information; a run
+    /// of them is what the early-handback criterion watches.
+    [[nodiscard]] gpr::Index_t getDedupRejectedObservations() const noexcept
+    {
+        return dedup_rejected_observations_;
+    }
     /// Alignment-governed termination tolerance alpha_tol. When > 0,
     /// each outer dimer phase computes alpha = |d.tau| between the
     /// current dimer axis and the axis that initialized the burst.
@@ -836,6 +862,44 @@ private:
     // per-call heap allocations for the probe's R / E / G buffers on
     // the hot dimer path.
     gpr::Observation variance_probe_scratch_;
+
+    // EMD near-duplicate rejection at the all_obs entry point.
+    //
+    // A burst-phase oracle evaluation whose EMD distance
+    // (aux::Distance::dist_emd, the same metric the early-stop trust
+    // region uses) to its nearest existing observation is below
+    // emd_dedup_threshold_ is NOT appended to all_obs: a near-coincident
+    // row adds no conditioning information and drives the GP covariance
+    // toward rank deficiency, which is what makes per-burst SCG
+    // hyperparameter optimisation diverge.
+    //
+    // The threshold is derived from the OCINEB burst early-stop scale
+    // es_threshold (~early_params._threshold~, 0.3 for a localized
+    // refine). A genuine refine step moves on the order of es_threshold;
+    // a probe one decade smaller than that is re-sampling the same
+    // region rather than gathering distinct data. emd_dedup_threshold_
+    // is therefore es_threshold / kEmdDedupFraction, clamped to a small
+    // positive floor so a zero/garbage es_threshold cannot disable the
+    // guard.
+    static constexpr double kEmdDedupFraction = 10.0;
+    static constexpr double kEmdDedupFloor = 1e-4;
+    double emd_dedup_threshold_ = 0.03;
+    gpr::Index_t dedup_rejected_observations_ = 0;
+    // Consecutive EMD-degenerate (deduped) burst probes. Reset to zero
+    // whenever a probe contributes a distinct row. When it reaches
+    // kMaxConsecutiveDegenerateProbes the burst is re-probing one region
+    // without gathering new data ("GP uncertain / nothing to learn
+    // here"); performGPRIterations then aborts the burst early and hands
+    // control back to the NEB, alongside the alignment / positive-
+    // curvature handback criteria.
+    static constexpr gpr::Index_t kMaxConsecutiveDegenerateProbes = 3;
+    gpr::Index_t consecutive_degenerate_probes_ = 0;
+
+    // Append `obs` to all_obs only if it is EMD-distinct from every
+    // existing observation. Returns true on append, false on dedup
+    // rejection. Maintains dedup_rejected_observations_ and
+    // consecutive_degenerate_probes_.
+    bool appendObservationIfEmdDistinct(const gpr::Observation& obs);
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;
