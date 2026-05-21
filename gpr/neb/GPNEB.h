@@ -160,8 +160,8 @@ struct GPNEBConfig {
                                    // surrogate drift before the outer
                                    // trust projection anchors the
                                    // chain to nearby training data
-                                   // (20 steps * 0.1 max_step =
-                                   // 2.0 A movement upper bound).
+                                   // (20 steps * 0.04 max_step =
+                                   // 0.8 A movement upper bound).
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
