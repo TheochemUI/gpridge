@@ -827,6 +827,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config, static_cast<int>(training_obs.R.rows()),
                 config.n_atoms);
 
+            // Refresh each intermediate image's local GP neighbourhood:
+            // the EMD k-nearest global observations to that image's
+            // current position. Recomputed every outer iteration so the
+            // per-image surrogate tracks the moving chain. The global
+            // GP, fit on the whole reaction path, has no usable signal
+            // at an individual image's stationary point; the per-image
+            // GP is the production surrogate, and its training set must
+            // be image i's geometric neighbourhood, not the picker
+            // index it happened to be assigned. setImageNeighborhood is
+            // a no-op when the membership is unchanged, so a per-image
+            // refit fires only when the neighbourhood turns over.
+            if (session) {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const std::vector<int> neigh = trust.kNearestIndices(
+                        path.image(i).positions, session->per_image_knn);
+                    session->setImageNeighborhood(i, neigh);
+                }
+            }
+
             // ---- Inner GP relaxation ------------------------------------
             // Relaxes every intermediate image on the GP mean surface
             // until the max GP NEB-force across the path drops below

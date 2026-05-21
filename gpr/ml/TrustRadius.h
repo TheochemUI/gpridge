@@ -19,6 +19,7 @@
 #define GPR_ML_TRUSTRADIUS_H_
 
 #include <Eigen/Dense>
+#include <vector>
 
 #include "../../backend/Macros.h"
 #include "../Enums.h"
@@ -89,6 +90,23 @@ public:
     Eigen::VectorXd clipToTrust(const Eigen::VectorXd& x_new,
                                 const Eigen::VectorXd& x_ref,
                                 double radius) const;
+
+    /**
+     * @brief Indices of the k training points nearest to x_new.
+     *
+     * Ranks every stored training row by the configured distance
+     * metric (EMD/RMSD/MAX_1D_LOG with an AtomsConfiguration, or the
+     * Euclidean vector norm otherwise) and returns the indices of the
+     * k smallest, sorted ascending so the result is a stable set. The
+     * result has min(k, nTraining()) entries; it is empty when there
+     * is no training data.
+     *
+     * @param x_new Query point
+     * @param k Neighbourhood size
+     * @return Ascending-sorted row indices of the k nearest points
+     */
+    std::vector<int> kNearestIndices(const Eigen::VectorXd& x_new,
+                                     int k) const;
 
     int nTraining() const { return static_cast<int>(R_train_.rows()); }
 
