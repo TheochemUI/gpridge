@@ -37,12 +37,6 @@ class AtomicDimerTest;
 
 namespace atmd {
 
-namespace detail {
-
-[[nodiscard]] bool shouldAbortRelaxationSeries(double curvature);
-
-}  // namespace detail
-
 /**
  * @brief Atomic dimer
  */
