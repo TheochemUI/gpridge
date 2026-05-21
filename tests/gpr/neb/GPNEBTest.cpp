@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../../../gpr/neb/GPNEB.h"
+#include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
 namespace {
@@ -163,6 +164,25 @@ TEST(GPNEBTest, OracleConfirmedActivationRejectsExploreAndInactiveCases)
     cfg.climbing_image = false;
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
         cfg, false, 10, 4, 4, 0.49));
+}
+
+TEST(OCINEBControllerTest, FirstStableClimbingImageTriggersInitialBurst)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    cfg.trigger_force = 0.5;
+    cfg.trigger_factor = 3.0;
+    cfg.ci_stability_count = 1;
+
+    gpr::neb::OCINEBController controller(cfg);
+    controller.initBaseline(10.0);
+    controller.updateStability(4);
+    EXPECT_FALSE(controller.shouldTrigger(40.0, true, 4, 16));
+
+    controller.updateStability(4);
+    controller.updateStability(4);
+    EXPECT_TRUE(controller.shouldTrigger(40.0, true, 4, 16));
 }
 
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
