@@ -70,6 +70,21 @@ def test_ocineb_molecular_burst_disables_gp_rotation_by_default():
     assert "parameters.num_iter_rot_gp.value = 10;" not in build_params
 
 
+def test_ocineb_dimer_gp_attachment_uses_scoped_model_lease():
+    controller = _read("gpr/neb/OCINEBController.cpp")
+    run_block = _between(
+        controller,
+        "MMFRunResult OCINEBController::run",
+        "OCINEBResult runOCINEB",
+    )
+
+    assert "scopedParameterRestore()" in run_block
+    assert "gpr::GaussianProcessRegression* attach_gp" not in run_block
+    assert "gpr::Observation* attach_init_obs" not in run_block
+    assert "theta_snapshot" not in run_block
+    assert "recordMaterialized" not in run_block
+
+
 def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     gpneb_h = _read("gpr/neb/GPNEB.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
