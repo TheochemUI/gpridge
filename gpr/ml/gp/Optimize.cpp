@@ -39,6 +39,16 @@ struct TrainingGeometryObjective {
         gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
                                                  energy_and_gradient);
     }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                               curvature);
+    }
 };
 
 }  // namespace
