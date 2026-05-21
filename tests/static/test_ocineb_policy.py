@@ -94,8 +94,6 @@ def test_gp_oie_oracle_confirmed_highest_image_can_activate_ci():
     )
 
     assert "shouldActivateClimbingImageFromOracle" in oracle_force_block
-    assert "candidate_climbing_force" in oracle_force_block
-    assert "candidateClimbingImageForce" in gpneb_cpp
     assert "worst_idx" in oracle_force_block
     assert "path.highestEnergyImageIndex()" in oracle_force_block
 

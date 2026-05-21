@@ -142,7 +142,7 @@ TEST(GPNEBTest, OracleConfirmedHighestImageActivatesClimbingImage)
     cfg.ci_activation_tol = 0.5;
 
     EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 4, 4, 0.49, 0.49));
+        cfg, false, 10, 4, 4, 0.49));
 }
 
 TEST(GPNEBTest, OracleConfirmedActivationRejectsExploreAndInactiveCases)
@@ -153,19 +153,17 @@ TEST(GPNEBTest, OracleConfirmedActivationRejectsExploreAndInactiveCases)
     cfg.ci_activation_tol = 0.5;
 
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 9, 4, 4, 0.49, 0.49));
+        cfg, false, 9, 4, 4, 0.49));
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 3, 4, 0.49, 0.49));
+        cfg, false, 10, 3, 4, 0.49));
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 4, 4, 0.5, 0.49));
+        cfg, false, 10, 4, 4, 0.5));
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, true, 10, 4, 4, 0.49, 0.49));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 4, 4, 0.49, 0.5));
+        cfg, true, 10, 4, 4, 0.49));
 
     cfg.climbing_image = false;
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromOracle(
-        cfg, false, 10, 4, 4, 0.49, 0.49));
+        cfg, false, 10, 4, 4, 0.49));
 }
 
 TEST(OCINEBControllerTest, InitialClimbingImageTriggersHandoffBurst)
