@@ -134,6 +134,49 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
+TEST(GPNEBTest, ActiveLearningSessionTracksPerImageDirtyRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_training_obs.resize(4);
+    session.image_gp_dirty.assign(4, false);
+
+    Eigen::VectorXd pos(2);
+    Eigen::VectorXd grad(2);
+    pos << 0.25, -0.5;
+    grad << 1.5, -2.0;
+
+    session.appendObservation(2, pos, 3.0, grad);
+
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    ASSERT_EQ(session.image_training_obs[2].R.rows(), 1);
+    EXPECT_FALSE(session.image_gp_dirty[0]);
+    EXPECT_FALSE(session.image_gp_dirty[1]);
+    EXPECT_TRUE(session.image_gp_dirty[2]);
+    EXPECT_FALSE(session.image_gp_dirty[3]);
+
+    session.appendObservation(99, pos, 4.0, grad);
+
+    EXPECT_EQ(session.training_obs.R.rows(), 2);
+    EXPECT_EQ(session.image_training_obs[2].R.rows(), 1);
+    EXPECT_TRUE(session.image_gp_dirty[2]);
+}
+
+TEST(GPNEBTest, ActiveLearningSessionMarksLocalModelsDirtyAfterGlobalRefit)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_training_obs.resize(3);
+    session.image_gp_dirty.assign(3, false);
+    session.active_singleton_owner = 1;
+
+    session.markImageGPsDirty();
+
+    ASSERT_EQ(session.image_gp_dirty.size(), 3);
+    EXPECT_TRUE(session.image_gp_dirty[0]);
+    EXPECT_TRUE(session.image_gp_dirty[1]);
+    EXPECT_TRUE(session.image_gp_dirty[2]);
+    EXPECT_EQ(session.active_singleton_owner, -1);
+}
+
 TEST(GPNEBTest, GpRelaxedForceActivatesClimbingImage)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -205,6 +248,26 @@ TEST(GPNEBTest, OracleFallbackStepRejectsConvergedForce)
     EXPECT_FALSE(gpr::neb::detail::applyOracleFallbackStep(
         path, 1, projected_force, /*conv_tol=*/0.05, /*max_step=*/0.2));
     EXPECT_TRUE(path.image(1).positions.isApprox(before));
+}
+
+TEST(GPNEBTest, OracleFallbackDecisionRequiresGpFixedPointAndOracleMismatch)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldApplyOracleFallbackForGpMinTrap(
+        /*max_gp_force=*/0.01, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
+        /*inner_conv_tol=*/0.05));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldApplyOracleFallbackForGpMinTrap(
+        /*max_gp_force=*/0.08, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
+        /*inner_conv_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldApplyOracleFallbackForGpMinTrap(
+        /*max_gp_force=*/0.01, /*oracle_force=*/0.04, /*conv_tol=*/0.05,
+        /*inner_conv_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldApplyOracleFallbackForGpMinTrap(
+        /*max_gp_force=*/std::numeric_limits<double>::quiet_NaN(),
+        /*oracle_force=*/0.2, /*conv_tol=*/0.05, /*inner_conv_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldApplyOracleFallbackForGpMinTrap(
+        /*max_gp_force=*/0.01, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
+        /*inner_conv_tol=*/0.0));
 }
 
 TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
