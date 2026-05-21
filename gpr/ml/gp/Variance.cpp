@@ -79,7 +79,7 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 #endif
 
     const bool has_training_factor =
-        R_matrix.rows() > 0 && R_indices.size() > 0 && L.rows() > 0;
+        R_matrix.rows() > 0 && R_indices.size() > 0;
     if (!has_training_factor) {
         VarEG_R = V;
     } else {
