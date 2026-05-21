@@ -61,6 +61,15 @@ struct MMFRunResult {
     double alignment = 0.0;
 };
 
+namespace detail {
+
+[[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
+                                           double recovery_force,
+                                           double recovery_displacement,
+                                           double max_displacement);
+
+}  // namespace detail
+
 /// OCINEB controller config. All fields match the eOn
 /// ~OCINEBController::Config~ shape so existing parameter
 /// sweeps over there transfer.
