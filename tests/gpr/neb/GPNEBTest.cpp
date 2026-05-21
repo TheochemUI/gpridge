@@ -173,6 +173,40 @@ TEST(GPNEBTest, Phase2OracleImageStaysOnLatchedClimbingImage)
               3);
 }
 
+TEST(GPNEBTest, OracleFallbackStepFollowsProjectedForce)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << -1.0, 0.0;
+    final_state << 1.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
+
+    const Eigen::VectorXd before = path.image(1).positions;
+    Eigen::VectorXd projected_force(2);
+    projected_force << 3.0, 4.0;
+
+    EXPECT_TRUE(gpr::neb::detail::applyOracleFallbackStep(
+        path, 1, projected_force, /*conv_tol=*/0.1, /*max_step=*/0.2));
+
+    Eigen::VectorXd expected = before + 0.2 * projected_force.normalized();
+    EXPECT_TRUE(path.image(1).positions.isApprox(expected));
+}
+
+TEST(GPNEBTest, OracleFallbackStepRejectsConvergedForce)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << -1.0, 0.0;
+    final_state << 1.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
+
+    const Eigen::VectorXd before = path.image(1).positions;
+    Eigen::VectorXd projected_force(2);
+    projected_force << 0.03, 0.04;
+
+    EXPECT_FALSE(gpr::neb::detail::applyOracleFallbackStep(
+        path, 1, projected_force, /*conv_tol=*/0.05, /*max_step=*/0.2));
+    EXPECT_TRUE(path.image(1).positions.isApprox(before));
+}
+
 TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
 {
     gpr::neb::OCINEBConfig cfg;
