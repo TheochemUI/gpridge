@@ -26,43 +26,15 @@ namespace neb {
 
 namespace detail {
 
-double candidateClimbingImageForce(const NEBPath& path, int image_idx)
-{
-    if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
-        return std::numeric_limits<double>::infinity();
-    }
-
-    Eigen::VectorXd tau = path.tangentAt(image_idx);
-    const Eigen::VectorXd& grad = path.image(image_idx).gradient;
-    if (tau.size() != grad.size() || !tau.allFinite() || !grad.allFinite()) {
-        return std::numeric_limits<double>::infinity();
-    }
-
-    const double tau_norm = tau.norm();
-    if (!std::isfinite(tau_norm) || tau_norm <= 0.0) {
-        return std::numeric_limits<double>::infinity();
-    }
-    tau /= tau_norm;
-
-    const Eigen::VectorXd ci_force = -grad + 2.0 * grad.dot(tau) * tau;
-    const double ci_force_norm = ci_force.norm();
-    return std::isfinite(ci_force_norm)
-               ? ci_force_norm
-               : std::numeric_limits<double>::infinity();
-}
-
 bool shouldActivateClimbingImageFromOracle(
     const GPNEBConfig& config, bool ci_active, int outer, int worst_idx,
-    int highest_idx, double regular_neb_force,
-    double candidate_climbing_force)
+    int highest_idx, double max_oracle_force)
 {
     return config.climbing_image && !ci_active &&
            outer >= config.phase1_min_iter &&
            config.ci_activation_tol > 0.0 && worst_idx > 0 &&
-           worst_idx == highest_idx && std::isfinite(regular_neb_force) &&
-           std::isfinite(candidate_climbing_force) &&
-           regular_neb_force < config.ci_activation_tol &&
-           candidate_climbing_force < config.ci_activation_tol;
+           worst_idx == highest_idx && std::isfinite(max_oracle_force) &&
+           max_oracle_force < config.ci_activation_tol;
 }
 
 }  // namespace detail
@@ -942,19 +914,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
-            // Phase 1 -> Phase 2 (CI activation): the GP-relaxed
-            // regular NEB chain and the force that CI applies to the
-            // highest-energy image must both be below the activation
-            // threshold. The regular NEB norm omits the parallel
-            // gradient component; the candidate CI norm checks the
-            // vector used after the marker is enabled.
-            const int activation_hi_idx = path.highestEnergyImageIndex();
-            const double activation_candidate_climbing_force =
-                detail::candidateClimbingImageForce(path, activation_hi_idx);
-            if (detail::shouldActivateClimbingImageFromOracle(
-                    config, ci_active, outer, activation_hi_idx,
-                    activation_hi_idx, max_inner,
-                    activation_candidate_climbing_force)) {
+            // Phase 1 -> Phase 2 (CI activation): GP-relaxed chain
+            // max NEB force has fallen below the activation
+            // threshold. Mirrors the MATLAB reference
+            // (atomic_GP_NEB_OIE2.m:425, `max(maxF_R) < T_CIon_gp`)
+            // and CatLearn / gprd_zbl, all of which gate on the
+            // chain force, not the predictive variance.
+            // Including the variance gate
+            // (max_chain_var <= unc_convergence) in this activation
+            // criterion is strictly stronger and unsatisfiable when
+            // magnSigma2 pins at its barrier ceiling: CI never
+            // activates, the climbing image never refines, and runs
+            // walk off their outer-iter budget.
+            // phase1_min_iter is kept as a lower bound so degenerate
+            // sparse-data force estimates at iter 0 do not fire the
+            // gate spuriously.
+            if (config.climbing_image && !ci_active &&
+                outer >= config.phase1_min_iter && max_inner > 0.0 &&
+                max_inner < config.ci_activation_tol) {
                 ci_active = true;
                 // Latch the CI image at activation. After Phase 1 the
                 // chain is GP-relaxed; the current highest-energy
@@ -965,7 +942,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // Dynamic reassignment in Phase 2 moves the oracle
                 // pivot around the saddle ridge and prevents any
                 // single image's force from converging.
-                ci_image_idx = activation_hi_idx;
+                ci_image_idx = path.highestEnergyImageIndex();
                 // Set the is_climbing marker once at the transition.
                 // enableClimbingImage clears all flags then sets
                 // is_climbing=true on the current max-E image, which
@@ -1124,12 +1101,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //      criterion).
             path.computeNEBForces();
             double max_oracle_force = path.nebForce(worst_idx).norm();
-            const double candidate_climbing_force =
-                detail::candidateClimbingImageForce(path, worst_idx);
             if (detail::shouldActivateClimbingImageFromOracle(
                     config, ci_active, outer, worst_idx,
-                    path.highestEnergyImageIndex(), max_oracle_force,
-                    candidate_climbing_force)) {
+                    path.highestEnergyImageIndex(), max_oracle_force)) {
                 ci_active = true;
                 ci_image_idx = worst_idx;
                 path.enableClimbingImage();
