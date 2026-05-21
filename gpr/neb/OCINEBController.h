@@ -109,6 +109,13 @@ struct OCINEBConfig {
     /// AtomicDimer's ~num_iter~). Default 25.
     int dimer_max_inner_iter = 25;
 
+    /// GP-surface rotations per dimer translation in an MMF burst.
+    /// Molecular inverse-distance features can give poorly conditioned
+    /// GP curvature at the one-sided dimer probe separation, so the
+    /// OCINEB default translates along the NEB tangent and lets the
+    /// outer oracle/refit loop update the mode.
+    int dimer_max_rot_iter = 0;
+
     /// Keep the dimer's final position when a burst hits the
     /// step cap (MaxIterations) but the final oracle force is
     /// strictly lower than the pre-burst force. The legacy

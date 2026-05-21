@@ -65,6 +65,7 @@ class GPNEB:
         use_sidpp: bool = False,
         sidpp_alpha: float = 0.33,
         use_mmf: bool = False,
+        dimer_max_rot_iter: int = 0,
         dimer_variance_tau_rel: float = 0.0,
         dimer_variance_tau_abs: float = 0.0,
         dimer_imspe_soft_threshold: float = 0.0,
@@ -91,6 +92,7 @@ class GPNEB:
         self.use_sidpp = bool(use_sidpp)
         self.sidpp_alpha = float(sidpp_alpha)
         self.use_mmf = bool(use_mmf)
+        self.dimer_max_rot_iter = int(dimer_max_rot_iter)
         self.dimer_variance_tau_rel = float(dimer_variance_tau_rel)
         self.dimer_variance_tau_abs = float(dimer_variance_tau_abs)
         self.dimer_imspe_soft_threshold = float(dimer_imspe_soft_threshold)
@@ -265,6 +267,7 @@ class GPNEB:
         oci_cfg = OCINEBConfig()
         oci_cfg.use_mmf = bool(self.use_mmf)
         oci_cfg.force_tolerance = float(fmax)
+        oci_cfg.dimer_max_rot_iter = self.dimer_max_rot_iter
         oci_cfg.dimer_variance_tau_rel = self.dimer_variance_tau_rel
         oci_cfg.dimer_variance_tau_abs = self.dimer_variance_tau_abs
         oci_cfg.dimer_imspe_soft_threshold = self.dimer_imspe_soft_threshold
