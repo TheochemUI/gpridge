@@ -86,8 +86,8 @@ struct CliArgs {
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
     bool use_mmf = false;               // --use-mmf
-    double mmf_trigger_force = 0.5;     // --mmf-trigger-force
-    double mmf_trigger_factor = 3.0;    // --mmf-trigger-factor
+    double mmf_trigger_force = 0.0;     // --mmf-trigger-force (0 = off)
+    double mmf_trigger_factor = 0.31;   // --mmf-trigger-factor (lambda_rel)
     long mmf_max_steps = 1000;          // --mmf-max-steps
     long mmf_ci_stability = 5;          // --mmf-ci-stability-count
     double mmf_angle_tol = 0.85;        // --mmf-angle-tol

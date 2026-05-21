@@ -77,15 +77,22 @@ struct OCINEBConfig {
     /// Master switch. False -> ~runOCINEB~ degenerates to bare NEB.
     bool use_mmf = false;
 
-    /// Absolute trigger threshold. If conv_force < trigger_force,
-    /// MMF fires regardless of the adaptive ~current_threshold~.
-    /// Default 0.5 eV/A.
-    double trigger_force = 0.5;
+    /// Absolute trigger override. When > 0, MMF fires as soon as
+    /// conv_force drops below it, bypassing the adaptive
+    /// ~current_threshold~. This is the "static handover" protocol; a
+    /// fixed 0.5 eV/A override triggers the dimer prematurely, so it
+    /// follows the local lowest mode to a saddle off the reaction
+    /// path (OCI-NEB paper, System 01 / HCN). Default 0.0: disabled,
+    /// so the trigger is purely the adaptive relative threshold.
+    double trigger_force = 0.0;
 
-    /// Initial adaptive trigger threshold = trigger_factor *
-    /// baseline_force where baseline_force is the conv_force at
-    /// the first MMF-eligible NEB outer iter. Default 3.0.
-    double trigger_factor = 3.0;
+    /// Relative trigger factor lambda_rel (OCI-NEB). The adaptive
+    /// trigger threshold is ~trigger_factor * baseline_force~, where
+    /// baseline_force is the conv_force at the first MMF-eligible NEB
+    /// outer iter; MMF hands over once the chain has relaxed to this
+    /// fraction of that handover baseline. Default 0.31, the OCI-NEB
+    /// paper optimum.
+    double trigger_factor = 0.31;
 
     /// MMF step budget N_mmf. This is a safety cap; saddle
     /// convergence and the alignment criterion usually terminate the
