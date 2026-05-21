@@ -24,6 +24,21 @@
 namespace gpr {
 namespace neb {
 
+namespace detail {
+
+bool shouldActivateClimbingImageFromOracle(
+    const GPNEBConfig& config, bool ci_active, int outer, int worst_idx,
+    int highest_idx, double max_oracle_force)
+{
+    return config.climbing_image && !ci_active &&
+           outer >= config.phase1_min_iter &&
+           config.ci_activation_tol > 0.0 && worst_idx > 0 &&
+           worst_idx == highest_idx && std::isfinite(max_oracle_force) &&
+           max_oracle_force < config.ci_activation_tol;
+}
+
+}  // namespace detail
+
 namespace {
 
 // Helper: evaluate a set of images in parallel across MPI ranks to avoid
@@ -1086,6 +1101,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //      criterion).
             path.computeNEBForces();
             double max_oracle_force = path.nebForce(worst_idx).norm();
+            if (detail::shouldActivateClimbingImageFromOracle(
+                    config, ci_active, outer, worst_idx,
+                    path.highestEnergyImageIndex(), max_oracle_force)) {
+                ci_active = true;
+                ci_image_idx = worst_idx;
+                path.enableClimbingImage();
+                path.computeNEBForces();
+                max_oracle_force = path.nebForce(worst_idx).norm();
+            }
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
