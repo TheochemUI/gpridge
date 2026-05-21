@@ -243,6 +243,7 @@ private:
     long previousClimbingImage_ = -1;
     long ciStabilityCounter_ = 0;
     long mmf_iterations_used_ = 0;
+    long mmf_bursts_fired_ = 0;
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI
