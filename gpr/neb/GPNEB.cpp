@@ -621,7 +621,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Routing: if the caller supplied an ActiveLearningSession,
         // use its gp / training_obs / atoms_config (shared across NEB
         // + Dimer phases). Otherwise allocate local stack copies and
-        // keep today's behaviour.
+        // run a local, single-phase GP.
         gpr::InputParameters parameters;
         gpr::AtomsConfiguration local_atoms_config;
         gpr::AtomsConfiguration& atoms_config =
@@ -828,10 +828,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // has fitted hyperparams from a previous phase, warm-start
         // instead.
         const bool cold_start = (training_obs.R.rows() <= path.numImages());
-        gp.setHyperparameters(training_obs, atoms_config, cold_start,
-                              cold_start, cold_start);
-        gp.optimize(training_obs);
-        if (session) session->active_singleton_owner = -1;
+        if (session) {
+            session->refitGP(cold_start);
+        } else {
+            gp.setHyperparameters(training_obs, atoms_config, cold_start,
+                                  cold_start, cold_start);
+            gp.optimize(training_obs);
+        }
 
         // Prune state mirrors AtomicDimer's; tightens as the training
         // set grows past start_prune_at_state (doubles each tightening).
@@ -1237,11 +1240,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // climbing-image marker reassignment is correct.
             const bool reinit_hyperparams =
                 (outer < config.num_bigiter_initparam);
-            gp.setHyperparameters(training_obs, atoms_config,
-                                  reinit_hyperparams, reinit_hyperparams,
-                                  reinit_hyperparams);
-            gp.optimize(training_obs);
-            if (session) session->active_singleton_owner = -1;
+            if (session) {
+                session->refitGP(reinit_hyperparams);
+            } else {
+                gp.setHyperparameters(training_obs, atoms_config,
+                                      reinit_hyperparams, reinit_hyperparams,
+                                      reinit_hyperparams);
+                gp.optimize(training_obs);
+            }
 
             // ---- Convergence check (Acq. 2: variance + force) -----------
             //
