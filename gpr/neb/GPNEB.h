@@ -243,7 +243,8 @@ struct GPNEBConfig {
     /// the run.
     using OuterIterHook =
         std::function<void(NEBPath& path, int ci_image_idx, int outer_iter,
-                           ActiveLearningSession& session, bool& converged)>;
+                           ActiveLearningSession& session, bool& converged,
+                           bool trap_detected)>;
     OuterIterHook outer_iter_hook;
 
     /// MMF activation is owned by the installed controller hook. GP-NEB

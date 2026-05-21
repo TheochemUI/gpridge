@@ -158,13 +158,20 @@ void OCINEBController::initBaseline(double baseline_force)
 }
 
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
-                                     long climbingImage, long numImages) const
+                                     long climbingImage, long numImages,
+                                     bool trap_detected) const
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
     if (convForce <= cfg_.force_tolerance) return false;
     if (ciStabilityCounter_ < cfg_.ci_stability_count) return false;
+    // GP fixed-point trap: the inner GP relaxation has converged but
+    // the true oracle force at the climbing image is still above
+    // conv_tol. The chain cannot relax further on the surrogate, so
+    // convForce never falls below the relative threshold and the
+    // standard trigger never fires -- the dimer is the only escape.
+    if (trap_detected) return true;
     return (convForce < current_threshold_ || convForce < cfg_.trigger_force);
 }
 
@@ -560,7 +567,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             NEBPath& path, int ci_image_idx,
                                             int /*outer_iter*/,
                                             ActiveLearningSession& sess,
-                                            bool& converged) {
+                                            bool& converged,
+                                            bool trap_detected) {
         path.computeNEBForces();
         const double conv_force = path.nebForce(ci_image_idx).norm();
 
@@ -575,7 +583,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
         if (!controller->shouldTrigger(
                 conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
-                static_cast<long>(path.numImages() - 2))) {
+                static_cast<long>(path.numImages() - 2), trap_detected)) {
             return;
         }
 
