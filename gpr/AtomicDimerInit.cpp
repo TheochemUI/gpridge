@@ -9,6 +9,8 @@
 //  Created by Maxim Masterov on 16/12/2020.
 //
 
+#include <algorithm>
+
 #include "AtomicDimer.h"
 #include "Enums.h"
 
@@ -102,6 +104,15 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
 
     early_params._dist_metric = parameters.es_dist_metric.value;
     early_params._threshold = parameters.es_threshold.value;
+
+    // EMD near-duplicate rejection threshold for the all_obs entry
+    // point. Derived from the early-stop trust-region scale
+    // es_threshold: a probe one decade (kEmdDedupFraction) smaller than
+    // a genuine refine step is re-sampling the same region. Floored so a
+    // zero or garbage es_threshold cannot silently disable the guard.
+    emd_dedup_threshold_ = std::max(
+        kEmdDedupFloor, early_params._threshold / kEmdDedupFraction);
+
     early_params._use_adaptive_threshold =
         parameters.es_use_adaptive_threshold.value;
     early_params._adaptive_A = parameters.es_adaptive_A.value;
