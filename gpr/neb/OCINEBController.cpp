@@ -143,11 +143,12 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
+    if (!std::isfinite(convForce)) return false;
+    if (convForce <= cfg_.force_tolerance) return false;
+    if (mmf_bursts_fired_ == 0) return true;
     // eOn comparator: > not >=. So ciStabilityCounter has to
     // EXCEED ci_stability_count, not just match.
     if (ciStabilityCounter_ <= cfg_.ci_stability_count) return false;
-    if (convForce <= cfg_.force_tolerance) return false;
-    if (mmf_bursts_fired_ == 0) return true;
     return (convForce < current_threshold_ || convForce < cfg_.trigger_force);
 }
 
