@@ -47,6 +47,18 @@ def test_ocineb_dimer_parameters_keep_tight_active_distance():
     assert "parameters.actdist_fro.value = 30.3;" not in build_params
 
 
+def test_ocineb_molecular_burst_disables_gp_rotation_by_default():
+    controller = _read("gpr/neb/OCINEBController.cpp")
+    build_params = _between(
+        controller,
+        "gpr::InputParameters buildDimerParameters",
+        "bool isRank0",
+    )
+
+    assert "parameters.num_iter_rot_gp.value = 0;" in build_params
+    assert "parameters.num_iter_rot_gp.value = 10;" not in build_params
+
+
 def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     gpneb_h = _read("gpr/neb/GPNEB.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
