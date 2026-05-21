@@ -132,23 +132,6 @@ bool isRank0()
 
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
 
-namespace detail {
-
-bool shouldKeepMmfRecovery(const OCINEBConfig& cfg, MMFStatus status,
-                           double pre_force, double recovered_force)
-{
-    if (status == MMFStatus::Helped) return true;
-    if (status == MMFStatus::PositiveCurvature) return false;
-    if (!std::isfinite(recovered_force)) return false;
-    if (!cfg.keep_force_improving_burst) return true;
-    if (!std::isfinite(pre_force)) {
-        return recovered_force < cfg.force_tolerance;
-    }
-    return recovered_force < pre_force;
-}
-
-}  // namespace detail
-
 void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
@@ -481,19 +464,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
-        const bool keep_recovery = detail::shouldKeepMmfRecovery(
-            cfg_, result.status, pre_force, best_force);
-        if (recov_too_far || best_pos.size() != savedPositions.size() ||
-            !keep_recovery) {
+        if (recov_too_far || best_pos.size() != savedPositions.size()) {
             path.image(ci_image_idx).positions = savedPositions;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = pre_force;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: recovery config "
-                          << "rejected (disp = " << recov_disp
-                          << " A, force " << pre_force << " -> "
-                          << best_force << "), restored CI position"
-                          << std::endl;
+                          << "left the basin (" << recov_disp
+                          << " A), restored CI position" << std::endl;
             }
         } else {
             path.image(ci_image_idx).positions = best_pos;
