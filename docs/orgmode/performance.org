@@ -184,8 +184,8 @@ Set them through the Cap'n Proto/TOML config or the nanobind API:
 | =profileGradientSplit=            | Per-process accumulator timers for =evaluateGradient= (per-cov-function split).                              |
 | =profileDimerTimes=               | Per-process accumulator timers for the dimer outer loop phases.                                              |
 | =logRankBlockCholesky=            | Stderr trace of the distributed rank-block Cholesky append cache: one =[i2fn] append cached_n=... -> n=... count=N= per fast-path fire, one =[i2fn] miss: full pdpotrf at n=...= per fall-through. |
-| =scalapackBlockSize=              | Override BLACS block size (default 64).                                                                       |
-| =scalapackNprow=                  | Override BLACS process-grid row count. Default is sqrt(P) with a derivative-tile-aware override at P >= 4.    |
+| =scalapackBlockSize=              | Override BLACS block size. A value of 0 uses the caller-selected default; GP training uses the observation tile size unless this parameter is positive. |
+| =scalapackNprow=                  | Override BLACS process-grid row count. A value of 0 uses the largest factor not exceeding =sqrt(P)=.          |
 | =cutlassPluginPath=               | Path to a CUDA/CUTLASS plugin shared library (when =use_cutlass=true=).                                       |
 
 The Schmitz/Chmiela alpha-K contraction is part of the default prediction path
