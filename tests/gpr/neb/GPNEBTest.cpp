@@ -228,6 +228,14 @@ TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
     EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
 }
 
+TEST(OCINEBControllerTest, DefaultMmfBudgetIsShortBurst)
+{
+    gpr::neb::OCINEBConfig cfg;
+
+    EXPECT_LE(cfg.max_steps, 10);
+    EXPECT_EQ(cfg.dimer_max_phases, cfg.max_steps);
+}
+
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
 // instead of the 1.0 placeholder. Stub variance is a spike at the middle
 // image; under MaxVariance the first acquisition call should hit that image.
