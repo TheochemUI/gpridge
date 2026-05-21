@@ -147,6 +147,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     // EXCEED ci_stability_count, not just match.
     if (ciStabilityCounter_ <= cfg_.ci_stability_count) return false;
     if (convForce <= cfg_.force_tolerance) return false;
+    if (mmf_bursts_fired_ == 0) return true;
     return (convForce < current_threshold_ || convForce < cfg_.trigger_force);
 }
 
@@ -288,6 +289,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     dimer.attachExternalGP(attach_gp);
     dimer.initialize(parameters, init_observations, middle_point,
                      init_orient_coord, session.atoms_config);
+    ++mmf_bursts_fired_;
     // OCI-NEB alignment-governed termination. The dimer axis stays
     // aligned with the tangent that seeds the burst; the phase budget
     // is a safety cap.
