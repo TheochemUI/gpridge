@@ -602,9 +602,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             serial_per_rank ? 0 : _mpi_st.local_cols(dk_n);
         int dk_desc[9];
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
+        const Index_t expected_tile_size =
+            static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
+        const bool use_observation_tile_fast_path =
+            !serial_per_rank && hasTrainingPermutation() &&
+            static_cast<Index_t>(_mpi_st.block_size()) == expected_tile_size;
         bool use_cached_inverse_trace = false;
         bool release_cached_inverse_trace = false;
-        if (!serial_per_rank) {
+        if (use_observation_tile_fast_path) {
             const bool had_usable_cached_inverse =
                 _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
             linalg::cache_cholesky_inverse(L);
@@ -664,11 +669,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
-        const Index_t expected_tile_size =
-            static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
-        const bool use_observation_tile_fast_path =
-            !serial_per_rank && hasTrainingPermutation() &&
-            static_cast<Index_t>(_mpi_st.block_size()) == expected_tile_size;
         if (use_observation_tile_fast_path) {
             const Index_t tile_size =
                 static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
