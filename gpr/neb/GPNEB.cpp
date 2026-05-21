@@ -1348,7 +1348,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(hook_ci_idx).positions;
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
-                                       hook_converged);
+                                       hook_converged,
+                                       gp_min_trap_fallback_needed);
                 hook_moved_worst =
                     hook_ci_idx == worst_idx &&
                     (path.image(hook_ci_idx).positions - hook_positions_before)
