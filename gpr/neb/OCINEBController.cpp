@@ -16,6 +16,25 @@
 namespace gpr {
 namespace neb {
 
+namespace detail {
+
+bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
+                             double recovery_displacement,
+                             double max_displacement)
+{
+    if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
+        return false;
+    if (!(recovery_force < pre_force)) return false;
+    if (max_displacement > 0.0 &&
+        (!std::isfinite(recovery_displacement) ||
+         recovery_displacement > max_displacement)) {
+        return false;
+    }
+    return true;
+}
+
+}  // namespace detail
+
 namespace {
 
 /// Build a row-major (1, D) gpr::Coord from an Eigen::VectorXd.
@@ -423,18 +442,19 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             (best_pos.size() == savedPositions.size() && best_pos.size() > 0)
                 ? (best_pos - savedPositions).norm()
                 : 0.0;
-        const bool recov_too_far = (cfg_.max_burst_displacement > 0.0 &&
-                                    recov_disp > cfg_.max_burst_displacement);
+        const bool accept_recovery = detail::shouldAcceptMmfRecovery(
+            pre_force, best_force, recov_disp, cfg_.max_burst_displacement);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
-        if (recov_too_far || best_pos.size() != savedPositions.size()) {
+        if (!accept_recovery || best_pos.size() != savedPositions.size()) {
             path.image(ci_image_idx).positions = savedPositions;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = pre_force;
             if (isRank0()) {
-                std::cout << "[ocineb] burst @ outer hook: recovery config "
-                          << "left the basin (" << recov_disp
+                std::cout << "[ocineb] burst @ outer hook: recovery rejected "
+                          << "(force " << pre_force << " -> " << best_force
+                          << ", displacement " << recov_disp
                           << " A), restored CI position" << std::endl;
             }
         } else {
