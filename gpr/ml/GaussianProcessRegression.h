@@ -720,6 +720,16 @@ public:
     {
         return incremental_cholesky_updates_for_testing_;
     }
+    void resetDistributedTrainingCovarianceAssemblyCallsForTesting()
+        const noexcept
+    {
+        distributed_training_covariance_assemblies_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+    distributedTrainingCovarianceAssemblyCallsForTesting() const noexcept
+    {
+        return distributed_training_covariance_assemblies_for_testing_;
+    }
 
     /// Dispatched predict: routes to calculatePotential (MAP) or
     /// calculatePotentialLaplace based on uncertainty_mode_. This is what
@@ -1492,6 +1502,8 @@ private:
     Eigen::VectorXd incremental_cholesky_signature_;
     bool incremental_cholesky_cache_valid_ = false;
     mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
+    mutable std::size_t
+        distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
     // Stashed by TrainingGeometryGuard for the duration of opt.optimize();
     // read only by evaluateEnergyAndGradientViaActiveGeometry. No other code
