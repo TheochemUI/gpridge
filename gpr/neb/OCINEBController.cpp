@@ -241,140 +241,105 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // per-image attach is the common path. Fall back to the global GP
     // only if the per-image surrogate is missing (sessions that did
     // not call ~initializePerImage~).
-    gpr::GaussianProcessRegression* attach_gp = nullptr;
-    gpr::Observation* attach_init_obs = nullptr;
-    int attach_image_idx = -1;
     const bool per_image_ready =
         ci_image_idx >= 0 &&
         ci_image_idx < static_cast<int>(session.image_models.size()) &&
-        session.image_models[ci_image_idx].gp &&
+        session.image_models[ci_image_idx].gp() &&
         session.image_models[ci_image_idx].hasEnoughRows(
             session.min_per_image_n_train);
-    if (per_image_ready) {
-        auto model = session.acquireImageModel(ci_image_idx);
-        attach_gp = &model.gp();
-        attach_init_obs = &model.observations();
-        attach_image_idx = ci_image_idx;
-    } else {
-        auto model = session.acquireGlobalModel();
-        attach_gp = &model.gp();
-        attach_init_obs = &model.observations();
-        attach_image_idx = -1;
-    }
-
-    gpr::Observation init_observations = *attach_init_obs;
-    const gpr::Index_t pre_burst_count =
-        static_cast<gpr::Index_t>(init_observations.E.rows());
-    gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
-
-    gpr::AtomsConfiguration tmp;
-    gpr::InputParameters parameters =
-        buildDimerParameters(neb_config, cfg_, tmp);
-
-    // Snapshot theta before handing the GP to the dimer. AtomicDimer's
-    // per-rotation-phase refit (~setHyperparameters(all_obs) +
-    // optimize(all_obs)~) re-anchors theta to the burst-clustered
-    // observations. With the per-image attach above the re-anchor
-    // only mutates image ~ci_image_idx~'s local theta -- not the
-    // global -- but we still want to restore so the next OCINEB
-    // burst on this image starts from the same NEB-tuned theta the
-    // chain saw. Keeping the dimer's NEW training rows (physically
-    // meaningful PES samples near the saddle) while restoring theta
-    // and refactorising the per-image L is the same pattern the
-    // shared-GP design used, now scoped to one image instead of
-    // contaminating every chain prediction.
-    const Eigen::VectorXd theta_snapshot = attach_gp->packInlaHyperparameters();
 
     atmd::AtomicDimer dimer;
-    dimer.attachExternalGP(attach_gp);
-    dimer.initialize(parameters, init_observations, middle_point,
-                     init_orient_coord, session.atoms_config);
-    ++mmf_bursts_fired_;
-    // OCI-NEB alignment-governed termination. The dimer axis stays
-    // aligned with the tangent that seeds the burst; the phase budget
-    // is a safety cap.
-    dimer.setAlignmentAbortTol(cfg_.angle_tol);
-    // Posterior-variance acceptance gate + IMSPE soft-skip. The
-    // variance gate is the primary control on dimer oracle traffic:
-    // a dimer outer phase only queries the true potential where the
-    // GP posterior variance exceeds dimer_variance_tau_rel *
-    // magnSigma2 (or the absolute cap dimer_variance_tau_abs).
-    // Without it every dimer outer phase fires an oracle call up to
-    // the phase budget. The IMSPE soft-skip is an optional second
-    // filter: candidates that pass the variance gate are scored over
-    // the dimer's EMD-filtered recent-query ring buffer and low
-    // scores suppress the call. EMD dedup remains the safety net for
-    // genuinely redundant samples.
     {
-        atmd::AtomicDimer::VarianceGateConfig vg =
-            dimer.getVarianceGateConfig();
-        vg.accept_tau = cfg_.dimer_variance_tau_abs;
-        vg.accept_tau_relative = cfg_.dimer_variance_tau_rel;
-        vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
-        vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
-        vg.imspe_emd_novelty_threshold = cfg_.dimer_imspe_emd_novelty;
-        dimer.setVarianceGateConfig(vg);
-    }
-    pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
-    dimer.execute(potential);
+        ActiveLearningSession::ModelLease model = [&]() {
+            if (per_image_ready) {
+                return session.acquireImageModel(ci_image_idx);
+            }
+            return session.acquireGlobalModel();
+        }();
+        auto restore_model = model.scopedParameterRestore();
 
-    result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
-    mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+        gpr::Observation init_observations = model.observations();
+        const gpr::Index_t pre_burst_count =
+            static_cast<gpr::Index_t>(init_observations.E.rows());
+        gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
 
-    // Harvest the dimer's new accurate observations.
-    //
-    // The dimer's ~all_obs~ began as a copy of ~*attach_init_obs~
-    // (rows ~[0, pre_burst_count)~), then grew by the seed row plus
-    // every dimer-driven oracle evaluation. Each new row is a genuine
-    // PES sample, so dual-update them into BOTH the global
-    // ~training_obs~ AND ~image_models[ci_image_idx].observations~ via the
-    // session's ~appendObservation(int image_idx, ...)~ overload.
-    // (When the per-image attach was chosen above, the per-image set
-    // already contains the seed rows; the harvest only appends rows
-    // ~k >= pre_burst_count~, so there is no double-count.) Energies
-    // in ~all_obs.E~ are relative to ~E_zero_level~; add it back to
-    // recover absolute PES energies.
-    {
-        gpr::Coord& dimer_R =
-            dimer.getMidPointCoordForAllObservationPointsRef();
-        gpr::FieldMatrixd& dimer_E =
-            dimer.getEnergyForAllObservationPointsRef();
-        gpr::Coord& dimer_G = dimer.getGradientForAllObservationPointsRef();
-        const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
-        const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
-        const gpr::Index_t n_total = static_cast<gpr::Index_t>(dimer_E.rows());
-        for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
-            Eigen::VectorXd pos(dimer_R.cols());
-            for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
-                pos(j) = dimer_R(k, j);
-            Eigen::VectorXd grad(dimer_G.cols());
-            for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
-                grad(j) = dimer_G(k, j);
-            const double e_abs = dimer_E(k, 0) + e0;
-            session.appendObservation(ci_image_idx, pos, e_abs, grad);
+        gpr::AtomsConfiguration tmp;
+        gpr::InputParameters parameters =
+            buildDimerParameters(neb_config, cfg_, tmp);
+
+        // The lease owns the attached GP handle for the full dimer
+        // execution. AtomicDimer may refit theta against its burst
+        // observations; the scoped restorer reinstalls the entry theta
+        // and refactorizes over the harvested training rows.
+        dimer.attachExternalGP(&model.gp());
+        dimer.initialize(parameters, init_observations, middle_point,
+                         init_orient_coord, session.atoms_config);
+        ++mmf_bursts_fired_;
+        // OCI-NEB alignment-governed termination. The dimer axis stays
+        // aligned with the tangent that seeds the burst; the phase budget
+        // is a safety cap.
+        dimer.setAlignmentAbortTol(cfg_.angle_tol);
+        // Posterior-variance acceptance gate + IMSPE soft-skip. The
+        // variance gate is the primary control on dimer oracle traffic:
+        // a dimer outer phase only queries the true potential where the
+        // GP posterior variance exceeds dimer_variance_tau_rel *
+        // magnSigma2 (or the absolute cap dimer_variance_tau_abs).
+        // Without it every dimer outer phase fires an oracle call up to
+        // the phase budget. The IMSPE soft-skip is an optional second
+        // filter: candidates that pass the variance gate are scored over
+        // the dimer's EMD-filtered recent-query ring buffer and low
+        // scores suppress the call. EMD dedup remains the safety net for
+        // genuinely redundant samples.
+        {
+            atmd::AtomicDimer::VarianceGateConfig vg =
+                dimer.getVarianceGateConfig();
+            vg.accept_tau = cfg_.dimer_variance_tau_abs;
+            vg.accept_tau_relative = cfg_.dimer_variance_tau_rel;
+            vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
+            vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
+            vg.imspe_emd_novelty_threshold = cfg_.dimer_imspe_emd_novelty;
+            dimer.setVarianceGateConfig(vg);
         }
-    }
+        pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+        dimer.execute(potential);
 
-    // Restore theta on the attached GP and refactorise over its
-    // augmented training set. ~setParameters~ updates the covariance /
-    // likelihood kernels in place; ~updateModelWithFullData~ reassembles
-    // ~R_matrix~ from the harvested-augmented data and runs Cholesky,
-    // which repopulates the singleton ~ScalapackState~ cache with the
-    // factor at the new size. Update ~active_singleton_owner~ to
-    // match so the next ~predictAtImage~ / ~varianceAtImage~ honours
-    // the lazy-refactor guard.
-    if (theta_snapshot.size() > 0) {
-        attach_gp->setParameters(theta_snapshot);
-        if (attach_image_idx >= 0) {
-            attach_gp->updateModelWithFullData(
-                session.image_models[ci_image_idx].observations);
-            session.image_models[ci_image_idx].recordMaterialized(
-                theta_snapshot);
-            session.active_singleton_owner = ci_image_idx;
-        } else {
-            attach_gp->updateModelWithFullData(session.training_obs);
-            session.active_singleton_owner = -1;
+        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+        mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+
+        // Harvest the dimer's new accurate observations.
+        //
+        // The dimer's ~all_obs~ began as a copy of the leased
+        // observation set (rows ~[0, pre_burst_count)~), then grew by
+        // the seed row plus every dimer-driven oracle evaluation. Each
+        // new row is a genuine PES sample, so dual-update them into
+        // BOTH the global ~training_obs~ and the CI image's local slot
+        // via the session's ~appendObservation(int image_idx, ...)~
+        // overload. Energies in ~all_obs.E~ are relative to
+        // ~E_zero_level~; add it back to recover absolute PES energies.
+        {
+            gpr::Coord& dimer_R =
+                dimer.getMidPointCoordForAllObservationPointsRef();
+            gpr::FieldMatrixd& dimer_E =
+                dimer.getEnergyForAllObservationPointsRef();
+            gpr::Coord& dimer_G =
+                dimer.getGradientForAllObservationPointsRef();
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            const gpr::Index_t n_total =
+                static_cast<gpr::Index_t>(dimer_E.rows());
+            for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
+                Eigen::VectorXd pos(dimer_R.cols());
+                for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                    pos(j) = dimer_R(k, j);
+                Eigen::VectorXd grad(dimer_G.cols());
+                for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                    grad(j) = dimer_G(k, j);
+                const double e_abs = dimer_E(k, 0) + e0;
+                session.appendObservation(ci_image_idx, pos, e_abs, grad);
+            }
         }
+
+        restore_model.restore();
     }
 
     // ---- Recovery configuration from the dimer trajectory history --
@@ -531,14 +496,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // another ci_stability_count consecutive iters.
     ciStabilityCounter_ = 0;
 
-    // No post-burst cache rescue needed: the dimer ran on
-    // ~session.gp~ directly (see ~attachExternalGP~ above), so every
-    // ~setHyperparameters~ / ~optimize~ / Cholesky inside the dimer
-    // already targeted the singleton ~ScalapackState~ cache that the
-    // next NEB outer iter will read. ~session.gp~'s ~R_matrix~ /
-    // ~a~ / dense-L bookkeeping is exactly what the dimer left
-    // behind on its final iter, which matches the harvested
-    // ~session.training_obs~.
+    // The dimer model lease restores the entry theta and refactorizes
+    // the attached global or per-image model over the harvested rows.
+    // The session's active-owner marker matches the singleton factor
+    // consumed by prediction dispatch.
 
     return result;
 }

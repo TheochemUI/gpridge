@@ -608,7 +608,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // branch.
             session->initializePerImage(path.numImages());
             for (auto& model: session->image_models) {
-                if (model.gp) applyConfigToGP(config, *model.gp);
+                if (auto* local_gp = model.gp())
+                    applyConfigToGP(config, *local_gp);
             }
         } else {
             config.gp_setup(parameters, local_atoms_config);
@@ -638,11 +639,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         auto regimeAt = [&](int i) -> PredRegime {
             if (!session || i < 0 ||
                 i >= static_cast<int>(session->image_models.size()) ||
-                !session->image_models[i].gp) {
+                !session->image_models[i].gp()) {
                 return PredRegime::Global;
             }
             const Eigen::Index rows =
-                session->image_models[i].observations.E.rows();
+                session->image_models[i].observations().E.rows();
             if (rows <= 0) return PredRegime::Global;
             if (rows < static_cast<Eigen::Index>(
                            session->min_per_image_n_train))
