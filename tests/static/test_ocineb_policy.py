@@ -85,6 +85,24 @@ def test_ocineb_dimer_gp_attachment_uses_scoped_model_lease():
     assert "recordMaterialized" not in run_block
 
 
+def test_active_learning_session_hides_factor_owner_behind_leases():
+    session_h = _read("gpr/neb/Session.h")
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+
+    assert "active_singleton_owner" not in session_h
+    assert "session->active_singleton_owner" not in gpneb_cpp
+    assert "active_model_owner_" in session_h
+    assert re.search(r"private:\s+int active_model_owner_", session_h)
+    assert "session->refitGP(" in gpneb_cpp
+
+
+def test_scoped_parameter_restore_destructor_is_noexcept():
+    session_h = _read("gpr/neb/Session.h")
+
+    assert "~ScopedParameterRestore() noexcept(false)" not in session_h
+    assert "~ScopedParameterRestore() noexcept" in session_h
+
+
 def test_gpneb_does_not_pre_gate_ocineb_hook_on_legacy_force_threshold():
     gpneb_h = _read("gpr/neb/GPNEB.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
