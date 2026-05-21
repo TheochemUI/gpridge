@@ -43,6 +43,15 @@
 
 namespace atmd {
 
+namespace detail {
+
+bool shouldAbortRelaxationSeries(double curvature)
+{
+    return !std::isfinite(curvature);
+}
+
+}  // namespace detail
+
 bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
 {
     return atoms_config.atoms_froz_active.positions.size() > 0 ||
@@ -1418,6 +1427,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
+
+        if (detail::shouldAbortRelaxationSeries(curvature)) {
+            log_man << "Aborting relaxation series after non-finite "
+                       "surrogate curvature.\n";
+            break;
+        }
 
         if (!maybeSkipAccurateViaVariance(middle_point)) {
             evaluateAccurateEnergyAndForce(middle_point, potential);

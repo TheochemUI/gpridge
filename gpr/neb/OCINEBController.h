@@ -199,6 +199,14 @@ struct OCINEBConfig {
     double dimer_imspe_emd_novelty = 1e-3;
 };
 
+namespace detail {
+
+[[nodiscard]] bool shouldAcceptRecoveredBurst(const OCINEBConfig& cfg,
+                                              double pre_force,
+                                              double candidate_force);
+
+}  // namespace detail
+
 /// Stateful controller. Persistent state (current_threshold,
 /// cached_mode, ci_stability_counter, ...) lives across calls so
 /// adaptive logic actually adapts.
