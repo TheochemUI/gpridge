@@ -130,18 +130,6 @@ bool isRank0()
 
 }  // namespace
 
-namespace detail {
-
-bool shouldAcceptRecoveredBurst(const OCINEBConfig& cfg, double pre_force,
-                                double candidate_force)
-{
-    if (!cfg.keep_force_improving_burst) return true;
-    return std::isfinite(pre_force) && std::isfinite(candidate_force) &&
-           candidate_force < pre_force;
-}
-
-}  // namespace detail
-
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
 
 void OCINEBController::initBaseline(double baseline_force)
@@ -474,22 +462,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 : 0.0;
         const bool recov_too_far = (cfg_.max_burst_displacement > 0.0 &&
                                     recov_disp > cfg_.max_burst_displacement);
-        const bool force_improves =
-            detail::shouldAcceptRecoveredBurst(cfg_, pre_force, best_force);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
-        if (recov_too_far || best_pos.size() != savedPositions.size() ||
-            !force_improves) {
+        if (recov_too_far || best_pos.size() != savedPositions.size()) {
             path.image(ci_image_idx).positions = savedPositions;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = pre_force;
             if (isRank0()) {
-                std::cout << "[ocineb] burst @ outer hook: recovery "
-                          << "config rejected (disp " << recov_disp
-                          << " A, force " << pre_force << " -> "
-                          << best_force << "), restored CI position"
-                          << std::endl;
+                std::cout << "[ocineb] burst @ outer hook: recovery config "
+                          << "left the basin (" << recov_disp
+                          << " A), restored CI position" << std::endl;
             }
         } else {
             path.image(ci_image_idx).positions = best_pos;
