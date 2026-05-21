@@ -1025,7 +1025,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // inner relaxations.
             const Eigen::VectorXd worst_positions =
                 path.image(worst_idx).positions;
-            auto [e_oracle, g_oracle] = oracle(worst_positions);
+            const auto oracle_result =
+                parallelEvaluate({worst_positions}, oracle).front();
+            const double e_oracle = oracle_result.energy;
+            const Eigen::VectorXd g_oracle = oracle_result.gradient;
             result.oracle_calls++;
             result.oracle_calls_outer++;
             path.image(worst_idx).energy = e_oracle;
@@ -1197,7 +1200,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // the reported barrier is true-PES.
                 const Eigen::VectorXd saddle_pos =
                     path.image(gp_max_idx).positions;
-                auto [e_saddle, g_saddle] = oracle(saddle_pos);
+                const auto saddle_result =
+                    parallelEvaluate({saddle_pos}, oracle).front();
+                const double e_saddle = saddle_result.energy;
+                const Eigen::VectorXd g_saddle = saddle_result.gradient;
                 result.oracle_calls++;
                 result.oracle_calls_validation++;
                 path.image(gp_max_idx).energy = e_saddle;
