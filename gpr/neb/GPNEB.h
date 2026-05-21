@@ -35,6 +35,8 @@
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
 namespace gpr {
+class TrustRadius;
+
 namespace neb {
 
 /**
@@ -281,6 +283,11 @@ namespace detail {
 bool queuePendingOracleImageAfterFallback(bool fallback_applied, int image_idx,
                                           int num_images,
                                           int& pending_oracle_idx);
+
+[[nodiscard]] bool clipImageToOuterTrust(Eigen::VectorXd& positions,
+                                         const gpr::Observation& training_obs,
+                                         const gpr::TrustRadius& trust,
+                                         double trust_threshold);
 
 [[nodiscard]] bool precisionPoolEnergyGradient(
     double global_energy, const Eigen::VectorXd& global_gradient,
