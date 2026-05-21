@@ -596,6 +596,13 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     const EigenMatrix& x1, const EigenMatrix& x2, const Eigen::VectorXd& x1_ind,
     const Eigen::VectorXd& x2_ind, std::vector<double>& cov_dist, int* desc)
 {
+    if (x1.rows() == 0 || x2.rows() == 0 || x1_ind.size() == 0 ||
+        x2_ind.size() == 0) {
+        cov_dist.clear();
+        if (desc != nullptr) std::fill(desc, desc + 9, 0);
+        return;
+    }
+
     auto& st = linalg::ScalapackState::instance();
     const Index_t obs_tile_size1 =
         static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
