@@ -142,9 +142,9 @@ struct GPNEBConfig {
     // Each knob is forwarded one-to-one onto the freshly built
     // GaussianProcessRegression in the GP-OIE branch (see GPNEB.cpp).
     //
-    // No hidden across-iter cache state on the GP: each outer iter
-    // retrains from scratch on the accumulated training observations
-    // (matches the cache-free post-PR-redesign rule).
+    // Each outer iteration trains from the accumulated observations.
+    // Long-lived state belongs to the active-learning session, while
+    // GP model ownership is scoped by explicit model leases.
     gpr::UncertaintyMode uncertainty_mode = gpr::UncertaintyMode::MAP;
     bool use_psis_laplace = false;
     bool use_psis_deterministic = true;
@@ -156,14 +156,10 @@ struct GPNEBConfig {
         gpr::HyperparameterOptimizationMode::SCG;
     int max_inner_iter_gp = 20;    // GP-OIE inner relaxation steps:
                                    // upper bound on QuickMin steps
-                                   // per outer iter. Both phases
-                                   // typically exit early on the
-                                   // unc gate or trust rejection,
-                                   // so the cap is the safety
-                                   // ceiling that prevents an
-                                   // un-anchored inner loop from
-                                   // drifting the chain far from
-                                   // training in one outer iter
+                                   // per outer iter. The cap bounds
+                                   // surrogate drift before the outer
+                                   // trust projection anchors the
+                                   // chain to nearby training data
                                    // (20 steps * 0.04 max_step =
                                    // 0.8 A movement upper bound).
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
@@ -171,19 +167,6 @@ struct GPNEBConfig {
                                    // inner relaxation does not run
                                    // tighter than the outer
                                    // convergence requires.
-
-    // Inner-loop uncertainty abort gate: break the inner GP
-    // relaxation when max GP posterior variance across the chain
-    // exceeds this threshold. The displacement-based trust radius
-    // catches "stepped too far from a training point"; this gate
-    // catches "stepped into a low-density region where the GP mean
-    // gradient is meaningless". Required for stable convergence on
-    // small training sets where QuickMin can drift between well-
-    // sampled clusters even while staying within trust distance.
-    // Threshold in the same units as `calculateVarianceDispatched`
-    // output (energy variance, eV^2). Default 0.5 eV^2 ~ 0.7 eV std.
-    // Set to a non-positive value to disable.
-    double unc_inner_abort = 0.5;
 
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
     // num_bigiter_initparam: number of outer iters where the GP
@@ -272,10 +255,6 @@ namespace detail {
 [[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
-
-[[nodiscard]] bool shouldApplyTrustRejectionFallback(bool ci_active,
-                                                    int trust_stop_idx,
-                                                    bool oracle_force_ok);
 
 [[nodiscard]] int consumePendingOracleImage(int& pending_oracle_idx,
                                             int num_images);
