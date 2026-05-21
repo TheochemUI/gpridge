@@ -664,14 +664,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #endif
 
 #ifdef GPR_LINALG_SCALAPACK
-        if (!serial_per_rank && hasTrainingPermutation()) {
+        const Index_t expected_tile_size =
+            static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
+        const bool use_observation_tile_fast_path =
+            !serial_per_rank && hasTrainingPermutation() &&
+            static_cast<Index_t>(_mpi_st.block_size()) == expected_tile_size;
+        if (use_observation_tile_fast_path) {
             const Index_t tile_size =
-                static_cast<Index_t>(_mpi_st.block_size());
-            const Index_t expected_tile_size =
                 static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
-            gpr::assertMsg(tile_size == expected_tile_size,
-                           "ScaLAPACK gradient path requires tile-sized "
-                           "observation blocks");
 
             FieldMatrixIdx pair_dims1(1, 1), pair_dims2(1, 1);
             std::vector<Index_t> owned_obs_rows;
@@ -993,7 +993,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                     for (Index_t local_i = 0; local_i < num_rep; ++local_i) {
                         const Index_t global_i = i_start + local_i;
-                        const double alpha_i = b(global_i);
                         for (Index_t local_j = 0; local_j < num_rep;
                              ++local_j) {
                             const Index_t global_j = j_start + local_j;
@@ -1003,11 +1002,15 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                             int perm_i = static_cast<int>(global_i);
                             int perm_j = static_cast<int>(global_j);
+                            Index_t alpha_i_index = global_i;
+                            Index_t alpha_j_index = global_j;
                             if (hasTrainingPermutation()) {
                                 perm_i = static_cast<int>(
                                     training_permutation_.inv_perm[global_i]);
                                 perm_j = static_cast<int>(
                                     training_permutation_.inv_perm[global_j]);
+                                alpha_i_index = static_cast<Index_t>(perm_i);
+                                alpha_j_index = static_cast<Index_t>(perm_j);
                             }
 
                             if (!_mpi_st.owns_global_entry(perm_i, perm_j))
@@ -1018,7 +1021,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 static_cast<Index_t>(perm_j), field_value);
                             if (alpha_k_quadratic.empty())
                                 quad_accum +=
-                                    alpha_i * field_value * b(global_j);
+                                    b(alpha_i_index) * field_value *
+                                    b(alpha_j_index);
                         }
                     }
                 };
