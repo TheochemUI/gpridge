@@ -10,6 +10,7 @@
 
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 
 namespace {
@@ -341,6 +342,42 @@ TEST(GPNEBTest, FallbackQueuesMovedImageForImmediateOracle)
         /*fallback_applied=*/true, /*image_idx=*/0, /*num_images=*/4,
         pending));
     EXPECT_EQ(pending, -1);
+}
+
+TEST(GPNEBTest, OuterTrustClipMovesTowardNearestTrainingPoint)
+{
+    gpr::Observation training;
+    training.R.resize(2, 2);
+    training.R << 0.0, 0.0, 10.0, 0.0;
+
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+
+    Eigen::VectorXd positions(2);
+    positions << 2.0, 0.0;
+
+    EXPECT_TRUE(gpr::neb::detail::clipImageToOuterTrust(
+        positions, training, trust, /*trust_threshold=*/0.5));
+    EXPECT_NEAR(positions(0), 0.475, 1e-12);
+    EXPECT_NEAR(positions(1), 0.0, 1e-12);
+}
+
+TEST(GPNEBTest, OuterTrustClipLeavesTrustedPointUnchanged)
+{
+    gpr::Observation training;
+    training.R.resize(1, 2);
+    training.R << 0.0, 0.0;
+
+    gpr::TrustRadius trust;
+    trust.setTrainingData(training.R);
+
+    Eigen::VectorXd positions(2);
+    positions << 0.2, 0.0;
+    const Eigen::VectorXd before = positions;
+
+    EXPECT_FALSE(gpr::neb::detail::clipImageToOuterTrust(
+        positions, training, trust, /*trust_threshold=*/0.5));
+    EXPECT_TRUE(positions.isApprox(before));
 }
 
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
