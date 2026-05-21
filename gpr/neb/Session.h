@@ -69,6 +69,31 @@ inline void appendObservationRow(gpr::Observation& obs,
     for (Eigen::Index j = 0; j < D; ++j)
         obs.G(k, j) = gradient(j);
 }
+
+/// True when two configurations coincide to ~1e-6 in the coordinate
+/// norm -- far below any meaningful geometric step, far above the
+/// floating-point noise of a restart re-evaluating a stored point.
+/// Duplicate (energy, gradient) rows are pure redundancy for a
+/// gradient-enhanced GP and make its covariance rank-deficient, so
+/// the per-image training set drops them.
+inline bool positionsCoincide(const Eigen::VectorXd& a,
+                              const Eigen::VectorXd& b)
+{
+    if (a.size() != b.size()) return false;
+    return (a - b).squaredNorm() <= 1e-12;
+}
+
+/// True when ~obs~ already holds a row whose position coincides with
+/// ~pos~ (see ~positionsCoincide~).
+inline bool hasPosition(const gpr::Observation& obs,
+                        const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(row, pos)) return true;
+    }
+    return false;
+}
 }  // namespace detail
 
 /// Shared GP + training data state for an active-learning saddle
@@ -165,6 +190,13 @@ struct ActiveLearningSession {
                                const Eigen::VectorXd& gradient,
                                int global_row_index)
         {
+            // Drop a row that repeats a configuration already held: a
+            // dimer burst restarting from a stored stop point
+            // re-oracles the same geometry every phase, and a
+            // duplicate row leaves the per-image covariance
+            // rank-deficient -> non-finite Cholesky factor -> NaN
+            // curvature handed back to the dimer.
+            if (detail::hasPosition(observations_, positions)) return;
             detail::appendObservationRow(observations_, positions, energy,
                                          gradient);
             if (global_row_index >= 0) {
@@ -379,23 +411,43 @@ struct ActiveLearningSession {
         indices.erase(std::unique(indices.begin(), indices.end()),
                       indices.end());
 
-        if (model.selectedIndices() == indices) return;
-
-        const Eigen::Index n_sel = static_cast<Eigen::Index>(indices.size());
+        // Position-dedup: distinct global rows can still sit at the
+        // same configuration (a dimer burst re-oracling a stored stop
+        // point). Keep one row per distinct geometry so the per-image
+        // covariance stays full rank.
         const Eigen::Index D = training_obs.R.cols();
+        std::vector<int> kept;
+        kept.reserve(indices.size());
+        for (int src: indices) {
+            const Eigen::VectorXd pos = training_obs.R.row(src).transpose();
+            bool dup = false;
+            for (int k: kept) {
+                const Eigen::VectorXd kpos =
+                    training_obs.R.row(k).transpose();
+                if (detail::positionsCoincide(pos, kpos)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) kept.push_back(src);
+        }
+
+        if (model.selectedIndices() == kept) return;
+
+        const Eigen::Index n_sel = static_cast<Eigen::Index>(kept.size());
         gpr::Observation neigh;
         if (n_sel > 0 && D > 0) {
             neigh.R.resize(n_sel, D);
             neigh.E.resize(n_sel, 1);
             neigh.G.resize(n_sel, D);
             for (Eigen::Index r = 0; r < n_sel; ++r) {
-                const int src = indices[static_cast<size_t>(r)];
+                const int src = kept[static_cast<size_t>(r)];
                 neigh.R.row(r) = training_obs.R.row(src);
                 neigh.E(r, 0) = training_obs.E(src, 0);
                 neigh.G.row(r) = training_obs.G.row(src);
             }
         }
-        model.replaceNeighborhood(std::move(neigh), std::move(indices));
+        model.replaceNeighborhood(std::move(neigh), std::move(kept));
     }
 
     /// Refit image ~i~'s local GP on its current training data, with
