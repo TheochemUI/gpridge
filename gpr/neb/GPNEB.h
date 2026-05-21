@@ -154,19 +154,25 @@ struct GPNEBConfig {
     int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
-    int max_inner_iter_gp = 20;    // GP-OIE inner relaxation steps:
+    int max_inner_iter_gp = 10;    // GP-OIE inner relaxation steps:
                                    // upper bound on QuickMin steps
                                    // per outer iter. The cap bounds
                                    // surrogate drift before the outer
                                    // trust projection anchors the
                                    // chain to nearby training data
-                                   // (20 steps * 0.04 max_step =
-                                   // 0.8 A movement upper bound).
+                                   // (10 steps * 0.04 max_step =
+                                   // 0.4 A movement upper bound).
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
                                    // tighter than the outer
                                    // convergence requires.
+    double gp_tol_divisor = 3.0;   // GP-OIE adaptive inner tolerance
+                                   // divisor near convergence. Far
+                                   // from convergence the effective
+                                   // divisor relaxes toward 2; the
+                                   // fixed inner_conv_tol remains the
+                                   // lower bound.
 
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
     // num_bigiter_initparam: number of outer iters where the GP
@@ -255,6 +261,9 @@ namespace detail {
 [[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
+
+[[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
+                                         double smallest_oracle_force);
 
 [[nodiscard]] int consumePendingOracleImage(int& pending_oracle_idx,
                                             int num_images);
