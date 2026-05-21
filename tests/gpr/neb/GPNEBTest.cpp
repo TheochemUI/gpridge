@@ -166,6 +166,13 @@ TEST(GPNEBTest, OracleConfirmedActivationRejectsExploreAndInactiveCases)
         cfg, false, 10, 4, 4, 0.49));
 }
 
+TEST(GPNEBTest, Phase2OracleImageStaysOnLatchedClimbingImage)
+{
+    EXPECT_EQ(gpr::neb::detail::selectPhase2OracleImage(
+                  /*ci_image_idx=*/3, /*highest_idx=*/5, /*num_images=*/8),
+              3);
+}
+
 TEST(OCINEBControllerTest, InitialClimbingImageTriggersHandoffBurst)
 {
     gpr::neb::OCINEBConfig cfg;
