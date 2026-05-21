@@ -37,6 +37,14 @@ bool shouldActivateClimbingImageFromOracle(
            max_oracle_force < config.ci_activation_tol;
 }
 
+int selectPhase2OracleImage(int ci_image_idx, int highest_idx, int num_images)
+{
+    if (ci_image_idx > 0 && ci_image_idx < num_images - 1) {
+        return ci_image_idx;
+    }
+    return highest_idx;
+}
+
 }  // namespace detail
 
 namespace {
@@ -965,56 +973,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //     image (use_variance) or max-NEB-force (MAP).
             int worst_idx;
             if (ci_active) {
-                // Phase 2 acquisition: full-chain IMSPE (Sacks 1989 /
-                //   R&W \S 5.4.2 expected-variance-reduction)
-                //     Score(i) = Sum_j K_post(i, j)^2
-                //                / (K_post(i, i) + sigma_n^2)
-                // with K_post computed from the cached distributed
-                // Cholesky (calculateChainPosteriorCovariance). The
-                // previous CI-triplet picker restricted the oracle
-                // to {CI-1, CI, CI+1}; on systems where the chain
-                // had a second-highest-variance image outside the
-                // triplet that image stayed sampled never, so the
-                // GP fit kept dragging CI back to a GP-min trap.
-                // Full-chain IMSPE lets the acquisition reach those
-                // long-range correlated images, which collapses
-                // posterior variance across the whole chain (not
-                // just the saddle pocket) and unblocks Phase 2
-                // convergence. The CI marker itself is reassigned
-                // every outer iter by the climb logic so the
-                // climb-image force gating is unaffected.
-                const int n_im = path.numImages();
-                worst_idx = (ci_image_idx > 0 && ci_image_idx < n_im - 1)
-                                ? ci_image_idx
-                                : path.highestEnergyImageIndex();
-                if (use_variance) {
-                    EigenMatrix chain_pos(n_im - 2,
-                                          path.image(0).positions.size());
-                    for (int i = 1; i < n_im - 1; ++i) {
-                        chain_pos.row(i - 1) =
-                            path.image(i).positions.transpose();
-                    }
-                    EigenMatrix K_post;
-                    gp.calculateChainPosteriorCovariance(chain_pos, K_post);
-                    const double sigma_n_sq = 1e-6;
-                    double best_score =
-                        -std::numeric_limits<double>::infinity();
-                    for (int i = 1; i < n_im - 1; ++i) {
-                        const Eigen::Index ki = i - 1;
-                        const double denom = K_post(ki, ki) + sigma_n_sq;
-                        double s = 0.0;
-                        for (int j = 1; j < n_im - 1; ++j) {
-                            const Eigen::Index kj = j - 1;
-                            const double k_post_ij = K_post(ki, kj);
-                            s += k_post_ij * k_post_ij;
-                        }
-                        const double score = (denom > 0.0) ? s / denom : 0.0;
-                        if (std::isfinite(score) && score > best_score) {
-                            best_score = score;
-                            worst_idx = i;
-                        }
-                    }
-                }
+                // Phase 2 acquisition stays on the latched climbing
+                // image. Oracle samples must accumulate at one image
+                // so the true climbing force can drive the saddle
+                // criterion down.
+                worst_idx = detail::selectPhase2OracleImage(
+                    ci_image_idx, path.highestEnergyImageIndex(),
+                    path.numImages());
             } else if (trust_stop_idx > 0) {
                 worst_idx = trust_stop_idx;
             } else if (use_variance) {
