@@ -471,6 +471,21 @@ TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
     EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
 }
 
+TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/0.8, /*recovery_force=*/0.4,
+        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/0.8, /*recovery_force=*/6.4,
+        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/0.8, /*recovery_force=*/0.4,
+        /*recovery_displacement=*/0.7, /*max_displacement=*/0.5));
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
