@@ -86,8 +86,9 @@ struct GPNEBConfig {
                                         // at NEBPath construction.
     bool climbing_image = true;
     double ci_activation_tol = 0.1;  // climbing image activates once the
-                                     // latest true (oracle) NEB force
-                                     // falls below this (eV/A).
+                                     // max true (oracle) NEB force over
+                                     // the measured band is below this
+                                     // (eV/A).
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
