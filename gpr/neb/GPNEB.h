@@ -263,13 +263,6 @@ namespace detail {
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force);
 
-[[nodiscard]] int consumePendingOracleImage(int& pending_oracle_idx,
-                                            int num_images);
-
-bool queuePendingOracleImageAfterFallback(bool fallback_applied, int image_idx,
-                                          int num_images,
-                                          int& pending_oracle_idx);
-
 [[nodiscard]] bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                                          const gpr::Observation& training_obs,
                                          const gpr::TrustRadius& trust,

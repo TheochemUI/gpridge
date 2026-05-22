@@ -67,27 +67,6 @@ double oieGpInnerTolerance(const GPNEBConfig& config,
     return std::max(floor_tol, smallest_oracle_force / divisor);
 }
 
-int consumePendingOracleImage(int& pending_oracle_idx, int num_images)
-{
-    const int idx = pending_oracle_idx;
-    pending_oracle_idx = -1;
-    if (idx > 0 && idx < num_images - 1) return idx;
-    return -1;
-}
-
-bool queuePendingOracleImageAfterFallback(bool fallback_applied, int image_idx,
-                                          int num_images,
-                                          int& pending_oracle_idx)
-{
-    if (!fallback_applied) return false;
-    if (image_idx > 0 && image_idx < num_images - 1) {
-        pending_oracle_idx = image_idx;
-        return true;
-    }
-    pending_oracle_idx = -1;
-    return false;
-}
-
 bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                            const gpr::Observation& training_obs,
                            const gpr::TrustRadius& trust,
@@ -873,7 +852,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // from the gate evaluation -- no separate validation pass is
         // needed to get a true-PES barrier.
         int converged_worst_idx = -1;
-        int pending_oracle_idx = -1;
         double smallest_oracle_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
@@ -883,10 +861,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
                 config.n_atoms);
-            const int forced_oracle_idx = detail::consumePendingOracleImage(
-                pending_oracle_idx, path.numImages());
-            const bool has_forced_oracle = forced_oracle_idx > 0;
-
             // Refresh each intermediate image's local GP neighbourhood:
             // the EMD k-nearest global observations to that image's
             // current position. Recomputed every outer iteration so the
@@ -898,7 +872,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // index it happened to be assigned. setImageNeighborhood is
             // a no-op when the membership is unchanged, so a per-image
             // refit fires only when the neighbourhood turns over.
-            if (session && !has_forced_oracle) {
+            if (session) {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const std::vector<int> neigh = trust.kNearestIndices(
                         path.image(i).positions, session->per_image_knn);
@@ -951,8 +925,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
-            for (; !has_forced_oracle && inner < config.max_inner_iter_gp;
-                 ++inner) {
+            for (; inner < config.max_inner_iter_gp; ++inner) {
                 if (!refreshGpPath()) {
                     inner = config.max_inner_iter_gp;
                     break;
@@ -963,7 +936,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 applyQuickMinStep(path, velocities, quickmin_dt,
                                   quickmin_max_step);
             }
-            if (!has_forced_oracle) {
+            // Outer trust clip: bound each image to its per-image GP
+            // neighbourhood after the inner relaxation. Scoped so
+            // largest_clip does not leak.
+            {
                 (void)refreshGpPath();
                 double largest_clip = 0.0;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -1035,7 +1011,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // GP-min trap). Without this probe in Phase 2 the gate
             // reduces to ~true~ degenerately and OCINEB has no
             // information-gain criterion to engage on.
-            if (use_variance && !has_forced_oracle) {
+            if (use_variance) {
                 const int n_im = path.numImages();
                 std::vector<double> per_image_var(n_im, 0.0);
                 for (int i = 1; i < n_im - 1; ++i) {
@@ -1162,8 +1138,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  ci_candidate_idx < path.numImages() - 1)
                     ? path.nebForce(ci_candidate_idx).norm()
                     : std::numeric_limits<double>::infinity();
-            if (!has_forced_oracle &&
-                detail::shouldActivateClimbingImageFromGpForce(
+            if (detail::shouldActivateClimbingImageFromGpForce(
                     config, ci_active, outer, ci_candidate_gp_force)) {
                 ci_active = true;
             }
@@ -1204,10 +1179,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // fallback.
             int worst_idx;
             int secondary_idx = -1;
-            if (has_forced_oracle) {
-                worst_idx = forced_oracle_idx;
-            } else if (ci_active && ci_image_idx > 0 &&
-                       ci_image_idx < path.numImages() - 1) {
+            if (ci_active && ci_image_idx > 0 &&
+                ci_image_idx < path.numImages() - 1) {
                 worst_idx = ci_image_idx;
                 if (use_variance && max_var_idx > 0 &&
                     max_var_idx != worst_idx &&
@@ -1338,10 +1311,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.outer_iterations = outer + 1;
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
-            const bool oracle_fallback_continuation =
-                has_forced_oracle && ci_active && config.conv_tol >= 0.0 &&
-                std::isfinite(max_oracle_force) &&
-                max_oracle_force > config.conv_tol;
             // CI-image GP fixed-point trap: the climbing image's own GP
             // NEB force has fallen below inner_conv_tol while its true
             // oracle force stays above conv_tol -- the surrogate is
@@ -1356,12 +1325,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldApplyOracleFallbackForGpMinTrap(
                     ci_candidate_gp_force, max_oracle_force, config.conv_tol,
                     config.inner_conv_tol);
-            // The oracle-fallback escape moves the CI along its true
-            // climbing-image force when trapped, or continues an escape
-            // sequence already under way. Its fixed point is the true
-            // saddle (proven: test_sympy_climbing_image_trap_escape).
-            const bool gp_min_trap_fallback_needed =
-                ci_gp_min_trap || oracle_fallback_continuation;
+            // The oracle-fallback escape moves the CI one step along its
+            // true climbing-image force when the surrogate has trapped
+            // it -- a per-iteration nudge on the normally-relaxing
+            // chain, not a separate frozen-chain mode. Its fixed point
+            // is the true saddle (proven:
+            // test_sympy_climbing_image_trap_escape).
+            const bool gp_min_trap_fallback_needed = ci_gp_min_trap;
             // Variance-gate has a force-convergence override: the
             // oracle force at the worst image dropping below
             // conv_tol is the physics-grounded saddle criterion. If
@@ -1418,12 +1388,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
 
             if (gp_min_trap_fallback_needed && !hook_moved_worst) {
-                const bool fallback_applied = detail::applyOracleFallbackStep(
+                (void)detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
                     quickmin_dt, quickmin_max_step);
-                detail::queuePendingOracleImageAfterFallback(
-                    fallback_applied, worst_idx, path.numImages(),
-                    pending_oracle_idx);
             }
 
             int log_rank = 0;
