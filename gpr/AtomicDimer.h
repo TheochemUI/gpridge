@@ -895,6 +895,26 @@ private:
     static constexpr gpr::Index_t kMaxConsecutiveDegenerateProbes = 3;
     gpr::Index_t consecutive_degenerate_probes_ = 0;
 
+    // Consecutive burst phases whose GP-surrogate rotation ended without
+    // a negative-curvature mode (curvature >= -kRotationCurvatureEps, or
+    // non-finite). The dimer rotation force is a finite difference of the
+    // GP gradient across the dimer separation; it vanishes on a flat or
+    // over-smoothed surrogate, so the rotation "converges"
+    // (omega < T_anglerot) onto whatever axis it started with without
+    // ever rotating. A non-negative GP curvature is the signature of
+    // that dead surrogate. Each such phase spends one true image-1
+    // evaluation (the AtomicGPDimer interleave) to inject a real
+    // curvature sample; the new off-axis gradient observation also
+    // steers SCG away from the degenerate hyperparameters that produced
+    // the flat surrogate. When the count reaches
+    // kMaxUninformativeRotations the true samples have still failed to
+    // expose a mode -- the dimer cannot resolve a saddle direction here;
+    // the burst is handed back to the NEB alongside the degenerate-probe
+    // and alignment criteria.
+    static constexpr double kRotationCurvatureEps = 1e-2;
+    static constexpr gpr::Index_t kMaxUninformativeRotations = 3;
+    gpr::Index_t consecutive_uninformative_rotations_ = 0;
+
     // Append `obs` to all_obs only if it is EMD-distinct from every
     // existing observation. Returns true on append, false on dedup
     // rejection. Maintains dedup_rejected_observations_ and
