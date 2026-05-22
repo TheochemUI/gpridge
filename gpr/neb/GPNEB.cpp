@@ -1170,21 +1170,37 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
-            // worst_idx: uniform acquisition across both phases. A
-            // forced oracle (GP-min-trap fallback) wins, then an outer
-            // trust clip, then the variance-mode acquisition pick
-            // (max_var_idx carries the IMSPE / EI / UCB choice from the
-            // dispatch above), then the MAP fallback to max NEB force.
-            // Phase 2 uses the same IMSPE picker as Phase 1: latching
-            // the oracle on the climbing image starves every non-CI
-            // image of acquisition service, so a destabilising non-CI
-            // region has no correction path and runs away unwatched.
-            // IMSPE concentrates on the climbing image while it carries
-            // the most posterior variance without going blind to the
-            // rest of the chain.
+            // Acquisition. worst_idx is the image whose true force
+            // drives the convergence test, the GP-min-trap detection
+            // and the oracle-fallback escape.
+            //
+            // Phase 2 (ci_active) oracles the climbing image: the
+            // saddle criterion, the trap predicate and the escape step
+            // are all defined on the CI's true force, so the CI must be
+            // oracled every iteration. The IMSPE acquisition pick is
+            // oracled in addition (secondary_idx) so the rest of the
+            // chain still gets posterior-variance service. A pure-IMSPE
+            // Phase 2 starves the CI -- IMSPE minimises variance and
+            // the GP-min trap is a low-variance, high-error state it is
+            // structurally blind to -- and the chain false-converges to
+            // the surrogate's fictitious barrier.
+            //
+            // Phase 1 (explore) oracles a single image: a forced oracle
+            // wins, then an outer trust clip, then the variance-mode
+            // pick (IMSPE / EI / UCB), then the MAP max-NEB-force
+            // fallback.
             int worst_idx;
+            int secondary_idx = -1;
             if (has_forced_oracle) {
                 worst_idx = forced_oracle_idx;
+            } else if (ci_active && ci_image_idx > 0 &&
+                       ci_image_idx < path.numImages() - 1) {
+                worst_idx = ci_image_idx;
+                if (use_variance && max_var_idx > 0 &&
+                    max_var_idx != worst_idx &&
+                    max_var_idx < path.numImages() - 1) {
+                    secondary_idx = max_var_idx;
+                }
             } else if (outer_trust_clip_idx > 0) {
                 worst_idx = outer_trust_clip_idx;
             } else if (use_variance) {
@@ -1232,6 +1248,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             } else {
                 appendObservation(training_obs, worst_positions, e_oracle,
                                   g_oracle);
+            }
+
+            // Phase 2 secondary oracle: the IMSPE acquisition pick.
+            // worst_idx (the climbing image) drives convergence; this
+            // point feeds chain-wide posterior-variance service so a
+            // non-CI region cannot drift uncorrected while the CI is
+            // being resolved.
+            if (secondary_idx > 0) {
+                const Eigen::VectorXd secondary_positions =
+                    path.image(secondary_idx).positions;
+                const auto secondary_result =
+                    parallelEvaluate({secondary_positions}, oracle).front();
+                result.oracle_calls++;
+                result.oracle_calls_outer++;
+                path.image(secondary_idx).energy = secondary_result.energy;
+                path.image(secondary_idx).gradient = secondary_result.gradient;
+                path.image(secondary_idx).evaluated = true;
+                if (session) {
+                    session->appendObservation(
+                        secondary_idx, secondary_positions,
+                        secondary_result.energy, secondary_result.gradient);
+                } else {
+                    appendObservation(training_obs, secondary_positions,
+                                      secondary_result.energy,
+                                      secondary_result.gradient);
+                }
             }
 
             // Drop high-gradient training points before retraining.
@@ -1287,21 +1329,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 has_forced_oracle && ci_active && config.conv_tol >= 0.0 &&
                 std::isfinite(max_oracle_force) &&
                 max_oracle_force > config.conv_tol;
-            const bool gp_min_trap_fallback_needed =
-                detail::shouldApplyOracleFallbackForGpMinTrap(
-                    max_inner, max_oracle_force, config.conv_tol,
-                    config.inner_conv_tol) ||
-                oracle_fallback_continuation;
             // CI-image GP fixed-point trap: the climbing image's own GP
-            // NEB force has converged below inner_conv_tol while its
-            // true oracle force stays above conv_tol. This is keyed on
-            // the CI image alone, not on max_inner over the whole
-            // chain -- other images carrying large GP force must not
-            // mask the CI's trap, or the MMF dimer never triggers.
+            // NEB force has fallen below inner_conv_tol while its true
+            // oracle force stays above conv_tol -- the surrogate is
+            // confidently wrong at the CI. Keyed on the CI alone
+            // (ci_candidate_gp_force), not on max_inner over the whole
+            // chain: other images carrying large GP force must not mask
+            // the CI's trap, or the chain false-converges to the
+            // surrogate's fictitious barrier. With worst_idx the
+            // climbing image in Phase 2, max_oracle_force is the CI's
+            // true NEB force, so this is the exact trap predicate.
             const bool ci_gp_min_trap =
                 detail::shouldApplyOracleFallbackForGpMinTrap(
                     ci_candidate_gp_force, max_oracle_force, config.conv_tol,
                     config.inner_conv_tol);
+            // The oracle-fallback escape moves the CI along its true
+            // climbing-image force when trapped, or continues an escape
+            // sequence already under way. Its fixed point is the true
+            // saddle (proven: test_sympy_climbing_image_trap_escape).
+            const bool gp_min_trap_fallback_needed =
+                ci_gp_min_trap || oracle_fallback_continuation;
             // Variance-gate has a force-convergence override: the
             // oracle force at the worst image dropping below
             // conv_tol is the physics-grounded saddle criterion. If
