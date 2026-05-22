@@ -29,8 +29,8 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double true_force)
 {
     // Activate the climbing image only once the band is relaxed on the
-    // TRUE potential -- true_force is the most recent true (oracle) NEB
-    // force measured by the acquisition. Gating instead on the
+    // TRUE potential -- true_force is the maximum true (oracle) NEB
+    // force over the images measured so far. Gating instead on the
     // GP-predicted force lets the GP-min trap (GP force ~ 0 while the
     // true force is large) switch the climbing image on while the band
     // is still far from relaxed, latching it onto whatever image is
@@ -861,11 +861,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // needed to get a true-PES barrier.
         int converged_worst_idx = -1;
         double smallest_oracle_force = std::numeric_limits<double>::infinity();
-        // Most recent true (oracle) NEB force measured by the
-        // acquisition. Gates climbing-image activation: the climbing
-        // image stays off until the band is relaxed on the true
-        // potential (see shouldActivateClimbingImage).
-        double last_oracle_force = std::numeric_limits<double>::infinity();
+        // Per-image last-measured true (oracle) NEB force, infinite
+        // until the image is first oracled. Climbing-image activation
+        // reads the maximum over all measured images, so the climbing
+        // image stays off until the whole sampled band is relaxed on
+        // the true potential (see shouldActivateClimbingImage).
+        std::vector<double> image_true_force(
+            path.numImages(), std::numeric_limits<double>::infinity());
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v: velocities)
@@ -1151,8 +1153,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  ci_candidate_idx < path.numImages() - 1)
                     ? path.nebForce(ci_candidate_idx).norm()
                     : std::numeric_limits<double>::infinity();
+            // Maximum true (oracle) NEB force over the images measured
+            // so far. The climbing image activates only once the whole
+            // sampled band is relaxed on the true potential -- one
+            // image reading low must not trip it while others are far
+            // from relaxed.
+            double band_true_force = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (std::isfinite(image_true_force[i])) {
+                    band_true_force =
+                        std::max(band_true_force, image_true_force[i]);
+                }
+            }
             if (detail::shouldActivateClimbingImage(
-                    config, ci_active, outer, last_oracle_force)) {
+                    config, ci_active, outer, band_true_force)) {
                 ci_active = true;
             }
             // Climbing-image reassignment. Standard CI-NEB keeps the
@@ -1319,9 +1333,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_oracle_force > 0.0) {
                 smallest_oracle_force =
                     std::min(smallest_oracle_force, max_oracle_force);
-                // Latest true-force measurement; gates climbing-image
-                // activation on the next iteration.
-                last_oracle_force = max_oracle_force;
+            }
+            // Record the true (oracle) NEB force at every image oracled
+            // this iteration; climbing-image activation reads the
+            // maximum over all images measured so far.
+            if (worst_idx > 0 && worst_idx < path.numImages() - 1 &&
+                std::isfinite(max_oracle_force)) {
+                image_true_force[worst_idx] = max_oracle_force;
+            }
+            if (secondary_idx > 0 && secondary_idx < path.numImages() - 1) {
+                const double sec_force = path.nebForce(secondary_idx).norm();
+                if (std::isfinite(sec_force)) {
+                    image_true_force[secondary_idx] = sec_force;
+                }
             }
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
