@@ -413,6 +413,25 @@ void applyQuickMinStep(NEBPath& path, std::vector<Eigen::VectorXd>& velocities,
                        double dt, double max_step)
 {
     for (int i = 1; i < path.numImages() - 1; ++i) {
+        // The climbing image is never relaxed on the GP mean. Its NEB
+        // force inverts the parallel component, so QuickMin on the
+        // surrogate drives it onto the GP's path-maximum -- a surrogate
+        // critical configuration, not the true saddle. Oracling the CI
+        // there feeds a high-energy, high-true-force point into the
+        // training set, the GP-predicted barrier rises, and the next
+        // outer iter the GP path-maximum is higher: a CI<->GP feedback
+        // loop that marches the CI up a repulsive wall. The CI is
+        // positioned solely by the true climbing-image force (the
+        // oracle-fallback step, fixed point = the true saddle, proven in
+        // test_sympy_climbing_image_trap_escape) and the MMF dimer
+        // burst. The GP inner relaxation accelerates only the non-CI
+        // band images, exactly the OCI-NEB design: the band brings the
+        // CI near the saddle, the true force takes it the rest of the
+        // way.
+        if (path.image(i).is_climbing) {
+            velocities[i].setZero();
+            continue;
+        }
         const Eigen::VectorXd& F = path.nebForce(i);
         const double F_norm_sq = F.squaredNorm();
         if (F_norm_sq < 1e-20) {
@@ -1356,13 +1375,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldApplyOracleFallbackForGpMinTrap(
                     ci_candidate_gp_force, max_oracle_force, config.conv_tol,
                     config.inner_conv_tol);
-            // The oracle-fallback escape moves the CI one step along its
-            // true climbing-image force when the surrogate has trapped
-            // it -- a per-iteration nudge on the normally-relaxing
-            // chain, not a separate frozen-chain mode. Its fixed point
-            // is the true saddle (proven:
-            // test_sympy_climbing_image_trap_escape).
-            const bool gp_min_trap_fallback_needed = ci_gp_min_trap;
             // Variance-gate has a force-convergence override: the
             // oracle force at the worst image dropping below
             // conv_tol is the physics-grounded saddle criterion. If
@@ -1418,7 +1430,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
 
-            if (gp_min_trap_fallback_needed && !hook_moved_worst) {
+            // Position the climbing image with the true climbing-image
+            // force. The CI is excluded from the GP inner relaxation
+            // (applyQuickMinStep skips it), so this force-proportional
+            // step is its sole optimizer whenever the MMF dimer burst
+            // did not move it. Its fixed point is the true saddle
+            // (proven: test_sympy_climbing_image_trap_escape). Decoupling
+            // the CI from the GP mean breaks the CI<->GP feedback loop
+            // that otherwise marches it up a surrogate wall.
+            if (ci_active && !hook_moved_worst) {
                 (void)detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
                     quickmin_dt, quickmin_max_step);
