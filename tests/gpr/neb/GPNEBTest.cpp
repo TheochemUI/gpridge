@@ -251,35 +251,35 @@ TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 }
 
-TEST(GPNEBTest, GpRelaxedForceActivatesClimbingImage)
+TEST(GPNEBTest, TrueRelaxedBandActivatesClimbingImage)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
     cfg.phase1_min_iter = 10;
     cfg.ci_activation_tol = 0.5;
 
-    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, 0.49));
 }
 
-TEST(GPNEBTest, GpRelaxedForceActivationRejectsUnrelaxedAndInactiveCases)
+TEST(GPNEBTest, TrueRelaxedBandActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
     cfg.phase1_min_iter = 10;
     cfg.ci_activation_tol = 0.5;
 
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 9, 0.49));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, 0.5));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, 4.3));
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, true, 10, 0.49));
 
     cfg.climbing_image = false;
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImageFromGpForce(
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, 0.49));
 }
 
