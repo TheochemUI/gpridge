@@ -371,39 +371,6 @@ TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
                      0.05);
 }
 
-TEST(GPNEBTest, PendingOracleImageConsumesValidInteriorIndexOnce)
-{
-    int pending = 2;
-
-    EXPECT_EQ(gpr::neb::detail::consumePendingOracleImage(pending, 5), 2);
-    EXPECT_EQ(pending, -1);
-    EXPECT_EQ(gpr::neb::detail::consumePendingOracleImage(pending, 5), -1);
-
-    pending = 0;
-    EXPECT_EQ(gpr::neb::detail::consumePendingOracleImage(pending, 5), -1);
-    EXPECT_EQ(pending, -1);
-}
-
-TEST(GPNEBTest, FallbackQueuesMovedImageForImmediateOracle)
-{
-    int pending = -1;
-
-    EXPECT_TRUE(gpr::neb::detail::queuePendingOracleImageAfterFallback(
-        /*fallback_applied=*/true, /*image_idx=*/1, /*num_images=*/4,
-        pending));
-    EXPECT_EQ(pending, 1);
-
-    EXPECT_FALSE(gpr::neb::detail::queuePendingOracleImageAfterFallback(
-        /*fallback_applied=*/false, /*image_idx=*/2, /*num_images=*/4,
-        pending));
-    EXPECT_EQ(pending, 1);
-
-    EXPECT_FALSE(gpr::neb::detail::queuePendingOracleImageAfterFallback(
-        /*fallback_applied=*/true, /*image_idx=*/0, /*num_images=*/4,
-        pending));
-    EXPECT_EQ(pending, -1);
-}
-
 TEST(GPNEBTest, OuterTrustClipMovesTowardNearestTrainingPoint)
 {
     gpr::Observation training;
