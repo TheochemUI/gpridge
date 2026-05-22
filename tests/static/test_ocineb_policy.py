@@ -162,15 +162,20 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force():
     # the GP-predicted force -- the GP-min trap drives the GP force
     # spuriously low while the true force is still large.
     assert "shouldActivateClimbingImage(" in activation_block
-    assert "band_true_force)) {" in activation_block
+    assert "f0_baseline)) {" in activation_block
 
     activation_predicate = _between(
         gpneb_cpp,
         "bool shouldActivateClimbingImage(",
         "}  // namespace detail",
     )
-    assert "config.ci_activation_tol" in activation_predicate
-    assert "true_force < config.ci_activation_tol" in activation_predicate
+    # Adaptive threshold: a fraction of the initial-path baseline F0,
+    # never a static absolute tolerance.
+    assert "config.ci_activation_factor" in activation_predicate
+    assert (
+        "true_force < config.ci_activation_factor * f0"
+        in activation_predicate
+    )
 
 
 def test_gp_oie_gp_min_trap_uses_oracle_fallback():
