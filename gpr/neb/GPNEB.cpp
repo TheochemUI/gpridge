@@ -196,9 +196,10 @@ bool precisionPoolVariance(double global_variance, double local_variance,
 
 bool applyOracleFallbackStep(NEBPath& path, int image_idx,
                              const Eigen::VectorXd& projected_force,
-                             double conv_tol, double max_step)
+                             double conv_tol, double dt, double max_step)
 {
     if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
+    if (dt <= 0.0 || !std::isfinite(dt)) return false;
     if (max_step <= 0.0 || !std::isfinite(max_step)) return false;
     if (projected_force.size() != path.image(image_idx).positions.size()) {
         return false;
@@ -207,8 +208,20 @@ bool applyOracleFallbackStep(NEBPath& path, int image_idx,
     const double force_norm = projected_force.norm();
     if (!std::isfinite(force_norm) || force_norm <= conv_tol) return false;
 
-    path.image(image_idx).positions +=
-        max_step * (projected_force / force_norm);
+    // Force-proportional (overdamped descent) step, clipped to max_step.
+    // A fixed max_step along the normalized force orbits the saddle
+    // without contracting: the realized displacement stays constant as
+    // the climbing-image force decays, so the escape settles into a
+    // 2-cycle around the true saddle instead of converging onto it.
+    // Scaling the step with the force magnitude makes the escape a
+    // contraction onto the proven fixed point (g = 0), the step decaying
+    // with the force.
+    Eigen::VectorXd step = dt * projected_force;
+    const double step_norm = step.norm();
+    if (step_norm > max_step) {
+        step *= max_step / step_norm;
+    }
+    path.image(image_idx).positions += step;
     path.image(image_idx).evaluated = false;
     return true;
 }
@@ -1407,7 +1420,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (gp_min_trap_fallback_needed && !hook_moved_worst) {
                 const bool fallback_applied = detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
-                    quickmin_max_step);
+                    quickmin_dt, quickmin_max_step);
                 detail::queuePendingOracleImageAfterFallback(
                     fallback_applied, worst_idx, path.numImages(),
                     pending_oracle_idx);

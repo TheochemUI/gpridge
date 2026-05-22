@@ -287,7 +287,7 @@ bool queuePendingOracleImageAfterFallback(bool fallback_applied, int image_idx,
 
 [[nodiscard]] bool applyOracleFallbackStep(
     NEBPath& path, int image_idx, const Eigen::VectorXd& projected_force,
-    double conv_tol, double max_step);
+    double conv_tol, double dt, double max_step);
 
 }  // namespace detail
 
