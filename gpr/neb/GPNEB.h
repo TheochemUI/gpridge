@@ -85,9 +85,9 @@ struct GPNEBConfig {
                                         // as 0.1 * spring_constant
                                         // at NEBPath construction.
     bool climbing_image = true;
-    double ci_activation_tol = 0.5;  // GP-relaxed max NEB force at
-                                     // which climbing image activates.
-                                     // Matches MATLAB T_CIon_gp.
+    double ci_activation_tol = 0.1;  // climbing image activates once the
+                                     // latest true (oracle) NEB force
+                                     // falls below this (eV/A).
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
@@ -253,8 +253,9 @@ struct GPNEBConfig {
 
 namespace detail {
 
-[[nodiscard]] bool shouldActivateClimbingImageFromGpForce(
-    const GPNEBConfig& config, bool ci_active, int outer, double gp_force);
+[[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
+                                               bool ci_active, int outer,
+                                               double true_force);
 
 [[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,

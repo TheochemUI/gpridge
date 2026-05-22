@@ -386,7 +386,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.inner_step_size = 0.01;
     c.spring_constant = 0.1;
     c.climbing_image = 1;
-    c.ci_activation_tol = 0.5;
+    c.ci_activation_tol = 0.1;
     c.n_atoms = 0;
     c.use_idpp = 1;
     c.acquisition = GPR_ACQ_THOMPSON;
