@@ -150,25 +150,27 @@ def test_ocineb_hook_uses_climbing_neb_force_for_trigger():
     assert "path.image(ci_image_idx).gradient.norm()" not in hook_block
 
 
-def test_gp_oie_ci_activation_uses_gp_relaxed_ci_force():
+def test_gp_oie_ci_activation_uses_true_relaxed_band_force():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     activation_block = _between(
         gpneb_cpp,
         "Phase 1 -> Phase 2 (CI activation)",
-        "worst_idx by phase.",
+        "Acquisition. worst_idx is",
     )
 
-    assert "shouldActivateClimbingImageFromGpForce" in activation_block
-    assert "ci_candidate_gp_force" in activation_block
-    assert "max_oracle_force" not in activation_block
+    # The climbing image activates on the latest TRUE oracle force, not
+    # the GP-predicted force -- the GP-min trap drives the GP force
+    # spuriously low while the true force is still large.
+    assert "shouldActivateClimbingImage(" in activation_block
+    assert "last_oracle_force)) {" in activation_block
 
     activation_predicate = _between(
         gpneb_cpp,
-        "bool shouldActivateClimbingImageFromGpForce",
+        "bool shouldActivateClimbingImage(",
         "}  // namespace detail",
     )
     assert "config.ci_activation_tol" in activation_predicate
-    assert "gp_force < config.ci_activation_tol" in activation_predicate
+    assert "true_force < config.ci_activation_tol" in activation_predicate
 
 
 def test_gp_oie_gp_min_trap_uses_oracle_fallback():
@@ -216,17 +218,19 @@ def test_gp_oie_uses_adaptive_molecular_inner_relaxation_budget():
 
 def test_gp_oie_local_gp_requires_direct_image_samples():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
-    session_h = _read("gpr/neb/Session.h")
-    regime_block = _between(
+    eligible_block = _between(
         gpneb_cpp,
-        "auto regimeAt = [&](int i) -> PredRegime",
+        "auto localEligible = [&](int i)",
         "auto predictAt = [&](int i, gpr::Observation& pt)",
     )
 
-    assert "directObservationCount" in session_h
-    assert "hasEnoughDirectRows" in session_h
-    assert "hasEnoughDirectRows" in regime_block
-    assert "hasEnoughRows" not in regime_block
+    # A per-image local GP is eligible only when the image has its own
+    # fitted GP and at least one direct observation of its
+    # neighbourhood; otherwise prediction falls back to the global
+    # posterior and the always-pool inverse-variance weights blend the
+    # two continuously, with no regime threshold.
+    assert "image_models[i].gp()" in eligible_block
+    assert "observations().R.rows() > 0" in eligible_block
 
 
 def test_gprn_summary_and_exit_use_global_mpi_state():

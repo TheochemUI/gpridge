@@ -25,13 +25,21 @@ namespace neb {
 
 namespace detail {
 
-bool shouldActivateClimbingImageFromGpForce(
-    const GPNEBConfig& config, bool ci_active, int outer, double gp_force)
+bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
+                                 int outer, double true_force)
 {
+    // Activate the climbing image only once the band is relaxed on the
+    // TRUE potential -- true_force is the most recent true (oracle) NEB
+    // force measured by the acquisition. Gating instead on the
+    // GP-predicted force lets the GP-min trap (GP force ~ 0 while the
+    // true force is large) switch the climbing image on while the band
+    // is still far from relaxed, latching it onto whatever image is
+    // highest in the unrelaxed band rather than the one at the saddle.
     return config.climbing_image && !ci_active &&
            outer >= config.phase1_min_iter &&
-           config.ci_activation_tol > 0.0 && gp_force > 0.0 &&
-           std::isfinite(gp_force) && gp_force < config.ci_activation_tol;
+           config.ci_activation_tol > 0.0 && true_force > 0.0 &&
+           std::isfinite(true_force) &&
+           true_force < config.ci_activation_tol;
 }
 
 bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
@@ -853,6 +861,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // needed to get a true-PES barrier.
         int converged_worst_idx = -1;
         double smallest_oracle_force = std::numeric_limits<double>::infinity();
+        // Most recent true (oracle) NEB force measured by the
+        // acquisition. Gates climbing-image activation: the climbing
+        // image stays off until the band is relaxed on the true
+        // potential (see shouldActivateClimbingImage).
+        double last_oracle_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v: velocities)
@@ -1138,8 +1151,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  ci_candidate_idx < path.numImages() - 1)
                     ? path.nebForce(ci_candidate_idx).norm()
                     : std::numeric_limits<double>::infinity();
-            if (detail::shouldActivateClimbingImageFromGpForce(
-                    config, ci_active, outer, ci_candidate_gp_force)) {
+            if (detail::shouldActivateClimbingImage(
+                    config, ci_active, outer, last_oracle_force)) {
                 ci_active = true;
             }
             // Climbing-image reassignment. Standard CI-NEB keeps the
@@ -1306,6 +1319,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_oracle_force > 0.0) {
                 smallest_oracle_force =
                     std::min(smallest_oracle_force, max_oracle_force);
+                // Latest true-force measurement; gates climbing-image
+                // activation on the next iteration.
+                last_oracle_force = max_oracle_force;
             }
             result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
