@@ -1180,30 +1180,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
-            // Acquisition. worst_idx is the image whose true force
-            // drives the convergence test, the GP-min-trap detection
-            // and the oracle-fallback escape.
-            //
-            // Phase 2 (ci_active) oracles the climbing image: the
-            // saddle criterion, the trap predicate and the escape step
-            // are all defined on the CI's true force, so the CI must be
-            // oracled every iteration. The IMSPE acquisition pick is
-            // oracled in addition (secondary_idx) so the rest of the
-            // chain still gets posterior-variance service. A pure-IMSPE
-            // Phase 2 starves the CI -- IMSPE minimises variance and
-            // the GP-min trap is a low-variance, high-error state it is
-            // structurally blind to -- and the chain false-converges to
-            // the surrogate's fictitious barrier.
-            //
-            // Phase 1 (explore) oracles a single image: a forced oracle
-            // wins, then an outer trust clip, then the variance-mode
-            // pick (IMSPE / EI / UCB), then the MAP max-NEB-force
-            // fallback.
+            // Acquisition. worst_idx is the highest-energy image -- the
+            // climbing-image candidate -- in BOTH phases. Oracling it
+            // every iteration is what makes climbing-image activation
+            // correct: the CI turns on only once the image that will
+            // BECOME the climbing image is itself relaxed on the TRUE
+            // potential (last_true_force < ci_activation_factor * F0).
+            // It also keeps the GP well-trained at the saddle-candidate
+            // region, so the CI later relaxes on an accurate surrogate
+            // instead of a GP-min trap. The IMSPE acquisition pick is
+            // oracled in addition as secondary_idx so the rest of the
+            // band still gets posterior-variance service. The trust-clip
+            // and MAP branches are fallbacks for when the highest-energy
+            // image is degenerate (an endpoint).
             int worst_idx;
             int secondary_idx = -1;
-            if (ci_active && ci_image_idx > 0 &&
-                ci_image_idx < path.numImages() - 1) {
-                worst_idx = ci_image_idx;
+            if (ci_candidate_idx > 0 &&
+                ci_candidate_idx < path.numImages() - 1) {
+                worst_idx = ci_candidate_idx;
                 if (use_variance && max_var_idx > 0 &&
                     max_var_idx != worst_idx &&
                     max_var_idx < path.numImages() - 1) {
