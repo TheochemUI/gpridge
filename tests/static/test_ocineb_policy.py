@@ -178,27 +178,19 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force():
     )
 
 
-def test_gp_oie_climbing_image_positioned_by_true_force():
+def test_gp_oie_gp_min_trap_uses_oracle_fallback():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
-
-    # The climbing image is positioned by the true climbing-image force
-    # every Phase-2 iteration -- gated on ci_active, not on a trap
-    # predicate -- whenever the MMF dimer burst did not move it.
     fallback_block = _between(
         gpneb_cpp,
-        "if (ci_active && !hook_moved_worst) {",
+        "if (gp_min_trap_fallback_needed && !hook_moved_worst) {",
         "int log_rank = 0;",
     )
+
+    assert "shouldApplyOracleFallbackForGpMinTrap" in gpneb_cpp
+    assert "gp_min_trap_fallback_needed" in gpneb_cpp
     assert "applyOracleFallbackStep" in fallback_block
     assert "path.nebForce(worst_idx)" in fallback_block
-    assert "quickmin_dt" in fallback_block
-
-    # The CI is excluded from the GP inner relaxation: applyQuickMinStep
-    # zeroes the climbing image's velocity and skips it, so the GP mean
-    # never drives the CI up a surrogate wall.
-    quickmin_body = gpneb_cpp.split("void applyQuickMinStep(", 1)[1][:1600]
-    assert "is_climbing" in quickmin_body
-    assert "continue;" in quickmin_body
+    assert "quickmin_max_step" in fallback_block
 
 
 def test_gp_oie_emd_trust_is_outer_clip_not_inner_abort():
