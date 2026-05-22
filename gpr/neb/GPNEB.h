@@ -85,10 +85,15 @@ struct GPNEBConfig {
                                         // as 0.1 * spring_constant
                                         // at NEBPath construction.
     bool climbing_image = true;
-    double ci_activation_tol = 0.1;  // climbing image activates once the
-                                     // max true (oracle) NEB force over
-                                     // the measured band is below this
-                                     // (eV/A).
+    double ci_activation_tol = 0.1;  // basic-NEB fallback path only:
+                                     // absolute max-force threshold for
+                                     // climbing-image activation.
+    double ci_activation_factor = 0.2;  // OCI-NEB adaptive activation:
+                                        // the climbing image turns on
+                                        // when the latest true NEB
+                                        // force drops below this
+                                        // fraction of the initial-path
+                                        // baseline F0.
 
     // Uncertainty-convergence threshold (variance, eV^2). One of
     // the two gates for the Acq. 2 phase switch (the other is
@@ -256,7 +261,7 @@ namespace detail {
 
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
-                                               double true_force);
+                                               double true_force, double f0);
 
 [[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,

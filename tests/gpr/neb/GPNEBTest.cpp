@@ -251,36 +251,43 @@ TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 }
 
-TEST(GPNEBTest, TrueRelaxedBandActivatesClimbingImage)
+TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
     cfg.phase1_min_iter = 10;
-    cfg.ci_activation_tol = 0.5;
+    cfg.ci_activation_factor = 0.2;
 
+    // F0 = 5.0 -> threshold 0.2 * 5.0 = 1.0; true force 0.9 is below it.
     EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, 0.49));
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0));
 }
 
-TEST(GPNEBTest, TrueRelaxedBandActivationRejectsUnrelaxedAndInactiveCases)
+TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
     cfg.phase1_min_iter = 10;
-    cfg.ci_activation_tol = 0.5;
+    cfg.ci_activation_factor = 0.2;
 
+    // Before phase1_min_iter.
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 9, 0.49));
+        cfg, false, 9, /*true_force=*/0.9, /*f0=*/5.0));
+    // True force at/above the adaptive threshold (0.2 * 5.0 = 1.0).
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, 0.5));
+        cfg, false, 10, /*true_force=*/1.0, /*f0=*/5.0));
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, 4.3));
+        cfg, false, 10, /*true_force=*/4.3, /*f0=*/5.0));
+    // F0 not yet established (no true force measured).
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, true, 10, 0.49));
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/0.0));
+    // Climbing image already active.
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, true, 10, /*true_force=*/0.9, /*f0=*/5.0));
 
     cfg.climbing_image = false;
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, 0.49));
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0));
 }
 
 TEST(GPNEBTest, OracleFallbackStepIsForceProportionalAndClipped)
