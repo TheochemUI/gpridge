@@ -26,20 +26,23 @@ namespace neb {
 namespace detail {
 
 bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
-                                 int outer, double true_force)
+                                 int outer, double true_force, double f0)
 {
-    // Activate the climbing image only once the band is relaxed on the
-    // TRUE potential -- true_force is the maximum true (oracle) NEB
-    // force over the images measured so far. Gating instead on the
-    // GP-predicted force lets the GP-min trap (GP force ~ 0 while the
-    // true force is large) switch the climbing image on while the band
-    // is still far from relaxed, latching it onto whatever image is
-    // highest in the unrelaxed band rather than the one at the saddle.
+    // Adaptive activation (the paper's relative-baseline design). The
+    // climbing image turns on once the latest true (oracle) NEB force
+    // falls below a fraction ci_activation_factor of the initial-path
+    // baseline F0 -- a loosely-relaxed band, not a converged one. A
+    // static absolute threshold does not transfer across systems and,
+    // once fooled by the GP-min trap (GP force ~ 0 while the true force
+    // is large), switches the climbing image on prematurely, latching
+    // it onto whatever image is highest in the unrelaxed band rather
+    // than the one at the saddle.
     return config.climbing_image && !ci_active &&
            outer >= config.phase1_min_iter &&
-           config.ci_activation_tol > 0.0 && true_force > 0.0 &&
-           std::isfinite(true_force) &&
-           true_force < config.ci_activation_tol;
+           config.ci_activation_factor > 0.0 && f0 > 0.0 &&
+           true_force > 0.0 && std::isfinite(true_force) &&
+           std::isfinite(f0) &&
+           true_force < config.ci_activation_factor * f0;
 }
 
 bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
@@ -861,13 +864,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // needed to get a true-PES barrier.
         int converged_worst_idx = -1;
         double smallest_oracle_force = std::numeric_limits<double>::infinity();
-        // Per-image last-measured true (oracle) NEB force, infinite
-        // until the image is first oracled. Climbing-image activation
-        // reads the maximum over all measured images, so the climbing
-        // image stays off until the whole sampled band is relaxed on
-        // the true potential (see shouldActivateClimbingImage).
-        std::vector<double> image_true_force(
-            path.numImages(), std::numeric_limits<double>::infinity());
+        // Initial-path baseline F0 (running max true NEB force seen
+        // before the climbing image activates) and the latest true
+        // (oracle) NEB force. Climbing-image activation is adaptive: it
+        // fires once last_true_force drops below ci_activation_factor
+        // times f0_baseline (see shouldActivateClimbingImage).
+        double f0_baseline = 0.0;
+        double last_true_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             for (auto& v: velocities)
@@ -1153,20 +1156,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  ci_candidate_idx < path.numImages() - 1)
                     ? path.nebForce(ci_candidate_idx).norm()
                     : std::numeric_limits<double>::infinity();
-            // Maximum true (oracle) NEB force over the images measured
-            // so far. The climbing image activates only once the whole
-            // sampled band is relaxed on the true potential -- one
-            // image reading low must not trip it while others are far
-            // from relaxed.
-            double band_true_force = 0.0;
-            for (int i = 1; i < path.numImages() - 1; ++i) {
-                if (std::isfinite(image_true_force[i])) {
-                    band_true_force =
-                        std::max(band_true_force, image_true_force[i]);
-                }
-            }
+            // Adaptive climbing-image activation: fires once the latest
+            // true NEB force drops below ci_activation_factor times the
+            // initial-path baseline F0.
             if (detail::shouldActivateClimbingImage(
-                    config, ci_active, outer, band_true_force)) {
+                    config, ci_active, outer, last_true_force,
+                    f0_baseline)) {
                 ci_active = true;
             }
             // Climbing-image reassignment. Standard CI-NEB keeps the
@@ -1333,18 +1328,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_oracle_force > 0.0) {
                 smallest_oracle_force =
                     std::min(smallest_oracle_force, max_oracle_force);
-            }
-            // Record the true (oracle) NEB force at every image oracled
-            // this iteration; climbing-image activation reads the
-            // maximum over all images measured so far.
-            if (worst_idx > 0 && worst_idx < path.numImages() - 1 &&
-                std::isfinite(max_oracle_force)) {
-                image_true_force[worst_idx] = max_oracle_force;
-            }
-            if (secondary_idx > 0 && secondary_idx < path.numImages() - 1) {
-                const double sec_force = path.nebForce(secondary_idx).norm();
-                if (std::isfinite(sec_force)) {
-                    image_true_force[secondary_idx] = sec_force;
+                // Latest true force; and, until the climbing image
+                // activates, the running max as the initial-path
+                // baseline F0 (frozen once ci_active so a later MMF
+                // burst probe cannot inflate it).
+                last_true_force = max_oracle_force;
+                if (!ci_active) {
+                    f0_baseline =
+                        std::max(f0_baseline, max_oracle_force);
                 }
             }
             result.max_force_history.push_back(max_oracle_force);
