@@ -283,13 +283,6 @@ TEST(GPNEBTest, GpRelaxedForceActivationRejectsUnrelaxedAndInactiveCases)
         cfg, false, 10, 0.49));
 }
 
-TEST(GPNEBTest, Phase2OracleImageStaysOnLatchedClimbingImage)
-{
-    EXPECT_EQ(gpr::neb::detail::selectPhase2OracleImage(
-                  /*ci_image_idx=*/3, /*highest_idx=*/5, /*num_images=*/8),
-              3);
-}
-
 TEST(GPNEBTest, OracleFallbackStepFollowsProjectedForce)
 {
     Eigen::VectorXd initial(2), final_state(2);

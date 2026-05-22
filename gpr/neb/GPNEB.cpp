@@ -34,14 +34,6 @@ bool shouldActivateClimbingImageFromGpForce(
            std::isfinite(gp_force) && gp_force < config.ci_activation_tol;
 }
 
-int selectPhase2OracleImage(int ci_image_idx, int highest_idx, int num_images)
-{
-    if (ci_image_idx > 0 && ci_image_idx < num_images - 1) {
-        return ci_image_idx;
-    }
-    return highest_idx;
-}
-
 bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
                                            double oracle_force,
                                            double conv_tol,
@@ -1178,28 +1170,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
-            // worst_idx by phase.
-            //   Phase 2 (ci_active): latched ci_image_idx ONLY. In
-            //     Phase 2 the oracle pivot stays on the climbing
-            //     image so its force can lower monotonically.
-            //   Phase 1 (explore): an outer trust clip takes priority.
-            //     Otherwise max-variance image (use_variance) or
-            //     max-NEB-force (MAP).
+            // worst_idx: uniform acquisition across both phases. A
+            // forced oracle (GP-min-trap fallback) wins, then an outer
+            // trust clip, then the variance-mode acquisition pick
+            // (max_var_idx carries the IMSPE / EI / UCB choice from the
+            // dispatch above), then the MAP fallback to max NEB force.
+            // Phase 2 uses the same IMSPE picker as Phase 1: latching
+            // the oracle on the climbing image starves every non-CI
+            // image of acquisition service, so a destabilising non-CI
+            // region has no correction path and runs away unwatched.
+            // IMSPE concentrates on the climbing image while it carries
+            // the most posterior variance without going blind to the
+            // rest of the chain.
             int worst_idx;
             if (has_forced_oracle) {
                 worst_idx = forced_oracle_idx;
-            } else if (ci_active) {
-                // Phase 2 acquisition stays on the latched climbing
-                // image. Oracle samples must accumulate at one image
-                // so the true climbing force can drive the saddle
-                // criterion down.
-                worst_idx = detail::selectPhase2OracleImage(
-                    ci_image_idx, path.highestEnergyImageIndex(),
-                    path.numImages());
             } else if (outer_trust_clip_idx > 0) {
                 worst_idx = outer_trust_clip_idx;
             } else if (use_variance) {
-                // Phase 1: max-variance image
                 worst_idx = max_var_idx;
             } else {
                 // MAP mode: fall back to max-NEB-force
