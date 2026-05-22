@@ -283,22 +283,39 @@ TEST(GPNEBTest, GpRelaxedForceActivationRejectsUnrelaxedAndInactiveCases)
         cfg, false, 10, 0.49));
 }
 
-TEST(GPNEBTest, OracleFallbackStepFollowsProjectedForce)
+TEST(GPNEBTest, OracleFallbackStepIsForceProportionalAndClipped)
 {
     Eigen::VectorXd initial(2), final_state(2);
     initial << -1.0, 0.0;
     final_state << 1.0, 0.0;
-    gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
-
-    const Eigen::VectorXd before = path.image(1).positions;
     Eigen::VectorXd projected_force(2);
-    projected_force << 3.0, 4.0;
+    projected_force << 3.0, 4.0;  // norm 5
 
-    EXPECT_TRUE(gpr::neb::detail::applyOracleFallbackStep(
-        path, 1, projected_force, /*conv_tol=*/0.1, /*max_step=*/0.2));
+    // Force-proportional regime: dt * ||F|| below max_step gives a step
+    // dt * F, so the displacement decays with the force and the escape
+    // contracts onto the saddle rather than orbiting it.
+    {
+        gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
+        const Eigen::VectorXd before = path.image(1).positions;
+        EXPECT_TRUE(gpr::neb::detail::applyOracleFallbackStep(
+            path, 1, projected_force, /*conv_tol=*/0.1, /*dt=*/0.01,
+            /*max_step=*/0.2));
+        const Eigen::VectorXd expected = before + 0.01 * projected_force;
+        EXPECT_TRUE(path.image(1).positions.isApprox(expected));
+    }
 
-    Eigen::VectorXd expected = before + 0.2 * projected_force.normalized();
-    EXPECT_TRUE(path.image(1).positions.isApprox(expected));
+    // Clipped regime: dt * ||F|| exceeds max_step, so the displacement is
+    // capped at max_step along the force direction.
+    {
+        gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
+        const Eigen::VectorXd before = path.image(1).positions;
+        EXPECT_TRUE(gpr::neb::detail::applyOracleFallbackStep(
+            path, 1, projected_force, /*conv_tol=*/0.1, /*dt=*/0.2,
+            /*max_step=*/0.2));
+        const Eigen::VectorXd expected =
+            before + 0.2 * projected_force.normalized();
+        EXPECT_TRUE(path.image(1).positions.isApprox(expected));
+    }
 }
 
 TEST(GPNEBTest, OracleFallbackStepRejectsConvergedForce)
@@ -313,7 +330,8 @@ TEST(GPNEBTest, OracleFallbackStepRejectsConvergedForce)
     projected_force << 0.03, 0.04;
 
     EXPECT_FALSE(gpr::neb::detail::applyOracleFallbackStep(
-        path, 1, projected_force, /*conv_tol=*/0.05, /*max_step=*/0.2));
+        path, 1, projected_force, /*conv_tol=*/0.05, /*dt=*/0.02,
+        /*max_step=*/0.2));
     EXPECT_TRUE(path.image(1).positions.isApprox(before));
 }
 
