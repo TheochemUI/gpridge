@@ -152,6 +152,7 @@ void AtomicDimer::clear()
     gp_predict_variance_calls_ = 0;
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
+    consecutive_uninformative_rotations_ = 0;
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -1497,13 +1498,36 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         if (!maybeSkipAccurateViaVariance(middle_point)) {
             evaluateAccurateEnergyAndForce(middle_point, potential);
         }
-        if (evaluate_image1_each_phase_) {
+        // AtomicGPDimer interleave. A GP-surrogate rotation that ends
+        // with a non-negative (or non-finite) curvature carries no
+        // usable rotational information: the rotation force is a finite
+        // difference of the GP gradient across the dimer separation and
+        // vanishes on a flat / over-smoothed surrogate, so the rotation
+        // "converges" (omega < T_anglerot) onto its starting axis
+        // without ever rotating. Spend one true evaluation at image 1 so
+        // the next phase's rotation has a real curvature sample; the
+        // image-1 companion is structural (never EMD-deduped) and so
+        // always enriches the GP, and the new off-axis gradient
+        // observation steers SCG away from the degenerate
+        // hyperparameters that produced the flat surrogate. Confined to
+        // the OCI-NEB burst context (alignment_abort_tol_ > 0) so the
+        // standalone dimer path is bit-identical.
+        const bool rotation_uninformative =
+            alignment_abort_tol_ > 0.0 &&
+            (!std::isfinite(curvature) ||
+             curvature >= -kRotationCurvatureEps);
+        if (evaluate_image1_each_phase_ || rotation_uninformative) {
             updateLocation(orient, middle_point.R, image1.R);
             if (!maybeSkipAccurateViaVariance(image1)) {
                 // Structural image-1 companion: never EMD-deduped.
                 evaluateAccurateEnergyAndForce(image1, potential,
                                                /*apply_emd_dedup=*/false);
             }
+        }
+        if (rotation_uninformative) {
+            ++consecutive_uninformative_rotations_;
+        } else {
+            consecutive_uninformative_rotations_ = 0;
         }
 
         // Record this phase in the dimer trajectory history. The
@@ -1541,6 +1565,25 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             kMaxConsecutiveDegenerateProbes) {
             log_man << "Degenerate-probe handback: " << consecutive_degenerate_probes_
                     << " consecutive EMD near-duplicate probes after "
+                    << outer_iter + 1
+                    << " phases; aborting burst, handing back to NEB.\n";
+            break;
+        }
+
+        // OCI-NEB uninformative-rotation handback. Successive phases
+        // ending with a non-negative GP curvature -- each having already
+        // spent a true image-1 evaluation -- mean those true samples
+        // failed to expose a saddle mode: the dimer cannot resolve an
+        // unstable direction at this geometry. Translating further would
+        // follow a curvature-free surrogate off the reaction path (the
+        // messy-PES failure mode). Abort the burst and hand control back
+        // to the NEB, alongside the degenerate-probe and alignment
+        // criteria.
+        if (consecutive_uninformative_rotations_ >=
+            kMaxUninformativeRotations) {
+            log_man << "Uninformative-rotation handback: "
+                    << consecutive_uninformative_rotations_
+                    << " phases with no negative-curvature GP mode after "
                     << outer_iter + 1
                     << " phases; aborting burst, handing back to NEB.\n";
             break;
@@ -1598,6 +1641,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
+    consecutive_uninformative_rotations_ = 0;
 
     gpr::coord::normalizeRow(orient_init, 0);
     middle_point.R = middle_point_init.R;
