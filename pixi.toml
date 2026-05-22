@@ -178,6 +178,7 @@ derive-scalapack-gradient = { cmd = "pytest --noconftest python/tests/test_sympy
 derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_feasible_start_projection.py -v" }
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
 derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kff_contraction.py -v" }
+derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
