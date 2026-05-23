@@ -24,6 +24,7 @@
 #define GPR_NEB_GPNEB_H_
 
 #include <Eigen/Dense>
+#include <deque>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -166,8 +167,17 @@ struct GPNEBConfig {
                                    // surrogate drift before the outer
                                    // trust projection anchors the
                                    // chain to nearby training data
-                                   // (10 steps * 0.04 max_step =
-                                   // 0.4 A movement upper bound).
+                                   // (10 steps * 0.2 max_move =
+                                   // 2.0 A per-atom movement upper bound).
+    double lbfgs_max_move = 0.2;   // GP-OIE band L-BFGS max per-atom
+                                   // displacement. Mirrors eOn's
+                                   // optimizer_options.max_move default.
+    int lbfgs_memory = 20;         // GP-OIE band L-BFGS memory.
+    double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
+    double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
+    bool lbfgs_auto_scale = true;
+    bool lbfgs_angle_reset = true;
+    bool lbfgs_distance_reset = true;
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
@@ -289,12 +299,91 @@ namespace detail {
     NEBPath& path, int image_idx, const Eigen::VectorXd& projected_force,
     double conv_tol, double dt, double max_step);
 
-/// Advance the whole interior band by one global L-BFGS step on the
-/// concatenated GP NEB force. band_info carries the quasi-Newton
-/// curvature history across inner iterations; it must be reset
-/// (cleared) whenever the energy surface changes (a surrogate refit).
-void applyGlobalLBFGSStep(NEBPath& path, gpr::LBFGSInfo& band_info,
-                          double max_step);
+struct GlobalLBFGSOptions {
+    int memory = 20;
+    double inverse_curvature = 0.01;
+    double finite_difference = 1e-6;
+    bool auto_scale = true;
+    bool angle_reset = true;
+    bool distance_reset = true;
+};
+
+[[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
+                                   Eigen::Index image_dof);
+
+[[nodiscard]] Eigen::VectorXd limitBandMotion(const Eigen::VectorXd& step,
+                                              Eigen::Index image_dof,
+                                              double max_move);
+
+class GlobalLBFGSObjective {
+public:
+    virtual ~GlobalLBFGSObjective() = default;
+
+    [[nodiscard]] virtual Eigen::VectorXd positions() const = 0;
+    [[nodiscard]] virtual Eigen::VectorXd force() const = 0;
+    virtual void setPositions(const Eigen::VectorXd& positions) = 0;
+    virtual bool refresh(bool finite_difference_step) = 0;
+    [[nodiscard]] virtual Eigen::Index imageDof() const = 0;
+    [[nodiscard]] virtual Eigen::VectorXd difference(
+        const Eigen::VectorXd& a, const Eigen::VectorXd& b) const;
+    [[nodiscard]] virtual double maxMotion(const Eigen::VectorXd& step) const;
+    [[nodiscard]] virtual Eigen::VectorXd limitMotion(
+        const Eigen::VectorXd& step, double max_move) const;
+};
+
+class NEBBandObjective final : public GlobalLBFGSObjective {
+public:
+    explicit NEBBandObjective(NEBPath& path,
+                              std::function<bool()> refresh = {});
+
+    [[nodiscard]] Eigen::VectorXd positions() const override;
+    [[nodiscard]] Eigen::VectorXd force() const override;
+    void setPositions(const Eigen::VectorXd& positions) override;
+    bool refresh(bool finite_difference_step) override;
+    [[nodiscard]] Eigen::Index imageDof() const override;
+
+private:
+    NEBPath& path_;
+    std::function<bool()> refresh_;
+    bool clean_ = false;
+};
+
+class GlobalLBFGSOptimizer {
+public:
+    explicit GlobalLBFGSOptimizer(GlobalLBFGSOptions options = {});
+
+    void reset();
+    bool update(const GlobalLBFGSObjective& objective,
+                const Eigen::VectorXd& r1, const Eigen::VectorXd& r0,
+                const Eigen::VectorXd& f1, const Eigen::VectorXd& f0);
+    bool step(GlobalLBFGSObjective& objective, double max_move);
+
+    [[nodiscard]] int iteration() const { return iteration_; }
+    [[nodiscard]] int historySize() const
+    {
+        return static_cast<int>(s_history_.size());
+    }
+    [[nodiscard]] double lastCurvatureDot() const
+    {
+        return last_curvature_dot_;
+    }
+
+private:
+    void clearHistory();
+    [[nodiscard]] Eigen::VectorXd getStep(GlobalLBFGSObjective& objective,
+                                          double max_move,
+                                          const Eigen::VectorXd& force,
+                                          const Eigen::VectorXd& positions);
+
+    GlobalLBFGSOptions options_;
+    int iteration_ = 0;
+    std::deque<Eigen::VectorXd> s_history_;
+    std::deque<Eigen::VectorXd> y_history_;
+    std::deque<double> rho_history_;
+    Eigen::VectorXd r_prev_;
+    Eigen::VectorXd f_prev_;
+    double last_curvature_dot_ = 0.0;
+};
 
 }  // namespace detail
 

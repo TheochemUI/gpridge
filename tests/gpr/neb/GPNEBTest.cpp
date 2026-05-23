@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 #include "../../../gpr/neb/GPNEB.h"
@@ -715,6 +716,7 @@ TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
 
     ASSERT_TRUE(optimizer.step(objective, 1.0));
     const Eigen::VectorXd r_after_first = objective.positions();
+    ASSERT_TRUE(objective.refresh(false));
     const Eigen::VectorXd force_after_first = objective.force();
     ASSERT_TRUE(optimizer.step(objective, 0.05));
 

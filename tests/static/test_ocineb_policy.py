@@ -221,6 +221,39 @@ def test_gp_oie_uses_adaptive_molecular_inner_relaxation_budget():
     assert "effective_inner_conv_tol" in inner_block
 
 
+def test_gp_oie_lbfgs_controls_are_publicly_wired():
+    gpneb_h = _read("gpr/neb/GPNEB.h")
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    gprn = _read("main_neb.cpp")
+    bindings = _read("python/gpr_optim/_core.cpp")
+    driver = _read("python/gpr_optim/neb/_driver.py")
+
+    for name in (
+        "lbfgs_max_move",
+        "lbfgs_memory",
+        "lbfgs_inverse_curvature",
+        "lbfgs_finite_difference",
+        "lbfgs_auto_scale",
+        "lbfgs_angle_reset",
+        "lbfgs_distance_reset",
+    ):
+        assert f"GPNEBConfig::{name}" in bindings
+        assert f"config.{name}" in gpneb_cpp
+        assert f"cfg.{name}" in driver
+        assert name in gpneb_h
+
+    for flag in (
+        "--neb-lbfgs-max-move",
+        "--neb-lbfgs-memory",
+        "--neb-lbfgs-inverse-curvature",
+        "--neb-lbfgs-finite-difference",
+        "--neb-lbfgs-auto-scale",
+        "--neb-lbfgs-angle-reset",
+        "--neb-lbfgs-distance-reset",
+    ):
+        assert flag in gprn
+
+
 def test_gp_oie_local_gp_requires_direct_image_samples():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     eligible_block = _between(
