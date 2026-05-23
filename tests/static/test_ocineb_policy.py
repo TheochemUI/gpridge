@@ -85,6 +85,20 @@ def test_ocineb_dimer_gp_attachment_uses_scoped_model_lease():
     assert "recordMaterialized" not in run_block
 
 
+def test_ocineb_recovery_acceptance_uses_neb_force_objective():
+    controller = _read("gpr/neb/OCINEBController.cpp")
+    run_block = _between(
+        controller,
+        "MMFRunResult OCINEBController::run",
+        "OCINEBResult runOCINEB",
+    )
+
+    assert "const double pre_neb_force" in run_block
+    assert "const double recovery_neb_force" in run_block
+    assert "shouldAcceptMmfRecovery(\n            pre_neb_force, recovery_neb_force" in run_block
+    assert "shouldAcceptMmfRecovery(\n            pre_force, best_force" not in run_block
+
+
 def test_active_learning_session_hides_factor_owner_behind_leases():
     session_h = _read("gpr/neb/Session.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
