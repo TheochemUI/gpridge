@@ -417,7 +417,8 @@ def test_gp_oie_rejected_proposal_becomes_acquisition_target():
     assert inner_block.index(
         "selectRejectedProposalAcquisitionTarget"
     ) < inner_block.index("band_objective.setPositions(accepted_positions);")
-    assert "!variance_exceeded && rejected_proposal_acquisition" in acquisition_block
+    assert "if (rejected_proposal_acquisition)" in acquisition_block
+    assert "!variance_exceeded && rejected_proposal_acquisition" not in acquisition_block
     assert "rejected_proposal_acquisition" in acquisition_block
     assert "oracle_positions" in evaluation_block
     assert "oracle_updates_current_path" in evaluation_block
