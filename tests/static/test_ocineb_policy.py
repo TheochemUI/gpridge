@@ -315,6 +315,20 @@ def test_gp_oie_map_uses_posterior_variance_for_acquisition():
     assert re.search(r"if\s*\(\s*variance_exceeded", acquisition_block)
 
 
+def test_gp_oie_acquisition_prefers_unobserved_positions():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    acquisition_scoring_block = _between(
+        gpneb_cpp,
+        "Phase 1 acquisition dispatch",
+        "Phase 1 -> Phase 2",
+    )
+
+    assert "acquisition_score" in acquisition_scoring_block
+    assert "acquisition_eligible" in acquisition_scoring_block
+    assert "selectUnobservedAcquisitionIndex" in acquisition_scoring_block
+    assert "training_obs" in acquisition_scoring_block
+
+
 def test_gp_oie_variance_gate_does_not_abs_negative_variance():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
 
