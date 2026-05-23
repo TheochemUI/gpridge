@@ -18,6 +18,7 @@
 
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/TrustRadius.h"
+#include "gpr/optimization/LBFGS.h"
 #include "structures/Structures.h"
 
 namespace gpr {
@@ -216,6 +217,96 @@ bool applyOracleFallbackStep(NEBPath& path, int image_idx,
     return true;
 }
 
+// Global L-BFGS band step. The interior band is one optimization
+// vector: the concatenated per-image GP NEB force drives a single
+// quasi-Newton step over all 3 * numIntermediate * natoms degrees of
+// freedom at once. This is eOn's design -- NEBObjectiveFunction
+// exposes the whole band as one objective and a single Optimizer
+// (L-BFGS by default) advances it -- as opposed to relaxing each
+// image with its own first-order damped-MD (QuickMin) iterate.
+//
+// The quasi-Newton kernel is the existing gpr::optim::LBFGS, the same
+// one the dimer translation runs; band_info is its band-scoped
+// gpr::LBFGSInfo history. The two-loop recursion needs the curvature
+// pairs (s_k, y_k) = (band displacement, band NEB-force change), so
+// deltaOrient holds the applied displacements and deltaF the matching
+// force changes. deltaF for step k-1 can only be formed once step k's
+// force is known, so it is appended here, one iteration late, which
+// keeps the two histories row-aligned before execute() reads them.
+//
+// Carrying curvature across inner iterations is what a per-image
+// first-order method cannot do: on a sharp ridge QuickMin's pure
+// force-direction step rotates with the ridge and settles into a
+// limit cycle, while H^{-1} F points along the valley floor.
+//
+// The realized move is bounded by one scale factor for the whole band
+// so the largest single-image displacement stays within max_step. A
+// clamped step means the quadratic model is outside its trust region,
+// so the curvature history is dropped (mirrors the reset in
+// Dimer::updateLBFGSInfoStructTrans).
+void applyGlobalLBFGSStep(NEBPath& path, gpr::LBFGSInfo& band_info,
+                          double max_step)
+{
+    const int n_interior = path.numImages() - 2;
+    if (n_interior <= 0) return;
+    const Eigen::Index per = path.image(1).positions.size();
+    const Eigen::Index dof = static_cast<Eigen::Index>(n_interior) * per;
+
+    // Concatenate the interior-image GP NEB forces into one row.
+    gpr::FieldMatrixd F(1, dof);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        F.row(0).segment(static_cast<Eigen::Index>(i - 1) * per, per) =
+            path.nebForce(i).transpose();
+    }
+
+    // Complete the previous curvature pair: deltaF row k-1 is the band
+    // NEB-force change produced by step k-1, formed now that step k's
+    // force F is known.
+    if (band_info.deltaOrient.rows() > 0) {
+        gpr::field::appendRows(band_info.deltaF,
+                               gpr::FieldMatrixd(F - band_info.F_old));
+    }
+
+    gpr::optim::LBFGS lbfgs;
+    Eigen::VectorXd z;
+    lbfgs.execute(F, band_info, z);  // z ~ H^{-1}(-F); the step is x -= z
+
+    // Bound the realized move with one band-wide scale factor so the
+    // largest single-image displacement stays within max_step.
+    double max_img = 0.0;
+    for (int j = 0; j < n_interior; ++j) {
+        max_img = std::max(
+            max_img,
+            z.segment(static_cast<Eigen::Index>(j) * per, per).norm());
+    }
+    bool history_reset = false;
+    if (max_img > max_step) {
+        z *= max_step / max_img;
+        history_reset = true;
+    }
+
+    // Apply x_{k+1} = x_k - z to every interior image.
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        path.image(i).positions -=
+            z.segment(static_cast<Eigen::Index>(i - 1) * per, per);
+    }
+
+    if (history_reset) {
+        band_info.deltaOrient.resize(0, 0);
+        band_info.deltaF.resize(0, 0);
+    } else {
+        // deltaOrient row = applied displacement (-z) = the s vector.
+        Eigen::VectorXd s = -z;
+        gpr::field::appendVector(band_info.deltaOrient, s);
+        if (band_info.deltaOrient.rows() > band_info.num_lbfgs_iter) {
+            gpr::field::deleteRow(band_info.deltaOrient, 0);
+            if (band_info.deltaF.rows() > 0)
+                gpr::field::deleteRow(band_info.deltaF, 0);
+        }
+    }
+    band_info.F_old = F;
+}
+
 }  // namespace detail
 
 namespace {
@@ -393,49 +484,6 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
         gp.setUseDeltaMethod(config.use_delta_method);
         gp.setRFFFeaturesRequested(config.rff_features);
-    }
-}
-
-// QuickMin inner step (Sheppard, Terrell, Henkelman 2008; standard
-// optimizer for NEB inner loops in eOn / VTST / ASE). Per image:
-//
-//   F . v > 0  ->  v <- (F . v / |F|^2) * F + dt * F   (keep aligned
-//                  component, accelerate)
-//   F . v <= 0 ->  v <- dt * F                          (zero out
-//                  velocity, restart from rest)
-//   x <- x + dt * v   (clipped at max_step)
-//
-// Per-image velocities are caller-managed so a GP surrogate update can
-// reset invalid momentum with one `velocities[i].setZero()` call. The
-// QuickMin step damps narrow-valley oscillations while preserving the
-// max_step displacement bound.
-void applyQuickMinStep(NEBPath& path, std::vector<Eigen::VectorXd>& velocities,
-                       double dt, double max_step)
-{
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        const Eigen::VectorXd& F = path.nebForce(i);
-        const double F_norm_sq = F.squaredNorm();
-        if (F_norm_sq < 1e-20) {
-            velocities[i].setZero();
-            continue;
-        }
-        const double F_dot_v = F.dot(velocities[i]);
-        if (F_dot_v > 0.0) {
-            velocities[i] = (F_dot_v / F_norm_sq) * F + dt * F;
-        } else {
-            velocities[i] = dt * F;
-        }
-        Eigen::VectorXd step = dt * velocities[i];
-        const double sn = step.norm();
-        if (sn > max_step) {
-            // Clip the actual displacement and scale velocity by the
-            // same factor so max_step bounds the realized update and the
-            // momentum state.
-            const double scale = max_step / sn;
-            step *= scale;
-            velocities[i] *= scale;
-        }
-        path.image(i).positions += step;
     }
 }
 
@@ -831,16 +879,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         int start_prune_at_state = config.start_prune_at;
         double prune_threshold_state = config.prune_threshold;
 
-        // Per-image QuickMin velocity buffer. Reset to zero at the start
-        // of every outer iter because each surrogate has its own fixed
-        // point and momentum state. Allocated once outside the outer loop
-        // to avoid per-iter heap traffic.
-        std::vector<Eigen::VectorXd> velocities(path.numImages());
-        for (auto& v: velocities) {
-            v = Eigen::VectorXd::Zero(initial.size());
-        }
-        const double quickmin_dt = 0.02;
-        const double quickmin_max_step = 0.04;
+        // Global L-BFGS band-optimizer history (the whole interior
+        // band is one optimization vector). Allocated once outside the
+        // outer loop; its curvature pairs are dropped at the start of
+        // every outer iter because each surrogate refit changes the
+        // energy surface, so pairs from the prior GP are stale.
+        gpr::LBFGSInfo band_info;
+        band_info.clear();
+        band_info.num_lbfgs_iter = 20;
+        const double band_max_step = 0.04;
+        // Overdamped-descent step for the GP-min-trap climbing-image
+        // escape (applyOracleFallbackStep) -- a distinct mechanism
+        // from the band optimizer, with its own step constants.
+        const double fallback_dt = 0.02;
+        const double fallback_max_step = 0.04;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -873,8 +925,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         double last_true_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            for (auto& v: velocities)
-                v.setZero();
+            band_info.clear();
+            band_info.num_lbfgs_iter = 20;
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
@@ -904,11 +956,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // the adaptive inner tolerance or the inner cap is hit.
             // Reaching the tolerance means the path is a GP fixed
             // point at this iteration.
-            // Optimizer: QuickMin (per-image velocity, projected onto
-            // force direction every step, zeroed when force-velocity
-            // dot becomes negative). Pure clipped-SD never converges
-            // here within the 50-iter cap because the GP surface has
-            // narrow valleys around the saddle.
+            // Optimizer: a global L-BFGS over the concatenated band
+            // (applyGlobalLBFGSStep). The whole interior band is one
+            // optimization vector; the quasi-Newton step carries
+            // curvature across inner iterations, so it converges the
+            // GP surface's narrow saddle valleys without the limit
+            // cycle a per-image first-order method falls into.
             int inner = 0;
             int outer_trust_clip_idx = -1;
             double max_inner = std::numeric_limits<double>::infinity();
@@ -951,8 +1004,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (max_inner < effective_inner_conv_tol) {
                     break;
                 }
-                applyQuickMinStep(path, velocities, quickmin_dt,
-                                  quickmin_max_step);
+                detail::applyGlobalLBFGSStep(path, band_info,
+                                             band_max_step);
             }
             // Outer trust clip: bound each image to its per-image GP
             // neighbourhood after the inner relaxation. Scoped so
@@ -1415,7 +1468,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (gp_min_trap_fallback_needed && !hook_moved_worst) {
                 (void)detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
-                    quickmin_dt, quickmin_max_step);
+                    fallback_dt, fallback_max_step);
             }
 
             int log_rank = 0;
