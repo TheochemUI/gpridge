@@ -270,10 +270,9 @@ struct ActiveLearningSession {
     std::vector<ImageModel> image_models;
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
-    /// global ~gp~ until image i has accumulated this many oracle
-    /// evaluations. Mirrors the user's "3-point neighbourhood" lower
-    /// bound (CatLearn / MATLAB GPR-dimer convention). Once reached,
-    /// the local GP takes over for image-resolved predictions.
+    /// global ~gp~ until image i's geometric neighbourhood has this
+    /// many distinct oracle observations. Once reached, the local GP
+    /// takes over for image-resolved predictions.
     int min_per_image_n_train = 3;
 
     /// Neighbourhood size for the per-image local GP: image i's local
@@ -649,12 +648,12 @@ struct ActiveLearningSession {
     {
         return i >= 0 && i < static_cast<int>(image_models.size()) &&
                image_models[i].gp() &&
-               image_models[i].hasEnoughDirectRows(min_per_image_n_train);
+               image_models[i].hasEnoughRows(min_per_image_n_train);
     }
 
     /// Per-image predict with global fallback. Returns the predicted
     /// (energy, gradient) in ~probe~. If image ~i~'s local set has at
-    /// least ~min_per_image_n_train~ direct image rows the call goes
+    /// least ~min_per_image_n_train~ neighbourhood rows the call goes
     /// through the local GP; otherwise it routes through the global
     /// ~gp~.
     void predictAtImage(int i, gpr::Observation& probe)
