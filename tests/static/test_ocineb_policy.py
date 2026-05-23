@@ -328,6 +328,19 @@ def test_gp_oie_observed_chain_can_relax_despite_variance_gate():
     assert "pre_inner_variance_exceeded && !pre_inner_chain_observed" in inner_block
 
 
+def test_gp_oie_high_variance_observed_chain_materializes_one_step():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    inner_block = _between(
+        gpneb_cpp,
+        "Inner GP relaxation",
+        "Pick worst image",
+    )
+
+    assert "observed_chain_inner_limit" in inner_block
+    assert "pre_inner_variance_exceeded && pre_inner_chain_observed" in inner_block
+    assert "inner < observed_chain_inner_limit" in inner_block
+
+
 def test_gp_oie_map_uses_posterior_variance_for_acquisition():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     variance_block = _between(
