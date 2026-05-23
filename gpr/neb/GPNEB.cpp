@@ -259,6 +259,19 @@ bool precisionPoolVariance(double global_variance, double local_variance,
     return false;
 }
 
+bool acceptVarianceCertifiedProposal(
+    GlobalLBFGSObjective& objective,
+    const Eigen::VectorXd& accepted_positions, double proposed_variance,
+    double threshold)
+{
+    if (!posteriorVarianceExceedsTolerance(proposed_variance, threshold)) {
+        return true;
+    }
+    objective.setPositions(accepted_positions);
+    (void)objective.refresh(false);
+    return false;
+}
+
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
 {
     if (step.size() == 0) return 0.0;
@@ -1295,6 +1308,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (max_inner < effective_inner_conv_tol) {
                     break;
                 }
+                const auto current_variance = probeChainVariance(nullptr);
+                if (detail::posteriorVarianceExceedsTolerance(
+                        current_variance.first, config.unc_convergence)) {
+                    break;
+                }
+                const Eigen::VectorXd accepted_positions =
+                    band_objective.positions();
                 if (!band_optimizer.step(band_objective, band_max_step)) {
                     inner = config.max_inner_iter_gp;
                     break;
@@ -1303,9 +1323,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                const auto inner_variance = probeChainVariance(nullptr);
-                if (detail::posteriorVarianceExceedsTolerance(
-                        inner_variance.first, config.unc_convergence)) {
+                const auto proposed_variance = probeChainVariance(nullptr);
+                if (!detail::acceptVarianceCertifiedProposal(
+                        band_objective, accepted_positions,
+                        proposed_variance.first, config.unc_convergence)) {
+                    band_optimizer.reset();
                     break;
                 }
             }

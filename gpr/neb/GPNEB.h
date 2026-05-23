@@ -333,6 +333,13 @@ namespace detail {
                                          double local_variance,
                                          double& pooled_variance);
 
+class GlobalLBFGSObjective;
+
+[[nodiscard]] bool acceptVarianceCertifiedProposal(
+    GlobalLBFGSObjective& objective,
+    const Eigen::VectorXd& accepted_positions, double proposed_variance,
+    double threshold);
+
 struct GlobalLBFGSOptions {
     int memory = 20;
     double inverse_curvature = 0.01;
