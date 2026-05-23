@@ -47,15 +47,7 @@ double sanitizePosteriorVariance(double variance)
 }
 
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
-                                int outer, double true_force, double f0)
-{
-    return config.climbing_image && !ci_active &&
-           outer >= config.phase1_min_iter &&
-           config.ci_activation_factor > 0.0 && f0 > 0.0 &&
-           true_force > 0.0 && std::isfinite(true_force) &&
-           std::isfinite(f0) &&
-           true_force < config.ci_activation_factor * f0;
-}
+                                int outer, double true_force, double f0);
 
 bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double true_force, double f0,
@@ -74,6 +66,17 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                       f0) &&
            posteriorVarianceConverged(ci_candidate_variance,
                                       config.unc_convergence);
+}
+
+bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
+                                int outer, double true_force, double f0)
+{
+    return config.climbing_image && !ci_active &&
+           outer >= config.phase1_min_iter &&
+           config.ci_activation_factor > 0.0 && f0 > 0.0 &&
+           true_force > 0.0 && std::isfinite(true_force) &&
+           std::isfinite(f0) &&
+           true_force < config.ci_activation_factor * f0;
 }
 
 bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
