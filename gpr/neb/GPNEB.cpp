@@ -46,23 +46,12 @@ double sanitizePosteriorVariance(double variance)
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
 }
 
-double observationEnergyGradientVariance(const gpr::Observation& variance)
+double observationEnergyVariance(const gpr::Observation& variance)
 {
-    double score = 0.0;
     if (variance.E.rows() > 0 && variance.E.cols() > 0) {
-        score = sanitizePosteriorVariance(variance.E(0, 0));
+        return sanitizePosteriorVariance(variance.E(0, 0));
     }
-    if (variance.G.rows() > 0 && variance.G.cols() > 0) {
-        double gradient_trace = 0.0;
-        for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
-            gradient_trace +=
-                sanitizePosteriorVariance(variance.G(0, j));
-        }
-        if (gradient_trace > 0.0 && std::isfinite(gradient_trace)) {
-            score = std::max(score, gradient_trace);
-        }
-    }
-    return score;
+    return 0.0;
 }
 
 bool allInteriorImagesObserved(const NEBPath& path,
@@ -1189,7 +1178,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         gpr::Observation probe = makeProbe(i);
                         model.calculateVarianceDispatched(probe);
                         const double score =
-                            detail::observationEnergyGradientVariance(probe);
+                            detail::observationEnergyVariance(probe);
                         global_variance[i] = score > 0.0 ? score : nan;
                     }
                 };
@@ -1415,8 +1404,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 local_variance);
                         }
                         const double local_variance_score =
-                            detail::observationEnergyGradientVariance(
-                                local_variance);
+                            detail::observationEnergyVariance(local_variance);
                         const double local_var =
                             local_variance_score > 0.0
                                 ? local_variance_score
