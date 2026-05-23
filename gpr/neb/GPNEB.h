@@ -340,6 +340,11 @@ class GlobalLBFGSObjective;
     const Eigen::VectorXd& accepted_positions, double proposed_variance,
     double threshold);
 
+[[nodiscard]] int selectUnobservedAcquisitionIndex(
+    const std::vector<double>& scores, const std::vector<char>& eligible,
+    const std::vector<Eigen::VectorXd>& positions,
+    const gpr::Observation& training_obs, int current_idx);
+
 struct GlobalLBFGSOptions {
     int memory = 20;
     double inverse_curvature = 0.01;
