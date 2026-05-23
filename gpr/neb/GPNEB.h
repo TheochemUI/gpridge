@@ -290,7 +290,7 @@ namespace detail {
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
                                                double true_force, double f0,
-                                               double max_chain_variance);
+                                               double ci_candidate_variance);
 
 [[nodiscard]] bool posteriorVarianceExceedsTolerance(double max_variance,
                                                      double threshold);
