@@ -26,8 +26,23 @@ namespace neb {
 
 namespace detail {
 
+bool posteriorVarianceExceedsTolerance(double max_variance, double threshold)
+{
+    return threshold > 0.0 && std::isfinite(threshold) &&
+           max_variance > 0.0 && std::isfinite(max_variance) &&
+           max_variance > threshold;
+}
+
+bool posteriorVarianceConverged(double max_variance, double threshold)
+{
+    if (!(threshold > 0.0) || !std::isfinite(threshold)) return true;
+    return max_variance > 0.0 && std::isfinite(max_variance) &&
+           max_variance <= threshold;
+}
+
 bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
-                                 int outer, double true_force, double f0)
+                                 int outer, double true_force, double f0,
+                                 double max_chain_variance)
 {
     // Adaptive activation (the paper's relative-baseline design). The
     // climbing image turns on once the latest true (oracle) NEB force
@@ -43,6 +58,8 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
            config.ci_activation_factor > 0.0 && f0 > 0.0 &&
            true_force > 0.0 && std::isfinite(true_force) &&
            std::isfinite(f0) &&
+           posteriorVarianceConverged(max_chain_variance,
+                                      config.unc_convergence) &&
            true_force < config.ci_activation_factor * f0;
 }
 
@@ -672,9 +689,10 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
 }
 
-// Pick the oracle-eval target. With a calibrated variance estimator
-// (LAPLACE / LAPLACE_SLICE / EB / SVGD with non-MAP variance) probe
-// each intermediate image's GP-relaxed position. Phase-aware
+// Pick the oracle-eval target. The GP variance dispatcher provides a
+// posterior variance for MAP, EB, LAPLACE, LAPLACE_SLICE, BMA, and
+// SVGD, so every uncertainty mode can probe each intermediate image's
+// GP-relaxed position. Phase-aware
 // (Acq. 2 strategy):
 //   * Phase 1 (max chain variance > unc_convergence): pick the
 //     image with highest GP posterior variance. Each oracle call
@@ -684,7 +702,7 @@ void applyConfigToGP(const GPNEBConfig& config,
 //     is to drive the force at that single image (which is
 //     climbing) below conv_tol. Each oracle on the climbed
 //     image refines the saddle estimate; max NEB force at that
-//     image lowers monotonically.
+//     image is the saddle-force convergence signal.
 // Returns the chosen image index in [1, n-2] and writes the max
 // chain variance back through `max_var_out`.
 [[maybe_unused]] int pickWorstImage(NEBPath& path, const GPNEBConfig& config,
@@ -692,46 +710,33 @@ void applyConfigToGP(const GPNEBConfig& config,
                                     double& max_var_out)
 {
     const int n_im = path.numImages();
-    const bool use_variance =
-        (config.uncertainty_mode != gpr::UncertaintyMode::MAP);
 
     double max_var = 0.0;
     int max_var_idx = 1;
-    if (use_variance) {
-        for (int i = 1; i < n_im - 1; ++i) {
-            gpr::Observation probe;
-            probe.R.resize(1, path.image(i).positions.size());
-            for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
-                probe.R(0, j) = path.image(i).positions(j);
-            }
-            gp.calculateVarianceDispatched(probe);
-            const double v =
-                (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
-            if (std::isfinite(v) && v > max_var) {
-                max_var = v;
-                max_var_idx = i;
-            }
+    for (int i = 1; i < n_im - 1; ++i) {
+        gpr::Observation probe;
+        probe.R.resize(1, path.image(i).positions.size());
+        for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
+            probe.R(0, j) = path.image(i).positions(j);
+        }
+        gp.calculateVarianceDispatched(probe);
+        const double v =
+            (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
+        if (std::isfinite(v) && v > max_var) {
+            max_var = v;
+            max_var_idx = i;
         }
     }
     max_var_out = max_var;
 
-    const bool unc_phase = !use_variance || max_var > config.unc_convergence;
+    const bool unc_phase =
+        posteriorVarianceExceedsTolerance(max_var, config.unc_convergence);
     if (unc_phase) {
         // Explore: oracle the image with highest posterior
-        // variance. Fall back to max NEB-force if no variance
-        // estimator (MAP mode) -- the chain max-force image is the
-        // best proxy for "least relaxed".
-        if (use_variance) return max_var_idx;
-        int best = 1;
-        double best_score = -std::numeric_limits<double>::infinity();
-        for (int i = 1; i < n_im - 1; ++i) {
-            const double f = path.nebForce(i).norm();
-            if (f > best_score) {
-                best_score = f;
-                best = i;
-            }
-        }
-        return best;
+        // variance. MAP mode still has a predictive variance through
+        // calculateVarianceDispatched, so exploration does not need a
+        // separate force proxy.
+        return max_var_idx;
     }
     // Exploit: oracle the highest-energy image (climbing target).
     int best = 1;
@@ -1183,10 +1188,43 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
+            auto probeChainVariance = [&](std::vector<double>* per_image_var) {
+                const int n_im = path.numImages();
+                if (per_image_var) {
+                    per_image_var->assign(n_im, 0.0);
+                }
+                double max_var = 0.0;
+                int max_idx = 1;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    gpr::Observation probe;
+                    probe.R.resize(1, path.image(i).positions.size());
+                    for (Eigen::Index j = 0;
+                         j < path.image(i).positions.size(); ++j) {
+                        probe.R(0, j) = path.image(i).positions(j);
+                    }
+                    varianceAt(i, probe);
+                    const double v =
+                        (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
+                    const double finite_v = std::isfinite(v) ? v : 0.0;
+                    if (per_image_var) {
+                        (*per_image_var)[i] = finite_v;
+                    }
+                    if (finite_v > max_var) {
+                        max_var = finite_v;
+                        max_idx = i;
+                    }
+                }
+                return std::pair<double, int>{max_var, max_idx};
+            };
             detail::NEBBandObjective band_objective(path, refreshGpPath);
             for (; inner < config.max_inner_iter_gp; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
+                    break;
+                }
+                const auto inner_variance = probeChainVariance(nullptr);
+                if (detail::posteriorVarianceExceedsTolerance(
+                        inner_variance.first, config.unc_convergence)) {
                     break;
                 }
                 if (max_inner < effective_inner_conv_tol) {
@@ -1255,41 +1293,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // used as the Phase-1/2 transition signal and unc-
             // convergence gate -- those criteria are about absolute
             // confidence, not relative.
-            // SKIPPED in Phase 2: picker is latched on ci_image_idx,
-            // transition fired, and the per-iter variance probe is
-            // O(n_images * n_train) Cholesky work that would
-            // dominate wall time for no algorithmic effect.
             double max_chain_var = 0.0;
             int max_var_idx = 1;
-            const bool use_variance =
-                (config.uncertainty_mode != gpr::UncertaintyMode::MAP);
-            // Variance probe runs in BOTH phases now. Phase 1 still
-            // drives the worst-image picker by triplet variance below;
-            // Phase 2 needs the signal too because the MMF gate fires
-            // when ~max_chain_var < unc_convergence~ (chain is
-            // confident -> no informative passive samples available
-            // -> only the dimer can move sample locations off the
-            // GP-min trap). Without this probe in Phase 2 the gate
-            // reduces to ~true~ degenerately and OCINEB has no
-            // information-gain criterion to engage on.
-            if (use_variance) {
-                const int n_im = path.numImages();
-                std::vector<double> per_image_var(n_im, 0.0);
-                for (int i = 1; i < n_im - 1; ++i) {
-                    gpr::Observation probe;
-                    probe.R.resize(1, path.image(i).positions.size());
-                    for (Eigen::Index j = 0; j < path.image(i).positions.size();
-                         ++j) {
-                        probe.R(0, j) = path.image(i).positions(j);
-                    }
-                    varianceAt(i, probe);
-                    const double v =
-                        (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
-                    per_image_var[i] = std::isfinite(v) ? v : 0.0;
-                    if (per_image_var[i] > max_chain_var) {
-                        max_chain_var = per_image_var[i];
-                    }
-                }
+            const int n_im = path.numImages();
+            std::vector<double> per_image_var(n_im, 0.0);
+            const auto variance_probe = probeChainVariance(&per_image_var);
+            max_chain_var = variance_probe.first;
+            max_var_idx = variance_probe.second;
+            const bool variance_exceeded =
+                detail::posteriorVarianceExceedsTolerance(
+                    max_chain_var, config.unc_convergence);
+            {
                 // Phase 1 acquisition dispatch. config.acquisition
                 // selects one of (UCB / IMSPE-approx / EI / MaxVar /
                 // ThompsonSampling). The UCB default mirrors the
@@ -1404,7 +1418,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // initial-path baseline F0.
             if (detail::shouldActivateClimbingImage(
                     config, ci_active, outer, last_true_force,
-                    f0_baseline)) {
+                    f0_baseline, max_chain_var)) {
                 ci_active = true;
             }
             // Climbing-image reassignment. Standard CI-NEB keeps the
@@ -1423,35 +1437,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
-            // Acquisition. worst_idx is the highest-energy image -- the
-            // climbing-image candidate -- in BOTH phases. Oracling it
-            // every iteration is what makes climbing-image activation
-            // correct: the CI turns on only once the image that will
-            // BECOME the climbing image is itself relaxed on the TRUE
-            // potential (last_true_force < ci_activation_factor * F0).
-            // It also keeps the GP well-trained at the saddle-candidate
-            // region, so the CI later relaxes on an accurate surrogate
-            // instead of a GP-min trap. The IMSPE acquisition pick is
-            // oracled in addition as secondary_idx so the rest of the
-            // band still gets posterior-variance service. The trust-clip
-            // and MAP branches are fallbacks for when the highest-energy
-            // image is degenerate (an endpoint).
+            // Acquisition. worst_idx is variance-driven during
+            // exploration and highest-energy driven once the chain is
+            // posterior-confident. In the climbing-image phase, a
+            // high-variance non-CI image is evaluated as secondary_idx
+            // so posterior service continues away from the saddle
+            // target.
             int worst_idx;
             int secondary_idx = -1;
-            if (ci_candidate_idx > 0 &&
+            if (variance_exceeded && max_var_idx > 0 &&
+                max_var_idx < path.numImages() - 1 && !ci_active) {
+                worst_idx = max_var_idx;
+            } else if (ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
                 worst_idx = ci_candidate_idx;
-                if (use_variance && max_var_idx > 0 &&
+                if (variance_exceeded && max_var_idx > 0 &&
                     max_var_idx != worst_idx &&
                     max_var_idx < path.numImages() - 1) {
                     secondary_idx = max_var_idx;
                 }
+            } else if (variance_exceeded && max_var_idx > 0 &&
+                       max_var_idx < path.numImages() - 1) {
+                worst_idx = max_var_idx;
             } else if (outer_trust_clip_idx > 0) {
                 worst_idx = outer_trust_clip_idx;
-            } else if (use_variance) {
-                worst_idx = max_var_idx;
             } else {
-                // MAP mode: fall back to max-NEB-force
                 worst_idx = 1;
                 double best_F = -std::numeric_limits<double>::infinity();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -1600,25 +1610,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // is the true saddle (proven:
             // test_sympy_climbing_image_trap_escape).
             const bool gp_min_trap_fallback_needed = ci_gp_min_trap;
-            // Variance-gate has a force-convergence override: the
-            // oracle force at the worst image dropping below
-            // conv_tol is the physics-grounded saddle criterion. If
-            // the oracle says we're at the saddle, the GP's posterior
-            // variance at the chain (which is an information-theoretic
-            // proxy for "GP would benefit from more data") is no
-            // longer the gating signal -- we're done. Without this
-            // override, the absolute unc_convergence default
-            // (0.05 eV^2 ~ 0.22 eV posterior std) blocks Phase 2 on
-            // systems where the GP posterior variance plateaus above
-            // that floor even with force-converged paths (observed
-            // on Baker baker_01_hcn, baker_23_hcn_h2, baker_24_h2cnh
-            // 2026-05-17).
+            // The physical saddle criterion is the oracle force at the
+            // selected image. Posterior variance controls exploration
+            // and the phase switch; force convergence at the oracle
+            // target can still terminate the run.
             const bool unc_ok =
                 oracle_force_ok ||
-                (config.uncertainty_mode == gpr::UncertaintyMode::MAP) ||
-                (config.unc_convergence <= 0.0) ||
-                (max_chain_var > 0.0 &&
-                 max_chain_var <= config.unc_convergence);
+                detail::posteriorVarianceConverged(max_chain_var,
+                                                   config.unc_convergence);
             if (unc_ok && oracle_force_ok) {
                 result.converged = true;
                 // The distributed oracle evaluation stores true-PES
