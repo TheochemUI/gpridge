@@ -277,12 +277,15 @@ bool acceptVarianceAndTrustCertifiedProposal(
     const std::function<bool()>& trust_at_current, int max_bisections,
     Eigen::VectorXd* rejected_positions)
 {
+    if (rejected_positions) rejected_positions->resize(0);
     if (!posteriorVarianceExceedsTolerance(proposed_variance, threshold)) {
         if (!trust_at_current || trust_at_current()) return true;
     }
     const Eigen::VectorXd proposed_positions = objective.positions();
     auto recordRejectedPositions = [&](const Eigen::VectorXd& positions) {
-        if (rejected_positions) *rejected_positions = positions;
+        if (rejected_positions && rejected_positions->size() == 0) {
+            *rejected_positions = positions;
+        }
     };
     if (!variance_at_current ||
         accepted_positions.size() != proposed_positions.size()) {
@@ -291,7 +294,6 @@ bool acceptVarianceAndTrustCertifiedProposal(
         (void)objective.refresh(false);
         return false;
     }
-    recordRejectedPositions(proposed_positions);
 
     double lo = 0.0;
     double hi = 1.0;
@@ -329,6 +331,7 @@ bool acceptVarianceAndTrustCertifiedProposal(
         (void)objective.refresh(false);
         return true;
     }
+    recordRejectedPositions(proposed_positions);
     objective.setPositions(accepted_positions);
     (void)objective.refresh(false);
     return false;
