@@ -288,6 +288,8 @@ def test_gp_oie_inner_control_certifies_variance_and_trust_without_outer_clip():
     assert "proposalTrustCertified" in inner_block
     assert "acceptVarianceAndTrustCertifiedProposal" in inner_block
     assert "posteriorVarianceExceedsTolerance" in proposal_helper
+    assert "(void)trust_at_current;" not in proposal_helper
+    assert "trust_at_current()" in proposal_helper
     assert "clipImageToOuterTrust" in gpneb_cpp
     assert "Outer trust clip" not in gpneb_cpp
     assert "outer_trust_clip_idx" not in gpneb_cpp
