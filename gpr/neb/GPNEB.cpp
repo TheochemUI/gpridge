@@ -262,9 +262,47 @@ bool precisionPoolVariance(double global_variance, double local_variance,
 bool acceptVarianceCertifiedProposal(
     GlobalLBFGSObjective& objective,
     const Eigen::VectorXd& accepted_positions, double proposed_variance,
-    double threshold)
+    double threshold, const std::function<double()>& variance_at_current,
+    int max_bisections)
 {
     if (!posteriorVarianceExceedsTolerance(proposed_variance, threshold)) {
+        return true;
+    }
+    const Eigen::VectorXd proposed_positions = objective.positions();
+    if (!variance_at_current ||
+        accepted_positions.size() != proposed_positions.size()) {
+        objective.setPositions(accepted_positions);
+        (void)objective.refresh(false);
+        return false;
+    }
+
+    double lo = 0.0;
+    double hi = 1.0;
+    Eigen::VectorXd best_positions = accepted_positions;
+    bool have_certified_step = false;
+    const int n_bisect = std::max(0, max_bisections);
+    for (int iter = 0; iter < n_bisect; ++iter) {
+        const double alpha = 0.5 * (lo + hi);
+        const Eigen::VectorXd trial_positions =
+            accepted_positions +
+            alpha * (proposed_positions - accepted_positions);
+        objective.setPositions(trial_positions);
+        if (!objective.refresh(false)) {
+            hi = alpha;
+            continue;
+        }
+        const double trial_variance = variance_at_current();
+        if (posteriorVarianceExceedsTolerance(trial_variance, threshold)) {
+            hi = alpha;
+            continue;
+        }
+        lo = alpha;
+        best_positions = trial_positions;
+        have_certified_step = alpha > 0.0;
+    }
+    if (have_certified_step) {
+        objective.setPositions(best_positions);
+        (void)objective.refresh(false);
         return true;
     }
     objective.setPositions(accepted_positions);
@@ -1345,10 +1383,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                const auto proposed_variance = probeChainVariance(nullptr);
+                auto proposalVariance = [&]() {
+                    return probeChainVariance(nullptr).first;
+                };
+                const auto proposed_variance = proposalVariance();
                 if (!detail::acceptVarianceCertifiedProposal(
                         band_objective, accepted_positions,
-                        proposed_variance.first, config.unc_convergence)) {
+                        proposed_variance, config.unc_convergence,
+                        proposalVariance)) {
                     band_optimizer.reset();
                     break;
                 }
