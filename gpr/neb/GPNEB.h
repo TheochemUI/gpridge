@@ -13,7 +13,7 @@
  * 4. Repeat until convergence
  *
  * Standard / AIE / OIE branches plus a GP-accelerated OIE branch
- * with QuickMin inner relaxation, posterior-variance acquisition,
+ * with global L-BFGS inner relaxation, posterior-variance acquisition,
  * and an oracle-eval per outer iter (Garrido Torres / Koistinen
  * style).
  *
@@ -161,8 +161,8 @@ struct GPNEBConfig {
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
     int max_inner_iter_gp = 10;    // GP-OIE inner relaxation steps:
-                                   // upper bound on QuickMin steps
-                                   // per outer iter. The cap bounds
+                                   // upper bound on global L-BFGS band
+                                   // steps per outer iter. The cap bounds
                                    // surrogate drift before the outer
                                    // trust projection anchors the
                                    // chain to nearby training data
@@ -288,6 +288,13 @@ namespace detail {
 [[nodiscard]] bool applyOracleFallbackStep(
     NEBPath& path, int image_idx, const Eigen::VectorXd& projected_force,
     double conv_tol, double dt, double max_step);
+
+/// Advance the whole interior band by one global L-BFGS step on the
+/// concatenated GP NEB force. band_info carries the quasi-Newton
+/// curvature history across inner iterations; it must be reset
+/// (cleared) whenever the energy surface changes (a surrogate refit).
+void applyGlobalLBFGSStep(NEBPath& path, gpr::LBFGSInfo& band_info,
+                          double max_step);
 
 }  // namespace detail
 
