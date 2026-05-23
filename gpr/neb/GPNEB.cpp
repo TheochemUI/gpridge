@@ -65,6 +65,15 @@ double observationEnergyGradientVariance(const gpr::Observation& variance)
     return score;
 }
 
+bool allInteriorImagesObserved(const NEBPath& path,
+                               const gpr::Observation& obs)
+{
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (!hasPosition(obs, path.image(i).positions)) return false;
+    }
+    return path.numImages() > 2;
+}
+
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
                                 int outer, double true_force, double f0);
 
@@ -1471,7 +1480,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool pre_inner_variance_exceeded =
                 detail::posteriorVarianceExceedsTolerance(
                     pre_inner_variance_probe.first, config.unc_convergence);
-            if (pre_inner_variance_exceeded) {
+            const bool pre_inner_chain_observed =
+                detail::allInteriorImagesObserved(path, training_obs);
+            if (pre_inner_variance_exceeded && !pre_inner_chain_observed) {
                 (void)band_objective.refresh(false);
             } else {
                 for (; inner < config.max_inner_iter_gp; ++inner) {
