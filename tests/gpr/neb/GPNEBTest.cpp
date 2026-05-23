@@ -239,6 +239,8 @@ TEST(GPNEBTest, SessionImagePredictionEligibilityRequiresDirectRows)
     gpr::neb::ActiveLearningSession session;
     session.image_models.resize(4);
     session.min_per_image_n_train = 3;
+    session.image_models[2].setGP(
+        std::make_unique<gpr::GaussianProcessRegression>());
     session.image_models[2].replaceNeighborhood(
         makeRows(10, 2), std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
 
