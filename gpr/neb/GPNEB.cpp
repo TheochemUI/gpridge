@@ -285,9 +285,14 @@ bool acceptVarianceAndTrustCertifiedProposal(
     const std::function<bool()>& trust_at_current, int max_bisections,
     Eigen::VectorXd* rejected_positions)
 {
-    (void)trust_at_current;
     if (rejected_positions) rejected_positions->resize(0);
-    if (!posteriorVarianceExceedsTolerance(proposed_variance, threshold)) {
+    auto certified = [&](double variance) {
+        if (posteriorVarianceExceedsTolerance(variance, threshold)) {
+            return false;
+        }
+        return !trust_at_current || trust_at_current();
+    };
+    if (certified(proposed_variance)) {
         return true;
     }
     const Eigen::VectorXd proposed_positions = objective.positions();
@@ -323,7 +328,7 @@ bool acceptVarianceAndTrustCertifiedProposal(
             continue;
         }
         const double trial_variance = variance_at_current();
-        if (posteriorVarianceExceedsTolerance(trial_variance, threshold)) {
+        if (!certified(trial_variance)) {
             recordRejectedPositions(trial_positions);
             hi = alpha;
             continue;
