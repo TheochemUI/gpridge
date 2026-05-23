@@ -291,7 +291,6 @@ bool acceptVarianceAndTrustCertifiedProposal(
     if (!variance_at_current ||
         accepted_positions.size() != proposed_positions.size()) {
         recordRejectedPositions(proposed_positions);
-        objective.setPositions(accepted_positions);
         (void)objective.refresh(false);
         return false;
     }
@@ -328,7 +327,12 @@ bool acceptVarianceAndTrustCertifiedProposal(
         return true;
     }
     recordRejectedPositions(proposed_positions);
-    objective.setPositions(accepted_positions);
+    if (rejected_positions && rejected_positions->size() ==
+                                  proposed_positions.size()) {
+        objective.setPositions(*rejected_positions);
+    } else {
+        objective.setPositions(proposed_positions);
+    }
     (void)objective.refresh(false);
     return false;
 }
@@ -1524,8 +1528,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             acquisition_var_idx =
                                 acquisition_variance_probe.second;
                         }
-                        band_objective.setPositions(accepted_positions);
-                        (void)band_objective.refresh(false);
                     }
                     std::vector<char> proposal_eligible(
                         path.numImages(), 0);
