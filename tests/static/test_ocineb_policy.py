@@ -250,12 +250,12 @@ def test_gp_oie_gp_min_trap_is_variance_certified_not_force_shoved():
     assert "applyOracleFallbackStep(" not in gpneb_cpp
 
 
-def test_gp_oie_inner_control_is_variance_based_not_trust_abort():
+def test_gp_oie_inner_control_certifies_variance_and_trust_without_outer_clip():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
         gpneb_cpp,
         "Inner GP relaxation",
-        "Outer trust clip",
+        "Pick worst image",
     )
     proposal_helper = _between(
         gpneb_cpp,
@@ -266,9 +266,12 @@ def test_gp_oie_inner_control_is_variance_based_not_trust_abort():
     assert "rejectUntrustedStep" not in inner_block
     assert "unc_inner_abort" not in inner_block
     assert "probeChainVariance" in inner_block
-    assert "acceptVarianceCertifiedProposal" in inner_block
+    assert "proposalTrustCertified" in inner_block
+    assert "acceptVarianceAndTrustCertifiedProposal" in inner_block
     assert "posteriorVarianceExceedsTolerance" in proposal_helper
     assert "clipImageToOuterTrust" in gpneb_cpp
+    assert "Outer trust clip" not in gpneb_cpp
+    assert "outer_trust_clip_idx" not in gpneb_cpp
 
 
 def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
@@ -276,7 +279,7 @@ def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
     inner_block = _between(
         gpneb_cpp,
         "Inner GP relaxation",
-        "Outer trust clip",
+        "Pick worst image",
     )
 
     assert "const auto current_variance" not in inner_block
@@ -287,7 +290,7 @@ def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
         "const auto proposed_variance"
     )
     assert "auto proposalVariance" in inner_block
-    assert "acceptVarianceCertifiedProposal(" in inner_block
+    assert "acceptVarianceAndTrustCertifiedProposal(" in inner_block
     assert "band_optimizer.reset();" in inner_block
 
 
