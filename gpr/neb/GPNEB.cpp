@@ -272,6 +272,33 @@ bool acceptVarianceCertifiedProposal(
     return false;
 }
 
+int selectUnobservedAcquisitionIndex(
+    const std::vector<double>& scores, const std::vector<char>& eligible,
+    const std::vector<Eigen::VectorXd>& positions,
+    const gpr::Observation& training_obs, int current_idx)
+{
+    const int n = static_cast<int>(
+        std::min({scores.size(), eligible.size(), positions.size()}));
+    if (current_idx > 0 && current_idx < n && eligible[current_idx] &&
+        !hasPosition(training_obs, positions[current_idx])) {
+        return current_idx;
+    }
+
+    int best_idx = -1;
+    double best_score = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < n; ++i) {
+        if (!eligible[i]) continue;
+        if (!std::isfinite(scores[i])) continue;
+        if (positions[i].size() == 0) continue;
+        if (hasPosition(training_obs, positions[i])) continue;
+        if (scores[i] > best_score) {
+            best_score = scores[i];
+            best_idx = i;
+        }
+    }
+    return best_idx > 0 ? best_idx : current_idx;
+}
+
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
 {
     if (step.size() == 0) return 0.0;
@@ -1406,6 +1433,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // L^{-1} k(X, x_*) which is not yet exposed by the
                 // GP class). EI is the saddle-finding analytic
                 // acquisition (mu - mu_best) Phi(z) + sigma phi(z).
+                std::vector<double> acquisition_score(
+                    n_im, -std::numeric_limits<double>::infinity());
+                std::vector<char> acquisition_eligible(n_im, 0);
+                std::vector<Eigen::VectorXd> acquisition_positions(n_im);
+                for (int i = 1; i < n_im - 1; ++i) {
+                    acquisition_eligible[i] = 1;
+                    acquisition_positions[i] = path.image(i).positions;
+                }
                 double best_score = -std::numeric_limits<double>::infinity();
                 const double kappa = config.ucb_kappa;
                 const double sigma_n_sq = 1e-6;
@@ -1440,6 +1475,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             s += k_post_ij * k_post_ij;
                         }
                         const double score = (denom > 0.0) ? s / denom : 0.0;
+                        acquisition_score[i] = score;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
                             max_var_idx = i;
@@ -1469,6 +1505,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         const double phi =
                             std::exp(-0.5 * z * z) / std::sqrt(2.0 * M_PI);
                         const double score = (mu - mu_best) * Phi + sigma * phi;
+                        acquisition_score[i] = score;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
                             max_var_idx = i;
@@ -1486,12 +1523,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         const double f_neb = path.nebForce(i).norm();
                         const double score =
                             f_neb + kappa * std::sqrt(std::max(0.0, v_triplet));
+                        acquisition_score[i] = score;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
                             max_var_idx = i;
                         }
                     }
                 }
+                max_var_idx = detail::selectUnobservedAcquisitionIndex(
+                    acquisition_score, acquisition_eligible,
+                    acquisition_positions, training_obs, max_var_idx);
             }
             // Phase 1 -> Phase 2 (CI activation): the current
             // highest-energy image is the climbing-image candidate.
