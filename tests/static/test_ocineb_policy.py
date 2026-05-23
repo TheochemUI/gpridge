@@ -99,6 +99,21 @@ def test_ocineb_recovery_acceptance_uses_neb_force_objective():
     assert "shouldAcceptMmfRecovery(\n            pre_force, best_force" not in run_block
 
 
+def test_ocineb_rejected_bursts_do_not_commit_dimer_observations():
+    controller = _read("gpr/neb/OCINEBController.cpp")
+    run_block = _between(
+        controller,
+        "MMFRunResult OCINEBController::run",
+        "OCINEBResult runOCINEB",
+    )
+
+    assert "std::vector<StagedDimerObservation> staged_dimer_observations" in run_block
+    assert "bool commit_burst_observations = false;" in run_block
+    assert "commit_burst_observations = true;" in run_block
+    assert "if (commit_burst_observations) {" in run_block
+    assert "session.refreshCovarianceCache();" in run_block
+
+
 def test_active_learning_session_hides_factor_owner_behind_leases():
     session_h = _read("gpr/neb/Session.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
