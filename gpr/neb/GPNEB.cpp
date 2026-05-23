@@ -265,8 +265,19 @@ bool acceptVarianceCertifiedProposal(
     double threshold, const std::function<double()>& variance_at_current,
     int max_bisections)
 {
+    return acceptVarianceAndTrustCertifiedProposal(
+        objective, accepted_positions, proposed_variance, threshold,
+        variance_at_current, {}, max_bisections);
+}
+
+bool acceptVarianceAndTrustCertifiedProposal(
+    GlobalLBFGSObjective& objective,
+    const Eigen::VectorXd& accepted_positions, double proposed_variance,
+    double threshold, const std::function<double()>& variance_at_current,
+    const std::function<bool()>& trust_at_current, int max_bisections)
+{
     if (!posteriorVarianceExceedsTolerance(proposed_variance, threshold)) {
-        return true;
+        if (!trust_at_current || trust_at_current()) return true;
     }
     const Eigen::VectorXd proposed_positions = objective.positions();
     if (!variance_at_current ||
@@ -288,6 +299,10 @@ bool acceptVarianceCertifiedProposal(
             alpha * (proposed_positions - accepted_positions);
         objective.setPositions(trial_positions);
         if (!objective.refresh(false)) {
+            hi = alpha;
+            continue;
+        }
+        if (trust_at_current && !trust_at_current()) {
             hi = alpha;
             continue;
         }
@@ -1169,11 +1184,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         trust.setDistanceMetric(config.trust_metric);
 
         // Per-image trust. The predictor at image i is its per-image
-        // GP, fit on image i's own neighbourhood. The outer trust clip
-        // must bound image i to *that* neighbourhood, not to the global
-        // training set: a global trust passes an image that has
-        // wandered next to some other image's data, where image i's
-        // own GP is extrapolating -- garbage gradient, chain runaway.
+        // GP, fit on image i's own neighbourhood. Proposal
+        // certification bounds image i to the same training set as the
+        // model that predicts it.
         TrustRadius image_trust;
         image_trust.setAtomsConfiguration(atoms_config);
         image_trust.setDistanceMetric(config.trust_metric);
@@ -1250,7 +1263,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // GP surface's narrow saddle valleys without the limit
             // cycle a per-image first-order method falls into.
             int inner = 0;
-            int outer_trust_clip_idx = -1;
             double max_inner = std::numeric_limits<double>::infinity();
             const double effective_inner_conv_tol =
                 detail::oieGpInnerTolerance(config, smallest_oracle_force);
@@ -1365,6 +1377,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return std::pair<double, int>{max_var, max_idx};
             };
             detail::NEBBandObjective band_objective(path, refreshGpPath);
+            auto proposalTrustCertified = [&]() {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const gpr::Observation* trust_obs = &training_obs;
+                    const gpr::TrustRadius* trust_model = &trust;
+                    if (session && localEligible(i) &&
+                        i < static_cast<int>(session->image_models.size())) {
+                        const auto& image_obs =
+                            session->image_models[i].observations();
+                        if (image_obs.R.rows() > 0) {
+                            image_trust.setTrainingData(image_obs.R);
+                            trust_obs = &image_obs;
+                            trust_model = &image_trust;
+                        }
+                    }
+                    if (trust_obs->R.rows() == 0) return false;
+                    const double distance = trust_model->distanceToTraining(
+                        path.image(i).positions);
+                    if (!std::isfinite(distance) ||
+                        distance > trust_threshold) {
+                        return false;
+                    }
+                }
+                return true;
+            };
             for (; inner < config.max_inner_iter_gp; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
@@ -1387,52 +1423,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     return probeChainVariance(nullptr).first;
                 };
                 const auto proposed_variance = proposalVariance();
-                if (!detail::acceptVarianceCertifiedProposal(
+                if (!detail::acceptVarianceAndTrustCertifiedProposal(
                         band_objective, accepted_positions,
                         proposed_variance, config.unc_convergence,
-                        proposalVariance)) {
+                        proposalVariance, proposalTrustCertified)) {
                     band_optimizer.reset();
                     break;
-                }
-            }
-            // Outer trust clip: bound each image to its per-image GP
-            // neighbourhood after the inner relaxation. Scoped so
-            // largest_clip does not leak.
-            {
-                (void)refreshGpPath();
-                double largest_clip = 0.0;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    // Clip image i against its own per-image
-                    // neighbourhood -- the training set of the GP that
-                    // actually predicts at image i. The global set is
-                    // used only when image i has no per-image
-                    // observations yet.
-                    const gpr::Observation* clip_obs = &training_obs;
-                    const gpr::TrustRadius* clip_trust = &trust;
-                    if (session &&
-                        i < static_cast<int>(
-                                session->image_models.size()) &&
-                        session->image_models[i].observations().R.rows() >
-                            0) {
-                        image_trust.setTrainingData(
-                            session->image_models[i].observations().R);
-                        clip_obs = &session->image_models[i].observations();
-                        clip_trust = &image_trust;
-                    }
-                    const Eigen::VectorXd before = path.image(i).positions;
-                    if (detail::clipImageToOuterTrust(
-                            path.image(i).positions, *clip_obs, *clip_trust,
-                            trust_threshold)) {
-                        const double delta =
-                            (path.image(i).positions - before).norm();
-                        if (delta > largest_clip) {
-                            largest_clip = delta;
-                            outer_trust_clip_idx = i;
-                        }
-                    }
-                }
-                if (outer_trust_clip_idx > 0) {
-                    (void)refreshGpPath();
                 }
             }
 
@@ -1646,8 +1642,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             } else if (variance_exceeded && max_var_idx > 0 &&
                        max_var_idx < path.numImages() - 1) {
                 worst_idx = max_var_idx;
-            } else if (outer_trust_clip_idx > 0) {
-                worst_idx = outer_trust_clip_idx;
             } else {
                 worst_idx = 1;
                 double best_F = -std::numeric_limits<double>::infinity();
