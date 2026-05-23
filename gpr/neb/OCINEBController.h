@@ -66,7 +66,8 @@ namespace detail {
 [[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
                                            double recovery_force,
                                            double recovery_displacement,
-                                           double max_displacement);
+                                           double max_displacement,
+                                           double acceptance_force_threshold);
 
 }  // namespace detail
 
