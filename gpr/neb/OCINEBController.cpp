@@ -21,11 +21,17 @@ namespace detail {
 
 bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
-                             double max_displacement)
+                             double max_displacement,
+                             double acceptance_force_threshold)
 {
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
         return false;
     if (!(recovery_force < pre_force)) return false;
+    if (acceptance_force_threshold > 0.0 &&
+        std::isfinite(acceptance_force_threshold) &&
+        !(recovery_force < acceptance_force_threshold)) {
+        return false;
+    }
     if (max_displacement > 0.0 &&
         (!std::isfinite(recovery_displacement) ||
          recovery_displacement > max_displacement)) {
@@ -540,7 +546,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }();
         const bool accept_recovery = detail::shouldAcceptMmfRecovery(
             pre_neb_force, recovery_neb_force, recov_disp,
-            cfg_.max_burst_displacement);
+            cfg_.max_burst_displacement, current_threshold_);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
