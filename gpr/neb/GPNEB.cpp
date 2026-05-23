@@ -19,6 +19,7 @@
 
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/TrustRadius.h"
+#include "gpr/optimization/LBFGS.h"
 #include "structures/Structures.h"
 
 namespace gpr {
@@ -470,21 +471,11 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    Eigen::VectorXd q = -force;
-    std::vector<double> alpha(s_history_.size(), 0.0);
-    for (int i = static_cast<int>(s_history_.size()) - 1; i >= 0; --i) {
-        alpha[static_cast<std::size_t>(i)] =
-            rho_history_[static_cast<std::size_t>(i)] *
-            s_history_[static_cast<std::size_t>(i)].dot(q);
-        q -= alpha[static_cast<std::size_t>(i)] *
-             y_history_[static_cast<std::size_t>(i)];
-    }
-
-    Eigen::VectorXd z = H0 * q;
-    for (std::size_t i = 0; i < s_history_.size(); ++i) {
-        const double beta = rho_history_[i] * y_history_[i].dot(z);
-        z += s_history_[i] * (alpha[i] - beta);
-    }
+    // Shared Nocedal two-loop recursion -- one kernel, one DRY home.
+    // The dimer rotation + translation call into the same
+    // gpr::optim::twoLoopRecursion via LBFGS::execute.
+    const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
+        s_history_, y_history_, rho_history_, force, H0);
 
     const Eigen::VectorXd proposed = -z;
     if (objective.maxMotion(proposed) >= max_move &&

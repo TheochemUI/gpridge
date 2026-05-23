@@ -12,8 +12,31 @@
 
 #include "LBFGS.h"
 
+#include <vector>
+
 namespace gpr {
 namespace optim {
+
+Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
+                                 const std::deque<Eigen::VectorXd>& y_hist,
+                                 const std::deque<double>& rho_hist,
+                                 const Eigen::VectorXd& force, double H0)
+{
+    const std::size_t m = s_hist.size();
+    Eigen::VectorXd q = -force;
+    std::vector<double> alpha(m, 0.0);
+    for (int i = static_cast<int>(m) - 1; i >= 0; --i) {
+        const std::size_t k = static_cast<std::size_t>(i);
+        alpha[k] = rho_hist[k] * s_hist[k].dot(q);
+        q -= alpha[k] * y_hist[k];
+    }
+    Eigen::VectorXd z = H0 * q;
+    for (std::size_t i = 0; i < m; ++i) {
+        const double beta = rho_hist[i] * y_hist[i].dot(z);
+        z += s_hist[i] * (alpha[i] - beta);
+    }
+    return z;
+}
 
 LBFGS::LBFGS()
 {
@@ -25,50 +48,31 @@ LBFGS::~LBFGS() { }
 void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
                     Eigen::VectorXd& rot_orient)
 {
-    Index_t dof = F.cols();
-    Index_t m = info.deltaOrient.rows();  // History size
-    Eigen::VectorXd q(dof);
-    Eigen::VectorXd s(dof);
-    Eigen::VectorXd y(dof);
-    Eigen::VectorXd* z = &rot_orient;
-    Eigen::VectorXd alpha(m);
-    double beta;
-    double rho = 0.;
-    double gamma = 0.;
-
-    // should take: - positions
-    //              - rotational forces
-    z->resize(dof);
-    alpha.setZero();
-
-    // The negative sign is due to conversion of forces to gradients
-    q = -Eigen::Map<const Eigen::VectorXd>(F.data(), F.size());
-
-    for (int i = m - 1; i >= 0; --i) {
-        s = info.deltaOrient.row(i);
-        y = -info.deltaF.row(i);
-        rho = 1. / y.dot(s);
-        alpha(i) = rho * s.dot(q);
-        q = q - alpha(i) * y;
+    // Adapt the LBFGSInfo row-major matrices to the deque kernel
+    // signature. The dimer convention stores y_k = -deltaF.row(k)
+    // (sign-flip because deltaF tracks the NEB-force change but the
+    // kernel expects the gradient change). rho_k = 1/(y_k . s_k).
+    const Index_t m = info.deltaOrient.rows();
+    std::deque<Eigen::VectorXd> s_hist;
+    std::deque<Eigen::VectorXd> y_hist;
+    std::deque<double> rho_hist;
+    for (Index_t i = 0; i < m; ++i) {
+        s_hist.emplace_back(info.deltaOrient.row(i));
+        y_hist.emplace_back(-info.deltaF.row(i));
+        rho_hist.push_back(1.0 / y_hist.back().dot(s_hist.back()));
     }
-
+    // Initial inverse-Hessian scaling: Nocedal & Wright eq. 7.20
+    // gamma = s_{m-1}.y_{m-1} / y_{m-1}.y_{m-1}, falling back to
+    // default_scaling when no curvature pair is available yet.
+    double H0 = default_scaling;
     if (m > 0) {
-        s = info.deltaOrient.row(m - 1);
-        y = -info.deltaF.row(m - 1);
-        gamma = s.dot(y) / y.dot(y);
-    } else {
-        gamma = default_scaling;
+        const Eigen::VectorXd& s_last = s_hist.back();
+        const Eigen::VectorXd& y_last = y_hist.back();
+        H0 = s_last.dot(y_last) / y_last.dot(y_last);
     }
-
-    *z = q * gamma;
-
-    for (gpr::Index_t i = 0; i < m; ++i) {
-        s = info.deltaOrient.row(i);
-        y = -info.deltaF.row(i);
-        rho = 1. / y.dot(s);
-        beta = rho * y.dot(*z);
-        *z = *z + s * (alpha(i) - beta);
-    }
+    const Eigen::VectorXd force =
+        Eigen::Map<const Eigen::VectorXd>(F.data(), F.size());
+    rot_orient = twoLoopRecursion(s_hist, y_hist, rho_hist, force, H0);
 }
 
 } /* namespace optim */
