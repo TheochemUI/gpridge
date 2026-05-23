@@ -94,6 +94,16 @@ inline bool hasPosition(const gpr::Observation& obs,
     }
     return false;
 }
+
+inline int findPositionIndex(const gpr::Observation& obs,
+                             const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(row, pos)) return static_cast<int>(r);
+    }
+    return -1;
+}
 }  // namespace detail
 
 /// Shared GP + training data state for an active-learning saddle
@@ -355,6 +365,7 @@ struct ActiveLearningSession {
     void appendObservation(const Eigen::VectorXd& positions, double energy,
                            const Eigen::VectorXd& gradient)
     {
+        if (detail::hasPosition(training_obs, positions)) return;
         detail::appendObservationRow(training_obs, positions, energy,
                                      gradient);
     }
@@ -370,9 +381,13 @@ struct ActiveLearningSession {
     void appendObservation(int image_idx, const Eigen::VectorXd& positions,
                            double energy, const Eigen::VectorXd& gradient)
     {
-        const int global_row_index = static_cast<int>(training_obs.R.rows());
-        detail::appendObservationRow(training_obs, positions, energy,
-                                     gradient);
+        int global_row_index =
+            detail::findPositionIndex(training_obs, positions);
+        if (global_row_index < 0) {
+            global_row_index = static_cast<int>(training_obs.R.rows());
+            detail::appendObservationRow(training_obs, positions, energy,
+                                         gradient);
+        }
         if (image_idx >= 0 &&
             image_idx < static_cast<int>(image_models.size())) {
             image_models[image_idx].appendObservation(
