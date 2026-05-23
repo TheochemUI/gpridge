@@ -168,7 +168,6 @@ class GPNEB:
         lbfgs_distance_reset: bool = True,
         reparam_period: int = 0,
         reparam_tol: float = -1.0,
-        band_hull_radius: float = -1.0,
     ) -> bool:
         """Run the GP-NEB outer loop. Returns True if ``fmax`` was hit."""
         from gpr_optim._core import (
@@ -212,7 +211,6 @@ class GPNEB:
         cfg.lbfgs_distance_reset = bool(lbfgs_distance_reset)
         cfg.reparam_period = int(reparam_period)
         cfg.reparam_tol = float(reparam_tol)
-        cfg.band_hull_radius = float(band_hull_radius)
         cfg.spring_constant = self.spring_constant
         cfg.climbing_image = self.climb
         cfg.has_initial_path = True
