@@ -309,7 +309,7 @@ namespace detail {
 
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
-[[nodiscard]] double observationEnergyGradientVariance(
+[[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
 
 [[nodiscard]] bool shouldFlagGpMinTrap(
