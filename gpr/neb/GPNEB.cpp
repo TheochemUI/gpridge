@@ -942,10 +942,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // trend rather than running away. No regime thresholds -- the
         // inverse-variance weights are continuous in the data.
         auto localEligible = [&](int i) {
-            return session && i >= 0 &&
-                   i < static_cast<int>(session->image_models.size()) &&
-                   session->image_models[i].gp() &&
-                   session->image_models[i].observations().R.rows() > 0;
+            return session && session->imageModelEligibleForPrediction(i);
         };
 
         auto predictAt = [&](int i, gpr::Observation& pt) {

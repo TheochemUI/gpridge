@@ -315,11 +315,9 @@ def test_gp_oie_local_gp_requires_direct_image_samples():
         "auto predictAt = [&](int i, gpr::Observation& pt)",
     )
 
-    # A per-image local GP is eligible only when the image has its own
-    # fitted GP and at least one direct observation of its
-    # neighbourhood; otherwise prediction falls back to the global
-    # posterior and the always-pool inverse-variance weights blend the
-    # two continuously, with no regime threshold.
+    # A per-image local GP is eligible only when the image has enough
+    # distinct direct active-learning rows; otherwise prediction falls
+    # back to the global posterior.
     assert "imageModelEligibleForPrediction(i)" in eligible_block
     assert "observations().R.rows() > 0" not in eligible_block
 
