@@ -197,6 +197,18 @@ struct GPNEBConfig {
     int reparam_period = 0;
     double reparam_tol = -1.0;
 
+    // ---- Inner-loop displacement safeguard ------------------------
+    // Canonical Koistinen GP_NEB_OIE safeguard (gpr_matlab lines
+    // 400-414): when any intermediate image's Cartesian L2 distance
+    // to the nearest oracle observation exceeds disp_max times the
+    // total length of the initial path, abort the inner relaxation,
+    // revert the offending step, and route the next oracle eval to
+    // that image. Without it the L-BFGS unbounded-relaxes on a
+    // sparsely-trained GP into a GP-mean fixed point that is wildly
+    // off the true PES. Default 0.05 (5% of path length) matches the
+    // gpr_matlab default. Set <= 0 to disable.
+    double disp_max = 0.05;
+
     // ---- eOn GP-NEB inner-mode ------------------------------------
     // Match the eOn GPSurrogateJob reference (client/GPSurrogateJob.cpp
     // + client/NudgedElasticBand.cpp:200-423): the inner LBFGS loop
