@@ -248,6 +248,13 @@ def test_gp_oie_map_uses_posterior_variance_for_acquisition():
     assert re.search(r"if\s*\(\s*variance_exceeded", acquisition_block)
 
 
+def test_gp_oie_variance_gate_does_not_abs_negative_variance():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+
+    assert "sanitizePosteriorVariance" in gpneb_cpp
+    assert "std::abs(probe.E(0, 0))" not in gpneb_cpp
+
+
 def test_gp_oie_uses_full_optimizer_inner_relaxation_budget():
     gpneb_h = _read("gpr/neb/GPNEB.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
