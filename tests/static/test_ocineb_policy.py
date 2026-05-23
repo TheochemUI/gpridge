@@ -381,7 +381,7 @@ def test_gp_oie_map_uses_posterior_variance_for_acquisition():
 
     assert "uncertainty_mode != gpr::UncertaintyMode::MAP" not in gpneb_cpp
     assert "config.uncertainty_mode == gpr::UncertaintyMode::MAP" not in convergence_block
-    assert "probeChainVariance(&per_image_var)" in variance_block
+    assert "probeChainEnergyVariance(&per_image_var)" in variance_block
     assert "variance_exceeded" in acquisition_block
     assert re.search(r"if\s*\(\s*variance_exceeded", acquisition_block)
 
@@ -545,7 +545,7 @@ def test_gp_oie_chain_prediction_uses_local_models_without_global_pool():
     )
     variance_block = _between(
         gpneb_cpp,
-        "auto probeChainVariance = [&](std::vector<double>* per_image_var)",
+        "auto probeChainVariance =",
         "detail::NEBBandObjective band_objective",
     )
 
@@ -554,7 +554,7 @@ def test_gp_oie_chain_prediction_uses_local_models_without_global_pool():
     assert "precisionPoolEnergyGradient" not in refresh_block
     assert "predictAt(i, single_pt)" not in refresh_block
     assert "std::vector<char> global_required" in variance_block
-    assert "computeGlobalVariances(global_required, global_variance)" in variance_block
+    assert "computeGlobalVariances(global_required, global_variance," in variance_block
     assert "precisionPoolVariance" not in variance_block
     assert "varianceAt(i, probe)" not in variance_block
 
