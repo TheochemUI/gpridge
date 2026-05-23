@@ -250,6 +250,26 @@ def test_gp_oie_variance_gate_uses_energy_variance_channel():
     assert "applyOracleFallbackStep(" not in gpneb_cpp
 
 
+def test_gp_oie_inner_relaxation_certifies_gradient_variance():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    inner_block = _between(
+        gpneb_cpp,
+        "Inner GP relaxation",
+        "Pick worst image",
+    )
+    acquisition_block = _between(
+        gpneb_cpp,
+        "Compute per-image GP posterior variance",
+        "Phase 1 -> Phase 2",
+    )
+
+    assert "auto probeChainGradientVariance" in inner_block
+    assert "pre_inner_variance_probe =\n                probeChainGradientVariance" in inner_block
+    assert "proposal_variance_probe =\n                    probeChainGradientVariance" in inner_block
+    assert "auto probeChainEnergyVariance" in inner_block
+    assert "variance_probe = probeChainEnergyVariance" in acquisition_block
+
+
 def test_gp_oie_inner_control_certifies_variance_and_trust_without_outer_clip():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
