@@ -263,29 +263,35 @@ bool acceptVarianceCertifiedProposal(
     GlobalLBFGSObjective& objective,
     const Eigen::VectorXd& accepted_positions, double proposed_variance,
     double threshold, const std::function<double()>& variance_at_current,
-    int max_bisections)
+    int max_bisections, Eigen::VectorXd* rejected_positions)
 {
     return acceptVarianceAndTrustCertifiedProposal(
         objective, accepted_positions, proposed_variance, threshold,
-        variance_at_current, {}, max_bisections);
+        variance_at_current, {}, max_bisections, rejected_positions);
 }
 
 bool acceptVarianceAndTrustCertifiedProposal(
     GlobalLBFGSObjective& objective,
     const Eigen::VectorXd& accepted_positions, double proposed_variance,
     double threshold, const std::function<double()>& variance_at_current,
-    const std::function<bool()>& trust_at_current, int max_bisections)
+    const std::function<bool()>& trust_at_current, int max_bisections,
+    Eigen::VectorXd* rejected_positions)
 {
     if (!posteriorVarianceExceedsTolerance(proposed_variance, threshold)) {
         if (!trust_at_current || trust_at_current()) return true;
     }
     const Eigen::VectorXd proposed_positions = objective.positions();
+    auto recordRejectedPositions = [&](const Eigen::VectorXd& positions) {
+        if (rejected_positions) *rejected_positions = positions;
+    };
     if (!variance_at_current ||
         accepted_positions.size() != proposed_positions.size()) {
+        recordRejectedPositions(proposed_positions);
         objective.setPositions(accepted_positions);
         (void)objective.refresh(false);
         return false;
     }
+    recordRejectedPositions(proposed_positions);
 
     double lo = 0.0;
     double hi = 1.0;
@@ -299,15 +305,18 @@ bool acceptVarianceAndTrustCertifiedProposal(
             alpha * (proposed_positions - accepted_positions);
         objective.setPositions(trial_positions);
         if (!objective.refresh(false)) {
+            recordRejectedPositions(trial_positions);
             hi = alpha;
             continue;
         }
         if (trust_at_current && !trust_at_current()) {
+            recordRejectedPositions(trial_positions);
             hi = alpha;
             continue;
         }
         const double trial_variance = variance_at_current();
         if (posteriorVarianceExceedsTolerance(trial_variance, threshold)) {
+            recordRejectedPositions(trial_positions);
             hi = alpha;
             continue;
         }
@@ -1480,14 +1489,40 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     return probeChainVariance(nullptr).first;
                 };
                 const auto proposed_variance = proposal_variance_probe.first;
+                Eigen::VectorXd rejected_certification_positions;
                 if (!detail::acceptVarianceAndTrustCertifiedProposal(
                         band_objective, accepted_positions,
                         proposed_variance, config.unc_convergence,
-                        proposalVariance, proposalTrustCertified)) {
+                        proposalVariance, proposalTrustCertified,
+                        /*max_bisections=*/12,
+                        &rejected_certification_positions)) {
+                    const bool use_rejected_certification_positions =
+                        rejected_certification_positions.size() ==
+                        proposal_positions.size();
+                    const Eigen::VectorXd acquisition_positions =
+                        use_rejected_certification_positions
+                            ? rejected_certification_positions
+                            : proposal_positions;
+                    std::vector<double> acquisition_per_image_var =
+                        proposal_per_image_var;
+                    int acquisition_var_idx = proposal_variance_probe.second;
+                    if (use_rejected_certification_positions &&
+                        !acquisition_positions.isApprox(proposal_positions,
+                                                        1e-12)) {
+                        band_objective.setPositions(acquisition_positions);
+                        if (band_objective.refresh(false)) {
+                            const auto acquisition_variance_probe =
+                                probeChainVariance(&acquisition_per_image_var);
+                            acquisition_var_idx =
+                                acquisition_variance_probe.second;
+                        }
+                        band_objective.setPositions(accepted_positions);
+                        (void)band_objective.refresh(false);
+                    }
                     std::vector<char> proposal_eligible(
                         path.numImages(), 0);
                     std::vector<double> proposal_acquisition_score =
-                        proposal_per_image_var;
+                        acquisition_per_image_var;
                     const double variance_scale =
                         (config.unc_convergence > 0.0 &&
                          std::isfinite(config.unc_convergence))
@@ -1499,16 +1534,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         proposal_eligible[i] = 1;
                         double variance_margin =
                             detail::sanitizePosteriorVariance(
-                                proposal_per_image_var[i]) /
+                                acquisition_per_image_var[i]) /
                             variance_scale;
                         double trust_margin = 0.0;
                         const Eigen::Index offset =
                             static_cast<Eigen::Index>(i - 1) * image_dof;
                         if (image_dof > 0 &&
                             offset + image_dof <=
-                                proposal_positions.size()) {
+                                acquisition_positions.size()) {
                             const Eigen::VectorXd proposal_image_positions =
-                                proposal_positions.segment(offset, image_dof);
+                                acquisition_positions.segment(offset,
+                                                              image_dof);
                             const gpr::Observation* trust_obs = &training_obs;
                             const gpr::TrustRadius* trust_model = &trust;
                             if (session && localEligible(i) &&
@@ -1542,9 +1578,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     rejected_proposal_acquisition =
                         detail::selectRejectedProposalAcquisitionTarget(
-                            proposal_positions, band_objective.imageDof(),
+                            acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
-                            training_obs, proposal_variance_probe.second);
+                            training_obs, acquisition_var_idx);
                     band_optimizer.reset();
                     break;
                 }
