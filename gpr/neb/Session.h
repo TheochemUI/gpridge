@@ -272,13 +272,8 @@ struct ActiveLearningSession {
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
     /// global ~gp~ until image i's geometric neighbourhood has this
     /// many distinct oracle observations. Once reached, the local GP
-    /// takes over for image-resolved predictions. Canonical design:
-    /// the per-image GP IS the predictor at image i; the global GP
-    /// only carries the call when image i has no direct oracle data
-    /// yet. So fire as soon as image i has a single observation in
-    /// its EMD neighbourhood -- matches the gpr_dimer pattern where
-    /// each dimer state has its own GP from the first oracle call.
-    int min_per_image_n_train = 1;
+    /// takes over for image-resolved predictions.
+    int min_per_image_n_train = 3;
 
     /// Neighbourhood size for the per-image local GP: image i's local
     /// training set is the ~per_image_knn~ observations of the global
