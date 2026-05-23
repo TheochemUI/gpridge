@@ -299,6 +299,9 @@ bool acceptVarianceAndTrustCertifiedProposal(
     if (!variance_at_current ||
         accepted_positions.size() != proposed_positions.size()) {
         recordRejectedPositions(proposed_positions);
+        if (accepted_positions.size() == proposed_positions.size()) {
+            objective.setPositions(accepted_positions);
+        }
         (void)objective.refresh(false);
         return false;
     }
@@ -335,12 +338,7 @@ bool acceptVarianceAndTrustCertifiedProposal(
         return true;
     }
     recordRejectedPositions(proposed_positions);
-    if (rejected_positions && rejected_positions->size() ==
-                                  proposed_positions.size()) {
-        objective.setPositions(*rejected_positions);
-    } else {
-        objective.setPositions(proposed_positions);
-    }
+    objective.setPositions(accepted_positions);
     (void)objective.refresh(false);
     return false;
 }
@@ -1598,6 +1596,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
                             training_obs, acquisition_var_idx);
+                    band_objective.setPositions(accepted_positions);
+                    (void)band_objective.refresh(false);
                     band_optimizer.reset();
                     break;
                 }
