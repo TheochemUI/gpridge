@@ -46,6 +46,25 @@ double sanitizePosteriorVariance(double variance)
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
 }
 
+double observationEnergyGradientVariance(const gpr::Observation& variance)
+{
+    double score = 0.0;
+    if (variance.E.rows() > 0 && variance.E.cols() > 0) {
+        score = sanitizePosteriorVariance(variance.E(0, 0));
+    }
+    if (variance.G.rows() > 0 && variance.G.cols() > 0) {
+        double gradient_trace = 0.0;
+        for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
+            gradient_trace +=
+                sanitizePosteriorVariance(variance.G(0, j));
+        }
+        if (gradient_trace > 0.0 && std::isfinite(gradient_trace)) {
+            score = std::max(score, gradient_trace);
+        }
+    }
+    return score;
+}
+
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
                                 int outer, double true_force, double f0);
 
@@ -90,10 +109,8 @@ bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
                                              config.unc_convergence);
 }
 
-bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
-                                           double oracle_force,
-                                           double conv_tol,
-                                           double inner_conv_tol)
+bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
+                         double conv_tol, double inner_conv_tol)
 {
     return inner_conv_tol > 0.0 && conv_tol >= 0.0 &&
            std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
@@ -227,38 +244,6 @@ bool precisionPoolVariance(double global_variance, double local_variance,
         return true;
     }
     return false;
-}
-
-bool applyOracleFallbackStep(NEBPath& path, int image_idx,
-                             const Eigen::VectorXd& projected_force,
-                             double conv_tol, double dt, double max_step)
-{
-    if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
-    if (dt <= 0.0 || !std::isfinite(dt)) return false;
-    if (max_step <= 0.0 || !std::isfinite(max_step)) return false;
-    if (projected_force.size() != path.image(image_idx).positions.size()) {
-        return false;
-    }
-    if (!projected_force.allFinite()) return false;
-    const double force_norm = projected_force.norm();
-    if (!std::isfinite(force_norm) || force_norm <= conv_tol) return false;
-
-    // Force-proportional (overdamped descent) step, clipped to max_step.
-    // A fixed max_step along the normalized force orbits the saddle
-    // without contracting: the realized displacement stays constant as
-    // the climbing-image force decays, so the escape settles into a
-    // 2-cycle around the true saddle instead of converging onto it.
-    // Scaling the step with the force magnitude makes the escape a
-    // contraction onto the proven fixed point (g = 0), the step decaying
-    // with the force.
-    Eigen::VectorXd step = dt * projected_force;
-    const double step_norm = step.norm();
-    if (step_norm > max_step) {
-        step *= max_step / step_norm;
-    }
-    path.image(image_idx).positions += step;
-    path.image(image_idx).evaluated = false;
-    return true;
 }
 
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
@@ -1017,8 +1002,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         if (!required[i]) continue;
                         gpr::Observation probe = makeProbe(i);
                         model.calculateVarianceDispatched(probe);
-                        global_variance[i] =
-                            probe.E.size() > 0 ? probe.E(0, 0) : nan;
+                        const double score =
+                            detail::observationEnergyGradientVariance(probe);
+                        global_variance[i] = score > 0.0 ? score : nan;
                     }
                 };
                 if (session) {
@@ -1086,11 +1072,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.distance_reset = config.lbfgs_distance_reset;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
         const double band_max_step = config.lbfgs_max_move;
-        // Overdamped-descent step for the GP-min-trap climbing-image
-        // escape (applyOracleFallbackStep) -- a distinct mechanism
-        // from the band optimizer, with its own step constants.
-        const double quickmin_dt = 0.02;
-        const double quickmin_max_step = 0.04;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -1206,16 +1187,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             model.gp().calculateVarianceDispatched(
                                 local_variance);
                         }
-                        const double nan =
-                            std::numeric_limits<double>::quiet_NaN();
                         const double local_energy =
                             observationEnergy(local_potential);
                         const Eigen::VectorXd local_gradient =
                             observationGradient(local_potential);
+                        const double local_variance_score =
+                            detail::observationEnergyGradientVariance(
+                                local_variance);
                         const double local_var =
-                            local_variance.E.size() > 0
-                                ? local_variance.E(0, 0)
-                                : nan;
+                            local_variance_score > 0.0
+                                ? local_variance_score
+                                : std::numeric_limits<double>::quiet_NaN();
                         double pooled_energy = nan;
                         Eigen::VectorXd pooled_gradient;
                         if (detail::precisionPoolEnergyGradient(
@@ -1264,9 +1246,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             model.gp().calculateVarianceDispatched(
                                 local_variance);
                         }
+                        const double local_variance_score =
+                            detail::observationEnergyGradientVariance(
+                                local_variance);
                         const double local_var =
-                            local_variance.E.size() > 0
-                                ? local_variance.E(0, 0)
+                            local_variance_score > 0.0
+                                ? local_variance_score
                                 : std::numeric_limits<double>::quiet_NaN();
                         double pooled_variance =
                             std::numeric_limits<double>::quiet_NaN();
@@ -1701,16 +1686,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // force must not mask the CI's trap, or the chain
             // false-converges to the surrogate's fictitious barrier.
             const bool ci_gp_min_trap =
-                detail::shouldApplyOracleFallbackForGpMinTrap(
+                detail::shouldFlagGpMinTrap(
                     ci_candidate_gp_force, oracle_target_force, config.conv_tol,
                     config.inner_conv_tol);
-            // The oracle-fallback escape moves the CI one step along its
-            // true climbing-image force when the surrogate has trapped
-            // it -- a per-iteration nudge on the normally-relaxing
-            // chain, not a separate frozen-chain mode. Its fixed point
-            // is the true saddle (proven:
-            // test_sympy_climbing_image_trap_escape).
-            const bool gp_min_trap_fallback_needed = ci_gp_min_trap;
             // The physical saddle criterion is the oracle force at the
             // selected image. Posterior variance controls exploration
             // and the phase switch; force convergence at the oracle
@@ -1737,28 +1715,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int hook_ci_idx = (ci_active && ci_image_idx > 0)
                                         ? ci_image_idx
                                         : path.highestEnergyImageIndex();
-            bool hook_moved_worst = false;
             if (config.outer_iter_hook && session && ci_active &&
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
-                const Eigen::VectorXd hook_positions_before =
-                    path.image(hook_ci_idx).positions;
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
-                hook_moved_worst =
-                    hook_ci_idx == worst_idx &&
-                    (path.image(hook_ci_idx).positions - hook_positions_before)
-                            .norm() > 1e-12;
                 if (hook_converged) {
                     result.converged = true;
                     break;
                 }
-            }
-
-            if (gp_min_trap_fallback_needed && !hook_moved_worst) {
-                (void)detail::applyOracleFallbackStep(
-                    path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
-                    quickmin_dt, quickmin_max_step);
             }
 
             int log_rank = 0;

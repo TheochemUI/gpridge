@@ -304,7 +304,10 @@ namespace detail {
 
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
-[[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
+[[nodiscard]] double observationEnergyGradientVariance(
+    const gpr::Observation& variance);
+
+[[nodiscard]] bool shouldFlagGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
 
@@ -325,10 +328,6 @@ namespace detail {
 [[nodiscard]] bool precisionPoolVariance(double global_variance,
                                          double local_variance,
                                          double& pooled_variance);
-
-[[nodiscard]] bool applyOracleFallbackStep(
-    NEBPath& path, int image_idx, const Eigen::VectorXd& projected_force,
-    double conv_tol, double dt, double max_step);
 
 struct GlobalLBFGSOptions {
     int memory = 20;
