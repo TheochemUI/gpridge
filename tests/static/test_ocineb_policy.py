@@ -307,6 +307,25 @@ def test_gp_oie_lbfgs_controls_are_publicly_wired():
         assert flag in gprn
 
 
+def test_gp_oie_reparam_controls_are_publicly_wired():
+    gpneb_h = _read("gpr/neb/GPNEB.h")
+    gprn = _read("main_neb.cpp")
+    bindings = _read("python/gpr_optim/_core.cpp")
+    driver = _read("python/gpr_optim/neb/_driver.py")
+    capi_h = _read("gpr/capi/gpr_optim_c.h")
+    capi_cpp = _read("gpr/capi/gpr_optim_c.cpp")
+
+    for name in ("reparam_period", "reparam_tol"):
+        assert f"GPNEBConfig::{name}" in bindings
+        assert f"cfg.{name}" in driver
+        assert name in gpneb_h
+        assert name in capi_h
+        assert f"neb_cfg.{name}" in capi_cpp
+
+    assert "--neb-reparam-period" in gprn
+    assert "--neb-reparam-tol" in gprn
+
+
 def test_gp_oie_local_gp_requires_direct_image_samples():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     eligible_block = _between(
