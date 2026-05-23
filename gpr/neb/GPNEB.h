@@ -197,6 +197,17 @@ struct GPNEBConfig {
     int reparam_period = 0;
     double reparam_tol = -1.0;
 
+    // ---- eOn GP-NEB inner-mode ------------------------------------
+    // Match the eOn GPSurrogateJob reference (client/GPSurrogateJob.cpp
+    // + client/NudgedElasticBand.cpp:200-423): the inner LBFGS loop
+    // runs to NEB-convergence on the current GP with NO per-step
+    // variance/trust rejection, and the worst-image picker is plain
+    // argmax over per_image_var (no IMSPE/UCB/triplet/CI cascade).
+    // Default off so existing callers see no behaviour change; turn
+    // on to disable the per-step rejection inside the inner loop and
+    // collapse the acquisition picker to max-variance.
+    bool eon_inner_mode = false;
+
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
