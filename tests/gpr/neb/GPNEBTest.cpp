@@ -606,4 +606,98 @@ TEST(GPNEBTest, OracleCallsOIELessThanStandard)
         << "OIE should use fewer oracle calls than standard NEB";
 }
 
+// Build a 3-interior-image NEB path on a 1D harmonic-like surface
+// and seed image energies + gradients so computeNEBForces() produces
+// a deterministic non-zero band force, which applyGlobalLBFGSStep
+// can then consume.
+static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2)
+{
+    Eigen::VectorXd initial = Eigen::VectorXd::Zero(dof);
+    initial(0) = -1.0;
+    Eigen::VectorXd final_state = Eigen::VectorXd::Zero(dof);
+    final_state(0) = 1.0;
+    gpr::neb::NEBPath path(initial, final_state, n_interior, 0.1);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.5 *
+            path.image(i).positions.squaredNorm();
+        path.image(i).gradient = path.image(i).positions;
+        path.image(i).evaluated = true;
+    }
+    path.computeNEBForces();
+    return path;
+}
+
+TEST(GPNEBTest, GlobalLBFGSStepFirstStepUsesDefaultScaling)
+{
+    // First inner step on empty history: LBFGS::execute returns
+    // z = -F * default_scaling (0.01) over the whole band, so the
+    // applied move x -= z = +F * 0.01 per interior image.
+    auto path = makeHarmonicBand(3);
+    const int n_interior = path.numImages() - 2;
+    const Eigen::Index per = path.image(1).positions.size();
+
+    std::vector<Eigen::VectorXd> F_before(n_interior);
+    std::vector<Eigen::VectorXd> x_before(n_interior);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        F_before[i - 1] = path.nebForce(i);
+        x_before[i - 1] = path.image(i).positions;
+    }
+
+    gpr::LBFGSInfo band_info;
+    band_info.clear();
+    band_info.num_lbfgs_iter = 20;
+    // Loose max_step so no clamping kicks in for this small force.
+    gpr::neb::detail::applyGlobalLBFGSStep(path, band_info, 1.0);
+
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const Eigen::VectorXd expected =
+            x_before[i - 1] + 0.01 * F_before[i - 1];
+        EXPECT_TRUE(path.image(i).positions.isApprox(expected, 1e-12))
+            << "image " << i << " did not match first-step default scaling";
+    }
+    // F_old is filled and equals the band force concatenation.
+    EXPECT_EQ(band_info.F_old.rows(), 1);
+    EXPECT_EQ(band_info.F_old.cols(),
+              static_cast<Eigen::Index>(n_interior) * per);
+    // No curvature pair appended on the very first call.
+    EXPECT_EQ(band_info.deltaOrient.rows(), 1);
+    EXPECT_EQ(band_info.deltaF.rows(), 0);
+}
+
+TEST(GPNEBTest, GlobalLBFGSStepClampResetsHistory)
+{
+    // First step with a tight max_step forces a band-wide clamp; the
+    // L-BFGS contract drops curvature pairs because the quadratic
+    // model is outside its trust region.
+    auto path = makeHarmonicBand(3);
+    const int n_interior = path.numImages() - 2;
+    const Eigen::Index per = path.image(1).positions.size();
+
+    std::vector<Eigen::VectorXd> x_before(n_interior);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        x_before[i - 1] = path.image(i).positions;
+    }
+
+    gpr::LBFGSInfo band_info;
+    band_info.clear();
+    band_info.num_lbfgs_iter = 20;
+    const double tight_max = 1e-6;
+    gpr::neb::detail::applyGlobalLBFGSStep(path, band_info, tight_max);
+
+    // History reset on clamp.
+    EXPECT_EQ(band_info.deltaOrient.rows(), 0);
+    EXPECT_EQ(band_info.deltaF.rows(), 0);
+    // F_old still cached for the next call's curvature pair.
+    EXPECT_EQ(band_info.F_old.cols(),
+              static_cast<Eigen::Index>(n_interior) * per);
+    // Largest single-image displacement is bounded by max_step.
+    double max_img = 0.0;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const Eigen::VectorXd delta =
+            path.image(i).positions - x_before[i - 1];
+        max_img = std::max(max_img, delta.norm());
+    }
+    EXPECT_LE(max_img, tight_max + 1e-12);
+}
+
 }  // namespace
