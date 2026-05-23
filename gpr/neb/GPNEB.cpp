@@ -1079,8 +1079,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Overdamped-descent step for the GP-min-trap climbing-image
         // escape (applyOracleFallbackStep) -- a distinct mechanism
         // from the band optimizer, with its own step constants.
-        const double fallback_dt = 0.02;
-        const double fallback_max_step = 0.04;
+        const double quickmin_dt = 0.02;
+        const double quickmin_max_step = 0.04;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -1658,7 +1658,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (gp_min_trap_fallback_needed && !hook_moved_worst) {
                 (void)detail::applyOracleFallbackStep(
                     path, worst_idx, path.nebForce(worst_idx), config.conv_tol,
-                    fallback_dt, fallback_max_step);
+                    quickmin_dt, quickmin_max_step);
             }
 
             int log_rank = 0;
