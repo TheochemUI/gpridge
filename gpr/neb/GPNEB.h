@@ -171,12 +171,31 @@ struct GPNEBConfig {
     double lbfgs_max_move = 0.2;   // GP-OIE band L-BFGS max per-atom
                                    // displacement. Mirrors eOn's
                                    // optimizer_options.max_move default.
+                                   // Values >0.2 trigger a one-shot
+                                   // construction-time warning at
+                                   // GlobalLBFGSOptimizer because the
+                                   // L-BFGS quadratic-model trust
+                                   // region rarely holds past that.
     int lbfgs_memory = 20;         // GP-OIE band L-BFGS memory.
     double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
     double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
     bool lbfgs_auto_scale = true;
     bool lbfgs_angle_reset = true;
     bool lbfgs_distance_reset = true;
+
+    // ---- Path reparametrization ----------------------------------
+    // Redistributes interior images uniformly along arc length. Two
+    // independent triggers:
+    //   reparam_period: every K outer iters (0 disables).
+    //   reparam_tol:    when maxSpacingDeviation() exceeds this
+    //                   relative threshold. Disabled when <= 0.
+    // Whichever fires first reparametrizes the band, after which the
+    // L-BFGS history is reset because the curvature pairs (s_k, y_k)
+    // are indexed against a now-replaced parameterization. Default
+    // off so existing callers see no behaviour change; turn on by
+    // setting one or both. Typical: period=5, tol=0.5.
+    int reparam_period = 0;
+    double reparam_tol = -1.0;
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
@@ -376,6 +395,7 @@ public:
 
 private:
     void clearHistory();
+    void warnIfMaxMoveExceedsTrustRegion(double max_move);
     [[nodiscard]] Eigen::VectorXd getStep(GlobalLBFGSObjective& objective,
                                           double max_move,
                                           const Eigen::VectorXd& force,
@@ -389,6 +409,7 @@ private:
     Eigen::VectorXd r_prev_;
     Eigen::VectorXd f_prev_;
     double last_curvature_dot_ = 0.0;
+    bool max_move_warned_ = false;
 };
 
 }  // namespace detail

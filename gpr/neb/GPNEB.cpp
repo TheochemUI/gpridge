@@ -353,6 +353,23 @@ GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
 {
 }
 
+void GlobalLBFGSOptimizer::warnIfMaxMoveExceedsTrustRegion(double max_move)
+{
+    // 0.2 A is the eOn default and the practical upper bound where
+    // the L-BFGS quadratic model still holds. Past this the step
+    // clamp fires every iter, distance_reset wipes the history every
+    // iter, and the optimizer degenerates into clamped steepest
+    // descent -- visible as inner=0 iter counts and stalled outer
+    // convergence. One-shot per (optimizer, max_move) pair.
+    if (max_move > 0.2 && !max_move_warned_) {
+        std::cerr
+            << "[gpneb] WARNING: max_move=" << max_move
+            << " exceeds 0.2 A; L-BFGS history will distance_reset every iter"
+            << std::endl;
+        max_move_warned_ = true;
+    }
+}
+
 void GlobalLBFGSOptimizer::clearHistory()
 {
     s_history_.clear();
@@ -491,6 +508,7 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
 bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
                                 double max_move)
 {
+    warnIfMaxMoveExceedsTrustRegion(max_move);
     if (!objective.refresh(false)) return false;
     const Eigen::VectorXd r = objective.positions();
     const Eigen::VectorXd f = objective.force();
@@ -1119,6 +1137,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         double last_true_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            // Arc-length reparametrization: redistributes images
+            // uniformly when the band spacing has drifted (e.g. after
+            // a sequence of trap-fallback nudges that move only the
+            // climbing image, or after a few outer iters where the
+            // L-BFGS step concentrates motion on one image). Fires on
+            // either a periodic trigger (every reparam_period outers)
+            // or a tolerance trigger (maxSpacingDeviation above the
+            // configured threshold), whichever hits first. The L-BFGS
+            // history is wiped immediately by the band_optimizer.reset()
+            // below regardless, so the curvature pairs never carry
+            // across a reparametrization.
+            if (outer > 0 &&
+                ((config.reparam_period > 0 &&
+                  outer % config.reparam_period == 0) ||
+                 (config.reparam_tol > 0.0 &&
+                  path.maxSpacingDeviation() > config.reparam_tol))) {
+                (void)path.reparametrizeByArcLength();
+            }
             band_optimizer.reset();
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
