@@ -316,6 +316,18 @@ def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
     )
 
 
+def test_gp_oie_observed_chain_can_relax_despite_variance_gate():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    inner_block = _between(
+        gpneb_cpp,
+        "Inner GP relaxation",
+        "Pick worst image",
+    )
+
+    assert "allInteriorImagesObserved(path, training_obs)" in inner_block
+    assert "pre_inner_variance_exceeded && !pre_inner_chain_observed" in inner_block
+
+
 def test_gp_oie_map_uses_posterior_variance_for_acquisition():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     variance_block = _between(
