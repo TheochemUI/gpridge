@@ -476,6 +476,52 @@ TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
         /*max_variance=*/0.06, /*threshold=*/0.05));
 }
 
+TEST(GPNEBTest, AcquisitionSkipsObservedBestCandidate)
+{
+    std::vector<double> scores = {
+        -std::numeric_limits<double>::infinity(), 10.0, 7.0, 3.0};
+    std::vector<char> eligible = {0, 1, 1, 1};
+    std::vector<Eigen::VectorXd> positions(4);
+    for (int i = 1; i <= 3; ++i) {
+        positions[i].resize(1);
+        positions[i] << static_cast<double>(i);
+    }
+    gpr::Observation observed;
+    observed.R.resize(1, 1);
+    observed.E.resize(1, 1);
+    observed.G.resize(1, 1);
+    observed.R << 1.0;
+    observed.E << 0.0;
+    observed.G << 0.0;
+
+    EXPECT_EQ(gpr::neb::detail::selectUnobservedAcquisitionIndex(
+                  scores, eligible, positions, observed, /*current_idx=*/1),
+              2);
+}
+
+TEST(GPNEBTest, AcquisitionKeepsObservedCandidateWhenAllEligibleObserved)
+{
+    std::vector<double> scores = {
+        -std::numeric_limits<double>::infinity(), 10.0, 7.0};
+    std::vector<char> eligible = {0, 1, 1};
+    std::vector<Eigen::VectorXd> positions(3);
+    for (int i = 1; i <= 2; ++i) {
+        positions[i].resize(1);
+        positions[i] << static_cast<double>(i);
+    }
+    gpr::Observation observed;
+    observed.R.resize(2, 1);
+    observed.E.resize(2, 1);
+    observed.G.resize(2, 1);
+    observed.R << 1.0, 2.0;
+    observed.E << 0.0, 0.0;
+    observed.G << 0.0, 0.0;
+
+    EXPECT_EQ(gpr::neb::detail::selectUnobservedAcquisitionIndex(
+                  scores, eligible, positions, observed, /*current_idx=*/1),
+              1);
+}
+
 TEST(GPNEBTest, ObservableVarianceIncludesGradientChannels)
 {
     gpr::Observation variance;
