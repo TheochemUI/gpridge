@@ -1198,7 +1198,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             local_variance_score > 0.0
                                 ? local_variance_score
                                 : std::numeric_limits<double>::quiet_NaN();
-                        double pooled_energy = nan;
+                        double pooled_energy =
+                            std::numeric_limits<double>::quiet_NaN();
                         Eigen::VectorXd pooled_gradient;
                         if (detail::precisionPoolEnergyGradient(
                                 energy, gradient, global_variance[i],
