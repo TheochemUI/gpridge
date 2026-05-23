@@ -96,6 +96,12 @@ Eigen::VectorXd coordToFlat(const gpr::Coord& c)
     return v;
 }
 
+struct StagedDimerObservation {
+    Eigen::VectorXd positions;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+};
+
 /// Earth-mover distance between two flat configurations. The dimer
 /// burst climbs along the NEB tangent when it runs away, so the
 /// alignment check stays satisfied -- but the run-away travels far,
@@ -270,6 +276,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                    ActiveLearningSession& session)
 {
     MMFRunResult result;
+    std::vector<StagedDimerObservation> staged_dimer_observations;
+    bool commit_burst_observations = false;
 
     // Save pre-MMF position so PositiveCurvature can restore it.
     Eigen::VectorXd savedPositions = path.image(ci_image_idx).positions;
@@ -388,16 +396,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
         mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
 
-        // Harvest the dimer's new accurate observations.
+        // Stage the dimer's new accurate observations.
         //
         // The dimer's ~all_obs~ began as a copy of the leased
         // observation set (rows ~[0, pre_burst_count)~), then grew by
-        // the seed row plus every dimer-driven oracle evaluation. Each
-        // new row is a genuine PES sample, so dual-update them into
-        // BOTH the global ~training_obs~ and the CI image's local slot
-        // via the session's ~appendObservation(int image_idx, ...)~
-        // overload. Energies in ~all_obs.E~ are relative to
-        // ~E_zero_level~; add it back to recover absolute PES energies.
+        // the seed row plus every dimer-driven oracle evaluation.
+        // Rejected bursts do not become part of the NEB active set, so
+        // rows are committed after the controller accepts the handback.
+        // Energies in ~all_obs.E~ are relative to ~E_zero_level~; add
+        // it back to recover absolute PES energies.
         {
             gpr::Coord& dimer_R =
                 dimer.getMidPointCoordForAllObservationPointsRef();
@@ -410,14 +417,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             const gpr::Index_t n_total =
                 static_cast<gpr::Index_t>(dimer_E.rows());
             for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
-                Eigen::VectorXd pos(dimer_R.cols());
+                StagedDimerObservation staged;
+                staged.positions.resize(dimer_R.cols());
                 for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
-                    pos(j) = dimer_R(k, j);
-                Eigen::VectorXd grad(dimer_G.cols());
+                    staged.positions(j) = dimer_R(k, j);
+                staged.gradient.resize(dimer_G.cols());
                 for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
-                    grad(j) = dimer_G(k, j);
-                const double e_abs = dimer_E(k, 0) + e0;
-                session.appendObservation(ci_image_idx, pos, e_abs, grad);
+                    staged.gradient(j) = dimer_G(k, j);
+                staged.energy = dimer_E(k, 0) + e0;
+                staged_dimer_observations.push_back(std::move(staged));
             }
         }
 
@@ -486,6 +494,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         path.image(ci_image_idx).evaluated = true;
         result.newForce = g_final.norm();
         result.status = MMFStatus::Helped;
+        commit_burst_observations = true;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
@@ -568,6 +577,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             path.image(ci_image_idx).gradient = best_grad;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = best_force;
+            commit_burst_observations = true;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: "
                           << (hit_step_budget ? "step-budget" : "alignment")
@@ -579,6 +589,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << " -> " << best_force << ")" << std::endl;
             }
         }
+    }
+
+    if (commit_burst_observations) {
+        for (const StagedDimerObservation& staged:
+             staged_dimer_observations) {
+            session.appendObservation(ci_image_idx, staged.positions,
+                                      staged.energy, staged.gradient);
+        }
+        session.refreshCovarianceCache();
     }
 
     if (isRank0()) {
