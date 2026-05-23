@@ -858,7 +858,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     //      train on accumulated obs.
     //   2. Inner GP-relaxation loop: predict (E, G) at each
     //      intermediate image's current position from the GP, recompute
-    //      NEB forces, take a clipped steepest-descent step. Break on
+    //      NEB forces, take a clipped global L-BFGS step. Break on
     //      max_inner_iter_gp or when max GP NEB force < inner_conv_tol.
     //   3. Pick the worst image (max variance with non-MAP modes, max
     //      GP force otherwise), oracle-eval it, append to the training
