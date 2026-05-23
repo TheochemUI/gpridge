@@ -1782,7 +1782,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // target.
             int worst_idx;
             int secondary_idx = -1;
-            if (rejected_proposal_acquisition) {
+            if (!variance_exceeded && rejected_proposal_acquisition) {
                 worst_idx = rejected_proposal_acquisition.image_index;
             } else if (ci_candidate_needs_oracle && ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
