@@ -162,8 +162,10 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
     # the GP-predicted force -- the GP-min trap drives the GP force
     # spuriously low while the true force is still large.
     assert "shouldActivateClimbingImage(" in activation_block
-    assert "f0_baseline, max_chain_var)) {" in activation_block
-    assert "max_chain_var" in activation_block
+    assert "const double ci_candidate_variance" in activation_block
+    assert "per_image_var[ci_candidate_idx]" in activation_block
+    assert "f0_baseline, ci_candidate_variance)) {" in activation_block
+    assert "f0_baseline, max_chain_var" not in activation_block
 
     activation_predicate = _between(
         gpneb_cpp,
@@ -177,7 +179,7 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
         "true_force < config.ci_activation_factor * f0"
         in activation_predicate
     )
-    assert "posteriorVarianceConverged(max_chain_variance" in activation_predicate
+    assert "posteriorVarianceConverged(ci_candidate_variance" in activation_predicate
 
 
 def test_gp_oie_gp_min_trap_uses_oracle_fallback():
