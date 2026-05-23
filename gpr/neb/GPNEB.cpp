@@ -352,6 +352,57 @@ int selectUnobservedAcquisitionIndex(
     return best_idx > 0 ? best_idx : current_idx;
 }
 
+ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
+    const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
+    const std::vector<double>& scores, const std::vector<char>& eligible,
+    const gpr::Observation& training_obs, int current_idx)
+{
+    ProposalAcquisitionTarget target;
+    if (image_dof <= 0 || proposal_positions.size() == 0) return target;
+    if (proposal_positions.size() % image_dof != 0) return target;
+
+    const int n_interior =
+        static_cast<int>(proposal_positions.size() / image_dof);
+    const int n =
+        static_cast<int>(std::min(scores.size(), eligible.size()));
+    auto proposalAt = [&](int image_idx) {
+        if (image_idx <= 0 || image_idx > n_interior) {
+            return Eigen::VectorXd();
+        }
+        const Eigen::Index offset =
+            static_cast<Eigen::Index>(image_idx - 1) * image_dof;
+        return proposal_positions.segment(offset, image_dof);
+    };
+    auto unobservedProposalAt = [&](int image_idx) {
+        if (image_idx <= 0 || image_idx >= n) return Eigen::VectorXd();
+        if (!eligible[image_idx]) return Eigen::VectorXd();
+        Eigen::VectorXd positions = proposalAt(image_idx);
+        if (positions.size() == 0) return Eigen::VectorXd();
+        if (hasPosition(training_obs, positions)) return Eigen::VectorXd();
+        return positions;
+    };
+
+    Eigen::VectorXd current_positions = unobservedProposalAt(current_idx);
+    if (current_positions.size() > 0) {
+        target.image_index = current_idx;
+        target.positions = std::move(current_positions);
+        return target;
+    }
+
+    double best_score = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i <= n_interior && i < n; ++i) {
+        if (!std::isfinite(scores[i])) continue;
+        Eigen::VectorXd positions = unobservedProposalAt(i);
+        if (positions.size() == 0) continue;
+        if (scores[i] > best_score) {
+            best_score = scores[i];
+            target.image_index = i;
+            target.positions = std::move(positions);
+        }
+    }
+    return target;
+}
+
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
 {
     if (step.size() == 0) return 0.0;
@@ -1377,6 +1428,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return std::pair<double, int>{max_var, max_idx};
             };
             detail::NEBBandObjective band_objective(path, refreshGpPath);
+            detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             auto proposalTrustCertified = [&]() {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const gpr::Observation* trust_obs = &training_obs;
@@ -1419,14 +1471,80 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
+                const Eigen::VectorXd proposal_positions =
+                    band_objective.positions();
+                std::vector<double> proposal_per_image_var;
+                const auto proposal_variance_probe =
+                    probeChainVariance(&proposal_per_image_var);
                 auto proposalVariance = [&]() {
                     return probeChainVariance(nullptr).first;
                 };
-                const auto proposed_variance = proposalVariance();
+                const auto proposed_variance = proposal_variance_probe.first;
                 if (!detail::acceptVarianceAndTrustCertifiedProposal(
                         band_objective, accepted_positions,
                         proposed_variance, config.unc_convergence,
                         proposalVariance, proposalTrustCertified)) {
+                    std::vector<char> proposal_eligible(
+                        path.numImages(), 0);
+                    std::vector<double> proposal_acquisition_score =
+                        proposal_per_image_var;
+                    const double variance_scale =
+                        (config.unc_convergence > 0.0 &&
+                         std::isfinite(config.unc_convergence))
+                            ? config.unc_convergence
+                            : 1.0;
+                    const Eigen::Index image_dof =
+                        band_objective.imageDof();
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        proposal_eligible[i] = 1;
+                        double variance_margin =
+                            detail::sanitizePosteriorVariance(
+                                proposal_per_image_var[i]) /
+                            variance_scale;
+                        double trust_margin = 0.0;
+                        const Eigen::Index offset =
+                            static_cast<Eigen::Index>(i - 1) * image_dof;
+                        if (image_dof > 0 &&
+                            offset + image_dof <=
+                                proposal_positions.size()) {
+                            const Eigen::VectorXd proposal_image_positions =
+                                proposal_positions.segment(offset, image_dof);
+                            const gpr::Observation* trust_obs = &training_obs;
+                            const gpr::TrustRadius* trust_model = &trust;
+                            if (session && localEligible(i) &&
+                                i < static_cast<int>(
+                                        session->image_models.size())) {
+                                const auto& image_obs =
+                                    session->image_models[i].observations();
+                                if (image_obs.R.rows() > 0) {
+                                    image_trust.setTrainingData(image_obs.R);
+                                    trust_obs = &image_obs;
+                                    trust_model = &image_trust;
+                                }
+                            }
+                            if (trust_obs->R.rows() == 0) {
+                                trust_margin =
+                                    std::numeric_limits<double>::infinity();
+                            } else {
+                                const double distance =
+                                    trust_model->distanceToTraining(
+                                        proposal_image_positions);
+                                if (std::isfinite(distance)) {
+                                    trust_margin =
+                                        (trust_threshold > 0.0)
+                                            ? distance / trust_threshold
+                                            : distance;
+                                }
+                            }
+                        }
+                        proposal_acquisition_score[i] =
+                            std::max(variance_margin, trust_margin);
+                    }
+                    rejected_proposal_acquisition =
+                        detail::selectRejectedProposalAcquisitionTarget(
+                            proposal_positions, band_objective.imageDof(),
+                            proposal_acquisition_score, proposal_eligible,
+                            training_obs, proposal_variance_probe.second);
                     band_optimizer.reset();
                     break;
                 }
@@ -1625,7 +1743,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // target.
             int worst_idx;
             int secondary_idx = -1;
-            if (ci_candidate_needs_oracle && ci_candidate_idx > 0 &&
+            if (rejected_proposal_acquisition) {
+                worst_idx = rejected_proposal_acquisition.image_index;
+            } else if (ci_candidate_needs_oracle && ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
                 worst_idx = ci_candidate_idx;
             } else if (variance_exceeded && max_var_idx > 0 &&
@@ -1660,17 +1780,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // The energy-weighted variable-spring chain propagates
             // the new oracle data to neighbours over subsequent
             // inner relaxations.
-            const Eigen::VectorXd worst_positions =
-                path.image(worst_idx).positions;
+            const Eigen::VectorXd oracle_positions =
+                rejected_proposal_acquisition
+                    ? rejected_proposal_acquisition.positions
+                    : path.image(worst_idx).positions;
+            const bool oracle_updates_current_path =
+                detail::positionsCoincide(oracle_positions,
+                                          path.image(worst_idx).positions);
             const auto oracle_result =
-                parallelEvaluate({worst_positions}, oracle).front();
+                parallelEvaluate({oracle_positions}, oracle).front();
             const double e_oracle = oracle_result.energy;
             const Eigen::VectorXd g_oracle = oracle_result.gradient;
             result.oracle_calls++;
             result.oracle_calls_outer++;
-            path.image(worst_idx).energy = e_oracle;
-            path.image(worst_idx).gradient = g_oracle;
-            path.image(worst_idx).evaluated = true;
+            if (oracle_updates_current_path) {
+                path.image(worst_idx).energy = e_oracle;
+                path.image(worst_idx).gradient = g_oracle;
+                path.image(worst_idx).evaluated = true;
+            }
             // Per-image dual-update: the session overload writes to
             // both the global ~training_obs~ and to image
             // ~worst_idx~'s local set, so the per-image GP at
@@ -1679,10 +1806,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // there is no per-image storage; fall back to a
             // global-only append.
             if (session) {
-                session->appendObservation(worst_idx, worst_positions, e_oracle,
-                                           g_oracle);
+                session->appendObservation(worst_idx, oracle_positions,
+                                           e_oracle, g_oracle);
             } else {
-                appendObservation(training_obs, worst_positions, e_oracle,
+                appendObservation(training_obs, oracle_positions, e_oracle,
                                   g_oracle);
             }
 
@@ -1763,7 +1890,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
             }
             const double oracle_target_force =
-                path.nebForce(worst_idx).norm();
+                oracle_updates_current_path
+                    ? path.nebForce(worst_idx).norm()
+                    : std::numeric_limits<double>::infinity();
             if (std::isfinite(oracle_target_force) &&
                 oracle_target_force > 0.0) {
                 smallest_oracle_force =
@@ -1781,7 +1910,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             result.outer_iterations = outer + 1;
 
-            const bool oracle_force_ok = max_oracle_force < config.conv_tol;
+            const bool oracle_force_ok =
+                oracle_updates_current_path &&
+                max_oracle_force < config.conv_tol;
             // CI-image GP fixed-point trap: the climbing image's own GP
             // NEB force has fallen below inner_conv_tol while its true
             // oracle force stays above conv_tol -- the surrogate is
@@ -1791,9 +1922,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // force must not mask the CI's trap, or the chain
             // false-converges to the surrogate's fictitious barrier.
             const bool ci_gp_min_trap =
-                detail::shouldFlagGpMinTrap(
-                    ci_candidate_gp_force, oracle_target_force, config.conv_tol,
-                    config.inner_conv_tol);
+                oracle_updates_current_path &&
+                detail::shouldFlagGpMinTrap(ci_candidate_gp_force,
+                                            oracle_target_force,
+                                            config.conv_tol,
+                                            config.inner_conv_tol);
             // The physical saddle criterion is the oracle force at the
             // selected image. Posterior variance controls exploration
             // and the phase switch; force convergence at the oracle
@@ -1821,7 +1954,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                         ? ci_image_idx
                                         : path.highestEnergyImageIndex();
             if (config.outer_iter_hook && session && ci_active &&
-                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1) {
+                oracle_updates_current_path && hook_ci_idx > 0 &&
+                hook_ci_idx < path.numImages() - 1) {
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);

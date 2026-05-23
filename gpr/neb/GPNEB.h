@@ -354,6 +354,22 @@ class GlobalLBFGSObjective;
     const std::vector<Eigen::VectorXd>& positions,
     const gpr::Observation& training_obs, int current_idx);
 
+struct ProposalAcquisitionTarget {
+    int image_index = -1;
+    Eigen::VectorXd positions;
+
+    [[nodiscard]] explicit operator bool() const
+    {
+        return image_index > 0 && positions.size() > 0;
+    }
+};
+
+[[nodiscard]] ProposalAcquisitionTarget
+selectRejectedProposalAcquisitionTarget(
+    const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
+    const std::vector<double>& scores, const std::vector<char>& eligible,
+    const gpr::Observation& training_obs, int current_idx);
+
 struct GlobalLBFGSOptions {
     int memory = 20;
     double inverse_curvature = 0.01;
