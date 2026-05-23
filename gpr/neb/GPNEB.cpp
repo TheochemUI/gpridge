@@ -1482,10 +1482,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     pre_inner_variance_probe.first, config.unc_convergence);
             const bool pre_inner_chain_observed =
                 detail::allInteriorImagesObserved(path, training_obs);
+            const int configured_inner_limit =
+                std::max(0, config.max_inner_iter_gp);
+            const int observed_chain_inner_limit =
+                (pre_inner_variance_exceeded && pre_inner_chain_observed)
+                    ? std::min(configured_inner_limit, 1)
+                    : configured_inner_limit;
             if (pre_inner_variance_exceeded && !pre_inner_chain_observed) {
                 (void)band_objective.refresh(false);
             } else {
-                for (; inner < config.max_inner_iter_gp; ++inner) {
+                for (; inner < observed_chain_inner_limit; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
                     break;
