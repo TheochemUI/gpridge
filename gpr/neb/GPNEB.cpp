@@ -1511,12 +1511,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 };
                 const auto proposed_variance = proposal_variance_probe.first;
                 Eigen::VectorXd rejected_certification_positions;
-                if (!detail::acceptVarianceAndTrustCertifiedProposal(
+                // eon_inner_mode: skip per-step rejection. Matches
+                // eOn LBFGS::step (LBFGS.cpp:144) which always commits
+                // a step; NEB convergence terminates the loop, not
+                // variance/trust gates. Force the certifier to accept
+                // by treating it as if it returned true.
+                const bool certified =
+                    config.eon_inner_mode ||
+                    detail::acceptVarianceAndTrustCertifiedProposal(
                         band_objective, accepted_positions,
                         proposed_variance, inner_variance_tolerance,
                         proposalVariance, proposalTrustCertified,
                         /*max_bisections=*/12,
-                        &rejected_certification_positions)) {
+                        &rejected_certification_positions);
+                if (!certified) {
                     const bool use_rejected_certification_positions =
                         rejected_certification_positions.size() ==
                         proposal_positions.size();
@@ -1801,7 +1809,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // target.
             int worst_idx;
             int secondary_idx = -1;
-            if (rejected_proposal_acquisition) {
+            if (config.eon_inner_mode) {
+                // Match eOn getMaxUncertainty (GPSurrogateJob.cpp:249):
+                // pick argmax_i per_image_var[i] over intermediate
+                // images. Bypass the IMSPE/UCB/triplet/CI-candidate/
+                // rejected-bisection cascade.
+                worst_idx = 1;
+                double best_v = -std::numeric_limits<double>::infinity();
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (per_image_var[i] > best_v) {
+                        best_v = per_image_var[i];
+                        worst_idx = i;
+                    }
+                }
+            } else if (rejected_proposal_acquisition) {
                 worst_idx = rejected_proposal_acquisition.image_index;
             } else if (ci_candidate_needs_oracle && ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
