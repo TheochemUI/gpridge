@@ -257,12 +257,17 @@ def test_gp_oie_inner_control_is_variance_based_not_trust_abort():
         "Inner GP relaxation",
         "Outer trust clip",
     )
+    proposal_helper = _between(
+        gpneb_cpp,
+        "bool acceptVarianceCertifiedProposal",
+        "double maxBandMotion",
+    )
 
     assert "rejectUntrustedStep" not in inner_block
     assert "unc_inner_abort" not in inner_block
     assert "probeChainVariance" in inner_block
-    assert "posteriorVarianceExceedsTolerance" in inner_block
     assert "acceptVarianceCertifiedProposal" in inner_block
+    assert "posteriorVarianceExceedsTolerance" in proposal_helper
     assert "clipImageToOuterTrust" in gpneb_cpp
 
 
