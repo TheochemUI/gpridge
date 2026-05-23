@@ -897,6 +897,16 @@ NB_MODULE(_core, m) {
       .def_rw("hyperparameter_mode",
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
+      .def_rw("lbfgs_max_move", &gpr::neb::GPNEBConfig::lbfgs_max_move)
+      .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
+      .def_rw("lbfgs_inverse_curvature",
+              &gpr::neb::GPNEBConfig::lbfgs_inverse_curvature)
+      .def_rw("lbfgs_finite_difference",
+              &gpr::neb::GPNEBConfig::lbfgs_finite_difference)
+      .def_rw("lbfgs_auto_scale", &gpr::neb::GPNEBConfig::lbfgs_auto_scale)
+      .def_rw("lbfgs_angle_reset", &gpr::neb::GPNEBConfig::lbfgs_angle_reset)
+      .def_rw("lbfgs_distance_reset",
+              &gpr::neb::GPNEBConfig::lbfgs_distance_reset)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
       .def_rw("use_adaptive_trust", &gpr::neb::GPNEBConfig::use_adaptive_trust)

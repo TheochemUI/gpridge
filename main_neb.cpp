@@ -82,6 +82,13 @@ struct CliArgs {
     double spring_constant_min = -1.0;    // --spring-constant-min
                                           // (k_min for variable spring;
                                           //  < 0 = derive 0.1 * k_max)
+    double lbfgs_max_move = 0.2;          // --neb-lbfgs-max-move
+    int lbfgs_memory = 20;                // --neb-lbfgs-memory
+    double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
+    double lbfgs_finite_difference = 1e-6;  // --neb-lbfgs-finite-difference
+    bool lbfgs_auto_scale = true;         // --neb-lbfgs-auto-scale
+    bool lbfgs_angle_reset = true;        // --neb-lbfgs-angle-reset
+    bool lbfgs_distance_reset = true;     // --neb-lbfgs-distance-reset
     // OCINEB: interleaved NEB + MMF dimer bursts on the CI image.
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
@@ -181,6 +188,23 @@ CliArgs parseCli(int argc, char** argv)
             a.spring_constant = std::atof(next("--spring-constant"));
         else if (std::strcmp(argv[i], "--spring-constant-min") == 0)
             a.spring_constant_min = std::atof(next("--spring-constant-min"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-max-move") == 0)
+            a.lbfgs_max_move = std::atof(next("--neb-lbfgs-max-move"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-memory") == 0)
+            a.lbfgs_memory = std::atoi(next("--neb-lbfgs-memory"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-inverse-curvature") == 0)
+            a.lbfgs_inverse_curvature =
+                std::atof(next("--neb-lbfgs-inverse-curvature"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-finite-difference") == 0)
+            a.lbfgs_finite_difference =
+                std::atof(next("--neb-lbfgs-finite-difference"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-auto-scale") == 0)
+            a.lbfgs_auto_scale = bopt(next("--neb-lbfgs-auto-scale"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-angle-reset") == 0)
+            a.lbfgs_angle_reset = bopt(next("--neb-lbfgs-angle-reset"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-distance-reset") == 0)
+            a.lbfgs_distance_reset =
+                bopt(next("--neb-lbfgs-distance-reset"));
         else if (std::strcmp(argv[i], "--use-mmf") == 0)
             a.use_mmf = bopt(next("--use-mmf"));
         else if (std::strcmp(argv[i], "--mmf-trigger-force") == 0)
@@ -619,6 +643,13 @@ int main(int argc, char** argv)
     config.max_outer_iter = cli.max_iterations;
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
+    config.lbfgs_max_move = cli.lbfgs_max_move;
+    config.lbfgs_memory = cli.lbfgs_memory;
+    config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
+    config.lbfgs_finite_difference = cli.lbfgs_finite_difference;
+    config.lbfgs_auto_scale = cli.lbfgs_auto_scale;
+    config.lbfgs_angle_reset = cli.lbfgs_angle_reset;
+    config.lbfgs_distance_reset = cli.lbfgs_distance_reset;
     config.climbing_image = cli.climbing_image;
     config.use_idpp = cli.use_idpp;
     config.use_sidpp = cli.use_sidpp;

@@ -159,6 +159,13 @@ class GPNEB:
         *,
         max_inner_iter_gp: int = 50,
         inner_conv_tol: float = 1e-3,
+        lbfgs_max_move: float = 0.2,
+        lbfgs_memory: int = 20,
+        lbfgs_inverse_curvature: float = 0.01,
+        lbfgs_finite_difference: float = 1e-6,
+        lbfgs_auto_scale: bool = True,
+        lbfgs_angle_reset: bool = True,
+        lbfgs_distance_reset: bool = True,
     ) -> bool:
         """Run the GP-NEB outer loop. Returns True if ``fmax`` was hit."""
         from gpr_optim._core import (
@@ -193,6 +200,13 @@ class GPNEB:
         cfg.max_outer_iter = int(steps)
         cfg.max_inner_iter_gp = int(max_inner_iter_gp)
         cfg.inner_conv_tol = float(inner_conv_tol)
+        cfg.lbfgs_max_move = float(lbfgs_max_move)
+        cfg.lbfgs_memory = int(lbfgs_memory)
+        cfg.lbfgs_inverse_curvature = float(lbfgs_inverse_curvature)
+        cfg.lbfgs_finite_difference = float(lbfgs_finite_difference)
+        cfg.lbfgs_auto_scale = bool(lbfgs_auto_scale)
+        cfg.lbfgs_angle_reset = bool(lbfgs_angle_reset)
+        cfg.lbfgs_distance_reset = bool(lbfgs_distance_reset)
         cfg.spring_constant = self.spring_constant
         cfg.climbing_image = self.climb
         cfg.has_initial_path = True
