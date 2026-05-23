@@ -888,6 +888,29 @@ TEST(GPNEBTest, VarianceLimitedBandProposalBacktracksAlongStep)
               (accepted - proposed).norm());
 }
 
+TEST(GPNEBTest, VarianceCertifiedProposalStillRequiresTrustCertification)
+{
+    Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
+    accepted << 0.0, 0.0;
+    proposed << 2.0, 0.0;
+    stiffness << 1.0, 1.0;
+    QuadraticBandObjective objective(accepted, stiffness, 2);
+    objective.setPositions(proposed);
+    auto variance = [&]() { return 0.01; };
+    auto trusted = [&]() {
+        return objective.positions().squaredNorm() <= 0.25 + 1e-12;
+    };
+
+    EXPECT_TRUE(gpr::neb::detail::acceptVarianceAndTrustCertifiedProposal(
+        objective, accepted, /*proposed_variance=*/0.01,
+        /*threshold=*/0.05, variance, trusted,
+        /*max_bisections=*/20));
+    EXPECT_GT(objective.positions()(0), 0.0);
+    EXPECT_LE(objective.positions().squaredNorm(), 0.25 + 1e-9);
+    EXPECT_LT((objective.positions() - proposed).norm(),
+              (accepted - proposed).norm());
+}
+
 TEST(GPNEBTest, GlobalLBFGSRecordsGradientChangeSign)
 {
     Eigen::VectorXd r0(1), r1(1), f0(1), f1(1);
