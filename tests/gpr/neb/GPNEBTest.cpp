@@ -522,6 +522,24 @@ TEST(GPNEBTest, AcquisitionKeepsObservedCandidateWhenAllEligibleObserved)
               1);
 }
 
+TEST(GPNEBTest, CurrentChainIsObservedOnlyWhenAllInteriorImagesHaveRows)
+{
+    Eigen::VectorXd initial(1), final_state(1);
+    initial << 0.0;
+    final_state << 3.0;
+    gpr::neb::NEBPath path(initial, final_state, 2);
+
+    gpr::Observation observed;
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(1);
+    gpr::neb::detail::appendObservationRow(
+        observed, path.image(1).positions, 0.0, gradient);
+    EXPECT_FALSE(gpr::neb::detail::allInteriorImagesObserved(path, observed));
+
+    gpr::neb::detail::appendObservationRow(
+        observed, path.image(2).positions, 0.0, gradient);
+    EXPECT_TRUE(gpr::neb::detail::allInteriorImagesObserved(path, observed));
+}
+
 TEST(GPNEBTest,
      RejectedProposalAcquisitionSkipsObservedCurrentProposalPosition)
 {

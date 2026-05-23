@@ -334,6 +334,9 @@ namespace detail {
                                          double local_variance,
                                          double& pooled_variance);
 
+[[nodiscard]] bool allInteriorImagesObserved(const NEBPath& path,
+                                             const gpr::Observation& obs);
+
 class GlobalLBFGSObjective;
 
 [[nodiscard]] bool acceptVarianceCertifiedProposal(
