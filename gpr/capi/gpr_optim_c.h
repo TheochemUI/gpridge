@@ -431,10 +431,6 @@ typedef struct {
     int reparam_period;             /**< Reparametrize every K outer iters. 0=off. Default: 0 */
     double reparam_tol;             /**< Reparametrize when maxSpacingDeviation > tol. <0=off. Default: -1 */
 
-    /* Training-hull rollback: max Cartesian L2 distance from any
-     * intermediate image position to nearest training observation. <=0
-     * disables the bound. Production default 1.5 A. */
-    double band_hull_radius;
 } gpr_neb_config_t;
 
 gpr_neb_config_t gpr_neb_config_defaults(void);

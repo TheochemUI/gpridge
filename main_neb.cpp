@@ -92,7 +92,6 @@ struct CliArgs {
     bool lbfgs_distance_reset = true;     // --neb-lbfgs-distance-reset
     int reparam_period = 0;               // --neb-reparam-period
     double reparam_tol = -1.0;            // --neb-reparam-tol
-    double band_hull_radius = -1.0;       // --neb-band-hull-radius
     // OCINEB: interleaved NEB + MMF dimer bursts on the CI image.
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
@@ -215,8 +214,6 @@ CliArgs parseCli(int argc, char** argv)
             a.reparam_period = std::atoi(next("--neb-reparam-period"));
         else if (std::strcmp(argv[i], "--neb-reparam-tol") == 0)
             a.reparam_tol = std::atof(next("--neb-reparam-tol"));
-        else if (std::strcmp(argv[i], "--neb-band-hull-radius") == 0)
-            a.band_hull_radius = std::atof(next("--neb-band-hull-radius"));
         else if (std::strcmp(argv[i], "--use-mmf") == 0)
             a.use_mmf = bopt(next("--use-mmf"));
         else if (std::strcmp(argv[i], "--mmf-trigger-force") == 0)
@@ -666,7 +663,6 @@ int main(int argc, char** argv)
     config.lbfgs_distance_reset = cli.lbfgs_distance_reset;
     config.reparam_period = cli.reparam_period;
     config.reparam_tol = cli.reparam_tol;
-    config.band_hull_radius = cli.band_hull_radius;
     config.climbing_image = cli.climbing_image;
     config.use_idpp = cli.use_idpp;
     config.use_sidpp = cli.use_sidpp;
