@@ -1493,6 +1493,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             const int configured_inner_limit =
                 std::max(0, config.max_inner_iter_gp);
+            // Canonical inner-loop safeguard (gpr_matlab GP_NEB_OIE
+            // lines 400-414): when an image moves farther than
+            // disp_max * scale_init_path from the nearest training
+            // observation, abort the inner relaxation and route the
+            // next oracle to that image. Without it the L-BFGS
+            // unbounded-relaxes on a 3-row GP into the GP-mean fixed
+            // point (max_gp_F ~ 0 while max_oracle_F ~ 1000), the
+            // band lands in nonsense, and every subsequent outer iter
+            // is spent chasing the wrong basin.
+            double scale_init_path = 0.0;
+            for (int i = 0; i + 1 < path.numImages(); ++i) {
+                scale_init_path +=
+                    (path.image(i + 1).positions - path.image(i).positions)
+                        .norm();
+            }
+            const double inner_disp_threshold =
+                (config.disp_max > 0.0 && scale_init_path > 0.0)
+                    ? config.disp_max * scale_init_path
+                    : -1.0;
             for (; inner < configured_inner_limit; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
@@ -1510,6 +1529,55 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
                     break;
+                }
+                // Displacement-from-training safeguard. Reject this
+                // step (revert to accepted_positions), record the
+                // offending image so the next outer-iter acquisition
+                // targets it, and terminate the inner loop. Uses the
+                // global training set in Cartesian L2: per-image
+                // trust would only see the image's local subset, but
+                // here we want "is the band moving into regions
+                // covered by ANY oracle observation yet" -- the
+                // global pool is correct.
+                if (inner_disp_threshold > 0.0 &&
+                    training_obs.R.rows() > 0) {
+                    double max_disp = 0.0;
+                    int offender = -1;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const Eigen::VectorXd& xi = path.image(i).positions;
+                        double dmin =
+                            std::numeric_limits<double>::infinity();
+                        for (Eigen::Index r = 0; r < training_obs.R.rows();
+                             ++r) {
+                            const double d =
+                                (xi - training_obs.R.row(r).transpose())
+                                    .norm();
+                            if (d < dmin) dmin = d;
+                        }
+                        if (dmin > max_disp) {
+                            max_disp = dmin;
+                            offender = i;
+                        }
+                    }
+                    if (offender > 0 &&
+                        max_disp > inner_disp_threshold) {
+                        if (config.verbose) {
+                            std::cerr
+                                << "[gpneb] disp safeguard: outer="
+                                << outer << " inner=" << inner
+                                << " image=" << offender
+                                << " L2_to_training=" << max_disp
+                                << " > " << inner_disp_threshold
+                                << "; revert+break inner" << std::endl;
+                        }
+                        band_objective.setPositions(accepted_positions);
+                        (void)band_objective.refresh(false);
+                        band_optimizer.reset();
+                        rejected_proposal_acquisition.image_index = offender;
+                        rejected_proposal_acquisition.positions =
+                            path.image(offender).positions;
+                        break;
+                    }
                 }
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
