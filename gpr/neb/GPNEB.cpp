@@ -109,6 +109,19 @@ bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
                                              config.unc_convergence);
 }
 
+double updateInitialForceBaseline(double current_baseline,
+                                  double oracle_force, bool ci_active)
+{
+    if (ci_active) return current_baseline;
+    if (current_baseline > 0.0 && std::isfinite(current_baseline)) {
+        return current_baseline;
+    }
+    if (oracle_force > 0.0 && std::isfinite(oracle_force)) {
+        return oracle_force;
+    }
+    return current_baseline;
+}
+
 bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
                          double conv_tol, double inner_conv_tol)
 {
@@ -1666,14 +1679,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (std::isfinite(oracle_target_force) &&
                 oracle_target_force > 0.0) {
                 // Latest true oracle-target force; and, until the
-                // climbing image activates, the running max as the
-                // initial-path baseline F0 (frozen once ci_active so a
-                // later MMF burst probe cannot inflate it).
+                // climbing image activates, the first oracle-target
+                // force as the initial-path baseline F0.
                 last_true_force = oracle_target_force;
-                if (!ci_active) {
-                    f0_baseline =
-                        std::max(f0_baseline, oracle_target_force);
-                }
+                f0_baseline = detail::updateInitialForceBaseline(
+                    f0_baseline, oracle_target_force, ci_active);
             }
             result.outer_iterations = outer + 1;
 
