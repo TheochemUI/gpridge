@@ -570,7 +570,7 @@ TEST(GPNEBTest,
     EXPECT_TRUE(target.positions.isApprox(expected));
 }
 
-TEST(GPNEBTest, ObservableVarianceIncludesGradientChannels)
+TEST(GPNEBTest, ObservableVarianceUsesEnergyChannel)
 {
     gpr::Observation variance;
     variance.E.resize(1, 1);
@@ -578,23 +578,20 @@ TEST(GPNEBTest, ObservableVarianceIncludesGradientChannels)
     variance.E(0, 0) = 0.01;
     variance.G << 0.04, 0.09, 0.16;
 
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::observationEnergyGradientVariance(variance),
-        0.29);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::observationEnergyVariance(variance),
+                     0.01);
 }
 
-TEST(GPNEBTest, ObservableVarianceIgnoresInvalidGradientChannels)
+TEST(GPNEBTest, ObservableVarianceRejectsInvalidEnergyChannel)
 {
     gpr::Observation variance;
     variance.E.resize(1, 1);
     variance.G.resize(1, 4);
-    variance.E(0, 0) = 0.25;
-    variance.G << 0.04, std::numeric_limits<double>::quiet_NaN(), -1.0,
-        0.09;
+    variance.E(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    variance.G << 0.04, 0.09, 0.16, 0.25;
 
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::observationEnergyGradientVariance(variance),
-        0.25);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::observationEnergyVariance(variance),
+                     0.0);
 }
 
 TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)

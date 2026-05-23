@@ -236,7 +236,7 @@ def test_gp_oie_band_force_convergence_does_not_drive_ci_activation():
     assert "last_true_force = max_oracle_force" not in activation_force_block
 
 
-def test_gp_oie_gp_min_trap_is_variance_certified_not_force_shoved():
+def test_gp_oie_variance_gate_uses_energy_variance_channel():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     variance_block = _between(
         gpneb_cpp,
@@ -244,8 +244,8 @@ def test_gp_oie_gp_min_trap_is_variance_certified_not_force_shoved():
         "detail::NEBBandObjective band_objective",
     )
 
-    assert "observationEnergyGradientVariance" in variance_block
-    assert "local_variance_score" in variance_block
+    assert "observationEnergyVariance" in variance_block
+    assert "observationEnergyGradientVariance" not in variance_block
     assert "if (gp_min_trap_fallback_needed" not in gpneb_cpp
     assert "applyOracleFallbackStep(" not in gpneb_cpp
 
