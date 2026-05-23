@@ -744,6 +744,36 @@ private:
     Eigen::Index image_dof_;
 };
 
+TEST(GPNEBTest, VarianceRejectedBandProposalRestoresAcceptedPositions)
+{
+    Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
+    accepted << 1.0, -2.0;
+    proposed << 5.0, 6.0;
+    stiffness << 1.0, 1.0;
+    QuadraticBandObjective objective(accepted, stiffness, 2);
+    objective.setPositions(proposed);
+
+    EXPECT_FALSE(gpr::neb::detail::acceptVarianceCertifiedProposal(
+        objective, accepted, /*proposed_variance=*/0.25,
+        /*threshold=*/0.05));
+    EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
+}
+
+TEST(GPNEBTest, VarianceCertifiedBandProposalKeepsProposedPositions)
+{
+    Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
+    accepted << 1.0, -2.0;
+    proposed << 0.5, -1.0;
+    stiffness << 1.0, 1.0;
+    QuadraticBandObjective objective(accepted, stiffness, 2);
+    objective.setPositions(proposed);
+
+    EXPECT_TRUE(gpr::neb::detail::acceptVarianceCertifiedProposal(
+        objective, accepted, /*proposed_variance=*/0.01,
+        /*threshold=*/0.05));
+    EXPECT_TRUE(objective.positions().isApprox(proposed, 1e-12));
+}
+
 TEST(GPNEBTest, GlobalLBFGSRecordsGradientChangeSign)
 {
     Eigen::VectorXd r0(1), r1(1), f0(1), f1(1);
