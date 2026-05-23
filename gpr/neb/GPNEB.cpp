@@ -1208,6 +1208,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         double last_true_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            // Training-hull snapshot. The band's intermediate image
+            // positions BEFORE this outer iter's inner relaxation; the
+            // post-inner band is reverted to this snapshot if any
+            // intermediate image drifts more than config.band_hull_radius
+            // (Cartesian L2) from the nearest training observation
+            // row. Snapshot is captured even when the bound is
+            // disabled so the cost is one vector copy per image, no
+            // branches downstream.
+            std::vector<Eigen::VectorXd> pre_outer_positions;
+            if (config.band_hull_radius > 0.0) {
+                pre_outer_positions.reserve(path.numImages());
+                for (int i = 0; i < path.numImages(); ++i)
+                    pre_outer_positions.push_back(path.image(i).positions);
+            }
+
             // Arc-length reparametrization: redistributes images
             // uniformly when the band spacing has drifted (e.g. after
             // a sequence of trap-fallback nudges that move only the
@@ -1429,6 +1444,56 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         proposalVariance, proposalTrustCertified)) {
                     band_optimizer.reset();
                     break;
+                }
+            }
+
+            // ---- Training-hull rollback ---------------------------------
+            //
+            // After the inner relaxation, verify every intermediate
+            // image lies within config.band_hull_radius (Cartesian L2)
+            // of at least one training-observation row. The EMD-based
+            // per-step trust gate inside the inner loop does not bound
+            // the cumulative Cartesian drift PET-MAD evaluates on, so
+            // an MAP-collapsed GP fixed point can pull images into
+            // singular configurations (atom-atom overlap; ci_gp_F ~
+            // 1e-50 while max_oracle_F ~ O(100) eV/A) even when each
+            // individual step passes EMD certification. When violated,
+            // restore the pre-inner snapshot, wipe the L-BFGS history,
+            // and let the next outer iter retry with a fresh band.
+            if (config.band_hull_radius > 0.0 &&
+                training_obs.R.rows() > 0 &&
+                static_cast<int>(pre_outer_positions.size()) ==
+                    path.numImages()) {
+                double max_hull_dist = 0.0;
+                int hull_offender = -1;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const Eigen::VectorXd& xi = path.image(i).positions;
+                    double dmin = std::numeric_limits<double>::infinity();
+                    for (Eigen::Index r = 0; r < training_obs.R.rows(); ++r) {
+                        const double d =
+                            (xi - training_obs.R.row(r).transpose()).norm();
+                        if (d < dmin) dmin = d;
+                    }
+                    if (dmin > max_hull_dist) {
+                        max_hull_dist = dmin;
+                        hull_offender = i;
+                    }
+                }
+                if (hull_offender > 0 &&
+                    max_hull_dist > config.band_hull_radius) {
+                    if (config.verbose) {
+                        std::cerr << "[gpneb] training-hull rollback: outer="
+                                  << outer << " image=" << hull_offender
+                                  << " L2_to_training="
+                                  << max_hull_dist
+                                  << " > " << config.band_hull_radius
+                                  << " A; reverting inner-loop changes"
+                                  << std::endl;
+                    }
+                    for (int i = 0; i < path.numImages(); ++i)
+                        path.image(i).positions = pre_outer_positions[i];
+                    band_optimizer.reset();
+                    (void)band_objective.refresh(false);
                 }
             }
 
