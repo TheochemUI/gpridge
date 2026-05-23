@@ -266,7 +266,7 @@ def test_gp_oie_inner_control_is_variance_based_not_trust_abort():
     assert "clipImageToOuterTrust" in gpneb_cpp
 
 
-def test_gp_oie_inner_variance_probe_brackets_lbfgs_proposal():
+def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
         gpneb_cpp,
@@ -274,9 +274,7 @@ def test_gp_oie_inner_variance_probe_brackets_lbfgs_proposal():
         "Outer trust clip",
     )
 
-    assert inner_block.index("const auto current_variance") < inner_block.index(
-        "band_optimizer.step"
-    )
+    assert "const auto current_variance" not in inner_block
     assert inner_block.index(
         "const Eigen::VectorXd accepted_positions"
     ) < inner_block.index("band_optimizer.step")
