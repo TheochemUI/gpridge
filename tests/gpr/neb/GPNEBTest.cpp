@@ -152,6 +152,44 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
 }
 
+TEST(GPNEBTest, ActiveLearningSessionDropsDuplicateGlobalRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    Eigen::VectorXd pos(2);
+    Eigen::VectorXd grad0(2);
+    Eigen::VectorXd grad1(2);
+    pos << 0.25, -0.5;
+    grad0 << 1.5, -2.0;
+    grad1 << 9.0, 10.0;
+
+    session.appendObservation(pos, 3.0, grad0);
+    session.appendObservation(pos, 4.0, grad1);
+
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_DOUBLE_EQ(session.training_obs.E(0, 0), 3.0);
+    EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(grad0));
+}
+
+TEST(GPNEBTest, ActiveLearningSessionReusesGlobalDuplicateForImageRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_models.resize(4);
+
+    Eigen::VectorXd pos(2);
+    Eigen::VectorXd grad(2);
+    pos << 0.25, -0.5;
+    grad << 1.5, -2.0;
+
+    session.appendObservation(1, pos, 3.0, grad);
+    session.appendObservation(2, pos, 3.0, grad);
+
+    ASSERT_EQ(session.training_obs.R.rows(), 1);
+    ASSERT_EQ(session.image_models[1].observations().R.rows(), 1);
+    ASSERT_EQ(session.image_models[2].observations().R.rows(), 1);
+    ASSERT_EQ(session.image_models[2].selectedIndices().size(), 1U);
+    EXPECT_EQ(session.image_models[2].selectedIndices()[0], 0);
+}
+
 TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
 {
     gpr::neb::ActiveLearningSession session;
@@ -171,6 +209,13 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsImageLocalRows)
     EXPECT_EQ(session.image_models[3].observations().R.rows(), 0);
 
     session.appendObservation(99, pos, 4.0, grad);
+
+    EXPECT_EQ(session.training_obs.R.rows(), 1);
+    EXPECT_EQ(session.image_models[2].observations().R.rows(), 1);
+
+    Eigen::VectorXd pos_far(2);
+    pos_far << 0.75, -0.5;
+    session.appendObservation(99, pos_far, 4.0, grad);
 
     EXPECT_EQ(session.training_obs.R.rows(), 2);
     EXPECT_EQ(session.image_models[2].observations().R.rows(), 1);
