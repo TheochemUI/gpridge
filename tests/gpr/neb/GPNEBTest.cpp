@@ -458,6 +458,33 @@ TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
         /*max_variance=*/0.06, /*threshold=*/0.05));
 }
 
+TEST(GPNEBTest, ObservableVarianceIncludesGradientChannels)
+{
+    gpr::Observation variance;
+    variance.E.resize(1, 1);
+    variance.G.resize(1, 3);
+    variance.E(0, 0) = 0.01;
+    variance.G << 0.04, 0.09, 0.16;
+
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::observationEnergyGradientVariance(variance),
+        0.29);
+}
+
+TEST(GPNEBTest, ObservableVarianceIgnoresInvalidGradientChannels)
+{
+    gpr::Observation variance;
+    variance.E.resize(1, 1);
+    variance.G.resize(1, 4);
+    variance.E(0, 0) = 0.25;
+    variance.G << 0.04, std::numeric_limits<double>::quiet_NaN(), -1.0,
+        0.09;
+
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::observationEnergyGradientVariance(variance),
+        0.25);
+}
+
 TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(0.12), 0.12);
