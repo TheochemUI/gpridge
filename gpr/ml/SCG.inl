@@ -75,7 +75,22 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // log-barrier (sigma_m^2 <= 2), keeping the OTGPD / Koistinen
     // GP-dimer / CatLearn-style amplitude regime but as a smooth
     // additive log-prior rather than an interior-point wall.
-    const double half_cauchy_A_sq = 2.0;
+    //
+    // Data-driven scale: tie A^2 to the empirical target variance so
+    // the prior scales with the signal (Rasmussen-Williams sec. 5.4.1).
+    // The original fixed A^2 = 2 caps sigma_m^2 at the in-distribution
+    // amplitude regime; on OOD targets where Var(y) is O(10) the
+    // posterior on sigma_m collapses against the prior, the kernel
+    // decays to "everything is identical", and the predicted gradient
+    // blows up. Lower-bound by 2 so small-variance / in-distribution
+    // cases keep the original scale. (Bisect: this matches commit
+    // 46c7ab73, which was reverted in 9a64835f and which the bisect
+    // identifies as the first commit where 03_h2co stops converging.)
+    const double y_mean_for_prior = y.mean();
+    const double y_var_for_prior =
+        (y.array() - y_mean_for_prior).square().mean();
+    const double half_cauchy_A_sq =
+        std::max(2.0, 100.0 * std::max(y_var_for_prior, 1e-6));
     // Anneal the Gelman/Koistinen Bayesian priors by the
     // current_barrier_strength schedule:
     // initial_strength + growth_factor * n_obs, capped at 0.5.
