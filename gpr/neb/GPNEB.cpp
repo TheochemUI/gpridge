@@ -2070,11 +2070,40 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_updates_current_path && hook_ci_idx > 0 &&
                 hook_ci_idx < path.numImages() - 1) {
                 bool hook_converged = false;
+                // Snapshot interior image positions before the burst so we
+                // can detect whether the burst actually moved the chain.
+                std::vector<Eigen::VectorXd> pre_hook_positions;
+                pre_hook_positions.reserve(path.numImages());
+                for (int i = 0; i < path.numImages(); ++i)
+                    pre_hook_positions.push_back(path.image(i).positions);
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
                 if (hook_converged) {
                     result.converged = true;
                     break;
+                }
+                // Post-burst arc-length reparametrization (eOn
+                // NudgedElasticBand.cpp:354-366): when the MMF burst
+                // moved the climbing image but did not converge, the
+                // band is now asymmetric (CI shifted, neighbours at
+                // stale positions). Redistribute interior images
+                // uniformly along arc length and wipe the band-LBFGS
+                // history so the next inner relaxation starts fresh
+                // from the new geometry. Without this, the next inner
+                // step uses curvature pairs indexed against the
+                // pre-burst chain and either undoes the burst's
+                // progress or proposes a step in the wrong direction.
+                bool burst_moved_chain = false;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if ((path.image(i).positions - pre_hook_positions[i])
+                            .squaredNorm() > 1e-24) {
+                        burst_moved_chain = true;
+                        break;
+                    }
+                }
+                if (burst_moved_chain) {
+                    (void)path.reparametrizeByArcLength();
+                    band_optimizer.reset();
                 }
             }
 
