@@ -1223,16 +1223,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                const auto inner_variance = probeChainVariance(nullptr);
-                if (detail::posteriorVarianceExceedsTolerance(
-                        inner_variance.first, config.unc_convergence)) {
-                    break;
-                }
                 if (max_inner < effective_inner_conv_tol) {
                     break;
                 }
                 if (!band_optimizer.step(band_objective, band_max_step)) {
                     inner = config.max_inner_iter_gp;
+                    break;
+                }
+                if (!band_objective.refresh(false)) {
+                    inner = config.max_inner_iter_gp;
+                    break;
+                }
+                const auto inner_variance = probeChainVariance(nullptr);
+                if (detail::posteriorVarianceExceedsTolerance(
+                        inner_variance.first, config.unc_convergence)) {
                     break;
                 }
             }
