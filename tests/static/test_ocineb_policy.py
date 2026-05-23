@@ -320,8 +320,8 @@ def test_gp_oie_local_gp_requires_direct_image_samples():
     # neighbourhood; otherwise prediction falls back to the global
     # posterior and the always-pool inverse-variance weights blend the
     # two continuously, with no regime threshold.
-    assert "image_models[i].gp()" in eligible_block
-    assert "observations().R.rows() > 0" in eligible_block
+    assert "imageModelEligibleForPrediction(i)" in eligible_block
+    assert "observations().R.rows() > 0" not in eligible_block
 
 
 def test_gprn_summary_and_exit_use_global_mpi_state():

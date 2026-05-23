@@ -234,6 +234,28 @@ TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
     EXPECT_TRUE(model.hasEnoughDirectRows(3));
 }
 
+TEST(GPNEBTest, SessionImagePredictionEligibilityRequiresDirectRows)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.image_models.resize(4);
+    session.min_per_image_n_train = 3;
+    session.image_models[2].replaceNeighborhood(
+        makeRows(10, 2), std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
+
+    EXPECT_FALSE(session.imageModelEligibleForPrediction(2));
+
+    Eigen::VectorXd grad(2);
+    grad << 1.5, -2.0;
+    for (int i = 0; i < 3; ++i) {
+        Eigen::VectorXd pos(2);
+        pos << 0.25 + 0.1 * static_cast<double>(i), -0.5;
+        session.image_models[2].appendObservation(pos, 3.0 + i, grad,
+                                                  10 + i);
+    }
+
+    EXPECT_TRUE(session.imageModelEligibleForPrediction(2));
+}
+
 TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
