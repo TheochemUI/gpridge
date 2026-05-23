@@ -417,6 +417,19 @@ typedef struct {
     /* ScaLAPACK controls for GP-backed NEB modes. */
     int scalapack_block_size;                    /**< 0=backend default; >0 requests ScaLAPACK block size. Default: 0 */
     int scalapack_nprow;                         /**< 0=backend default; >0 requests BLACS process rows. Default: 0 */
+
+    /* Global L-BFGS band-optimizer controls (mirror gprn CLI --neb-lbfgs-*). */
+    double lbfgs_max_move;          /**< Trust radius per step, A. Default: 0.2 */
+    int lbfgs_memory;               /**< History size m. Default: 20 */
+    double lbfgs_inverse_curvature; /**< Default H0 scaling. Default: 0.01 */
+    double lbfgs_finite_difference; /**< FD probe for first step. Default: 1e-6 */
+    int lbfgs_auto_scale;           /**< 0=off, 1=on. Default: 1 */
+    int lbfgs_angle_reset;          /**< 0=off, 1=on. Default: 1 */
+    int lbfgs_distance_reset;       /**< 0=off, 1=on. Default: 1 */
+
+    /* Arc-length reparametrization of the NEB chain between outer iters. */
+    int reparam_period;             /**< Reparametrize every K outer iters. 0=off. Default: 0 */
+    double reparam_tol;             /**< Reparametrize when maxSpacingDeviation > tol. <0=off. Default: -1 */
 } gpr_neb_config_t;
 
 gpr_neb_config_t gpr_neb_config_defaults(void);
