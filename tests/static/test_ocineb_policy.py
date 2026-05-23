@@ -206,16 +206,20 @@ def test_gp_oie_emd_trust_is_outer_clip_not_inner_abort():
     assert "clipImageToOuterTrust" in gpneb_cpp
 
 
-def test_gp_oie_uses_adaptive_molecular_inner_relaxation_budget():
+def test_gp_oie_uses_full_optimizer_inner_relaxation_budget():
     gpneb_h = _read("gpr/neb/GPNEB.h")
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    gprn = _read("main_neb.cpp")
     inner_block = _between(
         gpneb_cpp,
         "Inner GP relaxation",
         "Pick worst image",
     )
 
-    assert "int max_inner_iter_gp = 10" in gpneb_h
+    assert "int max_inner_iter_gp = 10000" in gpneb_h
+    assert "neb_max_inner_iter" in gprn
+    assert "--neb-max-inner-iter" in gprn
+    assert "config.max_inner_iter_gp = cli.neb_max_inner_iter;" in gprn
     assert "double gp_tol_divisor = 3.0" in gpneb_h
     assert "oieGpInnerTolerance(config, smallest_oracle_force)" in inner_block
     assert "effective_inner_conv_tol" in inner_block
