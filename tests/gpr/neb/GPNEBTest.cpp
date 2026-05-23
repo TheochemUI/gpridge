@@ -606,10 +606,126 @@ TEST(GPNEBTest, OracleCallsOIELessThanStandard)
         << "OIE should use fewer oracle calls than standard NEB";
 }
 
+class QuadraticBandObjective final
+    : public gpr::neb::detail::GlobalLBFGSObjective {
+public:
+    QuadraticBandObjective(Eigen::VectorXd positions,
+                           Eigen::VectorXd stiffness,
+                           Eigen::Index image_dof)
+        : positions_(std::move(positions)),
+          force_(Eigen::VectorXd::Zero(positions_.size())),
+          stiffness_(std::move(stiffness)), image_dof_(image_dof)
+    {
+        refresh(false);
+    }
+
+    Eigen::VectorXd positions() const override { return positions_; }
+    Eigen::VectorXd force() const override { return force_; }
+    void setPositions(const Eigen::VectorXd& positions) override
+    {
+        positions_ = positions;
+    }
+    bool refresh(bool finite_difference_step) override
+    {
+        ++refresh_count;
+        if (finite_difference_step) ++fd_refresh_count;
+        force_ = -stiffness_.cwiseProduct(positions_);
+        return true;
+    }
+    Eigen::Index imageDof() const override { return image_dof_; }
+
+    int refresh_count = 0;
+    int fd_refresh_count = 0;
+
+private:
+    Eigen::VectorXd positions_;
+    Eigen::VectorXd force_;
+    Eigen::VectorXd stiffness_;
+    Eigen::Index image_dof_;
+};
+
+TEST(GPNEBTest, GlobalLBFGSRecordsGradientChangeSign)
+{
+    Eigen::VectorXd r0(1), r1(1), f0(1), f1(1);
+    r0 << 1.0;
+    r1 << 0.9;
+    f0 << -1.0;
+    f1 << -0.9;
+
+    Eigen::VectorXd stiffness(1);
+    stiffness << 1.0;
+    QuadraticBandObjective objective(r1, stiffness, 1);
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer;
+
+    optimizer.update(objective, r1, r0, f1, f0);
+
+    EXPECT_EQ(optimizer.historySize(), 1);
+    EXPECT_GT(optimizer.lastCurvatureDot(), 0.0);
+}
+
+TEST(GPNEBTest, GlobalLBFGSFirstStepMovesAlongForce)
+{
+    Eigen::VectorXd r(2), k(2);
+    r << 1.0, -2.0;
+    k << 1.0, 0.5;
+    QuadraticBandObjective objective(r, k, 2);
+    const Eigen::VectorXd force = objective.force();
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = false;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    ASSERT_TRUE(optimizer.step(objective, 1.0));
+
+    EXPECT_TRUE(objective.positions().isApprox(r + 0.01 * force, 1e-12));
+    EXPECT_EQ(optimizer.iteration(), 1);
+    EXPECT_EQ(optimizer.historySize(), 0);
+}
+
+TEST(GPNEBTest, GlobalLBFGSAutoScaleUsesFiniteDifferenceCurvature)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << 2.0;
+    QuadraticBandObjective objective(r, k, 1);
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = true;
+    options.finite_difference = 1e-6;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    ASSERT_TRUE(optimizer.step(objective, 10.0));
+
+    EXPECT_NEAR(objective.positions()(0), 0.0, 1e-9);
+    EXPECT_EQ(objective.fd_refresh_count, 1);
+    EXPECT_GE(objective.refresh_count, 2);
+}
+
+TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << 1.0;
+    QuadraticBandObjective objective(r, k, 1);
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = false;
+    options.distance_reset = true;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    ASSERT_TRUE(optimizer.step(objective, 1.0));
+    const Eigen::VectorXd r_after_first = objective.positions();
+    const Eigen::VectorXd force_after_first = objective.force();
+    ASSERT_TRUE(optimizer.step(objective, 0.05));
+
+    EXPECT_EQ(optimizer.historySize(), 0);
+    EXPECT_TRUE(objective.positions().isApprox(
+        r_after_first + 0.01 * force_after_first, 1e-12));
+}
+
 // Build a 3-interior-image NEB path on a 1D harmonic-like surface
 // and seed image energies + gradients so computeNEBForces() produces
-// a deterministic non-zero band force, which applyGlobalLBFGSStep
-// can then consume.
+// a deterministic non-zero band force for the band objective adapter.
 static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2)
 {
     Eigen::VectorXd initial = Eigen::VectorXd::Zero(dof);
@@ -627,14 +743,10 @@ static gpr::neb::NEBPath makeHarmonicBand(int n_interior, int dof = 2)
     return path;
 }
 
-TEST(GPNEBTest, GlobalLBFGSStepFirstStepUsesDefaultScaling)
+TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
 {
-    // First inner step on empty history: LBFGS::execute returns
-    // z = -F * default_scaling (0.01) over the whole band, so the
-    // applied move x -= z = +F * 0.01 per interior image.
     auto path = makeHarmonicBand(3);
     const int n_interior = path.numImages() - 2;
-    const Eigen::Index per = path.image(1).positions.size();
 
     std::vector<Eigen::VectorXd> F_before(n_interior);
     std::vector<Eigen::VectorXd> x_before(n_interior);
@@ -643,11 +755,12 @@ TEST(GPNEBTest, GlobalLBFGSStepFirstStepUsesDefaultScaling)
         x_before[i - 1] = path.image(i).positions;
     }
 
-    gpr::LBFGSInfo band_info;
-    band_info.clear();
-    band_info.num_lbfgs_iter = 20;
-    // Loose max_step so no clamping kicks in for this small force.
-    gpr::neb::detail::applyGlobalLBFGSStep(path, band_info, 1.0);
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = false;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+    gpr::neb::detail::NEBBandObjective objective(path, []() { return true; });
+
+    ASSERT_TRUE(optimizer.step(objective, 1.0));
 
     for (int i = 1; i < path.numImages() - 1; ++i) {
         const Eigen::VectorXd expected =
@@ -655,49 +768,21 @@ TEST(GPNEBTest, GlobalLBFGSStepFirstStepUsesDefaultScaling)
         EXPECT_TRUE(path.image(i).positions.isApprox(expected, 1e-12))
             << "image " << i << " did not match first-step default scaling";
     }
-    // F_old is filled and equals the band force concatenation.
-    EXPECT_EQ(band_info.F_old.rows(), 1);
-    EXPECT_EQ(band_info.F_old.cols(),
-              static_cast<Eigen::Index>(n_interior) * per);
-    // No curvature pair appended on the very first call.
-    EXPECT_EQ(band_info.deltaOrient.rows(), 1);
-    EXPECT_EQ(band_info.deltaF.rows(), 0);
+    EXPECT_EQ(optimizer.iteration(), 1);
+    EXPECT_EQ(optimizer.historySize(), 0);
 }
 
-TEST(GPNEBTest, GlobalLBFGSStepClampResetsHistory)
+TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
 {
-    // First step with a tight max_step forces a band-wide clamp; the
-    // L-BFGS contract drops curvature pairs because the quadratic
-    // model is outside its trust region.
-    auto path = makeHarmonicBand(3);
-    const int n_interior = path.numImages() - 2;
-    const Eigen::Index per = path.image(1).positions.size();
+    Eigen::VectorXd step(12);
+    step << 0.30, 0.0, 0.0, 0.0, 0.03, 0.04,
+            0.0, 0.0, 0.50, 0.06, 0.08, 0.0;
 
-    std::vector<Eigen::VectorXd> x_before(n_interior);
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        x_before[i - 1] = path.image(i).positions;
-    }
+    const Eigen::VectorXd limited =
+        gpr::neb::detail::limitBandMotion(step, /*image_dof=*/6, 0.1);
 
-    gpr::LBFGSInfo band_info;
-    band_info.clear();
-    band_info.num_lbfgs_iter = 20;
-    const double tight_max = 1e-6;
-    gpr::neb::detail::applyGlobalLBFGSStep(path, band_info, tight_max);
-
-    // History reset on clamp.
-    EXPECT_EQ(band_info.deltaOrient.rows(), 0);
-    EXPECT_EQ(band_info.deltaF.rows(), 0);
-    // F_old still cached for the next call's curvature pair.
-    EXPECT_EQ(band_info.F_old.cols(),
-              static_cast<Eigen::Index>(n_interior) * per);
-    // Largest single-image displacement is bounded by max_step.
-    double max_img = 0.0;
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        const Eigen::VectorXd delta =
-            path.image(i).positions - x_before[i - 1];
-        max_img = std::max(max_img, delta.norm());
-    }
-    EXPECT_LE(max_img, tight_max + 1e-12);
+    EXPECT_NEAR(gpr::neb::detail::maxBandMotion(limited, 6), 0.1, 1e-12);
+    EXPECT_TRUE(limited.isApprox(step * 0.2, 1e-12));
 }
 
 }  // namespace
