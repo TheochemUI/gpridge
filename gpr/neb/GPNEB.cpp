@@ -15,10 +15,10 @@
 #include <iostream>
 #include <limits>
 #include <random>
+#include <utility>
 
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/TrustRadius.h"
-#include "gpr/optimization/LBFGS.h"
 #include "structures/Structures.h"
 
 namespace gpr {
@@ -217,94 +217,279 @@ bool applyOracleFallbackStep(NEBPath& path, int image_idx,
     return true;
 }
 
-// Global L-BFGS band step. The interior band is one optimization
-// vector: the concatenated per-image GP NEB force drives a single
-// quasi-Newton step over all 3 * numIntermediate * natoms degrees of
-// freedom at once. This is eOn's design -- NEBObjectiveFunction
-// exposes the whole band as one objective and a single Optimizer
-// (L-BFGS by default) advances it -- as opposed to relaxing each
-// image with its own first-order damped-MD (QuickMin) iterate.
-//
-// The quasi-Newton kernel is the existing gpr::optim::LBFGS, the same
-// one the dimer translation runs; band_info is its band-scoped
-// gpr::LBFGSInfo history. The two-loop recursion needs the curvature
-// pairs (s_k, y_k) = (band displacement, band NEB-force change), so
-// deltaOrient holds the applied displacements and deltaF the matching
-// force changes. deltaF for step k-1 can only be formed once step k's
-// force is known, so it is appended here, one iteration late, which
-// keeps the two histories row-aligned before execute() reads them.
-//
-// Carrying curvature across inner iterations is what a per-image
-// first-order method cannot do: on a sharp ridge QuickMin's pure
-// force-direction step rotates with the ridge and settles into a
-// limit cycle, while H^{-1} F points along the valley floor.
-//
-// The realized move is bounded by one scale factor for the whole band
-// so the largest single-image displacement stays within max_step. A
-// clamped step means the quadratic model is outside its trust region,
-// so the curvature history is dropped (mirrors the reset in
-// Dimer::updateLBFGSInfoStructTrans).
-void applyGlobalLBFGSStep(NEBPath& path, gpr::LBFGSInfo& band_info,
-                          double max_step)
+double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
 {
-    const int n_interior = path.numImages() - 2;
-    if (n_interior <= 0) return;
-    const Eigen::Index per = path.image(1).positions.size();
-    const Eigen::Index dof = static_cast<Eigen::Index>(n_interior) * per;
+    if (step.size() == 0) return 0.0;
+    if (image_dof <= 0) return step.norm();
 
-    // Concatenate the interior-image GP NEB forces into one row.
-    gpr::FieldMatrixd F(1, dof);
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        F.row(0).segment(static_cast<Eigen::Index>(i - 1) * per, per) =
-            path.nebForce(i).transpose();
-    }
-
-    // Complete the previous curvature pair: deltaF row k-1 is the band
-    // NEB-force change produced by step k-1, formed now that step k's
-    // force F is known.
-    if (band_info.deltaOrient.rows() > 0) {
-        gpr::field::appendRows(band_info.deltaF,
-                               gpr::FieldMatrixd(F - band_info.F_old));
-    }
-
-    gpr::optim::LBFGS lbfgs;
-    Eigen::VectorXd z;
-    lbfgs.execute(F, band_info, z);  // z ~ H^{-1}(-F); the step is x -= z
-
-    // Bound the realized move with one band-wide scale factor so the
-    // largest single-image displacement stays within max_step.
-    double max_img = 0.0;
-    for (int j = 0; j < n_interior; ++j) {
-        max_img = std::max(
-            max_img,
-            z.segment(static_cast<Eigen::Index>(j) * per, per).norm());
-    }
-    bool history_reset = false;
-    if (max_img > max_step) {
-        z *= max_step / max_img;
-        history_reset = true;
-    }
-
-    // Apply x_{k+1} = x_k - z to every interior image.
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        path.image(i).positions -=
-            z.segment(static_cast<Eigen::Index>(i - 1) * per, per);
-    }
-
-    if (history_reset) {
-        band_info.deltaOrient.resize(0, 0);
-        band_info.deltaF.resize(0, 0);
-    } else {
-        // deltaOrient row = applied displacement (-z) = the s vector.
-        Eigen::VectorXd s = -z;
-        gpr::field::appendVector(band_info.deltaOrient, s);
-        if (band_info.deltaOrient.rows() > band_info.num_lbfgs_iter) {
-            gpr::field::deleteRow(band_info.deltaOrient, 0);
-            if (band_info.deltaF.rows() > 0)
-                gpr::field::deleteRow(band_info.deltaF, 0);
+    double max_motion = 0.0;
+    for (Eigen::Index offset = 0; offset < step.size(); offset += image_dof) {
+        const Eigen::Index count = std::min(image_dof, step.size() - offset);
+        const Eigen::VectorXd image_step = step.segment(offset, count);
+        if (count >= 3 && count % 3 == 0) {
+            for (Eigen::Index atom = 0; atom < count; atom += 3) {
+                max_motion = std::max(
+                    max_motion,
+                    image_step.segment(atom, 3).norm());
+            }
+        } else {
+            max_motion = std::max(max_motion, image_step.norm());
         }
     }
-    band_info.F_old = F;
+    return max_motion;
+}
+
+Eigen::VectorXd limitBandMotion(const Eigen::VectorXd& step,
+                                Eigen::Index image_dof, double max_move)
+{
+    if (!(max_move > 0.0) || !std::isfinite(max_move)) {
+        return Eigen::VectorXd::Zero(step.size());
+    }
+    const double max_motion = maxBandMotion(step, image_dof);
+    if (max_motion > max_move && max_motion > 0.0) {
+        return step * (max_move / max_motion);
+    }
+    return step;
+}
+
+Eigen::VectorXd GlobalLBFGSObjective::difference(
+    const Eigen::VectorXd& a, const Eigen::VectorXd& b) const
+{
+    return a - b;
+}
+
+double GlobalLBFGSObjective::maxMotion(const Eigen::VectorXd& step) const
+{
+    return maxBandMotion(step, imageDof());
+}
+
+Eigen::VectorXd GlobalLBFGSObjective::limitMotion(
+    const Eigen::VectorXd& step, double max_move) const
+{
+    return limitBandMotion(step, imageDof(), max_move);
+}
+
+NEBBandObjective::NEBBandObjective(NEBPath& path,
+                                   std::function<bool()> refresh)
+    : path_(path), refresh_(std::move(refresh))
+{
+}
+
+Eigen::VectorXd NEBBandObjective::positions() const
+{
+    const int n_interior = path_.numImages() - 2;
+    if (n_interior <= 0) return Eigen::VectorXd();
+    const Eigen::Index per = path_.image(1).positions.size();
+    Eigen::VectorXd r(static_cast<Eigen::Index>(n_interior) * per);
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
+        r.segment(static_cast<Eigen::Index>(i - 1) * per, per) =
+            path_.image(i).positions;
+    }
+    return r;
+}
+
+Eigen::VectorXd NEBBandObjective::force() const
+{
+    const int n_interior = path_.numImages() - 2;
+    if (n_interior <= 0) return Eigen::VectorXd();
+    const Eigen::Index per = path_.image(1).positions.size();
+    Eigen::VectorXd f(static_cast<Eigen::Index>(n_interior) * per);
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
+        f.segment(static_cast<Eigen::Index>(i - 1) * per, per) =
+            path_.nebForce(i);
+    }
+    return f;
+}
+
+void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
+{
+    const int n_interior = path_.numImages() - 2;
+    if (n_interior <= 0) return;
+    const Eigen::Index per = path_.image(1).positions.size();
+    if (positions.size() != static_cast<Eigen::Index>(n_interior) * per) {
+        return;
+    }
+    for (int i = 1; i < path_.numImages() - 1; ++i) {
+        path_.image(i).positions =
+            positions.segment(static_cast<Eigen::Index>(i - 1) * per, per);
+        path_.image(i).evaluated = false;
+    }
+    clean_ = false;
+}
+
+bool NEBBandObjective::refresh(bool finite_difference_step)
+{
+    if (!finite_difference_step && clean_) return true;
+    const bool ok = refresh_ ? refresh_() : (path_.computeNEBForces(), true);
+    if (ok && !finite_difference_step) clean_ = true;
+    return ok;
+}
+
+Eigen::Index NEBBandObjective::imageDof() const
+{
+    if (path_.numImages() <= 2) return 0;
+    return path_.image(1).positions.size();
+}
+
+GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
+    : options_(options)
+{
+}
+
+void GlobalLBFGSOptimizer::clearHistory()
+{
+    s_history_.clear();
+    y_history_.clear();
+    rho_history_.clear();
+}
+
+void GlobalLBFGSOptimizer::reset()
+{
+    clearHistory();
+    iteration_ = 0;
+    r_prev_.resize(0);
+    f_prev_.resize(0);
+    last_curvature_dot_ = 0.0;
+}
+
+bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
+                                  const Eigen::VectorXd& r1,
+                                  const Eigen::VectorXd& r0,
+                                  const Eigen::VectorXd& f1,
+                                  const Eigen::VectorXd& f0)
+{
+    const Eigen::VectorXd s0 = objective.difference(r1, r0);
+    const Eigen::VectorXd y0 = f0 - f1;
+    last_curvature_dot_ = s0.dot(y0);
+    if (!std::isfinite(last_curvature_dot_) ||
+        std::abs(last_curvature_dot_) < 1e-30) {
+        clearHistory();
+        return false;
+    }
+
+    s_history_.push_back(s0);
+    y_history_.push_back(y0);
+    rho_history_.push_back(1.0 / last_curvature_dot_);
+
+    const int memory =
+        std::max(1, std::min(options_.memory,
+                             static_cast<int>(std::max<Eigen::Index>(
+                                 1, s0.size()))));
+    while (static_cast<int>(s_history_.size()) > memory) {
+        s_history_.pop_front();
+        y_history_.pop_front();
+        rho_history_.pop_front();
+    }
+    return true;
+}
+
+Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
+    GlobalLBFGSObjective& objective, double max_move,
+    const Eigen::VectorXd& force, const Eigen::VectorXd& positions)
+{
+    double H0 = options_.inverse_curvature;
+    if (!(H0 > 0.0) || !std::isfinite(H0)) H0 = 0.01;
+
+    if (iteration_ > 0 && r_prev_.size() == positions.size() &&
+        f_prev_.size() == force.size()) {
+        const Eigen::VectorXd dr = objective.difference(positions, r_prev_);
+        const Eigen::VectorXd df = f_prev_ - force;
+        const double denom = dr.dot(df);
+        const double C =
+            (std::abs(denom) < 1e-300) ? -1.0 : df.dot(df) / denom;
+        if (!(C > 0.0) || !std::isfinite(C)) {
+            clearHistory();
+            return objective.limitMotion(1000.0 * force, max_move);
+        }
+        if (options_.auto_scale) H0 = 1.0 / C;
+    }
+
+    if (iteration_ == 0 && options_.auto_scale &&
+        options_.finite_difference > 0.0) {
+        const double force_norm = force.norm();
+        if (force_norm > 0.0 && std::isfinite(force_norm)) {
+            const Eigen::VectorXd unit = force / force_norm;
+            objective.setPositions(
+                positions + options_.finite_difference * unit);
+            if (!objective.refresh(true)) {
+                objective.setPositions(positions);
+                (void)objective.refresh(false);
+                return objective.limitMotion(H0 * force, max_move);
+            }
+            const Eigen::VectorXd gradient_delta = -objective.force() + force;
+            const double C =
+                gradient_delta.dot(unit) / options_.finite_difference;
+            objective.setPositions(positions);
+            if (!objective.refresh(false)) {
+                return objective.limitMotion(H0 * force, max_move);
+            }
+            H0 = (std::abs(C) < 1e-300) ? -1.0 : 1.0 / C;
+            if (!(H0 > 0.0) || !std::isfinite(H0)) {
+                clearHistory();
+                return objective.limitMotion(1000.0 * force, max_move);
+            }
+        }
+    }
+
+    Eigen::VectorXd q = -force;
+    std::vector<double> alpha(s_history_.size(), 0.0);
+    for (int i = static_cast<int>(s_history_.size()) - 1; i >= 0; --i) {
+        alpha[static_cast<std::size_t>(i)] =
+            rho_history_[static_cast<std::size_t>(i)] *
+            s_history_[static_cast<std::size_t>(i)].dot(q);
+        q -= alpha[static_cast<std::size_t>(i)] *
+             y_history_[static_cast<std::size_t>(i)];
+    }
+
+    Eigen::VectorXd z = H0 * q;
+    for (std::size_t i = 0; i < s_history_.size(); ++i) {
+        const double beta = rho_history_[i] * y_history_[i].dot(z);
+        z += s_history_[i] * (alpha[i] - beta);
+    }
+
+    const Eigen::VectorXd proposed = -z;
+    if (objective.maxMotion(proposed) >= max_move &&
+        options_.distance_reset) {
+        clearHistory();
+        return objective.limitMotion(H0 * force, max_move);
+    }
+
+    const double proposed_norm = proposed.norm();
+    const double force_norm = force.norm();
+    if (proposed_norm > 0.0 && force_norm > 0.0 &&
+        options_.angle_reset) {
+        double cos_angle = proposed.dot(force) / (proposed_norm * force_norm);
+        cos_angle = std::clamp(cos_angle, -1.0, 1.0);
+        constexpr double pi = 3.14159265358979323846;
+        const double angle = std::acos(cos_angle) * 180.0 / pi;
+        if (angle > 90.0) {
+            clearHistory();
+            return objective.limitMotion(H0 * force, max_move);
+        }
+    }
+
+    return objective.limitMotion(proposed, max_move);
+}
+
+bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
+                                double max_move)
+{
+    if (!objective.refresh(false)) return false;
+    const Eigen::VectorXd r = objective.positions();
+    const Eigen::VectorXd f = objective.force();
+    if (r.size() == 0 || f.size() != r.size()) return false;
+
+    if (iteration_ > 0 && r_prev_.size() == r.size() &&
+        f_prev_.size() == f.size()) {
+        (void)update(objective, r, r_prev_, f, f_prev_);
+    }
+
+    const Eigen::VectorXd dr = getStep(objective, max_move, f, r);
+    objective.setPositions(r + dr);
+    r_prev_ = r;
+    f_prev_ = f;
+    ++iteration_;
+    return true;
 }
 
 }  // namespace detail
@@ -879,15 +1064,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         int start_prune_at_state = config.start_prune_at;
         double prune_threshold_state = config.prune_threshold;
 
-        // Global L-BFGS band-optimizer history (the whole interior
-        // band is one optimization vector). Allocated once outside the
-        // outer loop; its curvature pairs are dropped at the start of
-        // every outer iter because each surrogate refit changes the
-        // energy surface, so pairs from the prior GP are stale.
-        gpr::LBFGSInfo band_info;
-        band_info.clear();
-        band_info.num_lbfgs_iter = 20;
-        const double band_max_step = 0.04;
+        // Global L-BFGS band optimizer. The whole interior band is a
+        // single objective vector, matching the eOn NEB optimizer
+        // contract rather than per-image first-order relaxation.
+        detail::GlobalLBFGSOptions band_options;
+        band_options.memory = config.lbfgs_memory;
+        band_options.inverse_curvature = config.lbfgs_inverse_curvature;
+        band_options.finite_difference = config.lbfgs_finite_difference;
+        band_options.auto_scale = config.lbfgs_auto_scale;
+        band_options.angle_reset = config.lbfgs_angle_reset;
+        band_options.distance_reset = config.lbfgs_distance_reset;
+        detail::GlobalLBFGSOptimizer band_optimizer(band_options);
+        const double band_max_step = config.lbfgs_max_move;
         // Overdamped-descent step for the GP-min-trap climbing-image
         // escape (applyOracleFallbackStep) -- a distinct mechanism
         // from the band optimizer, with its own step constants.
@@ -925,8 +1113,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         double last_true_force = std::numeric_limits<double>::infinity();
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            band_info.clear();
-            band_info.num_lbfgs_iter = 20;
+            band_optimizer.reset();
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
@@ -956,9 +1143,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // the adaptive inner tolerance or the inner cap is hit.
             // Reaching the tolerance means the path is a GP fixed
             // point at this iteration.
-            // Optimizer: a global L-BFGS over the concatenated band
-            // (applyGlobalLBFGSStep). The whole interior band is one
-            // optimization vector; the quasi-Newton step carries
+            // Optimizer: a global L-BFGS over the concatenated band.
+            // The whole interior band is one optimization vector; the
+            // quasi-Newton step carries
             // curvature across inner iterations, so it converges the
             // GP surface's narrow saddle valleys without the limit
             // cycle a per-image first-order method falls into.
@@ -996,16 +1183,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
+            detail::NEBBandObjective band_objective(path, refreshGpPath);
             for (; inner < config.max_inner_iter_gp; ++inner) {
-                if (!refreshGpPath()) {
+                if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
                     break;
                 }
                 if (max_inner < effective_inner_conv_tol) {
                     break;
                 }
-                detail::applyGlobalLBFGSStep(path, band_info,
-                                             band_max_step);
+                if (!band_optimizer.step(band_objective, band_max_step)) {
+                    inner = config.max_inner_iter_gp;
+                    break;
+                }
             }
             // Outer trust clip: bound each image to its per-image GP
             // neighbourhood after the inner relaxation. Scoped so

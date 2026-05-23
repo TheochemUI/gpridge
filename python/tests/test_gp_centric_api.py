@@ -894,12 +894,30 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
 
     neb = GPNEB(images, oracle=None, gp=gp, verbose=False)
 
-    assert neb.run(fmax=0.2, steps=3, max_inner_iter_gp=4,
-                   inner_conv_tol=0.01) is False
+    assert neb.run(
+        fmax=0.2,
+        steps=3,
+        max_inner_iter_gp=4,
+        inner_conv_tol=0.01,
+        lbfgs_max_move=0.15,
+        lbfgs_memory=7,
+        lbfgs_inverse_curvature=0.02,
+        lbfgs_finite_difference=1e-5,
+        lbfgs_auto_scale=False,
+        lbfgs_angle_reset=False,
+        lbfgs_distance_reset=False,
+    ) is False
     assert captured["n_images"] == 1
     assert captured["cfg"].max_outer_iter == 3
     assert captured["cfg"].max_inner_iter_gp == 4
     assert captured["cfg"].inner_conv_tol == pytest.approx(0.01)
+    assert captured["cfg"].lbfgs_max_move == pytest.approx(0.15)
+    assert captured["cfg"].lbfgs_memory == 7
+    assert captured["cfg"].lbfgs_inverse_curvature == pytest.approx(0.02)
+    assert captured["cfg"].lbfgs_finite_difference == pytest.approx(1e-5)
+    assert captured["cfg"].lbfgs_auto_scale is False
+    assert captured["cfg"].lbfgs_angle_reset is False
+    assert captured["cfg"].lbfgs_distance_reset is False
     assert captured["cfg"].use_psis_laplace is False
     assert captured["atoms_config"].positions.shape == (1, 6)
     assert neb.elapsed_s >= 0.0
