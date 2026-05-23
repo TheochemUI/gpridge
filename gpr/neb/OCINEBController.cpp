@@ -285,11 +285,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // per-image attach is the common path. Fall back to the global GP
     // only if the per-image surrogate is missing.
     const bool per_image_ready =
-        ci_image_idx >= 0 &&
-        ci_image_idx < static_cast<int>(session.image_models.size()) &&
-        session.image_models[ci_image_idx].gp() &&
-        session.image_models[ci_image_idx].hasEnoughDirectRows(
-            session.min_per_image_n_train);
+        session.imageModelEligibleForPrediction(ci_image_idx);
 
     atmd::AtomicDimer dimer;
     {
