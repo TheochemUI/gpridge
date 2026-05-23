@@ -341,6 +341,13 @@ class GlobalLBFGSObjective;
     double threshold, const std::function<double()>& variance_at_current,
     int max_bisections = 12);
 
+[[nodiscard]] bool acceptVarianceAndTrustCertifiedProposal(
+    GlobalLBFGSObjective& objective,
+    const Eigen::VectorXd& accepted_positions, double proposed_variance,
+    double threshold, const std::function<double()>& variance_at_current,
+    const std::function<bool()>& trust_at_current,
+    int max_bisections = 12);
+
 [[nodiscard]] int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const std::vector<Eigen::VectorXd>& positions,
