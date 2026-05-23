@@ -903,6 +903,7 @@ TEST(GPNEBTest, VarianceRejectedProposalReportsFailedBisectionPoint)
     ASSERT_EQ(rejected_positions.size(), 1);
     EXPECT_GT(rejected_positions(0), accepted(0));
     EXPECT_LT(rejected_positions(0), proposed(0));
+    EXPECT_DOUBLE_EQ(rejected_positions(0), 0.5);
     EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
 }
 
