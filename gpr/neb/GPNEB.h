@@ -206,7 +206,7 @@ struct GPNEBConfig {
     // Default off so existing callers see no behaviour change; turn
     // on to disable the per-step rejection inside the inner loop and
     // collapse the acquisition picker to max-variance.
-    bool eon_inner_mode = false;
+    bool eon_inner_mode = true;
 
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
