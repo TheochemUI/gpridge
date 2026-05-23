@@ -408,6 +408,17 @@ TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
         /*max_variance=*/0.06, /*threshold=*/0.05));
 }
 
+TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
+{
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(0.12), 0.12);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(0.0), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(-1e-12), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(-43.0), 0.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::sanitizePosteriorVariance(
+                         std::numeric_limits<double>::quiet_NaN()),
+                     0.0);
+}
+
 TEST(GPNEBTest, OuterTrustClipMovesTowardNearestTrainingPoint)
 {
     gpr::Observation training;
