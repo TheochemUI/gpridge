@@ -54,6 +54,16 @@ double observationEnergyVariance(const gpr::Observation& variance)
     return 0.0;
 }
 
+double observationGradientVarianceTrace(const gpr::Observation& variance)
+{
+    double trace = 0.0;
+    if (variance.G.rows() == 0 || variance.G.cols() == 0) return trace;
+    for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
+        trace += sanitizePosteriorVariance(variance.G(0, j));
+    }
+    return (trace > 0.0 && std::isfinite(trace)) ? trace : 0.0;
+}
+
 bool allInteriorImagesObserved(const NEBPath& path,
                                const gpr::Observation& obs)
 {
@@ -1162,7 +1172,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
         auto computeGlobalVariances =
             [&](const std::vector<char>& required,
-                std::vector<double>& global_variance) {
+                std::vector<double>& global_variance,
+                const auto& scoreVariance) {
                 const int n_im = path.numImages();
                 const double nan =
                     std::numeric_limits<double>::quiet_NaN();
@@ -1177,8 +1188,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         if (!required[i]) continue;
                         gpr::Observation probe = makeProbe(i);
                         model.calculateVarianceDispatched(probe);
-                        const double score =
-                            detail::observationEnergyVariance(probe);
+                        const double score = scoreVariance(probe);
                         global_variance[i] = score > 0.0 ? score : nan;
                     }
                 };
@@ -1376,7 +1386,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
-            auto probeChainVariance = [&](std::vector<double>* per_image_var) {
+            auto probeChainVariance = [&](std::vector<double>* per_image_var,
+                                          const auto& scoreVariance) {
                 const int n_im = path.numImages();
                 if (per_image_var) {
                     per_image_var->assign(n_im, 0.0);
@@ -1388,7 +1399,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     global_required[i] = local_required[i] ? 0 : 1;
                 }
                 std::vector<double> global_variance;
-                computeGlobalVariances(global_required, global_variance);
+                computeGlobalVariances(global_required, global_variance,
+                                       scoreVariance);
                 double max_var = 0.0;
                 int max_idx = 1;
                 for (int i = 1; i < n_im - 1; ++i) {
@@ -1404,7 +1416,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 local_variance);
                         }
                         const double local_variance_score =
-                            detail::observationEnergyVariance(local_variance);
+                            scoreVariance(local_variance);
                         const double local_var =
                             local_variance_score > 0.0
                                 ? local_variance_score
@@ -1423,6 +1435,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return std::pair<double, int>{max_var, max_idx};
             };
+            auto probeChainEnergyVariance =
+                [&](std::vector<double>* per_image_var) {
+                    return probeChainVariance(
+                        per_image_var, [](const gpr::Observation& variance) {
+                            return detail::observationEnergyVariance(variance);
+                        });
+                };
+            auto probeChainGradientVariance =
+                [&](std::vector<double>* per_image_var) {
+                    return probeChainVariance(
+                        per_image_var, [](const gpr::Observation& variance) {
+                            return detail::observationGradientVarianceTrace(
+                                variance);
+                        });
+                };
             detail::NEBBandObjective band_objective(path, refreshGpPath);
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             auto proposalTrustCertified = [&]() {
@@ -1451,10 +1478,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             std::vector<double> pre_inner_per_image_var;
             const auto pre_inner_variance_probe =
-                probeChainVariance(&pre_inner_per_image_var);
+                probeChainGradientVariance(&pre_inner_per_image_var);
+            const double inner_variance_tolerance =
+                effective_inner_conv_tol * effective_inner_conv_tol;
             const bool pre_inner_variance_exceeded =
                 detail::posteriorVarianceExceedsTolerance(
-                    pre_inner_variance_probe.first, config.unc_convergence);
+                    pre_inner_variance_probe.first,
+                    inner_variance_tolerance);
             const bool pre_inner_chain_observed =
                 detail::allInteriorImagesObserved(path, training_obs);
             const int configured_inner_limit =
@@ -1488,15 +1518,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     band_objective.positions();
                 std::vector<double> proposal_per_image_var;
                 const auto proposal_variance_probe =
-                    probeChainVariance(&proposal_per_image_var);
+                    probeChainGradientVariance(&proposal_per_image_var);
                 auto proposalVariance = [&]() {
-                    return probeChainVariance(nullptr).first;
+                    return probeChainGradientVariance(nullptr).first;
                 };
                 const auto proposed_variance = proposal_variance_probe.first;
                 Eigen::VectorXd rejected_certification_positions;
                 if (!detail::acceptVarianceAndTrustCertifiedProposal(
                         band_objective, accepted_positions,
-                        proposed_variance, config.unc_convergence,
+                        proposed_variance, inner_variance_tolerance,
                         proposalVariance, proposalTrustCertified,
                         /*max_bisections=*/12,
                         &rejected_certification_positions)) {
@@ -1516,7 +1546,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         band_objective.setPositions(acquisition_positions);
                         if (band_objective.refresh(false)) {
                             const auto acquisition_variance_probe =
-                                probeChainVariance(&acquisition_per_image_var);
+                                probeChainGradientVariance(
+                                    &acquisition_per_image_var);
                             acquisition_var_idx =
                                 acquisition_variance_probe.second;
                         }
@@ -1526,9 +1557,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::vector<double> proposal_acquisition_score =
                         acquisition_per_image_var;
                     const double variance_scale =
-                        (config.unc_convergence > 0.0 &&
-                         std::isfinite(config.unc_convergence))
-                            ? config.unc_convergence
+                        (inner_variance_tolerance > 0.0 &&
+                         std::isfinite(inner_variance_tolerance))
+                            ? inner_variance_tolerance
                             : 1.0;
                     const Eigen::Index image_dof =
                         band_objective.imageDof();
@@ -1610,7 +1641,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int max_var_idx = 1;
             const int n_im = path.numImages();
             std::vector<double> per_image_var(n_im, 0.0);
-            const auto variance_probe = probeChainVariance(&per_image_var);
+            const auto variance_probe = probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
             const bool variance_exceeded =
