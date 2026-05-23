@@ -286,6 +286,7 @@ def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
     assert inner_block.index("band_optimizer.step") < inner_block.index(
         "const auto proposed_variance"
     )
+    assert "auto proposalVariance" in inner_block
     assert "acceptVarianceCertifiedProposal(" in inner_block
     assert "band_optimizer.reset();" in inner_block
 
