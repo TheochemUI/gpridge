@@ -411,18 +411,25 @@ def test_gp_oie_reparam_controls_are_publicly_wired():
     assert "--neb-reparam-tol" in gprn
 
 
-def test_gp_oie_local_gp_requires_direct_image_samples():
+def test_gp_oie_local_gp_requires_direct_anchor_and_neighborhood_rows():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    session_h = _read("gpr/neb/Session.h")
     eligible_block = _between(
         gpneb_cpp,
         "auto localEligible = [&](int i)",
         "auto makeProbe = [&](int i)",
     )
+    session_eligible = _between(
+        session_h,
+        "[[nodiscard]] bool imageModelEligibleForPrediction",
+        "Per-image predict with global fallback",
+    )
 
-    # A per-image local GP is eligible only when the image has enough
-    # distinct direct active-learning rows; otherwise prediction falls
-    # back to the global posterior.
+    # A per-image local GP needs a direct active-learning anchor and enough
+    # local neighborhood rows; neighborhood rows alone are not enough.
     assert "imageModelEligibleForPrediction(i)" in eligible_block
+    assert "hasDirectAnchor()" in session_eligible
+    assert "hasEnoughRows(min_per_image_n_train)" in session_eligible
     assert "observations().R.rows() > 0" not in eligible_block
 
 
