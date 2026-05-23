@@ -310,6 +310,10 @@ def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
     assert "auto proposalVariance" in inner_block
     assert "acceptVarianceAndTrustCertifiedProposal(" in inner_block
     assert "band_optimizer.reset();" in inner_block
+    assert "pre_inner_variance_exceeded" in inner_block
+    assert inner_block.index("pre_inner_variance_exceeded") < inner_block.index(
+        "band_optimizer.step"
+    )
 
 
 def test_gp_oie_map_uses_posterior_variance_for_acquisition():
