@@ -85,7 +85,7 @@ def test_gpneb_applies_laplace_config_to_internal_gp():
     apply_block = _between(
         gpneb_cpp,
         "void applyConfigToGP",
-        "// QuickMin inner step",
+        "// Global L-BFGS band step",
     )
 
     assert "gp.setHyperparameterOptimizationMode" in apply_block

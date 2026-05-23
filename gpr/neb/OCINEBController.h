@@ -50,7 +50,7 @@ struct MMFRunResult {
     bool convergedAfterMMF = false;
     /// Whether the caller should reset its outer optimiser state
     /// (the chain moved more than max_move * image_count during
-    /// MMF, so QuickMin momentum / LBFGS history is stale).
+    /// MMF, so the band L-BFGS history is stale).
     bool shouldResetOptimizer = false;
     /// Number of oracle calls the dimer made (added to the
     /// session's running total).
