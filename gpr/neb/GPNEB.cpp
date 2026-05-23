@@ -48,7 +48,7 @@ double sanitizePosteriorVariance(double variance)
 
 bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double true_force, double f0,
-                                 double max_chain_variance)
+                                 double ci_candidate_variance)
 {
     // Adaptive activation (the paper's relative-baseline design). The
     // climbing image turns on once the latest true (oracle) NEB force
@@ -64,7 +64,7 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
            config.ci_activation_factor > 0.0 && f0 > 0.0 &&
            true_force > 0.0 && std::isfinite(true_force) &&
            std::isfinite(f0) &&
-           posteriorVarianceConverged(max_chain_variance,
+           posteriorVarianceConverged(ci_candidate_variance,
                                       config.unc_convergence) &&
            true_force < config.ci_activation_factor * f0;
 }
@@ -1467,12 +1467,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                  ci_candidate_idx < path.numImages() - 1)
                     ? path.nebForce(ci_candidate_idx).norm()
                     : std::numeric_limits<double>::infinity();
+            const double ci_candidate_variance =
+                (ci_candidate_idx > 0 && ci_candidate_idx < n_im - 1)
+                    ? per_image_var[ci_candidate_idx]
+                    : std::numeric_limits<double>::infinity();
             // Adaptive climbing-image activation: fires once the latest
             // true NEB force drops below ci_activation_factor times the
-            // initial-path baseline F0.
+            // initial-path baseline F0 and the candidate CI image is
+            // posterior-confident. Non-CI variance is serviced by the
+            // secondary acquisition path while the CI is refined.
             if (detail::shouldActivateClimbingImage(
                     config, ci_active, outer, last_true_force,
-                    f0_baseline, max_chain_var)) {
+                    f0_baseline, ci_candidate_variance)) {
                 ci_active = true;
             }
             // Climbing-image reassignment. Standard CI-NEB keeps the

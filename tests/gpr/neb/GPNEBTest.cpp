@@ -283,10 +283,11 @@ TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
     cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
 
-    // F0 = 5.0 -> threshold 0.2 * 5.0 = 1.0; true force 0.9 is below it.
+    // F0 = 5.0 -> threshold 0.2 * 5.0 = 1.0; true force 0.9 is below it
+    // and the CI candidate is posterior-confident.
     EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*max_chain_variance=*/0.01));
+        /*ci_candidate_variance=*/0.01));
 }
 
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
@@ -299,31 +300,31 @@ TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
     // Before phase1_min_iter.
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 9, /*true_force=*/0.9, /*f0=*/5.0,
-        /*max_chain_variance=*/0.01));
+        /*ci_candidate_variance=*/0.01));
     // True force at/above the adaptive threshold (0.2 * 5.0 = 1.0).
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/1.0, /*f0=*/5.0,
-        /*max_chain_variance=*/0.01));
+        /*ci_candidate_variance=*/0.01));
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/4.3, /*f0=*/5.0,
-        /*max_chain_variance=*/0.01));
+        /*ci_candidate_variance=*/0.01));
     // F0 not yet established (no true force measured).
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/0.0,
-        /*max_chain_variance=*/0.01));
-    // Phase switch requires posterior confidence across the relaxed chain.
+        /*ci_candidate_variance=*/0.01));
+    // Phase switch requires posterior confidence at the CI candidate.
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*max_chain_variance=*/0.08));
+        /*ci_candidate_variance=*/0.08));
     // Climbing image already active.
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, true, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*max_chain_variance=*/0.01));
+        /*ci_candidate_variance=*/0.01));
 
     cfg.climbing_image = false;
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*max_chain_variance=*/0.01));
+        /*ci_candidate_variance=*/0.01));
 }
 
 TEST(GPNEBTest, OracleFallbackStepIsForceProportionalAndClipped)
