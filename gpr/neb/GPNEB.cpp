@@ -1650,20 +1650,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //   1. max chain GP posterior variance < unc_convergence
             //      (the surrogate is everywhere-confident on the
             //      relaxed chain),
-            //   2. max oracle NEB-force at the just-evaluated image
-            //      < conv_tol (in Phase 2 this image is the CI
-            //      target so the gate is the saddle-point force
-            //      criterion).
+            //   2. max NEB-force across ALL intermediate images
+            //      < conv_tol. Each image's NEB-force uses oracle
+            //      gradient when path.image(i).evaluated, otherwise
+            //      the GP-predicted gradient stored on the image; a
+            //      one-image gate at worst_idx admits false convergence
+            //      whenever the acquisition picks a low-force image
+            //      for information rather than for residual gradient.
             path.computeNEBForces();
-            double max_oracle_force = path.nebForce(worst_idx).norm();
+            const int n_imgs = path.numImages();
+            double max_oracle_force = 0.0;
+            int max_force_idx = worst_idx;
+            for (int i = 1; i < n_imgs - 1; ++i) {
+                const double fi = path.nebForce(i).norm();
+                if (std::isfinite(fi) && fi > max_oracle_force) {
+                    max_oracle_force = fi;
+                    max_force_idx = i;
+                }
+            }
+            const double ci_force = path.nebForce(worst_idx).norm();
             if (std::isfinite(max_oracle_force) &&
                 max_oracle_force > 0.0) {
                 smallest_oracle_force =
                     std::min(smallest_oracle_force, max_oracle_force);
-                // Latest true force; and, until the climbing image
-                // activates, the running max as the initial-path
-                // baseline F0 (frozen once ci_active so a later MMF
-                // burst probe cannot inflate it).
+                // Latest band-wide max true/GP force; and, until the
+                // climbing image activates, the running max as the
+                // initial-path baseline F0 (frozen once ci_active so a
+                // later MMF burst probe cannot inflate it).
                 last_true_force = max_oracle_force;
                 if (!ci_active) {
                     f0_baseline =
@@ -1678,15 +1691,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // NEB force has fallen below inner_conv_tol while its true
             // oracle force stays above conv_tol -- the surrogate is
             // confidently wrong at the CI. Keyed on the CI alone
-            // (ci_candidate_gp_force), not on max_inner over the whole
-            // chain: other images carrying large GP force must not mask
-            // the CI's trap, or the chain false-converges to the
-            // surrogate's fictitious barrier. With worst_idx the
-            // climbing image in Phase 2, max_oracle_force is the CI's
-            // true NEB force, so this is the exact trap predicate.
+            // (ci_candidate_gp_force vs ci_force), not on max_inner
+            // over the whole chain: other images carrying large GP
+            // force must not mask the CI's trap, or the chain
+            // false-converges to the surrogate's fictitious barrier.
             const bool ci_gp_min_trap =
                 detail::shouldApplyOracleFallbackForGpMinTrap(
-                    ci_candidate_gp_force, max_oracle_force, config.conv_tol,
+                    ci_candidate_gp_force, ci_force, config.conv_tol,
                     config.inner_conv_tol);
             // The oracle-fallback escape moves the CI one step along its
             // true climbing-image force when the surrogate has trapped
