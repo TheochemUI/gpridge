@@ -1663,30 +1663,32 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.computeNEBForces();
             const int n_imgs = path.numImages();
             double max_oracle_force = 0.0;
-            int max_force_idx = worst_idx;
             for (int i = 1; i < n_imgs - 1; ++i) {
                 const double fi = path.nebForce(i).norm();
                 if (std::isfinite(fi) && fi > max_oracle_force) {
                     max_oracle_force = fi;
-                    max_force_idx = i;
                 }
             }
-            const double ci_force = path.nebForce(worst_idx).norm();
-            if (std::isfinite(max_oracle_force) &&
-                max_oracle_force > 0.0) {
+            const double oracle_target_force =
+                path.nebForce(worst_idx).norm();
+            if (std::isfinite(oracle_target_force) &&
+                oracle_target_force > 0.0) {
                 smallest_oracle_force =
-                    std::min(smallest_oracle_force, max_oracle_force);
-                // Latest band-wide max true/GP force; and, until the
+                    std::min(smallest_oracle_force, oracle_target_force);
+            }
+            result.max_force_history.push_back(max_oracle_force);
+            if (std::isfinite(oracle_target_force) &&
+                oracle_target_force > 0.0) {
+                // Latest true oracle-target force; and, until the
                 // climbing image activates, the running max as the
                 // initial-path baseline F0 (frozen once ci_active so a
                 // later MMF burst probe cannot inflate it).
-                last_true_force = max_oracle_force;
+                last_true_force = oracle_target_force;
                 if (!ci_active) {
                     f0_baseline =
-                        std::max(f0_baseline, max_oracle_force);
+                        std::max(f0_baseline, oracle_target_force);
                 }
             }
-            result.max_force_history.push_back(max_oracle_force);
             result.outer_iterations = outer + 1;
 
             const bool oracle_force_ok = max_oracle_force < config.conv_tol;
@@ -1700,7 +1702,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // false-converges to the surrogate's fictitious barrier.
             const bool ci_gp_min_trap =
                 detail::shouldApplyOracleFallbackForGpMinTrap(
-                    ci_candidate_gp_force, ci_force, config.conv_tol,
+                    ci_candidate_gp_force, oracle_target_force, config.conv_tol,
                     config.inner_conv_tol);
             // The oracle-fallback escape moves the CI one step along its
             // true climbing-image force when the surrogate has trapped
