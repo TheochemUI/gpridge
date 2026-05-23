@@ -492,7 +492,7 @@ def test_gp_oie_reparam_controls_are_publicly_wired():
     assert "--neb-reparam-tol" in gprn
 
 
-def test_gp_oie_local_gp_requires_direct_image_samples():
+def test_gp_oie_local_gp_uses_geometric_neighborhood_samples():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     eligible_block = _between(
         gpneb_cpp,
@@ -500,14 +500,23 @@ def test_gp_oie_local_gp_requires_direct_image_samples():
         "auto makeProbe = [&](int i)",
     )
 
-    # A per-image local GP is eligible only when the image has enough
-    # distinct direct active-learning rows; otherwise prediction falls
-    # back to the global posterior.
+    # A per-image local GP is eligible when the image's geometric
+    # neighbourhood has enough distinct active-learning rows. Requiring
+    # repeated direct rows for the same image index keeps local GPs off
+    # during the exploratory sweep and routes the tiny Baker systems back
+    # through the global surrogate.
     assert "imageModelEligibleForPrediction(i)" in eligible_block
-    assert "observations().R.rows() > 0" not in eligible_block
+    session_h = _read("gpr/neb/Session.h")
+    eligibility_block = _between(
+        session_h,
+        "[[nodiscard]] bool imageModelEligibleForPrediction(int i) const",
+        "/// Per-image predict with global fallback",
+    )
+    assert ".hasEnoughRows(min_per_image_n_train)" in eligibility_block
+    assert ".hasEnoughDirectRows(min_per_image_n_train)" not in eligibility_block
 
 
-def test_gp_oie_chain_prediction_batches_global_model_lease():
+def test_gp_oie_chain_prediction_uses_local_models_without_global_pool():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     refresh_block = _between(
         gpneb_cpp,
@@ -520,10 +529,13 @@ def test_gp_oie_chain_prediction_batches_global_model_lease():
         "detail::NEBBandObjective band_objective",
     )
 
-    assert "computeGlobalPotentials(global_potential)" in refresh_block
-    assert "computeGlobalVariances(local_required, global_variance)" in refresh_block
+    assert "std::vector<char> global_required" in refresh_block
+    assert "computeGlobalPotentials(global_required, global_potential)" in refresh_block
+    assert "precisionPoolEnergyGradient" not in refresh_block
     assert "predictAt(i, single_pt)" not in refresh_block
-    assert "computeGlobalVariances(all_intermediates, global_variance)" in variance_block
+    assert "std::vector<char> global_required" in variance_block
+    assert "computeGlobalVariances(global_required, global_variance)" in variance_block
+    assert "precisionPoolVariance" not in variance_block
     assert "varianceAt(i, probe)" not in variance_block
 
 
