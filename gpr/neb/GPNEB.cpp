@@ -46,6 +46,17 @@ double sanitizePosteriorVariance(double variance)
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
 }
 
+bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
+                                int outer, double true_force, double f0)
+{
+    return config.climbing_image && !ci_active &&
+           outer >= config.phase1_min_iter &&
+           config.ci_activation_factor > 0.0 && f0 > 0.0 &&
+           true_force > 0.0 && std::isfinite(true_force) &&
+           std::isfinite(f0) &&
+           true_force < config.ci_activation_factor * f0;
+}
+
 bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double true_force, double f0,
                                  double ci_candidate_variance)
@@ -59,14 +70,21 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
     // is large), switches the climbing image on prematurely, latching
     // it onto whatever image is highest in the unrelaxed band rather
     // than the one at the saddle.
-    return config.climbing_image && !ci_active &&
-           outer >= config.phase1_min_iter &&
-           config.ci_activation_factor > 0.0 && f0 > 0.0 &&
-           true_force > 0.0 && std::isfinite(true_force) &&
-           std::isfinite(f0) &&
+    return ciActivationForceGateReady(config, ci_active, outer, true_force,
+                                      f0) &&
            posteriorVarianceConverged(ci_candidate_variance,
-                                      config.unc_convergence) &&
-           true_force < config.ci_activation_factor * f0;
+                                      config.unc_convergence);
+}
+
+bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
+                                          bool ci_active, int outer,
+                                          double true_force, double f0,
+                                          double ci_candidate_variance)
+{
+    return ciActivationForceGateReady(config, ci_active, outer, true_force,
+                                      f0) &&
+           posteriorVarianceExceedsTolerance(ci_candidate_variance,
+                                             config.unc_convergence);
 }
 
 bool shouldApplyOracleFallbackForGpMinTrap(double max_gp_force,
@@ -1471,6 +1489,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (ci_candidate_idx > 0 && ci_candidate_idx < n_im - 1)
                     ? per_image_var[ci_candidate_idx]
                     : std::numeric_limits<double>::infinity();
+            const bool ci_candidate_needs_oracle =
+                detail::shouldEvaluateClimbingImageCandidate(
+                    config, ci_active, outer, last_true_force, f0_baseline,
+                    ci_candidate_variance);
             // Adaptive climbing-image activation: fires once the latest
             // true NEB force drops below ci_activation_factor times the
             // initial-path baseline F0 and the candidate CI image is
@@ -1505,7 +1527,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // target.
             int worst_idx;
             int secondary_idx = -1;
-            if (variance_exceeded && max_var_idx > 0 &&
+            if (ci_candidate_needs_oracle && ci_candidate_idx > 0 &&
+                ci_candidate_idx < path.numImages() - 1) {
+                worst_idx = ci_candidate_idx;
+            } else if (variance_exceeded && max_var_idx > 0 &&
                 max_var_idx < path.numImages() - 1 && !ci_active) {
                 worst_idx = max_var_idx;
             } else if (ci_candidate_idx > 0 &&
