@@ -199,7 +199,7 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
     activation_predicate = _between(
         gpneb_cpp,
         "bool shouldActivateClimbingImage(",
-        "bool shouldApplyOracleFallbackForGpMinTrap",
+        "bool shouldFlagGpMinTrap",
     )
     # Adaptive threshold: a fraction of the initial-path baseline F0,
     # gated by posterior variance, never a static absolute tolerance.
