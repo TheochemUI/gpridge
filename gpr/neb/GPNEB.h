@@ -270,7 +270,14 @@ namespace detail {
 
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
-                                               double true_force, double f0);
+                                               double true_force, double f0,
+                                               double max_chain_variance);
+
+[[nodiscard]] bool posteriorVarianceExceedsTolerance(double max_variance,
+                                                     double threshold);
+
+[[nodiscard]] bool posteriorVarianceConverged(double max_variance,
+                                              double threshold);
 
 [[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,
