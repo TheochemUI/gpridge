@@ -123,9 +123,8 @@ inline int findPositionIndex(const gpr::Observation& obs,
 ///     burst). Local GPs warm-start from the global theta and carry a
 ///     hierarchical prior centered on it. The per-image GP for image i
 ///     answers ~predictAtImage~ when the slot has at least
-///     at least one direct oracle anchor and
-///     ~min_per_image_n_train~ local neighborhood rows; otherwise the
-///     call falls back to the global GP.
+///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
+///     falls back to the global GP.
 struct ActiveLearningSession {
     /// Growing training data. Appended by every oracle call from
     /// every phase (NEB explore, NEB CI, Dimer MMF).
@@ -189,11 +188,6 @@ struct ActiveLearningSession {
         [[nodiscard]] int directObservationCount() const
         {
             return direct_observation_count_;
-        }
-
-        [[nodiscard]] bool hasDirectAnchor() const
-        {
-            return direct_observation_count_ > 0;
         }
 
         /// Number of distinct direct-image rows retained after position
@@ -276,11 +270,10 @@ struct ActiveLearningSession {
     std::vector<ImageModel> image_models;
 
     /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
-    /// global ~gp~ until image i has one direct active-learning anchor
-    /// and this many local neighborhood rows. Mirrors the "3-point
-    /// neighbourhood" lower bound (CatLearn / MATLAB GPR-dimer
-    /// convention). Once reached, the local GP takes over for
-    /// image-resolved predictions.
+    /// global ~gp~ until image i has accumulated this many oracle
+    /// evaluations. Mirrors the user's "3-point neighbourhood" lower
+    /// bound (CatLearn / MATLAB GPR-dimer convention). Once reached,
+    /// the local GP takes over for image-resolved predictions.
     int min_per_image_n_train = 3;
 
     /// Neighbourhood size for the per-image local GP: image i's local
@@ -379,9 +372,9 @@ struct ActiveLearningSession {
 
     /// Dual-update overload: append to the global ~training_obs~ AND
     /// to image ~image_idx~'s local training set. The per-image set
-    /// drives ~predictAtImage(image_idx, ...)~ once it has a direct
-    /// anchor and a populated local neighbourhood; below that those
-    /// calls fall through to the global ~gp~.
+    /// drives ~predictAtImage(image_idx, ...)~ once its direct row
+    /// count crosses the ~min_per_image_n_train~ threshold; below
+    /// threshold those calls fall through to the global ~gp~.
     /// Out-of-range ~image_idx~ (or per-image storage uninitialised)
     /// just degenerates to a global-only append, matching the
     /// single-argument overload.
@@ -656,15 +649,14 @@ struct ActiveLearningSession {
     {
         return i >= 0 && i < static_cast<int>(image_models.size()) &&
                image_models[i].gp() &&
-               image_models[i].hasDirectAnchor() &&
-               image_models[i].hasEnoughRows(min_per_image_n_train);
+               image_models[i].hasEnoughDirectRows(min_per_image_n_train);
     }
 
     /// Per-image predict with global fallback. Returns the predicted
-    /// (energy, gradient) in ~probe~. If image ~i~ has a direct
-    /// active-learning anchor and at least ~min_per_image_n_train~
-    /// local neighborhood rows the call goes through the local GP;
-    /// otherwise it routes through the global ~gp~.
+    /// (energy, gradient) in ~probe~. If image ~i~'s local set has at
+    /// least ~min_per_image_n_train~ direct image rows the call goes
+    /// through the local GP; otherwise it routes through the global
+    /// ~gp~.
     void predictAtImage(int i, gpr::Observation& probe)
     {
         if (imageModelEligibleForPrediction(i)) {
