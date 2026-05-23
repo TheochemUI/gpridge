@@ -522,6 +522,35 @@ TEST(GPNEBTest, AcquisitionKeepsObservedCandidateWhenAllEligibleObserved)
               1);
 }
 
+TEST(GPNEBTest,
+     RejectedProposalAcquisitionSkipsObservedCurrentProposalPosition)
+{
+    gpr::Observation training;
+    Eigen::VectorXd observed_current(2);
+    Eigen::VectorXd gradient = Eigen::VectorXd::Zero(2);
+    observed_current << 1.0, 1.0;
+    gpr::neb::detail::appendObservationRow(training, observed_current, 0.0,
+                                           gradient);
+
+    Eigen::VectorXd proposed_positions(6);
+    proposed_positions << 0.0, 0.0, 1.0, 1.0, 2.0, 2.0;
+    const std::vector<double> proposal_scores = {
+        -std::numeric_limits<double>::infinity(), 1.0, 10.0, 5.0,
+        -std::numeric_limits<double>::infinity()};
+    const std::vector<char> eligible = {0, 1, 1, 1, 0};
+
+    const auto target =
+        gpr::neb::detail::selectRejectedProposalAcquisitionTarget(
+            proposed_positions, /*image_dof=*/2, proposal_scores, eligible,
+            training, /*current_idx=*/2);
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 3);
+    Eigen::VectorXd expected(2);
+    expected << 2.0, 2.0;
+    EXPECT_TRUE(target.positions.isApprox(expected));
+}
+
 TEST(GPNEBTest, ObservableVarianceIncludesGradientChannels)
 {
     gpr::Observation variance;
