@@ -150,7 +150,7 @@ def test_ocineb_hook_uses_climbing_neb_force_for_trigger():
     assert "path.image(ci_image_idx).gradient.norm()" not in hook_block
 
 
-def test_gp_oie_ci_activation_uses_true_relaxed_band_force():
+def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     activation_block = _between(
         gpneb_cpp,
@@ -163,19 +163,21 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force():
     # spuriously low while the true force is still large.
     assert "shouldActivateClimbingImage(" in activation_block
     assert "f0_baseline)) {" in activation_block
+    assert "max_chain_var" in activation_block
 
     activation_predicate = _between(
         gpneb_cpp,
         "bool shouldActivateClimbingImage(",
-        "}  // namespace detail",
+        "bool shouldApplyOracleFallbackForGpMinTrap",
     )
     # Adaptive threshold: a fraction of the initial-path baseline F0,
-    # never a static absolute tolerance.
+    # gated by posterior variance, never a static absolute tolerance.
     assert "config.ci_activation_factor" in activation_predicate
     assert (
         "true_force < config.ci_activation_factor * f0"
         in activation_predicate
     )
+    assert "posteriorVarianceConverged(max_chain_variance" in activation_predicate
 
 
 def test_gp_oie_gp_min_trap_uses_oracle_fallback():
@@ -193,17 +195,44 @@ def test_gp_oie_gp_min_trap_uses_oracle_fallback():
     assert "quickmin_max_step" in fallback_block
 
 
-def test_gp_oie_emd_trust_is_outer_clip_not_inner_abort():
+def test_gp_oie_inner_control_is_variance_based_not_trust_abort():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
         gpneb_cpp,
         "Inner GP relaxation",
-        "Pick worst image",
+        "Outer trust clip",
     )
 
     assert "rejectUntrustedStep" not in inner_block
     assert "unc_inner_abort" not in inner_block
+    assert "probeChainVariance" in inner_block
+    assert "posteriorVarianceExceedsTolerance" in inner_block
     assert "clipImageToOuterTrust" in gpneb_cpp
+
+
+def test_gp_oie_map_uses_posterior_variance_for_acquisition():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    variance_block = _between(
+        gpneb_cpp,
+        "Compute per-image GP posterior variance",
+        "Phase 1 -> Phase 2",
+    )
+    acquisition_block = _between(
+        gpneb_cpp,
+        "Acquisition. worst_idx is",
+        "OIE: one image evaluated",
+    )
+    convergence_block = _between(
+        gpneb_cpp,
+        "Convergence check",
+        "Per-outer-iter hook",
+    )
+
+    assert "uncertainty_mode != gpr::UncertaintyMode::MAP" not in gpneb_cpp
+    assert "config.uncertainty_mode == gpr::UncertaintyMode::MAP" not in convergence_block
+    assert "probeChainVariance(&per_image_var)" in variance_block
+    assert "variance_exceeded" in acquisition_block
+    assert re.search(r"if\s*\(\s*variance_exceeded", acquisition_block)
 
 
 def test_gp_oie_uses_full_optimizer_inner_relaxation_budget():

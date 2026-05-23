@@ -261,7 +261,8 @@ TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
 
     // F0 = 5.0 -> threshold 0.2 * 5.0 = 1.0; true force 0.9 is below it.
     EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0));
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        /*max_chain_variance=*/0.01));
 }
 
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
@@ -273,22 +274,32 @@ TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 
     // Before phase1_min_iter.
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 9, /*true_force=*/0.9, /*f0=*/5.0));
+        cfg, false, 9, /*true_force=*/0.9, /*f0=*/5.0,
+        /*max_chain_variance=*/0.01));
     // True force at/above the adaptive threshold (0.2 * 5.0 = 1.0).
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/1.0, /*f0=*/5.0));
+        cfg, false, 10, /*true_force=*/1.0, /*f0=*/5.0,
+        /*max_chain_variance=*/0.01));
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/4.3, /*f0=*/5.0));
+        cfg, false, 10, /*true_force=*/4.3, /*f0=*/5.0,
+        /*max_chain_variance=*/0.01));
     // F0 not yet established (no true force measured).
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/0.0));
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/0.0,
+        /*max_chain_variance=*/0.01));
+    // Phase switch requires posterior confidence across the relaxed chain.
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        /*max_chain_variance=*/0.08));
     // Climbing image already active.
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, true, 10, /*true_force=*/0.9, /*f0=*/5.0));
+        cfg, true, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        /*max_chain_variance=*/0.01));
 
     cfg.climbing_image = false;
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0));
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        /*max_chain_variance=*/0.01));
 }
 
 TEST(GPNEBTest, OracleFallbackStepIsForceProportionalAndClipped)
@@ -377,6 +388,24 @@ TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
                 1e-12);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(cfg, 0.05),
                      0.05);
+}
+
+TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
+{
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
+        /*max_variance=*/0.06, /*threshold=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
+        /*max_variance=*/0.05, /*threshold=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
+        /*max_variance=*/std::numeric_limits<double>::quiet_NaN(),
+        /*threshold=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
+        /*max_variance=*/0.06, /*threshold=*/0.0));
+
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceConverged(
+        /*max_variance=*/0.04, /*threshold=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceConverged(
+        /*max_variance=*/0.06, /*threshold=*/0.05));
 }
 
 TEST(GPNEBTest, OuterTrustClipMovesTowardNearestTrainingPoint)
