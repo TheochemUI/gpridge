@@ -416,6 +416,15 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.trust_delta_explore = 0.35;
     c.trust_half_life = 50;
     c.trust_ratio_at_limit = 0.4;
+    c.lbfgs_max_move = 0.2;
+    c.lbfgs_memory = 20;
+    c.lbfgs_inverse_curvature = 0.01;
+    c.lbfgs_finite_difference = 1e-6;
+    c.lbfgs_auto_scale = 1;
+    c.lbfgs_angle_reset = 1;
+    c.lbfgs_distance_reset = 1;
+    c.reparam_period = 0;
+    c.reparam_tol = -1.0;
     return c;
 }
 
@@ -1197,6 +1206,15 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.trust_delta_explore = config->trust_delta_explore;
     neb_cfg.trust_half_life = config->trust_half_life;
     neb_cfg.trust_ratio_at_limit = config->trust_ratio_at_limit;
+    neb_cfg.lbfgs_max_move = config->lbfgs_max_move;
+    neb_cfg.lbfgs_memory = config->lbfgs_memory;
+    neb_cfg.lbfgs_inverse_curvature = config->lbfgs_inverse_curvature;
+    neb_cfg.lbfgs_finite_difference = config->lbfgs_finite_difference;
+    neb_cfg.lbfgs_auto_scale = (config->lbfgs_auto_scale != 0);
+    neb_cfg.lbfgs_angle_reset = (config->lbfgs_angle_reset != 0);
+    neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
+    neb_cfg.reparam_period = config->reparam_period;
+    neb_cfg.reparam_tol = config->reparam_tol;
 
     // Endpoints
     Eigen::VectorXd initial = Eigen::Map<const Eigen::VectorXd>(
