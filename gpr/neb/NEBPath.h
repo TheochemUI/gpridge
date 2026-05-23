@@ -175,6 +175,38 @@ public:
     void setGeometricSpring(bool on) { use_geometric_spring_ = on; }
     bool geometricSpring() const { return use_geometric_spring_; }
 
+    /**
+     * @brief Maximum relative deviation of image spacing from uniform.
+     *
+     * For a chain of total arc length L with N images, the uniform
+     * segment length is h = L / (N-1). This returns max_i |s_i - h| / h
+     * where s_i = ||r_{i+1} - r_i||. Zero means uniformly spaced; a
+     * value >1 means at least one segment is more than 2x the mean.
+     * Callers gate path reparametrization on this returning above a
+     * tolerance.
+     */
+    double maxSpacingDeviation() const;
+
+    /**
+     * @brief Redistribute interior images uniformly along arc length.
+     *
+     * Computes cumulative arc length along the current chain, then
+     * resamples each interior image at uniform arc-length spacing via
+     * piecewise-linear interpolation between the original positions.
+     * Endpoints are unchanged. Image energies + gradients + cached NEB
+     * forces are zeroed because they no longer match the new positions;
+     * the caller must refresh the surrogate predictions and call
+     * computeNEBForces() before the next L-BFGS step.
+     *
+     * Returns the maxSpacingDeviation() measured BEFORE reparametrizing.
+     *
+     * Quasi-Newton state held by the band L-BFGS optimizer is invalidated
+     * by this operation: every curvature pair (s_k, y_k) is indexed
+     * against the pre-reparam parameterization, so the caller MUST reset
+     * its optimizer's history after this call returns.
+     */
+    double reparametrizeByArcLength();
+
 private:
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;

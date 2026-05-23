@@ -281,5 +281,88 @@ void NEBPath::setFromObservation(const Observation& obs, int start_image)
     }
 }
 
+double NEBPath::maxSpacingDeviation() const
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+
+    double total = 0.0;
+    std::vector<double> seg(N - 1, 0.0);
+    for (int i = 0; i < N - 1; ++i) {
+        seg[i] =
+            (images_[i + 1].positions - images_[i].positions).norm();
+        total += seg[i];
+    }
+    if (total < 1e-30) return 0.0;
+    const double h = total / static_cast<double>(N - 1);
+    double max_dev = 0.0;
+    for (int i = 0; i < N - 1; ++i) {
+        max_dev = std::max(max_dev, std::abs(seg[i] - h) / h);
+    }
+    return max_dev;
+}
+
+double NEBPath::reparametrizeByArcLength()
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+    const Eigen::Index dof = images_[0].positions.size();
+
+    // Cumulative arc length along the current chain.
+    std::vector<double> s(N, 0.0);
+    for (int i = 1; i < N; ++i) {
+        s[i] = s[i - 1] +
+               (images_[i].positions - images_[i - 1].positions).norm();
+    }
+    const double L = s[N - 1];
+    if (L < 1e-30) return 0.0;
+    const double h = L / static_cast<double>(N - 1);
+
+    // Pre-reparam spacing deviation. The post-reparam chain is by
+    // construction uniform within fp tolerance, so returning the
+    // pre-reparam value is the meaningful number for callers gating
+    // on "do we even need to reparam?".
+    double max_dev = 0.0;
+    for (int i = 0; i < N - 1; ++i) {
+        max_dev = std::max(max_dev, std::abs((s[i + 1] - s[i]) - h) / h);
+    }
+
+    // Snapshot original positions before resampling so the
+    // interpolation reads pre-reparam positions even after we start
+    // overwriting in place.
+    std::vector<Eigen::VectorXd> orig(N);
+    for (int i = 0; i < N; ++i) orig[i] = images_[i].positions;
+
+    // Piecewise-linear resampling: for interior image j, locate
+    // segment [k, k+1] with s[k] <= s_target_j < s[k+1] and linearly
+    // interpolate. Endpoint segments are exact (s[0] = 0, s[N-1] = L)
+    // so j=1 and j=N-2 are not edge cases.
+    for (int j = 1; j < N - 1; ++j) {
+        const double s_target = j * h;
+        int k = 0;
+        while (k < N - 2 && s[k + 1] < s_target) ++k;
+        const double denom = s[k + 1] - s[k];
+        const double alpha =
+            (denom > 1e-30) ? (s_target - s[k]) / denom : 0.0;
+        images_[j].positions = orig[k] + alpha * (orig[k + 1] - orig[k]);
+        images_[j].energy = 0.0;
+        if (images_[j].gradient.size() == dof) {
+            images_[j].gradient.setZero();
+        }
+        images_[j].evaluated = false;
+    }
+
+    // The cached NEB forces are now stale (positions moved); zero
+    // them so a caller that forgets to call computeNEBForces() gets a
+    // visibly-broken zero step rather than a silently wrong stale one.
+    for (int i = 1; i < N - 1; ++i) {
+        if (neb_forces_[i].size() == dof) {
+            neb_forces_[i].setZero();
+        }
+    }
+
+    return max_dev;
+}
+
 }  // namespace neb
 }  // namespace gpr
