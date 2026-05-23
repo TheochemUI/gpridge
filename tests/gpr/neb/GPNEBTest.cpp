@@ -352,6 +352,31 @@ TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
         /*ci_candidate_variance=*/0.08));
 }
 
+TEST(GPNEBTest, InitialForceBaselineDoesNotGrowOnLaterExcursions)
+{
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::updateInitialForceBaseline(
+                         /*current_baseline=*/0.0, /*oracle_force=*/15.0,
+                         /*ci_active=*/false),
+                     15.0);
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::updateInitialForceBaseline(
+                         /*current_baseline=*/15.0, /*oracle_force=*/728.0,
+                         /*ci_active=*/false),
+                     15.0);
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::updateInitialForceBaseline(
+                         /*current_baseline=*/15.0, /*oracle_force=*/1.0,
+                         /*ci_active=*/true),
+                     15.0);
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::updateInitialForceBaseline(
+                         /*current_baseline=*/15.0,
+                         /*oracle_force=*/
+                         std::numeric_limits<double>::quiet_NaN(),
+                         /*ci_active=*/false),
+                     15.0);
+}
+
 TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldFlagGpMinTrap(
