@@ -1449,9 +1449,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             return detail::observationGradientVarianceTrace(
                                 variance);
                         });
-                };
+            };
             detail::NEBBandObjective band_objective(path, refreshGpPath);
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
+            const double inner_variance_tolerance =
+                effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const gpr::Observation* trust_obs = &training_obs;
@@ -1476,27 +1478,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
-            std::vector<double> pre_inner_per_image_var;
-            const auto pre_inner_variance_probe =
-                probeChainGradientVariance(&pre_inner_per_image_var);
-            const double inner_variance_tolerance =
-                effective_inner_conv_tol * effective_inner_conv_tol;
-            const bool pre_inner_variance_exceeded =
-                detail::posteriorVarianceExceedsTolerance(
-                    pre_inner_variance_probe.first,
-                    inner_variance_tolerance);
-            const bool pre_inner_chain_observed =
-                detail::allInteriorImagesObserved(path, training_obs);
             const int configured_inner_limit =
                 std::max(0, config.max_inner_iter_gp);
-            const int observed_chain_inner_limit =
-                (pre_inner_variance_exceeded && pre_inner_chain_observed)
-                    ? std::min(configured_inner_limit, 1)
-                    : configured_inner_limit;
-            if (pre_inner_variance_exceeded && !pre_inner_chain_observed) {
-                (void)band_objective.refresh(false);
-            } else {
-                for (; inner < observed_chain_inner_limit; ++inner) {
+            for (; inner < configured_inner_limit; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
                     break;
@@ -1616,7 +1600,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             training_obs, acquisition_var_idx);
                     band_optimizer.reset();
                     break;
-                }
                 }
             }
 
