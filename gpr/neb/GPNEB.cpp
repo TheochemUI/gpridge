@@ -1308,11 +1308,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (max_inner < effective_inner_conv_tol) {
                     break;
                 }
-                const auto current_variance = probeChainVariance(nullptr);
-                if (detail::posteriorVarianceExceedsTolerance(
-                        current_variance.first, config.unc_convergence)) {
-                    break;
-                }
                 const Eigen::VectorXd accepted_positions =
                     band_objective.positions();
                 if (!band_optimizer.step(band_objective, band_max_step)) {
