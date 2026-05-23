@@ -573,15 +573,24 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
-        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0));
+        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
+        /*acceptance_force_threshold=*/-1.0));
 
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/6.4,
-        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0));
+        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
+        /*acceptance_force_threshold=*/-1.0));
 
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
-        /*recovery_displacement=*/0.7, /*max_displacement=*/0.5));
+        /*recovery_displacement=*/0.7, /*max_displacement=*/0.5,
+        /*acceptance_force_threshold=*/-1.0));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/227.098, /*recovery_force=*/226.86,
+        /*recovery_displacement=*/0.006,
+        /*max_displacement=*/0.5,
+        /*acceptance_force_threshold=*/13.9597));
 }
 
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
