@@ -843,10 +843,13 @@ TEST(GPNEBTest, VarianceRejectedBandProposalRestoresAcceptedPositions)
     stiffness << 1.0, 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 2);
     objective.setPositions(proposed);
+    auto variance = [&]() {
+        return objective.positions().isApprox(accepted, 1e-12) ? 0.0 : 0.25;
+    };
 
     EXPECT_FALSE(gpr::neb::detail::acceptVarianceCertifiedProposal(
         objective, accepted, /*proposed_variance=*/0.25,
-        /*threshold=*/0.05));
+        /*threshold=*/0.05, variance, /*max_bisections=*/6));
     EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
 }
 
@@ -858,11 +861,31 @@ TEST(GPNEBTest, VarianceCertifiedBandProposalKeepsProposedPositions)
     stiffness << 1.0, 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 2);
     objective.setPositions(proposed);
+    auto variance = [&]() { return 0.01; };
 
     EXPECT_TRUE(gpr::neb::detail::acceptVarianceCertifiedProposal(
         objective, accepted, /*proposed_variance=*/0.01,
-        /*threshold=*/0.05));
+        /*threshold=*/0.05, variance, /*max_bisections=*/6));
     EXPECT_TRUE(objective.positions().isApprox(proposed, 1e-12));
+}
+
+TEST(GPNEBTest, VarianceLimitedBandProposalBacktracksAlongStep)
+{
+    Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
+    accepted << 0.0, 0.0;
+    proposed << 2.0, 0.0;
+    stiffness << 1.0, 1.0;
+    QuadraticBandObjective objective(accepted, stiffness, 2);
+    objective.setPositions(proposed);
+    auto variance = [&]() { return objective.positions().squaredNorm(); };
+
+    EXPECT_TRUE(gpr::neb::detail::acceptVarianceCertifiedProposal(
+        objective, accepted, /*proposed_variance=*/4.0,
+        /*threshold=*/0.25, variance, /*max_bisections=*/20));
+    EXPECT_GT(objective.positions()(0), 0.0);
+    EXPECT_LE(objective.positions().squaredNorm(), 0.25 + 1e-9);
+    EXPECT_LT((objective.positions() - proposed).norm(),
+              (accepted - proposed).norm());
 }
 
 TEST(GPNEBTest, GlobalLBFGSRecordsGradientChangeSign)
