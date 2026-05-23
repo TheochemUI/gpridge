@@ -945,96 +945,67 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return session && session->imageModelEligibleForPrediction(i);
         };
 
-        auto predictAt = [&](int i, gpr::Observation& pt) {
-            if (!localEligible(i)) {
-                if (session) {
-                    auto model = session->acquireGlobalModel();
-                    model.gp().calculatePotentialDispatched(pt);
-                } else {
-                    gp.calculatePotentialDispatched(pt);
-                }
-                return;
-            }
-            // Always precision-weighted partial pool of the global
-            // and per-image posteriors.
-            gpr::Observation pg = pt;
-            {
-                auto model = session->acquireGlobalModel();
-                model.gp().calculatePotentialDispatched(pg);
-            }
-            gpr::Observation vg = pt;
-            {
-                auto model = session->acquireGlobalModel();
-                model.gp().calculateVarianceDispatched(vg);
-            }
-            gpr::Observation pl = pt;
-            {
-                auto model = session->acquireImageModel(i);
-                model.gp().calculatePotentialDispatched(pl);
-            }
-            gpr::Observation vl = pt;
-            {
-                auto model = session->acquireImageModel(i);
-                model.gp().calculateVarianceDispatched(vl);
-            }
-
-            const double nan = std::numeric_limits<double>::quiet_NaN();
-            const double sg2 = (vg.E.size() > 0) ? vg.E(0, 0) : nan;
-            const double sl2 = (vl.E.size() > 0) ? vl.E(0, 0) : nan;
-            double pooled_energy = nan;
-            Eigen::VectorXd pooled_gradient;
-            const Eigen::VectorXd global_gradient =
-                (pg.G.size() > 0) ? pg.G.row(0).transpose()
-                                  : Eigen::VectorXd();
-            const Eigen::VectorXd local_gradient =
-                (pl.G.size() > 0) ? pl.G.row(0).transpose()
-                                  : Eigen::VectorXd();
-            if (!detail::precisionPoolEnergyGradient(
-                    pg.E.size() > 0 ? pg.E(0, 0) : nan, global_gradient, sg2,
-                    pl.E.size() > 0 ? pl.E(0, 0) : nan, local_gradient, sl2,
-                    pooled_energy, pooled_gradient)) {
-                pt = pg;
-                return;
-            }
-            pt.E.resize(1, 1);
-            pt.E(0, 0) = pooled_energy;
-            pt.G.resize(1, pooled_gradient.size());
-            for (Eigen::Index j = 0; j < pooled_gradient.size(); ++j) {
-                pt.G(0, j) = pooled_gradient(j);
-            }
+        auto makeProbe = [&](int i) {
+            gpr::Observation probe;
+            probe.R.resize(1, path.image(i).positions.size());
+            probe.R.row(0) = path.image(i).positions.transpose();
+            return probe;
         };
-        auto varianceAt = [&](int i, gpr::Observation& pt) {
-            if (!localEligible(i)) {
+        auto observationEnergy = [](const gpr::Observation& obs) {
+            return obs.E.size() > 0
+                       ? obs.E(0, 0)
+                       : std::numeric_limits<double>::quiet_NaN();
+        };
+        auto observationGradient = [](const gpr::Observation& obs) {
+            return obs.G.size() > 0 ? obs.G.row(0).transpose()
+                                    : Eigen::VectorXd();
+        };
+        auto computeGlobalPotentials =
+            [&](std::vector<gpr::Observation>& global_potential) {
+                const int n_im = path.numImages();
+                global_potential.clear();
+                global_potential.resize(n_im);
                 if (session) {
                     auto model = session->acquireGlobalModel();
-                    model.gp().calculateVarianceDispatched(pt);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        global_potential[i] = makeProbe(i);
+                        model.gp().calculatePotentialDispatched(
+                            global_potential[i]);
+                    }
                 } else {
-                    gp.calculateVarianceDispatched(pt);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        global_potential[i] = makeProbe(i);
+                        gp.calculatePotentialDispatched(global_potential[i]);
+                    }
                 }
-                return;
-            }
-            // Always precision-weighted variance fusion:
-            // 1/sigma_pooled^2 = 1/sigma_g^2 + 1/sigma_l^2.
-            gpr::Observation vg = pt;
-            {
-                auto model = session->acquireGlobalModel();
-                model.gp().calculateVarianceDispatched(vg);
-            }
-            gpr::Observation vl = pt;
-            {
-                auto model = session->acquireImageModel(i);
-                model.gp().calculateVarianceDispatched(vl);
-            }
-            const double nan = std::numeric_limits<double>::quiet_NaN();
-            const double sg2 = (vg.E.size() > 0) ? vg.E(0, 0) : nan;
-            const double sl2 = (vl.E.size() > 0) ? vl.E(0, 0) : nan;
-            double pooled_variance = nan;
-            pt.E.resize(1, 1);
-            if (detail::precisionPoolVariance(sg2, sl2, pooled_variance)) {
-                pt.E(0, 0) = pooled_variance;
-            } else {
-                pt = vg;
-            }
+            };
+        auto computeGlobalVariances =
+            [&](const std::vector<char>& required,
+                std::vector<double>& global_variance) {
+                const int n_im = path.numImages();
+                const double nan =
+                    std::numeric_limits<double>::quiet_NaN();
+                global_variance.assign(n_im, 0.0);
+                bool any_required = false;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    any_required = any_required || required[i] != 0;
+                }
+                if (!any_required) return;
+                auto compute_with = [&](gpr::GaussianProcessRegression& model) {
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        gpr::Observation probe = makeProbe(i);
+                        model.calculateVarianceDispatched(probe);
+                        global_variance[i] =
+                            probe.E.size() > 0 ? probe.E(0, 0) : nan;
+                    }
+                };
+                if (session) {
+                    auto model = session->acquireGlobalModel();
+                    compute_with(model.gp());
+                } else {
+                    compute_with(gp);
+                }
         };
 
         // Initial training set: include the just-evaluated endpoints
@@ -1191,26 +1162,55 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double effective_inner_conv_tol =
                 detail::oieGpInnerTolerance(config, smallest_oracle_force);
             auto refreshGpPath = [&]() {
-                bool gp_failed = false;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    gpr::Observation single_pt;
-                    single_pt.R.resize(1, path.image(i).positions.size());
-                    for (Eigen::Index j = 0; j < path.image(i).positions.size();
-                         ++j) {
-                        single_pt.R(0, j) = path.image(i).positions(j);
-                    }
-                    predictAt(i, single_pt);
-                    if (single_pt.E.size() == 0 ||
-                        !std::isfinite(single_pt.E(0, 0))) {
-                        gp_failed = true;
-                        break;
-                    }
-                    path.image(i).energy = single_pt.E(0, 0);
-                    path.image(i).gradient = single_pt.G.row(0).transpose();
+                const int n_im = path.numImages();
+                std::vector<char> local_required(n_im, 0);
+                for (int i = 1; i < n_im - 1; ++i) {
+                    local_required[i] = localEligible(i) ? 1 : 0;
                 }
-                if (gp_failed) {
-                    max_inner = std::numeric_limits<double>::infinity();
-                    return false;
+                std::vector<gpr::Observation> global_potential;
+                computeGlobalPotentials(global_potential);
+                std::vector<double> global_variance;
+                computeGlobalVariances(local_required, global_variance);
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    double energy = observationEnergy(global_potential[i]);
+                    Eigen::VectorXd gradient =
+                        observationGradient(global_potential[i]);
+                    if (local_required[i]) {
+                        gpr::Observation local_potential = makeProbe(i);
+                        gpr::Observation local_variance = makeProbe(i);
+                        {
+                            auto model = session->acquireImageModel(i);
+                            model.gp().calculatePotentialDispatched(
+                                local_potential);
+                            model.gp().calculateVarianceDispatched(
+                                local_variance);
+                        }
+                        const double nan =
+                            std::numeric_limits<double>::quiet_NaN();
+                        const double local_energy =
+                            observationEnergy(local_potential);
+                        const Eigen::VectorXd local_gradient =
+                            observationGradient(local_potential);
+                        const double local_var =
+                            local_variance.E.size() > 0
+                                ? local_variance.E(0, 0)
+                                : nan;
+                        double pooled_energy = nan;
+                        Eigen::VectorXd pooled_gradient;
+                        if (detail::precisionPoolEnergyGradient(
+                                energy, gradient, global_variance[i],
+                                local_energy, local_gradient, local_var,
+                                pooled_energy, pooled_gradient)) {
+                            energy = pooled_energy;
+                            gradient = pooled_gradient;
+                        }
+                    }
+                    if (!std::isfinite(energy) || !gradient.allFinite()) {
+                        max_inner = std::numeric_limits<double>::infinity();
+                        return false;
+                    }
+                    path.image(i).energy = energy;
+                    path.image(i).gradient = gradient;
                 }
                 path.computeNEBForces();
                 max_inner = 0.0;
@@ -1224,19 +1224,38 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (per_image_var) {
                     per_image_var->assign(n_im, 0.0);
                 }
+                std::vector<char> all_intermediates(n_im, 0);
+                std::vector<char> local_required(n_im, 0);
+                for (int i = 1; i < n_im - 1; ++i) {
+                    all_intermediates[i] = 1;
+                    local_required[i] = localEligible(i) ? 1 : 0;
+                }
+                std::vector<double> global_variance;
+                computeGlobalVariances(all_intermediates, global_variance);
                 double max_var = 0.0;
                 int max_idx = 1;
                 for (int i = 1; i < n_im - 1; ++i) {
-                    gpr::Observation probe;
-                    probe.R.resize(1, path.image(i).positions.size());
-                    for (Eigen::Index j = 0;
-                         j < path.image(i).positions.size(); ++j) {
-                        probe.R(0, j) = path.image(i).positions(j);
+                    double raw_variance = global_variance[i];
+                    if (local_required[i]) {
+                        gpr::Observation local_variance = makeProbe(i);
+                        {
+                            auto model = session->acquireImageModel(i);
+                            model.gp().calculateVarianceDispatched(
+                                local_variance);
+                        }
+                        const double local_var =
+                            local_variance.E.size() > 0
+                                ? local_variance.E(0, 0)
+                                : std::numeric_limits<double>::quiet_NaN();
+                        double pooled_variance =
+                            std::numeric_limits<double>::quiet_NaN();
+                        if (detail::precisionPoolVariance(
+                                raw_variance, local_var, pooled_variance)) {
+                            raw_variance = pooled_variance;
+                        }
                     }
-                    varianceAt(i, probe);
                     const double v =
-                        detail::sanitizePosteriorVariance(
-                            (probe.E.size() > 0) ? probe.E(0, 0) : 0.0);
+                        detail::sanitizePosteriorVariance(raw_variance);
                     if (per_image_var) {
                         (*per_image_var)[i] = v;
                     }
