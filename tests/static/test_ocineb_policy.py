@@ -264,7 +264,6 @@ def test_gp_oie_inner_relaxation_certifies_gradient_variance():
     )
 
     assert "auto probeChainGradientVariance" in inner_block
-    assert "pre_inner_variance_probe =\n                probeChainGradientVariance" in inner_block
     assert "proposal_variance_probe =\n                    probeChainGradientVariance" in inner_block
     assert "auto probeChainEnergyVariance" in inner_block
     assert "variance_probe = probeChainEnergyVariance" in acquisition_block
@@ -330,13 +329,10 @@ def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
     assert "auto proposalVariance" in inner_block
     assert "acceptVarianceAndTrustCertifiedProposal(" in inner_block
     assert "band_optimizer.reset();" in inner_block
-    assert "pre_inner_variance_exceeded" in inner_block
-    assert inner_block.index("pre_inner_variance_exceeded") < inner_block.index(
-        "band_optimizer.step"
-    )
+    assert "pre_inner_variance_exceeded" not in inner_block
 
 
-def test_gp_oie_observed_chain_can_relax_despite_variance_gate():
+def test_gp_oie_inner_relaxation_is_not_preempted_by_variance_gate():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
         gpneb_cpp,
@@ -344,21 +340,10 @@ def test_gp_oie_observed_chain_can_relax_despite_variance_gate():
         "Pick worst image",
     )
 
-    assert "allInteriorImagesObserved(path, training_obs)" in inner_block
-    assert "pre_inner_variance_exceeded && !pre_inner_chain_observed" in inner_block
-
-
-def test_gp_oie_high_variance_observed_chain_materializes_one_step():
-    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
-    inner_block = _between(
-        gpneb_cpp,
-        "Inner GP relaxation",
-        "Pick worst image",
-    )
-
-    assert "observed_chain_inner_limit" in inner_block
-    assert "pre_inner_variance_exceeded && pre_inner_chain_observed" in inner_block
-    assert "inner < observed_chain_inner_limit" in inner_block
+    assert "allInteriorImagesObserved(path, training_obs)" not in inner_block
+    assert "observed_chain_inner_limit" not in inner_block
+    assert "pre_inner_variance_probe" not in inner_block
+    assert "for (; inner < configured_inner_limit; ++inner)" in inner_block
 
 
 def test_gp_oie_map_uses_posterior_variance_for_acquisition():
