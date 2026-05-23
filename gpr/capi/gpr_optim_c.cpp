@@ -425,6 +425,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.lbfgs_distance_reset = 1;
     c.reparam_period = 0;
     c.reparam_tol = -1.0;
+    c.band_hull_radius = -1.0;
     return c;
 }
 
@@ -1215,6 +1216,7 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.lbfgs_distance_reset = (config->lbfgs_distance_reset != 0);
     neb_cfg.reparam_period = config->reparam_period;
     neb_cfg.reparam_tol = config->reparam_tol;
+    neb_cfg.band_hull_radius = config->band_hull_radius;
 
     // Endpoints
     Eigen::VectorXd initial = Eigen::Map<const Eigen::VectorXd>(
