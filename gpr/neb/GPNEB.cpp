@@ -365,7 +365,7 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
         static_cast<int>(proposal_positions.size() / image_dof);
     const int n =
         static_cast<int>(std::min(scores.size(), eligible.size()));
-    auto proposalAt = [&](int image_idx) {
+    auto proposalAt = [&](int image_idx) -> Eigen::VectorXd {
         if (image_idx <= 0 || image_idx > n_interior) {
             return Eigen::VectorXd();
         }
