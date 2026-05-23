@@ -858,24 +858,32 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
         def image_energies(self):
             return [0.0, 0.4, 0.1]
 
+    class _FakeOCINEBResult:
+        dimer_oracle_calls = 0
+        mmf_bursts = 0
+
+        def __init__(self, neb_result):
+            self.neb_result = neb_result
+
     captured = {}
 
-    def _fake_gp_neb(oracle, initial, final_state, n_images, cfg,
-                     gp_params, atoms_config):
+    def _fake_run_ocineb(oracle, initial, final_state, n_images, cfg, oci_cfg,
+                         gp_params, atoms_config):
         del oracle, gp_params
         captured["initial"] = initial.copy()
         captured["final"] = final_state.copy()
         captured["n_images"] = n_images
         captured["cfg"] = cfg
+        captured["oci_cfg"] = oci_cfg
         captured["atoms_config"] = atoms_config
         path = [
             initial,
             np.array([0.0, 0.4, 0.0, 2.4, 0.4, 0.0]),
             final_state,
         ]
-        return _FakeNEBResult(path)
+        return _FakeOCINEBResult(_FakeNEBResult(path))
 
-    monkeypatch.setattr(core, "gp_neb", _fake_gp_neb)
+    monkeypatch.setattr(core, "run_ocineb", _fake_run_ocineb)
 
     images = [
         Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10]),
@@ -919,6 +927,7 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     assert captured["cfg"].lbfgs_angle_reset is False
     assert captured["cfg"].lbfgs_distance_reset is False
     assert captured["cfg"].use_psis_laplace is False
+    assert captured["oci_cfg"].use_mmf is False
     assert captured["atoms_config"].positions.shape == (1, 6)
     assert neb.elapsed_s >= 0.0
     assert neb.oracle_calls == 0
