@@ -730,7 +730,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     max_var_out = max_var;
 
     const bool unc_phase =
-        posteriorVarianceExceedsTolerance(max_var, config.unc_convergence);
+        detail::posteriorVarianceExceedsTolerance(max_var,
+                                                  config.unc_convergence);
     if (unc_phase) {
         // Explore: oracle the image with highest posterior
         // variance. MAP mode still has a predictive variance through
