@@ -258,7 +258,6 @@ TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
 
     EXPECT_EQ(model.directObservationCount(), 0);
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
-    EXPECT_FALSE(model.hasDirectAnchor());
 
     Eigen::VectorXd pos(2);
     Eigen::VectorXd pos1(2);
@@ -272,7 +271,6 @@ TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
     model.appendObservation(pos1, 4.0, grad, 11);
 
     EXPECT_EQ(model.directObservationCount(), 2);
-    EXPECT_TRUE(model.hasDirectAnchor());
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 
     model.appendObservation(pos2, 5.0, grad, 12);
@@ -281,7 +279,7 @@ TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
     EXPECT_TRUE(model.hasEnoughDirectRows(3));
 }
 
-TEST(GPNEBTest, SessionImagePredictionEligibilityUsesDirectAnchor)
+TEST(GPNEBTest, SessionImagePredictionEligibilityRequiresDirectRows)
 {
     gpr::neb::ActiveLearningSession session;
     session.image_models.resize(4);
@@ -295,9 +293,12 @@ TEST(GPNEBTest, SessionImagePredictionEligibilityUsesDirectAnchor)
 
     Eigen::VectorXd grad(2);
     grad << 1.5, -2.0;
-    Eigen::VectorXd pos(2);
-    pos << 0.25, -0.5;
-    session.image_models[2].appendObservation(pos, 3.0, grad, 10);
+    for (int i = 0; i < 3; ++i) {
+        Eigen::VectorXd pos(2);
+        pos << 0.25 + 0.1 * static_cast<double>(i), -0.5;
+        session.image_models[2].appendObservation(pos, 3.0 + i, grad,
+                                                  10 + i);
+    }
 
     EXPECT_TRUE(session.imageModelEligibleForPrediction(2));
 }
@@ -317,7 +318,6 @@ TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
 
     EXPECT_EQ(model.observations().E.rows(), 1);
     EXPECT_EQ(model.directObservationCount(), 1);
-    EXPECT_TRUE(model.hasDirectAnchor());
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 }
 
