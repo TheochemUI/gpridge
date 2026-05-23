@@ -909,6 +909,7 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::lbfgs_distance_reset)
       .def_rw("reparam_period", &gpr::neb::GPNEBConfig::reparam_period)
       .def_rw("reparam_tol", &gpr::neb::GPNEBConfig::reparam_tol)
+      .def_rw("band_hull_radius", &gpr::neb::GPNEBConfig::band_hull_radius)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
       .def_rw("use_adaptive_trust", &gpr::neb::GPNEBConfig::use_adaptive_trust)

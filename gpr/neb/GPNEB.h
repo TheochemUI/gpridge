@@ -196,6 +196,21 @@ struct GPNEBConfig {
     // setting one or both. Typical: period=5, tol=0.5.
     int reparam_period = 0;
     double reparam_tol = -1.0;
+
+    // ---- Training-hull bound (outer-iter rollback) ---------------
+    // After each outer iteration's inner relaxation, the band's
+    // intermediate images must lie within `band_hull_radius` Angstroms
+    // (Cartesian L2) of at least one training-observation row;
+    // otherwise the inner-loop changes are reverted to the
+    // start-of-outer snapshot and the L-BFGS history is reset. The
+    // EMD-based per-step trust certification cannot bound cumulative
+    // drift in the Cartesian space PET-MAD evaluates on, so the
+    // climbing image can reach singular configurations (atom-atom
+    // overlap, GP mean numerically zero while oracle force is
+    // O(10) eV/A) even when each individual inner step passes the
+    // EMD trust gate. The Cartesian bound prevents that. Disabled
+    // when <= 0; production default is 1.5 A.
+    double band_hull_radius = -1.0;
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
