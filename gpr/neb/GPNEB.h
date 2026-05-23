@@ -296,6 +296,10 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, double true_force,
     double f0, double ci_candidate_variance);
 
+[[nodiscard]] double updateInitialForceBaseline(double current_baseline,
+                                                double oracle_force,
+                                                bool ci_active);
+
 [[nodiscard]] bool posteriorVarianceExceedsTolerance(double max_variance,
                                                      double threshold);
 

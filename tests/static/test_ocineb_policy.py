@@ -227,6 +227,11 @@ def test_gp_oie_band_force_convergence_does_not_drive_ci_activation():
     assert "max_oracle_force" in convergence_block
     assert "path.nebForce(worst_idx).norm()" in convergence_block
     assert "last_true_force = oracle_target_force" in activation_force_block
+    assert (
+        "updateInitialForceBaseline(f0_baseline, oracle_target_force, ci_active)"
+        in activation_force_block
+    )
+    assert "std::max(f0_baseline, oracle_target_force)" not in activation_force_block
     assert "last_true_force = max_oracle_force" not in activation_force_block
 
 
