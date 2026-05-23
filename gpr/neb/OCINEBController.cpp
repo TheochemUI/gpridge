@@ -34,6 +34,41 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     return true;
 }
 
+class ScopedImageState {
+public:
+    ScopedImageState(NEBPath& path, int image_idx)
+        : path_(path),
+          image_idx_(image_idx),
+          positions_(path.image(image_idx).positions),
+          energy_(path.image(image_idx).energy),
+          gradient_(path.image(image_idx).gradient),
+          evaluated_(path.image(image_idx).evaluated)
+    {
+    }
+
+    ScopedImageState(const ScopedImageState&) = delete;
+    ScopedImageState& operator=(const ScopedImageState&) = delete;
+    ScopedImageState(ScopedImageState&&) = delete;
+    ScopedImageState& operator=(ScopedImageState&&) = delete;
+
+    ~ScopedImageState()
+    {
+        path_.image(image_idx_).positions = positions_;
+        path_.image(image_idx_).energy = energy_;
+        path_.image(image_idx_).gradient = gradient_;
+        path_.image(image_idx_).evaluated = evaluated_;
+        path_.computeNEBForces();
+    }
+
+private:
+    NEBPath& path_;
+    int image_idx_;
+    Eigen::VectorXd positions_;
+    double energy_;
+    Eigen::VectorXd gradient_;
+    bool evaluated_;
+};
+
 }  // namespace detail
 
 namespace {
@@ -232,6 +267,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     // Save pre-MMF position so PositiveCurvature can restore it.
     Eigen::VectorXd savedPositions = path.image(ci_image_idx).positions;
+    path.computeNEBForces();
+    const double pre_neb_force = path.nebForce(ci_image_idx).norm();
     const double pre_force = path.image(ci_image_idx).gradient.size() > 0
                                  ? path.image(ci_image_idx).gradient.norm()
                                  : 0.0;
@@ -492,8 +529,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             (best_pos.size() == savedPositions.size() && best_pos.size() > 0)
                 ? emdDistance(best_pos, savedPositions, session.atoms_config)
                 : 0.0;
+        const double recovery_neb_force = [&]() {
+            detail::ScopedImageState restore(path, ci_image_idx);
+            path.image(ci_image_idx).positions = best_pos;
+            path.image(ci_image_idx).energy = best.energy + e0;
+            path.image(ci_image_idx).gradient = best_grad;
+            path.image(ci_image_idx).evaluated = true;
+            path.computeNEBForces();
+            return path.nebForce(ci_image_idx).norm();
+        }();
         const bool accept_recovery = detail::shouldAcceptMmfRecovery(
-            pre_force, best_force, recov_disp, cfg_.max_burst_displacement);
+            pre_neb_force, recovery_neb_force, recov_disp,
+            cfg_.max_burst_displacement);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
@@ -503,8 +550,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             result.newForce = pre_force;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: recovery rejected "
-                          << "(force " << pre_force << " -> " << best_force
-                          << ", displacement " << recov_disp
+                          << "(NEB force " << pre_neb_force << " -> "
+                          << recovery_neb_force << ", raw force " << pre_force
+                          << " -> " << best_force << ", displacement "
+                          << recov_disp
                           << " A), restored CI position" << std::endl;
             }
         } else {
@@ -519,8 +568,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << " termination, advanced CI to most-negative-"
                           << "curvature phase " << best_phase << "/"
                           << history.size() << " (curv = " << best_curv
-                          << ", force " << pre_force << " -> " << best_force
-                          << ")" << std::endl;
+                          << ", NEB force " << pre_neb_force << " -> "
+                          << recovery_neb_force << ", raw force " << pre_force
+                          << " -> " << best_force << ")" << std::endl;
             }
         }
     }
