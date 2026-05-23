@@ -40,6 +40,11 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
            max_variance <= threshold;
 }
 
+double sanitizePosteriorVariance(double variance)
+{
+    return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
+}
+
 bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double true_force, double f0,
                                  double max_chain_variance)
@@ -739,8 +744,9 @@ void applyConfigToGP(const GPNEBConfig& config,
         }
         gp.calculateVarianceDispatched(probe);
         const double v =
-            (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
-        if (std::isfinite(v) && v > max_var) {
+            detail::sanitizePosteriorVariance(
+                (probe.E.size() > 0) ? probe.E(0, 0) : 0.0);
+        if (v > max_var) {
             max_var = v;
             max_var_idx = i;
         }
@@ -1241,13 +1247,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     varianceAt(i, probe);
                     const double v =
-                        (probe.E.size() > 0) ? std::abs(probe.E(0, 0)) : 0.0;
-                    const double finite_v = std::isfinite(v) ? v : 0.0;
+                        detail::sanitizePosteriorVariance(
+                            (probe.E.size() > 0) ? probe.E(0, 0) : 0.0);
                     if (per_image_var) {
-                        (*per_image_var)[i] = finite_v;
+                        (*per_image_var)[i] = v;
                     }
-                    if (finite_v > max_var) {
-                        max_var = finite_v;
+                    if (v > max_var) {
+                        max_var = v;
                         max_idx = i;
                     }
                 }

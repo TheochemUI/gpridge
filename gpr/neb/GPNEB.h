@@ -298,6 +298,8 @@ namespace detail {
 [[nodiscard]] bool posteriorVarianceConverged(double max_variance,
                                               double threshold);
 
+[[nodiscard]] double sanitizePosteriorVariance(double variance);
+
 [[nodiscard]] bool shouldApplyOracleFallbackForGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
