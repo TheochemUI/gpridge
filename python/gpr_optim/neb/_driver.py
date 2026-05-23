@@ -157,7 +157,7 @@ class GPNEB:
         fmax: float = 0.05,
         steps: int = 500,
         *,
-        max_inner_iter_gp: int = 50,
+        max_inner_iter_gp: int = 10000,
         inner_conv_tol: float = 1e-3,
         lbfgs_max_move: float = 0.2,
         lbfgs_memory: int = 20,

@@ -161,14 +161,13 @@ struct GPNEBConfig {
     int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
-    int max_inner_iter_gp = 10;    // GP-OIE inner relaxation steps:
-                                   // upper bound on global L-BFGS band
-                                   // steps per outer iter. The cap bounds
-                                   // surrogate drift before the outer
-                                   // trust projection anchors the
-                                   // chain to nearby training data
-                                   // (10 steps * 0.2 max_move =
-                                   // 2.0 A per-atom movement upper bound).
+    int max_inner_iter_gp = 10000;  // GP-OIE inner relaxation steps:
+                                    // safety maximum for global L-BFGS band
+                                    // relaxation. The loop stops on the
+                                    // adaptive GP-force tolerance in ordinary
+                                    // runs; the large cap keeps the optimizer
+                                    // semantics as run-to-convergence rather
+                                    // than as a fixed short burst.
     double lbfgs_max_move = 0.2;   // GP-OIE band L-BFGS max per-atom
                                    // displacement. Mirrors eOn's
                                    // optimizer_options.max_move default.
