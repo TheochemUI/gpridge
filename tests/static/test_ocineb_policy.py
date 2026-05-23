@@ -274,6 +274,24 @@ def test_gp_oie_inner_control_certifies_variance_and_trust_without_outer_clip():
     assert "outer_trust_clip_idx" not in gpneb_cpp
 
 
+def test_gp_oie_has_no_cartesian_training_hull_gate():
+    sources = [
+        "gpr/neb/GPNEB.cpp",
+        "gpr/neb/GPNEB.h",
+        "gpr/capi/gpr_optim_c.cpp",
+        "gpr/capi/gpr_optim_c.h",
+        "main_neb.cpp",
+        "python/gpr_optim/_core.cpp",
+        "python/gpr_optim/neb/_driver.py",
+    ]
+
+    for relpath in sources:
+        contents = _read(relpath)
+        assert "band_hull_radius" not in contents
+        assert "training-hull" not in contents
+        assert "Training-hull" not in contents
+
+
 def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
