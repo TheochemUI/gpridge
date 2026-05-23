@@ -630,6 +630,13 @@ struct ActiveLearningSession {
         return ModelLease(*this, i);
     }
 
+    [[nodiscard]] bool imageModelEligibleForPrediction(int i) const
+    {
+        return i >= 0 && i < static_cast<int>(image_models.size()) &&
+               image_models[i].gp() &&
+               image_models[i].hasEnoughDirectRows(min_per_image_n_train);
+    }
+
     /// Per-image predict with global fallback. Returns the predicted
     /// (energy, gradient) in ~probe~. If image ~i~'s local set has at
     /// least ~min_per_image_n_train~ direct image rows the call goes
@@ -637,11 +644,7 @@ struct ActiveLearningSession {
     /// ~gp~.
     void predictAtImage(int i, gpr::Observation& probe)
     {
-        const bool use_local =
-            i >= 0 && i < static_cast<int>(image_models.size()) &&
-            image_models[i].gp() &&
-            image_models[i].hasEnoughDirectRows(min_per_image_n_train);
-        if (use_local) {
+        if (imageModelEligibleForPrediction(i)) {
             auto model = acquireImageModel(i);
             model.gp().calculatePotentialDispatched(probe);
         } else {
@@ -656,11 +659,7 @@ struct ActiveLearningSession {
     /// dispatcher.
     void varianceAtImage(int i, gpr::Observation& probe)
     {
-        const bool use_local =
-            i >= 0 && i < static_cast<int>(image_models.size()) &&
-            image_models[i].gp() &&
-            image_models[i].hasEnoughDirectRows(min_per_image_n_train);
-        if (use_local) {
+        if (imageModelEligibleForPrediction(i)) {
             auto model = acquireImageModel(i);
             model.gp().calculateVarianceDispatched(probe);
         } else {
