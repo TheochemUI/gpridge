@@ -914,6 +914,8 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
         lbfgs_auto_scale=False,
         lbfgs_angle_reset=False,
         lbfgs_distance_reset=False,
+        reparam_period=5,
+        reparam_tol=0.4,
     ) is False
     assert captured["n_images"] == 1
     assert captured["cfg"].max_outer_iter == 3
@@ -926,6 +928,8 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
     assert captured["cfg"].lbfgs_auto_scale is False
     assert captured["cfg"].lbfgs_angle_reset is False
     assert captured["cfg"].lbfgs_distance_reset is False
+    assert captured["cfg"].reparam_period == 5
+    assert captured["cfg"].reparam_tol == pytest.approx(0.4)
     assert captured["cfg"].use_psis_laplace is False
     assert captured["oci_cfg"].use_mmf is False
     assert captured["atoms_config"].positions.shape == (1, 6)
