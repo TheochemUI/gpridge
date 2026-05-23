@@ -182,6 +182,25 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
     assert "posteriorVarianceConverged(ci_candidate_variance" in activation_predicate
 
 
+def test_gp_oie_band_force_convergence_does_not_drive_ci_activation():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    convergence_block = _between(
+        gpneb_cpp,
+        "Convergence check (Acq. 2: variance + force)",
+        "result.max_force_history.push_back",
+    )
+    activation_force_block = _between(
+        gpneb_cpp,
+        "result.max_force_history.push_back",
+        "result.outer_iterations = outer + 1;",
+    )
+
+    assert "max_oracle_force" in convergence_block
+    assert "path.nebForce(worst_idx).norm()" in convergence_block
+    assert "last_true_force = oracle_target_force" in activation_force_block
+    assert "last_true_force = max_oracle_force" not in activation_force_block
+
+
 def test_gp_oie_gp_min_trap_uses_oracle_fallback():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     fallback_block = _between(
