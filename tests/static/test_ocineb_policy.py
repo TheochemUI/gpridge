@@ -331,7 +331,7 @@ def test_gp_oie_local_gp_requires_direct_image_samples():
     eligible_block = _between(
         gpneb_cpp,
         "auto localEligible = [&](int i)",
-        "auto predictAt = [&](int i, gpr::Observation& pt)",
+        "auto makeProbe = [&](int i)",
     )
 
     # A per-image local GP is eligible only when the image has enough
@@ -339,6 +339,26 @@ def test_gp_oie_local_gp_requires_direct_image_samples():
     # back to the global posterior.
     assert "imageModelEligibleForPrediction(i)" in eligible_block
     assert "observations().R.rows() > 0" not in eligible_block
+
+
+def test_gp_oie_chain_prediction_batches_global_model_lease():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    refresh_block = _between(
+        gpneb_cpp,
+        "auto refreshGpPath = [&]()",
+        "auto probeChainVariance = [&](std::vector<double>* per_image_var)",
+    )
+    variance_block = _between(
+        gpneb_cpp,
+        "auto probeChainVariance = [&](std::vector<double>* per_image_var)",
+        "detail::NEBBandObjective band_objective",
+    )
+
+    assert "computeGlobalPotentials(global_potential)" in refresh_block
+    assert "computeGlobalVariances(local_required, global_variance)" in refresh_block
+    assert "predictAt(i, single_pt)" not in refresh_block
+    assert "computeGlobalVariances(all_intermediates, global_variance)" in variance_block
+    assert "varianceAt(i, probe)" not in variance_block
 
 
 def test_gprn_summary_and_exit_use_global_mpi_state():
