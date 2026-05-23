@@ -250,13 +250,14 @@ TEST(GPNEBTest, ImageModelMaterializationFollowsRevisionAndTheta)
     EXPECT_EQ(model.selectedIndices()[2], 2);
 }
 
-TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
+TEST(GPNEBTest, NeighborhoodRowsMakeImageLocalUsable)
 {
     gpr::neb::ActiveLearningSession::ImageModel model;
     model.replaceNeighborhood(makeRows(10, 2),
                               std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
 
     EXPECT_EQ(model.directObservationCount(), 0);
+    EXPECT_TRUE(model.hasEnoughRows(3));
     EXPECT_FALSE(model.hasEnoughDirectRows(3));
 
     Eigen::VectorXd pos(2);
@@ -279,7 +280,7 @@ TEST(GPNEBTest, NeighborhoodRowsDoNotMakeImageLocalEligible)
     EXPECT_TRUE(model.hasEnoughDirectRows(3));
 }
 
-TEST(GPNEBTest, SessionImagePredictionEligibilityRequiresDirectRows)
+TEST(GPNEBTest, SessionImagePredictionEligibilityUsesNeighborhoodRows)
 {
     gpr::neb::ActiveLearningSession session;
     session.image_models.resize(4);
@@ -289,7 +290,7 @@ TEST(GPNEBTest, SessionImagePredictionEligibilityRequiresDirectRows)
     session.image_models[2].replaceNeighborhood(
         makeRows(10, 2), std::vector<int>{0, 1, 2, 3, 4, 5, 6, 7, 8, 9});
 
-    EXPECT_FALSE(session.imageModelEligibleForPrediction(2));
+    EXPECT_TRUE(session.imageModelEligibleForPrediction(2));
 
     Eigen::VectorXd grad(2);
     grad << 1.5, -2.0;
