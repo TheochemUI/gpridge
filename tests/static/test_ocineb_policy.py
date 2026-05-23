@@ -210,6 +210,19 @@ def test_gp_oie_inner_control_is_variance_based_not_trust_abort():
     assert "clipImageToOuterTrust" in gpneb_cpp
 
 
+def test_gp_oie_inner_variance_probe_follows_lbfgs_proposal():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    inner_block = _between(
+        gpneb_cpp,
+        "Inner GP relaxation",
+        "Outer trust clip",
+    )
+
+    assert inner_block.index("band_optimizer.step") < inner_block.index(
+        "posteriorVarianceExceedsTolerance"
+    )
+
+
 def test_gp_oie_map_uses_posterior_variance_for_acquisition():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     variance_block = _between(
