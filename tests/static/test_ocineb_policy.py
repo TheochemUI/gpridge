@@ -351,6 +351,38 @@ def test_gp_oie_acquisition_prefers_unobserved_positions():
     assert "training_obs" in acquisition_scoring_block
 
 
+def test_gp_oie_rejected_proposal_becomes_acquisition_target():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    inner_block = _between(
+        gpneb_cpp,
+        "Inner GP relaxation",
+        "Pick worst image",
+    )
+    acquisition_block = _between(
+        gpneb_cpp,
+        "Acquisition. worst_idx is",
+        "OIE: one image evaluated",
+    )
+    evaluation_block = _between(
+        gpneb_cpp,
+        "OIE: one image evaluated",
+        "Phase 2 secondary oracle",
+    )
+    convergence_block = _between(
+        gpneb_cpp,
+        "Convergence check",
+        "Per-outer-iter hook",
+    )
+
+    assert "rejected_proposal_acquisition" in inner_block
+    assert "selectRejectedProposalAcquisitionTarget" in inner_block
+    assert "rejected_proposal_acquisition" in acquisition_block
+    assert "oracle_positions" in evaluation_block
+    assert "oracle_updates_current_path" in evaluation_block
+    assert "if (oracle_updates_current_path)" in evaluation_block
+    assert "oracle_updates_current_path &&" in convergence_block
+
+
 def test_gp_oie_variance_gate_does_not_abs_negative_variance():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
 
