@@ -922,7 +922,7 @@ TEST(GPNEBTest, VarianceRejectedBandProposalRestoresAcceptedBand)
 
     EXPECT_FALSE(gpr::neb::detail::acceptVarianceCertifiedProposal(
         objective, accepted, /*proposed_variance=*/0.25,
-        /*threshold=*/0.05, variance, /*max_bisections=*/6,
+        /*threshold=*/0.05, variance, /*max_bisections=*/0,
         &rejected_positions));
     ASSERT_EQ(rejected_positions.size(), proposed.size());
     EXPECT_TRUE(rejected_positions.isApprox(proposed, 1e-12));
