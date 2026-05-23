@@ -1465,7 +1465,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
-            for (; inner < config.max_inner_iter_gp; ++inner) {
+            std::vector<double> pre_inner_per_image_var;
+            const auto pre_inner_variance_probe =
+                probeChainVariance(&pre_inner_per_image_var);
+            const bool pre_inner_variance_exceeded =
+                detail::posteriorVarianceExceedsTolerance(
+                    pre_inner_variance_probe.first, config.unc_convergence);
+            if (pre_inner_variance_exceeded) {
+                (void)band_objective.refresh(false);
+            } else {
+                for (; inner < config.max_inner_iter_gp; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
                     break;
@@ -1586,6 +1595,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             training_obs, acquisition_var_idx);
                     band_optimizer.reset();
                     break;
+                }
                 }
             }
 
@@ -1793,7 +1803,41 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             } else if (ci_candidate_idx > 0 &&
                 ci_candidate_idx < path.numImages() - 1) {
                 worst_idx = ci_candidate_idx;
-                if (variance_exceeded && max_var_idx > 0 &&
+                // Force-targeted Phase-2 fallback: the climbing image is
+                // locked on the highest-energy image, but the highest-
+                // residual NEB-force image can be elsewhere on the band.
+                // When the inner loop is stuck (no productive step) and
+                // some non-CI image carries a substantially larger force
+                // than the CI itself, the GP needs oracle data at the
+                // BLOCKER image, not yet another sample at the CI. Route
+                // worst_idx there; downstream secondary_idx still covers
+                // the variance pick.
+                const double ci_force =
+                    path.nebForce(ci_candidate_idx).norm();
+                int force_idx = ci_candidate_idx;
+                double max_band_force = ci_force;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const double fi = path.nebForce(i).norm();
+                    if (fi > max_band_force) {
+                        max_band_force = fi;
+                        force_idx = i;
+                    }
+                }
+                if (force_idx != ci_candidate_idx &&
+                    max_band_force > 2.0 * ci_force &&
+                    max_band_force > 10.0 * config.conv_tol) {
+                    if (config.verbose) {
+                        std::cerr << "[gpneb] force-targeted acquisition: "
+                                     "outer="
+                                  << outer << " ci=" << ci_candidate_idx
+                                  << " (F=" << ci_force
+                                  << ") -> blocker=" << force_idx
+                                  << " (F=" << max_band_force << ")"
+                                  << std::endl;
+                    }
+                    secondary_idx = ci_candidate_idx;
+                    worst_idx = force_idx;
+                } else if (variance_exceeded && max_var_idx > 0 &&
                     max_var_idx != worst_idx &&
                     max_var_idx < path.numImages() - 1) {
                     secondary_idx = max_var_idx;
