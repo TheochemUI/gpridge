@@ -357,11 +357,12 @@ private:
         bool apply_emd_dedup = true);
 
     /// Variance-gated acquisition helper: checks whether the GPR
-    /// posterior variance at obs.R is below variance_accept_tau_, and
-    /// if so installs the GPR mean prediction into obs (skipping the
-    /// accurate potential evaluation). Returns true on skip, false
-    /// otherwise. The caller is responsible for invoking the accurate
-    /// potential when this returns false.
+    /// posterior energy variance at obs.R is below variance_accept_tau_
+    /// and the predictive force variance is below the dimer force
+    /// convergence scale. On acceptance, installs the GPR mean
+    /// prediction into obs (skipping the accurate potential evaluation).
+    /// Returns true on skip, false otherwise. The caller is responsible
+    /// for invoking the accurate potential when this returns false.
     bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
 
     void optimizeGPRModel();

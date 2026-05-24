@@ -43,6 +43,61 @@
 
 namespace atmd {
 
+namespace {
+
+double finiteAbsOrInf(const double value)
+{
+    if (!std::isfinite(value)) return std::numeric_limits<double>::infinity();
+    return std::abs(value);
+}
+
+double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
+                                  const ConvergenceNormType norm_type)
+{
+    if (gradient_variance.size() == 0)
+        return std::numeric_limits<double>::infinity();
+
+    double max_variance = 0.0;
+    switch (norm_type) {
+        case ConvergenceNormType::LINF_NORM:
+            for (Eigen::Index i = 0; i < gradient_variance.size(); ++i) {
+                max_variance =
+                    std::max(max_variance,
+                             finiteAbsOrInf(*(gradient_variance.data() + i)));
+            }
+            return max_variance;
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
+            if (gradient_variance.cols() % 3 != 0)
+                return std::numeric_limits<double>::infinity();
+            const Eigen::Index num_atoms = gradient_variance.cols() / 3;
+            for (Eigen::Index row = 0; row < gradient_variance.rows(); ++row) {
+                for (Eigen::Index atom = 0; atom < num_atoms; ++atom) {
+                    double atom_trace = 0.0;
+                    for (Eigen::Index axis = 0; axis < 3; ++axis) {
+                        atom_trace += finiteAbsOrInf(
+                            gradient_variance(row, 3 * atom + axis));
+                    }
+                    max_variance = std::max(max_variance, atom_trace);
+                }
+            }
+            return max_variance;
+        }
+        case ConvergenceNormType::L2_NORM:
+        default:
+            for (Eigen::Index row = 0; row < gradient_variance.rows(); ++row) {
+                double trace = 0.0;
+                for (Eigen::Index col = 0; col < gradient_variance.cols();
+                     ++col) {
+                    trace += finiteAbsOrInf(gradient_variance(row, col));
+                }
+                max_variance = std::max(max_variance, trace);
+            }
+            return max_variance;
+    }
+}
+
+}  // namespace
+
 bool is_subsystem(const gpr::AtomsConfiguration& atoms_config)
 {
     return atoms_config.atoms_froz_active.positions.size() > 0 ||
@@ -1160,11 +1215,13 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
 
 bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
 {
-    // Returns true iff the GPR posterior variance at obs.R is below
-    // the configured acceptance threshold. On skip, the obs is filled
-    // with the GPR mean prediction (so the caller sees a valid
-    // middle_point / image1 Observation without having invoked the
-    // true potential). Non-skip preserves obs unchanged.
+    // Returns true iff the GPR posterior energy variance at obs.R is
+    // below the configured acceptance threshold and the predictive
+    // force variance is below the dimer force convergence scale. On
+    // skip, the obs is filled with the GPR mean prediction (so the
+    // caller sees a valid middle_point / image1 Observation without
+    // having invoked the true potential). Non-skip preserves obs
+    // unchanged.
     //
     // Threshold resolution order:
     //   1. variance_gate_.accept_tau > 0          -> absolute eV^2 cap
@@ -1189,9 +1246,8 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // variance (not mean) into the Observation's E / G fields -- MAP
     // writes the point-estimate variance, LAPLACE writes the mixture
     // variance (calibrated posterior including hyperparameter
-    // uncertainty). We only gate on the energy-variance max over the
-    // image(s); gradient variance is a higher-moment contribution and
-    // currently not consumed by the gate.
+    // uncertainty). The force-variance certificate uses the same norm
+    // family as the final dimer force convergence test.
     //
     // Uses a reusable member scratch buffer (`variance_probe_scratch_`)
     // to avoid per-call heap allocations for .R / .E / .G on the hot
@@ -1199,8 +1255,16 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     variance_probe_scratch_.R = obs.R;
     calculateApproximateVariance(variance_probe_scratch_);
     if (variance_probe_scratch_.E.size() == 0) return false;
+    if (variance_probe_scratch_.G.size() == 0) return false;
 
     const double var_max = variance_probe_scratch_.E.cwiseAbs().maxCoeff();
+    const double force_tau =
+        stop_citeria_dimer.force * stop_citeria_dimer.force;
+    if (!(force_tau > 0.0)) return false;
+    const double force_var_max = maxPredictiveForceVariance(
+        variance_probe_scratch_.G, convergence_force_norm);
+    if (force_var_max >= force_tau) return false;
+
     if (var_max >= tau) {
         // Variance gate says "fire oracle". Try the IMSPE soft-skip
         // path: when the candidate is EMD-novel against the training
