@@ -76,6 +76,7 @@ struct CliArgs {
     const char* model_path = nullptr;     // --model
     std::string nebmode = "gp_oie";       // --nebmode standard|aie|oie|gp_oie
     bool climbing_image = true;           // --climbing-image
+    bool climbing_image_converged_only = true;  // --climbing-image-converged-only
     double converged_force = 0.05;        // --converged-force eV/A
     int max_iterations = 200;             // --max-iterations
     double spring_constant = 0.1;         // --spring-constant (k_max)
@@ -186,6 +187,10 @@ CliArgs parseCli(int argc, char** argv)
             a.nebmode = next("--nebmode");
         else if (std::strcmp(argv[i], "--climbing-image") == 0)
             a.climbing_image = bopt(next("--climbing-image"));
+        else if (std::strcmp(argv[i],
+                             "--climbing-image-converged-only") == 0)
+            a.climbing_image_converged_only =
+                bopt(next("--climbing-image-converged-only"));
         else if (std::strcmp(argv[i], "--converged-force") == 0)
             a.converged_force = std::atof(next("--converged-force"));
         else if (std::strcmp(argv[i], "--max-iterations") == 0)
@@ -678,6 +683,7 @@ int main(int argc, char** argv)
     config.reparam_tol = cli.reparam_tol;
     config.eon_inner_mode = cli.eon_inner_mode;
     config.climbing_image = cli.climbing_image;
+    config.climbing_image_converged_only = cli.climbing_image_converged_only;
     config.use_idpp = cli.use_idpp;
     config.use_sidpp = cli.use_sidpp;
     config.sidpp_alpha = cli.sidpp_alpha;
