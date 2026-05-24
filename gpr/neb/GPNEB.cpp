@@ -1458,31 +1458,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
             auto proposalTrustCertified = [&]() {
-                // EMD trust radius (OTGPD / ChemPhysChem 2025) is a
-                // PER-IMAGE statistic: each image i's candidate
-                // position is checked against image i's local
-                // training set, not against the band-wide pool.
-                // When image i has no per-image GP yet (insufficient
-                // direct oracle rows), there is no local trust radius
-                // to enforce -- skip the check for that image rather
-                // than falling back to the global pool. The global
-                // pool covers a different scale of training distance
-                // and the band-wide threshold compares apples to
-                // oranges; that fallback caused proposalTrust to
-                // reject every step at low ntrain (most images far
-                // from any of the 2-3 endpoint+initial rows), making
-                // the inner loop terminate at inner=0 and the band
-                // freeze.
-                if (!session) return true;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (!localEligible(i)) continue;
-                    if (i >= static_cast<int>(session->image_models.size()))
-                        continue;
-                    const auto& image_obs =
-                        session->image_models[i].observations();
-                    if (image_obs.R.rows() == 0) continue;
-                    image_trust.setTrainingData(image_obs.R);
-                    const double distance = image_trust.distanceToTraining(
+                    const gpr::Observation* trust_obs = &training_obs;
+                    const gpr::TrustRadius* trust_model = &trust;
+                    if (session && localEligible(i) &&
+                        i < static_cast<int>(session->image_models.size())) {
+                        const auto& image_obs =
+                            session->image_models[i].observations();
+                        if (image_obs.R.rows() > 0) {
+                            image_trust.setTrainingData(image_obs.R);
+                            trust_obs = &image_obs;
+                            trust_model = &image_trust;
+                        }
+                    }
+                    if (trust_obs->R.rows() == 0) return false;
+                    const double distance = trust_model->distanceToTraining(
                         path.image(i).positions);
                     if (!std::isfinite(distance) ||
                         distance > trust_threshold) {
