@@ -76,21 +76,23 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // GP-dimer / CatLearn-style amplitude regime but as a smooth
     // additive log-prior rather than an interior-point wall.
     //
-    // Data-driven scale: tie A^2 to the empirical target variance so
-    // the prior scales with the signal (Rasmussen-Williams sec. 5.4.1).
-    // The original fixed A^2 = 2 caps sigma_m^2 at the in-distribution
-    // amplitude regime; on OOD targets where Var(y) is O(10) the
-    // posterior on sigma_m collapses against the prior, the kernel
-    // decays to "everything is identical", and the predicted gradient
-    // blows up. Lower-bound by 2 so small-variance / in-distribution
-    // cases keep the original scale. (Bisect: this matches commit
-    // 46c7ab73, which was reverted in 9a64835f and which the bisect
-    // identifies as the first commit where 03_h2co stops converging.)
+    // Data-driven scale: place the half-Cauchy PEAK at the empirical
+    // signal scale so the prior centres on what the data justifies
+    // rather than 100x above it. The half-Cauchy mode is at sigma_m =
+    // A, so A^2 = Var(y) puts the prior's mode at sigma_m^2 = Var(y)
+    // (sigma_m = empirical signal std). The original SCG log-barrier
+    // (commit 46c7ab73) was a HARD CEILING at log(100*Var(y)) -- a
+    // gentle 100x headroom for a HARD upper bound. A soft half-Cauchy
+    // peak at 100*Var(y) is mathematically incoherent with that
+    // intent: a Cauchy mode at 100x empirical lets sigma_m drift to
+    // 100x and beyond (heavy tail), the exact failure mode the
+    // barrier was preventing. Lower-bound by 2 so in-distribution
+    // small-variance cases keep the original A^2 = 2 calibration.
     const double y_mean_for_prior = y.mean();
     const double y_var_for_prior =
         (y.array() - y_mean_for_prior).square().mean();
     const double half_cauchy_A_sq =
-        std::max(2.0, 100.0 * std::max(y_var_for_prior, 1e-6));
+        std::max(2.0, std::max(y_var_for_prior, 1e-6));
     // Anneal the Gelman/Koistinen Bayesian priors by the
     // current_barrier_strength schedule:
     // initial_strength + growth_factor * n_obs, capped at 0.5.
