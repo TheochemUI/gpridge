@@ -1083,7 +1083,8 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
     // parameterisation (SCG optimises in log-space; eigendecomposition
     // and CCD grid stretch the Gaussian approximation there).
     //
-    // Convention: theta = (log magnSigma2, log lengthscales...).
+    // Convention: theta = (log magnSigma2, log lengthscales...) with an
+    // optional trailing log(sigma_n^2) likelihood-noise coordinate.
     if (sexpat_cov_func == nullptr) return false;
     const Eigen::VectorXd theta_star = packInlaHyperparameters();
     if (theta_star.size() == 0 || !theta_star.allFinite()) return false;
