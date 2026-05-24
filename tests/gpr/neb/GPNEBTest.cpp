@@ -329,8 +329,7 @@ TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
     cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
 
-    // F0 = 5.0 -> threshold 0.2 * 5.0 = 1.0; true force 0.9 is below it
-    // and the CI candidate is posterior-confident.
+    // F0 = 5.0 -> threshold 0.2 * 5.0 = 1.0; true force 0.9 is below it.
     EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.01));
@@ -358,8 +357,9 @@ TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/0.0,
         /*ci_candidate_variance=*/0.01));
-    // Phase switch requires posterior confidence at the CI candidate.
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
+    // High candidate variance is handled by shouldEvaluateClimbingImageCandidate,
+    // not by the activation predicate.
+    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.08));
     // Climbing image already active.

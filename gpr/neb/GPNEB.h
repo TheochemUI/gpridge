@@ -96,31 +96,20 @@ struct GPNEBConfig {
                                         // fraction of the initial-path
                                         // baseline F0.
 
-    // Uncertainty-convergence threshold (variance, eV^2). One of
-    // the two gates for the Acq. 2 phase switch (the other is
-    // phase1_min_iter). Tighter is better when combined with
-    // warm-start hyperparam optimization: Phase 1 explores until
-    // the GP is genuinely confident across the chain (max chain
-    // variance < unc_convergence) before CI activation. Looser
-    // thresholds let CI start while the GP still has high
-    // variance at the saddle region, leaving Phase 2 oracle
-    // samples chasing a GP that has not yet learned the saddle.
+    // Uncertainty-convergence threshold (variance, eV^2). This
+    // controls the acquisition and final convergence confidence
+    // gates: the relaxed chain is accepted only when max chain
+    // variance < unc_convergence. CI activation uses the true-force
+    // baseline predicate, while CI-candidate variance can request an
+    // oracle before activation.
     // 0.05 eV^2 (~0.22 eV posterior std) is the empirically right
     // setting for PET-MAD HCN; tune to 0.0025 (canonical, 0.05 eV
     // std) for EMT-scale benches where variance lands in 1e-3 eV^2.
     double unc_convergence = 0.05;
 
     // Minimum number of outer iters of pure exploration before the
-    // phase-2 (CI) transition is allowed to fire. The Acq. 2
-    // variance gate alone is unsafe in practice: at iter 0 the GP
-    // posterior variance can be degenerately small (sparse data +
-    // broad data-driven length scale -> kernel decays slowly ->
-    // posterior variance near magnSigma2_prior ~ 0). Without a
-    // floor on iter count, ci_active flips at iter 0 and the
-    // climb force is applied while the GP has no oracle data on
-    // any intermediate image, blowing up the chain. The variance
-    // gate AND outer >= phase1_min_iter must both hold for the
-    // phase transition.
+    // CI transition is allowed to fire. The force-baseline predicate
+    // and outer >= phase1_min_iter must both hold for activation.
     int phase1_min_iter = 10;
     int n_atoms = 0;  // for IDPP
     bool use_idpp = true;
