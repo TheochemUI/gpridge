@@ -266,7 +266,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 sigma = sigma0 / sqrt(kappa);
                 x_plus = w + sigma * p;
                 evaluate_penalized(x_plus, tmp, r_new);
-                while ((isInfCoeff(r_new) || isNanCoeff(r_new)) &&
+                while ((!std::isfinite(tmp) || isInfCoeff(r_new) ||
+                        isNanCoeff(r_new)) &&
                        !std::isnan(f_old)) {
                     sigma = 2. * sigma;
                     kappa = 0.25 * kappa;
