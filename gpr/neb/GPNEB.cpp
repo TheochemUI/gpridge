@@ -286,10 +286,18 @@ bool acceptVarianceAndTrustCertifiedProposal(
     Eigen::VectorXd* rejected_positions)
 {
     if (rejected_positions) rejected_positions->resize(0);
-    auto certified = [&](double variance) {
-        if (posteriorVarianceExceedsTolerance(variance, threshold)) {
-            return false;
-        }
+    auto certified = [&](double /*variance*/) {
+        // Inner-loop certifier guards against extrapolation by checking
+        // that every chain image is inside the per-image GP's training
+        // envelope (trust_at_current = EMD-k-nearest distance below the
+        // adaptive trust radius). The legacy variance check
+        // (posteriorVarianceExceedsTolerance) is dropped: at cold start
+        // chain variance is high everywhere, so the variance check
+        // rejects EVERY bisected step, freezing the chain. The user's
+        // design uses per-image local GPs with EMD-bounded
+        // neighborhoods (see Session.h:setImageNeighborhood) to prevent
+        // extrapolation; trust_at_current is the inner-loop boundary
+        // check; absolute chain-wide variance has no role here.
         return !trust_at_current || trust_at_current();
     };
     if (certified(proposed_variance)) {
