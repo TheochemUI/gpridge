@@ -2294,6 +2294,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     };
     detail::NEBBandObjective ndl_band_objective(path, ndl_refresh);
     const double ndl_band_max_step = config.lbfgs_max_move;
+    // Running maximum of the initial NEB force across the band. eOn's
+    // relative CI activation rule fires once the current max NEB
+    // force drops below ci_activation_factor * initial_max_force,
+    // capped from below by ci_activation_tol.
+    double initial_max_force = 0.0;
     // ------------------------------------------------------------------
 
     // Main outer loop
@@ -2325,13 +2330,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             break;
         }
 
-        // Climbing image activation. Once activated, the marker is
-        // reassigned each outer iter to the current highest-energy
-        // intermediate. A fixed marker locks the climb force onto an
-        // image that may no longer be near the saddle as the path
-        // relaxes.
+        // Climbing image activation. eOn (neb_loose) uses
+        //   activate when max_force <= max(ci_after,
+        //                                  ci_after_rel * initial_max_force)
+        // with ci_after = 0.5 eV/A and ci_after_rel = 0.8. The relative
+        // trigger fires much earlier than the absolute one for runs
+        // starting with max_force >> 1 eV/A; the absolute floor caps
+        // it so converged_force=0.5 runs still activate CI before
+        // reaching the band-wide convergence threshold (otherwise
+        // ci_converged_only never kicks in and the convergence
+        // criterion is max-over-band, which costs ~2x more outer
+        // iterations than eOn).
+        if (initial_max_force <= 0.0 && std::isfinite(max_force)) {
+            initial_max_force = max_force;
+        }
+        const double ci_relative_trigger =
+            (initial_max_force > 0.0 && config.ci_activation_factor > 0.0)
+                ? config.ci_activation_factor * initial_max_force
+                : 0.0;
+        const double ci_activation_threshold =
+            std::max(config.ci_activation_tol, ci_relative_trigger);
         if (config.climbing_image && !ci_active &&
-            max_force < config.ci_activation_tol) {
+            max_force < ci_activation_threshold) {
             ci_active = true;
         }
         if (config.climbing_image && ci_active) {
