@@ -2304,13 +2304,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double f = path.nebForce(i).norm();
             max_force = std::max(max_force, f);
         }
-        result.max_force_history.push_back(max_force);
-
-        if (config.verbose && outer % 5 == 0) {
-            // Log progress (would use log_man in production)
+        // CI-converged-only semantics. eOn (neb_loose default) checks
+        // only the climbing image's NEB-force norm once CI is active;
+        // the off-saddle band can remain slack since the saddle is the
+        // physically meaningful target. Mirrors
+        // NudgedElasticBand::convergenceForce() in eOn:399-422. Without
+        // this gate the Standard/AIE branch needs ~2x more outer iters
+        // (gpr AIE 03_h2co: 626 calls vs eOn 298 at conv_tol=0.5).
+        double convergence_force = max_force;
+        if (config.climbing_image_converged_only && ci_active) {
+            const int hi = path.highestEnergyImageIndex();
+            if (hi > 0 && hi < path.numImages() - 1) {
+                convergence_force = path.nebForce(hi).norm();
+            }
         }
+        result.max_force_history.push_back(convergence_force);
 
-        if (max_force < config.conv_tol) {
+        if (convergence_force < config.conv_tol) {
             result.converged = true;
             break;
         }
