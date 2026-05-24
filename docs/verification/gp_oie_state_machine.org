@@ -1,0 +1,53 @@
+#+TITLE: TLA+ Model for GP-OIE NEB Control
+
+This note captures the GP-OIE NEB control-loop policy.  It models the
+state-machine behavior that is outside SymPy's domain: target-selection
+priority, accepted-band rollback, oracle/refit phase boundaries, MPI rank
+synchronization, domain-decomposed oracle ownership, and the rule that final
+convergence is certified only from the accepted band.
+
+Files:
+
+- [[file:gp_oie_state_machine.tla][gp_oie_state_machine.tla]]
+- [[file:gp_oie_state_machine.cfg][gp_oie_state_machine.cfg]]
+
+The model abstracts geometry to a finite accepted-band level:
+
+- a certified surrogate step increases the accepted-band level
+- a trust- or variance-rejected surrogate trial creates an acquisition
+  candidate and latches =evalNextI=
+- a rejected trial cannot mutate the accepted band
+- =evalNextI= target selection dominates climbing-image and variance targets
+- oracle evaluation and GP refit phases leave the accepted band unchanged
+- convergence requires the accepted band to reach the converged level
+- all ranks have synchronized control metadata after collectives
+- oracle work is partitioned so each evaluated slot has exactly one owner rank
+
+The model intentionally does not cover:
+
+- GP kernel algebra
+- floating-point behavior
+- L-BFGS numerical convergence
+- posterior variance formulas
+- ScaLAPACK's block-cyclic kernel-matrix distribution
+
+Those are numerical and symbolic proof obligations, not controller
+transition-system obligations.
+
+Repository task:
+
+#+begin_src bash
+pixi run apalache-gp-oie-state-machine
+#+end_src
+
+Equivalent direct invocation:
+
+#+begin_src bash
+/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC \
+  -jar /usr/share/java/apalache/apalache.jar \
+  check --no-deadlock \
+  --config=docs/verification/gp_oie_state_machine.cfg \
+  docs/verification/gp_oie_state_machine.tla
+#+end_src
+
+Apalache checks the typed finite model plus the listed safety invariants.
