@@ -900,17 +900,20 @@ public:
      * theta around a sibling phase that would otherwise drift it.
      */
     void setParameters(const Eigen::VectorXd& w);
-    /// Pack the current covariance hyperparameters into the same flat
-    /// vector layout consumed by ~setParameters~. Inverse of
-    /// ~setParameters~; suitable for snapshot / restore.
+    /// Pack the current hyperparameters into the same flat vector layout
+    /// consumed by ~setParameters~. The trailing log(sigma_n^2)
+    /// likelihood-noise coordinate is included only when the active theta
+    /// owns that coordinate. Inverse of ~setParameters~; suitable for
+    /// snapshot / restore.
     [[nodiscard]] Eigen::VectorXd packInlaHyperparameters() const;
 
     /// Activate a hierarchical-Bayes Gaussian prior on this GP's
     /// SExp kernel log-parameters: ~log(theta) ~ N(mu_log, s2_log *
     /// I)~. The packed layout of ~mu_log~ matches
     /// ~packInlaHyperparameters()~ -- ~[log(magnSigma2),
-    /// log(lengthScale[0]), ..., log(lengthScale[K-1])]~. The next
-    /// ~optimize~ call adds this prior's contribution to the SCG NLML
+    /// log(lengthScale[0]), ..., log(lengthScale[K-1])]~ plus an active
+    /// trailing ~log(sigma_n^2)~ likelihood-noise coordinate when present.
+    /// The next ~optimize~ call adds this prior's contribution to the SCG NLML
     /// objective; setting ~mu_log~ to the session GP's MAP turns the
     /// per-image SCG into a posterior shrinkage estimator that pulls
     /// noisy small-N per-image fits back toward the global anchor.
