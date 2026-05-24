@@ -230,6 +230,17 @@ def test_gp_oie_refit_refreshes_unevaluated_images_before_force_gate():
     )
 
 
+def test_gp_oie_gp_prediction_refresh_clears_oracle_evaluated_flag():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    refresh_block = _between(
+        gpneb_cpp,
+        "auto refreshGpPath = [&](bool preserve_evaluated)",
+        "auto refreshAllGpPath = [&]()",
+    )
+
+    assert "path.image(i).evaluated = false;" in refresh_block
+
+
 def test_gp_oie_band_force_convergence_does_not_drive_ci_activation():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     convergence_block = _between(
