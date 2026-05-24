@@ -8,24 +8,56 @@
 // GaussianProcessRegression; their definitions move into this TU so the
 // monolithic .cpp can keep shrinking.
 
-#include "../GaussianProcessRegression.h"
-
-#include "../../auxiliary/AdditionalFunctionality.h"
-#include "../FactorizedLikelihood.h"
-#include "../NoiseGridSearch.h"
-#include "LaplacePosteriorTypes.h"
-
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
-#include <cstdlib>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <typeinfo>
 #include <unordered_set>
 #include <utility>
 
+#include "../../auxiliary/AdditionalFunctionality.h"
+#include "../FactorizedLikelihood.h"
+#include "../GaussianProcessRegression.h"
+#include "../NoiseGridSearch.h"
+#include "LaplacePosteriorTypes.h"
+
 namespace gpr {
+namespace {
+
+struct TrainingGeometryObjective {
+    GaussianProcessRegression& gp;
+    const TrainingKernelGeometry& geometry;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   EnergyAndGradient& energy_and_gradient)
+    {
+        gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                 energy_and_gradient);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                               curvature);
+    }
+};
+
+}  // namespace
+
+bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
+{
+    return typeid(*this) == typeid(GaussianProcessRegression);
+}
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
@@ -42,21 +74,16 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     const Eigen::VectorXd fallback_parameters =
         sexpat_cov_func->combineParameters();
 
-    // Bounded INLA-style trust update via SCG cap. Once we have a
-    // previous accepted optimisation (post-warmup), cap SCG's NLML
-    // budget to warm_start_max_iter_ (default 3) so each subsequent
-    // outer dimer iter does at most 2-3 NLML evaluations instead of
-    // the full ~10. The previous theta_* is the warm-start seed; SCG
-    // refines it with a small budget. If SCG returns failedOptimizer
-    // the cap is dropped once and we retry with the original budget
-    // (warm_start_recently_failed_ stays high for the next call so we
-    // don't oscillate). Vault note
-    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org.
+    // Bounded INLA-style trust update via SCG cap. Accepted warm-start
+    // parameters seed SCG with a small NLML budget, so each outer dimer
+    // iteration does only a few NLML evaluations. If SCG returns
+    // failedOptimizer, the retry uses the full budget and raises
+    // warm_start_recently_failed_ so the capped path stays disabled for one
+    // call.
     const int saved_max_iter = scg_opt_settings.common.max_iter;
     bool warm_start_capped = false;
     if (prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
-        warm_start_max_iter_ > 0 &&
-        warm_start_max_iter_ < saved_max_iter) {
+        warm_start_max_iter_ > 0 && warm_start_max_iter_ < saved_max_iter) {
         scg_opt_settings.common.max_iter = warm_start_max_iter_;
         warm_start_capped = true;
         if (report_level >= 1) {
@@ -184,8 +211,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         if (n_design < 2 * static_cast<Eigen::Index>(rff_features_requested_)) {
             if (report_level >= 1) {
                 log_man << "RFF layered predict: skipping build (n_design="
-                        << n_design << " < 2 * D_rff="
-                        << 2 * rff_features_requested_
+                        << n_design
+                        << " < 2 * D_rff=" << 2 * rff_features_requested_
                         << "); MAP cross-cov path retained for this iter.\n";
             }
             rff_features_ = 0;
@@ -194,12 +221,10 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                 buildRFFModel(observation, rff_features_requested_);
                 if (report_level >= 1) {
                     log_man << "RFF layered predict: built D_rff="
-                            << rff_features_requested_
-                            << " features on " << n_obs
-                            << " observations (n_design=" << n_design
+                            << rff_features_requested_ << " features on "
+                            << n_obs << " observations (n_design=" << n_design
                             << ", backend="
-                            << rff_model_.normalEquationBackendName()
-                            << ").\n";
+                            << rff_model_.normalEquationBackendName() << ").\n";
                 }
             } catch (const std::exception& ex) {
                 // RFF build failure is non-fatal: the dispatch falls
@@ -262,8 +287,7 @@ Observation GaussianProcessRegression::selectOptimizationSubset(
         optimization_observation.G.resize(num_rows, full_observation.G.cols());
         optimization_observation.G.setZero();
     };
-    auto copy_subset_row = [&](const int dest_row_idx,
-                               const int src_row_idx) {
+    auto copy_subset_row = [&](const int dest_row_idx, const int src_row_idx) {
         optimization_observation.R.row(dest_row_idx) =
             full_observation.R.row(src_row_idx);
         if (energy_is_row_vector) {
@@ -448,12 +472,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const Observation& opt_observation)
 {
     aux::AuxiliaryFunctionality aux_func;
-    aux::Distance distance;
     Eigen::MatrixXd opt_R_matrix;
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
-    FieldMatrixd dist;
-    FieldMatrixd unit_lengthscale(1, 1);
 
     aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
                                                    opt_R_matrix, opt_R_indices);
@@ -466,28 +487,17 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     const double max_log_magnsigma2 = std::log(2.0);
 
     if (parameters_cf.size() > 0) {
-        parameters_cf(0) = std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
+        parameters_cf(0) =
+            std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
     }
 
-    unit_lengthscale.setConstant(1.0);
-    distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
-                     unit_lengthscale, dist);
-    const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
-    const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
-    if (parameters_cf.size() > 1) {
-        scg_opt_settings.use_tail_lower_barrier = true;
-        scg_opt_settings.tail_lower_barrier = std::log(min_lengthscale);
-        const double feasible_tail_start =
-            std::log(min_lengthscale * 1.05);
-        parameters_cf.tail(parameters_cf.size() - 1) =
-            parameters_cf.tail(parameters_cf.size() - 1)
-                .array()
-                .max(feasible_tail_start);
-    } else {
-        scg_opt_settings.use_tail_lower_barrier = false;
-        scg_opt_settings.tail_lower_barrier =
-            -std::numeric_limits<double>::infinity();
-    }
+    // Lengthscale regularisation lives in SCG.inl as a half-Student-t(4, 1)
+    // prior on each log-lengthscale. The incremental-jitter Cholesky rescue
+    // path handles non-positive-definite kernels without an additional
+    // interior-point floor.
+    scg_opt_settings.use_tail_lower_barrier = false;
+    scg_opt_settings.tail_lower_barrier =
+        -std::numeric_limits<double>::infinity();
 
     std::visit(
         [&](auto& opt) {
@@ -508,8 +518,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << " data points.\n";
         if (scg_opt_settings.use_tail_lower_barrier) {
             log_man << "Lengthscale lower barrier at exp("
-                    << scg_opt_settings.tail_lower_barrier << ") = "
-                    << std::exp(scg_opt_settings.tail_lower_barrier) << "\n";
+                    << scg_opt_settings.tail_lower_barrier
+                    << ") = " << std::exp(scg_opt_settings.tail_lower_barrier)
+                    << "\n";
         }
     }
 
@@ -520,23 +531,12 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         growth_factor * gpr::coord::numPoints(opt_observation.R);
     auto start = std::chrono::steady_clock::now();
 
-    // Laplace-driven skip-SCG (vault note
-    // Laplace_Driven_Skip_SCG_Design_2026_05_09.org). When the previous
-    // outer iter ran a LAPLACE-mode fit and cached the Hessian H at
-    // theta_MAP, the posterior shift under one new observation is
-    // delta = -H^{-1} g_new where g_new is the NLML gradient at theta_MAP
-    // on the augmented training set. If ||delta||_M is below
-    // skip_scg_threshold, the new observation does not move theta
-    // meaningfully and we skip SCG entirely, reusing theta_MAP.
-    //
-    // Gated by GPR_SKIP_SCG_THRESHOLD (env). Default off so existing
-    // benches and bit-equivalence tests are unchanged. Predicate fires
-    // only when laplace_posterior_ has a valid Hessian; pure-MAP paths
-    // (no LAPLACE arm) leave laplace_posterior_ null and always fall
-    // through to SCG.
-    const char* skip_scg_env = std::getenv("GPR_SKIP_SCG_THRESHOLD");
-    const double skip_scg_threshold = skip_scg_env ? std::atof(skip_scg_env)
-                                                   : 0.0;
+    // Laplace-driven skip-SCG. A cached Hessian H at theta_MAP predicts the
+    // posterior shift under one new observation as delta = -H^{-1} g_new,
+    // where g_new is the augmented-set NLML gradient at theta_MAP. If
+    // ||delta||_M is below skip_scg_threshold, the observation does not move
+    // theta meaningfully and SCG reuses theta_MAP.
+    const double skip_scg_threshold = laplace_skip_scg_threshold_;
     const bool has_posterior_hessian =
         (laplace_posterior_ && laplace_posterior_->valid) ||
         (slice_laplace_state_ && slice_laplace_state_->valid &&
@@ -546,54 +546,39 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             opt_R_matrix, opt_R_indices, opt_energy_and_gradient);
         if (std::isfinite(shift_norm) && shift_norm < skip_scg_threshold) {
             if (report_level >= 1) {
-                log_man << "Laplace skip-SCG: ||H^-1 g_new||="
-                        << shift_norm << " < " << skip_scg_threshold
+                log_man << "Laplace skip-SCG: ||H^-1 g_new||=" << shift_norm
+                        << " < " << skip_scg_threshold
                         << "; reusing theta_MAP.\n";
             }
             return parameters_cf;
         }
         if (report_level >= 1) {
-            log_man << "Laplace skip-SCG: ||H^-1 g_new||="
-                    << shift_norm << " >= " << skip_scg_threshold
-                    << "; running SCG.\n";
+            log_man << "Laplace skip-SCG: ||H^-1 g_new||=" << shift_norm
+                    << " >= " << skip_scg_threshold << "; running SCG.\n";
         }
     }
 
     // Per-outer-iter training-kernel geometry handle. Built once here and
-    // explicitly passed into the inner sweep via the
-    // evaluateEnergyAndGradientFromGeometry callback so the inner-iter K
-    // assembly skips dist_at + per-pair derivative recompute and apply theta
-    // to the cached per-block unit-lengthscale geometry. The original
-    // evaluateEnergyAndGradient callback is used when prepareTrainingKernel-
-    // Geometry rejects the inputs (1D inputs, missing covariance function);
-    // the dispatch is at the driver level (here), not buried inside
-    // evaluateTrainingCovarianceMatrix as a conditional.
+    // owned by a lexical objective holder so the inner-iter K assembly skips
+    // dist_at + per-pair derivative recompute and applies theta to the
+    // per-block unit-lengthscale geometry. The live evaluateEnergyAndGradient
+    // callback handles inputs without a geometry representation, keeping
+    // dispatch at the driver level.
     TrainingKernelGeometry training_geom;
-    // Operator-side switch for bench A/B: GPR_DISABLE_GEOM_HANDLE=1 skips
-    // the geometry handoff and uses the live evaluateEnergyAndGradient
-    // callback. Identical binary on either side of the comparison.
     const bool training_geom_ready =
-        std::getenv("GPR_DISABLE_GEOM_HANDLE") == nullptr &&
+        canUseTrainingGeometryObjective() && use_training_geometry_handle_ &&
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
                                       training_geom);
 
     if (training_geom_ready) {
-        // Install the geometry handle for the SCG/ADAM inner sweep. The
-        // trampoline evaluateEnergyAndGradientViaActiveGeometry reads this
-        // through current_training_kernel_geometry_ and forwards every call
-        // to evaluateEnergyAndGradientFromGeometry. The guard guarantees
-        // the pointer is non-null for the optimize() body, so the
-        // trampoline's null branch is dead code under correct usage and
-        // not a runtime dispatch.
-        TrainingGeometryGuard scoped_geometry(*this, training_geom);
+        TrainingGeometryObjective geometry_objective{*this, training_geom};
         std::visit(
             [&](auto& _popt) {
-                _popt.optimize(
-                    opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-                    parameters_cf,
-                    &gpr::GaussianProcessRegression::
-                        evaluateEnergyAndGradientViaActiveGeometry,
-                    *this, current_barrier_strength);
+                _popt.optimize(opt_R_matrix, opt_R_indices,
+                               opt_energy_and_gradient, parameters_cf,
+                               &TrainingGeometryObjective::
+                                   evaluateEnergyAndGradient,
+                               geometry_objective, current_barrier_strength);
                 failedOptimizer = _popt.failedOptim;
             },
             popt);
@@ -642,13 +627,15 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
     // 1. Store the latest hyperparameter vector and maintain history buffer
     // size.
     hyperparameter_history_.push_back(new_parameters);
-    while (static_cast<int>(hyperparameter_history_.size()) > monitoring_window_ + 1) {
+    while (static_cast<int>(hyperparameter_history_.size()) >
+           monitoring_window_ + 1) {
         hyperparameter_history_.pop_front();
     }
 
     // 2. Check for instability only if we have enough data and history is not
     // maxed out.
-    if (static_cast<int>(hyperparameter_history_.size()) != monitoring_window_ + 1 ||
+    if (static_cast<int>(hyperparameter_history_.size()) !=
+            monitoring_window_ + 1 ||
         fps_options.history >= max_history_) {
         return false;  // Not enough data or already maxed out, so no retry.
     }
@@ -732,8 +719,7 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
     const Eigen::MatrixXd* L_posterior = nullptr;
     Eigen::MatrixXd L_from_slice;
     if (laplace_posterior_ && laplace_posterior_->valid) {
-        const Eigen::MatrixXd& L_p =
-            laplace_posterior_->laplace.lScale();
+        const Eigen::MatrixXd& L_p = laplace_posterior_->laplace.lScale();
         if (L_p.size() > 0) {
             L_posterior = &L_p;
         }
@@ -743,10 +729,9 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
         slice_laplace_state_->hessian_chol_U.size() > 0) {
         // H = U^T U; sqrt(g^T H^{-1} g) = ||U^{-T} g||_2. Solve once.
         const auto& U = slice_laplace_state_->hessian_chol_U;
-        L_from_slice = U.transpose()
-                           .template triangularView<Eigen::Lower>()
-                           .solve(Eigen::MatrixXd::Identity(U.rows(),
-                                                            U.cols()));
+        L_from_slice =
+            U.transpose().template triangularView<Eigen::Lower>().solve(
+                Eigen::MatrixXd::Identity(U.rows(), U.cols()));
         L_posterior = &L_from_slice;
     }
     if (L_posterior == nullptr) {
@@ -843,9 +828,9 @@ void GaussianProcessRegression::optimizeFactorized(
 
     // Assemble training coordinates and targets
     aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, opt_R_matrix,
-                                                    opt_R_indices);
+                                                   opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(observation,
-                                                  opt_energy_and_gradient);
+                                                 opt_energy_and_gradient);
 
     // Build the noiseless covariance matrix K_XX
     EigenMatrix K_XX;
