@@ -481,23 +481,36 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     aux_func.assembleVectorFromEnergyAndGradient(opt_observation,
                                                  opt_energy_and_gradient);
 
-    // Get current parameters to serve as the initial guess
+    // Get current parameters to serve as the initial guess.
+    // Initial-parameter clamp uses the data-driven ceiling that
+    // matches SCG.inl's interior-point log-barrier; clamping to a
+    // fixed log(2) (the OTGPD in-distribution scale) starts SCG far
+    // from the data-justified magnSigma2 when Var(y) >> 2 and the
+    // optimiser cannot recover in the few SCG iterations a warm
+    // restart allows. Matches commit 46c7ab73 / pre-b6b717c9
+    // semantics: max(log(2), log(100*Var(y))).
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
-    const double max_log_magnsigma2 = std::log(2.0);
+    const double y_mean_init = opt_energy_and_gradient.head(opt_R_indices.size()).mean();
+    const double y_var_init =
+        (opt_energy_and_gradient.head(opt_R_indices.size()).array() - y_mean_init)
+            .square()
+            .mean();
+    const double max_log_magnsigma2 =
+        std::max(std::log(2.0),
+                 std::log(100.0 * std::max(y_var_init, 1e-6)));
 
     if (parameters_cf.size() > 0) {
         parameters_cf(0) =
             std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
     }
 
-    // Lengthscale regularisation lives in SCG.inl as a half-Student-t(4, 1)
-    // prior on each log-lengthscale. The incremental-jitter Cholesky rescue
-    // path handles non-positive-definite kernels without an additional
-    // interior-point floor.
-    scg_opt_settings.use_tail_lower_barrier = false;
-    scg_opt_settings.tail_lower_barrier =
-        -std::numeric_limits<double>::infinity();
+    // Re-enable lengthscale lower barrier (b6b717c9 disabled it
+    // citing the half-Student-t prior; with SCG.inl reverted to
+    // the f8a3f971 log-barrier mechanism the lengthscale floor is
+    // needed to prevent kernel-rank collapse at very small ell).
+    scg_opt_settings.use_tail_lower_barrier = true;
+    scg_opt_settings.tail_lower_barrier = std::log(1e-3);
 
     std::visit(
         [&](auto& opt) {
