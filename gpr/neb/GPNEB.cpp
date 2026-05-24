@@ -1530,39 +1530,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 };
                 const auto proposed_variance = proposal_variance_probe.first;
                 Eigen::VectorXd rejected_certification_positions;
-                // eon_inner_mode: skip per-step rejection. Matches
-                // eOn LBFGS::step (LBFGS.cpp:144) which always commits
-                // a step; NEB convergence terminates the loop, not
-                // variance/trust gates. Force the certifier to accept
-                // by treating it as if it returned true.
-                //
-                // Variance-gate threshold for the certifier: at outer=0
-                // with only 2-3 oracle rows the GP posterior variance
-                // on intermediate images is approximately magnSigma2
-                // (no data nearby, prior kicks in). A fixed threshold
-                // of conv_tol^2 ~ 0.0025 eV^2 always fails the gate
-                // and the bisection cannot find any valid alpha; the
-                // inner loop breaks at inner=0 and the band never
-                // moves. Scale the threshold by the empirical signal
-                // variance so the gate is meaningful from the first
-                // outer iter (Rasmussen-Williams sec. 5.4.1 / OTGPD
-                // calibration). Floor at the original conv_tol^2 so
-                // we tighten to the canonical convergence target as
-                // ntrain grows and signal is well-estimated.
-                double effective_inner_var_tol = inner_variance_tolerance;
-                if (training_obs.E.rows() > 1) {
-                    const double y_mean = training_obs.E.mean();
-                    const double y_var =
-                        (training_obs.E.array() - y_mean).square().mean();
-                    effective_inner_var_tol = std::max(
-                        inner_variance_tolerance,
-                        0.25 * std::max(y_var, 1e-12));
-                }
+                // Inner-step certifier: only check TRUST (per-image
+                // EMD distance to local GP training). The variance
+                // gate in the original cert was a unit mismatch --
+                // proposed_variance is gradient variance ((eV/A)^2),
+                // inner_variance_tolerance was set to conv_tol^2
+                // (eV^2). Gradient variance >> energy-tolerance^2 at
+                // outer=0 always, so the cert rejected every step
+                // and the inner loop broke at inner=0. Variance is
+                // the right STATISTIC for convergence (band-wide
+                // posterior variance test in the outer loop) but
+                // wrong as a STEP-REJECTOR at the inner level.
+                // Pass +inf as the variance threshold so only the
+                // trust check (per-image, returns true for images
+                // without an eligible local GP) decides acceptance.
                 const bool certified =
                     config.eon_inner_mode ||
                     detail::acceptVarianceAndTrustCertifiedProposal(
                         band_objective, accepted_positions,
-                        proposed_variance, effective_inner_var_tol,
+                        proposed_variance,
+                        std::numeric_limits<double>::infinity(),
                         proposalVariance, proposalTrustCertified,
                         /*max_bisections=*/12,
                         &rejected_certification_positions);
