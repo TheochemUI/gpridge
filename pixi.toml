@@ -19,7 +19,8 @@ index-strategy = "unsafe-best-match"
 [tasks]
 apalache-scg-curvature = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/scg_curvature_mode.cfg docs/verification/scg_curvature_mode.tla" }
 apalache-parallel-reduction = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/parallel_reduction.cfg docs/verification/parallel_reduction.tla" }
-apalache-all = { depends-on = ["apalache-scg-curvature", "apalache-parallel-reduction"] }
+apalache-gp-oie-state-machine = { cmd = "/usr/lib/jvm/java-26-openjdk/bin/java -Xmx4096m -XX:+UseG1GC -jar /usr/share/java/apalache/apalache.jar check --no-deadlock --config=docs/verification/gp_oie_state_machine.cfg docs/verification/gp_oie_state_machine.tla" }
+apalache-all = { depends-on = ["apalache-scg-curvature", "apalache-parallel-reduction", "apalache-gp-oie-state-machine"] }
 
 [dependencies]
 gtest = ">=1.17.0,<2"
@@ -179,7 +180,6 @@ derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_fea
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
 derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kff_contraction.py -v" }
 derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
-derive-gp-oie-state-machine = { cmd = "pytest --noconftest python/tests/test_sympy_gp_oie_state_machine.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"
