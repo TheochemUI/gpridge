@@ -229,37 +229,11 @@ double SexpatCF::calculateLogPrior()
                0.5 * sq / s2;
     }
 
-    // Restored from b6b717c9's parent: PriorSqrtt on magnSigma2 +
-    // PriorGaussian on lengthscale, with the log-space Jacobian
-    // corrections (log(magnSigma2) and sum log(lengthScale)) for the
-    // SCG optimiser operating on log-parameters. b6b717c9 zeroed
-    // these out claiming the SCG-side priors were the single source
-    // of regularisation, but bisect (pin-SCG) confirms b6b717c9 is
-    // the second 03_h2co regression: without the kernel-side priors
-    // the SCG-side log-barrier alone is too loose at the data-driven
-    // ceiling (100*Var(y)) and the GP overfits the sparse training.
-    PriorGaussian prior_gaussian;
-    PriorSqrtt prior_sqrtt;
-    double sum_length_scale = 0.;
-    FieldMatrixd magnSigma2_loc;
-    double lp = 0.;
-
-    prior_gaussian.setParameters(prior_parameters_gaussian);
-    prior_sqrtt.setParameters(prior_parameters_sqrtt);
-
-    magnSigma2_loc.resize(1, 1);
-    magnSigma2_loc(0, 0) = magnSigma2;
-
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-        sum_length_scale += std::log(*(lengthScale.data() + n));
-    }
-
-    lp += prior_sqrtt.calculateLogPrior(magnSigma2_loc) +
-          std::log(magnSigma2);
-    lp += prior_gaussian.calculateLogPrior(lengthScale) +
-          sum_length_scale;
-
-    return lp;
+    // Global GP: flat / data-driven kernel priors are zero. The stored
+    // prior parameters remain settable and readable for callers that inspect
+    // configuration, while the NLML objective keeps regularisation in the
+    // SCG barrier/prior terms.
+    return 0.0;
 }
 
 FieldMatrixd SexpatCF::calculateLogPriorGradient()
@@ -291,29 +265,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         return lpg;
     }
 
-    // Restored from b6b717c9's parent: gradient of PriorSqrtt on
-    // magnSigma2 + PriorGaussian on lengthscale, with log-space
-    // Jacobian (+1 on each diagonal -- d/dw [log p(theta(w)) +
-    // log|J|] adds 1 from the Jacobian when w = log(theta)).
-    PriorGaussian prior_gaussian;
-    PriorSqrtt prior_sqrtt;
-    FieldMatrixd lpgs;
-    FieldMatrixd magnSigma2_loc;
-
-    prior_gaussian.setParameters(prior_parameters_gaussian);
-    prior_sqrtt.setParameters(prior_parameters_sqrtt);
-
+    // Global GP gradient mirror: kernel prior contribution is zero
+    // (the principled priors live in SCG.inl; the kernel's flat
+    // PriorGaussian / PriorSqrtt is dropped to avoid double-counting).
     lpg.resize(1, 1 + num_length_scales);
-    magnSigma2_loc.resize(1, 1);
-    magnSigma2_loc(0, 0) = magnSigma2;
-
-    lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
-    lpg(0, 0) = *(lpgs.data()) * magnSigma2 + 1.;
-
-    lpgs = prior_gaussian.calculateLogPriorGradient(lengthScale);
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-        lpg(0, 1 + n) = *(lpgs.data() + n) * *(lengthScale.data() + n) + 1.;
-    }
+    lpg.setZero();
     return lpg;
 }
 
