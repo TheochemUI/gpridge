@@ -241,6 +241,32 @@ def test_gp_oie_gp_prediction_refresh_clears_oracle_evaluated_flag():
     assert "path.image(i).evaluated = false;" in refresh_block
 
 
+def test_gp_oie_phase1_relaxation_restarts_from_initial_or_latest_equal_band():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    setup_block = _between(
+        gpneb_cpp,
+        "auto snapshotPathPositions = [&]()",
+        "for (int outer = 0; outer < config.max_outer_iter; ++outer)",
+    )
+    outer_prefix = _between(
+        gpneb_cpp,
+        "for (int outer = 0; outer < config.max_outer_iter; ++outer)",
+        "Arc-length reparametrization",
+    )
+    inner_exit_block = _between(
+        gpneb_cpp,
+        "for (; inner < configured_inner_limit; ++inner)",
+        "Pick worst image",
+    )
+
+    assert "initial_relaxation_positions" in setup_block
+    assert "latest_equal_positions" in setup_block
+    assert "outer >= config.phase1_min_iter" in outer_prefix
+    assert "restorePathPositions(use_latest_equal" in outer_prefix
+    assert "latest_equal_positions = snapshotPathPositions();" in inner_exit_block
+    assert "have_latest_equal_positions = true;" in inner_exit_block
+
+
 def test_gp_oie_band_force_convergence_does_not_drive_ci_activation():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     convergence_block = _between(
