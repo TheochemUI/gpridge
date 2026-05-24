@@ -56,8 +56,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // damped-Newton steps while still preventing kernel-rank collapse
     // at magnSigma2 ~ 1e3 * Var(y). Lower-bound by log(2.0) so small-
     // variance, in-distribution cases keep the original ceiling.
-    const double y_mean = y.mean();
-    const double y_var = (y.array() - y_mean).square().mean();
+    double y_var = 0.0;
+    if (y.size() > 0) {
+        const double y_mean = y.mean();
+        y_var = (y.array() - y_mean).square().mean();
+    }
     const double y_var_floor = std::max(y_var, 1e-6);
     const double max_log_magnSigma2 = std::max(std::log(2.0),
                                                std::log(100.0 * y_var_floor));
