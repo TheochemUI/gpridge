@@ -907,7 +907,7 @@ private:
     Eigen::Index image_dof_;
 };
 
-TEST(GPNEBTest, VarianceRejectedBandProposalRestoresAcceptedBand)
+TEST(GPNEBTest, TrustRejectedBandProposalRestoresAcceptedBand)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
     accepted << 1.0, -2.0;
@@ -915,21 +915,20 @@ TEST(GPNEBTest, VarianceRejectedBandProposalRestoresAcceptedBand)
     stiffness << 1.0, 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 2);
     objective.setPositions(proposed);
-    auto variance = [&]() {
-        return objective.positions().isApprox(accepted, 1e-12) ? 0.0 : 0.25;
+    auto trusted = [&]() {
+        return objective.positions().isApprox(accepted, 1e-12);
     };
     Eigen::VectorXd rejected_positions;
 
-    EXPECT_FALSE(gpr::neb::detail::acceptVarianceCertifiedProposal(
-        objective, accepted, /*proposed_variance=*/0.25,
-        /*threshold=*/0.05, variance, /*max_bisections=*/0,
+    EXPECT_FALSE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted, /*max_bisections=*/0,
         &rejected_positions));
     ASSERT_EQ(rejected_positions.size(), proposed.size());
     EXPECT_TRUE(rejected_positions.isApprox(proposed, 1e-12));
     EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
 }
 
-TEST(GPNEBTest, VarianceRejectedProposalReportsFailedBisectionPoint)
+TEST(GPNEBTest, TrustRejectedProposalReportsFailedBisectionPoint)
 {
     Eigen::VectorXd accepted(1), proposed(1), stiffness(1);
     accepted << 0.0;
@@ -937,14 +936,13 @@ TEST(GPNEBTest, VarianceRejectedProposalReportsFailedBisectionPoint)
     stiffness << 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 1);
     objective.setPositions(proposed);
-    auto variance = [&]() {
-        return objective.positions().isApprox(accepted, 1e-12) ? 0.0 : 1.0;
+    auto trusted = [&]() {
+        return objective.positions().isApprox(accepted, 1e-12);
     };
     Eigen::VectorXd rejected_positions;
 
-    EXPECT_FALSE(gpr::neb::detail::acceptVarianceCertifiedProposal(
-        objective, accepted, /*proposed_variance=*/1.0,
-        /*threshold=*/0.05, variance, /*max_bisections=*/4,
+    EXPECT_FALSE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted, /*max_bisections=*/4,
         &rejected_positions));
 
     ASSERT_EQ(rejected_positions.size(), 1);
@@ -954,7 +952,7 @@ TEST(GPNEBTest, VarianceRejectedProposalReportsFailedBisectionPoint)
     EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
 }
 
-TEST(GPNEBTest, VarianceCertifiedBandProposalKeepsProposedPositions)
+TEST(GPNEBTest, TrustCertifiedBandProposalKeepsProposedPositions)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
     accepted << 1.0, -2.0;
@@ -962,15 +960,14 @@ TEST(GPNEBTest, VarianceCertifiedBandProposalKeepsProposedPositions)
     stiffness << 1.0, 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 2);
     objective.setPositions(proposed);
-    auto variance = [&]() { return 0.01; };
+    auto trusted = []() { return true; };
 
-    EXPECT_TRUE(gpr::neb::detail::acceptVarianceCertifiedProposal(
-        objective, accepted, /*proposed_variance=*/0.01,
-        /*threshold=*/0.05, variance, /*max_bisections=*/6));
+    EXPECT_TRUE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted, /*max_bisections=*/6));
     EXPECT_TRUE(objective.positions().isApprox(proposed, 1e-12));
 }
 
-TEST(GPNEBTest, VarianceLimitedBandProposalBacktracksAlongStep)
+TEST(GPNEBTest, TrustLimitedBandProposalBacktracksAlongStep)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
     accepted << 0.0, 0.0;
@@ -978,18 +975,19 @@ TEST(GPNEBTest, VarianceLimitedBandProposalBacktracksAlongStep)
     stiffness << 1.0, 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 2);
     objective.setPositions(proposed);
-    auto variance = [&]() { return objective.positions().squaredNorm(); };
+    auto trusted = [&]() {
+        return objective.positions().squaredNorm() <= 0.25;
+    };
 
-    EXPECT_TRUE(gpr::neb::detail::acceptVarianceCertifiedProposal(
-        objective, accepted, /*proposed_variance=*/4.0,
-        /*threshold=*/0.25, variance, /*max_bisections=*/20));
+    EXPECT_TRUE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted, /*max_bisections=*/20));
     EXPECT_GT(objective.positions()(0), 0.0);
     EXPECT_LE(objective.positions().squaredNorm(), 0.25 + 1e-9);
     EXPECT_LT((objective.positions() - proposed).norm(),
               (accepted - proposed).norm());
 }
 
-TEST(GPNEBTest, VarianceCertifiedProposalRequiresTrustCertification)
+TEST(GPNEBTest, TrustCertificationCanRejectProposal)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
     accepted << 0.0, 0.0;
@@ -997,7 +995,6 @@ TEST(GPNEBTest, VarianceCertifiedProposalRequiresTrustCertification)
     stiffness << 1.0, 1.0;
     QuadraticBandObjective objective(accepted, stiffness, 2);
     objective.setPositions(proposed);
-    auto variance = [&]() { return 0.01; };
     bool trust_checked = false;
     auto trusted = [&]() {
         trust_checked = true;
@@ -1005,9 +1002,8 @@ TEST(GPNEBTest, VarianceCertifiedProposalRequiresTrustCertification)
     };
 
     Eigen::VectorXd rejected_positions;
-    EXPECT_FALSE(gpr::neb::detail::acceptVarianceAndTrustCertifiedProposal(
-        objective, accepted, /*proposed_variance=*/0.01,
-        /*threshold=*/0.05, variance, trusted,
+    EXPECT_FALSE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted,
         /*max_bisections=*/0, &rejected_positions));
     EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
     ASSERT_EQ(rejected_positions.size(), proposed.size());

@@ -356,19 +356,10 @@ namespace detail {
 
 class GlobalLBFGSObjective;
 
-[[nodiscard]] bool acceptVarianceCertifiedProposal(
+[[nodiscard]] bool acceptTrustCertifiedProposal(
     GlobalLBFGSObjective& objective,
-    const Eigen::VectorXd& accepted_positions, double proposed_variance,
-    double threshold, const std::function<double()>& variance_at_current,
-    int max_bisections = 12,
-    Eigen::VectorXd* rejected_positions = nullptr);
-
-[[nodiscard]] bool acceptVarianceAndTrustCertifiedProposal(
-    GlobalLBFGSObjective& objective,
-    const Eigen::VectorXd& accepted_positions, double proposed_variance,
-    double threshold, const std::function<double()>& variance_at_current,
-    const std::function<bool()>& trust_at_current,
-    int max_bisections = 12,
+    const Eigen::VectorXd& accepted_positions,
+    const std::function<bool()>& trust_at_current, int max_bisections = 12,
     Eigen::VectorXd* rejected_positions = nullptr);
 
 [[nodiscard]] int selectUnobservedAcquisitionIndex(

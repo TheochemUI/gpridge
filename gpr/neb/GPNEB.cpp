@@ -267,40 +267,19 @@ bool precisionPoolVariance(double global_variance, double local_variance,
     return false;
 }
 
-bool acceptVarianceCertifiedProposal(
+bool acceptTrustCertifiedProposal(
     GlobalLBFGSObjective& objective,
-    const Eigen::VectorXd& accepted_positions, double proposed_variance,
-    double threshold, const std::function<double()>& variance_at_current,
-    int max_bisections, Eigen::VectorXd* rejected_positions)
-{
-    return acceptVarianceAndTrustCertifiedProposal(
-        objective, accepted_positions, proposed_variance, threshold,
-        variance_at_current, {}, max_bisections, rejected_positions);
-}
-
-bool acceptVarianceAndTrustCertifiedProposal(
-    GlobalLBFGSObjective& objective,
-    const Eigen::VectorXd& accepted_positions, double proposed_variance,
-    double threshold, const std::function<double()>& variance_at_current,
     const std::function<bool()>& trust_at_current, int max_bisections,
     Eigen::VectorXd* rejected_positions)
 {
     if (rejected_positions) rejected_positions->resize(0);
-    auto certified = [&](double /*variance*/) {
-        // Inner-loop certifier guards against extrapolation by checking
-        // that every chain image is inside the per-image GP's training
-        // envelope (trust_at_current = EMD-k-nearest distance below the
-        // adaptive trust radius). The legacy variance check
-        // (posteriorVarianceExceedsTolerance) is dropped: at cold start
-        // chain variance is high everywhere, so the variance check
-        // rejects EVERY bisected step, freezing the chain. The user's
-        // design uses per-image local GPs with EMD-bounded
-        // neighborhoods (see Session.h:setImageNeighborhood) to prevent
-        // extrapolation; trust_at_current is the inner-loop boundary
-        // check; absolute chain-wide variance has no role here.
+    auto certified = [&]() {
+        // Inner-loop certification guards against extrapolation by
+        // checking that every chain image is inside the per-image GP
+        // training envelope.
         return !trust_at_current || trust_at_current();
     };
-    if (certified(proposed_variance)) {
+    if (certified()) {
         return true;
     }
     const Eigen::VectorXd proposed_positions = objective.positions();
@@ -309,8 +288,7 @@ bool acceptVarianceAndTrustCertifiedProposal(
             *rejected_positions = positions;
         }
     };
-    if (!variance_at_current ||
-        accepted_positions.size() != proposed_positions.size()) {
+    if (accepted_positions.size() != proposed_positions.size()) {
         recordRejectedPositions(proposed_positions);
         if (accepted_positions.size() == proposed_positions.size()) {
             objective.setPositions(accepted_positions);
@@ -335,8 +313,7 @@ bool acceptVarianceAndTrustCertifiedProposal(
             hi = alpha;
             continue;
         }
-        const double trial_variance = variance_at_current();
-        if (!certified(trial_variance)) {
+        if (!certified()) {
             recordRejectedPositions(trial_positions);
             hi = alpha;
             continue;
@@ -1534,10 +1511,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::vector<double> proposal_per_image_var;
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
-                auto proposalVariance = [&]() {
-                    return probeChainGradientVariance(nullptr).first;
-                };
-                const auto proposed_variance = proposal_variance_probe.first;
                 Eigen::VectorXd rejected_certification_positions;
                 // eon_inner_mode: skip per-step rejection. Matches
                 // eOn LBFGS::step (LBFGS.cpp:144) which always commits
@@ -1546,10 +1519,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // by treating it as if it returned true.
                 const bool certified =
                     config.eon_inner_mode ||
-                    detail::acceptVarianceAndTrustCertifiedProposal(
+                    detail::acceptTrustCertifiedProposal(
                         band_objective, accepted_positions,
-                        proposed_variance, inner_variance_tolerance,
-                        proposalVariance, proposalTrustCertified,
+                        proposalTrustCertified,
                         /*max_bisections=*/12,
                         &rejected_certification_positions);
                 if (!certified) {
