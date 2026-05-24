@@ -117,3 +117,16 @@ def test_inverse_covariance_second_directional_form_is_equivalent():
     )
 
     assert sp.simplify(symbolic - inverse_form) == 0
+
+
+def test_trailing_noise_coordinate_is_log_variance_directional():
+    """C++ trailing noise theta is log(sigma_n^2), not log(sigma_n)."""
+    theta_noise, direction, t = sp.symbols("theta_noise direction t", real=True)
+    sigma2 = sp.exp(theta_noise)
+    sigma2_t = sp.exp(theta_noise + t * direction)
+
+    first = sp.diff(sigma2_t, t).subs(t, 0)
+    second = sp.diff(sigma2_t, t, 2).subs(t, 0)
+
+    assert sp.simplify(first - sigma2 * direction) == 0
+    assert sp.simplify(second - sigma2 * direction**2) == 0

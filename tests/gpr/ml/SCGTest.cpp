@@ -347,6 +347,27 @@ TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
                 10.0 * std::numeric_limits<double>::epsilon());
 }
 
+TEST_F(SCGTest, packInlaHyperparametersPreservesTrailingLaplaceNoise)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta_cov =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    const double noise = 2.5e-6;
+    Eigen::VectorXd theta(theta_cov.size() + 1);
+    theta.head(theta_cov.size()) = theta_cov;
+    theta(theta.size() - 1) = std::log(noise);
+
+    data.model.setParameters(theta);
+
+    const Eigen::VectorXd packed = data.model.packInlaHyperparameters();
+    ASSERT_TRUE(data.model.currentThetaIncludesLikelihoodNoise());
+    ASSERT_EQ(packed.size(), theta.size());
+    EXPECT_TRUE(packed.head(theta_cov.size()).isApprox(theta_cov));
+    EXPECT_DOUBLE_EQ(packed(packed.size() - 1), std::log(noise));
+}
+
 TEST_F(SCGTest, trailingLaplaceNoiseGradientMatchesFiniteDifference)
 {
     ScgFixtureData data;
