@@ -261,10 +261,15 @@ def test_gp_oie_phase1_relaxation_restarts_from_initial_or_latest_equal_band():
 
     assert "initial_relaxation_positions" in setup_block
     assert "latest_equal_positions" in setup_block
+    assert "latest_climb_positions" in setup_block
+    assert "ci_active && have_latest_climb_positions" in outer_prefix
+    assert "ci_active && have_latest_equal_positions" in outer_prefix
     assert "outer >= config.phase1_min_iter" in outer_prefix
     assert "restorePathPositions(use_latest_equal" in outer_prefix
     assert "latest_equal_positions = snapshotPathPositions();" in inner_exit_block
     assert "have_latest_equal_positions = true;" in inner_exit_block
+    assert "latest_climb_positions = snapshotPathPositions();" in inner_exit_block
+    assert "have_latest_climb_positions = true;" in inner_exit_block
 
 
 def test_gp_oie_band_force_convergence_does_not_drive_ci_activation():
