@@ -1820,17 +1820,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (ci_active && ci_image_idx > 0 &&
                     ci_image_idx < path.numImages() - 1) {
                     worst_idx_three_phase = ci_image_idx;
-                } else {
-                    double best =
-                        -std::numeric_limits<double>::infinity();
-                    int chosen = 1;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        if (acquisition_score[i] > best) {
-                            best = acquisition_score[i];
-                            chosen = i;
-                        }
-                    }
-                    worst_idx_three_phase = chosen;
+                } else if (max_var_idx > 0 &&
+                           max_var_idx < path.numImages() - 1) {
+                    // Phase 1: argmax acquisition_score[i] was computed
+                    // above (L1646-1758) and reduced to max_var_idx by
+                    // selectUnobservedAcquisitionIndex (eligibility-
+                    // filtered). With config.acquisition == IMSPE the
+                    // score is the R&W sec. 5.4.2 posterior-variance-
+                    // reduction via calculateChainPosteriorCovariance.
+                    worst_idx_three_phase = max_var_idx;
                 }
             }
             // Acquisition. worst_idx is variance-driven during
