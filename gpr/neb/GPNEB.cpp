@@ -1685,6 +1685,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         chain_pos.row(i - 1) =
                             path.image(i).positions.transpose();
                     }
+                    // Per-image probes earlier this outer iter may have
+                    // switched the ScalapackState's active model away
+                    // from the global GP, leaving its distributed
+                    // Cholesky L at 0x0 (cholesky_distributed pitfall,
+                    // see reference_scalapack_state_pitfalls). Refresh
+                    // the global cache before the IMSPE posterior
+                    // covariance solve to avoid the cache-miss abort.
+                    if (session) {
+                        session->ensureSingletonForGlobal();
+                    }
                     EigenMatrix K_post;
                     gp.calculateChainPosteriorCovariance(chain_pos, K_post);
                     for (int i = 1; i < n_im - 1; ++i) {
