@@ -116,6 +116,7 @@ struct CliArgs {
     gpr::neb::AcquisitionType acquisition =
         gpr::neb::AcquisitionType::IMSPE;   // --acquisition
     bool use_three_phase_picker = true;     // --no-three-phase-picker
+    bool seed_full_chain = true;            // --seed-full-chain
     int evals_per_iter = 1;                 // --oie-evals
     unsigned int seed = 42;                 // --seed
     const char* output = "gpr_neb_out.h5";  // --output
@@ -266,6 +267,10 @@ CliArgs parseCli(int argc, char** argv)
             a.use_three_phase_picker = false;
         else if (std::strcmp(argv[i], "--three-phase-picker") == 0)
             a.use_three_phase_picker = bopt(next("--three-phase-picker"));
+        else if (std::strcmp(argv[i], "--seed-full-chain") == 0)
+            a.seed_full_chain = bopt(next("--seed-full-chain"));
+        else if (std::strcmp(argv[i], "--no-seed-full-chain") == 0)
+            a.seed_full_chain = false;
         else if (std::strcmp(argv[i], "--oie-evals") == 0)
             a.evals_per_iter = std::atoi(next("--oie-evals"));
         else if (std::strcmp(argv[i], "--seed") == 0)
@@ -679,6 +684,7 @@ int main(int argc, char** argv)
     config.use_geometric_spring = cli.use_geometric_spring;
     config.acquisition = cli.acquisition;
     config.use_three_phase_picker = cli.use_three_phase_picker;
+    config.seed_full_chain = cli.seed_full_chain;
     config.evals_per_iter = cli.evals_per_iter;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
