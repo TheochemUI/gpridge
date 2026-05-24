@@ -1311,10 +1311,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const std::vector<Eigen::VectorXd> initial_relaxation_positions =
             snapshotPathPositions();
         std::vector<Eigen::VectorXd> latest_equal_positions;
+        std::vector<Eigen::VectorXd> latest_climb_positions;
         bool have_latest_equal_positions = false;
+        bool have_latest_climb_positions = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            if (!ci_active) {
+            if (ci_active && have_latest_climb_positions) {
+                restorePathPositions(latest_climb_positions);
+                path.enableClimbingImage();
+            } else if (ci_active && have_latest_equal_positions) {
+                restorePathPositions(latest_equal_positions);
+                path.enableClimbingImage();
+            } else if (!ci_active) {
                 const bool use_latest_equal =
                     have_latest_equal_positions &&
                     outer >= config.phase1_min_iter;
@@ -1657,6 +1665,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_inner < effective_inner_conv_tol) {
                 latest_equal_positions = snapshotPathPositions();
                 have_latest_equal_positions = true;
+            }
+            if (ci_active && std::isfinite(max_inner) &&
+                max_inner < effective_inner_conv_tol) {
+                latest_climb_positions = snapshotPathPositions();
+                have_latest_climb_positions = true;
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
