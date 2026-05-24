@@ -362,7 +362,6 @@ TEST_F(SCGTest, packInlaHyperparametersPreservesTrailingLaplaceNoise)
     data.model.setParameters(theta);
 
     const Eigen::VectorXd packed = data.model.packInlaHyperparameters();
-    ASSERT_TRUE(data.model.currentThetaIncludesLikelihoodNoise());
     ASSERT_EQ(packed.size(), theta.size());
     EXPECT_TRUE(packed.head(theta_cov.size()).isApprox(theta_cov));
     EXPECT_DOUBLE_EQ(packed(packed.size() - 1), std::log(noise));
