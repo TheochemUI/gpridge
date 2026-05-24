@@ -288,7 +288,7 @@ def test_gp_oie_inner_relaxation_certifies_gradient_variance():
     assert "variance_probe = probeChainEnergyVariance" in acquisition_block
 
 
-def test_gp_oie_inner_control_certifies_variance_and_trust_without_outer_clip():
+def test_gp_oie_inner_control_certifies_trust_without_outer_clip():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
         gpneb_cpp,
@@ -297,7 +297,7 @@ def test_gp_oie_inner_control_certifies_variance_and_trust_without_outer_clip():
     )
     proposal_helper = _between(
         gpneb_cpp,
-        "bool acceptVarianceCertifiedProposal",
+        "bool acceptTrustCertifiedProposal",
         "double maxBandMotion",
     )
 
@@ -305,8 +305,8 @@ def test_gp_oie_inner_control_certifies_variance_and_trust_without_outer_clip():
     assert "unc_inner_abort" not in inner_block
     assert "probeChainVariance" in inner_block
     assert "proposalTrustCertified" in inner_block
-    assert "acceptVarianceAndTrustCertifiedProposal" in inner_block
-    assert "posteriorVarianceExceedsTolerance" in proposal_helper
+    assert "acceptTrustCertifiedProposal" in inner_block
+    assert "posteriorVarianceExceedsTolerance" not in proposal_helper
     assert "(void)trust_at_current;" not in proposal_helper
     assert "trust_at_current()" in proposal_helper
     assert "clipImageToOuterTrust" in gpneb_cpp
@@ -332,7 +332,7 @@ def test_gp_oie_has_no_cartesian_training_hull_gate():
         assert "Training-hull" not in contents
 
 
-def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
+def test_gp_oie_inner_variance_probe_scores_trust_rejected_proposal():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     inner_block = _between(
         gpneb_cpp,
@@ -345,10 +345,10 @@ def test_gp_oie_inner_variance_probe_certifies_lbfgs_proposal():
         "const Eigen::VectorXd accepted_positions"
     ) < inner_block.index("band_optimizer.step")
     assert inner_block.index("band_optimizer.step") < inner_block.index(
-        "const auto proposed_variance"
+        "const auto proposal_variance_probe"
     )
-    assert "auto proposalVariance" in inner_block
-    assert "acceptVarianceAndTrustCertifiedProposal(" in inner_block
+    assert "auto proposalVariance" not in inner_block
+    assert "acceptTrustCertifiedProposal(" in inner_block
     assert "band_optimizer.reset();" in inner_block
     assert "pre_inner_variance_exceeded" not in inner_block
 
