@@ -539,7 +539,10 @@ TEST_F(AtomicDimerTest,
     initializeDimerForFirstStepTrustTest(dimer, force_tolerance);
 
     gpr::Observation observed_data;
-    appendHarmonicBondObservation(observed_data, 2.9);
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
     setObservedDataAndFitGPR(observed_data);
 
     gpr::Observation probe;
