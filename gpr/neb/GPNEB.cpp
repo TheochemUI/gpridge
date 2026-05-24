@@ -81,21 +81,15 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  double ci_candidate_variance)
 {
     // Adaptive activation (the paper's relative-baseline design). The
-    // climbing image turns on once the latest true (oracle) NEB force
-    // falls below a fraction ci_activation_factor of the initial-path
-    // baseline F0 -- a loosely-relaxed band, not a converged one. A
-    // static absolute threshold does not transfer across systems and,
-    // once fooled by the GP-min trap (GP force ~ 0 while the true force
-    // is large), switches the climbing image on prematurely, latching
-    // it onto whatever image is highest in the unrelaxed band rather
-    // than the one at the saddle.
-    // The user's stated design: "eventually when the true force is low
-    // enough, you start the CI". Only the force-baseline ratio gates
-    // activation; the variance-converged check (legacy) blocks CI
-    // activation under LSLICE+DELTA where chain variance can stay
-    // above unc_convergence indefinitely even as true force drops.
-    // ci_candidate_variance is kept in the signature for callers that
-    // still want it (e.g., shouldEvaluateClimbingImageCandidate).
+    // climbing image turns on once the latest true NEB force falls
+    // below a fraction ci_activation_factor of the initial-path
+    // baseline F0: a loosely-relaxed band, not a converged one. A
+    // static absolute threshold does not transfer across systems and
+    // can switch the climbing image on prematurely, latching it onto
+    // the highest image in the unrelaxed band instead of the saddle.
+    // Variance can request an oracle at the CI candidate through
+    // shouldEvaluateClimbingImageCandidate; it does not block the
+    // force-baseline activation predicate.
     (void)ci_candidate_variance;
     return ciActivationForceGateReady(config, ci_active, outer, true_force,
                                       f0);
@@ -1372,17 +1366,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double max_inner = std::numeric_limits<double>::infinity();
             const double effective_inner_conv_tol =
                 detail::oieGpInnerTolerance(config, smallest_oracle_force);
-            auto refreshGpPath = [&]() {
+            auto refreshGpPath = [&](bool preserve_evaluated) {
                 const int n_im = path.numImages();
                 std::vector<char> local_required(n_im, 0);
                 std::vector<char> global_required(n_im, 0);
                 for (int i = 1; i < n_im - 1; ++i) {
-                    local_required[i] = localEligible(i) ? 1 : 0;
-                    global_required[i] = local_required[i] ? 0 : 1;
+                    const bool needs_prediction =
+                        !(preserve_evaluated && path.image(i).evaluated);
+                    local_required[i] =
+                        needs_prediction && localEligible(i) ? 1 : 0;
+                    global_required[i] =
+                        needs_prediction && !local_required[i] ? 1 : 0;
                 }
                 std::vector<gpr::Observation> global_potential;
                 computeGlobalPotentials(global_required, global_potential);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (preserve_evaluated && path.image(i).evaluated) {
+                        continue;
+                    }
                     if (local_required[i]) {
                         gpr::Observation local_potential = makeProbe(i);
                         {
@@ -1412,6 +1413,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_inner = std::max(max_inner, path.nebForce(i).norm());
                 }
                 return true;
+            };
+            auto refreshAllGpPath = [&]() {
+                return refreshGpPath(/*preserve_evaluated=*/false);
             };
             auto probeChainVariance = [&](std::vector<double>* per_image_var,
                                           const auto& scoreVariance) {
@@ -1477,7 +1481,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 variance);
                         });
             };
-            detail::NEBBandObjective band_objective(path, refreshGpPath);
+            detail::NEBBandObjective band_objective(path, refreshAllGpPath);
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
@@ -2057,6 +2061,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                       reinit_hyperparams);
                 gp.optimize(training_obs);
             }
+            // Force gates use the refit posterior for unevaluated images
+            // while retaining oracle data installed on the accepted band.
+            (void)refreshGpPath(/*preserve_evaluated=*/true);
 
             // ---- Convergence check (Acq. 2: variance + force) -----------
             //
@@ -2240,6 +2247,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     }
     // ------------------------------------------------------------------
     // Standard / AIE / OIE branches.
+    // Allocate a band-L-BFGS chain optimizer once for these branches.
+    // refresh() does NOT touch the GP -- the chain image gradients
+    // come from the oracle (in AIE/Standard via re-evaluate after each
+    // step; in OIE via the worst-image oracle). NEB forces are
+    // recomputed from the stored gradients each refresh.
+    detail::GlobalLBFGSOptions ndl_band_options;
+    ndl_band_options.memory = config.lbfgs_memory;
+    ndl_band_options.inverse_curvature = config.lbfgs_inverse_curvature;
+    ndl_band_options.finite_difference = config.lbfgs_finite_difference;
+    ndl_band_options.auto_scale = config.lbfgs_auto_scale;
+    ndl_band_options.angle_reset = config.lbfgs_angle_reset;
+    ndl_band_options.distance_reset = config.lbfgs_distance_reset;
+    detail::GlobalLBFGSOptimizer ndl_band_optimizer(ndl_band_options);
+    auto ndl_refresh = [&]() {
+        path.computeNEBForces();
+        return true;
+    };
+    detail::NEBBandObjective ndl_band_objective(path, ndl_refresh);
+    const double ndl_band_max_step = config.lbfgs_max_move;
     // ------------------------------------------------------------------
 
     // Main outer loop
@@ -2274,15 +2300,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.enableClimbingImage();
         }
 
-        // Step on the surface (steepest descent along NEB forces)
-        for (int i = 1; i < path.numImages() - 1; ++i) {
-            Eigen::VectorXd step = config.inner_step_size * path.nebForce(i);
-            double step_norm = step.norm();
-            if (step_norm > 0.1) {  // max_move clip
-                step *= 0.1 / step_norm;
-            }
-            path.image(i).positions += step;
-        }
+        // Band L-BFGS step. Same chain optimizer the GP-OIE branch uses
+        // (gpr::neb::detail::GlobalLBFGSOptimizer with Nocedal two-loop
+        // recursion and per-atom maxMove clip), matching eOn/ChemGP's
+        // NEB chain optimization. The previous per-image steepest
+        // descent (step = inner_step_size * nebForce, clipped to 0.1 A)
+        // was a stub: it converged the chain barrier within a few
+        // percent of the true saddle for some cells but never drove
+        // max force below conv_tol in 200 iters.
+        path.computeNEBForces();
+        (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step);
 
         // Re-evaluate based on mode
         switch (config.mode) {
