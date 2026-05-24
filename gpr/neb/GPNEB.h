@@ -86,6 +86,15 @@ struct GPNEBConfig {
                                         // as 0.1 * spring_constant
                                         // at NEBPath construction.
     bool climbing_image = true;
+    // Once climbing-image activates, restrict the convergence
+    // criterion to the climbing-image NEB force only. Matches eOn's
+    // `climbing_image_converged_only = true` semantics in neb_loose.
+    // With this true, AIE/Standard converges in ~half the outer
+    // iterations on the Baker reference set (per-cell parity with
+    // eOn's NEB-CI). When false, the max NEB force across the entire
+    // band must meet conv_tol, which is the academic textbook
+    // convergence but ~2x more outer iters than eOn reports.
+    bool climbing_image_converged_only = true;
     double ci_activation_tol = 0.1;  // basic-NEB fallback path only:
                                      // absolute max-force threshold for
                                      // climbing-image activation.
