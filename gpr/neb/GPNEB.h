@@ -132,7 +132,13 @@ struct GPNEBConfig {
     // auto-softens dense chains. Lets the GP-NEB use significantly
     // more images without the small-spacing + stiff-k explosion.
     bool use_geometric_spring = false;
-    AcquisitionType acquisition = AcquisitionType::ThompsonSampling;
+    AcquisitionType acquisition = AcquisitionType::IMSPE;
+    // Three-phase dispatch (Phase 1: IMSPE pick; Phase 2: CI image;
+    // Phase 3: dimer via outer_iter_hook). When false, falls through
+    // to the legacy cascade (variance / force-targeted / rejected-
+    // proposal). Kept as an escape hatch until the new path is
+    // benchmarked across the full Baker24 sweep.
+    bool use_three_phase_picker = true;
     double ucb_kappa = 1.0;
     int evals_per_iter = 1;    // OIE: images per outer iteration
     bool use_triplet = false;  // evaluate i-1, i, i+1
