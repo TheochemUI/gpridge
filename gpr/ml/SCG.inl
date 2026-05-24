@@ -87,7 +87,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // (the magnSigma2-barrier checks below now short-circuit through
     // an infinite gap, which is the correct behaviour now that the
     // half-Cauchy prior owns the magnSigma2 regularisation).
-    [[maybe_unused]] const double max_log_magnSigma2 =
+    const double max_log_magnSigma2 =
         std::numeric_limits<double>::infinity();
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
 
