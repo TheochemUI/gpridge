@@ -89,10 +89,16 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
     // is large), switches the climbing image on prematurely, latching
     // it onto whatever image is highest in the unrelaxed band rather
     // than the one at the saddle.
+    // The user's stated design: "eventually when the true force is low
+    // enough, you start the CI". Only the force-baseline ratio gates
+    // activation; the variance-converged check (legacy) blocks CI
+    // activation under LSLICE+DELTA where chain variance can stay
+    // above unc_convergence indefinitely even as true force drops.
+    // ci_candidate_variance is kept in the signature for callers that
+    // still want it (e.g., shouldEvaluateClimbingImageCandidate).
+    (void)ci_candidate_variance;
     return ciActivationForceGateReady(config, ci_active, outer, true_force,
-                                      f0) &&
-           posteriorVarianceConverged(ci_candidate_variance,
-                                      config.unc_convergence);
+                                      f0);
 }
 
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
