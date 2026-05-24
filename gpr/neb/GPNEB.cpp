@@ -1379,6 +1379,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         path.image(i).gradient =
                             observationGradient(global_potential[i]);
                     }
+                    path.image(i).evaluated = false;
                     if (!std::isfinite(path.image(i).energy) ||
                         !path.image(i).gradient.allFinite()) {
                         max_inner = std::numeric_limits<double>::infinity();
