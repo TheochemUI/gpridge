@@ -1827,7 +1827,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // extrapolation.
             int worst_idx_three_phase = -1;
             if (config.use_three_phase_picker) {
-                if (ci_active && ci_image_idx > 0 &&
+                if (rejected_proposal_acquisition) {
+                    // Trust certifier rejected the inner step. Oracle
+                    // the bisected geometry so the GP learns about the
+                    // region the chain wants to move into; without this
+                    // axis the chain locks (chain rolled back, GP gains
+                    // no evidence of the proposed region, certifier
+                    // rejects again next iter). The bisection target IS
+                    // chain-wide GP improvement in the user's framing;
+                    // the picker defers to it before the IMSPE / CI
+                    // dispatch.
+                    worst_idx_three_phase =
+                        rejected_proposal_acquisition.image_index;
+                } else if (ci_active && ci_image_idx > 0 &&
                     ci_image_idx < path.numImages() - 1) {
                     worst_idx_three_phase = ci_image_idx;
                 } else if (max_var_idx > 0 &&
