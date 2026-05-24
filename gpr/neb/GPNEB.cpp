@@ -1604,11 +1604,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         proposal_acquisition_score[i] =
                             std::max(variance_margin, trust_margin);
                     }
-                    rejected_proposal_acquisition =
-                        detail::selectRejectedProposalAcquisitionTarget(
-                            acquisition_positions, band_objective.imageDof(),
-                            proposal_acquisition_score, proposal_eligible,
-                            training_obs, acquisition_var_idx);
+                    // Trust certifier rejected the inner step: roll the
+                    // chain back to the last accepted positions, reset
+                    // the L-BFGS history, break out of the inner loop.
+                    // The three-phase picker (Phase 1 IMSPE or Phase 2
+                    // CI) chooses the next oracle target. Do NOT route
+                    // the rejected bisection geometry to the picker --
+                    // that was the parasitic axis that locked the chain
+                    // at a GP-surface local min (rejected_proposal_
+                    // acquisition stays default-constructed).
                     band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
