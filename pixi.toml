@@ -179,6 +179,7 @@ derive-feasible-start = { cmd = "pytest --noconftest python/tests/test_sympy_fea
 derive-kernel-approximations = { cmd = "pytest --noconftest python/tests/test_sympy_kernel_approximations.py -v" }
 derive-kff-contraction = { cmd = "pytest --noconftest python/tests/test_sympy_kff_contraction.py -v" }
 derive-climbing-image-trap-escape = { cmd = "pytest --noconftest python/tests/test_sympy_climbing_image_trap_escape.py -v" }
+derive-gp-oie-state-machine = { cmd = "pytest --noconftest python/tests/test_sympy_gp_oie_state_machine.py -v" }
 
 [feature.proofs.dependencies]
 opam = ">=2.5"

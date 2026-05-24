@@ -81,6 +81,7 @@ point searches on potential energy surfaces.  It provides:
    contributing/index
    contributing/docs
    design/cutlass_rff_kernelinverse
+   design/gp_oie_state_machine
    changelog
 #+end_export
 
