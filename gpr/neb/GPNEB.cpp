@@ -1284,8 +1284,44 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // times f0_baseline (see shouldActivateClimbingImage).
         double f0_baseline = 0.0;
         double last_true_force = std::numeric_limits<double>::infinity();
+        auto snapshotPathPositions = [&]() {
+            std::vector<Eigen::VectorXd> positions(path.numImages());
+            for (int i = 0; i < path.numImages(); ++i) {
+                positions[i] = path.image(i).positions;
+            }
+            return positions;
+        };
+        auto restorePathPositions =
+            [&](const std::vector<Eigen::VectorXd>& positions) {
+                if (positions.size() !=
+                    static_cast<size_t>(path.numImages())) {
+                    return;
+                }
+                for (int i = 0; i < path.numImages(); ++i) {
+                    if (positions[i].size() != path.image(i).positions.size()) {
+                        return;
+                    }
+                }
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    path.image(i).positions = positions[i];
+                    path.image(i).evaluated = false;
+                    path.image(i).is_climbing = false;
+                }
+            };
+        const std::vector<Eigen::VectorXd> initial_relaxation_positions =
+            snapshotPathPositions();
+        std::vector<Eigen::VectorXd> latest_equal_positions;
+        bool have_latest_equal_positions = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            if (!ci_active) {
+                const bool use_latest_equal =
+                    have_latest_equal_positions &&
+                    outer >= config.phase1_min_iter;
+                restorePathPositions(use_latest_equal
+                                         ? latest_equal_positions
+                                         : initial_relaxation_positions);
+            }
             // Arc-length reparametrization: redistributes images
             // uniformly when the band spacing has drifted (e.g. after
             // a sequence of trap-fallback nudges that move only the
@@ -1616,6 +1652,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     band_optimizer.reset();
                     break;
                 }
+            }
+            if (!ci_active && std::isfinite(max_inner) &&
+                max_inner < effective_inner_conv_tol) {
+                latest_equal_positions = snapshotPathPositions();
+                have_latest_equal_positions = true;
             }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
