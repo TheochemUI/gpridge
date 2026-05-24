@@ -34,3 +34,20 @@ def test_standard_neb_force_variance_is_bounded_by_gradient_variance_trace():
     remaining = sp.trigsimp((s1 + s2) - sp.trace(force_cov))
     expected = s1 * sp.cos(theta) ** 2 + s2 * sp.sin(theta) ** 2
     assert sp.trigsimp(remaining - expected) == 0
+
+
+def test_energy_variance_does_not_certify_force_variance():
+    x, xp, ell, sigma2 = sp.symbols("x xp ell sigma2", positive=True)
+    k = sigma2 * sp.exp(-((x - xp) ** 2) / (2 * ell**2))
+
+    k_x0 = k.subs(xp, 0)
+    k_00 = k.subs({x: 0, xp: 0})
+
+    energy_var = sp.simplify(k_00 - k_00 * k_00 / k_00)
+
+    dvar_prior = sp.diff(k, x, xp).subs({x: 0, xp: 0})
+    dcov = sp.diff(k_x0, x).subs(x, 0)
+    gradient_var = sp.simplify(dvar_prior - dcov * dcov / k_00)
+
+    assert energy_var == 0
+    assert gradient_var == sigma2 / ell**2
