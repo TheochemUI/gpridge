@@ -65,23 +65,25 @@ digraph gp_oie {
 The state machine has no path where a rejected trial becomes the accepted
 band.  A rejected trial can only produce an acquisition candidate.
 
-* Symbolic proof obligations
+* Formal control proof
 
-The executable proof obligations live in
-=python/tests/test_sympy_gp_oie_state_machine.py=.
+The executable control proof lives in
+=docs/verification/gp_oie_state_machine.tla= with model configuration in
+=docs/verification/gp_oie_state_machine.cfg=.
 
-| Obligation | SymPy check |
-|------------+-------------|
-| Rejected trials leave the accepted band and accepted residual unchanged. | =test_inner_relaxation_commit_is_the_only_way_to_move_the_accepted_band= |
-| Certified surrogate steps contract a diagonal quadratic residual under the standard step-size condition. | =test_committed_surrogate_step_contracts_a_quadratic_residual= |
-| Oracle data at a rejected proposal does not certify the accepted band. | =test_oracle_at_rejected_proposal_does_not_certify_accepted_band= |
-| A variance rejection creates a boundary acquisition candidate on the proposal segment. | =test_variance_boundary_candidate_is_not_an_accepted_step= |
-| Failed-step acquisition priority is lexicographic, not score-mixed with CI or variance picks. | =test_acquisition_priority_is_lexicographic_not_score_mixed= |
-| Final convergence is a predicate on the accepted-band residual, not candidate residual. | =test_final_convergence_predicate_uses_the_accepted_band_residual= |
+| Obligation | TLA+ invariant |
+|------------+----------------|
+| Failed-step acquisition dominates CI and variance target selection. | =TargetPriority= |
+| Oracle/refit phases do not mutate the accepted band. | =OracleDoesNotMutateAccepted= |
+| Rejected surrogate trials roll back to the pre-trial accepted band. | =RejectedTrialRollback= |
+| Final convergence is certified only from the accepted band. | =ConvergenceUsesAcceptedBand= |
+| Rejection cannot certify final convergence. | =RejectedTrialDoesNotConverge= |
+| MPI ranks have synchronized control metadata after collectives. | =SynchronizedControlState=, =SynchronizedAcceptedBand=, =SynchronizedTrainingState= |
+| Oracle work is domain-decomposed, with one owner for each evaluated slot. | =OracleWorkPartitioned=, =OracleWorkComplete= |
 
-These checks deliberately use a diagonal quadratic surface.  That is the
-smallest exact model that exposes the control-loop invariants without
-making the result depend on a particular kernel implementation.
+This is a transition-system proof.  SymPy remains appropriate for numerical
+identities such as kernel derivatives, variance formulas, and force-reflection
+algebra; it is not the proof vehicle for OIE phase ordering.
 
 * C++ Object Model
 
@@ -218,6 +220,49 @@ class PerImageModelBank {
 The local per-image GP is a model backend, not a controller.  It predicts
 and scores variance for an image; it does not choose the next OIE phase.
 
+* MPI Contract
+
+The OIE controller follows the existing ScaLAPACK/MPI execution model:
+
+- every rank enters the same OIE phase in the same order;
+- target selection produces identical control metadata on every rank;
+- oracle candidate batches are domain-decomposed by rank ownership and
+  reduced back to a complete result vector;
+- GP training, prediction, variance, and posterior-covariance work are handled
+  by the active backend, including ScaLAPACK block-cyclic ownership when that
+  backend is active;
+- rank 0 owns side effects such as summaries and HDF5 writes, not algorithmic
+  state transitions.
+
+The C++ abstraction boundary is SPMD, not a rank-0 controller.
+=OIEController::step= must be called by every rank.  It may use collectives
+through =CollectiveOracle= and =SurrogateModel= implementations, but it cannot
+run target selection or relaxation only on rank 0 unless the selected
+candidate, stop reason, accepted-band metadata, and training append are
+broadcast before any rank enters the next GP collective.
+
+#+begin_src cpp
+class CollectiveOracle {
+ public:
+    std::vector<OracleObservation>
+    evaluate(const std::vector<AcquisitionCandidate>& candidates,
+             const gpr::linalg::MpiContext& ctx);
+};
+
+class DistributedSurrogateModel final : public SurrogateModel {
+ public:
+    void refit(const Observation& training) override;
+    PathPrediction predictPath(const NEBPath& path) override;
+    PathVariance variancePath(const NEBPath& path) override;
+};
+#+end_src
+
+=CollectiveOracle= mirrors =parallelEvaluate=: rank-owned candidate slots call
+the expensive potential, and a collective reduction reconstructs the complete
+energy/gradient result on every rank.  =DistributedSurrogateModel= delegates
+matrix ownership to =GaussianProcessRegression= and the active linear algebra
+backend; it does not gather dense matrices to rank 0 for ScaLAPACK work.
+
 * Cap'n Proto Configuration
 
 The config schema groups OIE concepts rather than emitting unrelated bools:
@@ -327,6 +372,11 @@ observation to the global training set is the only operation that mutates GP
 training data.  If the evaluated candidate differs from the accepted band,
 the accepted band remains unchanged.
 
+Under MPI, oracle evaluation is collective at the batch boundary and
+domain-decomposed at the work boundary.  Each candidate slot has one owner
+rank.  All ranks receive the complete batch result before training data is
+appended or any GP refit begins.
+
 ** Surrogate Relaxation
 
 The relaxer runs global L-BFGS over the concatenated interior band.  Each
@@ -362,7 +412,7 @@ convergence.
 
 The implementation must include:
 
-- SymPy proof tests in =python/tests/test_sympy_gp_oie_state_machine.py=.
+- Apalache/TLA+ verification through =pixi run apalache-gp-oie-state-machine=.
 - C++ unit tests for =BandTransaction= rollback/commit semantics.
 - C++ controller tests for target priority:
   =eval_next_i > eval_next_ci > acquisition=.
@@ -370,6 +420,8 @@ The implementation must include:
   =OIEState::accepted_band=.
 - C++ per-image backend tests proving local models supply prediction and
   variance while the controller owns phase transitions.
+- MPI tests proving OIE oracle work is partitioned by rank ownership while
+  all ranks observe identical accepted-band metadata and training counts.
 - Python parity tests for =OIEStateSnapshot= and trace events through
   nanobind.
 - Baker HCN smoke criteria that reject traces where every logged outer
