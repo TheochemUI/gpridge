@@ -1498,7 +1498,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                if (max_inner < effective_inner_conv_tol) {
+                // Require at least one inner step before the GP-force
+                // early-exit fires. Matches gpr_matlab GP_NEB_OIE.m
+                // line 372: "&& iters > 0". At outer=0 with only 2-3
+                // training rows the GP predicts ~0 gradient everywhere
+                // (no data => prior flat-surface), so max_inner ~ 0
+                // and the loop would exit immediately with the band
+                // unmoved. The "iter > 0" guard forces at least one
+                // L-BFGS step which moves the band into a region where
+                // the next oracle eval is informative.
+                if (inner > 0 && max_inner < effective_inner_conv_tol) {
                     break;
                 }
                 const Eigen::VectorXd accepted_positions =
