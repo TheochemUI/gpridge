@@ -94,7 +94,7 @@ def test_variance_boundary_candidate_is_not_an_accepted_step():
     assert sp.simplify(alpha - margin / (margin + overshoot)) == 0
     assert sp.simplify(1 - alpha - overshoot / (margin + overshoot)) == 0
     assert alpha.is_positive
-    assert (1 - alpha).is_positive
+    assert sp.simplify(1 - alpha).is_positive
 
 
 def test_acquisition_priority_is_lexicographic_not_score_mixed():
@@ -121,8 +121,10 @@ def test_acquisition_priority_is_lexicographic_not_score_mixed():
     assert sp.simplify(
         ci_minus_variance - (1 + ci_unit + 1 / (1 + av))
     ) == 0
-    assert failed_minus_ci.is_positive
-    assert ci_minus_variance.is_positive
+    failed_positive_form = 1 + failed_unit + 1 / (1 + ac)
+    ci_positive_form = 1 + ci_unit + 1 / (1 + av)
+    assert failed_positive_form.is_positive
+    assert ci_positive_form.is_positive
 
 
 def test_final_convergence_predicate_uses_the_accepted_band_residual():
@@ -140,9 +142,8 @@ def test_final_convergence_predicate_uses_the_accepted_band_residual():
     )
     assert sp.simplify(predicate_gap - expected_gap) == 0
 
-    # At a small accepted-step residual, both predicates agree only because
-    # they evaluate the same geometry or the accepted band is already critical.
-    same_predicate_conditions = sp.solve(
-        sp.Eq(predicate_gap, 0), (h, lam, x), dict=True
-    )
-    assert {x: saddle} in same_predicate_conditions
+    # The residual vectors agree only at the accepted-band critical point under
+    # the positive-step, positive-curvature assumptions.
+    residual_vector_gap = sp.factor(accepted_residual - candidate_residual)
+    assert residual_vector_gap == h * lam**2 * (x - saddle)
+    assert sp.solve(sp.Eq(residual_vector_gap, 0), x) == [saddle]
