@@ -179,7 +179,7 @@ def test_ocineb_hook_uses_climbing_neb_force_for_trigger():
     assert "path.image(ci_image_idx).gradient.norm()" not in hook_block
 
 
-def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
+def test_gp_oie_ci_activation_uses_true_relaxed_band_force():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     activation_block = _between(
         gpneb_cpp,
@@ -191,8 +191,6 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
     # the GP-predicted force -- the GP-min trap drives the GP force
     # spuriously low while the true force is still large.
     assert "shouldActivateClimbingImage(" in activation_block
-    assert "const double ci_candidate_variance" in activation_block
-    assert "per_image_var[ci_candidate_idx]" in activation_block
     assert "f0_baseline, ci_candidate_variance)) {" in activation_block
     assert "f0_baseline, max_chain_var" not in activation_block
 
@@ -202,13 +200,34 @@ def test_gp_oie_ci_activation_uses_true_relaxed_band_force_and_variance():
         "bool shouldFlagGpMinTrap",
     )
     # Adaptive threshold: a fraction of the initial-path baseline F0,
-    # gated by posterior variance, never a static absolute tolerance.
+    # never a static absolute tolerance. Variance can request an oracle
+    # at the CI candidate but does not block CI activation.
     assert "config.ci_activation_factor" in activation_predicate
     assert (
         "true_force < config.ci_activation_factor * f0"
         in activation_predicate
     )
-    assert "posteriorVarianceConverged(ci_candidate_variance" in activation_predicate
+    assert "(void)ci_candidate_variance;" in activation_predicate
+    assert "posteriorVarianceConverged(ci_candidate_variance" not in activation_predicate
+
+
+def test_gp_oie_refit_refreshes_unevaluated_images_before_force_gate():
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    post_refit_block = _between(
+        gpneb_cpp,
+        "Drop high-gradient training points before retraining.",
+        "Convergence check (Acq. 2: variance + force)",
+    )
+
+    assert "session->refitGP(reinit_hyperparams);" in post_refit_block
+    assert "gp.optimize(training_obs);" in post_refit_block
+    assert "refreshGpPath(/*preserve_evaluated=*/true)" in post_refit_block
+    assert post_refit_block.index("session->refitGP(reinit_hyperparams);") < (
+        post_refit_block.index("refreshGpPath(/*preserve_evaluated=*/true)")
+    )
+    assert post_refit_block.index("gp.optimize(training_obs);") < (
+        post_refit_block.index("refreshGpPath(/*preserve_evaluated=*/true)")
+    )
 
 
 def test_gp_oie_band_force_convergence_does_not_drive_ci_activation():
@@ -532,7 +551,7 @@ def test_gp_oie_chain_prediction_uses_local_models_without_global_pool():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
     refresh_block = _between(
         gpneb_cpp,
-        "auto refreshGpPath = [&]()",
+        "auto refreshGpPath = [&](bool preserve_evaluated)",
         "auto probeChainVariance = [&](std::vector<double>* per_image_var)",
     )
     variance_block = _between(
