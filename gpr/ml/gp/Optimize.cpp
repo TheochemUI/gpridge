@@ -491,29 +491,13 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
     }
 
-    {
-        Eigen::VectorXd unit_lengthscale(atoms_config.n_pt);
-        unit_lengthscale.setConstant(1.0);
-        aux::Distance distance;
-        FieldMatrixd dist;
-        distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
-                         unit_lengthscale, dist);
-        const double range_x = dist.size() == 0 ? 0.0 : dist.maxCoeff();
-        const double min_lengthscale = std::max(1e-6, range_x * 1e-3);
-        if (parameters_cf.size() > 1) {
-            scg_opt_settings.use_tail_lower_barrier = true;
-            scg_opt_settings.tail_lower_barrier = std::log(min_lengthscale);
-            const double feasible_tail_start = std::log(min_lengthscale * 1.05);
-            parameters_cf.tail(parameters_cf.size() - 1) =
-                parameters_cf.tail(parameters_cf.size() - 1)
-                    .array()
-                    .max(feasible_tail_start);
-        } else {
-            scg_opt_settings.use_tail_lower_barrier = false;
-            scg_opt_settings.tail_lower_barrier =
-                -std::numeric_limits<double>::infinity();
-        }
-    }
+    // Lengthscale regularisation lives in SCG.inl as a half-Student-t(4, 1)
+    // prior on each log-lengthscale. The incremental-jitter Cholesky rescue
+    // path handles non-positive-definite kernels without an additional
+    // interior-point floor.
+    scg_opt_settings.use_tail_lower_barrier = false;
+    scg_opt_settings.tail_lower_barrier =
+        -std::numeric_limits<double>::infinity();
 
     std::visit(
         [&](auto& opt) {
