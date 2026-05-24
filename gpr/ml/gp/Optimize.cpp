@@ -579,7 +579,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 
     if (training_geom_ready) {
         // Install the geometry handle for the SCG/ADAM inner sweep. The
-        // trampoline evaluateEnergyAndGradientFromGeometry reads this
+        // trampoline evaluateEnergyAndGradientViaActiveGeometry reads this
         // through current_training_kernel_geometry_ and forwards every call
         // to evaluateEnergyAndGradientFromGeometry. The guard guarantees
         // the pointer is non-null for the optimize() body, so the
@@ -592,7 +592,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                     opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
                     parameters_cf,
                     &gpr::GaussianProcessRegression::
-                        evaluateEnergyAndGradientFromGeometry,
+                        evaluateEnergyAndGradientViaActiveGeometry,
                     *this, current_barrier_strength);
                 failedOptimizer = _popt.failedOptim;
             },
