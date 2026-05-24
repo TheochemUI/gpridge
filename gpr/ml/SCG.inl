@@ -149,29 +149,6 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             gradient(0) += bayes_prior_weight * (sigma_m_sq / denom - 0.5);
         }
 
-        // 3. Hard log-barrier on log(magnSigma2) (matches commit
-        //    46c7ab73 intent). The half-Cauchy prior centres sigma_m
-        //    on the empirical scale but its Cauchy tail does not
-        //    bound it, so SCG can still drift to magnSigma2 ~ 1e3 *
-        //    Var(y) (kernel-rank collapse, NEB band predictions
-        //    become noise). Interior-point barrier prevents the
-        //    drift: penalty ~ -log(max_log_w - w0) goes to infinity
-        //    at the boundary. The cap is 100 * Var(y) (the original
-        //    OTGPD headroom), lower-bounded at log(2) for low-
-        //    variance / in-distribution cases.
-        const double max_log_magnSigma2 =
-            std::max(std::log(2.0),
-                     std::log(100.0 * std::max(y_var_for_prior, 1e-6)));
-        const double bgap = max_log_magnSigma2 - w0;
-        if (bgap > 1e-9) {
-            energy -= bayes_prior_weight * std::log(bgap);
-            gradient(0) += bayes_prior_weight / bgap;
-        } else {
-            energy = std::numeric_limits<double>::infinity();
-            gradient.setZero();
-            return;
-        }
-
         // Half-Student-t(nu=4, scale=1) prior on each lengthscale,
         // per Koistinen, Asgeirsson, Vehtari, Jonsson 2017 JCP /
         // 2019 JCTC (the GP-dimer / GP-NEB reference). Same
