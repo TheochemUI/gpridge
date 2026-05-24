@@ -1801,6 +1801,38 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
+            // Three-phase acquisition dispatch. Phase 1 (exploration):
+            // pick argmax IMSPE score (the image whose oracle evaluation
+            // maximally reduces summed chain posterior variance, R&W
+            // sec. 5.4.2 via calculateChainPosteriorCovariance). Phase 2
+            // (climbing image): oracle the highest-energy image to drive
+            // saddle convergence. Phase 3 (dimer): handed off via
+            // outer_iter_hook once the dimer reports converged.
+            //
+            // Per-image local GPs inside refreshGpPath deliver inner-loop
+            // prediction; predictAtImage falls back to the global GP when
+            // an image has fewer than min_per_image_n_train neighborhood
+            // rows. EMD k-nearest neighbourhood keeps each bead's
+            // training set close to evaluated points, preventing
+            // extrapolation.
+            int worst_idx_three_phase = -1;
+            if (config.use_three_phase_picker) {
+                if (ci_active && ci_image_idx > 0 &&
+                    ci_image_idx < path.numImages() - 1) {
+                    worst_idx_three_phase = ci_image_idx;
+                } else {
+                    double best =
+                        -std::numeric_limits<double>::infinity();
+                    int chosen = 1;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (acquisition_score[i] > best) {
+                            best = acquisition_score[i];
+                            chosen = i;
+                        }
+                    }
+                    worst_idx_three_phase = chosen;
+                }
+            }
             // Acquisition. worst_idx is variance-driven during
             // exploration and highest-energy driven once the chain is
             // posterior-confident. In the climbing-image phase, a
@@ -1809,7 +1841,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // target.
             int worst_idx;
             int secondary_idx = -1;
-            if (config.eon_inner_mode) {
+            if (worst_idx_three_phase >= 0) {
+                worst_idx = worst_idx_three_phase;
+            } else if (config.eon_inner_mode) {
                 // Match eOn getMaxUncertainty (GPSurrogateJob.cpp:249):
                 // pick argmax_i per_image_var[i] over intermediate
                 // images. Bypass the IMSPE/UCB/triplet/CI-candidate/

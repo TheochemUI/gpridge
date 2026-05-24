@@ -114,7 +114,8 @@ struct CliArgs {
     double sidpp_alpha = 0.33;          // --sidpp-alpha
     bool use_geometric_spring = false;  // --geometric-spring
     gpr::neb::AcquisitionType acquisition =
-        gpr::neb::AcquisitionType::UCB;     // --acquisition
+        gpr::neb::AcquisitionType::IMSPE;   // --acquisition
+    bool use_three_phase_picker = true;     // --no-three-phase-picker
     int evals_per_iter = 1;                 // --oie-evals
     unsigned int seed = 42;                 // --seed
     const char* output = "gpr_neb_out.h5";  // --output
@@ -261,7 +262,11 @@ CliArgs parseCli(int argc, char** argv)
                 a.acquisition = gpr::neb::AcquisitionType::MaxVariance;
             else if (std::strcmp(v, "thompson") == 0)
                 a.acquisition = gpr::neb::AcquisitionType::ThompsonSampling;
-        } else if (std::strcmp(argv[i], "--oie-evals") == 0)
+        } else if (std::strcmp(argv[i], "--no-three-phase-picker") == 0)
+            a.use_three_phase_picker = false;
+        else if (std::strcmp(argv[i], "--three-phase-picker") == 0)
+            a.use_three_phase_picker = bopt(next("--three-phase-picker"));
+        else if (std::strcmp(argv[i], "--oie-evals") == 0)
             a.evals_per_iter = std::atoi(next("--oie-evals"));
         else if (std::strcmp(argv[i], "--seed") == 0)
             a.seed = static_cast<unsigned int>(std::atoi(next("--seed")));
@@ -673,6 +678,7 @@ int main(int argc, char** argv)
     config.sidpp_alpha = cli.sidpp_alpha;
     config.use_geometric_spring = cli.use_geometric_spring;
     config.acquisition = cli.acquisition;
+    config.use_three_phase_picker = cli.use_three_phase_picker;
     config.evals_per_iter = cli.evals_per_iter;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
