@@ -491,12 +491,11 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // semantics: max(log(2), log(100*Var(y))).
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     Eigen::VectorXd old_parameters_cf = parameters_cf;
-    const Eigen::Index n_obs = opt_observation.E.size();
-    const Eigen::Map<const Eigen::VectorXd> y_init(
-        opt_observation.E.data(), n_obs);
-    const double y_mean_init = (n_obs > 0) ? y_init.mean() : 0.0;
+    const double y_mean_init = opt_energy_and_gradient.head(opt_R_indices.size()).mean();
     const double y_var_init =
-        (n_obs > 0) ? (y_init.array() - y_mean_init).square().mean() : 0.0;
+        (opt_energy_and_gradient.head(opt_R_indices.size()).array() - y_mean_init)
+            .square()
+            .mean();
     const double max_log_magnsigma2 =
         std::max(std::log(2.0),
                  std::log(100.0 * std::max(y_var_init, 1e-6)));
