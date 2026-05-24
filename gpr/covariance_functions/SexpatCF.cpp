@@ -229,27 +229,11 @@ double SexpatCF::calculateLogPrior()
                0.5 * sq / s2;
     }
 
-    PriorGaussian prior_gaussian;
-    PriorSqrtt prior_sqrtt;
-    double sum_length_scale = 0.;
-    FieldMatrixd magnSigma2_loc;
-    double lp = 0.;
-
-    prior_gaussian.setParameters(prior_parameters_gaussian);
-    prior_sqrtt.setParameters(prior_parameters_sqrtt);
-
-    magnSigma2_loc.resize(1, 1);
-    magnSigma2_loc(0, 0) = magnSigma2;
-
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-        sum_length_scale += std::log(*(lengthScale.data() + n));
-    }
-
-    lp += prior_sqrtt.calculateLogPrior(magnSigma2_loc) +
-          std::log(magnSigma2);
-    lp += prior_gaussian.calculateLogPrior(lengthScale) + sum_length_scale;
-
-    return lp;
+    // Global GP: flat / data-driven kernel priors are zero. The stored
+    // prior parameters remain settable and readable for callers that inspect
+    // configuration, while the NLML objective keeps regularisation in the
+    // SCG barrier/prior terms.
+    return 0.0;
 }
 
 FieldMatrixd SexpatCF::calculateLogPriorGradient()
@@ -281,25 +265,11 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         return lpg;
     }
 
-    PriorGaussian prior_gaussian;
-    PriorSqrtt prior_sqrtt;
-    FieldMatrixd lpgs;
-    FieldMatrixd magnSigma2_loc;
-
-    prior_gaussian.setParameters(prior_parameters_gaussian);
-    prior_sqrtt.setParameters(prior_parameters_sqrtt);
-
+    // Global GP gradient mirror: kernel prior contribution is zero
+    // (the principled priors live in SCG.inl; the kernel's flat
+    // PriorGaussian / PriorSqrtt is dropped to avoid double-counting).
     lpg.resize(1, 1 + num_length_scales);
-    magnSigma2_loc.resize(1, 1);
-    magnSigma2_loc(0, 0) = magnSigma2;
-
-    lpgs = prior_sqrtt.calculateLogPriorGradient(magnSigma2_loc);
-    lpg(0, 0) = *(lpgs.data()) * magnSigma2 + 1.;
-
-    lpgs = prior_gaussian.calculateLogPriorGradient(lengthScale);
-    for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
-        lpg(0, 1 + n) = *(lpgs.data() + n) * *(lengthScale.data() + n) + 1.;
-    }
+    lpg.setZero();
     return lpg;
 }
 
