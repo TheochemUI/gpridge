@@ -8,6 +8,7 @@
 
 #include "AtomicDimerTest.h"
 
+#include <algorithm>
 #include <limits>
 
 #include "../../gpr/potentials/PotentialWrapper.h"
@@ -76,7 +77,8 @@ void appendHarmonicBondObservation(gpr::Observation& observed_data,
     observed_data.append(obs);
 }
 
-void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer)
+void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer,
+                                          const double force_tolerance = 0.05)
 {
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -84,7 +86,7 @@ void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer)
     params.method_trans.value = "LBFGS_alg";
     params.param_trans.value[0] = 0.1;
     params.param_trans.value[1] = 0.1;
-    params.T_dimer.value = 0.05;
+    params.T_dimer.value = force_tolerance;
     params.T_anglerot_init.value = 0.0873;
     params.T_anglerot_gp.value = 0.01;
     params.initrot_nogp.value = 1;
@@ -190,6 +192,11 @@ void AtomicDimerTest::setObservedDataAndFitGPR(
     dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config, true,
                                         true, true);
     dimer.gpr_model->updateModelWithFullData(dimer.all_obs);
+}
+
+bool AtomicDimerTest::maybeSkipAccurateViaVariance(gpr::Observation& obs)
+{
+    return dimer.maybeSkipAccurateViaVariance(obs);
 }
 
 double AtomicDimerTest::performRotationAndTranslationWithGPR(
@@ -523,6 +530,37 @@ TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
 
     EXPECT_FALSE(isInterAtomicDistanceTooBig(R_new, config.positions, num_es1));
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest,
+       VarianceGateRequiresForceVarianceBelowConvergenceScale)
+{
+    constexpr double force_tolerance = 1e-12;
+    initializeDimerForFirstStepTrustTest(dimer, force_tolerance);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 2.9);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.15;
+
+    gpr::Observation variance_probe = probe;
+    dimer.getGPRModel()->calculateVarianceDispatched(variance_probe);
+    ASSERT_GT(variance_probe.E.size(), 0);
+    ASSERT_GT(variance_probe.G.size(), 0);
+
+    const double energy_var = variance_probe.E.cwiseAbs().maxCoeff();
+    const double force_var_trace = variance_probe.G.cwiseAbs().sum();
+    ASSERT_TRUE(std::isfinite(energy_var));
+    ASSERT_TRUE(std::isfinite(force_var_trace));
+    ASSERT_GT(force_var_trace, force_tolerance * force_tolerance);
+
+    dimer.setVarianceAcceptTau(std::max(2.0 * energy_var, 1e-30));
+    EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0);
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
