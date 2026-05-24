@@ -1052,7 +1052,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     const bool uses_one_image_eval =
         config.mode == NEBMode::OIE || isGpOieMode(config.mode);
 
-    if (!uses_one_image_eval) {
+    // Initial-design: oracle every intermediate image once before the
+    // outer loop. Standard / AIE modes always do this. GP-OIE does it
+    // when config.seed_full_chain is true (ChemGP's gp_neb_oie default,
+    // neb_oie.rs:648-664). Without it the GP starts knowing only the 2
+    // endpoints and any chain-relaxation step is on a path-blind
+    // surrogate; the chain settles into a wrong basin.
+    const bool do_initial_design =
+        !uses_one_image_eval ||
+        (isGpOieMode(config.mode) && config.seed_full_chain);
+
+    if (do_initial_design) {
         std::vector<Eigen::VectorXd> intermediates;
         for (int i = 1; i < path.numImages() - 1; ++i) {
             intermediates.push_back(path.image(i).positions);

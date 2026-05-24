@@ -139,6 +139,14 @@ struct GPNEBConfig {
     // proposal). Kept as an escape hatch until the new path is
     // benchmarked across the full Baker24 sweep.
     bool use_three_phase_picker = true;
+    // Seed the GP with oracle evaluations at every intermediate image
+    // of the initial path (SIDPP/IDPP) before the outer loop starts.
+    // ChemGP's gp_neb_oie does this by default (neb_oie.rs:648-664):
+    // bootstrapping from just 2 endpoints leaves the GP blind to the
+    // path interior, the chain lands in a wrong basin, and no
+    // acquisition recovers. n_im-2 extra oracle calls upfront in
+    // exchange for a path-informed surrogate from iter 0.
+    bool seed_full_chain = true;
     double ucb_kappa = 1.0;
     int evals_per_iter = 1;    // OIE: images per outer iteration
     bool use_triplet = false;  // evaluate i-1, i, i+1
