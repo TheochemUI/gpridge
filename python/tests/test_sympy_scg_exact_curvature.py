@@ -130,3 +130,25 @@ def test_trailing_noise_coordinate_is_log_variance_directional():
 
     assert sp.simplify(first - sigma2 * direction) == 0
     assert sp.simplify(second - sigma2 * direction**2) == 0
+
+
+def test_scg_weakly_informative_prior_derivatives():
+    """Closed forms used by SCG priors match symbolic differentiation."""
+    w, nu, s2, a2 = sp.symbols("w nu s2 a2", positive=True, real=True)
+    sigma_m_sq = sp.exp(w)
+    half_cauchy = sp.log(1 + sigma_m_sq / a2) - sp.Rational(1, 2) * w
+
+    half_cauchy_grad = sigma_m_sq / (a2 + sigma_m_sq) - sp.Rational(1, 2)
+    half_cauchy_curv = a2 * sigma_m_sq / (a2 + sigma_m_sq) ** 2
+    assert sp.simplify(sp.diff(half_cauchy, w) - half_cauchy_grad) == 0
+    assert sp.simplify(sp.diff(half_cauchy, w, 2) - half_cauchy_curv) == 0
+
+    ell_sq = sp.exp(2 * w)
+    student_norm = sp.Rational(1, 2) * (nu + 1)
+    half_student = student_norm * sp.log(1 + ell_sq / (nu * s2)) - w
+    half_student_grad = 2 * student_norm * ell_sq / (nu * s2 + ell_sq) - 1
+    half_student_curv = (
+        4 * nu * student_norm * s2 * ell_sq / (nu * s2 + ell_sq) ** 2
+    )
+    assert sp.simplify(sp.diff(half_student, w) - half_student_grad) == 0
+    assert sp.simplify(sp.diff(half_student, w, 2) - half_student_curv) == 0

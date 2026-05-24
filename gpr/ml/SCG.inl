@@ -48,7 +48,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    // --- Lambda wrapper for adaptive barriers ---
+    // --- Lambda wrapper for priors and adaptive barriers ---
     //
     // Data-driven ceiling on log(magnSigma2): tie the barrier to the
     // empirical target variance so it scales with the actual signal
@@ -56,8 +56,9 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     // damped-Newton steps while still preventing kernel-rank collapse
     // at magnSigma2 ~ 1e3 * Var(y). Lower-bound by log(2.0) so small-
     // variance, in-distribution cases keep the original ceiling.
+    const bool use_magn_ceiling = y.size() > 0;
     double y_var = 0.0;
-    if (y.size() > 0) {
+    if (use_magn_ceiling) {
         const double y_mean = y.mean();
         y_var = (y.array() - y_mean).square().mean();
     }
@@ -65,13 +66,18 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const double max_log_magnSigma2 = std::max(std::log(2.0),
                                                std::log(100.0 * y_var_floor));
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
+    const double bayes_prior_weight = barrier_strength;
+    constexpr double half_cauchy_A_sq = 2.0;
+    constexpr double student_t_nu = 4.0;
+    constexpr double student_t_sigma_sq = 1.0;
+    constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);
     if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
-    if (settings.common.report_level >= 1)
+    if (settings.common.report_level >= 1 && use_magn_ceiling)
         log_man << "Barrier at " << max_log_magnSigma2 << "\n";
 
-    // This lambda calls the original objective function and applies the barrier
-    // penalty.
+    // This lambda calls the original objective function and applies the smooth
+    // weakly-informative priors and interior-point barriers.
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy, Eigen::VectorXd& gradient) {
         // 1. Call the original function to get the base energy and gradient
@@ -96,22 +102,41 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             return;
         }
 
-        // 2. Apply the barrier penalty
-        const double boundary_gap = max_log_magnSigma2 - w_current(0);
+        const double sigma_m_sq = std::exp(w_current(0));
+        const double denom = half_cauchy_A_sq + sigma_m_sq;
+        if (denom > 0.0) {
+            energy += bayes_prior_weight *
+                      (std::log1p(sigma_m_sq / half_cauchy_A_sq) -
+                       0.5 * w_current(0));
+            gradient(0) += bayes_prior_weight *
+                           (sigma_m_sq / denom - 0.5);
+        }
 
-        if (boundary_gap <= 1e-9) {  // Use a small tolerance
-            // Hit or crossed the boundary. This is an invalid state for the
-            // optimizer.
-            energy = std::numeric_limits<double>::infinity();
-            // if (settings.report_level >= 2)
-            //     log_man << "Invalid, hit barrier\n";
-        } else {
-            // Add the barrier's contribution to the energy and gradient
-            energy -= barrier_strength * std::log(boundary_gap);
-            gradient(0) += barrier_strength / boundary_gap;
-            // if (settings.report_level >= 2)
-            //     log_man << "Barrier contribution (-e,g) " << energy << ", "
-            //             << gradient(0) << "\n";
+        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+            const double ell_sq = std::exp(2.0 * w_current(i));
+            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
+            if (denom_ls > 0.0) {
+                energy += bayes_prior_weight *
+                          (student_t_norm *
+                               std::log1p(
+                                   ell_sq /
+                                   (student_t_nu * student_t_sigma_sq)) -
+                           w_current(i));
+                gradient(i) += bayes_prior_weight *
+                               ((2.0 * student_t_norm) * ell_sq / denom_ls -
+                                1.0);
+            }
+        }
+
+        if (use_magn_ceiling) {
+            const double boundary_gap = max_log_magnSigma2 - w_current(0);
+
+            if (boundary_gap <= 1e-9) {
+                energy = std::numeric_limits<double>::infinity();
+            } else {
+                energy -= barrier_strength * std::log(boundary_gap);
+                gradient(0) += barrier_strength / boundary_gap;
+            }
         }
 
         if (!std::isfinite(energy)) return;
@@ -134,7 +159,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
         if (settings.common.report_level < 1) return;
 
-        if (trial(0) >= max_log_magnSigma2 - 1e-9) {
+        if (use_magn_ceiling && trial(0) >= max_log_magnSigma2 - 1e-9) {
             log_man << " Warning! Proposed SCG step crossed the "
                        "log(magnSigma2) barrier; increasing lambda and "
                        "retrying\n";
@@ -190,11 +215,35 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
 
-            const double boundary_gap = max_log_magnSigma2 - w(0);
+            const double sigma_m_sq_step = std::exp(w(0));
+            const double denom_step = half_cauchy_A_sq + sigma_m_sq_step;
+            const double half_cauchy_curv =
+                denom_step > 0.0 ? half_cauchy_A_sq * sigma_m_sq_step /
+                                       (denom_step * denom_step)
+                                 : 0.0;
             double barrier_curvature =
-                boundary_gap > 1e-9 ? barrier_strength * p(0) * p(0) /
-                                          (boundary_gap * boundary_gap)
-                                    : std::numeric_limits<double>::infinity();
+                bayes_prior_weight * half_cauchy_curv * p(0) * p(0);
+            for (Eigen::Index i = 1; i < w.size(); ++i) {
+                const double ell_sq_step = std::exp(2.0 * w(i));
+                const double denom_ls_step =
+                    student_t_nu * student_t_sigma_sq + ell_sq_step;
+                if (denom_ls_step > 0.0) {
+                    const double ls_curv =
+                        4.0 * student_t_nu * student_t_norm *
+                        student_t_sigma_sq * ell_sq_step /
+                        (denom_ls_step * denom_ls_step);
+                    barrier_curvature +=
+                        bayes_prior_weight * ls_curv * p(i) * p(i);
+                }
+            }
+            if (use_magn_ceiling) {
+                const double boundary_gap = max_log_magnSigma2 - w(0);
+                barrier_curvature +=
+                    boundary_gap > 1e-9
+                        ? barrier_strength * p(0) * p(0) /
+                              (boundary_gap * boundary_gap)
+                        : std::numeric_limits<double>::infinity();
+            }
             if (settings.use_tail_lower_barrier && w.size() > 1) {
                 for (Eigen::Index i = 1; i < w.size(); ++i) {
                     const double gap = w(i) - settings.tail_lower_barrier;
