@@ -48,48 +48,24 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
     [[maybe_unused]] uint8_t exit_code = 0;
 
-    // --- Half-Cauchy(0, A) prior on the kernel signal std sigma_m ---
+    // --- Lambda wrapper for adaptive barriers ---
     //
-    // Reference: Gelman (2006) Bayesian Analysis 1(3), 515-534;
-    // Polson & Scott (2012) Bayesian Analysis 7(4), 887-902. The
-    // half-Cauchy is the standard weakly-informative prior on a
-    // top-level variance-component scale: a broad peak at zero, a
-    // gentle tail so the data dominates when the likelihood is
-    // strong, no degeneracy near sigma -> 0 (unlike inverse-gamma)
-    // and no hard cliff (unlike the interior-point log-barrier the
-    // earlier code used at log(magnSigma2) = log(2.0)).
-    //
-    // SCG optimises w = log(magnSigma2), so we add the prior in that
-    // parameterisation. Let sigma_m = exp(w/2), so
-    //
-    //   log p(sigma_m | A) = log(2/(pi A)) - log(1 + sigma_m^2 / A^2)
-    //
-    // Change of variable sigma_m -> w adds the Jacobian
-    // log|d sigma_m / d w| = w/2 - log(2). Dropping constants, the
-    // contribution to the NLML objective (which SCG minimises) is
-    //
-    //   nlml_prior(w) = log(1 + sigma_m^2 / A^2) - w/2
-    //   d nlml_prior / dw = sigma_m^2 / (A^2 + sigma_m^2) - 1/2
-    //
-    // A = sqrt(2) matches the implicit ceiling of the prior
-    // log-barrier (sigma_m^2 <= 2), keeping the OTGPD / Koistinen
-    // GP-dimer / CatLearn-style amplitude regime but as a smooth
-    // additive log-prior rather than an interior-point wall.
-    const double half_cauchy_A_sq = 2.0;
-    if (settings.common.report_level >= 1)
-        log_man << "Half-Cauchy prior on sigma_m: A^2 = "
-                << half_cauchy_A_sq << "\n";
-    // The lengthscale-lower-barrier path (~use_tail_lower_barrier~)
-    // still uses an interior-point penalty -- a hard floor on
-    // log(lengthscale) is the appropriate shape there to keep the
-    // kernel from collapsing to a delta. Keep the existing
-    // ~barrier_strength~ and a sentinel ~max_log_magnSigma2 = +inf~
-    // (the magnSigma2-barrier checks below now short-circuit through
-    // an infinite gap, which is the correct behaviour now that the
-    // half-Cauchy prior owns the magnSigma2 regularisation).
-    const double max_log_magnSigma2 =
-        std::numeric_limits<double>::infinity();
+    // Data-driven ceiling on log(magnSigma2): tie the barrier to the
+    // empirical target variance so it scales with the actual signal
+    // (Rasmussen-Williams sec. 5.4.1). c=100 leaves headroom for
+    // damped-Newton steps while still preventing kernel-rank collapse
+    // at magnSigma2 ~ 1e3 * Var(y). Lower-bound by log(2.0) so small-
+    // variance, in-distribution cases keep the original ceiling.
+    const double y_mean = y.mean();
+    const double y_var = (y.array() - y_mean).square().mean();
+    const double y_var_floor = std::max(y_var, 1e-6);
+    const double max_log_magnSigma2 = std::max(std::log(2.0),
+                                               std::log(100.0 * y_var_floor));
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
+    if (settings.common.report_level >= 1)
+        log_man << "Effective barrier strength " << barrier_strength << "\n";
+    if (settings.common.report_level >= 1)
+        log_man << "Barrier at " << max_log_magnSigma2 << "\n";
 
     // This lambda calls the original objective function and applies the barrier
     // penalty.
@@ -117,49 +93,22 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             return;
         }
 
-        // 2. Add half-Cauchy(0, A) log-prior on sigma_m (negative log
-        //    density on w = log(sigma_m^2)):
-        //      nlml_prior   = log(1 + sigma_m^2 / A^2) - w/2
-        //      d/dw         = sigma_m^2 / (A^2 + sigma_m^2) - 1/2
-        //    The prior is smooth, always finite, never blocks SCG, and
-        //    asymptotically ~ 1/sigma_m so the likelihood dominates
-        //    when the data justify large amplitudes.
-        const double w0 = w_current(0);
-        const double sigma_m_sq = std::exp(w0);
-        const double denom = half_cauchy_A_sq + sigma_m_sq;
-        if (denom > 0.0) {
-            energy += std::log1p(sigma_m_sq / half_cauchy_A_sq) - 0.5 * w0;
-            gradient(0) += sigma_m_sq / denom - 0.5;
-        }
+        // 2. Apply the barrier penalty
+        const double boundary_gap = max_log_magnSigma2 - w_current(0);
 
-        // Half-Student-t(nu=4, scale=1) prior on each lengthscale,
-        // per Koistinen, Asgeirsson, Vehtari, Jonsson 2017 JCP /
-        // 2019 JCTC (the GP-dimer / GP-NEB reference). Same
-        // weakly-informative shape as the half-Cauchy on sigma_m
-        // (broad peak at 0, gentle tail) but with finite second
-        // moment. Negative log-prior on w_i = log(lengthscale_i):
-        //   nlml_prior(w_i)   = (5/2) * log1p(ell_i^2 / 4) - w_i
-        //   d/dw_i            = 5 * ell_i^2 / (4 + ell_i^2) - 1
-        //   d^2/dw_i^2        = 40 * ell_i^2 / (4 + ell_i^2)^2
-        // The kernel's PriorGaussian on lengthscale (set by
-        // setHyperparameters) is independent and additive; it
-        // remains the data-driven seed but with the priors here
-        // taking over the regularisation through SCG.
-        constexpr double student_t_nu = 4.0;
-        constexpr double student_t_sigma_sq = 1.0;
-        const double student_t_norm = 0.5 * (student_t_nu + 1.0);
-        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-            const double wi = w_current(i);
-            const double ell_sq = std::exp(2.0 * wi);
-            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
-            if (denom_ls > 0.0) {
-                energy += student_t_norm *
-                              std::log1p(ell_sq /
-                                         (student_t_nu * student_t_sigma_sq)) -
-                          wi;
-                gradient(i) +=
-                    (2.0 * student_t_norm) * ell_sq / denom_ls - 1.0;
-            }
+        if (boundary_gap <= 1e-9) {  // Use a small tolerance
+            // Hit or crossed the boundary. This is an invalid state for the
+            // optimizer.
+            energy = std::numeric_limits<double>::infinity();
+            // if (settings.report_level >= 2)
+            //     log_man << "Invalid, hit barrier\n";
+        } else {
+            // Add the barrier's contribution to the energy and gradient
+            energy -= barrier_strength * std::log(boundary_gap);
+            gradient(0) += barrier_strength / boundary_gap;
+            // if (settings.report_level >= 2)
+            //     log_man << "Barrier contribution (-e,g) " << energy << ", "
+            //             << gradient(0) << "\n";
         }
 
         if (!std::isfinite(energy)) return;
@@ -182,10 +131,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
         if (settings.common.report_level < 1) return;
 
-        // Half-Cauchy prior on sigma_m has no hard boundary; the
-        // only way SCG can hit a non-finite GP objective via w(0) is
-        // a non-PD covariance at very large magnSigma2, which the
-        // lambda-retry path handles below.
+        if (trial(0) >= max_log_magnSigma2 - 1e-9) {
+            log_man << " Warning! Proposed SCG step crossed the "
+                       "log(magnSigma2) barrier; increasing lambda and "
+                       "retrying\n";
+            return;
+        }
 
         if (settings.use_tail_lower_barrier && trial.size() > 1) {
             for (Eigen::Index i = 1; i < trial.size(); ++i) {
@@ -236,40 +187,11 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 break;
             }
 
-            // Bayesian-prior curvature contribution to the SCG step.
-            //
-            // Half-Cauchy(0, A) on sigma_m, w(0) = log(magnSigma2):
-            //   d^2/dw^2 nlml_prior = (A^2 sigma_m^2) / (A^2 + sigma_m^2)^2
-            //
-            // Half-Student-t(nu=4, sigma=1) on each lengthscale,
-            // w(i) = log(lengthscale_i):
-            //   d^2/dw_i^2 nlml_prior = 40 ell_i^2 / (4 + ell_i^2)^2
-            //
-            // Combined per-dimension curvatures are folded into the
-            // SCG quadratic-model curvature via the directional
-            // step vector p (sum over dims of curv_d * p_d^2). Always
-            // finite and non-negative.
-            const double w0 = w(0);
-            const double sigma_m_sq_step = std::exp(w0);
-            const double denom_step =
-                half_cauchy_A_sq + sigma_m_sq_step;
-            const double half_cauchy_curv =
-                denom_step > 0.0
-                    ? half_cauchy_A_sq * sigma_m_sq_step /
-                          (denom_step * denom_step)
-                    : 0.0;
-            double barrier_curvature = half_cauchy_curv * p(0) * p(0);
-            for (Eigen::Index i = 1; i < w.size(); ++i) {
-                const double wi = w(i);
-                const double ell_sq_step = std::exp(2.0 * wi);
-                const double denom_ls_step = 4.0 + ell_sq_step;
-                if (denom_ls_step > 0.0) {
-                    const double ls_curv =
-                        40.0 * ell_sq_step /
-                        (denom_ls_step * denom_ls_step);
-                    barrier_curvature += ls_curv * p(i) * p(i);
-                }
-            }
+            const double boundary_gap = max_log_magnSigma2 - w(0);
+            double barrier_curvature =
+                boundary_gap > 1e-9 ? barrier_strength * p(0) * p(0) /
+                                          (boundary_gap * boundary_gap)
+                                    : std::numeric_limits<double>::infinity();
             if (settings.use_tail_lower_barrier && w.size() > 1) {
                 for (Eigen::Index i = 1; i < w.size(); ++i) {
                     const double gap = w(i) - settings.tail_lower_barrier;
