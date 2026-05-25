@@ -22,6 +22,19 @@ Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
                                  const std::deque<double>& rho_hist,
                                  const Eigen::VectorXd& force, double H0)
 {
+    return twoLoopRecursion(
+        s_hist, y_hist, rho_hist, force,
+        [H0](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+            return H0 * v;
+        });
+}
+
+Eigen::VectorXd twoLoopRecursion(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& apply_H0)
+{
     const std::size_t m = s_hist.size();
     Eigen::VectorXd q = -force;
     std::vector<double> alpha(m, 0.0);
@@ -30,7 +43,7 @@ Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
         alpha[k] = rho_hist[k] * s_hist[k].dot(q);
         q -= alpha[k] * y_hist[k];
     }
-    Eigen::VectorXd z = H0 * q;
+    Eigen::VectorXd z = apply_H0(q);
     for (std::size_t i = 0; i < m; ++i) {
         const double beta = rho_hist[i] * y_hist[i].dot(z);
         z += s_hist[i] * (alpha[i] - beta);
