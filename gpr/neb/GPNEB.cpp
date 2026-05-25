@@ -12,8 +12,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <random>
 #include <utility>
 
@@ -646,8 +648,51 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
     // Shared Nocedal two-loop recursion -- one kernel, one DRY home.
     // The dimer rotation + translation call into the same
     // gpr::optim::twoLoopRecursion via LBFGS::execute.
-    const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
-        s_history_, y_history_, rho_history_, force, H0);
+    //
+    // Sketched L-BFGS (Gower-Richtarik 2015 sketch-and-project view):
+    // when sketch_history > 0 and < |s_history_|, uniformly sub-sample
+    // sketch_history pairs from the history and call the kernel on
+    // the sketched deques. Equivalent to a {0,1}-sketch matrix
+    // selecting which curvature pairs participate in the H_k apply.
+    // The sketch RNG (splitmix64) is seeded once from sketch_seed on
+    // the first call. When sketch_history == 0 or >= history size,
+    // this is a no-op and the standard full-history L-BFGS runs.
+    const int k_sketch = options_.sketch_history;
+    Eigen::VectorXd z;
+    if (k_sketch > 0 && k_sketch < static_cast<int>(s_history_.size())) {
+        if (sketch_rng_state_ == 0) {
+            sketch_rng_state_ =
+                options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL;
+        }
+        const std::size_t m = s_history_.size();
+        std::vector<std::size_t> idx(m);
+        std::iota(idx.begin(), idx.end(), std::size_t{0});
+        // Fisher-Yates partial shuffle using splitmix64.
+        for (std::size_t i = 0; i < static_cast<std::size_t>(k_sketch); ++i) {
+            sketch_rng_state_ += 0x9E3779B97F4A7C15ULL;
+            uint64_t z64 = sketch_rng_state_;
+            z64 = (z64 ^ (z64 >> 30)) * 0xBF58476D1CE4E5B9ULL;
+            z64 = (z64 ^ (z64 >> 27)) * 0x94D049BB133111EBULL;
+            z64 = z64 ^ (z64 >> 31);
+            const std::size_t pick = i + (z64 % (m - i));
+            std::swap(idx[i], idx[pick]);
+        }
+        // Sketched pairs must remain in original (chronological) order
+        // so the two-loop's most-recent-first / oldest-first iteration
+        // semantics stay correct after sub-sampling.
+        std::sort(idx.begin(), idx.begin() + k_sketch);
+        std::deque<Eigen::VectorXd> s_sk, y_sk;
+        std::deque<double> rho_sk;
+        for (int i = 0; i < k_sketch; ++i) {
+            s_sk.push_back(s_history_[idx[i]]);
+            y_sk.push_back(y_history_[idx[i]]);
+            rho_sk.push_back(rho_history_[idx[i]]);
+        }
+        z = gpr::optim::twoLoopRecursion(s_sk, y_sk, rho_sk, force, H0);
+    } else {
+        z = gpr::optim::twoLoopRecursion(
+            s_history_, y_history_, rho_history_, force, H0);
+    }
 
     const Eigen::VectorXd proposed = -z;
     if (objective.maxMotion(proposed) >= max_move &&
@@ -1254,6 +1299,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.auto_scale = config.lbfgs_auto_scale;
         band_options.angle_reset = config.lbfgs_angle_reset;
         band_options.distance_reset = config.lbfgs_distance_reset;
+        band_options.sketch_history = config.lbfgs_sketch_history;
+        band_options.sketch_seed = config.lbfgs_sketch_seed;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
         const double band_max_step = config.lbfgs_max_move;
 
@@ -2287,6 +2334,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.auto_scale = config.lbfgs_auto_scale;
     ndl_band_options.angle_reset = config.lbfgs_angle_reset;
     ndl_band_options.distance_reset = config.lbfgs_distance_reset;
+    ndl_band_options.sketch_history = config.lbfgs_sketch_history;
+    ndl_band_options.sketch_seed = config.lbfgs_sketch_seed;
     detail::GlobalLBFGSOptimizer ndl_band_optimizer(ndl_band_options);
     auto ndl_refresh = [&]() {
         path.computeNEBForces();

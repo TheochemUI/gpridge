@@ -26,6 +26,7 @@
 #include <Eigen/Dense>
 #include <deque>
 #include <functional>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -203,6 +204,24 @@ struct GPNEBConfig {
     bool lbfgs_auto_scale = true;
     bool lbfgs_angle_reset = true;
     bool lbfgs_distance_reset = true;
+
+    // Sketched L-BFGS history sub-sampling. Gower-Richtarik (2015)
+    // sketch-and-project view: at each two-loop call, sub-sample
+    // m_sketch < memory pairs from the curvature history uniformly at
+    // random, build the inverse-Hessian apply from the sketched subset
+    // only. Equivalent to a {0,1}-sketch matrix S_k with m_sketch
+    // unit-rows selecting which (s_i, y_i) participate.
+    //
+    // 0 (default) disables sketching and uses the full history (=
+    // standard L-BFGS). Values in [1, memory) activate sketching. The
+    // RNG is seeded once via lbfgs_sketch_seed.
+    //
+    // Use case: post-CI-activation runs where the L-BFGS history
+    // contains stale pairs from before the gradient field
+    // discontinuously changed. Random refresh decontaminates the H
+    // approximation probabilistically; cheaper than a full reset.
+    int lbfgs_sketch_history = 0;
+    uint64_t lbfgs_sketch_seed = 1;
 
     // ---- Path reparametrization ----------------------------------
     // Redistributes interior images uniformly along arc length. Two
@@ -408,6 +427,12 @@ struct GlobalLBFGSOptions {
     bool auto_scale = true;
     bool angle_reset = true;
     bool distance_reset = true;
+    // Sketched L-BFGS history sub-sampling (Gower-Richtarik 2015
+    // sketch-and-project view). 0 = use full history (standard
+    // L-BFGS). 1 <= k < memory selects k pairs uniformly at random
+    // per two-loop call.
+    int sketch_history = 0;
+    uint64_t sketch_seed = 1;
 };
 
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
@@ -487,6 +512,7 @@ private:
     Eigen::VectorXd f_prev_;
     double last_curvature_dot_ = 0.0;
     bool max_move_warned_ = false;
+    uint64_t sketch_rng_state_ = 0;  // splitmix64 state; 0 = uninitialized
 };
 
 }  // namespace detail
