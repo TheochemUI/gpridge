@@ -1,0 +1,248 @@
+#!/usr/bin/env python
+"""
+validate_saddle.py -- decide whether a geometry is a first-order saddle.
+
+Computes the mass-weighted Hessian via central finite differences against a
+metatomic potential, projects out the 5 (linear) or 6 (non-linear) rigid
+translation+rotation modes that sit at zero frequency for a free molecule
+(Wilson F G construction + Eckart axes), diagonalizes, and reports the
+surviving mode spectrum + the imaginary-frequency count.
+
+A proper transition state has exactly one imaginary mode after projection.
+Zero modes indicate the geometry is a minimum (or higher-order saddle if
+>1 imaginary).
+
+The optional --irc-step branch performs a minimum-mode-displaced
+relaxation rather than a true Page-McIver IRC: it perturbs by +/- the
+imaginary mode (Angstrom) and runs L-BFGS to the nearest minimum on
+each side, which is sufficient to confirm that the saddle connects the
+expected reactant and product basins. For a full mass-weighted IRC use
+ORCA's Morokuma / extended-Morokuma driver (see references).
+
+References (all DOIs validated via ookcite, 2026-05-25):
+    - Wilson EB Jr, Decius JC, Cross PC. "Molecular Vibrations". Dover,
+      reprint 1980 (original McGraw-Hill 1955). ISBN 9780486639413.
+      F-G matrix / mass-weighted normal-mode analysis.
+    - Eckart C. "Some Studies Concerning Rotating Axes and Polyatomic
+      Molecules". Phys. Rev. 47, 552 (1935). doi:10.1103/PhysRev.47.552.
+      Eckart conditions; basis used here for the trans+rot projection.
+    - Henkelman G, Uberuaga BP, Jonsson H. "A climbing image nudged
+      elastic band method...". J. Chem. Phys. 113, 9901 (2000).
+      doi:10.1063/1.1329672. CI-NEB context that produces the chain
+      whose max image is fed to this validator.
+    - Henkelman G, Jonsson H. "Improved tangent estimate in the nudged
+      elastic band method...". J. Chem. Phys. 113, 9978 (2000).
+      doi:10.1063/1.1323224. Tangent definition used by the gpr_optim
+      chain producing the candidate saddle.
+    - Page M, McIver JW Jr. "On evaluating the reaction path
+      Hamiltonian". J. Chem. Phys. 88, 922 (1988).
+      doi:10.1063/1.454172. Reference algorithm if a mass-weighted IRC
+      is required instead of the cheap LBFGS roll-down implemented here.
+    - Ishida K, Morokuma K, Komornicki A. "The intrinsic reaction
+      coordinate...". J. Chem. Phys. 66, 2153 (1977).
+      doi:10.1063/1.434152. Original IRC formulation; ORCA's
+      main_driver_irc.cpp implements Morokuma + extended Morokuma.
+
+Inputs:
+    --geometry      ASE-readable file (.con, .xyz, .traj, ...)
+    --model         metatomic .pt model path
+    --displacement  per-atom Cartesian step for FD Hessian (default 0.01 A)
+    --freq-tol      threshold below which a frequency is treated as zero
+                    (default 50 cm^-1, generous for free-molecule rigid modes)
+    --json          write a JSON report to this path (in addition to stdout)
+    --irc-step      if > 0, follow the imaginary mode +/- this displacement
+                    (Angstrom) and minimize, then print the resulting basin
+                    energies. Default 0 = skip the MEP roll-down.
+
+Usage:
+    python scripts/validate_saddle.py --geometry sp.con --model pet-mad-s.pt
+    python scripts/validate_saddle.py --geometry h5:gpr.h5:7 --model ...
+
+The h5: scheme reads a single image from an HDF5 chain dump:
+    h5:<path>:<image_index>   where the path layout exposes
+    /<group>/<index>/positions and /<group>/<index>/atomic_numbers, matching
+    main_neb's H5Dumper convention. Pure-ase paths take precedence.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+from ase import Atoms
+from ase.io import read
+from ase.units import _hbar, _e, _amu, _c, Bohr
+
+# Conversion: sqrt(eV / (A^2 * amu)) -> cm^-1.
+# omega [1/s] = sqrt(k [eV/A^2] * eV->J / amu->kg) / A->m
+# nu [cm^-1] = omega / (2 pi c [cm/s])
+EV_PER_ANG2_AMU_TO_INV_CM = (
+    np.sqrt(_e * 1e20 / _amu) / (2.0 * np.pi * _c * 100.0)
+)
+
+
+def load_geometry(spec: str) -> Atoms:
+    if spec.startswith("h5:"):
+        import h5py  # imported lazily so non-h5 paths don't need it
+        _, path, idx = spec.split(":", 2)
+        idx = int(idx)
+        with h5py.File(path, "r") as f:
+            # Discover the top group; H5Dumper writes one chain per file.
+            groups = list(f.keys())
+            assert groups, f"no groups in {path}"
+            g = f[groups[0]]
+            entry = g[str(idx)]
+            positions = np.array(entry["positions"][:]).reshape(-1, 3)
+            if "atomic_numbers" in entry:
+                Z = np.array(entry["atomic_numbers"][:]).astype(int)
+            else:
+                Z = np.array(g["atomic_numbers"][:]).astype(int)
+            cell = (
+                np.array(g["cell"][:]).reshape(3, 3) if "cell" in g
+                else 25.0 * np.eye(3)
+            )
+            atoms = Atoms(numbers=Z, positions=positions, cell=cell, pbc=False)
+        return atoms
+    return read(spec)
+
+
+def attach_metatomic(atoms: Atoms, model_path: str) -> Atoms:
+    from metatomic.torch.ase_calculator import MetatomicCalculator
+    atoms.calc = MetatomicCalculator(model=model_path, device="cpu")
+    return atoms
+
+
+def central_difference_hessian(atoms: Atoms, h: float) -> np.ndarray:
+    """Mass-weighted Hessian in eV/(A^2 * amu) via central FD on forces."""
+    n = len(atoms)
+    pos0 = atoms.get_positions().copy()
+    H = np.zeros((3 * n, 3 * n))
+    for i in range(n):
+        for k in range(3):
+            atoms.set_positions(pos0 + h * np.eye(n * 3)[i * 3 + k].reshape(n, 3))
+            f_plus = -atoms.get_forces().ravel()
+            atoms.set_positions(pos0 - h * np.eye(n * 3)[i * 3 + k].reshape(n, 3))
+            f_minus = -atoms.get_forces().ravel()
+            H[:, i * 3 + k] = (f_plus - f_minus) / (2.0 * h)
+    atoms.set_positions(pos0)
+    H = 0.5 * (H + H.T)  # symmetrize against FD noise
+    masses = np.repeat(atoms.get_masses(), 3)
+    M_inv_sqrt = 1.0 / np.sqrt(masses)
+    return np.outer(M_inv_sqrt, M_inv_sqrt) * H
+
+
+def projector_rigid(atoms: Atoms) -> np.ndarray:
+    """Wilson projector P that annihilates the rigid trans+rot subspace.
+
+    Builds the 6 (non-linear) or 5 (linear) basis vectors of trans+rot in
+    mass-weighted coordinates and returns I - VV^T, the projector onto the
+    vibrational subspace.
+    """
+    n = len(atoms)
+    masses = atoms.get_masses()
+    sqrt_m = np.sqrt(masses)
+    com = (masses[:, None] * atoms.get_positions()).sum(axis=0) / masses.sum()
+    R = atoms.get_positions() - com
+
+    basis = np.zeros((6, 3 * n))
+    # Translations (mass-weighted).
+    for k in range(3):
+        for i in range(n):
+            basis[k, 3 * i + k] = sqrt_m[i]
+    # Rotations: r x e_k, mass-weighted.
+    for k in range(3):
+        e = np.zeros(3); e[k] = 1.0
+        cross = np.cross(R, e)
+        for i in range(n):
+            basis[3 + k, 3 * i: 3 * i + 3] = sqrt_m[i] * cross[i]
+
+    # Orthonormalize; drop near-zero (linear molecules have only 5 rigid modes).
+    Q, S, _ = np.linalg.svd(basis.T, full_matrices=False)
+    keep = S > 1e-8
+    Q = Q[:, keep]
+    P = np.eye(3 * n) - Q @ Q.T
+    return P
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--geometry", required=True,
+                   help="ASE-readable file, or h5:<path>:<image_idx>")
+    p.add_argument("--model", required=True, help="metatomic .pt model path")
+    p.add_argument("--displacement", type=float, default=0.01,
+                   help="FD step in Angstrom (default 0.01)")
+    p.add_argument("--freq-tol", type=float, default=50.0,
+                   help="treat |omega| <= tol as zero, cm^-1 (default 50)")
+    p.add_argument("--json", default=None,
+                   help="write JSON report to this path")
+    p.add_argument("--irc-step", type=float, default=0.0,
+                   help="if > 0, displace +/- along imaginary mode and "
+                        "minimize to trace the MEP basins (Angstrom)")
+    args = p.parse_args()
+
+    atoms = load_geometry(args.geometry)
+    attach_metatomic(atoms, args.model)
+
+    saddle_energy = float(atoms.get_potential_energy())
+    max_force = float(np.max(np.linalg.norm(atoms.get_forces(), axis=1)))
+
+    Hmw = central_difference_hessian(atoms, args.displacement)
+    P = projector_rigid(atoms)
+    Hproj = P @ Hmw @ P
+    eigvals, eigvecs = np.linalg.eigh(Hproj)
+
+    # Frequencies in cm^-1 (imaginary -> negative sign on the cm^-1 value).
+    freqs = np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
+    real = np.abs(freqs) > args.freq_tol
+    imag = (freqs < -args.freq_tol)
+    n_imag = int(imag.sum())
+
+    report = {
+        "geometry": args.geometry,
+        "model": args.model,
+        "n_atoms": len(atoms),
+        "energy_eV": saddle_energy,
+        "max_force_eV_per_A": max_force,
+        "n_dof": int(real.sum()),
+        "n_zero_modes_filtered_out":
+            int(3 * len(atoms) - real.sum()),
+        "n_imaginary": n_imag,
+        "is_first_order_saddle": n_imag == 1,
+        "frequencies_cm_inv": [float(x) for x in freqs],
+        "smallest_5":
+            [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
+        "imaginary_frequencies_cm_inv":
+            [float(x) for x in freqs[imag]],
+    }
+
+    if args.irc_step > 0.0 and n_imag == 1:
+        from ase.optimize import LBFGS
+        ts_pos = atoms.get_positions().copy()
+        ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3)
+        ts_mode = ts_mode / np.linalg.norm(ts_mode)
+        for direction, label in [(+1.0, "forward"), (-1.0, "reverse")]:
+            atoms.set_positions(ts_pos + direction * args.irc_step * ts_mode)
+            opt = LBFGS(atoms, logfile=None)
+            opt.run(fmax=0.05, steps=200)
+            e = float(atoms.get_potential_energy())
+            report.setdefault("irc", {})[label] = {
+                "energy_eV": e,
+                "delta_eV": e - saddle_energy,
+                "max_force_eV_per_A": float(
+                    np.max(np.linalg.norm(atoms.get_forces(), axis=1))
+                ),
+                "steps": int(opt.get_number_of_steps()),
+            }
+        atoms.set_positions(ts_pos)
+
+    out = json.dumps(report, indent=2)
+    print(out)
+    if args.json:
+        Path(args.json).write_text(out)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
