@@ -2526,15 +2526,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         result.max_force_history.push_back(convergence_force);
 
-        // Legacy convergence check kept for OIE / GP_OIE branches
-        // which haven't been restructured to the eOn-parity oracle-
-        // first flow. For AIE/Standard the pre-oracle check above
-        // already broke when converged; this re-check still gates the
-        // mid-iter pick of the OIE path. Cheap guard: harmless for
-        // AIE/Standard, necessary for OIE.
-        if (convergence_force < config.conv_tol &&
-            !(config.mode == NEBMode::Standard ||
-              config.mode == NEBMode::AIE)) {
+        // Convergence check using FRESH gradients (just oracled for
+        // AIE/Standard; previously oracled for OIE). The pre-oracle
+        // check at the top of the loop uses STALE gradients and is
+        // only useful when the chain happens to have barely moved
+        // since the prior oracle; this check is the authoritative
+        // one. eOn's NEB does the same: oracle (inside step) then
+        // check.
+        if (convergence_force < config.conv_tol) {
             result.converged = true;
             break;
         }
