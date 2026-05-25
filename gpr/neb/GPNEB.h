@@ -520,7 +520,15 @@ struct GPNEBResult {
     int oracle_calls_validation = 0;
     int outer_iterations = 0;
     int max_energy_image = 0;
+    // Forward barrier: E_saddle - E_reactant (image[0]).
     double barrier_energy = 0.0;
+    // Reverse barrier: E_saddle - E_product (image[N-1]). For
+    // exothermic reactions this is the larger number (the barrier the
+    // product must climb to reach the saddle); for endothermic, it's
+    // the smaller. Reported together with barrier_energy so the kinetic
+    // picture (rate in either direction) is fully visible without
+    // recomputing from the path.
+    double reverse_barrier_energy = 0.0;
     std::vector<double> max_force_history;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.

@@ -2274,6 +2274,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // under PET-MAD-s, validated via scripts/validate_saddle.py).
         result.barrier_energy = path.image(result.max_energy_image).energy -
                                 path.image(0).energy;
+        result.reverse_barrier_energy =
+            path.image(result.max_energy_image).energy -
+            path.image(path.numImages() - 1).energy;
         result.path = std::move(path_ptr);
         return result;
     }
@@ -2475,6 +2478,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.max_energy_image = path.highestEnergyImageIndex();
     result.barrier_energy = path.image(result.max_energy_image).energy -
                             path.image(0).energy;
+    result.reverse_barrier_energy =
+        path.image(result.max_energy_image).energy -
+        path.image(path.numImages() - 1).energy;
     result.path = std::move(path_ptr);
 
     return result;
