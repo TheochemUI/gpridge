@@ -568,6 +568,7 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
         dump.dump(base + "/energy", &e, 1);
     }
     const double barrier = result.barrier_energy;
+    const double barrier_reverse = result.reverse_barrier_energy;
     const double n_outer = static_cast<double>(result.outer_iterations);
     const double n_oracle = static_cast<double>(result.oracle_calls);
     const double n_oracle_endpts =
@@ -583,6 +584,7 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     const double conv = result.converged ? 1.0 : 0.0;
     const double max_idx = static_cast<double>(result.max_energy_image);
     dump.dump("/summary/barrier_eV", &barrier, 1);
+    dump.dump("/summary/barrier_reverse_eV", &barrier_reverse, 1);
     dump.dump("/summary/n_outer_iter", &n_outer, 1);
     dump.dump("/summary/oracle_calls", &n_oracle, 1);
     dump.dump("/summary/oracle_calls_to_convergence", &n_oracle_to_conv, 1);
@@ -802,7 +804,11 @@ int main(int argc, char** argv)
         std::cout << "Oracle calls: " << total_oracle
                   << "  (neb=" << result.oracle_calls
                   << ", dimer=" << oci.dimer_oracle_calls << ")\n";
-        std::cout << "Barrier energy (eV): " << oci.barrier_energy << "\n";
+        std::cout << "Barrier energy (eV): " << oci.barrier_energy
+                  << "  (forward: E_saddle - E_reactant)\n";
+        std::cout << "Reverse barrier (eV): "
+                  << result.reverse_barrier_energy
+                  << "  (E_saddle - E_product)\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";
         std::cout << "Converged: " << (overall_converged ? "yes" : "no")
