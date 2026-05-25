@@ -180,9 +180,18 @@ struct GPNEBConfig {
                                     // runs; the large cap keeps the optimizer
                                     // semantics as run-to-convergence rather
                                     // than as a fixed short burst.
-    double lbfgs_max_move = 0.2;   // GP-OIE band L-BFGS max per-atom
-                                   // displacement. Mirrors eOn's
-                                   // optimizer_options.max_move default.
+    double lbfgs_max_move = 0.1;   // GP-OIE band L-BFGS max per-atom
+                                   // displacement. Matches the eOn
+                                   // nebmmf reference config used to
+                                   // generate the Baker24 neb_loose
+                                   // results: [Optimizer] max_move = 0.1.
+                                   // eOn's general optimizer default is
+                                   // 0.2, but the NEB chain L-BFGS is
+                                   // run with a 2x tighter cap because
+                                   // single-step Cartesian jumps past
+                                   // ~0.1 flip sub-saddle tangents on
+                                   // small molecules and trigger
+                                   // angle-reset cascades.
                                    // Values >0.2 trigger a one-shot
                                    // construction-time warning at
                                    // GlobalLBFGSOptimizer because the
