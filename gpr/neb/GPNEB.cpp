@@ -2266,10 +2266,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         } else {
             result.max_energy_image = path.highestEnergyImageIndex();
         }
-        result.barrier_energy =
-            path.image(result.max_energy_image).energy -
-            std::min(path.image(0).energy,
-                     path.image(path.numImages() - 1).energy);
+        // Forward barrier: E_saddle - E_reactant. The earlier
+        // min(reactant, product) variant gave the reverse barrier for
+        // exothermic reactions; on Baker24 it printed gpr_bar = 2.25
+        // eV for 02_hcch vs eOn 0.27, even though both saddles were
+        // the same -22.12 eV first-order TS (1 imag mode at -1.2 kcm
+        // under PET-MAD-s, validated via scripts/validate_saddle.py).
+        result.barrier_energy = path.image(result.max_energy_image).energy -
+                                path.image(0).energy;
         result.path = std::move(path_ptr);
         return result;
     }
@@ -2466,11 +2470,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.outer_iterations = outer + 1;
     }
 
-    // Find barrier
+    // Find barrier (forward convention: E_saddle - E_reactant; see
+    // 3548db40 / saddle-validator vault note for rationale).
     result.max_energy_image = path.highestEnergyImageIndex();
-    result.barrier_energy =
-        path.image(result.max_energy_image).energy -
-        std::min(path.image(0).energy, path.image(path.numImages() - 1).energy);
+    result.barrier_energy = path.image(result.max_energy_image).energy -
+                            path.image(0).energy;
     result.path = std::move(path_ptr);
 
     return result;
