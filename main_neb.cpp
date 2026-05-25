@@ -13,6 +13,7 @@
 
 #include <Eigen/Dense>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -91,6 +92,8 @@ struct CliArgs {
     bool lbfgs_auto_scale = true;         // --neb-lbfgs-auto-scale
     bool lbfgs_angle_reset = true;        // --neb-lbfgs-angle-reset
     bool lbfgs_distance_reset = true;     // --neb-lbfgs-distance-reset
+    int lbfgs_sketch_history = 0;         // --neb-lbfgs-sketch-history (0 = std L-BFGS)
+    uint64_t lbfgs_sketch_seed = 1;       // --neb-lbfgs-sketch-seed
     int reparam_period = 0;               // --neb-reparam-period
     double reparam_tol = -1.0;            // --neb-reparam-tol
     bool eon_inner_mode = false;          // --neb-eon-inner-mode
@@ -218,6 +221,12 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--neb-lbfgs-distance-reset") == 0)
             a.lbfgs_distance_reset =
                 bopt(next("--neb-lbfgs-distance-reset"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-history") == 0)
+            a.lbfgs_sketch_history =
+                std::atoi(next("--neb-lbfgs-sketch-history"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-seed") == 0)
+            a.lbfgs_sketch_seed = static_cast<uint64_t>(
+                std::atoll(next("--neb-lbfgs-sketch-seed")));
         else if (std::strcmp(argv[i], "--neb-reparam-period") == 0)
             a.reparam_period = std::atoi(next("--neb-reparam-period"));
         else if (std::strcmp(argv[i], "--neb-reparam-tol") == 0)
@@ -681,6 +690,8 @@ int main(int argc, char** argv)
     config.lbfgs_auto_scale = cli.lbfgs_auto_scale;
     config.lbfgs_angle_reset = cli.lbfgs_angle_reset;
     config.lbfgs_distance_reset = cli.lbfgs_distance_reset;
+    config.lbfgs_sketch_history = cli.lbfgs_sketch_history;
+    config.lbfgs_sketch_seed = cli.lbfgs_sketch_seed;
     config.reparam_period = cli.reparam_period;
     config.reparam_tol = cli.reparam_tol;
     config.eon_inner_mode = cli.eon_inner_mode;
