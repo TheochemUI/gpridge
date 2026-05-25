@@ -83,27 +83,38 @@ EV_PER_ANG2_AMU_TO_INV_CM = (
 )
 
 
-def load_geometry(spec: str) -> Atoms:
+def load_geometry(spec: str, reference: str | None = None) -> Atoms:
     if spec.startswith("h5:"):
         import h5py  # imported lazily so non-h5 paths don't need it
-        _, path, idx = spec.split(":", 2)
-        idx = int(idx)
+        parts = spec.split(":")
+        if len(parts) < 3:
+            raise SystemExit(
+                "h5 spec format: h5:<path>:<image_idx>[:<group>]"
+            )
+        path = parts[1]
+        idx = int(parts[2])
+        group = parts[3] if len(parts) > 3 else None
         with h5py.File(path, "r") as f:
-            # Discover the top group; H5Dumper writes one chain per file.
-            groups = list(f.keys())
-            assert groups, f"no groups in {path}"
-            g = f[groups[0]]
+            if group is None:
+                group = "converged" if "converged" in f else list(f.keys())[0]
+            g = f[group]
             entry = g[str(idx)]
             positions = np.array(entry["positions"][:]).reshape(-1, 3)
-            if "atomic_numbers" in entry:
-                Z = np.array(entry["atomic_numbers"][:]).astype(int)
-            else:
-                Z = np.array(g["atomic_numbers"][:]).astype(int)
-            cell = (
-                np.array(g["cell"][:]).reshape(3, 3) if "cell" in g
-                else 25.0 * np.eye(3)
+        # gpr_optim H5Dumper stores only positions/energy/gradient. The
+        # species + cell come from --reference (typically the reactant
+        # .con of the same cell).
+        if reference is None:
+            raise SystemExit(
+                "h5: geometries need --reference <reactant.con or sp.con>"
+                " to supply atomic species + simulation cell"
             )
-            atoms = Atoms(numbers=Z, positions=positions, cell=cell, pbc=False)
+        atoms = read(reference)
+        if len(atoms) != positions.shape[0]:
+            raise SystemExit(
+                f"atom-count mismatch: reference has {len(atoms)} atoms,"
+                f" h5 image has {positions.shape[0]}"
+            )
+        atoms.set_positions(positions)
         return atoms
     return read(spec)
 
@@ -169,7 +180,10 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--geometry", required=True,
-                   help="ASE-readable file, or h5:<path>:<image_idx>")
+                   help="ASE-readable file, or h5:<path>:<image_idx>[:<group>]")
+    p.add_argument("--reference", default=None,
+                   help="reference geometry for h5: species + cell"
+                        " (typically reactant_minimized.con)")
     p.add_argument("--model", required=True, help="metatomic .pt model path")
     p.add_argument("--displacement", type=float, default=0.01,
                    help="FD step in Angstrom (default 0.01)")
@@ -182,7 +196,7 @@ def main() -> int:
                         "minimize to trace the MEP basins (Angstrom)")
     args = p.parse_args()
 
-    atoms = load_geometry(args.geometry)
+    atoms = load_geometry(args.geometry, args.reference)
     attach_metatomic(atoms, args.model)
 
     saddle_energy = float(atoms.get_potential_energy())
