@@ -1609,6 +1609,45 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             const int configured_inner_limit =
                 std::max(0, config.max_inner_iter_gp);
+            // Nystrom-sketched H0 rebuild for the chain L-BFGS (Phase B
+            // wiring). Builds the rank-k Nystrom approximation of the
+            // chain Hessian via k Hessian-vector products on the
+            // GP-mean band force. Cost per HvP: two refresh() calls
+            // (each predicts GP-mean gradients at all chain images and
+            // assembles NEB forces). No oracle calls -- the GP-mean is
+            // already fitted to the chain's training set, so the HvP is
+            // free of new force evaluations.
+            //
+            // FD-on-band-force estimate: H @ v = -(F(x + eps v) - F(x -
+            // eps v)) / (2 eps), where F is the band NEB force. The
+            // sign matches the L-BFGS two-loop's H0 application convention
+            // (apply_H0 multiplies the q built from -force on entry).
+            //
+            // The sketch services every chain L-BFGS step inside this
+            // outer's inner loop. Rebuild is amortised across all inner
+            // steps; with k = 16 and 8-image Baker chains the total
+            // HvP work is sub-millisecond per outer iter.
+            if (config.lbfgs_sketch_h0_rank > 0 &&
+                band_objective.positions().size() > 0) {
+                const Eigen::VectorXd x0_band = band_objective.positions();
+                const double eps = config.lbfgs_sketch_h0_eps > 0.0
+                                       ? config.lbfgs_sketch_h0_eps
+                                       : 1e-3;
+                auto hvp = [&band_objective, &x0_band,
+                            eps](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+                    band_objective.setPositions(x0_band + eps * v);
+                    band_objective.refresh(false);
+                    Eigen::VectorXd f_plus = band_objective.force();
+                    band_objective.setPositions(x0_band - eps * v);
+                    band_objective.refresh(false);
+                    Eigen::VectorXd f_minus = band_objective.force();
+                    band_objective.setPositions(x0_band);
+                    band_objective.refresh(false);
+                    return -(f_plus - f_minus) / (2.0 * eps);
+                };
+                band_optimizer.rebuildSketchedH0(
+                    hvp, static_cast<int>(x0_band.size()));
+            }
             for (; inner < configured_inner_limit; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
