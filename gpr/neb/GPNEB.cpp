@@ -2442,48 +2442,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     double initial_max_force = 0.0;
     // ------------------------------------------------------------------
 
-    // Main outer loop. Order for AIE/Standard:
-    //   convergence check using STORED gradients from prior step
-    //     -> if conv, break BEFORE oracling
-    //   oracle the chain (refresh gradients at current positions)
-    //   compute NEB forces
-    //   CI activation
-    //   step
-    // The convergence check uses STORED gradients from the prior
-    // iter's parallelEvaluate so the iter where conv passes does not
-    // burn an oracle batch. At outer == 0 the stored gradients are
-    // zero so the check trivially fails and we proceed to oracle +
-    // step (the legacy do_initial_design path is no longer needed
-    // for AIE/Standard).
-    bool first_outer_done = false;
+    // Main outer loop
     for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-        // Check convergence using stored gradients (prior step's
-        // post-oracle state for outer > 0; the conv check at outer = 0
-        // operates on zero-initialised gradients and always fails).
-        double max_force = 0.0;
-        for (int i = 1; i < path.numImages() - 1; ++i) {
-            double f = path.nebForce(i).norm();
-            max_force = std::max(max_force, f);
-        }
-        double convergence_force_pre = max_force;
-        if (config.climbing_image_converged_only && ci_active) {
-            const int hi = path.highestEnergyImageIndex();
-            if (hi > 0 && hi < path.numImages() - 1) {
-                convergence_force_pre = path.nebForce(hi).norm();
-            }
-        }
-        if (first_outer_done &&
-            convergence_force_pre < config.conv_tol) {
-            result.converged = true;
-            break;
-        }
-
-        // Oracle-first refresh for AIE/Standard. This matches eOn's
-        // NudgedElasticBand::run() flow where the chain optimiser
-        // step internally fetches fresh gradients before computing
-        // its direction. We can do it after the conv-check because
-        // the conv-check above already gave us a definitive break
-        // signal when the prior step left the chain converged.
+        // Oracle-first for AIE/Standard: refresh all interior images
+        // BEFORE the convergence check. This matches eOn's
+        // NudgedElasticBand::run() flow where each outer iter does one
+        // oracle batch (and the convergence check uses fresh gradients).
+        // Without this restructure we'd need a separate pre-loop
+        // initial-design oracle (8 chain calls per cell wasted on
+        // Baker24, exactly the AIE-vs-eOn oracle-call gap on the
+        // small-molecule loss set).
         if (config.mode == NEBMode::Standard ||
             config.mode == NEBMode::AIE) {
             std::vector<Eigen::VectorXd> pts;
@@ -2505,18 +2473,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             path.computeNEBForces();
         }
-        first_outer_done = true;
 
-        // Re-check force AFTER the fresh oracle, for the CI
-        // activation predicate AND for OIE/GP-OIE (which haven't
-        // oracled the chain at the start of this iter, but the chain
-        // gradients still come from the prior outer's worst-image
-        // oracle + GP-mean predictions).
+        // Check convergence
         double max_force = 0.0;
         for (int i = 1; i < path.numImages() - 1; ++i) {
             double f = path.nebForce(i).norm();
             max_force = std::max(max_force, f);
         }
+        // CI-converged-only semantics. eOn (neb_loose default) checks
+        // only the climbing image's NEB-force norm once CI is active;
+        // the off-saddle band can remain slack since the saddle is the
+        // physically meaningful target. Mirrors
+        // NudgedElasticBand::convergenceForce() in eOn:399-422. Without
+        // this gate the Standard/AIE branch needs ~2x more outer iters
+        // (gpr AIE 03_h2co: 626 calls vs eOn 298 at conv_tol=0.5).
         double convergence_force = max_force;
         if (config.climbing_image_converged_only && ci_active) {
             const int hi = path.highestEnergyImageIndex();
@@ -2526,15 +2496,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         result.max_force_history.push_back(convergence_force);
 
-        // Legacy convergence check kept for OIE / GP_OIE branches
-        // which haven't been restructured to the eOn-parity oracle-
-        // first flow. For AIE/Standard the pre-oracle check above
-        // already broke when converged; this re-check still gates the
-        // mid-iter pick of the OIE path. Cheap guard: harmless for
-        // AIE/Standard, necessary for OIE.
-        if (convergence_force < config.conv_tol &&
-            !(config.mode == NEBMode::Standard ||
-              config.mode == NEBMode::AIE)) {
+        if (convergence_force < config.conv_tol) {
             result.converged = true;
             break;
         }
