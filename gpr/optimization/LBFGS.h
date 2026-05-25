@@ -16,6 +16,7 @@
 #include <Eigen/Core>
 
 #include <deque>
+#include <functional>
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
@@ -48,6 +49,27 @@ namespace optim {
     const std::deque<Eigen::VectorXd>& y_hist,
     const std::deque<double>& rho_hist,
     const Eigen::VectorXd& force, double H0);
+
+/**
+ * @brief Two-loop recursion with a caller-supplied H0 application.
+ *
+ * Identical to the scalar overload except H0 is consumed via
+ * `apply_H0(q) -> H0 q`. Used by callers that supply a Nystrom-sketched
+ * (or otherwise structured) initial inverse Hessian: the scalar form
+ * is just `apply_H0 = [&](v){ return H0_scalar * v; }`.
+ *
+ * The kernel does not touch the H0 functor's internals -- it is the
+ * caller's responsibility to keep the sketch consistent with the
+ * history vectors it pairs with (typically: rebuild the sketch once
+ * per outer iter at the same band position the latest (s, y) was
+ * collected from).
+ */
+[[nodiscard]] Eigen::VectorXd twoLoopRecursion(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist,
+    const Eigen::VectorXd& force,
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& apply_H0);
 
 /**
  * @brief Limited-memory BFGS algorithm.

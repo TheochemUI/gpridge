@@ -94,6 +94,8 @@ struct CliArgs {
     bool lbfgs_distance_reset = true;     // --neb-lbfgs-distance-reset
     int lbfgs_sketch_history = 0;         // --neb-lbfgs-sketch-history (0 = std L-BFGS)
     uint64_t lbfgs_sketch_seed = 1;       // --neb-lbfgs-sketch-seed
+    int lbfgs_sketch_h0_rank = 0;         // --neb-lbfgs-sketch-h0-rank (0 = scalar H0)
+    double lbfgs_sketch_h0_eps = 1e-3;    // --neb-lbfgs-sketch-h0-eps
     int reparam_period = 0;               // --neb-reparam-period
     double reparam_tol = -1.0;            // --neb-reparam-tol
     bool eon_inner_mode = false;          // --neb-eon-inner-mode
@@ -227,6 +229,12 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-seed") == 0)
             a.lbfgs_sketch_seed = static_cast<uint64_t>(
                 std::atoll(next("--neb-lbfgs-sketch-seed")));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-h0-rank") == 0)
+            a.lbfgs_sketch_h0_rank =
+                std::atoi(next("--neb-lbfgs-sketch-h0-rank"));
+        else if (std::strcmp(argv[i], "--neb-lbfgs-sketch-h0-eps") == 0)
+            a.lbfgs_sketch_h0_eps =
+                std::atof(next("--neb-lbfgs-sketch-h0-eps"));
         else if (std::strcmp(argv[i], "--neb-reparam-period") == 0)
             a.reparam_period = std::atoi(next("--neb-reparam-period"));
         else if (std::strcmp(argv[i], "--neb-reparam-tol") == 0)
@@ -692,6 +700,8 @@ int main(int argc, char** argv)
     config.lbfgs_distance_reset = cli.lbfgs_distance_reset;
     config.lbfgs_sketch_history = cli.lbfgs_sketch_history;
     config.lbfgs_sketch_seed = cli.lbfgs_sketch_seed;
+    config.lbfgs_sketch_h0_rank = cli.lbfgs_sketch_h0_rank;
+    config.lbfgs_sketch_h0_eps = cli.lbfgs_sketch_h0_eps;
     config.reparam_period = cli.reparam_period;
     config.reparam_tol = cli.reparam_tol;
     config.eon_inner_mode = cli.eon_inner_mode;

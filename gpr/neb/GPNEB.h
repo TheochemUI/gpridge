@@ -34,6 +34,7 @@
 #include "NEBPath.h"
 #include "Session.h"                // gpr::neb::ActiveLearningSession
 #include "gpr/Enums.h"              // gpr::HyperparameterOptimizationMode
+#include "gpr/optimization/SketchedHessianH0.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
 namespace gpr {
@@ -222,6 +223,15 @@ struct GPNEBConfig {
     // approximation probabilistically; cheaper than a full reset.
     int lbfgs_sketch_history = 0;
     uint64_t lbfgs_sketch_seed = 1;
+    // Nystrom-sketched chain Hessian for the L-BFGS H0 slot
+    // (Frangella-Tropp-Udell SIMAX 2023, doi:10.1137/21M1466244).
+    // 0 = scalar gamma * I (legacy). 1 <= k <= chain_dof activates the
+    // rank-k Nystrom approximation, rebuilt once per outer iter from
+    // k Hessian-vector products computed via FD on the band-force
+    // functor; column-distributed across MPI ranks for true strong
+    // scaling on the HvP phase. See SketchedHessianH0.h.
+    int lbfgs_sketch_h0_rank = 0;
+    double lbfgs_sketch_h0_eps = 1e-3;
 
     // ---- Path reparametrization ----------------------------------
     // Redistributes interior images uniformly along arc length. Two
@@ -433,6 +443,22 @@ struct GlobalLBFGSOptions {
     // per two-loop call.
     int sketch_history = 0;
     uint64_t sketch_seed = 1;
+    // Nystrom-sketched chain Hessian for the L-BFGS H0 slot
+    // (Frangella-Tropp-Udell SIMAX 2023, doi:10.1137/21M1466244).
+    // When > 0, every outer iter builds a rank-k Nystrom approximation
+    // of the chain Hessian via k Hessian-vector products (one per
+    // sketch column, distributed across MPI ranks; see
+    // gpr/optimization/SketchedHessianH0.h for the math layout). The
+    // chain L-BFGS two-loop applies this in place of scalar gamma * I
+    // as the initial inverse-Hessian estimate. Replicated apply with
+    // O(n * k) cost; sub-second for n up to a few thousand and k <= 30.
+    // 0 keeps the legacy scalar H0.
+    int sketch_h0_rank = 0;
+    // FD step for the Nystrom Hessian-vector probes (Angstrom for
+    // Cartesian band coordinates). Small enough to stay inside the
+    // L-BFGS quadratic-model trust region; large enough that two
+    // gradient calls do not cancel to round-off.
+    double sketch_h0_eps = 1e-3;
 };
 
 [[nodiscard]] double maxBandMotion(const Eigen::VectorXd& step,
@@ -485,6 +511,21 @@ public:
                 const Eigen::VectorXd& f1, const Eigen::VectorXd& f0);
     bool step(GlobalLBFGSObjective& objective, double max_move);
 
+    // Rebuild the Nystrom-sketched H0 from a fresh batch of
+    // Hessian-vector products at the current band position. No-op
+    // when options_.sketch_h0_rank <= 0. Intended to be called once
+    // per outer iter (the same cadence that adds a new (s, y) pair to
+    // the L-BFGS history); the sketch then services every two-loop
+    // call until the next rebuild.
+    //
+    // The HvP functor must compute H * v at the current band geometry
+    // (e.g. via FD on the band-force functor) and may be MPI-aware
+    // (the sketch's internal column distribution participates in
+    // MPI_COMM_WORLD when GPR_HAVE_MPI is on).
+    void rebuildSketchedH0(
+        const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
+        int n_dof);
+
     [[nodiscard]] int iteration() const { return iteration_; }
     [[nodiscard]] int historySize() const
     {
@@ -513,6 +554,12 @@ private:
     double last_curvature_dot_ = 0.0;
     bool max_move_warned_ = false;
     uint64_t sketch_rng_state_ = 0;  // splitmix64 state; 0 = uninitialized
+    // Nystrom-sketched chain Hessian H0. nullptr when sketch_h0_rank
+    // is 0 (default = scalar H0). Lazily constructed on first step()
+    // once n_dof is known from the objective; rebuilt every outer iter
+    // from k Hessian-vector products (column-distributed across MPI
+    // ranks). See gpr/optimization/SketchedHessianH0.h.
+    std::unique_ptr<gpr::optim::SketchedHessianH0> sketched_h0_;
 };
 
 }  // namespace detail
