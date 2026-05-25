@@ -2491,7 +2491,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // percent of the true saddle for some cells but never drove
         // max force below conv_tol in 200 iters.
         path.computeNEBForces();
+        const int prev_hist = ndl_band_optimizer.historySize();
         (void)ndl_band_optimizer.step(ndl_band_objective, ndl_band_max_step);
+        const int post_hist = ndl_band_optimizer.historySize();
+        const bool hist_reset = post_hist <= prev_hist && prev_hist > 0;
+        // Per-outer AIE trace (one line per outer iter). Mirrors the
+        // [gp_oie] line emitted by the GP-OIE branch so smokes can
+        // diff iteration-by-iteration against eOn / OIE for the same
+        // cell. Includes the chain L-BFGS history size and a
+        // history-reset flag so distance_reset / angle_reset cascades
+        // are visible without recompiling for verbose mode.
+        if (config.verbose) {
+            const int hi_now = path.highestEnergyImageIndex();
+            const double bar_now =
+                path.image(hi_now).energy - path.image(0).energy;
+            std::cout << "[aie] outer=" << outer
+                      << " max_F=" << max_force
+                      << " conv_F=" << convergence_force
+                      << " ci=" << (ci_active ? 1 : 0)
+                      << " hi=" << hi_now
+                      << " bar=" << bar_now
+                      << " hist=" << post_hist
+                      << (hist_reset ? " (LBFGS_RESET)" : "")
+                      << " noracle=" << result.oracle_calls
+                      << "\n";
+        }
 
         // Re-evaluate based on mode
         switch (config.mode) {
