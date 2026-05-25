@@ -722,19 +722,11 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
     }
 
     const Eigen::VectorXd proposed = -z;
-    // distance_reset semantics: when the L-BFGS step exceeds the
-    // per-atom max_move trust region, CLIP the step to max_move but
-    // KEEP the history. The legacy variant cleared the history AND
-    // fell back to scalar gamma * force, which on Baker24 made the
-    // chain L-BFGS run as steepest descent every outer iter near the
-    // saddle (the AIE trace on 24_h2cnh showed hist=0 across 9 of 11
-    // outers under the cleared variant). Standard L-BFGS in
-    // optimisation libraries uses a line search to find a step size
-    // satisfying the curvature condition; lacking a line search, the
-    // max-move clip with history preserved is the closest equivalent
-    // and matches eOn's behaviour on the same chains.
-    const Eigen::VectorXd proposed_clipped =
-        objective.limitMotion(proposed, max_move);
+    if (objective.maxMotion(proposed) >= max_move &&
+        options_.distance_reset) {
+        clearHistory();
+        return objective.limitMotion(H0 * force, max_move);
+    }
 
     const double proposed_norm = proposed.norm();
     const double force_norm = force.norm();
@@ -750,7 +742,7 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    return proposed_clipped;
+    return objective.limitMotion(proposed, max_move);
 }
 
 bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
