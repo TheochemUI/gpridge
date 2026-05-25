@@ -84,7 +84,7 @@ struct CliArgs {
                                           // (k_min for variable spring;
                                           //  < 0 = derive 0.1 * k_max)
     int neb_max_inner_iter = 10000;       // --neb-max-inner-iter
-    double lbfgs_max_move = 0.2;          // --neb-lbfgs-max-move
+    double lbfgs_max_move = 0.1;          // --neb-lbfgs-max-move (eOn nebmmf parity)
     int lbfgs_memory = 20;                // --neb-lbfgs-memory
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
     double lbfgs_finite_difference = 1e-6;  // --neb-lbfgs-finite-difference
