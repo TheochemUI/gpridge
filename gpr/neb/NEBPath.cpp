@@ -114,19 +114,30 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     double e_plus = images_[i + 1].energy;
     double e_minus = images_[i - 1].energy;
 
-    // Use the tangent pointing toward the higher-energy neighbor
+    // Zero-norm fallback to tau_plus, matching eOn NEBTangent
+    // normalizeTangent. The weighted-average branch can cancel to zero
+    // at a strict extremum with symmetric |dE| and anti-parallel
+    // position deltas; without the fallback Eigen normalize() produces
+    // NaN and poisons F_perp downstream.
+    auto safe_normalize = [&](Eigen::VectorXd tau) -> Eigen::VectorXd {
+        double n = tau.norm();
+        if (n > 1e-10) {
+            tau /= n;
+            return tau;
+        }
+        Eigen::VectorXd fb = tau_plus;
+        double nf = fb.norm();
+        if (nf > 1e-10) {
+            fb /= nf;
+        }
+        return fb;
+    };
+
     if (e_plus > e_i && e_i > e_minus) {
-        // Monotonically increasing: use forward tangent
-        Eigen::VectorXd tau = tau_plus;
-        tau.normalize();
-        return tau;
+        return safe_normalize(tau_plus);
     } else if (e_plus < e_i && e_i < e_minus) {
-        // Monotonically decreasing: use backward tangent
-        Eigen::VectorXd tau = tau_minus;
-        tau.normalize();
-        return tau;
+        return safe_normalize(tau_minus);
     } else {
-        // At a local extremum: weighted average
         double dE_max = std::max(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
         double dE_min = std::min(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
 
@@ -136,8 +147,7 @@ Eigen::VectorXd NEBPath::tangent(int i) const
         } else {
             tau = dE_min * tau_plus + dE_max * tau_minus;
         }
-        tau.normalize();
-        return tau;
+        return safe_normalize(tau);
     }
 }
 
