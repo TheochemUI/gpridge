@@ -626,20 +626,11 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         const double denom = dr.dot(df);
         const double C =
             (std::abs(denom) < 1e-300) ? -1.0 : df.dot(df) / denom;
-        // NEB chains have at least one INDEFINITE direction at the
-        // saddle (the CI image's negative-curvature mode), so the
-        // Barzilai-Borwein scalar C = ||y||^2 / (s.y) is regularly
-        // <= 0 near the saddle even though the L-BFGS curvature
-        // pairs are still informative. The old behaviour wiped the
-        // history on every such iter, collapsing the two-loop to
-        // steepest-descent -- the AIE trace on Baker24 24_h2cnh
-        // showed history=0 across 9 of 11 outer iters, explaining
-        // the per-cell oracle-call gap vs eOn on the small-molecule
-        // loss set. Keep the history; fall back to the legacy
-        // scalar H0 (options_.inverse_curvature) for this step only.
-        if (options_.auto_scale && (C > 0.0) && std::isfinite(C)) {
-            H0 = 1.0 / C;
+        if (!(C > 0.0) || !std::isfinite(C)) {
+            clearHistory();
+            return objective.limitMotion(1000.0 * force, max_move);
         }
+        if (options_.auto_scale) H0 = 1.0 / C;
     }
 
     if (iteration_ == 0 && options_.auto_scale &&
@@ -2509,18 +2500,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // diff iteration-by-iteration against eOn / OIE for the same
         // cell. Includes the chain L-BFGS history size and a
         // history-reset flag so distance_reset / angle_reset cascades
-        // are visible without recompiling for verbose mode. Rank 0
-        // only -- the chain step is identical on every rank, no need
-        // to repeat the line per MPI rank.
-        int rank_for_trace = 0;
-#ifdef GPR_HAVE_MPI
-        {
-            int mpi_up = 0;
-            MPI_Initialized(&mpi_up);
-            if (mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &rank_for_trace);
-        }
-#endif
-        if (config.verbose && rank_for_trace == 0) {
+        // are visible without recompiling for verbose mode.
+        if (config.verbose) {
             const int hi_now = path.highestEnergyImageIndex();
             const double bar_now =
                 path.image(hi_now).energy - path.image(0).energy;
