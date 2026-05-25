@@ -97,15 +97,20 @@ struct GPNEBConfig {
     // band must meet conv_tol, which is the academic textbook
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
-    double ci_activation_tol = 0.1;  // basic-NEB fallback path only:
-                                     // absolute max-force threshold for
-                                     // climbing-image activation.
-    double ci_activation_factor = 0.2;  // OCI-NEB adaptive activation:
-                                        // the climbing image turns on
-                                        // when the latest true NEB
-                                        // force drops below this
-                                        // fraction of the initial-path
-                                        // baseline F0.
+    // CI activation threshold = max(ci_activation_tol,
+    //                                ci_activation_factor * F0).
+    // Defaults match eOn nebmmf's [Nudged Elastic Band] settings
+    // ci_after = 0.5 and ci_after_rel = 0.8 used to generate the
+    // Baker24 neb_loose reference numbers. Earlier (much stricter)
+    // defaults of 0.1 and 0.2 forced CI activation 2-5 outer iters
+    // later than eOn on short-path low-barrier cells, since with
+    // climbing_image_converged_only = true the convergence criterion
+    // only collapses to the CI image's NEB force once CI is active.
+    // The previous defaults made AIE lose 2-5 outer iters per cell on
+    // exactly the Baker24 short-path cells (15_hocl, 24_h2cnh,
+    // 05_cyclopropyl, ...) which is where AIE was trailing eOn.
+    double ci_activation_tol = 0.5;
+    double ci_activation_factor = 0.8;
 
     // Uncertainty-convergence threshold (variance, eV^2). This
     // controls the acquisition and final convergence confidence
