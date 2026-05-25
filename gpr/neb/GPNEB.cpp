@@ -590,9 +590,18 @@ bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
     const Eigen::VectorXd s0 = objective.difference(r1, r0);
     const Eigen::VectorXd y0 = f0 - f1;
     last_curvature_dot_ = s0.dot(y0);
-    if (!std::isfinite(last_curvature_dot_) ||
-        std::abs(last_curvature_dot_) < 1e-30) {
-        clearHistory();
+    if (!std::isfinite(last_curvature_dot_) || last_curvature_dot_ < 1e-30) {
+        // Reject pairs with s . y <= 0 (Wolfe curvature condition).
+        // Negative-curvature pairs would give rho = 1/(s.y) < 0 which
+        // makes the two-loop recursion produce ascent directions on
+        // exactly the imaginary mode the CI needs to climb. Standard
+        // L-BFGS in optimisation libraries skips the update silently;
+        // we do the same. KEEP the existing history -- a single bad
+        // (s, y) is no reason to throw away accumulated curvature
+        // from earlier valid pairs (the legacy clearHistory() here
+        // collapsed the chain L-BFGS to steepest descent across long
+        // stretches of indefinite-Hessian NEB iters, costing 2-5
+        // extra outer iters per Baker24 small-molecule cell).
         return false;
     }
 
@@ -626,11 +635,14 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         const double denom = dr.dot(df);
         const double C =
             (std::abs(denom) < 1e-300) ? -1.0 : df.dot(df) / denom;
-        if (!(C > 0.0) || !std::isfinite(C)) {
-            clearHistory();
-            return objective.limitMotion(1000.0 * force, max_move);
+        // Only use the BB scalar when it is a sane positive number.
+        // Otherwise fall back to the legacy options_.inverse_curvature
+        // default for THIS step's H0 -- but proceed through the
+        // two-loop on whatever curvature history we have (the
+        // Wolfe-reject in update() keeps that history clean).
+        if (options_.auto_scale && (C > 0.0) && std::isfinite(C)) {
+            H0 = 1.0 / C;
         }
-        if (options_.auto_scale) H0 = 1.0 / C;
     }
 
     if (iteration_ == 0 && options_.auto_scale &&
