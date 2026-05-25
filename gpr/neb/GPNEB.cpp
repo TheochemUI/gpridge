@@ -564,6 +564,21 @@ void GlobalLBFGSOptimizer::reset()
     r_prev_.resize(0);
     f_prev_.resize(0);
     last_curvature_dot_ = 0.0;
+    sketched_h0_.reset();
+}
+
+void GlobalLBFGSOptimizer::rebuildSketchedH0(
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
+    int n_dof)
+{
+    if (options_.sketch_h0_rank <= 0 || n_dof <= 0) return;
+    const int k = std::min(options_.sketch_h0_rank, n_dof);
+    if (!sketched_h0_ || sketched_h0_->n_dof() != n_dof ||
+        sketched_h0_->sketch_rank() != k) {
+        sketched_h0_ = std::make_unique<gpr::optim::SketchedHessianH0>(
+            n_dof, k, options_.sketch_seed != 0 ? options_.sketch_seed : 1ULL);
+    }
+    sketched_h0_->rebuild(hvp);
 }
 
 bool GlobalLBFGSOptimizer::update(const GlobalLBFGSObjective& objective,
@@ -690,8 +705,20 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
         z = gpr::optim::twoLoopRecursion(s_sk, y_sk, rho_sk, force, H0);
     } else {
-        z = gpr::optim::twoLoopRecursion(
-            s_history_, y_history_, rho_history_, force, H0);
+        // Sketched-Nystrom H0 if a SketchedHessianH0 has been built
+        // since the last rebuild() call; otherwise the legacy scalar
+        // H0 = gamma * I.
+        if (sketched_h0_ && sketched_h0_->ready()) {
+            auto apply_h0 =
+                [this, H0](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+                    return sketched_h0_->apply(v, H0);
+                };
+            z = gpr::optim::twoLoopRecursion(
+                s_history_, y_history_, rho_history_, force, apply_h0);
+        } else {
+            z = gpr::optim::twoLoopRecursion(
+                s_history_, y_history_, rho_history_, force, H0);
+        }
     }
 
     const Eigen::VectorXd proposed = -z;
@@ -1301,6 +1328,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.distance_reset = config.lbfgs_distance_reset;
         band_options.sketch_history = config.lbfgs_sketch_history;
         band_options.sketch_seed = config.lbfgs_sketch_seed;
+        band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
         const double band_max_step = config.lbfgs_max_move;
 
@@ -2343,6 +2371,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.distance_reset = config.lbfgs_distance_reset;
     ndl_band_options.sketch_history = config.lbfgs_sketch_history;
     ndl_band_options.sketch_seed = config.lbfgs_sketch_seed;
+    ndl_band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
     detail::GlobalLBFGSOptimizer ndl_band_optimizer(ndl_band_options);
     auto ndl_refresh = [&]() {
         path.computeNEBForces();
