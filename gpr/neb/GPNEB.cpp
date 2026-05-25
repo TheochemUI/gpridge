@@ -1114,9 +1114,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // neb_oie.rs:648-664). Without it the GP starts knowing only the 2
     // endpoints and any chain-relaxation step is on a path-blind
     // surrogate; the chain settles into a wrong basin.
+    // Initial design = pre-loop oracle of every intermediate image.
+    // OIE/GP-OIE need this so the GP and the picker have data at
+    // outer=0; AIE/Standard now oracle inside the outer loop (the
+    // oracle-first restructure below), so the pre-loop pass would be
+    // pure double-count -- 8 extra chain calls per Baker24 cell, the
+    // entire AIE-vs-eOn oracle gap on most loss cells.
     const bool do_initial_design =
-        !uses_one_image_eval ||
-        (isGpOieMode(config.mode) && config.seed_full_chain);
+        isGpOieMode(config.mode) && config.seed_full_chain;
 
     if (do_initial_design) {
         std::vector<Eigen::VectorXd> intermediates;
@@ -2439,6 +2444,36 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     // Main outer loop
     for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+        // Oracle-first for AIE/Standard: refresh all interior images
+        // BEFORE the convergence check. This matches eOn's
+        // NudgedElasticBand::run() flow where each outer iter does one
+        // oracle batch (and the convergence check uses fresh gradients).
+        // Without this restructure we'd need a separate pre-loop
+        // initial-design oracle (8 chain calls per cell wasted on
+        // Baker24, exactly the AIE-vs-eOn oracle-call gap on the
+        // small-molecule loss set).
+        if (config.mode == NEBMode::Standard ||
+            config.mode == NEBMode::AIE) {
+            std::vector<Eigen::VectorXd> pts;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                pts.push_back(path.image(i).positions);
+            }
+            auto res = parallelEvaluate(pts, oracle);
+            for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
+                path.image(i + 1).energy = res[i].energy;
+                path.image(i + 1).gradient = res[i].gradient;
+            }
+            result.oracle_calls += static_cast<int>(pts.size());
+            if (outer == 0 && result.oracle_calls_initial == 0) {
+                result.oracle_calls_initial =
+                    static_cast<int>(pts.size());
+            } else {
+                result.oracle_calls_outer +=
+                    static_cast<int>(pts.size());
+            }
+            path.computeNEBForces();
+        }
+
         // Check convergence
         double max_force = 0.0;
         for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -2533,17 +2568,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         switch (config.mode) {
             case NEBMode::Standard:
             case NEBMode::AIE: {
-                std::vector<Eigen::VectorXd> pts;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    pts.push_back(path.image(i).positions);
-                }
-                auto res = parallelEvaluate(pts, oracle);
-                for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
-                    path.image(i + 1).energy = res[i].energy;
-                    path.image(i + 1).gradient = res[i].gradient;
-                }
-                result.oracle_calls += static_cast<int>(pts.size());
-                result.oracle_calls_outer += static_cast<int>(pts.size());
+                // AIE/Standard oracle the chain at the START of the
+                // outer loop (oracle-first restructure above) so the
+                // convergence check uses fresh gradients. Nothing to
+                // re-evaluate post-step here.
                 break;
             }
 
