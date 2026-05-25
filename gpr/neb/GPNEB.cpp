@@ -2512,7 +2512,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // oracled the chain at the start of this iter, but the chain
         // gradients still come from the prior outer's worst-image
         // oracle + GP-mean predictions).
-        max_force = 0.0;
+        double max_force = 0.0;
         for (int i = 1; i < path.numImages() - 1; ++i) {
             double f = path.nebForce(i).norm();
             max_force = std::max(max_force, f);
