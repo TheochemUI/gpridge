@@ -2027,7 +2027,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // extrapolation.
             int worst_idx_three_phase = -1;
             if (config.use_three_phase_picker) {
-                if (rejected_proposal_acquisition) {
+                if (!ci_active && ci_candidate_idx > 0 &&
+                    ci_candidate_idx < path.numImages() - 1 &&
+                    std::isfinite(ci_candidate_gp_force) &&
+                    ci_candidate_gp_force >= 0.0 &&
+                    f0_baseline > 0.0 &&
+                    ci_candidate_gp_force <
+                        config.ci_activation_factor * f0_baseline) {
+                    // Phase 1 -> Phase 2 promotion. Routed FIRST so that
+                    // a low GP-force at the saddle candidate cannot be
+                    // overridden by the certifier-rejected bisection
+                    // branch below. If we let rejected_proposal_acquisition
+                    // win, the oracle keeps landing on bisected non-
+                    // saddle geometries and last_true_force never
+                    // reflects the saddle - locking Phase 1 forever
+                    // (02_hcch: outer=98 ci_gp_F=0.62 but ci=0 because
+                    // certifier-rejected bisection sent oracle to
+                    // image 7 every outer, hi=4 never tested).
+                    // See gpr_matlab atomic_GP_NEB_OIE.m L340-352
+                    // (eval_next_CI = 1 supersedes IMSPE/eval_next_i).
+                    worst_idx_three_phase = ci_candidate_idx;
+                } else if (rejected_proposal_acquisition) {
                     // Trust certifier rejected the inner step. Oracle
                     // the bisected geometry so the GP learns about the
                     // region the chain wants to move into; without this
@@ -2042,30 +2062,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 } else if (ci_active && ci_image_idx > 0 &&
                     ci_image_idx < path.numImages() - 1) {
                     worst_idx_three_phase = ci_image_idx;
-                } else if (!ci_active && ci_candidate_idx > 0 &&
-                           ci_candidate_idx < path.numImages() - 1 &&
-                           std::isfinite(ci_candidate_gp_force) &&
-                           ci_candidate_gp_force >= 0.0 &&
-                           f0_baseline > 0.0 &&
-                           ci_candidate_gp_force <
-                               config.ci_activation_factor * f0_baseline) {
-                    // Phase 1 -> Phase 2 promotion. The GP says the
-                    // chain has converged at the highest-energy image
-                    // (ci_candidate_gp_force is the GP-NEB force at
-                    // that image, below ci_activation_factor * F0).
-                    // Oracle that image to confirm true-PES convergence
-                    // so last_true_force reflects the saddle candidate
-                    // and shouldActivateClimbingImage can fire next
-                    // outer. Without this, the IMSPE picker keeps
-                    // re-oracling high-variance non-saddle images and
-                    // last_true_force never updates from the saddle,
-                    // locking Phase 1 forever (02_hcch: outer=98
-                    // ci_gp_F=0.6 but ci=0 because worst rotates 2/7
-                    // and saddle hi=4 never gets oracled). Mirrors
-                    // gpr_matlab atomic_GP_NEB_OIE.m L340-352
-                    // (eval_next_CI = 1 when GP CI image force is low
-                    // enough).
-                    worst_idx_three_phase = ci_candidate_idx;
                 } else if (max_var_idx > 0 &&
                            max_var_idx < path.numImages() - 1) {
                     // Phase 1: argmax acquisition_score[i] was computed
