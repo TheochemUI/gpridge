@@ -2117,6 +2117,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int secondary_idx = -1;
             if (worst_idx_three_phase >= 0) {
                 worst_idx = worst_idx_three_phase;
+                // Phase 2 secondary acquisition: CI image is the primary
+                // oracle target; the IMSPE / max-variance image is the
+                // secondary so chain-wide GP volatility is also serviced
+                // each outer. Koistinen 2017 atomic_GP_NEB_OIE.m design:
+                // eval_next_CI = 1 supplies the saddle convergence
+                // signal, eval_next_i / max-variance supplies the
+                // chain-wide posterior refinement. The two oracles per
+                // outer match the gpr_matlab pattern.
+                if (ci_active && worst_idx == ci_image_idx &&
+                    max_var_idx > 0 && max_var_idx != worst_idx &&
+                    max_var_idx < path.numImages() - 1) {
+                    secondary_idx = max_var_idx;
+                }
             } else if (config.eon_inner_mode) {
                 // Match eOn getMaxUncertainty (GPSurrogateJob.cpp:249):
                 // pick argmax_i per_image_var[i] over intermediate
