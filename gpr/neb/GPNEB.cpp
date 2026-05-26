@@ -2066,6 +2066,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // See gpr_matlab atomic_GP_NEB_OIE.m L340-352
                     // (eval_next_CI = 1 supersedes IMSPE/eval_next_i).
                     worst_idx_three_phase = ci_candidate_idx;
+                    // Clear rejected_proposal_acquisition so the
+                    // downstream oracle_positions branch (L2197) uses
+                    // path.image(worst_idx).positions (the actual saddle
+                    // geometry on the chain) instead of the bisected
+                    // geometry. Without this, oracle_updates_current_path
+                    // stays false (oracle lands on bisected position),
+                    // oracle_target_force = infinity, last_true_force
+                    // is never refreshed from the saddle, and
+                    // shouldActivateClimbingImage never fires.
+                    rejected_proposal_acquisition =
+                        detail::ProposalAcquisitionTarget{};
                 } else if (rejected_proposal_acquisition) {
                     // Trust certifier rejected the inner step. Oracle
                     // the bisected geometry so the GP learns about the
