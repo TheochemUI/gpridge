@@ -1684,70 +1684,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
                 Eigen::VectorXd rejected_certification_positions;
-                // Per-step Bayesian SNR gate. probeChainGradientVariance
-                // returns the trace of the posterior gradient covariance
-                // per image; sqrt(trace) is the GP's predictive std-dev
-                // on the NEB force. path.nebForce(i).norm() is the
-                // posterior mean force magnitude. SNR = mean / std-dev:
-                // when SNR < 1 at any chain image the GP cannot
-                // distinguish "the next L-BFGS step is downhill" from
-                // posterior noise, so the inner-loop direction is
-                // information-free; break the inner loop and route the
-                // oracle to the lowest-SNR image. SNR = 1 is the
-                // signal/noise boundary, not a tuned parameter.
-                bool snr_break = false;
-                int snr_worst_image = -1;
-                double snr_worst_value =
-                    std::numeric_limits<double>::infinity();
-                if (!config.eon_inner_mode) {
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        const double force_i =
-                            path.nebForce(i).norm();
-                        const double var_trace_i =
-                            proposal_per_image_var[i];
-                        if (!std::isfinite(var_trace_i) ||
-                            var_trace_i <= 0.0 ||
-                            !std::isfinite(force_i) ||
-                            !(force_i > 0.0)) {
-                            continue;
-                        }
-                        const double std_i = std::sqrt(var_trace_i);
-                        const double snr_i = force_i / std_i;
-                        if (snr_i < snr_worst_value) {
-                            snr_worst_value = snr_i;
-                            snr_worst_image = i;
-                        }
-                    }
-                    snr_break = std::isfinite(snr_worst_value) &&
-                                snr_worst_value < 1.0 &&
-                                snr_worst_image > 0;
-                }
                 // Per-step trust gate via proposalTrustCertified. If
                 // any chain image drifts beyond trust_radius from its
                 // nearest training image under the configured
                 // trust_metric, break the inner loop and route the
                 // oracle to that image's bisected location.
                 const bool certified =
-                    !snr_break &&
-                    (config.eon_inner_mode ||
-                     detail::acceptTrustCertifiedProposal(
-                         band_objective, accepted_positions,
-                         proposalTrustCertified,
-                         /*max_bisections=*/12,
-                         &rejected_certification_positions));
+                    config.eon_inner_mode ||
+                    detail::acceptTrustCertifiedProposal(
+                        band_objective, accepted_positions,
+                        proposalTrustCertified,
+                        /*max_bisections=*/12,
+                        &rejected_certification_positions);
                 if (!certified) {
-                    // snr_break: oracle the image whose posterior-mean
-                    // force was dominated by its posterior std-dev. The
-                    // bisected-certification position is only relevant
-                    // when the certifier was the cause of rejection;
-                    // SNR break is a separate signal that the chain has
-                    // entered an information-free region, so the chain
-                    // image at snr_worst_image is the right oracle
-                    // target.
                     const bool use_rejected_certification_positions =
-                        !snr_break &&
                         rejected_certification_positions.size() ==
-                            proposal_positions.size();
+                        proposal_positions.size();
                     const Eigen::VectorXd acquisition_positions =
                         use_rejected_certification_positions
                             ? rejected_certification_positions
@@ -1824,18 +1776,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         proposal_acquisition_score[i] =
                             std::max(variance_margin, trust_margin);
                     }
-                    // When the inner loop is broken because of SNR
-                    // collapse, route the oracle to the SNR-worst
-                    // image. The selector below uses raw variance and
-                    // would pick the highest-variance image even when
-                    // a lower-variance image had a much smaller
-                    // posterior force mean (lower SNR).
                     rejected_proposal_acquisition =
                         detail::selectRejectedProposalAcquisitionTarget(
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
-                            training_obs,
-                            snr_break ? snr_worst_image : acquisition_var_idx);
+                            training_obs, acquisition_var_idx);
                     band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
