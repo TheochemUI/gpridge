@@ -1684,36 +1684,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
                 Eigen::VectorXd rejected_certification_positions;
-                // Per-step variance gate (Koistinen 2017 atomic_GP_NEB_OIE
-                // L488-494; Garrido Torres et al. 2019 CatLearn
-                // optimizer/local.py:run_max_unc L192-197). The gate
-                // uses the CatLearn max_unc semantic: energy posterior
-                // variance per image, threshold = config.unc_convergence.
-                // The probeChainGradientVariance.first sums variance
-                // over D coordinates per image and inflates with system
-                // size; energy variance is a single scalar per image so
-                // its scale matches a fixed threshold across molecules.
-                // Inner loop breaks the moment max chain energy variance
-                // exceeds the threshold; the bisected geometry is
-                // oracled at the high-variance image via the existing
-                // rejected_proposal_acquisition path.
-                std::vector<double> proposal_energy_per_image_var;
-                const auto proposal_energy_variance_probe =
-                    probeChainEnergyVariance(&proposal_energy_per_image_var);
-                const double variance_threshold = config.unc_convergence;
-                const bool variance_break =
-                    !config.eon_inner_mode &&
-                    variance_threshold > 0.0 &&
-                    std::isfinite(proposal_energy_variance_probe.first) &&
-                    proposal_energy_variance_probe.first > variance_threshold;
+                // Per-step trust gate. Koistinen 2017
+                // atomic_GP_NEB_OIE.m L483-494 uses interatomic-distance
+                // log-ratio (dist_max1Dlog) with threshold |log(2/3)|
+                // ~= 0.4055; if max log-ratio of inter-atomic distances
+                // between proposed image and nearest training image
+                // exceeds the threshold, break inner loop and route
+                // oracle to that image. proposalTrustCertified uses the
+                // configured trust_metric (MAX_1D_LOG when set);
+                // trust_threshold is the geometric threshold. Posterior
+                // variance was tried as a per-step gate but scales with
+                // magnSigma^2 across systems and turned the chain
+                // immobile on PET-MAD seed_full_chain runs.
                 const bool certified =
-                    !variance_break &&
-                    (config.eon_inner_mode ||
-                     detail::acceptTrustCertifiedProposal(
-                         band_objective, accepted_positions,
-                         proposalTrustCertified,
-                         /*max_bisections=*/12,
-                         &rejected_certification_positions));
+                    config.eon_inner_mode ||
+                    detail::acceptTrustCertifiedProposal(
+                        band_objective, accepted_positions,
+                        proposalTrustCertified,
+                        /*max_bisections=*/12,
+                        &rejected_certification_positions);
                 if (!certified) {
                     const bool use_rejected_certification_positions =
                         rejected_certification_positions.size() ==
