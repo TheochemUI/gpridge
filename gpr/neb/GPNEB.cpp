@@ -1684,18 +1684,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
                 Eigen::VectorXd rejected_certification_positions;
-                // eon_inner_mode: skip per-step rejection. Matches
-                // eOn LBFGS::step (LBFGS.cpp:144) which always commits
-                // a step; NEB convergence terminates the loop, not
-                // variance/trust gates. Force the certifier to accept
-                // by treating it as if it returned true.
+                // Per-step variance gate (Koistinen 2017 atomic_GP_NEB_OIE
+                // L488-494; Garrido Torres et al. 2019 CatLearn
+                // optimizer/local.py:run_max_unc L192-197). Inner loop
+                // breaks the moment max chain posterior gradient variance
+                // exceeds inner_variance_tolerance. Without this, a
+                // densely sampled chain's distance-only trust gate stays
+                // green while the GP smooths over multiple basins,
+                // letting L-BFGS run to a spurious surrogate minimum
+                // before oracling. Variance break routes the next
+                // oracle to the high-variance image (= the image the GP
+                // is least certain about), exactly mirroring CatLearn's
+                // max_unc semantic.
+                const bool variance_break =
+                    !config.eon_inner_mode &&
+                    inner_variance_tolerance > 0.0 &&
+                    std::isfinite(proposal_variance_probe.first) &&
+                    proposal_variance_probe.first > inner_variance_tolerance;
                 const bool certified =
-                    config.eon_inner_mode ||
-                    detail::acceptTrustCertifiedProposal(
-                        band_objective, accepted_positions,
-                        proposalTrustCertified,
-                        /*max_bisections=*/12,
-                        &rejected_certification_positions);
+                    !variance_break &&
+                    (config.eon_inner_mode ||
+                     detail::acceptTrustCertifiedProposal(
+                         band_objective, accepted_positions,
+                         proposalTrustCertified,
+                         /*max_bisections=*/12,
+                         &rejected_certification_positions));
                 if (!certified) {
                     const bool use_rejected_certification_positions =
                         rejected_certification_positions.size() ==
