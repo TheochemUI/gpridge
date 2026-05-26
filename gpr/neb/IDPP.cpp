@@ -297,8 +297,8 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
         // Per-atom max-move clip matches the SD step_size cap so the
         // L-BFGS step stays inside the trust region the IDPP-surface
         // quadratic model is valid in.
-        const double max_atom_move =
-            std::max(dx.array().abs().maxCoeff(), 1e-30);
+        const double max_atom_move = std::max(
+            std::abs(dx.array()).maxCoeff(), 1e-30);
         if (max_atom_move > step_size) {
             dx *= (step_size / max_atom_move);
         }
