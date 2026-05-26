@@ -2085,11 +2085,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int secondary_idx = -1;
             if (worst_idx_three_phase >= 0) {
                 worst_idx = worst_idx_three_phase;
-                // Phase 2 secondary acquisition: the CI image is the
-                // primary oracle target, the IMSPE / max-variance image
-                // is the secondary so chain-wide GP variance also gets
-                // serviced each outer.
+                // Phase 2 secondary acquisition: oracle the max-variance
+                // image alongside the CI only while the chain-wide
+                // posterior variance still exceeds unc_convergence.
+                // Once the GP is everywhere-confident, the secondary
+                // oracle is wasted and the run reduces to one oracle
+                // per outer.
                 if (ci_active && worst_idx == ci_image_idx &&
+                    variance_exceeded &&
                     max_var_idx > 0 && max_var_idx != worst_idx &&
                     max_var_idx < path.numImages() - 1) {
                     secondary_idx = max_var_idx;
