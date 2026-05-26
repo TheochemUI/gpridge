@@ -2102,21 +2102,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // was oracled). Mirrors legacy cascade L2110-2125
                     // and gpr_matlab atomic_GP_NEB_OIE.m where the
                     // worst-force image always wins eval_next_i.
-                    //
-                    // Exception: when the CI's GP force has dropped near
-                    // conv_tol, the chain is plausibly converged at the
-                    // saddle. Force-pick the CI for an oracle to
-                    // confirm; if true_force at CI < conv_tol, the
-                    // ci_force_ok gate fires and the run terminates.
-                    // Without this, the blocker picker keeps refining
-                    // non-CI images forever while a converged saddle
-                    // sits there unverified.
                     const double ci_force =
                         path.nebForce(ci_image_idx).norm();
-                    const bool ci_near_convergence =
-                        std::isfinite(ci_force) && ci_force > 0.0 &&
-                        config.conv_tol > 0.0 &&
-                        ci_force < 2.0 * config.conv_tol;
                     int blocker_idx = -1;
                     double max_blocker_force = ci_force;
                     for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -2127,11 +2114,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             blocker_idx = i;
                         }
                     }
-                    if (ci_near_convergence) {
-                        worst_idx_three_phase = ci_image_idx;
-                    } else if (blocker_idx > 0 &&
-                               max_blocker_force > 2.0 * ci_force &&
-                               max_blocker_force > 10.0 * config.conv_tol) {
+                    if (blocker_idx > 0 &&
+                        max_blocker_force > 2.0 * ci_force &&
+                        max_blocker_force > 10.0 * config.conv_tol) {
                         worst_idx_three_phase = blocker_idx;
                     } else {
                         worst_idx_three_phase = ci_image_idx;
