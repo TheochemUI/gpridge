@@ -6,9 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <deque>
-
-#include "gpr/optimization/LBFGS.h"
 
 namespace gpr {
 namespace neb {
@@ -186,159 +183,14 @@ collectiveIdppInterpolation(const Eigen::VectorXd& initial,
 
 namespace {
 
-// One iter of collective IDPP-NEB force assembly. Fills chain_force
-// in-place (length n_int * D), returns max ||f_i|| across interior
-// images i. Used by both the per-image steepest-descent path and the
-// shared L-BFGS path below.
-double computeChainIDPPForce(
-    const std::vector<Eigen::VectorXd>& path, int n_atoms,
-    const Eigen::MatrixXd& d_init, const Eigen::MatrixXd& d_final,
-    double spring_constant, Eigen::VectorXd& chain_force)
-{
-    const int N = static_cast<int>(path.size());
-    const int D = static_cast<int>(path[1].size());
-    double max_force = 0.0;
-    for (int img = 1; img < N - 1; ++img) {
-        const double t = static_cast<double>(img)
-                         / static_cast<double>(N - 1);
-        Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
-        Eigen::VectorXd idpp_force =
-            -idppGradient(path[img], d_target, n_atoms);
-        Eigen::VectorXd tau = path[img + 1] - path[img - 1];
-        const double tau_norm = tau.norm();
-        if (tau_norm > 1e-10) tau /= tau_norm;
-        const double f_dot_tau = idpp_force.dot(tau);
-        Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
-        const double d_next = (path[img + 1] - path[img]).norm();
-        const double d_prev = (path[img] - path[img - 1]).norm();
-        Eigen::VectorXd f_spring =
-            spring_constant * (d_next - d_prev) * tau;
-        Eigen::VectorXd f_total = f_perp + f_spring;
-        max_force = std::max(max_force, f_total.norm());
-        chain_force.segment((img - 1) * D, D) = f_total;
-    }
-    return max_force;
-}
-
-// Collective IDPP relaxation on path[1..n-1] using the shared L-BFGS
-// kernel (gpr::optim::twoLoopRecursion). Mirrors eOn's nebmmf
-// path_initialization.opt_method = LBFGS for the inter-insertion
-// relax. Guards against the failure modes my first attempt hit:
-//
-//   - iter 0 has no curvature pair, so the step uses scalar H0_default
-//     (no Barzilai-Borwein extrapolation from nothing);
-//   - H0 is held at the SAFE scalar default options.inverse_curvature
-//     = 0.01; auto-scaling is OFF because the early-iter BB scalar
-//     ||y||^2 / (s.y) can explode for tiny (s, y) and send the chain
-//     through bond-breaking geometries (barriers of 22-26 eV on
-//     02_hcch/03_h2co/04_ch3o in the first cd5db727 attempt);
-//   - (s, y) pairs are REJECTED when s . y <= 0 (Wolfe curvature
-//     condition), so negative-curvature pairs do not poison rho;
-//   - per-atom max-move clip after the two-loop keeps the step inside
-//     the IDPP-surface trust region;
-//   - early exit when chain max-force drops below force_tol.
-//
-// On convergence the result lands at a tighter IDPP minimum than the
-// fixed-step steepest descent did, giving the NEB outer loop a
-// smoother starting chain.
+// Run one pass of collective IDPP relaxation on path[1..n-1]
+// against linearly-interpolated target distance matrices. The
+// endpoints are FIXED and supply the d_init / d_final distances.
+// Returns the max NEB force encountered.
 double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                            const Eigen::MatrixXd& d_init,
                            const Eigen::MatrixXd& d_final,
                            double spring_constant, int steps, double step_size)
-{
-    const int N = static_cast<int>(path.size());
-    if (N < 3) return 0.0;
-    const int D = static_cast<int>(path[1].size());
-    const int n_int = N - 2;
-    const int chain_dof = n_int * D;
-    constexpr int memory = 20;
-    constexpr double H0_default = 0.01;
-    constexpr double force_tol = 1e-3;
-
-    std::deque<Eigen::VectorXd> s_hist;
-    std::deque<Eigen::VectorXd> y_hist;
-    std::deque<double> rho_hist;
-    Eigen::VectorXd x_prev(chain_dof);
-    Eigen::VectorXd f_prev(chain_dof);
-    bool have_prev = false;
-    Eigen::VectorXd chain_force(chain_dof);
-    double max_force = 0.0;
-
-    for (int iter = 0; iter < steps; ++iter) {
-        max_force = computeChainIDPPForce(path, n_atoms, d_init, d_final,
-                                          spring_constant, chain_force);
-        if (max_force < force_tol) break;
-
-        Eigen::VectorXd x(chain_dof);
-        for (int img = 1; img < N - 1; ++img) {
-            x.segment((img - 1) * D, D) = path[img];
-        }
-
-        // Wolfe-positive curvature pair from the previous iter only.
-        if (have_prev) {
-            const Eigen::VectorXd s0 = x - x_prev;
-            const Eigen::VectorXd y0 = f_prev - chain_force;
-            const double sy = s0.dot(y0);
-            if (std::isfinite(sy) && sy > 1e-20) {
-                s_hist.push_back(s0);
-                y_hist.push_back(y0);
-                rho_hist.push_back(1.0 / sy);
-                while (static_cast<int>(s_hist.size()) > memory) {
-                    s_hist.pop_front();
-                    y_hist.pop_front();
-                    rho_hist.pop_front();
-                }
-            }
-        }
-
-        Eigen::VectorXd dx;
-        if (s_hist.empty()) {
-            // No history yet: scalar steepest descent matching the
-            // legacy SD relax, so iter-0 behaviour is identical.
-            const double f_norm = chain_force.norm();
-            const double sd_step =
-                std::min(step_size, step_size / (f_norm + 1e-10));
-            dx = sd_step * chain_force;
-        } else {
-            const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
-                s_hist, y_hist, rho_hist, chain_force, H0_default);
-            dx = -z;
-        }
-
-        // Per-atom max-move clip (same trust region as legacy SD).
-        const double max_atom_move =
-            std::max(dx.array().abs().maxCoeff(), 1e-30);
-        if (max_atom_move > step_size) {
-            dx *= (step_size / max_atom_move);
-        }
-        // Check the proposed step direction for ascent; if so, fall
-        // back to steepest-descent for this iter and reset history.
-        if (chain_force.dot(dx) < 0.0) {
-            s_hist.clear();
-            y_hist.clear();
-            rho_hist.clear();
-            const double f_norm = chain_force.norm();
-            const double sd_step =
-                std::min(step_size, step_size / (f_norm + 1e-10));
-            dx = sd_step * chain_force;
-        }
-        for (int img = 1; img < N - 1; ++img) {
-            path[img] += dx.segment((img - 1) * D, D);
-        }
-        x_prev = x;
-        f_prev = chain_force;
-        have_prev = true;
-    }
-    return max_force;
-}
-
-// Legacy per-image steepest-descent variant retained for the wider
-// IDPP code path. relaxCollectiveOnce above is what SIDPP calls.
-double relaxCollectivePerImage(std::vector<Eigen::VectorXd>& path, int n_atoms,
-                               const Eigen::MatrixXd& d_init,
-                               const Eigen::MatrixXd& d_final,
-                               double spring_constant, int steps,
-                               double step_size)
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
