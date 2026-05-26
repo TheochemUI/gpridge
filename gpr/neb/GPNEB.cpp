@@ -2375,9 +2375,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             result.outer_iterations = outer + 1;
 
+            // Convergence gate. Koistinen 2017 / Garrido Torres 2019 use
+            // T_CI (force at the climbing image) when CI is active,
+            // T_MEP (chain-wide max) only when CI not yet active.
+            // Reason: in Phase 2 the picker routes the oracle to the
+            // saddle candidate; the chain-wide max is the SADDLE'S
+            // force, not some non-CI image's GP-predicted volatile
+            // force. Gating on chain-wide max with mixed oracle+GP
+            // gradients lets a single image with high GP-mispredicted
+            // force block convergence indefinitely (02_hcch: chain at
+            // correct saddle bar=2.28 eV matching AIE, but image 8 has
+            // GP force=80-450 inflating max_oracle_force, gate never
+            // fires across 200 outers).
+            const bool ci_force_ok =
+                ci_active && oracle_updates_current_path &&
+                worst_idx == ci_image_idx &&
+                std::isfinite(oracle_target_force) &&
+                oracle_target_force < config.conv_tol;
             const bool oracle_force_ok =
-                oracle_updates_current_path &&
-                max_oracle_force < config.conv_tol;
+                ci_force_ok ||
+                (oracle_updates_current_path &&
+                 max_oracle_force < config.conv_tol);
             // CI-image GP fixed-point trap: the climbing image's own GP
             // NEB force has fallen below inner_conv_tol while its true
             // oracle force stays above conv_tol -- the surrogate is
