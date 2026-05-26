@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
+
+#include "gpr/optimization/LBFGS.h"
 
 namespace gpr {
 namespace neb {
@@ -183,10 +186,70 @@ collectiveIdppInterpolation(const Eigen::VectorXd& initial,
 
 namespace {
 
-// Run one pass of collective IDPP relaxation on path[1..n-1]
-// against linearly-interpolated target distance matrices. The
-// endpoints are FIXED and supply the d_init / d_final distances.
-// Returns the max NEB force encountered.
+// Chain IDPP-NEB force assembly. Fills chain_force in-place (length
+// n_int * D), returns max ||f_i|| across interior images.
+double computeChainIDPPForce(
+    const std::vector<Eigen::VectorXd>& path, int n_atoms,
+    const Eigen::MatrixXd& d_init, const Eigen::MatrixXd& d_final,
+    double spring_constant, Eigen::VectorXd& chain_force)
+{
+    const int N = static_cast<int>(path.size());
+    const int D = static_cast<int>(path[1].size());
+    double max_force = 0.0;
+    for (int img = 1; img < N - 1; ++img) {
+        const double t = static_cast<double>(img)
+                         / static_cast<double>(N - 1);
+        Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
+        Eigen::VectorXd idpp_force =
+            -idppGradient(path[img], d_target, n_atoms);
+        Eigen::VectorXd tau = path[img + 1] - path[img - 1];
+        const double tau_norm = tau.norm();
+        if (tau_norm > 1e-10) tau /= tau_norm;
+        const double f_dot_tau = idpp_force.dot(tau);
+        Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
+        const double d_next = (path[img + 1] - path[img]).norm();
+        const double d_prev = (path[img] - path[img - 1]).norm();
+        Eigen::VectorXd f_spring =
+            spring_constant * (d_next - d_prev) * tau;
+        Eigen::VectorXd f_total = f_perp + f_spring;
+        max_force = std::max(max_force, f_total.norm());
+        chain_force.segment((img - 1) * D, D) = f_total;
+    }
+    return max_force;
+}
+
+// Collective IDPP relaxation using gpr::optim::twoLoopRecursion as
+// the L-BFGS direction kernel. Matches eOn nebmmf's
+// path_initialization.opt_method = LBFGS for the inter-insertion
+// relax.
+//
+// Step-size derivation (sympy, 2026-05-25): the IDPP per-pair
+// energy E = 0.5 (r - d_t)^2 / r^4 is CONCAVE for pairwise distances
+// r in (1.18 d_t, 2.82 d_t), exactly the range traversed by the
+// chain during NEB interpolation. L-BFGS step direction assumes
+// positive curvature; stepping too far in concave regions sends the
+// chain into wrong basins (barriers 20-26 eV instead of 0.2-3 eV
+// on the previous SIDPP-LBFGS attempts).
+//
+// The legacy SD bound limits each image's L2 norm of motion to
+// step_size = 0.05 A per iter. A naive per-coordinate clip on the
+// L-BFGS step lets each image's L2 norm grow to sqrt(3 N) * step_size,
+// which is 3.46x the SD bound on 4-atom cells and pushed the chain
+// across the concave region. We restore PARITY with the SD bound by
+// clipping each image-block dx_img to ||dx_img|| <= step_size
+// before applying the step.
+//
+// Safety nets (defence in depth):
+//   - H0 held at the scalar default 0.01; no Barzilai-Borwein
+//     auto-scaling. BB on tiny early-iter (s, y) was the first
+//     attempt's blow-up vector.
+//   - Wolfe-positive curvature pairs only (s . y > 1e-20).
+//   - iter 0 falls back to scalar steepest descent (no history yet
+//     -> two-loop reduces to H0 * force; explicit SD here keeps the
+//     iter-0 trajectory bit-identical to the legacy SD path).
+//   - Ascent-direction guard: if chain_force . dx < 0, reset history
+//     and SD for this iter.
+//   - Early exit when chain max-force < force_tol.
 double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                            const Eigen::MatrixXd& d_init,
                            const Eigen::MatrixXd& d_final,
@@ -194,35 +257,94 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
+    const int D = static_cast<int>(path[1].size());
+    const int n_int = N - 2;
+    const int chain_dof = n_int * D;
+    constexpr int memory = 20;
+    constexpr double H0_default = 0.01;
+    constexpr double force_tol = 1e-3;
+
+    std::deque<Eigen::VectorXd> s_hist;
+    std::deque<Eigen::VectorXd> y_hist;
+    std::deque<double> rho_hist;
+    Eigen::VectorXd x_prev(chain_dof);
+    Eigen::VectorXd f_prev(chain_dof);
+    bool have_prev = false;
+    Eigen::VectorXd chain_force(chain_dof);
     double max_force = 0.0;
-    for (int iter = 0; iter < steps; ++iter) {
-        max_force = 0.0;
-        for (int img = 1; img < N - 1; ++img) {
-            const double t = static_cast<double>(img)
-                             / static_cast<double>(N - 1);
-            Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
-            Eigen::VectorXd idpp_force =
-                -idppGradient(path[img], d_target, n_atoms);
 
-            Eigen::VectorXd tau = path[img + 1] - path[img - 1];
-            const double tau_norm = tau.norm();
-            if (tau_norm > 1e-10) tau /= tau_norm;
-
-            const double f_dot_tau = idpp_force.dot(tau);
-            Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
-
-            const double d_next = (path[img + 1] - path[img]).norm();
-            const double d_prev = (path[img] - path[img - 1]).norm();
-            Eigen::VectorXd f_spring =
-                spring_constant * (d_next - d_prev) * tau;
-
-            Eigen::VectorXd f_total = f_perp + f_spring;
-            const double f_norm = f_total.norm();
-            max_force = std::max(max_force, f_norm);
-            const double step =
+    auto sd_step_dx = [&](const Eigen::VectorXd& force) -> Eigen::VectorXd {
+        // Per-image SD step, matching the legacy SD relax exactly:
+        //   image-block dx = min(step_size, step_size / ||f_img||) * f_img.
+        Eigen::VectorXd dx(chain_dof);
+        for (int img = 0; img < n_int; ++img) {
+            Eigen::VectorXd f_img = force.segment(img * D, D);
+            const double f_norm = f_img.norm();
+            const double s =
                 std::min(step_size, step_size / (f_norm + 1e-10));
-            path[img] += step * f_total;
+            dx.segment(img * D, D) = s * f_img;
         }
+        return dx;
+    };
+
+    for (int iter = 0; iter < steps; ++iter) {
+        max_force = computeChainIDPPForce(path, n_atoms, d_init, d_final,
+                                          spring_constant, chain_force);
+        if (max_force < force_tol) break;
+
+        Eigen::VectorXd x(chain_dof);
+        for (int img = 1; img < N - 1; ++img) {
+            x.segment((img - 1) * D, D) = path[img];
+        }
+
+        if (have_prev) {
+            const Eigen::VectorXd s0 = x - x_prev;
+            const Eigen::VectorXd y0 = f_prev - chain_force;
+            const double sy = s0.dot(y0);
+            if (std::isfinite(sy) && sy > 1e-20) {
+                s_hist.push_back(s0);
+                y_hist.push_back(y0);
+                rho_hist.push_back(1.0 / sy);
+                while (static_cast<int>(s_hist.size()) > memory) {
+                    s_hist.pop_front();
+                    y_hist.pop_front();
+                    rho_hist.pop_front();
+                }
+            }
+        }
+
+        Eigen::VectorXd dx;
+        if (s_hist.empty()) {
+            dx = sd_step_dx(chain_force);
+        } else {
+            const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
+                s_hist, y_hist, rho_hist, chain_force, H0_default);
+            dx = -z;
+            // Per-image L2 norm clip (sympy-derived: SD-equivalent
+            // bound to stay inside the IDPP convex region around the
+            // linear-interp seed).
+            for (int img = 0; img < n_int; ++img) {
+                Eigen::VectorXd dx_img = dx.segment(img * D, D);
+                const double dn = dx_img.norm();
+                if (dn > step_size) {
+                    dx.segment(img * D, D) = (step_size / dn) * dx_img;
+                }
+            }
+            // Ascent guard.
+            if (chain_force.dot(dx) < 0.0) {
+                s_hist.clear();
+                y_hist.clear();
+                rho_hist.clear();
+                dx = sd_step_dx(chain_force);
+            }
+        }
+
+        for (int img = 1; img < N - 1; ++img) {
+            path[img] += dx.segment((img - 1) * D, D);
+        }
+        x_prev = x;
+        f_prev = chain_force;
+        have_prev = true;
     }
     return max_force;
 }
