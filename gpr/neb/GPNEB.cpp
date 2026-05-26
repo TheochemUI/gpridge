@@ -2077,21 +2077,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // shouldActivateClimbingImage never fires.
                     rejected_proposal_acquisition =
                         detail::ProposalAcquisitionTarget{};
-                } else if (rejected_proposal_acquisition) {
-                    // Trust certifier rejected the inner step. Oracle
-                    // the bisected geometry so the GP learns about the
-                    // region the chain wants to move into; without this
-                    // axis the chain locks (chain rolled back, GP gains
-                    // no evidence of the proposed region, certifier
-                    // rejects again next iter). The bisection target IS
-                    // chain-wide GP improvement in the user's framing;
-                    // the picker defers to it before the IMSPE / CI
-                    // dispatch.
-                    worst_idx_three_phase =
-                        rejected_proposal_acquisition.image_index;
                 } else if (ci_active && ci_image_idx > 0 &&
                     ci_image_idx < path.numImages() - 1) {
+                    // Phase 2: oracle the climbing image (Koistinen 2017
+                    // atomic_GP_NEB_OIE.m L344-352, eval_next_CI = 1).
+                    // Routed BEFORE the rejected-proposal branch so the
+                    // certifier-bisected target cannot supplant the CI
+                    // once we are in Phase 2; the saddle is the goal.
                     worst_idx_three_phase = ci_image_idx;
+                    rejected_proposal_acquisition =
+                        detail::ProposalAcquisitionTarget{};
+                } else if (rejected_proposal_acquisition) {
+                    // Phase 1 trust-certifier rejection. Oracle the
+                    // bisected geometry so the GP learns about the
+                    // region the chain wants to move into; without this
+                    // axis the Phase 1 chain locks (rolled back, GP
+                    // gains no evidence, certifier rejects again next
+                    // iter).
+                    worst_idx_three_phase =
+                        rejected_proposal_acquisition.image_index;
                 } else if (max_var_idx > 0 &&
                            max_var_idx < path.numImages() - 1) {
                     // Phase 1: argmax acquisition_score[i] was computed
