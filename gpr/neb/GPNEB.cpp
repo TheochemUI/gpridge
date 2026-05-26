@@ -1684,18 +1684,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
                 Eigen::VectorXd rejected_certification_positions;
-                // Per-step trust gate. Koistinen 2017
-                // atomic_GP_NEB_OIE.m L483-494 uses interatomic-distance
-                // log-ratio (dist_max1Dlog) with threshold |log(2/3)|
-                // ~= 0.4055; if max log-ratio of inter-atomic distances
-                // between proposed image and nearest training image
-                // exceeds the threshold, break inner loop and route
-                // oracle to that image. proposalTrustCertified uses the
-                // configured trust_metric (MAX_1D_LOG when set);
-                // trust_threshold is the geometric threshold. Posterior
-                // variance was tried as a per-step gate but scales with
-                // magnSigma^2 across systems and turned the chain
-                // immobile on PET-MAD seed_full_chain runs.
+                // Per-step trust gate via proposalTrustCertified. Uses
+                // the configured trust_metric (default EMD per Goswami
+                // & Jonsson, ChemPhysChem; max_1d_log from Koistinen
+                // 2017 fails on real chemistry). If any chain image
+                // drifts beyond trust_radius from its nearest training
+                // image, break the inner loop and route oracle to that
+                // image's bisected location. Posterior variance was
+                // tried as a per-step gate but scales with magnSigma^2
+                // and turned the chain immobile.
                 const bool certified =
                     config.eon_inner_mode ||
                     detail::acceptTrustCertifiedProposal(
