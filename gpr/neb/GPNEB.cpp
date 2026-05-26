@@ -2091,36 +2091,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         rejected_proposal_acquisition.image_index;
                 } else if (ci_active && ci_image_idx > 0 &&
                     ci_image_idx < path.numImages() - 1) {
-                    // Phase 2 force-targeted picker. Default to the CI
-                    // image, but when a non-CI chain image carries a
-                    // GP-NEB force far larger than the CI (typical of
-                    // spurious GP curvature elsewhere on the band),
-                    // route the oracle to that blocker instead. Refining
-                    // the GP at the high-force outlier brings down
-                    // inter-outer GP volatility (max_gp_F oscillation
-                    // 9 -> 279 -> 9 observed on 02_hcch when only the CI
-                    // was oracled). Mirrors legacy cascade L2110-2125
-                    // and gpr_matlab atomic_GP_NEB_OIE.m where the
-                    // worst-force image always wins eval_next_i.
-                    const double ci_force =
-                        path.nebForce(ci_image_idx).norm();
-                    int blocker_idx = -1;
-                    double max_blocker_force = ci_force;
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        if (i == ci_image_idx) continue;
-                        const double fi = path.nebForce(i).norm();
-                        if (std::isfinite(fi) && fi > max_blocker_force) {
-                            max_blocker_force = fi;
-                            blocker_idx = i;
-                        }
-                    }
-                    if (blocker_idx > 0 &&
-                        max_blocker_force > 2.0 * ci_force &&
-                        max_blocker_force > 10.0 * config.conv_tol) {
-                        worst_idx_three_phase = blocker_idx;
-                    } else {
-                        worst_idx_three_phase = ci_image_idx;
-                    }
+                    worst_idx_three_phase = ci_image_idx;
                 } else if (max_var_idx > 0 &&
                            max_var_idx < path.numImages() - 1) {
                     // Phase 1: argmax acquisition_score[i] was computed
