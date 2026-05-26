@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
+
+#include "gpr/optimization/LBFGS.h"
 
 namespace gpr {
 namespace neb {
@@ -183,10 +186,81 @@ collectiveIdppInterpolation(const Eigen::VectorXd& initial,
 
 namespace {
 
-// Run one pass of collective IDPP relaxation on path[1..n-1]
-// against linearly-interpolated target distance matrices. The
-// endpoints are FIXED and supply the d_init / d_final distances.
-// Returns the max NEB force encountered.
+// eOn-parity max-atom-motion clip: find the largest per-atom 3-vector
+// norm across the entire chain step v, then uniformly scale v so the
+// worst atom moves exactly max_move. Matches
+// eonc::geometry::maxAtomMotionAppliedV in eOn's GeometryAnalysis.cpp.
+Eigen::VectorXd applyMaxAtomMotion(const Eigen::VectorXd& v, double max_move)
+{
+    if (v.size() < 3) {
+        const double n = v.norm();
+        if (n > max_move) return (max_move / n) * v;
+        return v;
+    }
+    double worst = 0.0;
+    for (Eigen::Index i = 0; i + 3 <= v.size(); i += 3) {
+        const double a = v.segment<3>(i).norm();
+        if (a > worst) worst = a;
+    }
+    if (worst > max_move) return (max_move / worst) * v;
+    return v;
+}
+
+// Chain IDPP-NEB force assembly. Fills chain_force in-place (length
+// n_int * D), returns max ||f_i|| across interior images.
+double computeChainIDPPForce(
+    const std::vector<Eigen::VectorXd>& path, int n_atoms,
+    const Eigen::MatrixXd& d_init, const Eigen::MatrixXd& d_final,
+    double spring_constant, Eigen::VectorXd& chain_force)
+{
+    const int N = static_cast<int>(path.size());
+    const int D = static_cast<int>(path[1].size());
+    double max_force = 0.0;
+    for (int img = 1; img < N - 1; ++img) {
+        const double t = static_cast<double>(img)
+                         / static_cast<double>(N - 1);
+        Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
+        Eigen::VectorXd idpp_force =
+            -idppGradient(path[img], d_target, n_atoms);
+        Eigen::VectorXd tau = path[img + 1] - path[img - 1];
+        const double tau_norm = tau.norm();
+        if (tau_norm > 1e-10) tau /= tau_norm;
+        const double f_dot_tau = idpp_force.dot(tau);
+        Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
+        const double d_next = (path[img + 1] - path[img]).norm();
+        const double d_prev = (path[img] - path[img - 1]).norm();
+        Eigen::VectorXd f_spring =
+            spring_constant * (d_next - d_prev) * tau;
+        Eigen::VectorXd f_total = f_perp + f_spring;
+        max_force = std::max(max_force, f_total.norm());
+        chain_force.segment((img - 1) * D, D) = f_total;
+    }
+    return max_force;
+}
+
+// Collective IDPP relaxation using the shared L-BFGS kernel
+// (gpr::optim::twoLoopRecursion) with eOn-exact step clipping
+// semantics. eOn's LBFGS::getStep uses maxAtomMotionAppliedV which
+// finds the worst per-atom 3-vector norm across the WHOLE state
+// vector then uniformly scales -- not per-image, not per-coord.
+//
+// Why eOn's per-atom clip (not per-image): the IDPP per-pair energy
+// E = 0.5 (r - d_t)^2 / r^4 is concave for r in (1.18 d_t, 2.82 d_t)
+// (sympy verified). Pairwise distance change is bounded by sum of
+// the two atoms' displacements (triangle), so per-atom bound at
+// max_move directly bounds pairwise distance change at 2*max_move,
+// which is well inside the convex region for typical d_t ~ 1.5 A.
+// Per-image L2 clip (v3 attempt) was 1/sqrt(N) tighter and produced
+// a chain init the NEB could not fully relax in 100 outer iters on
+// 02_hcch (the bad SIDPP didn't blow up, but didn't reach the IDPP
+// minimum either).
+//
+// Auto-scale H0 = (s.y) / (y.y) enabled (matches eOn's
+// lbfgs.auto_scale default true). Negative-curvature (s.y <= 0)
+// pairs trigger history reset + maxMove*force fallback, matching
+// eOn LBFGS.cpp lines 28-34. Step-too-large -> reset + maxMove(H0*f).
+// Ascent direction -> reset + maxMove(H0*f). No line search; eOn
+// doesn't use one either.
 double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                            const Eigen::MatrixXd& d_init,
                            const Eigen::MatrixXd& d_final,
@@ -194,35 +268,117 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
+    const int D = static_cast<int>(path[1].size());
+    const int n_int = N - 2;
+    const int chain_dof = n_int * D;
+    constexpr int memory = 20;
+    constexpr double inverse_curvature_default = 0.01;
+    constexpr double force_tol = 1e-3;
+
+    std::deque<Eigen::VectorXd> s_hist;
+    std::deque<Eigen::VectorXd> y_hist;
+    std::deque<double> rho_hist;
+    Eigen::VectorXd x_prev(chain_dof);
+    Eigen::VectorXd f_prev(chain_dof);
+    bool have_prev = false;
+    Eigen::VectorXd chain_force(chain_dof);
     double max_force = 0.0;
+
+    auto clearHistory = [&]() {
+        s_hist.clear();
+        y_hist.clear();
+        rho_hist.clear();
+    };
+
     for (int iter = 0; iter < steps; ++iter) {
-        max_force = 0.0;
+        max_force = computeChainIDPPForce(path, n_atoms, d_init, d_final,
+                                          spring_constant, chain_force);
+        if (max_force < force_tol) break;
+
+        Eigen::VectorXd x(chain_dof);
         for (int img = 1; img < N - 1; ++img) {
-            const double t = static_cast<double>(img)
-                             / static_cast<double>(N - 1);
-            Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
-            Eigen::VectorXd idpp_force =
-                -idppGradient(path[img], d_target, n_atoms);
-
-            Eigen::VectorXd tau = path[img + 1] - path[img - 1];
-            const double tau_norm = tau.norm();
-            if (tau_norm > 1e-10) tau /= tau_norm;
-
-            const double f_dot_tau = idpp_force.dot(tau);
-            Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
-
-            const double d_next = (path[img + 1] - path[img]).norm();
-            const double d_prev = (path[img] - path[img - 1]).norm();
-            Eigen::VectorXd f_spring =
-                spring_constant * (d_next - d_prev) * tau;
-
-            Eigen::VectorXd f_total = f_perp + f_spring;
-            const double f_norm = f_total.norm();
-            max_force = std::max(max_force, f_norm);
-            const double step =
-                std::min(step_size, step_size / (f_norm + 1e-10));
-            path[img] += step * f_total;
+            x.segment((img - 1) * D, D) = path[img];
         }
+
+        // History update from previous (x, f).
+        if (have_prev) {
+            const Eigen::VectorXd s0 = x - x_prev;
+            const Eigen::VectorXd y0 = f_prev - chain_force;
+            const double sy = s0.dot(y0);
+            if (std::isfinite(sy) && sy > 1e-20) {
+                s_hist.push_back(s0);
+                y_hist.push_back(y0);
+                rho_hist.push_back(1.0 / sy);
+                while (static_cast<int>(s_hist.size()) > memory) {
+                    s_hist.pop_front();
+                    y_hist.pop_front();
+                    rho_hist.pop_front();
+                }
+            }
+        }
+
+        // BB scaling for H0 from latest curvature pair; matches eOn
+        // LBFGS auto_scale = true path. Negative curvature -> reset +
+        // max-move-clipped large-force step.
+        double H0 = inverse_curvature_default;
+        if (have_prev) {
+            const Eigen::VectorXd dr = x - x_prev;
+            const Eigen::VectorXd df = f_prev - chain_force;
+            const double denom = dr.dot(df);
+            const double C =
+                (std::abs(denom) < 1e-300) ? -1.0 : df.dot(df) / denom;
+            if (!(C > 0.0) || !std::isfinite(C)) {
+                clearHistory();
+                const Eigen::VectorXd dx =
+                    applyMaxAtomMotion(1000.0 * chain_force, step_size);
+                for (int img = 1; img < N - 1; ++img) {
+                    path[img] += dx.segment((img - 1) * D, D);
+                }
+                x_prev = x;
+                f_prev = chain_force;
+                have_prev = true;
+                continue;
+            }
+            H0 = 1.0 / C;
+        }
+
+        const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
+            s_hist, y_hist, rho_hist, chain_force, H0);
+        Eigen::VectorXd dx = -z;
+
+        // Distance reset: per-atom worst motion > step_size -> wipe
+        // history, fall back to max-move-clipped H0 * force. eOn's
+        // LBFGS distance_reset path.
+        double worst_atom = 0.0;
+        for (Eigen::Index i = 0; i + 3 <= dx.size(); i += 3) {
+            const double a = dx.segment<3>(i).norm();
+            if (a > worst_atom) worst_atom = a;
+        }
+        if (worst_atom >= step_size) {
+            clearHistory();
+            dx = applyMaxAtomMotion(H0 * chain_force, step_size);
+        } else {
+            // Angle reset: ascent direction -> wipe + scalar SD step.
+            const double dx_norm = dx.norm();
+            const double f_norm = chain_force.norm();
+            if (dx_norm > 0.0 && f_norm > 0.0) {
+                const double cos_a =
+                    dx.dot(chain_force) / (dx_norm * f_norm);
+                if (cos_a < 0.0) {  // angle between step and force > 90
+                    clearHistory();
+                    dx = applyMaxAtomMotion(H0 * chain_force, step_size);
+                }
+            }
+            // Final clamp on the L-BFGS step.
+            dx = applyMaxAtomMotion(dx, step_size);
+        }
+
+        for (int img = 1; img < N - 1; ++img) {
+            path[img] += dx.segment((img - 1) * D, D);
+        }
+        x_prev = x;
+        f_prev = chain_force;
+        have_prev = true;
     }
     return max_force;
 }
