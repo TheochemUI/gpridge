@@ -308,25 +308,8 @@ sidppInterpolation(const Eigen::VectorXd& initial,
         // inserting more images. Endpoint distance matrices are
         // FIXED (d_init / d_final); intermediate target distances
         // are linearly interpolated by current chain index.
-        //
-        // FRONTIER-TOL GATE (eOn NEBInitialPaths.cpp:256-310, the
-        // missing piece that closed the Baker24 small-cell oracle gap):
-        // do the standard relax_steps SD pass; if the chain isn't yet
-        // relaxed to within force_tol, do an EXTENDED relax up to
-        // (max_iter - relax_steps) more steps. Without the gate, each
-        // image is inserted into a path that's mid-relax, and the
-        // accumulated drift across N insertions lands the chain at a
-        // worse IDPP minimum -- visible on Baker24 24_h2cnh / 15_hocl /
-        // 08_formyloxyethyl which trail eOn by 1-3 NEB outer iters
-        // (each costing 8 oracle calls in AIE mode).
-        double residual = relaxCollectiveOnce(
-            path, n_atoms, d_init, d_final, spring_constant,
-            relax_steps, step_size);
-        if (residual > force_tol && max_iter > relax_steps) {
-            relaxCollectiveOnce(path, n_atoms, d_init, d_final,
-                                spring_constant,
-                                max_iter - relax_steps, step_size);
-        }
+        relaxCollectiveOnce(path, n_atoms, d_init, d_final,
+                            spring_constant, relax_steps, step_size);
     }
 
     // Equal-arc-length reparameterization. The alternating growth
@@ -342,6 +325,7 @@ sidppInterpolation(const Eigen::VectorXd& initial,
     // Final collective relax.
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size);
+    (void)force_tol;
 
     std::vector<Eigen::VectorXd> result(n_images);
     for (int i = 0; i < n_images; ++i) result[i] = path[i + 1];
