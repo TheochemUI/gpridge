@@ -1684,15 +1684,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
                 Eigen::VectorXd rejected_certification_positions;
-                // Per-step trust gate via proposalTrustCertified. Uses
-                // the configured trust_metric (default EMD per Goswami
-                // & Jonsson, ChemPhysChem; max_1d_log from Koistinen
-                // 2017 fails on real chemistry). If any chain image
-                // drifts beyond trust_radius from its nearest training
-                // image, break the inner loop and route oracle to that
-                // image's bisected location. Posterior variance was
-                // tried as a per-step gate but scales with magnSigma^2
-                // and turned the chain immobile.
+                // Per-step trust gate via proposalTrustCertified. If
+                // any chain image drifts beyond trust_radius from its
+                // nearest training image under the configured
+                // trust_metric, break the inner loop and route the
+                // oracle to that image's bisected location.
                 const bool certified =
                     config.eon_inner_mode ||
                     detail::acceptTrustCertifiedProposal(
@@ -2042,34 +2038,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // Phase 1 -> Phase 2 promotion. Routed FIRST so that
                     // a low GP-force at the saddle candidate cannot be
                     // overridden by the certifier-rejected bisection
-                    // branch below. If we let rejected_proposal_acquisition
-                    // win, the oracle keeps landing on bisected non-
-                    // saddle geometries and last_true_force never
-                    // reflects the saddle - locking Phase 1 forever
-                    // (02_hcch: outer=98 ci_gp_F=0.62 but ci=0 because
-                    // certifier-rejected bisection sent oracle to
-                    // image 7 every outer, hi=4 never tested).
-                    // See gpr_matlab atomic_GP_NEB_OIE.m L340-352
-                    // (eval_next_CI = 1 supersedes IMSPE/eval_next_i).
+                    // branch below. Clear rejected_proposal_acquisition
+                    // so the downstream oracle_positions branch reads
+                    // path.image(worst_idx).positions (the chain saddle
+                    // geometry) and oracle_updates_current_path is
+                    // true, refreshing last_true_force from the saddle.
                     worst_idx_three_phase = ci_candidate_idx;
-                    // Clear rejected_proposal_acquisition so the
-                    // downstream oracle_positions branch (L2197) uses
-                    // path.image(worst_idx).positions (the actual saddle
-                    // geometry on the chain) instead of the bisected
-                    // geometry. Without this, oracle_updates_current_path
-                    // stays false (oracle lands on bisected position),
-                    // oracle_target_force = infinity, last_true_force
-                    // is never refreshed from the saddle, and
-                    // shouldActivateClimbingImage never fires.
                     rejected_proposal_acquisition =
                         detail::ProposalAcquisitionTarget{};
                 } else if (ci_active && ci_image_idx > 0 &&
                     ci_image_idx < path.numImages() - 1) {
-                    // Phase 2: oracle the climbing image (Koistinen 2017
-                    // atomic_GP_NEB_OIE.m L344-352, eval_next_CI = 1).
-                    // Routed BEFORE the rejected-proposal branch so the
-                    // certifier-bisected target cannot supplant the CI
-                    // once we are in Phase 2; the saddle is the goal.
+                    // Phase 2: oracle the climbing image. Routed BEFORE
+                    // the rejected-proposal branch so the certifier-
+                    // bisected target cannot supplant the CI once in
+                    // Phase 2.
                     worst_idx_three_phase = ci_image_idx;
                     rejected_proposal_acquisition =
                         detail::ProposalAcquisitionTarget{};
@@ -2103,14 +2085,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int secondary_idx = -1;
             if (worst_idx_three_phase >= 0) {
                 worst_idx = worst_idx_three_phase;
-                // Phase 2 secondary acquisition: CI image is the primary
-                // oracle target; the IMSPE / max-variance image is the
-                // secondary so chain-wide GP volatility is also serviced
-                // each outer. Koistinen 2017 atomic_GP_NEB_OIE.m design:
-                // eval_next_CI = 1 supplies the saddle convergence
-                // signal, eval_next_i / max-variance supplies the
-                // chain-wide posterior refinement. The two oracles per
-                // outer match the gpr_matlab pattern.
+                // Phase 2 secondary acquisition: the CI image is the
+                // primary oracle target, the IMSPE / max-variance image
+                // is the secondary so chain-wide GP variance also gets
+                // serviced each outer.
                 if (ci_active && worst_idx == ci_image_idx &&
                     max_var_idx > 0 && max_var_idx != worst_idx &&
                     max_var_idx < path.numImages() - 1) {
@@ -2349,18 +2327,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             result.outer_iterations = outer + 1;
 
-            // Convergence gate. Koistinen 2017 / Garrido Torres 2019 use
-            // T_CI (force at the climbing image) when CI is active,
-            // T_MEP (chain-wide max) only when CI not yet active.
-            // Reason: in Phase 2 the picker routes the oracle to the
-            // saddle candidate; the chain-wide max is the SADDLE'S
-            // force, not some non-CI image's GP-predicted volatile
-            // force. Gating on chain-wide max with mixed oracle+GP
-            // gradients lets a single image with high GP-mispredicted
-            // force block convergence indefinitely (02_hcch: chain at
-            // correct saddle bar=2.28 eV matching AIE, but image 8 has
-            // GP force=80-450 inflating max_oracle_force, gate never
-            // fires across 200 outers).
+            // Convergence gate. In Phase 2 the saddle's true oracle
+            // force (path.nebForce(ci_image_idx).norm() with the just-
+            // installed oracle gradient) is the saddle-convergence
+            // criterion; the chain-wide max stays as a Phase 1
+            // backstop. Gating on chain-wide max alone with mixed
+            // oracle + GP gradients lets a single image with a high
+            // GP-mispredicted force block convergence indefinitely.
             const bool ci_force_ok =
                 ci_active && oracle_updates_current_path &&
                 worst_idx == ci_image_idx &&
