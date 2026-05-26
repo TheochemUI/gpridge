@@ -1660,6 +1660,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 band_optimizer.rebuildSketchedH0(
                     hvp, static_cast<int>(x0_band.size()));
             }
+            // Snapshot the chain positions at outer start; per-image
+            // EMD from this snapshot to the current chain is the
+            // cumulative drift signal. Break the inner loop when any
+            // image's cumulative EMD exceeds trust_radius. This is the
+            // EMD equivalent of Koistinen 2017's max-1d-log cumulative
+            // stopping criterion, using the threshold already
+            // calibrated for the EMD metric.
+            const std::vector<Eigen::VectorXd> outer_start_image_positions = [&]{
+                std::vector<Eigen::VectorXd> v(path.numImages());
+                for (int i = 0; i < path.numImages(); ++i) {
+                    v[i] = path.image(i).positions;
+                }
+                return v;
+            }();
+            gpr::TrustRadius drift_metric;
+            drift_metric.setAtomsConfiguration(atoms_config);
+            drift_metric.setDistanceMetric(config.trust_metric);
             for (; inner < configured_inner_limit; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
@@ -1680,6 +1697,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
+                double max_cumulative_drift = 0.0;
+                int max_drift_image = -1;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    EigenMatrix R_anchor(1,
+                        outer_start_image_positions[i].size());
+                    R_anchor.row(0) =
+                        outer_start_image_positions[i].transpose();
+                    drift_metric.setTrainingData(R_anchor);
+                    const double d_i =
+                        drift_metric.distanceToTraining(
+                            path.image(i).positions);
+                    if (std::isfinite(d_i) &&
+                        d_i > max_cumulative_drift) {
+                        max_cumulative_drift = d_i;
+                        max_drift_image = i;
+                    }
+                }
+                const bool drift_break =
+                    !config.eon_inner_mode &&
+                    trust_threshold > 0.0 &&
+                    max_cumulative_drift > trust_threshold &&
+                    max_drift_image > 0;
                 std::vector<double> proposal_per_image_var;
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
@@ -1690,23 +1729,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // trust_metric, break the inner loop and route the
                 // oracle to that image's bisected location.
                 const bool certified =
-                    config.eon_inner_mode ||
-                    detail::acceptTrustCertifiedProposal(
-                        band_objective, accepted_positions,
-                        proposalTrustCertified,
-                        /*max_bisections=*/12,
-                        &rejected_certification_positions);
+                    !drift_break &&
+                    (config.eon_inner_mode ||
+                     detail::acceptTrustCertifiedProposal(
+                         band_objective, accepted_positions,
+                         proposalTrustCertified,
+                         /*max_bisections=*/12,
+                         &rejected_certification_positions));
                 if (!certified) {
+                    // drift_break: oracle the high-drift chain image
+                    // directly (the bisected certifier output is only
+                    // relevant when the per-step certifier rejected).
                     const bool use_rejected_certification_positions =
+                        !drift_break &&
                         rejected_certification_positions.size() ==
-                        proposal_positions.size();
+                            proposal_positions.size();
                     const Eigen::VectorXd acquisition_positions =
                         use_rejected_certification_positions
                             ? rejected_certification_positions
                             : proposal_positions;
                     std::vector<double> acquisition_per_image_var =
                         proposal_per_image_var;
-                    int acquisition_var_idx = proposal_variance_probe.second;
+                    int acquisition_var_idx =
+                        drift_break ? max_drift_image
+                                    : proposal_variance_probe.second;
                     if (use_rejected_certification_positions &&
                         !acquisition_positions.isApprox(proposal_positions,
                                                         1e-12)) {
