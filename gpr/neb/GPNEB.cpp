@@ -1686,21 +1686,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 Eigen::VectorXd rejected_certification_positions;
                 // Per-step variance gate (Koistinen 2017 atomic_GP_NEB_OIE
                 // L488-494; Garrido Torres et al. 2019 CatLearn
-                // optimizer/local.py:run_max_unc L192-197). Inner loop
-                // breaks the moment max chain posterior gradient variance
-                // exceeds inner_variance_tolerance. Without this, a
-                // densely sampled chain's distance-only trust gate stays
-                // green while the GP smooths over multiple basins,
-                // letting L-BFGS run to a spurious surrogate minimum
-                // before oracling. Variance break routes the next
-                // oracle to the high-variance image (= the image the GP
-                // is least certain about), exactly mirroring CatLearn's
-                // max_unc semantic.
+                // optimizer/local.py:run_max_unc L192-197). The gate
+                // uses the CatLearn max_unc semantic: energy posterior
+                // variance per image, threshold = config.unc_convergence.
+                // The probeChainGradientVariance.first sums variance
+                // over D coordinates per image and inflates with system
+                // size; energy variance is a single scalar per image so
+                // its scale matches a fixed threshold across molecules.
+                // Inner loop breaks the moment max chain energy variance
+                // exceeds the threshold; the bisected geometry is
+                // oracled at the high-variance image via the existing
+                // rejected_proposal_acquisition path.
+                std::vector<double> proposal_energy_per_image_var;
+                const auto proposal_energy_variance_probe =
+                    probeChainEnergyVariance(&proposal_energy_per_image_var);
+                const double variance_threshold = config.unc_convergence;
                 const bool variance_break =
                     !config.eon_inner_mode &&
-                    inner_variance_tolerance > 0.0 &&
-                    std::isfinite(proposal_variance_probe.first) &&
-                    proposal_variance_probe.first > inner_variance_tolerance;
+                    variance_threshold > 0.0 &&
+                    std::isfinite(proposal_energy_variance_probe.first) &&
+                    proposal_energy_variance_probe.first > variance_threshold;
                 const bool certified =
                     !variance_break &&
                     (config.eon_inner_mode ||
