@@ -6,6 +6,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <deque>
+
+#include "gpr/optimization/LBFGS.h"
+#include "gpr/optimization/SketchedHessianH0.h"
 
 namespace gpr {
 namespace neb {
@@ -183,10 +187,75 @@ collectiveIdppInterpolation(const Eigen::VectorXd& initial,
 
 namespace {
 
-// Run one pass of collective IDPP relaxation on path[1..n-1]
-// against linearly-interpolated target distance matrices. The
-// endpoints are FIXED and supply the d_init / d_final distances.
-// Returns the max NEB force encountered.
+// Chain IDPP-NEB force assembly. Fills chain_force in-place (length
+// n_int * D), returns max ||f_i|| across interior images.
+double computeChainIDPPForce(
+    const std::vector<Eigen::VectorXd>& path, int n_atoms,
+    const Eigen::MatrixXd& d_init, const Eigen::MatrixXd& d_final,
+    double spring_constant, Eigen::VectorXd& chain_force)
+{
+    const int N = static_cast<int>(path.size());
+    const int D = static_cast<int>(path[1].size());
+    double max_force = 0.0;
+    for (int img = 1; img < N - 1; ++img) {
+        const double t = static_cast<double>(img)
+                         / static_cast<double>(N - 1);
+        Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
+        Eigen::VectorXd idpp_force =
+            -idppGradient(path[img], d_target, n_atoms);
+        Eigen::VectorXd tau = path[img + 1] - path[img - 1];
+        const double tau_norm = tau.norm();
+        if (tau_norm > 1e-10) tau /= tau_norm;
+        const double f_dot_tau = idpp_force.dot(tau);
+        Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
+        const double d_next = (path[img + 1] - path[img]).norm();
+        const double d_prev = (path[img] - path[img - 1]).norm();
+        Eigen::VectorXd f_spring =
+            spring_constant * (d_next - d_prev) * tau;
+        Eigen::VectorXd f_total = f_perp + f_spring;
+        max_force = std::max(max_force, f_total.norm());
+        chain_force.segment((img - 1) * D, D) = f_total;
+    }
+    return max_force;
+}
+
+// eOn-parity max-atom-motion clip (per-atom 3-vector L2 norm). Returns
+// scaled copy of v where max per-atom motion = max_move if needed.
+Eigen::VectorXd applyMaxAtomMotion(const Eigen::VectorXd& v, double max_move)
+{
+    if (v.size() < 3) {
+        const double n = v.norm();
+        if (n > max_move) return (max_move / n) * v;
+        return v;
+    }
+    double worst = 0.0;
+    for (Eigen::Index i = 0; i + 3 <= v.size(); i += 3) {
+        const double a = v.segment<3>(i).norm();
+        if (a > worst) worst = a;
+    }
+    if (worst > max_move) return (max_move / worst) * v;
+    return v;
+}
+
+// HYBRID SD-then-LBFGS-with-sketch-H0 SIDPP relax.
+//
+// First K_SD = max(1, steps/4) iters: per-image steepest descent
+// (legacy behaviour, guaranteed inside the correct IDPP basin near
+// the linear-interp seed -- avoids the basin-hop failures of pure
+// LBFGS-SIDPP from the prior attempts).
+//
+// Remaining steps: switch to chain L-BFGS with a Nystrom-sketched H0
+// (gpr/optimization/SketchedHessianH0). The sketch is rebuilt once
+// when entering the LBFGS phase via k Hessian-vector products on the
+// IDPP-NEB force functor (one FD probe per sketch column). The
+// SketchedHessianH0 apply replaces scalar gamma*I in the Nocedal
+// two-loop with a low-rank Nystrom approximation of the IDPP-NEB
+// inverse Hessian. Step is clipped via eOn-style per-atom L2 clip;
+// Wolfe-positive (s.y > 1e-20) curvature pairs only; ascent guard
+// triggers history reset + SD fallback for that iter.
+//
+// Defaults: K_SD = steps/4, sketch_rank = 12, sketch_seed = 1.
+// Early exit when chain max-force < 1e-3.
 double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                            const Eigen::MatrixXd& d_init,
                            const Eigen::MatrixXd& d_final,
@@ -194,35 +263,153 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
+    const int D = static_cast<int>(path[1].size());
+    const int n_int = N - 2;
+    const int chain_dof = n_int * D;
+    constexpr int memory = 20;
+    constexpr int sketch_rank = 12;
+    constexpr double tikhonov_eps = 1e-8;
+    constexpr double force_tol = 1e-3;
+    constexpr double hv_eps = 1e-3;
+    const int K_SD = std::max(1, steps / 4);
+
+    // ---- Phase 1: legacy per-image SD warmup ----
+    Eigen::VectorXd chain_force(chain_dof);
     double max_force = 0.0;
-    for (int iter = 0; iter < steps; ++iter) {
-        max_force = 0.0;
+    int iter_used = 0;
+    auto sd_iter = [&]() {
         for (int img = 1; img < N - 1; ++img) {
             const double t = static_cast<double>(img)
                              / static_cast<double>(N - 1);
             Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
             Eigen::VectorXd idpp_force =
                 -idppGradient(path[img], d_target, n_atoms);
-
             Eigen::VectorXd tau = path[img + 1] - path[img - 1];
             const double tau_norm = tau.norm();
             if (tau_norm > 1e-10) tau /= tau_norm;
-
             const double f_dot_tau = idpp_force.dot(tau);
             Eigen::VectorXd f_perp = idpp_force - f_dot_tau * tau;
-
             const double d_next = (path[img + 1] - path[img]).norm();
             const double d_prev = (path[img] - path[img - 1]).norm();
             Eigen::VectorXd f_spring =
                 spring_constant * (d_next - d_prev) * tau;
-
             Eigen::VectorXd f_total = f_perp + f_spring;
             const double f_norm = f_total.norm();
             max_force = std::max(max_force, f_norm);
-            const double step =
+            const double sd_step =
                 std::min(step_size, step_size / (f_norm + 1e-10));
-            path[img] += step * f_total;
+            path[img] += sd_step * f_total;
         }
+    };
+
+    for (; iter_used < K_SD && iter_used < steps; ++iter_used) {
+        max_force = 0.0;
+        sd_iter();
+        if (max_force < force_tol) return max_force;
+    }
+
+    if (iter_used >= steps) return max_force;
+
+    // ---- Phase 2: LBFGS with Nystrom-sketched H0 ----
+    auto hvp = [&](const Eigen::VectorXd& v) -> Eigen::VectorXd {
+        // Centered FD on the IDPP-NEB chain force at current path.
+        std::vector<Eigen::VectorXd> save(n_int);
+        for (int img = 0; img < n_int; ++img) save[img] = path[img + 1];
+        // x + eps v
+        for (int img = 0; img < n_int; ++img) {
+            path[img + 1] = save[img] + hv_eps * v.segment(img * D, D);
+        }
+        Eigen::VectorXd f_plus(chain_dof);
+        computeChainIDPPForce(path, n_atoms, d_init, d_final,
+                              spring_constant, f_plus);
+        // x - eps v
+        for (int img = 0; img < n_int; ++img) {
+            path[img + 1] = save[img] - hv_eps * v.segment(img * D, D);
+        }
+        Eigen::VectorXd f_minus(chain_dof);
+        computeChainIDPPForce(path, n_atoms, d_init, d_final,
+                              spring_constant, f_minus);
+        // restore
+        for (int img = 0; img < n_int; ++img) path[img + 1] = save[img];
+        // H @ v = -(F(x+eps v) - F(x-eps v)) / (2 eps)
+        return -(f_plus - f_minus) / (2.0 * hv_eps);
+    };
+
+    gpr::optim::SketchedHessianH0 sketch(
+        chain_dof, std::min(sketch_rank, chain_dof), 1ULL, tikhonov_eps);
+    sketch.rebuild(hvp);
+
+    std::deque<Eigen::VectorXd> s_hist;
+    std::deque<Eigen::VectorXd> y_hist;
+    std::deque<double> rho_hist;
+    Eigen::VectorXd x_prev(chain_dof);
+    Eigen::VectorXd f_prev(chain_dof);
+    bool have_prev = false;
+    constexpr double H0_default = 0.01;
+
+    auto sd_step_dx = [&](const Eigen::VectorXd& force) -> Eigen::VectorXd {
+        Eigen::VectorXd dx(chain_dof);
+        for (int img = 0; img < n_int; ++img) {
+            Eigen::VectorXd f_img = force.segment(img * D, D);
+            const double f_norm = f_img.norm();
+            const double s =
+                std::min(step_size, step_size / (f_norm + 1e-10));
+            dx.segment(img * D, D) = s * f_img;
+        }
+        return dx;
+    };
+
+    for (; iter_used < steps; ++iter_used) {
+        max_force = computeChainIDPPForce(path, n_atoms, d_init, d_final,
+                                          spring_constant, chain_force);
+        if (max_force < force_tol) break;
+
+        Eigen::VectorXd x(chain_dof);
+        for (int img = 1; img < N - 1; ++img) {
+            x.segment((img - 1) * D, D) = path[img];
+        }
+        if (have_prev) {
+            const Eigen::VectorXd s0 = x - x_prev;
+            const Eigen::VectorXd y0 = f_prev - chain_force;
+            const double sy = s0.dot(y0);
+            if (std::isfinite(sy) && sy > 1e-20) {
+                s_hist.push_back(s0);
+                y_hist.push_back(y0);
+                rho_hist.push_back(1.0 / sy);
+                while (static_cast<int>(s_hist.size()) > memory) {
+                    s_hist.pop_front();
+                    y_hist.pop_front();
+                    rho_hist.pop_front();
+                }
+            }
+        }
+
+        // L-BFGS direction with sketched H0 applied inside the
+        // two-loop's H0 slot. apply(q, gamma) returns the Nystrom
+        // approximation of H^{-1} q with Tikhonov gamma on the
+        // residual subspace.
+        auto apply_H0 = [&](const Eigen::VectorXd& q) -> Eigen::VectorXd {
+            return sketch.apply(q, H0_default);
+        };
+        const Eigen::VectorXd z = gpr::optim::twoLoopRecursion(
+            s_hist, y_hist, rho_hist, chain_force, apply_H0);
+        Eigen::VectorXd dx = -z;
+        // Ascent guard.
+        if (chain_force.dot(dx) < 0.0) {
+            s_hist.clear();
+            y_hist.clear();
+            rho_hist.clear();
+            dx = sd_step_dx(chain_force);
+        }
+        // eOn-style per-atom motion clip.
+        dx = applyMaxAtomMotion(dx, step_size);
+
+        for (int img = 1; img < N - 1; ++img) {
+            path[img] += dx.segment((img - 1) * D, D);
+        }
+        x_prev = x;
+        f_prev = chain_force;
+        have_prev = true;
     }
     return max_force;
 }
