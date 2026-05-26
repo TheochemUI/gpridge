@@ -2027,6 +2027,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // extrapolation.
             int worst_idx_three_phase = -1;
             if (config.use_three_phase_picker) {
+                int log_rank_dbg = 0;
+#ifdef GPR_HAVE_MPI
+                int log_mpi_dbg = 0;
+                MPI_Initialized(&log_mpi_dbg);
+                if (log_mpi_dbg) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank_dbg);
+#endif
+                if (config.verbose && log_rank_dbg == 0) {
+                    std::cerr << "[oie-pick] outer=" << outer
+                              << " ci_active=" << ci_active
+                              << " ci_cand=" << ci_candidate_idx
+                              << " ci_gpF=" << ci_candidate_gp_force
+                              << " f0=" << f0_baseline
+                              << " thresh="
+                              << (config.ci_activation_factor * f0_baseline)
+                              << " rejected="
+                              << (rejected_proposal_acquisition ? 1 : 0)
+                              << " max_var_idx=" << max_var_idx
+                              << std::endl;
+                }
                 if (!ci_active && ci_candidate_idx > 0 &&
                     ci_candidate_idx < path.numImages() - 1 &&
                     std::isfinite(ci_candidate_gp_force) &&
