@@ -2317,6 +2317,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 f0_baseline = detail::updateInitialForceBaseline(
                     f0_baseline, oracle_target_force, ci_active);
             }
+            // Fallback initial F0: when the certifier bisects on every
+            // early outer (rejected_proposal_acquisition set), the oracle
+            // lands on a bisected geometry, not the chain image, so
+            // oracle_target_force = inf and f0_baseline never seeds.
+            // Use the chain-wide max NEB force at this outer (which IS
+            // finite and >0 even when the oracle is bisected) as the F0
+            // seed. f0_baseline is monotone-running-max via
+            // updateInitialForceBaseline, so once seeded it can only
+            // grow; later true-oracle outers refine it through the same
+            // path. Without this, CI activation gates against threshold 0
+            // forever (02_hcch trace: f0=0, thresh=0, ci=0 for 100
+            // outers despite ci_gp_F dropping to 0.62).
+            if (f0_baseline <= 0.0 && std::isfinite(max_oracle_force) &&
+                max_oracle_force > 0.0 && !ci_active) {
+                f0_baseline = max_oracle_force;
+            }
             result.outer_iterations = outer + 1;
 
             const bool oracle_force_ok =
