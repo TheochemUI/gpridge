@@ -1748,7 +1748,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (n_gated > 0 && max_sigma_image > 0) {
                         snr_break = true;
                         snr_break_image = max_sigma_image;
-                        snr_break_sigma = max_sigma;
                         band_objective.setPositions(accepted_positions);
                         if (!band_objective.refresh(false)) {
                             inner = config.max_inner_iter_gp;
