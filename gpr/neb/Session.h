@@ -349,6 +349,12 @@ struct ActiveLearningSession {
             gp_setup(parameters, ac_local);
             auto g = std::make_unique<gpr::GaussianProcessRegression>();
             g->initialize(parameters, ac_local);
+            // Per-image GP is a single-rank object by construction: its
+            // training set is the EMD K-nearest of the global obs and
+            // fits on every rank. setLocalOnly routes its Cholesky
+            // through the Eigen local path so the dispatched predict
+            // bypasses Allreduce.
+            g->setLocalOnly(true);
             g->setHyperparameters(seed_obs, ac_local, true, true, true);
             ImageModel model;
             model.setGP(std::move(g));
