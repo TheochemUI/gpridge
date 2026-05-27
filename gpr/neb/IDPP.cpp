@@ -183,14 +183,43 @@ collectiveIdppInterpolation(const Eigen::VectorXd& initial,
 
 namespace {
 
+// Build d_target per image index using either linear distance interp
+// (Smidstrup IDPP) or inverse-distance interp (Zhu-Thompson geodesic).
+// Inverse-distance interp keeps close pairs close for a larger
+// fraction of the chain index, better suited to bond breaking/forming.
+Eigen::MatrixXd buildDTargetForFraction(const Eigen::MatrixXd& d_init,
+                                        const Eigen::MatrixXd& d_final,
+                                        double t, bool inverse_distance)
+{
+    if (!inverse_distance) {
+        return (1.0 - t) * d_init + t * d_final;
+    }
+    const int n = static_cast<int>(d_init.rows());
+    Eigen::MatrixXd d_target(n, n);
+    d_target.setZero();
+    constexpr double r_floor = 1e-4;
+    for (int i = 0; i < n; ++i) {
+        for (int j = i + 1; j < n; ++j) {
+            const double d_a = std::max(d_init(i, j), r_floor);
+            const double d_b = std::max(d_final(i, j), r_floor);
+            const double q = (1.0 - t) / d_a + t / d_b;
+            const double d_t = (q > 0.0) ? (1.0 / q) : r_floor;
+            d_target(i, j) = d_t;
+            d_target(j, i) = d_t;
+        }
+    }
+    return d_target;
+}
+
 // Run one pass of collective IDPP relaxation on path[1..n-1]
-// against linearly-interpolated target distance matrices. The
-// endpoints are FIXED and supply the d_init / d_final distances.
-// Returns the max NEB force encountered.
+// against either linearly-interpolated or inverse-distance-interpolated
+// target distance matrices. The endpoints are FIXED and supply the
+// d_init / d_final distances. Returns the max NEB force encountered.
 double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                            const Eigen::MatrixXd& d_init,
                            const Eigen::MatrixXd& d_final,
-                           double spring_constant, int steps, double step_size)
+                           double spring_constant, int steps, double step_size,
+                           bool inverse_distance = false)
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
@@ -200,7 +229,8 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
         for (int img = 1; img < N - 1; ++img) {
             const double t = static_cast<double>(img)
                              / static_cast<double>(N - 1);
-            Eigen::MatrixXd d_target = (1.0 - t) * d_init + t * d_final;
+            Eigen::MatrixXd d_target = buildDTargetForFraction(
+                d_init, d_final, t, inverse_distance);
             Eigen::VectorXd idpp_force =
                 -idppGradient(path[img], d_target, n_atoms);
 
@@ -325,6 +355,59 @@ sidppInterpolation(const Eigen::VectorXd& initial,
     // Final collective relax.
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size);
+    (void)force_tol;
+
+    std::vector<Eigen::VectorXd> result(n_images);
+    for (int i = 0; i < n_images; ++i) result[i] = path[i + 1];
+    return result;
+}
+
+std::vector<Eigen::VectorXd>
+geodesicSidppInterpolation(const Eigen::VectorXd& initial,
+                           const Eigen::VectorXd& final_state, int n_images,
+                           int n_atoms, double spring_constant, double alpha,
+                           int relax_steps, int max_iter, double force_tol,
+                           double step_size)
+{
+    const Eigen::MatrixXd d_init = pairwiseDistances(initial, n_atoms);
+    const Eigen::MatrixXd d_final = pairwiseDistances(final_state, n_atoms);
+
+    std::vector<Eigen::VectorXd> path;
+    path.reserve(n_images + 2);
+    path.push_back(initial);
+    path.push_back(final_state);
+
+    int nLeft = 0;
+    int nRight = 0;
+    int nIntermediate = 0;
+    bool addToLeft = true;
+
+    while (nIntermediate < n_images) {
+        if (addToLeft) {
+            const Eigen::VectorXd& A = path[nLeft];
+            const Eigen::VectorXd& B = path[nLeft + 1];
+            Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
+            path.insert(path.begin() + nLeft + 1, newImg);
+            ++nLeft;
+        } else {
+            const int rightIdx = static_cast<int>(path.size()) - 1 - nRight;
+            const Eigen::VectorXd& A = path[rightIdx];
+            const Eigen::VectorXd& B = path[rightIdx - 1];
+            Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
+            path.insert(path.begin() + rightIdx, newImg);
+            ++nRight;
+        }
+        ++nIntermediate;
+        addToLeft = !addToLeft;
+
+        relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
+                            relax_steps, step_size, /*inverse_distance=*/true);
+    }
+
+    path = reparamArcLength(path, n_images);
+
+    relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
+                        max_iter, step_size, /*inverse_distance=*/true);
     (void)force_tol;
 
     std::vector<Eigen::VectorXd> result(n_images);
