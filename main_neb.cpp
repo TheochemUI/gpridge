@@ -101,7 +101,6 @@ struct CliArgs {
     int reparam_period = 0;               // --neb-reparam-period
     double reparam_tol = -1.0;            // --neb-reparam-tol
     bool eon_inner_mode = false;          // --neb-eon-inner-mode
-    bool snr_step_gate = true;            // --snr-step-gate
     // OCINEB: interleaved NEB + MMF dimer bursts on the CI image.
     // Faithful port of the eOn OCINEBController; every state knob
     // present in eOn is exposed.
@@ -251,8 +250,6 @@ CliArgs parseCli(int argc, char** argv)
             a.reparam_tol = std::atof(next("--neb-reparam-tol"));
         else if (std::strcmp(argv[i], "--neb-eon-inner-mode") == 0)
             a.eon_inner_mode = bopt(next("--neb-eon-inner-mode"));
-        else if (std::strcmp(argv[i], "--snr-step-gate") == 0)
-            a.snr_step_gate = bopt(next("--snr-step-gate"));
         else if (std::strcmp(argv[i], "--use-mmf") == 0)
             a.use_mmf = bopt(next("--use-mmf"));
         else if (std::strcmp(argv[i], "--mmf-trigger-force") == 0)
@@ -719,7 +716,6 @@ int main(int argc, char** argv)
     config.reparam_period = cli.reparam_period;
     config.reparam_tol = cli.reparam_tol;
     config.eon_inner_mode = cli.eon_inner_mode;
-    config.snr_step_gate = cli.snr_step_gate;
     config.climbing_image = cli.climbing_image;
     config.climbing_image_converged_only = cli.climbing_image_converged_only;
     config.ci_activation_tol = cli.ci_activation_tol;
