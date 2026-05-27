@@ -188,6 +188,14 @@ struct GPNEBConfig {
     int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
+    // AIE-warmup: cap inner-loop iterations to phase1_aie_inner_steps
+    // during the first phase1_aie_outers outers. Lets the chain
+    // advance at ~AIE pace while the GP is still data-sparse, then
+    // unleashes OIE's full inner-loop relaxation once the GP has
+    // enough training data to define the right basin. Default 0 turns
+    // the warmup off (existing OIE behavior unchanged).
+    int phase1_aie_outers = 0;
+    int phase1_aie_inner_steps = 1;
     int max_inner_iter_gp = 10000;  // GP-OIE inner relaxation steps:
                                     // safety maximum for global L-BFGS band
                                     // relaxation. The loop stops on the
