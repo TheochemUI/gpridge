@@ -1503,19 +1503,6 @@ private:
     bool training_cholesky_is_distributed_ = false;
 #endif
 
-    // Force the decompose path to run an Eigen local Cholesky on a
-    // replicated covariance matrix instead of going through ScaLAPACK
-    // even in a ScaLAPACK build. Used by per-image local GPs whose
-    // training set is small enough to fit on one rank; bypassing
-    // ScaLAPACK skips the Allreduce in the dispatched predict path
-    // since training_cholesky_is_distributed_ stays false.
-    bool local_only_ = false;
-
-public:
-    void setLocalOnly(bool b) { local_only_ = b; }
-    [[nodiscard]] bool isLocalOnly() const { return local_only_; }
-private:
-
     double sigma2;
     double jitter_sigma2;
     uint8_t optimization_alg;
