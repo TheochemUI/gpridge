@@ -1700,6 +1700,67 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
+                std::vector<double> proposal_per_image_var;
+                auto proposal_variance_probe =
+                    probeChainGradientVariance(&proposal_per_image_var);
+                // Bayesian SNR step gate. Freeze image i if
+                //   ||sigma_grad(i)|| > ||F_NEB(i)||
+                // i.e. posterior gradient noise dominates predicted
+                // gradient signal. Frozen images revert to
+                // accepted_positions; only images with sufficient
+                // gradient signal-to-noise take the L-BFGS step. The
+                // chain only relaxes along directions where the GP
+                // posterior is statistically confident; frozen images
+                // wait for oracle acquisitions to reduce sigma_grad
+                // before motion resumes.
+                if (config.snr_step_gate &&
+                    !proposal_per_image_var.empty() &&
+                    !config.eon_inner_mode) {
+                    const Eigen::Index image_dof =
+                        band_objective.imageDof();
+                    const Eigen::VectorXd post_step_positions =
+                        band_objective.positions();
+                    Eigen::VectorXd gated_positions = post_step_positions;
+                    bool any_gated = false;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const double force_norm =
+                            path.nebForce(i).norm();
+                        const double var_trace =
+                            (i < static_cast<int>(
+                                     proposal_per_image_var.size()))
+                                ? proposal_per_image_var[i]
+                                : 0.0;
+                        if (!std::isfinite(var_trace) ||
+                            var_trace <= 0.0) {
+                            continue;
+                        }
+                        const double sigma_norm = std::sqrt(var_trace);
+                        if (!std::isfinite(force_norm) ||
+                            sigma_norm <= force_norm) {
+                            continue;
+                        }
+                        const Eigen::Index offset =
+                            static_cast<Eigen::Index>(i - 1) * image_dof;
+                        if (offset + image_dof >
+                            gated_positions.size()) {
+                            continue;
+                        }
+                        gated_positions.segment(offset, image_dof) =
+                            accepted_positions.segment(offset,
+                                                       image_dof);
+                        any_gated = true;
+                    }
+                    if (any_gated) {
+                        band_objective.setPositions(gated_positions);
+                        if (!band_objective.refresh(false)) {
+                            inner = config.max_inner_iter_gp;
+                            break;
+                        }
+                        proposal_variance_probe =
+                            probeChainGradientVariance(
+                                &proposal_per_image_var);
+                    }
+                }
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
                 double max_cumulative_drift = 0.0;
@@ -1724,9 +1785,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     trust_threshold > 0.0 &&
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
-                std::vector<double> proposal_per_image_var;
-                const auto proposal_variance_probe =
-                    probeChainGradientVariance(&proposal_per_image_var);
                 Eigen::VectorXd rejected_certification_positions;
                 // Per-step trust gate via proposalTrustCertified. If
                 // any chain image drifts beyond trust_radius from its

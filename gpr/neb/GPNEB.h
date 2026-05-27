@@ -271,6 +271,22 @@ struct GPNEBConfig {
     // collapse the acquisition picker to max-variance.
     bool eon_inner_mode = false;
 
+    // Bayesian SNR step gate. Per inner L-BFGS step, freeze any chain
+    // image i whose GP posterior gradient std exceeds its predicted
+    // gradient norm:
+    //   reject step at i  iff  ||sigma_grad(i)|| > ||F_NEB(i)||
+    // Frozen images retain their accepted_positions; only images with
+    // sufficient gradient signal-to-noise (>= 1) take the L-BFGS step.
+    // This is a sufficient-evidence criterion, not magnitude tuning:
+    // an image whose surrogate gradient is dominated by posterior noise
+    // does not move, no matter how confidently L-BFGS proposes a
+    // direction. The image stays at the last accepted position until
+    // acquisition oracle data reduces sigma_grad below ||F_NEB||, at
+    // which point inner-loop motion resumes. Prevents OIE's outer-0
+    // basin lock-in driven by chain dragging into GP-extrapolated
+    // regions where the gradient sign is statistically unreliable.
+    bool snr_step_gate = true;
+
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
