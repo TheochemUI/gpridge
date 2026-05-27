@@ -578,21 +578,30 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
 #ifdef GPR_LINALG_SCALAPACK
-    prepareTrainingPermutation(x_ind);
-    if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
+    // local_only_ GPs (per-image surrogates with K rows replicated on every
+    // rank) skip the ScaLAPACK path and run the Eigen local Cholesky below.
+    // training_cholesky_is_distributed_ stays false, so the dispatched
+    // predict path takes the no-Allreduce branch (Predict.cpp:291).
+    if (!local_only_) {
+        prepareTrainingPermutation(x_ind);
+        if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
 
-    if (linalg::ScalapackState::instance().is_root() &&
-        log_rank_block_cholesky_) {
-        std::fprintf(stderr, "[i2fn] miss: full pdpotrf at n=%lld\n",
-                     static_cast<long long>(x.rows()));
+        if (linalg::ScalapackState::instance().is_root() &&
+            log_rank_block_cholesky_) {
+            std::fprintf(stderr, "[i2fn] miss: full pdpotrf at n=%lld\n",
+                         static_cast<long long>(x.rows()));
+        }
+        const Eigen::VectorXd cholesky_signature =
+            incrementalCholeskySignature();
+        if (decomposeCovarianceMatrixScalapack(x, x_ind)) {
+            updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
+            return true;
+        }
+        return false;
     }
-    const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
-    if (decomposeCovarianceMatrixScalapack(x, x_ind)) {
-        updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
-        return true;
-    }
-    return false;
-#else
+    // fall through to local Eigen path below for local_only_ GPs
+#endif
+#if !defined(GPR_LINALG_SCALAPACK) || 1
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
 
