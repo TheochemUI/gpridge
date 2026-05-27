@@ -131,6 +131,14 @@ struct GPNEBConfig {
     bool use_idpp = true;
     bool use_sidpp = false;  // sequential IDPP for initial path
     double sidpp_alpha = 0.33;
+    // When use_sidpp is true, swaps the per-image distance-target
+    // interpolation from linear (Smidstrup et al., classic IDPP) to
+    // inverse-distance (Zhu, Thompson, Martinez 2019 geodesic).
+    // Inverse-distance keeps close bonded pairs close for a larger
+    // fraction of the chain index; better suited to bond breaking /
+    // forming reactions where the linear-distance interpolation
+    // overshoots to non-bonded geometries mid-chain.
+    bool sidpp_geodesic = false;
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
     // d_p^2)*tau. Perpendicular spring contribution cancels exactly
     // under transverse perturbations of dense meshes; K_eff = 4 k s

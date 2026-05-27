@@ -83,6 +83,17 @@ public:
     void initializeSIDPP(int n_atoms, double alpha = 0.33);
 
     /**
+     * @brief Initialize via Geodesic-SIDPP (Zhu-Thompson-Martinez 2019).
+     * Same sequential-insertion pattern as initializeSIDPP, but the
+     * per-image distance-target interpolation uses inverse-distance
+     * coordinates so close bonded pairs stay close for a larger fraction
+     * of the chain index. Better suited to bond breaking / forming
+     * reactions where linear-distance interpolation overshoots to
+     * non-bonded geometries mid-chain.
+     */
+    void initializeSIDPPGeodesic(int n_atoms, double alpha = 0.33);
+
+    /**
      * @brief Compute NEB forces for all intermediate images.
      *
      * For each image i (not endpoint):

@@ -144,6 +144,48 @@ sidppInterpolation(const Eigen::VectorXd& initial,
                    int max_iter = 500, double force_tol = 0.01,
                    double step_size = 0.05);
 
+/**
+ * @brief Geodesic-SIDPP variant: interpolate target distances in
+ *        inverse-distance space (Zhu, Thompson, Martinez 2019).
+ *
+ * Identical machinery to ~sidppInterpolation~ except the per-image
+ * target distance matrix is computed as
+ *
+ *     q_target(i,j) = (1-t) / d_init(i,j) + t / d_final(i,j)
+ *     d_target(i,j) = 1 / q_target(i,j)
+ *
+ * (linear interpolation in inverse-distance space, then inverted)
+ * instead of
+ *
+ *     d_target(i,j) = (1-t) * d_init(i,j) + t * d_final(i,j)
+ *
+ * (linear interpolation in distance space). Close pairs hold their
+ * proximity for a larger fraction of the chain index, biasing the
+ * intermediate images toward physically reasonable bond states for
+ * bond-breaking/forming reactions where the linear-distance target
+ * would overshoot to non-bonded geometries mid-chain.
+ *
+ * @param initial           Initial state positions (flat)
+ * @param final_state       Final state positions (flat)
+ * @param n_images          Target number of intermediate images
+ * @param n_atoms           Number of atoms
+ * @param spring_constant   NEB spring constant for the collective relax
+ * @param alpha             Insertion fraction (default matches SIDPP)
+ * @param relax_steps       Steps between insertions
+ * @param max_iter          Final-relax iteration cap
+ * @param force_tol         Collective relax convergence tol
+ * @param step_size         Steepest-descent step cap
+ * @return Vector of intermediate image positions
+ */
+std::vector<Eigen::VectorXd>
+geodesicSidppInterpolation(const Eigen::VectorXd& initial,
+                           const Eigen::VectorXd& final_state,
+                           int n_images, int n_atoms,
+                           double spring_constant = 0.1,
+                           double alpha = 0.33, int relax_steps = 100,
+                           int max_iter = 500, double force_tol = 0.01,
+                           double step_size = 0.05);
+
 }  // namespace neb
 }  // namespace gpr
 
