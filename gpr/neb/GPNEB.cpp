@@ -1482,8 +1482,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (int i = 1; i < n_im - 1; ++i) {
                     const bool needs_prediction =
                         !(preserve_evaluated && path.image(i).evaluated);
+                    // Vecchia path: each image's local GP (K-nearest
+                    // EMD neighborhood, populated by setImageNeighborhood
+                    // at the top of the outer iter) is the predictor.
+                    // If localEligible is false (local set too small), a
+                    // global predict per-image still goes through the
+                    // ScaLAPACK collective, which is the wall-time
+                    // bottleneck. Force the local path unconditionally
+                    // when the session has any per-image GP slot, so
+                    // chain predictions stay on local K-row Cholesky
+                    // factors.
+                    const bool can_local =
+                        session && i >= 0 &&
+                        i < static_cast<int>(session->image_models.size()) &&
+                        session->image_models[i].gp();
                     local_required[i] =
-                        needs_prediction && localEligible(i) ? 1 : 0;
+                        needs_prediction && can_local ? 1 : 0;
                     global_required[i] =
                         needs_prediction && !local_required[i] ? 1 : 0;
                 }
