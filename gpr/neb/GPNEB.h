@@ -271,21 +271,6 @@ struct GPNEBConfig {
     // collapse the acquisition picker to max-variance.
     bool eon_inner_mode = false;
 
-    // Bayesian SNR step scaling. Inside the GP-OIE inner loop, after
-    // each global L-BFGS step, shrink each image's step magnitude by
-    // its per-image signal-to-noise factor
-    //   alpha_i = ||F_NEB(i)|| / (||F_NEB(i)|| + ||sigma_grad(i)||)
-    // where sigma_grad is the GP posterior gradient std at image i
-    // (derived from the gradient-variance trace). When the GP is
-    // confident at image i (sigma_grad small vs F_NEB), alpha_i -> 1
-    // and the full L-BFGS step is taken. When the GP is uncertain
-    // (sparse training near image i, sigma_grad large), alpha_i -> 0
-    // and the image is held nearly fixed until oracle calls reduce
-    // posterior variance. This is the principled cure for outer-0
-    // basin lock-in: chain images in undersampled regions cannot move
-    // far into GP local minima defined by sparse training data.
-    bool snr_step_scaling = true;
-
     double inner_conv_tol = 0.05;  // GP-OIE inner-loop GP-force tol:
                                    // matches the outer fmax so the
                                    // inner relaxation does not run
