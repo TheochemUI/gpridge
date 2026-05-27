@@ -1624,8 +1624,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
+            // AIE-warmup: during the first phase1_aie_outers outers, cap
+            // inner-loop iterations to phase1_aie_inner_steps so the
+            // chain advances by ~AIE pace (slow, well-corrected) rather
+            // than running OIE's full inner-loop relaxation against a
+            // sparse-data GP. Once the GP has enough training data, the
+            // cap lifts and OIE runs at full speed. Prevents the chain
+            // from locking into a spurious GP-local-minimum basin at
+            // outer 0 when the GP has only the seed_full_chain training.
             const int configured_inner_limit =
-                std::max(0, config.max_inner_iter_gp);
+                (config.phase1_aie_outers > 0 &&
+                 outer < config.phase1_aie_outers)
+                    ? std::max(0, config.phase1_aie_inner_steps)
+                    : std::max(0, config.max_inner_iter_gp);
             // Nystrom-sketched H0 rebuild for the chain L-BFGS (Phase B
             // wiring). Builds the rank-k Nystrom approximation of the
             // chain Hessian via k Hessian-vector products on the
