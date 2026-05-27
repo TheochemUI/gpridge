@@ -1713,17 +1713,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // posterior is statistically confident; frozen images
                 // wait for oracle acquisitions to reduce sigma_grad
                 // before motion resumes.
-                bool snr_break = false;
-                int snr_break_image = -1;
                 if (config.snr_step_gate &&
                     !proposal_per_image_var.empty() &&
                     !config.eon_inner_mode) {
-                    int n_intermediate = 0;
-                    int n_gated = 0;
-                    double max_sigma = -1.0;
-                    int max_sigma_image = -1;
+                    const Eigen::Index image_dof =
+                        band_objective.imageDof();
+                    const Eigen::VectorXd post_step_positions =
+                        band_objective.positions();
+                    Eigen::VectorXd gated_positions = post_step_positions;
+                    bool any_gated = false;
                     for (int i = 1; i < path.numImages() - 1; ++i) {
-                        ++n_intermediate;
                         const double force_norm =
                             path.nebForce(i).norm();
                         const double var_trace =
@@ -1737,19 +1736,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                         const double sigma_norm = std::sqrt(var_trace);
                         if (!std::isfinite(force_norm) ||
-                            sigma_norm > force_norm) {
-                            ++n_gated;
-                            if (sigma_norm > max_sigma) {
-                                max_sigma = sigma_norm;
-                                max_sigma_image = i;
-                            }
+                            sigma_norm <= force_norm) {
+                            continue;
                         }
+                        const Eigen::Index offset =
+                            static_cast<Eigen::Index>(i - 1) * image_dof;
+                        if (offset + image_dof >
+                            gated_positions.size()) {
+                            continue;
+                        }
+                        gated_positions.segment(offset, image_dof) =
+                            accepted_positions.segment(offset,
+                                                       image_dof);
+                        any_gated = true;
                     }
-                    if (n_gated > 0 && max_sigma_image > 0) {
-                        snr_break = true;
-                        snr_break_image = max_sigma_image;
-                        snr_break_sigma = max_sigma;
-                        band_objective.setPositions(accepted_positions);
+                    if (any_gated) {
+                        band_objective.setPositions(gated_positions);
                         if (!band_objective.refresh(false)) {
                             inner = config.max_inner_iter_gp;
                             break;
@@ -1790,7 +1792,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // trust_metric, break the inner loop and route the
                 // oracle to that image's bisected location.
                 const bool certified =
-                    !drift_break && !snr_break &&
+                    !drift_break &&
                     (config.eon_inner_mode ||
                      detail::acceptTrustCertifiedProposal(
                          band_objective, accepted_positions,
@@ -1798,25 +1800,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                          /*max_bisections=*/12,
                          &rejected_certification_positions));
                 if (!certified) {
-                    // drift_break / snr_break: oracle the high-drift /
-                    // high-sigma chain image directly (the bisected
-                    // certifier output is only relevant when the
-                    // per-step certifier rejected).
+                    // drift_break: oracle the high-drift chain image
+                    // directly (the bisected certifier output is only
+                    // relevant when the per-step certifier rejected).
                     const bool use_rejected_certification_positions =
-                        !drift_break && !snr_break &&
+                        !drift_break &&
                         rejected_certification_positions.size() ==
                             proposal_positions.size();
                     const Eigen::VectorXd acquisition_positions =
                         use_rejected_certification_positions
                             ? rejected_certification_positions
-                            : (snr_break ? accepted_positions
-                                         : proposal_positions);
+                            : proposal_positions;
                     std::vector<double> acquisition_per_image_var =
                         proposal_per_image_var;
                     int acquisition_var_idx =
-                        snr_break    ? snr_break_image
-                        : drift_break ? max_drift_image
-                                      : proposal_variance_probe.second;
+                        drift_break ? max_drift_image
+                                    : proposal_variance_probe.second;
                     if (use_rejected_certification_positions &&
                         !acquisition_positions.isApprox(proposal_positions,
                                                         1e-12)) {
