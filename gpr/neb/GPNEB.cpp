@@ -1232,58 +1232,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const int n_im = path.numImages();
                 global_potential.clear();
                 global_potential.resize(n_im);
-                // Build the indices of required images so the batched
-                // Observation is a contiguous stack of chain queries.
-                std::vector<int> req_idx;
-                req_idx.reserve(n_im);
+                bool any_required = false;
                 for (int i = 1; i < n_im - 1; ++i) {
-                    if (required[i]) req_idx.push_back(i);
+                    any_required = any_required || required[i] != 0;
                 }
-                if (req_idx.empty()) return;
-                // Single batched query: pack every required chain image
-                // into ONE Observation and dispatch the predict ONCE.
-                // calculatePotentialDispatched / the alpha-K contraction
-                // (Schmitz/Chmiela 2022) handle multi-row queries with
-                // one ordered_sum_bcast for the whole batch, instead
-                // of one bcast per image. Math is identical to the
-                // per-image loop; reduces MPI bcast count by a factor
-                // of len(req_idx) per inner step.
-                const Eigen::Index D = path.image(req_idx[0]).positions.size();
-                gpr::Observation batched;
-                batched.R.resize(static_cast<Eigen::Index>(req_idx.size()), D);
-                for (std::size_t k = 0; k < req_idx.size(); ++k) {
-                    batched.R.row(static_cast<Eigen::Index>(k)) =
-                        path.image(req_idx[k]).positions.transpose();
-                }
+                if (!any_required) return;
                 if (session) {
                     auto model = session->acquireGlobalModel();
-                    model.gp().calculatePotentialDispatched(batched);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        global_potential[i] = makeProbe(i);
+                        model.gp().calculatePotentialDispatched(
+                            global_potential[i]);
+                    }
                 } else {
-                    gp.calculatePotentialDispatched(batched);
-                }
-                // Unpack the batched result back into per-image slots so
-                // downstream consumers keep their existing per-image
-                // Observation API.
-                for (std::size_t k = 0; k < req_idx.size(); ++k) {
-                    const int i = req_idx[k];
-                    gpr::Observation per_image;
-                    per_image.R.resize(1, D);
-                    per_image.R.row(0) =
-                        batched.R.row(static_cast<Eigen::Index>(k));
-                    if (batched.E.rows() > 0 &&
-                        batched.E.cols() >
-                            static_cast<Eigen::Index>(k)) {
-                        per_image.E.resize(1, 1);
-                        per_image.E(0, 0) =
-                            batched.E(0, static_cast<Eigen::Index>(k));
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        global_potential[i] = makeProbe(i);
+                        gp.calculatePotentialDispatched(global_potential[i]);
                     }
-                    if (batched.G.rows() >
-                        static_cast<Eigen::Index>(k)) {
-                        per_image.G.resize(1, D);
-                        per_image.G.row(0) =
-                            batched.G.row(static_cast<Eigen::Index>(k));
-                    }
-                    global_potential[i] = std::move(per_image);
                 }
             };
         auto computeGlobalVariances =
