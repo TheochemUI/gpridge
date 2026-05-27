@@ -87,8 +87,6 @@ struct CliArgs {
                                           // (k_min for variable spring;
                                           //  < 0 = derive 0.1 * k_max)
     int neb_max_inner_iter = 10000;       // --neb-max-inner-iter
-    int phase1_aie_outers = 0;            // --phase1-aie-outers
-    int phase1_aie_inner_steps = 1;       // --phase1-aie-inner-steps
     double lbfgs_max_move = 0.1;          // --neb-lbfgs-max-move (eOn nebmmf parity)
     int lbfgs_memory = 20;                // --neb-lbfgs-memory
     double lbfgs_inverse_curvature = 0.01;  // --neb-lbfgs-inverse-curvature
@@ -217,11 +215,6 @@ CliArgs parseCli(int argc, char** argv)
             a.spring_constant_min = std::atof(next("--spring-constant-min"));
         else if (std::strcmp(argv[i], "--neb-max-inner-iter") == 0)
             a.neb_max_inner_iter = std::atoi(next("--neb-max-inner-iter"));
-        else if (std::strcmp(argv[i], "--phase1-aie-outers") == 0)
-            a.phase1_aie_outers = std::atoi(next("--phase1-aie-outers"));
-        else if (std::strcmp(argv[i], "--phase1-aie-inner-steps") == 0)
-            a.phase1_aie_inner_steps =
-                std::atoi(next("--phase1-aie-inner-steps"));
         else if (std::strcmp(argv[i], "--neb-lbfgs-max-move") == 0)
             a.lbfgs_max_move = std::atof(next("--neb-lbfgs-max-move"));
         else if (std::strcmp(argv[i], "--neb-lbfgs-memory") == 0)
@@ -709,8 +702,6 @@ int main(int argc, char** argv)
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
     config.max_inner_iter_gp = cli.neb_max_inner_iter;
-    config.phase1_aie_outers = cli.phase1_aie_outers;
-    config.phase1_aie_inner_steps = cli.phase1_aie_inner_steps;
     config.lbfgs_max_move = cli.lbfgs_max_move;
     config.lbfgs_memory = cli.lbfgs_memory;
     config.lbfgs_inverse_curvature = cli.lbfgs_inverse_curvature;
