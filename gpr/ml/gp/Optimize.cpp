@@ -67,25 +67,10 @@ bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
 
 void GaussianProcessRegression::optimize(const Observation& observation)
 {
-    int gdb_log_rank = 0;
-#ifdef GPR_HAVE_MPI
-    int gdb_mpi_up = 0;
-    MPI_Initialized(&gdb_mpi_up);
-    if (gdb_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &gdb_log_rank);
-#endif
-    if (gdb_log_rank == 0) {
-        std::cerr << "[opt-entry] mode="
-                  << static_cast<int>(hyperparameter_optimization_mode_)
-                  << " n_train=" << observation.R.rows() << std::endl;
-        std::cerr.flush();
-    }
     has_been_optimized_ = true;
 
     if (hyperparameter_optimization_mode_ ==
         HyperparameterOptimizationMode::INLA) {
-        if (gdb_log_rank == 0) {
-            std::cerr << "[opt-inla-early-exit]" << std::endl;
-        }
         optimizeLaplaceINLA(observation);
         return;
     }
@@ -149,10 +134,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // is unlikely to help. We break the loop and proceed with the failed
         // state.
         if (failedOptimizer) {
-            if (gdb_log_rank == 0) {
-                std::cerr << "[opt-failed] retry=" << retry_count
-                          << std::endl;
-            }
             if (report_level >= 1) {
                 log_man << "Numerical optimization failed. Aborting "
                            "optimization attempts.\n";
