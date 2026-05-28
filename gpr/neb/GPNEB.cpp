@@ -2690,6 +2690,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                       << (hist_reset ? " (LBFGS_RESET)" : "")
                       << " noracle=" << result.oracle_calls
                       << "\n";
+            static const char* aie_dump_path =
+                std::getenv("GPR_DUMP_CHAIN");
+            if (aie_dump_path && aie_dump_path[0]) {
+                std::ofstream dump_out(aie_dump_path, std::ios::app);
+                if (dump_out) {
+                    dump_out.setf(std::ios::scientific);
+                    dump_out.precision(12);
+                    for (int i = 0; i < path.numImages(); ++i) {
+                        const auto& im = path.image(i);
+                        const double fnorm =
+                            (i > 0 && i < path.numImages() - 1)
+                                ? path.nebForce(i).norm()
+                                : 0.0;
+                        dump_out << outer << ' ' << i << ' '
+                                 << im.energy << ' ' << fnorm;
+                        for (Eigen::Index k = 0;
+                             k < im.positions.size(); ++k) {
+                            dump_out << ' ' << im.positions(k);
+                        }
+                        dump_out << '\n';
+                    }
+                }
+            }
         }
 
         // Re-evaluate based on mode
