@@ -1729,28 +1729,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::vector<double> proposal_per_image_var;
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
-                // Posterior-variance trust break (Bayesian inner-loop
-                // gate). The L-BFGS chain step relaxes on the GP
-                // mean surface; once the chain has drifted to
-                // positions where the GP posterior energy variance
-                // exceeds unc_convergence, the mean surface is no
-                // longer trustworthy as a minimisation target.
-                // Break the inner loop and route the oracle to the
-                // highest-variance image so the next outer's GP
-                // refit has data where the chain wants to move.
-                // Mirrors the drift_break flow but uses the GP's
-                // own confidence rather than a position-space
-                // trust radius.
-                std::vector<double> proposal_per_image_energy_var;
-                const auto proposal_energy_variance_probe =
-                    probeChainEnergyVariance(
-                        &proposal_per_image_energy_var);
-                const bool var_break =
-                    !config.eon_inner_mode &&
-                    config.unc_convergence > 0.0 &&
-                    proposal_energy_variance_probe.first >
-                        config.unc_convergence &&
-                    proposal_energy_variance_probe.second > 0;
                 Eigen::VectorXd rejected_certification_positions;
                 // Per-step trust gate via proposalTrustCertified. If
                 // any chain image drifts beyond trust_radius from its
@@ -1758,7 +1736,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // trust_metric, break the inner loop and route the
                 // oracle to that image's bisected location.
                 const bool certified =
-                    !drift_break && !var_break &&
+                    !drift_break &&
                     (config.eon_inner_mode ||
                      detail::acceptTrustCertifiedProposal(
                          band_objective, accepted_positions,
@@ -1766,12 +1744,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                          /*max_bisections=*/12,
                          &rejected_certification_positions));
                 if (!certified) {
-                    // drift_break / var_break: oracle the high-drift
-                    // / high-variance chain image directly (the
-                    // bisected certifier output is only relevant
-                    // when the per-step certifier rejected).
+                    // drift_break: oracle the high-drift chain image
+                    // directly (the bisected certifier output is only
+                    // relevant when the per-step certifier rejected).
                     const bool use_rejected_certification_positions =
-                        !drift_break && !var_break &&
+                        !drift_break &&
                         rejected_certification_positions.size() ==
                             proposal_positions.size();
                     const Eigen::VectorXd acquisition_positions =
@@ -1781,9 +1758,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::vector<double> acquisition_per_image_var =
                         proposal_per_image_var;
                     int acquisition_var_idx =
-                        var_break   ? proposal_energy_variance_probe.second
-                        : drift_break ? max_drift_image
-                                      : proposal_variance_probe.second;
+                        drift_break ? max_drift_image
+                                    : proposal_variance_probe.second;
                     if (use_rejected_certification_positions &&
                         !acquisition_positions.isApprox(proposal_positions,
                                                         1e-12)) {
