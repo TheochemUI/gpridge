@@ -1727,8 +1727,78 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
                 std::vector<double> proposal_per_image_var;
-                const auto proposal_variance_probe =
+                auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var);
+                // Bayesian-confidence step scaling. Per-image
+                // posterior energy variance modulates the L-BFGS
+                // step magnitude:
+                //   alpha_i = sqrt(unc_convergence /
+                //                  max(sigma2_i, unc_convergence))
+                // alpha_i = 1 when variance is at or below the
+                // convergence target; shrinks as 1/sqrt(sigma2) in
+                // higher-variance regions. Image i takes the full
+                // proposed step when the GP is confident there and
+                // a fractional step when it is not. Continuous in
+                // sigma; threshold is the existing config knob.
+                //
+                // Cures OIE outer-0 chain collapse driven by the GP
+                // mean reverting to mean(training) far from training
+                // data: high-variance images barely move under the
+                // sparse GP, low-variance (well-supported) images
+                // take the full step, and the chain stays close to
+                // training support while learning new oracles.
+                if (!config.eon_inner_mode &&
+                    config.unc_convergence > 0.0 &&
+                    !proposal_per_image_var.empty()) {
+                    std::vector<double> energy_var;
+                    (void)probeChainEnergyVariance(&energy_var);
+                    const Eigen::Index image_dof =
+                        band_objective.imageDof();
+                    const Eigen::VectorXd post_step_positions =
+                        band_objective.positions();
+                    Eigen::VectorXd scaled_positions = post_step_positions;
+                    bool any_scaled = false;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        const double var_i =
+                            (i < static_cast<int>(energy_var.size()))
+                                ? energy_var[i]
+                                : 0.0;
+                        if (!std::isfinite(var_i) || var_i <= 0.0) {
+                            continue;
+                        }
+                        const double denom = std::max(
+                            var_i, config.unc_convergence);
+                        const double alpha = std::sqrt(
+                            config.unc_convergence / denom);
+                        if (alpha >= 0.999) continue;
+                        const Eigen::Index offset =
+                            static_cast<Eigen::Index>(i - 1) * image_dof;
+                        if (offset + image_dof >
+                            scaled_positions.size()) {
+                            continue;
+                        }
+                        const Eigen::VectorXd step =
+                            post_step_positions.segment(offset,
+                                                        image_dof) -
+                            accepted_positions.segment(offset,
+                                                       image_dof);
+                        scaled_positions.segment(offset, image_dof) =
+                            accepted_positions.segment(offset,
+                                                       image_dof) +
+                            alpha * step;
+                        any_scaled = true;
+                    }
+                    if (any_scaled) {
+                        band_objective.setPositions(scaled_positions);
+                        if (!band_objective.refresh(false)) {
+                            inner = config.max_inner_iter_gp;
+                            break;
+                        }
+                        proposal_variance_probe =
+                            probeChainGradientVariance(
+                                &proposal_per_image_var);
+                    }
+                }
                 Eigen::VectorXd rejected_certification_positions;
                 // Per-step trust gate via proposalTrustCertified. If
                 // any chain image drifts beyond trust_radius from its
