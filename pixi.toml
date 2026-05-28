@@ -152,6 +152,20 @@ ninja = ">=1.13,<2"
 [feature.gpu-cuda.pypi-options]
 extra-index-urls = ["https://download.pytorch.org/whl/cu121"]
 
+[feature.gpu-cuda.dependencies]
+# Match cu121 torch wheels with conda CUDA 12.1 toolkit so the
+# build links libtorch_cuda against the same major-version CUDA
+# runtime / libs that torch was compiled for. Without these, CMake's
+# torch find_package fails on "Caffe2: CUDA cannot be found" because
+# Caffe2Config.cmake searches for a unified CUDAToolkit_ROOT layout
+# that the Ubuntu cuda-toolkit-12.0 split-deb layout does not satisfy.
+cuda-version = "12.1.*"
+cuda-nvcc = "12.1.*"
+cuda-cudart-dev = "12.1.*"
+cuda-cccl = "12.1.*"
+cuda-libraries-dev = "12.1.*"
+cuda-nvrtc-dev = "12.1.*"
+
 [feature.gpu-cuda.pypi-dependencies]
 torch = ">=2.7.1, <3"
 # metatomic / metatensor / vesin redeclare here to make the resolver
