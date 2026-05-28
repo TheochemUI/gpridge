@@ -14,14 +14,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
-#include <iostream>
 #include <typeinfo>
 #include <unordered_set>
 #include <utility>
-
-#ifdef GPR_HAVE_MPI
-#include <mpi.h>
-#endif
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "../../prior/CovalentBondPrior.h"
@@ -163,23 +158,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
             bool clamped = false;
             const Eigen::Index n_clamp = std::min<Eigen::Index>(
                 cov_ls.size(), ls_ref.size());
-            int log_rank_clamp = 0;
-#ifdef GPR_HAVE_MPI
-            int mpi_up_clamp = 0;
-            MPI_Initialized(&mpi_up_clamp);
-            if (mpi_up_clamp) {
-                MPI_Comm_rank(MPI_COMM_WORLD, &log_rank_clamp);
-            }
-#endif
-            if (log_rank_clamp == 0) {
-                std::cerr << "[ls-post-scg]";
-                for (Eigen::Index k = 0; k < n_clamp; ++k) {
-                    std::cerr << " " << ls_ref(0, k) << "/"
-                              << cov_ls(k);
-                }
-                std::cerr << " n_train="
-                          << observation.R.rows() << std::endl;
-            }
             for (Eigen::Index k = 0; k < n_clamp; ++k) {
                 const double ceiling = cov_ls(k);
                 if (ls_ref(0, k) > ceiling) {
