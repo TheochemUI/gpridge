@@ -21,6 +21,7 @@
 #include <random>
 #include <utility>
 
+#include "../auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
 #include "gpr/ml/TrustRadius.h"
 #include "gpr/optimization/LBFGS.h"
@@ -1702,6 +1703,117 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
+                // Per-atom inter-atomic step-length clamp (Koistinen
+                // 2017 / MATLAB atomic_GP_NEB_OIE.m L473-481). Each
+                // atom's per-image step is capped at
+                //   0.5 * (1 - ratio_at_limit) * mindist_interatomic
+                // where mindist_interatomic is the per-image-per-atom
+                // minimum inter-atomic distance evaluated at the
+                // accepted (pre-step) positions. The cap is applied
+                // by RESCALING the step (per-image), not rejecting:
+                // each image's step is shrunk by the tightest atom-
+                // wise ratio. Geometric step bound that adapts to
+                // chain geometry (current bond lengths) and prevents
+                // atom overlap / bond stretches the GP would predict
+                // smooth but are physically impossible.
+                //
+                // C++ AtomicDimer uses the same MATLAB pattern at
+                // AtomicDimer.cpp:485-540; this is the missing port
+                // for the NEB band.
+                if (!config.eon_inner_mode &&
+                    config.trust_ratio_at_limit > 0.0 &&
+                    config.trust_ratio_at_limit < 1.0) {
+                    const Eigen::Index image_dof_clamp =
+                        band_objective.imageDof();
+                    const int n_intermediate_clamp =
+                        path.numImages() - 2;
+                    if (image_dof_clamp > 0 &&
+                        n_intermediate_clamp > 0 &&
+                        (image_dof_clamp % 3) == 0) {
+                        const Eigen::VectorXd post_step_positions =
+                            band_objective.positions();
+                        Eigen::VectorXd scaled_positions =
+                            post_step_positions;
+                        const double ratio_factor =
+                            0.5 *
+                            (1.0 - config.trust_ratio_at_limit);
+                        const Eigen::Index n_atoms_per_image =
+                            image_dof_clamp / 3;
+                        aux::Distance dist_calc;
+                        bool any_scaled = false;
+                        for (int i = 1; i < path.numImages() - 1; ++i) {
+                            const Eigen::Index offset =
+                                static_cast<Eigen::Index>(i - 1) *
+                                image_dof_clamp;
+                            if (offset + image_dof_clamp >
+                                scaled_positions.size()) {
+                                continue;
+                            }
+                            Coord image_pos(1, image_dof_clamp);
+                            for (Eigen::Index k = 0;
+                                 k < image_dof_clamp; ++k) {
+                                image_pos(0, k) =
+                                    accepted_positions(offset + k);
+                            }
+                            FieldMatrixd mindist;
+                            dist_calc.mindist_interatomic(
+                                image_pos, atoms_config, mindist);
+                            double step_coeff = 1.0;
+                            for (Eigen::Index a = 0;
+                                 a < n_atoms_per_image; ++a) {
+                                const Eigen::Index x_off = offset + 3 * a;
+                                const double dx =
+                                    post_step_positions(x_off) -
+                                    accepted_positions(x_off);
+                                const double dy =
+                                    post_step_positions(x_off + 1) -
+                                    accepted_positions(x_off + 1);
+                                const double dz =
+                                    post_step_positions(x_off + 2) -
+                                    accepted_positions(x_off + 2);
+                                const double atom_step =
+                                    std::sqrt(dx * dx + dy * dy +
+                                              dz * dz);
+                                if (atom_step <= 0.0) continue;
+                                if (a >= mindist.size()) continue;
+                                const double atom_limit =
+                                    ratio_factor *
+                                    *(mindist.data() + a);
+                                if (!std::isfinite(atom_limit) ||
+                                    atom_limit <= 0.0) {
+                                    continue;
+                                }
+                                if (atom_step >
+                                    0.99 * atom_limit) {
+                                    const double ratio =
+                                        0.99 * atom_limit / atom_step;
+                                    if (ratio < step_coeff) {
+                                        step_coeff = ratio;
+                                    }
+                                }
+                            }
+                            if (step_coeff < 0.999) {
+                                scaled_positions.segment(
+                                    offset, image_dof_clamp) =
+                                    accepted_positions.segment(
+                                        offset, image_dof_clamp) +
+                                    step_coeff *
+                                        (post_step_positions.segment(
+                                             offset, image_dof_clamp) -
+                                         accepted_positions.segment(
+                                             offset, image_dof_clamp));
+                                any_scaled = true;
+                            }
+                        }
+                        if (any_scaled) {
+                            band_objective.setPositions(scaled_positions);
+                            if (!band_objective.refresh(false)) {
+                                inner = config.max_inner_iter_gp;
+                                break;
+                            }
+                        }
+                    }
+                }
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
                 double max_cumulative_drift = 0.0;
@@ -2395,9 +2507,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 worst_idx == ci_image_idx &&
                 std::isfinite(oracle_target_force) &&
                 oracle_target_force < config.conv_tol;
+            // All-images-oracled precondition for chain-wide
+            // convergence (Koistinen 2017 / MATLAB
+            // atomic_GP_NEB_OIE.m L230-232 + L549-552: N_uneval == 0
+            // before checking max(F_R) < T_MEP). The chain-wide
+            // max_oracle_force above mixes oracle and GP-predicted
+            // gradients (path.nebForce uses the gradient already
+            // stored on each image, which is GP-mean for
+            // unevaluated images via refreshGpPath(preserve_evaluated
+            // =true)). Without this gate, OIE accepts force-
+            // converged but chemistry-wrong fixed points: smooth GP
+            // gradients on un-oracled images can drop below
+            // conv_tol regardless of where those images sit. The CI
+            // criterion (ci_force_ok) stays as a single-point fallback
+            // because the CI image is always oracled in Phase 2.
+            bool all_intermediate_evaluated = true;
+            for (int i = 1; i < n_imgs - 1; ++i) {
+                if (!path.image(i).evaluated) {
+                    all_intermediate_evaluated = false;
+                    break;
+                }
+            }
             const bool oracle_force_ok =
                 ci_force_ok ||
                 (oracle_updates_current_path &&
+                 all_intermediate_evaluated &&
                  max_oracle_force < config.conv_tol);
             // CI-image GP fixed-point trap: the climbing image's own GP
             // NEB force has fallen below inner_conv_tol while its true
