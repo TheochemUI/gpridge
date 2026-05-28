@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <numeric>
@@ -2469,6 +2471,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                           << " bar=" << bar
                           << " ntrain=" << training_obs.R.rows() << std::endl;
+                // Per-image chain geometry dump for AIE-vs-OIE
+                // divergence diagnostic. Activated by setting the
+                // GPR_DUMP_CHAIN environment variable to a non-empty
+                // file path; one line per (outer, image) appended.
+                // Columns:
+                //   outer image energy force_norm pos[0] pos[1] ...
+                static const char* dump_path =
+                    std::getenv("GPR_DUMP_CHAIN");
+                if (dump_path && dump_path[0]) {
+                    std::ofstream dump_out(dump_path, std::ios::app);
+                    if (dump_out) {
+                        dump_out.setf(std::ios::scientific);
+                        dump_out.precision(12);
+                        for (int i = 0; i < path.numImages(); ++i) {
+                            const auto& im = path.image(i);
+                            const double fnorm =
+                                (i > 0 && i < path.numImages() - 1)
+                                    ? path.nebForce(i).norm()
+                                    : 0.0;
+                            dump_out << outer << ' ' << i << ' '
+                                     << im.energy << ' ' << fnorm;
+                            for (Eigen::Index k = 0;
+                                 k < im.positions.size(); ++k) {
+                                dump_out << ' ' << im.positions(k);
+                            }
+                            dump_out << '\n';
+                        }
+                    }
+                }
             }
         }
 
