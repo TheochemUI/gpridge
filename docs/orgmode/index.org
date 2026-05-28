@@ -52,6 +52,7 @@ point searches on potential energy surfaces.  It provides:
 
    howto_tprocess
    howto_gpneb
+   howto_gpu
    howto_fortran_capi
    howto/add_uncertainty_arm
 #+end_export
