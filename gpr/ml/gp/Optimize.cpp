@@ -164,16 +164,18 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
 
-        // Clamp lengthscale to the Cordero 2008 covalent-radius sum
-        // per pairtype. SCG can fit unphysically long lengthscales
-        // at small N (e.g. 10 chain-seed observations along a 4 A
-        // SIDPP path), causing GP predictions to revert to
-        // mean(training) far from training data. The chain L-BFGS
-        // inner relaxation then converges to a "mean energy
-        // plateau" rather than the saddle; subsequent oracle calls
-        // in the wrong-basin region reinforce the misfit. A hard
-        // ceiling at the covalent bond length keeps GP smoothing
-        // local to physically connected pairs.
+        // Clamp lengthscale to at least the Cordero 2008
+        // covalent-radius sum per pairtype. Diagnostic on Baker24
+        // cell 06: SCG fits very short lengthscales (~0.1 A) on the
+        // 10 seed_full_chain observations, well below physical
+        // bond lengths (1.5 A for C-C). The over-fitted kernel
+        // collapses GP correlation to ~0 at any query point even
+        // 0.2 A from a training point, so GP predictions revert to
+        // mean(training) almost everywhere. The chain L-BFGS sees
+        // this mean-energy plateau as a global min and pulls the
+        // chain down 3.5 eV from SIDPP positions (chain collapse).
+        // A hard floor at the covalent bond length keeps GP
+        // smoothing on the bond-length scale of the system.
         {
             const priors::CovalentBondPrior bond_prior(atoms_config);
             const Eigen::VectorXd cov_ls =
@@ -200,9 +202,9 @@ void GaussianProcessRegression::optimize(const Observation& observation)
                           << observation.R.rows() << std::endl;
             }
             for (Eigen::Index k = 0; k < n_clamp; ++k) {
-                const double ceiling = cov_ls(k);
-                if (ls_ref(0, k) > ceiling) {
-                    ls_ref(0, k) = ceiling;
+                const double floor_ls = cov_ls(k);
+                if (ls_ref(0, k) < floor_ls) {
+                    ls_ref(0, k) = floor_ls;
                     clamped = true;
                 }
             }
