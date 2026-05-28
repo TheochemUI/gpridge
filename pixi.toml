@@ -7,12 +7,12 @@ channels = ["conda-forge"]
 platforms = ["linux-64"]
 
 [pypi-options]
-# Default CPU torch; the gpu-cuda feature overrides this with cu121
+# Default CPU torch; the gpu-cuda feature overrides this with cu124
 # wheels for the A100 GPU runs.
 extra-index-urls = ["https://download.pytorch.org/whl/cpu"]
 # Allow the resolver to pick between PyPI / CPU index / CUDA index
 # packages by best version match, not by index order. Required for
-# the gpu-cuda feature's cu121 torch to override the default CPU
+# the gpu-cuda feature's cu124 torch to override the default CPU
 # torch in the gpu-scalapack solve group.
 index-strategy = "unsafe-best-match"
 
@@ -150,10 +150,10 @@ ninja = ">=1.13,<2"
 # .scalapack via the `gpu-scalapack` env entry. The pypi-options
 # block on this feature overrides the default CPU index.
 [feature.gpu-cuda.pypi-options]
-extra-index-urls = ["https://download.pytorch.org/whl/cu121"]
+extra-index-urls = ["https://download.pytorch.org/whl/cu124"]
 
 [feature.gpu-cuda.dependencies]
-# Match cu121 torch wheels with conda CUDA 12.1 toolkit so the
+# Match cu124 torch wheels with conda CUDA 12.1 toolkit so the
 # build links libtorch_cuda against the same major-version CUDA
 # runtime / libs that torch was compiled for. Without these, CMake's
 # torch find_package fails on "Caffe2: CUDA cannot be found" because
