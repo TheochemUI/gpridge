@@ -19,7 +19,6 @@
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
-#include "../../prior/CovalentBondPrior.h"
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
 #include "../NoiseGridSearch.h"
@@ -139,37 +138,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
 
         // 3. Set the new parameters so they can be monitored.
         setParameters(optimized_parameters);
-
-        // Clamp lengthscale to the Cordero 2008 covalent-radius sum
-        // per pairtype. SCG can fit unphysically long lengthscales
-        // at small N (e.g. 10 chain-seed observations along a 4 A
-        // SIDPP path), causing GP predictions to revert to
-        // mean(training) far from training data. The chain L-BFGS
-        // inner relaxation then converges to a "mean energy
-        // plateau" rather than the saddle; subsequent oracle calls
-        // in the wrong-basin region reinforce the misfit. A hard
-        // ceiling at the covalent bond length keeps GP smoothing
-        // local to physically connected pairs.
-        {
-            const priors::CovalentBondPrior bond_prior(atoms_config);
-            const Eigen::VectorXd cov_ls =
-                bond_prior.lengthScalePerPairtype();
-            auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
-            bool clamped = false;
-            const Eigen::Index n_clamp = std::min<Eigen::Index>(
-                cov_ls.size(), ls_ref.size());
-            for (Eigen::Index k = 0; k < n_clamp; ++k) {
-                const double ceiling = cov_ls(k);
-                if (ls_ref(0, k) > ceiling) {
-                    ls_ref(0, k) = ceiling;
-                    clamped = true;
-                }
-            }
-            if (clamped) {
-                optimized_parameters =
-                    sexpat_cov_func->combineParameters();
-            }
-        }
 
         // 4. Monitor for instability. If it returns true, we need to retry.
         if (use_hod) {
