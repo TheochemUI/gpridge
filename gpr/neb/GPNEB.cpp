@@ -2507,9 +2507,31 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 worst_idx == ci_image_idx &&
                 std::isfinite(oracle_target_force) &&
                 oracle_target_force < config.conv_tol;
+            // All-images-oracled precondition for chain-wide
+            // convergence (Koistinen 2017 / MATLAB
+            // atomic_GP_NEB_OIE.m L230-232 + L549-552: N_uneval == 0
+            // before checking max(F_R) < T_MEP). The chain-wide
+            // max_oracle_force above mixes oracle and GP-predicted
+            // gradients (path.nebForce uses the gradient already
+            // stored on each image, which is GP-mean for
+            // unevaluated images via refreshGpPath(preserve_evaluated
+            // =true)). Without this gate, OIE accepts force-
+            // converged but chemistry-wrong fixed points: smooth GP
+            // gradients on un-oracled images can drop below
+            // conv_tol regardless of where those images sit. The CI
+            // criterion (ci_force_ok) stays as a single-point fallback
+            // because the CI image is always oracled in Phase 2.
+            bool all_intermediate_evaluated = true;
+            for (int i = 1; i < n_imgs - 1; ++i) {
+                if (!path.image(i).evaluated) {
+                    all_intermediate_evaluated = false;
+                    break;
+                }
+            }
             const bool oracle_force_ok =
                 ci_force_ok ||
                 (oracle_updates_current_path &&
+                 all_intermediate_evaluated &&
                  max_oracle_force < config.conv_tol);
             // CI-image GP fixed-point trap: the climbing image's own GP
             // NEB force has fallen below inner_conv_tol while its true
