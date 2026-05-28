@@ -2002,6 +2002,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     EigenMatrix K_post;
                     gp.calculateChainPosteriorCovariance(chain_pos, K_post);
+                    // Distance-weighted IMSPE. Combine variance-
+                    // reduction (IMSPE) with min-distance-to-training
+                    // (space-filling) so the picker rewards both
+                    // uncertainty and unexplored geometry. Under MAP
+                    // hyperparameters with sparse training, plain
+                    // IMSPE degenerates to centrality (variance is
+                    // collapsed near training); multiplying by the
+                    // minimum EMD to training restores exploration.
+                    //
+                    //   Score(i) = IMSPE_var_reduction(i)
+                    //              * (1 + min_d_to_train(i))
+                    //
+                    // Additive 1 keeps the variance signal intact at
+                    // distance 0 (images already in training have
+                    // score = IMSPE only); at distance >> 1 the
+                    // distance dominates and the picker explores.
+                    gpr::TrustRadius pick_dist;
+                    pick_dist.setAtomsConfiguration(atoms_config);
+                    pick_dist.setDistanceMetric(config.trust_metric);
+                    if (training_obs.R.rows() > 0) {
+                        pick_dist.setTrainingData(training_obs.R);
+                    }
                     for (int i = 1; i < n_im - 1; ++i) {
                         const Eigen::Index ki = i - 1;
                         const double denom = K_post(ki, ki) + sigma_n_sq;
@@ -2011,7 +2033,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             const double k_post_ij = K_post(ki, kj);
                             s += k_post_ij * k_post_ij;
                         }
-                        const double score = (denom > 0.0) ? s / denom : 0.0;
+                        const double imspe_score =
+                            (denom > 0.0) ? s / denom : 0.0;
+                        double dist_to_train = 0.0;
+                        if (training_obs.R.rows() > 0) {
+                            const double d = pick_dist.distanceToTraining(
+                                path.image(i).positions);
+                            if (std::isfinite(d) && d > 0.0) {
+                                dist_to_train = d;
+                            }
+                        }
+                        const double score =
+                            imspe_score * (1.0 + dist_to_train);
                         acquisition_score[i] = score;
                         if (std::isfinite(score) && score > best_score) {
                             best_score = score;
