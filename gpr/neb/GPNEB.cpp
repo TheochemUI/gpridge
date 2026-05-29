@@ -2611,6 +2611,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                           << " bar=" << bar
                           << " ntrain=" << training_obs.R.rows() << std::endl;
+                // Fitted-hyperparameter probe (GPR_DEBUG_HYP). Confirms
+                // whether the posterior-variance pin is short-lengthscale
+                // collapse: prints the global GP's magnSigma2, constSigma2,
+                // and the mean fitted length scale each outer.
+                if (std::getenv("GPR_DEBUG_HYP")) {
+                    gpr::GaussianProcessRegression* dbg_gp =
+                        session ? &session->gp : &gp;
+                    const auto& ls =
+                        dbg_gp->getSexpAtCovarianceFunction().getLengthScaleRef();
+                    double ls_mean = 0.0;
+                    const Eigen::Index nls = ls.size();
+                    for (Eigen::Index k = 0; k < nls; ++k)
+                        ls_mean += *(ls.data() + k);
+                    if (nls > 0) ls_mean /= static_cast<double>(nls);
+                    std::cout << "[gp_hyp] outer=" << outer
+                              << " magnSigma2="
+                              << dbg_gp->getSexpAtCovarianceFunction()
+                                     .getMagnSigma2()
+                              << " constSigma2="
+                              << dbg_gp->getConstantCovarianceFunction()
+                                     .getConstSigma2()
+                              << " ls_mean=" << ls_mean << std::endl;
+                }
                 // Per-image chain geometry dump for AIE-vs-OIE
                 // divergence diagnostic. Activated by setting the
                 // GPR_DUMP_CHAIN environment variable to a non-empty
