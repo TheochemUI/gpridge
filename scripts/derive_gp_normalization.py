@@ -138,3 +138,27 @@ print(
     "    normalized scale (the existing half-Student-t(4,1) is now correct);\n"
     "    the range_x/(n_im-1) hard floor is deleted.\n"
 )
+
+
+# ---------------------------------------------------------------------------
+# 5. "Split natural scale": energy and force live on completely different
+#    scales (eV vs eV/length). Can each target be normalized by its OWN std
+#    (energy/sigma_E, force/sigma_G) independently in the RAW-descriptor
+#    kernel? Check whether the rescaled gradient-enhanced kernel stays
+#    self-consistent (force observation == gradient of the energy GP).
+# ---------------------------------------------------------------------------
+banner("5. Split natural scale: energy/sigma_E AND force/sigma_G separately")
+
+KEE_s = k_EE / (sE**2)              # (D K D)_EE  with D = diag(1/sE on E, 1/sG on G)
+KEg_s = k_Eg / (sE * sG)           # (D K D)_Eg
+KEg_required = sp.diff(KEE_s, xp)  # consistency: Eg block must be d/dx' of EE block
+ratio = sp.simplify(KEg_s / KEg_required)
+print("(DKD)_Eg / d/dx'(DKD)_EE =", ratio, "  (== 1 only if sigma_E == sigma_G)")
+assert sp.simplify(ratio - sE / sG) == 0
+print("==> Independent /sigma_E,/sigma_G in the raw kernel is INCONSISTENT unless")
+print("    sigma_E==sigma_G: the force target would NOT be the gradient of the")
+print("    energy GP. The consistent realization ties the two scales through the")
+print("    length scale l = sigma_E/sigma_G; the force scale sigma_G is fully")
+print("    accounted for (kernel grad-prior var magnSigma2/l^2 = (sigma_G/sigma_E)^2")
+print("    matches the force-data var). Per-pairtype force scales -> per-pairtype")
+print("    l_k = sigma_E/sigma_{G,k} (ARD).")
