@@ -391,13 +391,41 @@ void GaussianProcessRegression::setHyperparameters(
                 sexpat_cov_func->getLengthScaleRef()(0, k) = ls(k);
             }
         } else {
-            norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
-            sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
-            // Record the data-driven length-scale seed so the SCG fit can
-            // floor MAP there (prevents the length-scale collapse that pins
-            // posterior variance at the prior). norm_inv = 0.2248 * range_x.
-            if (std::isfinite(norm_inv) && norm_inv > 0.0)
-                seed_length_scale_ = norm_inv;
+            // Median-heuristic length scale (Garreau, Jitkrittum & Kanagawa
+            // 2017; Scholkopf-Smola): the data-driven kernel bandwidth is the
+            // MEDIAN of the pairwise distances among the training
+            // descriptors. This replaces normalCDFInverse(0.75, 0,
+            // range_x/3) = 0.2248*range_x, which buried three unjustified
+            // constants -- the 3-sigma divisor, the 0.75 quantile, and the
+            // use of the MAX pairwise distance (range_x). The median is a
+            // parameter-free estimate of the typical inter-point distance,
+            // depends on nothing about how the chain is discretised, and is
+            // the standard SE-kernel bandwidth heuristic. dist is the
+            // symmetric N x N matrix of pairwise descriptor distances with a
+            // zero diagonal; take the median over the strict upper triangle
+            // (each distinct pair once, self-distances excluded).
+            const Eigen::Index nobs = dist.rows();
+            Eigen::VectorXd pair_d(nobs > 1 ? nobs * (nobs - 1) / 2 : Eigen::Index(0));
+            Eigen::Index n_pair = 0;
+            for (Eigen::Index i = 0; i < nobs; ++i) {
+                for (Eigen::Index j = i + 1; j < dist.cols(); ++j) {
+                    const double d = dist(i, j);
+                    if (std::isfinite(d) && d > 0.0) pair_d(n_pair++) = d;
+                }
+            }
+            double ls_seed = range_x;  // fallback for < 2 distinct points
+            if (n_pair > 0) {
+                const Eigen::Index mid = n_pair / 2;
+                std::nth_element(pair_d.data(), pair_d.data() + mid,
+                                 pair_d.data() + n_pair);
+                ls_seed = pair_d(mid);
+            }
+            sexpat_cov_func->getLengthScaleRef().setConstant(ls_seed);
+            // Record the data-driven seed so the SCG fit floors MAP there
+            // (prevents the length-scale collapse that pins posterior
+            // variance at the prior).
+            if (std::isfinite(ls_seed) && ls_seed > 0.0)
+                seed_length_scale_ = ls_seed;
         }
     }
 
