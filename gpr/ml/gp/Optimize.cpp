@@ -492,12 +492,27 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
 
     // Lengthscale regularisation lives in SCG.inl as a half-Student-t(4, 1)
-    // prior on each log-lengthscale. The incremental-jitter Cholesky rescue
-    // path handles non-positive-definite kernels without an additional
-    // interior-point floor.
-    scg_opt_settings.use_tail_lower_barrier = false;
-    scg_opt_settings.tail_lower_barrier =
-        -std::numeric_limits<double>::infinity();
+    // prior on each log-lengthscale. Its heavy tails still let MAP collapse
+    // the length scale toward ~1e-4 on gradient-rich data, which leaves the
+    // posterior variance pinned at the prior between chain images (no
+    // neighbour interpolation), so the OIE uncertainty gate never trips
+    // (confirmed: [gp_hyp] ls_mean=1.2e-4, max_var stuck at ~3.2 as ntrain
+    // grows). Re-enable the interior-point log-barrier with the floor at the
+    // data-driven seed (0.2248*range_x). That seed gives l/spacing =
+    // 0.2248*(n_im-1) >= 1.57 for n_im >= 8, so the posterior variance drops
+    // with data independent of image count (numeric derivation in
+    // /tmp/gp_var_calib.py). SCG may still grow the length scale. The
+    // incremental-jitter Cholesky rescue continues to handle PD failures, so
+    // the floor is a variance-calibration bound, not a numerical one.
+    if (seed_length_scale_ > 0.0 && std::isfinite(seed_length_scale_)) {
+        scg_opt_settings.use_tail_lower_barrier = true;
+        scg_opt_settings.tail_lower_barrier =
+            std::log(seed_length_scale_) - 1e-3;
+    } else {
+        scg_opt_settings.use_tail_lower_barrier = false;
+        scg_opt_settings.tail_lower_barrier =
+            -std::numeric_limits<double>::infinity();
+    }
 
     std::visit(
         [&](auto& opt) {
