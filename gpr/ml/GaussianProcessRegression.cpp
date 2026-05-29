@@ -354,8 +354,22 @@ void GaussianProcessRegression::setHyperparameters(
                    "Object of sexpAt covariance function is not allocated!");
 #endif
 
+    // Variance-scale floor. The previous max(1, .) clamp on every
+    // energy-scale hyperparameter is calibrated for potentials whose
+    // energy range is O(10) (the original EMT benches); on eV-relative
+    // PET-MAD energies (barrier ~2 eV, range_y ~ 2) it pins constSigma2
+    // and the magnSigma2 / length-scale prior scales at 1, flooring the
+    // posterior energy variance at ~1 eV^2 (the SE-kernel prior is pulled
+    // up to magnSigma2 ~ 1 from its data-driven seed ~0.2). The GP then
+    // never becomes confident, the surrogate band never relaxes below
+    // conv_tol, and the OIE terminal sweep never engages. gpstuff uses no
+    // such floor (constSigma2 default 0.1, sqrt-t / log-uniform priors);
+    // a small epsilon keeps the seeds strictly positive without imposing
+    // an energy scale. eps^2 = 1e-6 eV^2 -> 1e-3 eV std floor, far below
+    // unc_convergence.
+    constexpr double kVarFloor = 1e-6;
     if (update_const_cf_param)
-        const_cov_fun->setConstSigma2(std::max(1., mean_y * mean_y));
+        const_cov_fun->setConstSigma2(std::max(kVarFloor, mean_y * mean_y));
 
     if (update_sexpat_cf_param) {
         if (update_const_cf_param) {
@@ -384,12 +398,14 @@ void GaussianProcessRegression::setHyperparameters(
 
     if (update_sqrt_prior_param) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
-        prior_parameters.setS2(std::max(1., (range_y / 3.) * (range_y / 3.)));
+        prior_parameters.setS2(
+            std::max(kVarFloor, (range_y / 3.) * (range_y / 3.)));
         sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     }
 
     prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
-    prior_parameters.setS2(std::max(1., (range_x / 3.) * (range_x / 3.)));
+    prior_parameters.setS2(
+        std::max(kVarFloor, (range_x / 3.) * (range_x / 3.)));
     sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
 
     ++laplace_model_revision_;
