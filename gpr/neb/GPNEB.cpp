@@ -1593,8 +1593,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             auto refreshAllGpPath = [&]() {
                 return refreshGpPath(/*preserve_evaluated=*/false);
             };
+            // probeChainVariance dispatches per-image vs global GPs by
+            // localEligible. The per-image path acquires an image
+            // model lease that re-factorises K when the active model
+            // owner changes. Inside the inner loop we call the probe
+            // many times; alternating local/global owners triggers a
+            // full Cholesky refactor per call (gdb trace on
+            // 06_bicyclobutane tr6 outer 45: main thread spent the
+            // dominant fraction of 4 hours in
+            // updateModelWithFullData -> decomposeCovarianceMatrix
+            // -> SexpatCF::ginput3 because each inner iter's variance
+            // probe re-leased ~N image models). The force_global_only
+            // override skips per-image leases: one acquireGlobalModel
+            // lease covers all N images, so the inner-loop probe cost
+            // collapses to a single K factorisation reuse per probe.
+            // Used by the inner-loop unc-halt and trust-certifier
+            // calls; the post-loop picker still calls with
+            // force_global_only=false to retain the per-image GP
+            // refinement for acquisition scoring.
             auto probeChainVariance = [&](std::vector<double>* per_image_var,
-                                          const auto& scoreVariance) {
+                                          const auto& scoreVariance,
+                                          bool force_global_only) {
                 const int n_im = path.numImages();
                 if (per_image_var) {
                     per_image_var->assign(n_im, 0.0);
@@ -1602,7 +1621,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::vector<char> local_required(n_im, 0);
                 std::vector<char> global_required(n_im, 0);
                 for (int i = 1; i < n_im - 1; ++i) {
-                    local_required[i] = localEligible(i) ? 1 : 0;
+                    const bool eligible_local =
+                        !force_global_only && localEligible(i);
+                    local_required[i] = eligible_local ? 1 : 0;
                     global_required[i] = local_required[i] ? 0 : 1;
                 }
                 std::vector<double> global_variance;
@@ -1643,19 +1664,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 return std::pair<double, int>{max_var, max_idx};
             };
             auto probeChainEnergyVariance =
-                [&](std::vector<double>* per_image_var) {
+                [&](std::vector<double>* per_image_var,
+                    bool force_global_only = false) {
                     return probeChainVariance(
                         per_image_var, [](const gpr::Observation& variance) {
                             return detail::observationEnergyVariance(variance);
-                        });
+                        }, force_global_only);
                 };
             auto probeChainGradientVariance =
-                [&](std::vector<double>* per_image_var) {
+                [&](std::vector<double>* per_image_var,
+                    bool force_global_only = false) {
                     return probeChainVariance(
                         per_image_var, [](const gpr::Observation& variance) {
                             return detail::observationGradientVarianceTrace(
                                 variance);
-                        });
+                        }, force_global_only);
             };
             detail::NEBBandObjective band_objective(path, refreshAllGpPath);
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
@@ -1827,7 +1850,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_drift_image > 0;
                 std::vector<double> proposal_per_image_var;
                 const auto proposal_variance_probe =
-                    probeChainGradientVariance(&proposal_per_image_var);
+                    probeChainGradientVariance(&proposal_per_image_var,
+                                               /*force_global_only=*/true);
                 // CatLearn-style max-uncertainty inner halt
                 // (Garrido Torres et al. 2019, catlearn/optimizer/
                 // local.py:run_max_unc). Halt the inner loop when
@@ -1854,7 +1878,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::vector<double> proposal_per_image_energy_var;
                     const auto proposal_energy_variance_probe =
                         probeChainEnergyVariance(
-                            &proposal_per_image_energy_var);
+                            &proposal_per_image_energy_var,
+                            /*force_global_only=*/true);
                     if (std::isfinite(
                             proposal_energy_variance_probe.first) &&
                         proposal_energy_variance_probe.first >
@@ -1900,7 +1925,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         if (band_objective.refresh(false)) {
                             const auto acquisition_variance_probe =
                                 probeChainGradientVariance(
-                                    &acquisition_per_image_var);
+                                    &acquisition_per_image_var,
+                                    /*force_global_only=*/true);
                             acquisition_var_idx =
                                 acquisition_variance_probe.second;
                         }
