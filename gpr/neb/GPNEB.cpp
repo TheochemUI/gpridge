@@ -1857,16 +1857,38 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const bool at_boundary =
                         std::isfinite(step_norm) &&
                         step_norm > 0.99 * band_max_step;
-                    if (f_norm_post < f_norm_pre) {
-                        if (at_boundary) {
+                    // Trust-region acceptance. The descent direction is
+                    // -F on the GP-mean surface; once the GP variance is
+                    // calibrated (length-scale floor), a step that
+                    // INCREASES the chain force norm is an overshoot, so
+                    // reject it: revert to the pre-step band, shrink the
+                    // radius, and reset the L-BFGS history (an uphill
+                    // (s,y) pair is not informative). At the radius floor
+                    // the surrogate cannot be relaxed further from here,
+                    // so break and let the picker oracle + retrain. This
+                    // cannot spin forever (unlike the earlier
+                    // reject+reset that lacked the floor break): each
+                    // rejection halves the radius until the floor, then
+                    // exits. A 1% tolerance ignores numerical ties.
+                    if (f_norm_post < f_norm_pre * (1.0 + 1e-2)) {
+                        if (f_norm_post < f_norm_pre && at_boundary) {
                             band_max_step =
                                 std::min(band_max_step_ceiling,
                                          band_max_step * 2.0);
                         }
                     } else {
-                        band_max_step =
-                            std::max(band_max_step_floor,
-                                     band_max_step * 0.5);
+                        band_objective.setPositions(accepted_positions);
+                        if (!band_objective.refresh(false)) {
+                            inner = config.max_inner_iter_gp;
+                            break;
+                        }
+                        band_optimizer.reset();
+                        if (band_max_step <= band_max_step_floor * 1.0001) {
+                            break;
+                        }
+                        band_max_step = std::max(band_max_step_floor,
+                                                 band_max_step * 0.5);
+                        continue;
                     }
                 }
                 const Eigen::VectorXd proposal_positions =
