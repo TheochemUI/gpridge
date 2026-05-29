@@ -505,30 +505,19 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // incremental-jitter Cholesky rescue continues to handle PD failures, so
     // the floor is a variance-calibration bound, not a numerical one.
     if (seed_length_scale_ > 0.0 && std::isfinite(seed_length_scale_)) {
-        // Floor the length scale at the TRAINING-DATA spacing in descriptor
-        // space, NOT the chain-image spacing. seed = 0.2248*range_x, so
-        // range_x = seed/0.2248 and the gap between the n_points
-        // observations spread along the path is ~ range_x/n_points =
-        // seed*4.448/n_points. The earlier floor used range_x/(n_im-1),
-        // which shrinks as 1/n_im: at 36 images it was ~5x smaller than at
-        // 8, letting the gradient-enhanced GP develop short-scale
-        // oscillations between sparse observations and pushing the band
-        // into extrapolation (the 36-image blow-up: var 10-35 eV^2, force
-        // 1e2-1e3 eV/A, while 8/18-image converged). The PES correlation
-        // length is physical and independent of how many beads discretise
-        // the path, so the floor must not depend on n_im. The data spacing
-        // is image-count independent (n_points is the oracle budget, ~one
-        // per outer regardless of bead count) and is largest exactly when
-        // data is sparse -- the most smoothing precisely when oscillation
-        // threatens -- then shrinks as observations accumulate so MAP can
-        // still resolve finer features. Capped at the seed (few points)
-        // and a 1e-4 absolute minimum.
+        // Floor at the chain SPACING, not the endpoint-range seed. seed =
+        // 0.2248*range_x, so range_x = seed/0.2248 and spacing =
+        // range_x/(n_im-1) = seed * 4.448/(n_im-1). Flooring at the seed
+        // itself (n_im factor omitted) is ~ (n_im-1)*0.225 too large and
+        // over-smooths the saddle; flooring at the spacing keeps l >=
+        // spacing (calibrated variance) while letting MAP sharpen l toward
+        // the resolvable feature size. Capped at the seed (small n_im) and
+        // at a 1e-4 absolute minimum (huge n_im).
         double l_floor = seed_length_scale_;
-        const int n_points = static_cast<int>(opt_observation.R.rows());
-        if (n_points > 1) {
-            const double data_spacing = seed_length_scale_ * 4.448 /
-                                        static_cast<double>(n_points);
-            l_floor = std::min(seed_length_scale_, std::max(1e-4, data_spacing));
+        if (chain_image_count_ > 2) {
+            const double spacing = seed_length_scale_ * 4.448 /
+                                   static_cast<double>(chain_image_count_ - 1);
+            l_floor = std::min(seed_length_scale_, std::max(1e-4, spacing));
         }
         scg_opt_settings.use_tail_lower_barrier = true;
         scg_opt_settings.tail_lower_barrier = std::log(l_floor) - 1e-3;
