@@ -638,12 +638,19 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         const double denom = dr.dot(df);
         const double C =
             (std::abs(denom) < 1e-300) ? -1.0 : df.dot(df) / denom;
-        // Only use the BB scalar when it is a sane positive number.
-        // Otherwise fall back to the legacy options_.inverse_curvature
-        // default for THIS step's H0 -- but proceed through the
-        // two-loop on whatever curvature history we have (the
-        // Wolfe-reject in update() keeps that history clean).
-        if (options_.auto_scale && (C > 0.0) && std::isfinite(C)) {
+        // eOn LBFGS.cpp:12-24: on negative/invalid curvature -- which the
+        // non-conservative NEB force (spring + tangent projection) produces
+        // routinely -- the quasi-Newton model is unreliable. Discard the
+        // history and take a steepest-descent step capped at max_move,
+        // rather than proceeding through the two-loop with a stale H0.
+        // Proceeding (the old behavior) left the band wandering: curvature
+        // pairs skipped, kappa stuck at 0, force bouncing 4->42, exit=drift
+        // every outer, never reaching inner_conv_tol.
+        if (!(C > 0.0) || !std::isfinite(C)) {
+            reset();
+            return objective.limitMotion(1000.0 * force, max_move);
+        }
+        if (options_.auto_scale) {
             H0 = 1.0 / C;
         }
     }
