@@ -1505,6 +1505,14 @@ private:
 
     double sigma2;
     double jitter_sigma2;
+    // Data-driven length-scale seed (0.2248 * range_x) recorded by
+    // setHyperparameters when it seeds the SExp length scale. optimize()
+    // uses it as the SCG log-lengthscale lower barrier so MAP cannot
+    // collapse the length scale below the descriptor scale implied by the
+    // data geometry. A collapsed length scale (observed ~1e-4) leaves the
+    // posterior variance pinned at the prior between chain images, so the
+    // OIE uncertainty gate never trips. 0 disables the floor.
+    double seed_length_scale_ = 0.0;
     uint8_t optimization_alg;
     uint8_t report_level;
 

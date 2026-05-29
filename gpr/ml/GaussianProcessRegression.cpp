@@ -393,6 +393,11 @@ void GaussianProcessRegression::setHyperparameters(
         } else {
             norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
             sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
+            // Record the data-driven length-scale seed so the SCG fit can
+            // floor MAP there (prevents the length-scale collapse that pins
+            // posterior variance at the prior). norm_inv = 0.2248 * range_x.
+            if (std::isfinite(norm_inv) && norm_inv > 0.0)
+                seed_length_scale_ = norm_inv;
         }
     }
 
