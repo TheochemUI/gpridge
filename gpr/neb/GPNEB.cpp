@@ -2510,6 +2510,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             oracle_target_force,
                                             config.conv_tol,
                                             config.inner_conv_tol);
+            // eOn climbing_image_converged_only parity. eOn's
+            // convergenceForce() (NudgedElasticBand.cpp): when
+            // nebClimbingImageConvergedOnly is set and the CI is active, it
+            // jumps to i=climbingImage and breaks -- convergence is the
+            // climbing image's projected-force norm ALONE, every other image
+            // ignored. The CI's projected force is force-2(force.tau)tau, whose
+            // norm equals the full true-force norm; ci_force_now is the same
+            // reflection-preserved norm. The canonical N_uneval==0 whole-band
+            // sweep below ignored this flag and demanded every image converge,
+            // which is image-count-dependent (more images = more neighbours to
+            // drive down) and stranded the saddle-converged band (01_hcn
+            // 18-image: CI true force well under conv_tol, a neighbour's spring
+            // force above it, Converged:no at the outer cap). The CI must carry
+            // a true gradient (be evaluated this outer) for ci_force_now to be
+            // a true-PES quantity.
+            if (ci_active && config.climbing_image_converged_only &&
+                conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
+                path.image(conv_ci_idx).evaluated &&
+                std::isfinite(ci_force_now) &&
+                ci_force_now < config.conv_tol) {
+                result.converged = true;
+                converged_worst_idx = conv_ci_idx;
+                break;
+            }
             if (n_uneval == 0) {
                 // Every intermediate image carries a true oracle gradient
                 // at its current geometry, so max_oracle_force is a true-PES
