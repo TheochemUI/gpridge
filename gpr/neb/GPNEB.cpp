@@ -1350,7 +1350,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.sketch_seed = config.lbfgs_sketch_seed;
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
-        const double band_max_step = config.lbfgs_max_move;
+        // Trust-region maximum step. Initialised from the
+        // lbfgs_max_move config, then adapted per inner step via the
+        // Sorensen 1982 / Nocedal-Wright 2006 (Numerical Optimization,
+        // Algorithm 4.1) rule based on the actual-vs-predicted reduction
+        // ratio of the chain NEB force norm. The trust radius shrinks
+        // by 0.5 on rho < 0.25 (poor model), grows by 2 on rho > 0.75
+        // when the step lands on the trust boundary (model trusts
+        // farther), and step is rejected for rho < 0.1 (the Sorensen
+        // acceptance threshold). The constants 0.25, 0.75, 0.1 and the
+        // 0.5/2 scaling are textbook values from the trust-region
+        // convergence proofs; they are not problem-specific.
+        double band_max_step = config.lbfgs_max_move;
+        const double band_max_step_floor =
+            std::max(1e-4, config.lbfgs_max_move * 1e-3);
+        const double band_max_step_ceiling =
+            10.0 * config.lbfgs_max_move;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -1695,6 +1710,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const Eigen::VectorXd accepted_positions =
                     band_objective.positions();
+                // Pre-step chain force norm; used as the trust-region
+                // model objective.
+                const double f_norm_pre = band_objective.force().norm();
                 if (!band_optimizer.step(band_objective, band_max_step)) {
                     inner = config.max_inner_iter_gp;
                     break;
@@ -1703,115 +1721,63 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                // Per-atom inter-atomic step-length clamp (Koistinen
-                // 2017 / MATLAB atomic_GP_NEB_OIE.m L473-481). Each
-                // atom's per-image step is capped at
-                //   0.5 * (1 - ratio_at_limit) * mindist_interatomic
-                // where mindist_interatomic is the per-image-per-atom
-                // minimum inter-atomic distance evaluated at the
-                // accepted (pre-step) positions. The cap is applied
-                // by RESCALING the step (per-image), not rejecting:
-                // each image's step is shrunk by the tightest atom-
-                // wise ratio. Geometric step bound that adapts to
-                // chain geometry (current bond lengths) and prevents
-                // atom overlap / bond stretches the GP would predict
-                // smooth but are physically impossible.
+                // Trust-region radius update on the chain L-BFGS step.
                 //
-                // C++ AtomicDimer uses the same MATLAB pattern at
-                // AtomicDimer.cpp:485-540; this is the missing port
-                // for the NEB band.
-                if (!config.eon_inner_mode &&
-                    config.trust_ratio_at_limit > 0.0 &&
-                    config.trust_ratio_at_limit < 1.0) {
-                    const Eigen::Index image_dof_clamp =
-                        band_objective.imageDof();
-                    const int n_intermediate_clamp =
-                        path.numImages() - 2;
-                    if (image_dof_clamp > 0 &&
-                        n_intermediate_clamp > 0 &&
-                        (image_dof_clamp % 3) == 0) {
-                        const Eigen::VectorXd post_step_positions =
-                            band_objective.positions();
-                        Eigen::VectorXd scaled_positions =
-                            post_step_positions;
-                        const double ratio_factor =
-                            0.5 *
-                            (1.0 - config.trust_ratio_at_limit);
-                        const Eigen::Index n_atoms_per_image =
-                            image_dof_clamp / 3;
-                        aux::Distance dist_calc;
-                        bool any_scaled = false;
-                        for (int i = 1; i < path.numImages() - 1; ++i) {
-                            const Eigen::Index offset =
-                                static_cast<Eigen::Index>(i - 1) *
-                                image_dof_clamp;
-                            if (offset + image_dof_clamp >
-                                scaled_positions.size()) {
-                                continue;
-                            }
-                            Coord image_pos(1, image_dof_clamp);
-                            for (Eigen::Index k = 0;
-                                 k < image_dof_clamp; ++k) {
-                                image_pos(0, k) =
-                                    accepted_positions(offset + k);
-                            }
-                            FieldMatrixd mindist;
-                            dist_calc.mindist_interatomic(
-                                image_pos, atoms_config, mindist);
-                            double step_coeff = 1.0;
-                            for (Eigen::Index a = 0;
-                                 a < n_atoms_per_image; ++a) {
-                                const Eigen::Index x_off = offset + 3 * a;
-                                const double dx =
-                                    post_step_positions(x_off) -
-                                    accepted_positions(x_off);
-                                const double dy =
-                                    post_step_positions(x_off + 1) -
-                                    accepted_positions(x_off + 1);
-                                const double dz =
-                                    post_step_positions(x_off + 2) -
-                                    accepted_positions(x_off + 2);
-                                const double atom_step =
-                                    std::sqrt(dx * dx + dy * dy +
-                                              dz * dz);
-                                if (atom_step <= 0.0) continue;
-                                if (a >= mindist.size()) continue;
-                                const double atom_limit =
-                                    ratio_factor *
-                                    *(mindist.data() + a);
-                                if (!std::isfinite(atom_limit) ||
-                                    atom_limit <= 0.0) {
-                                    continue;
-                                }
-                                if (atom_step >
-                                    0.99 * atom_limit) {
-                                    const double ratio =
-                                        0.99 * atom_limit / atom_step;
-                                    if (ratio < step_coeff) {
-                                        step_coeff = ratio;
-                                    }
-                                }
-                            }
-                            if (step_coeff < 0.999) {
-                                scaled_positions.segment(
-                                    offset, image_dof_clamp) =
-                                    accepted_positions.segment(
-                                        offset, image_dof_clamp) +
-                                    step_coeff *
-                                        (post_step_positions.segment(
-                                             offset, image_dof_clamp) -
-                                         accepted_positions.segment(
-                                             offset, image_dof_clamp));
-                                any_scaled = true;
-                            }
+                // Model objective: phi(p) = 0.5 ||F(x + p)||^2, where F
+                // is the NEB force. The L-BFGS step is the Newton step
+                // for phi under the inverse-Hessian approximation it
+                // carries. Predicted reduction in phi for the Newton
+                // step is 0.5 ||F_pre||^2 (linear model at Newton
+                // root). Actual reduction is 0.5 (||F_pre||^2 -
+                // ||F_post||^2). Their ratio is
+                //   rho = (||F_pre||^2 - ||F_post||^2) / ||F_pre||^2
+                //
+                // Sorensen 1982 / Nocedal-Wright 2006 (Algo 4.1):
+                //   rho < 0.25            : poor model, shrink Delta
+                //                           by 0.5
+                //   rho > 0.75 at boundary: model trusts farther,
+                //                           grow Delta by 2
+                //   rho < eta (eta=0.1)   : reject the step, revert
+                //                           positions, reset L-BFGS
+                //                           history (curvature pairs
+                //                           are from a rejected step)
+                // The constants 0.25, 0.75, 0.1, 0.5, 2 are textbook
+                // values from the trust-region convergence proofs, not
+                // problem-specific.
+                const Eigen::VectorXd proposed_positions =
+                    band_objective.positions();
+                const double f_norm_post =
+                    band_objective.force().norm();
+                const double step_norm =
+                    (proposed_positions - accepted_positions).norm();
+                if (std::isfinite(f_norm_pre) && f_norm_pre > 0.0 &&
+                    std::isfinite(f_norm_post)) {
+                    const double pred_reduction =
+                        0.5 * f_norm_pre * f_norm_pre;
+                    const double actual_reduction = 0.5 *
+                        (f_norm_pre * f_norm_pre -
+                         f_norm_post * f_norm_post);
+                    const double rho = (pred_reduction > 0.0)
+                                           ? actual_reduction / pred_reduction
+                                           : 0.0;
+                    const bool at_boundary =
+                        std::isfinite(step_norm) &&
+                        step_norm > 0.99 * band_max_step;
+                    if (rho < 0.25) {
+                        band_max_step = std::max(band_max_step_floor,
+                                                 band_max_step * 0.5);
+                    } else if (rho > 0.75 && at_boundary) {
+                        band_max_step = std::min(band_max_step_ceiling,
+                                                 band_max_step * 2.0);
+                    }
+                    if (rho < 0.1) {
+                        band_objective.setPositions(accepted_positions);
+                        if (!band_objective.refresh(false)) {
+                            inner = config.max_inner_iter_gp;
+                            break;
                         }
-                        if (any_scaled) {
-                            band_objective.setPositions(scaled_positions);
-                            if (!band_objective.refresh(false)) {
-                                inner = config.max_inner_iter_gp;
-                                break;
-                            }
-                        }
+                        band_optimizer.reset();
+                        continue;
                     }
                 }
                 const Eigen::VectorXd proposal_positions =
