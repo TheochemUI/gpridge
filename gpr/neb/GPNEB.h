@@ -297,6 +297,17 @@ struct GPNEBConfig {
     // (= (0.3)^2 eV^2).
     double max_inner_chain_uncertainty = 0.09;
 
+    // Inner-loop unc-halt probe cadence. Probes max chain energy
+    // variance every unc_probe_stride inner iterations rather than
+    // every iteration. The probe is the dominant cost in late-outer
+    // inner loops where the chain takes many L-BFGS steps (each
+    // probe does N image leases that may refit local GPs).
+    // Wandering remains bounded by stride x lbfgs_max_move per
+    // probe interval. 1 = probe every iter (legacy); higher
+    // amortises cost. Default 5 keeps the bound around 0.5 A
+    // wandering between probes at lbfgs_max_move = 0.1.
+    int unc_probe_stride = 5;
+
     // Best-path-restart guard (CatLearn ML-NEB; analog of
     // activelearning/activelearning.py:initiate_structure +
     // check_fmax). At the end of each outer iter, track the chain
