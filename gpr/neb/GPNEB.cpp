@@ -1802,18 +1802,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // CatLearn-style max-uncertainty inner halt
                 // (Garrido Torres et al. 2019, catlearn/optimizer/
                 // local.py:run_max_unc). After every L-BFGS step,
-                // halt the inner loop when max chain gradient-
-                // variance trace exceeds max_inner_chain_uncertainty.
-                // Image-count-independent: bounds the inner
-                // wandering distance regardless of how many beads
-                // are between the endpoints, so 18-image runs do not
-                // accumulate 18x more variance-probe work per outer
-                // before halting. The picker (post-loop) routes the
-                // oracle to the high-variance image at its current
-                // chain position; no revert.
+                // halt the inner loop when max chain ENERGY-variance
+                // exceeds max_inner_chain_uncertainty (eV^2). Energy
+                // variance because it is scale-invariant w.r.t. dof
+                // count, matching CatLearn's per-image uncertainty
+                // semantics. Image-count-independent: bounds the
+                // inner wandering distance regardless of how many
+                // beads are between the endpoints. The picker
+                // (post-loop) routes the oracle to the high-variance
+                // image at its current chain position; no revert.
+                std::vector<double> proposal_per_image_energy_var;
+                const auto proposal_energy_variance_probe =
+                    probeChainEnergyVariance(
+                        &proposal_per_image_energy_var);
                 if (config.max_inner_chain_uncertainty > 0.0 &&
-                    std::isfinite(proposal_variance_probe.first) &&
-                    proposal_variance_probe.first >
+                    std::isfinite(proposal_energy_variance_probe.first) &&
+                    proposal_energy_variance_probe.first >
                         config.max_inner_chain_uncertainty) {
                     break;
                 }
