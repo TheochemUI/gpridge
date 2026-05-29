@@ -2035,6 +2035,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     break;
                 }
             }
+            // GP force on the band after the inner relaxation (MATLAB
+            // normF_R_ae before the oracle eval). Captured here, before
+            // the oracle + retrain perturbs the GP, so the freeze
+            // decision tests the relaxed surrogate band rather than the
+            // post-retrain jump. Stale (carried from the prior round)
+            // during a frozen sweep, where the inner loop is skipped and
+            // this value is not consulted.
+            const double relaxed_gp_force = max_inner;
             if (!ci_active && std::isfinite(max_inner) &&
                 max_inner < effective_inner_conv_tol) {
                 latest_equal_positions = snapshotPathPositions();
@@ -2491,8 +2499,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // saddle's neighbours -- whose tangent the climbing-image NEB
             // force depends on -- are always confirmed before convergence.
             int n_uneval = 0;
+            double max_true_force_eval = 0.0;
             for (int i = 1; i < n_imgs - 1; ++i) {
-                if (!path.image(i).evaluated) ++n_uneval;
+                if (!path.image(i).evaluated) {
+                    ++n_uneval;
+                } else {
+                    const double fi = path.nebForce(i).norm();
+                    if (std::isfinite(fi) && fi > max_true_force_eval) {
+                        max_true_force_eval = fi;
+                    }
+                }
             }
             const int conv_ci_idx = path.highestEnergyImageIndex();
             const double ci_force_now =
@@ -2530,13 +2546,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // and relax the band again against the now fully-sampled
                 // GP.
                 frozen_sweep = false;
+            } else if (frozen_sweep) {
+                // Mid-sweep: keep confirming images one per round as long
+                // as every image confirmed so far sits below conv_tol on
+                // the true PES. A confirmed image above conv_tol means the
+                // GP-converged band was wrong there; bail out and relax
+                // again with the new data.
+                frozen_sweep = (max_true_force_eval < config.conv_tol);
             } else {
-                // Not every image is confirmed yet. Enter (or stay in) the
-                // terminal sweep when the GP estimate puts the band force
-                // below conv_tol everywhere -- freeze the path and confirm
-                // images one per round. Otherwise keep exploring.
-                frozen_sweep = (std::isfinite(max_oracle_force) &&
-                                max_oracle_force < config.conv_tol);
+                // Exploring: enter the terminal sweep once the inner
+                // relaxation drove the GP band force below conv_tol
+                // everywhere (MATLAB normF_R < T_MEP). relaxed_gp_force is
+                // the band force BEFORE this round's oracle + retrain, so
+                // the post-retrain jump cannot block the freeze.
+                frozen_sweep = (std::isfinite(relaxed_gp_force) &&
+                                relaxed_gp_force < config.conv_tol);
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the

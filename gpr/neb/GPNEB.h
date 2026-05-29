@@ -283,19 +283,19 @@ struct GPNEBConfig {
                                    // fixed inner_conv_tol remains the
                                    // lower bound.
 
-    // Inner-loop early-halt on max chain posterior uncertainty
-    // (CatLearn-style max_unc; Garrido Torres et al. 2019,
-    // catlearn/optimizer/local.py:run_max_unc). After every L-BFGS
-    // step, compare max chain per-image energy variance against
-    // this threshold; if exceeded the inner loop halts and the
-    // picker oracles the high-variance image at its current chain
-    // position. Image-count-independent: bounds the inner wandering
-    // distance regardless of how many beads are between the
-    // endpoints. 0 disables (run the inner loop to GP-force
-    // convergence). Units: eV^2 (energy variance). Default 0.09
-    // matches CatLearn's max_unc = 0.3 eV uncertainty
-    // (= (0.3)^2 eV^2).
-    double max_inner_chain_uncertainty = 0.09;
+    // Inner-loop early-halt on max chain posterior energy variance
+    // (CatLearn max_unc; Garrido Torres et al. 2019). Disabled by
+    // default. CatLearn's 0.3 eV (= 0.09 eV^2) gate is calibrated to
+    // EMT-scale potentials; PET-MAD posterior energy variance sits at
+    // 0.1--500 eV^2 (~1000x larger), so an absolute gate fires on the
+    // first inner step and strangles the surrogate relaxation -- the
+    // band never relaxes on the GP, every GP step costs an oracle
+    // call, and OIE loses its advantage over AIE. The geometric
+    // trust region (trust_metric distance to the training set,
+    // Koistinen 2017/2019) bounds inner-loop wandering instead, and
+    // is scale-invariant. Set > 0 only for EMT-scale benches whose
+    // variance lands near CatLearn's 0.09 eV^2.
+    double max_inner_chain_uncertainty = 0.0;
 
     // Inner-loop unc-halt probe cadence. Probes max chain energy
     // variance every unc_probe_stride inner iterations rather than
