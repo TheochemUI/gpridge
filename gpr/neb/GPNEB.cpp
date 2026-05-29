@@ -1451,6 +1451,36 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         double best_oracle_force = std::numeric_limits<double>::infinity();
         bool best_path_restored_pending = false;
 
+        // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
+        // Koistinen 2019 JCTC 10.1021/acs.jctc.9b00692 atomic_GP_NEB_OIE.m;
+        // Garrido-Torres 2019 PRL 122.156001 CatLearn AcqUME). The outer
+        // loop has two regimes:
+        //
+        //   EXPLORE (frozen_sweep == false): relax the whole band on the
+        //   GP, then oracle the single UN-EVALUATED image with the largest
+        //   posterior ENERGY variance (the acquisition pick). Relaxing
+        //   moves every intermediate image, so every image is marked
+        //   un-evaluated at the top of the next round -- the oracle calls
+        //   spread across the chain instead of latching one image.
+        //
+        //   SWEEP (frozen_sweep == true): once the GP says the band force
+        //   is below conv_tol everywhere, FREEZE the band (skip the inner
+        //   relaxation) and confirm the remaining un-evaluated images on
+        //   the true PES one per round -- climbing image first, then by
+        //   descending variance. Convergence is only declared when EVERY
+        //   intermediate image carries a true oracle evaluation at its
+        //   current geometry (N_uneval == 0) AND the true max NEB force is
+        //   below conv_tol. This terminal sweep is what makes the method
+        //   image-count-independent: the saddle is never accepted until
+        //   its neighbours' tangents are confirmed on the true PES.
+        //
+        // path.image(i).evaluated is the per-image "evaluated at current
+        // position" flag: refreshAllGpPath (the inner-loop refresh) clears
+        // it for every image it GP-predicts, and the oracle sets it true
+        // for the image it evaluates -- so it already tracks the MATLAB
+        // reference's `uneval` mask.
+        bool frozen_sweep = false;
+
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             // Reset the trust-region radius each outer iter. The
             // surrogate changes after every oracle eval + retrain,
@@ -1766,7 +1796,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             gpr::TrustRadius drift_metric;
             drift_metric.setAtomsConfiguration(atoms_config);
             drift_metric.setDistanceMetric(config.trust_metric);
-            for (; inner < configured_inner_limit; ++inner) {
+            // SWEEP regime skips the band relaxation: the band is frozen
+            // at the GP-converged geometry and we only confirm remaining
+            // un-evaluated images on the true PES. The `!frozen_sweep`
+            // guard collapses the inner loop to a no-op (inner stays 0)
+            // without moving any image, so the per-image `evaluated`
+            // flags persist across sweep rounds.
+            for (; !frozen_sweep && inner < configured_inner_limit; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
                     break;
@@ -2034,9 +2070,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const auto variance_probe = probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
-            const bool variance_exceeded =
-                detail::posteriorVarianceExceedsTolerance(
-                    max_chain_var, config.unc_convergence);
             {
                 // Phase 1 acquisition dispatch. config.acquisition
                 // selects one of (UCB / IMSPE-approx / EI / MaxVar /
@@ -2175,10 +2208,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (ci_candidate_idx > 0 && ci_candidate_idx < n_im - 1)
                     ? per_image_var[ci_candidate_idx]
                     : std::numeric_limits<double>::infinity();
-            const bool ci_candidate_needs_oracle =
-                detail::shouldEvaluateClimbingImageCandidate(
-                    config, ci_active, outer, last_true_force, f0_baseline,
-                    ci_candidate_variance);
             // Adaptive climbing-image activation: fires once the latest
             // true NEB force drops below ci_activation_factor times the
             // initial-path baseline F0 and the candidate CI image is
@@ -2219,171 +2248,78 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // rows. EMD k-nearest neighbourhood keeps each bead's
             // training set close to evaluated points, preventing
             // extrapolation.
-            int worst_idx_three_phase = -1;
-            if (config.use_three_phase_picker) {
+            // Canonical OIE acquisition (Koistinen 2017 / Koistinen 2019
+            // atomic_GP_NEB_OIE.m; Garrido-Torres 2019 CatLearn AcqUME).
+            // One oracle evaluation per outer iteration. The image chosen
+            // depends on the regime:
+            //
+            //   EXPLORE: the acquisition pick max_var_idx (max posterior
+            //   energy variance for the MaxVar baseline; the IMSPE / EI /
+            //   UCB score when those opt-in modes are selected). The inner
+            //   relaxation has just moved every image, so every image is
+            //   un-evaluated and max_var_idx is the right target.
+            //
+            //   SWEEP: confirm remaining un-evaluated images on the true
+            //   PES. The climbing image goes first (Koistinen eval_next_CI
+            //   override) so the saddle is checked before its neighbours;
+            //   then descending posterior energy variance over images that
+            //   still lack a true evaluation at their current geometry.
+            //
+            // The un-evaluated mask (!path.image(i).evaluated) spreads the
+            // oracle across the chain and is what removes the image-count
+            // dependence: with N images every one is confirmed on the true
+            // PES before convergence, so a dense chain near the saddle
+            // does not strand un-oracled neighbours whose tangent the
+            // climbing-image NEB force depends on.
+            int secondary_idx = -1;  // canonical OIE: one oracle per round
+            int worst_idx = -1;
+            const int ci_idx = path.highestEnergyImageIndex();
+            if (frozen_sweep) {
+                if (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1 &&
+                    !path.image(ci_idx).evaluated) {
+                    worst_idx = ci_idx;
+                } else {
+                    double best = -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (path.image(i).evaluated) continue;
+                        if (per_image_var[i] > best) {
+                            best = per_image_var[i];
+                            worst_idx = i;
+                        }
+                    }
+                }
+            } else if (rejected_proposal_acquisition) {
+                // Trust-region violation (Koistinen eval_next_i): the
+                // inner relaxation drove an image past the training-set
+                // trust radius and recorded a bisected target. Oracle that
+                // geometry so the GP gains evidence in the region the band
+                // wants to enter. oracle_positions below reads the bisected
+                // coordinates from rejected_proposal_acquisition.positions.
+                worst_idx = rejected_proposal_acquisition.image_index;
+            } else if (max_var_idx > 0 && max_var_idx < path.numImages() - 1) {
+                worst_idx = max_var_idx;
+            }
+            if (worst_idx <= 0 || worst_idx >= path.numImages() - 1) {
+                worst_idx = (ci_idx > 0 && ci_idx < path.numImages() - 1)
+                                ? ci_idx
+                                : 1;
+            }
+            if (config.verbose) {
                 int log_rank_dbg = 0;
 #ifdef GPR_HAVE_MPI
                 int log_mpi_dbg = 0;
                 MPI_Initialized(&log_mpi_dbg);
                 if (log_mpi_dbg) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank_dbg);
 #endif
-                if (config.verbose && log_rank_dbg == 0) {
+                if (log_rank_dbg == 0) {
                     std::cerr << "[oie-pick] outer=" << outer
+                              << " sweep=" << (frozen_sweep ? 1 : 0)
                               << " ci_active=" << ci_active
-                              << " ci_cand=" << ci_candidate_idx
-                              << " ci_gpF=" << ci_candidate_gp_force
-                              << " f0=" << f0_baseline
-                              << " thresh="
-                              << (config.ci_activation_factor * f0_baseline)
-                              << " rejected="
-                              << (rejected_proposal_acquisition ? 1 : 0)
+                              << " worst=" << worst_idx
+                              << " ci_cand=" << ci_idx
+                              << " maxVar=" << max_chain_var
                               << " max_var_idx=" << max_var_idx
                               << std::endl;
-                }
-                if (!ci_active && ci_candidate_idx > 0 &&
-                    ci_candidate_idx < path.numImages() - 1 &&
-                    std::isfinite(ci_candidate_gp_force) &&
-                    ci_candidate_gp_force >= 0.0 &&
-                    f0_baseline > 0.0 &&
-                    ci_candidate_gp_force <
-                        config.ci_activation_factor * f0_baseline) {
-                    // Phase 1 -> Phase 2 promotion. Routed FIRST so that
-                    // a low GP-force at the saddle candidate cannot be
-                    // overridden by the certifier-rejected bisection
-                    // branch below. Clear rejected_proposal_acquisition
-                    // so the downstream oracle_positions branch reads
-                    // path.image(worst_idx).positions (the chain saddle
-                    // geometry) and oracle_updates_current_path is
-                    // true, refreshing last_true_force from the saddle.
-                    worst_idx_three_phase = ci_candidate_idx;
-                    rejected_proposal_acquisition =
-                        detail::ProposalAcquisitionTarget{};
-                } else if (ci_active && ci_image_idx > 0 &&
-                    ci_image_idx < path.numImages() - 1) {
-                    // Phase 2: oracle the climbing image. Routed BEFORE
-                    // the rejected-proposal branch so the certifier-
-                    // bisected target cannot supplant the CI once in
-                    // Phase 2.
-                    worst_idx_three_phase = ci_image_idx;
-                    rejected_proposal_acquisition =
-                        detail::ProposalAcquisitionTarget{};
-                } else if (rejected_proposal_acquisition) {
-                    // Phase 1 trust-certifier rejection. Oracle the
-                    // bisected geometry so the GP learns about the
-                    // region the chain wants to move into; without this
-                    // axis the Phase 1 chain locks (rolled back, GP
-                    // gains no evidence, certifier rejects again next
-                    // iter).
-                    worst_idx_three_phase =
-                        rejected_proposal_acquisition.image_index;
-                } else if (max_var_idx > 0 &&
-                           max_var_idx < path.numImages() - 1) {
-                    // Phase 1: argmax acquisition_score[i] was computed
-                    // above (L1646-1758) and reduced to max_var_idx by
-                    // selectUnobservedAcquisitionIndex (eligibility-
-                    // filtered). With config.acquisition == IMSPE the
-                    // score is the R&W sec. 5.4.2 posterior-variance-
-                    // reduction via calculateChainPosteriorCovariance.
-                    worst_idx_three_phase = max_var_idx;
-                }
-            }
-            // Acquisition. worst_idx is variance-driven during
-            // exploration and highest-energy driven once the chain is
-            // posterior-confident. In the climbing-image phase, a
-            // high-variance non-CI image is evaluated as secondary_idx
-            // so posterior service continues away from the saddle
-            // target.
-            int worst_idx;
-            int secondary_idx = -1;
-            if (worst_idx_three_phase >= 0) {
-                worst_idx = worst_idx_three_phase;
-                // Phase 2 secondary acquisition: oracle the max-variance
-                // image alongside the CI only while the chain-wide
-                // posterior variance still exceeds unc_convergence.
-                // Once the GP is everywhere-confident, the secondary
-                // oracle is wasted and the run reduces to one oracle
-                // per outer.
-                if (ci_active && worst_idx == ci_image_idx &&
-                    variance_exceeded &&
-                    max_var_idx > 0 && max_var_idx != worst_idx &&
-                    max_var_idx < path.numImages() - 1) {
-                    secondary_idx = max_var_idx;
-                }
-            } else if (config.eon_inner_mode) {
-                // Match eOn getMaxUncertainty (GPSurrogateJob.cpp:249):
-                // pick argmax_i per_image_var[i] over intermediate
-                // images. Bypass the IMSPE/UCB/triplet/CI-candidate/
-                // rejected-bisection cascade.
-                worst_idx = 1;
-                double best_v = -std::numeric_limits<double>::infinity();
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (per_image_var[i] > best_v) {
-                        best_v = per_image_var[i];
-                        worst_idx = i;
-                    }
-                }
-            } else if (rejected_proposal_acquisition) {
-                worst_idx = rejected_proposal_acquisition.image_index;
-            } else if (ci_candidate_needs_oracle && ci_candidate_idx > 0 &&
-                ci_candidate_idx < path.numImages() - 1) {
-                worst_idx = ci_candidate_idx;
-            } else if (variance_exceeded && max_var_idx > 0 &&
-                max_var_idx < path.numImages() - 1 && !ci_active) {
-                worst_idx = max_var_idx;
-            } else if (ci_candidate_idx > 0 &&
-                ci_candidate_idx < path.numImages() - 1) {
-                worst_idx = ci_candidate_idx;
-                // Force-targeted Phase-2 fallback: the climbing image is
-                // locked on the highest-energy image, but the highest-
-                // residual NEB-force image can be elsewhere on the band.
-                // When the inner loop is stuck (no productive step) and
-                // some non-CI image carries a substantially larger force
-                // than the CI itself, the GP needs oracle data at the
-                // BLOCKER image, not yet another sample at the CI. Route
-                // worst_idx there; downstream secondary_idx still covers
-                // the variance pick.
-                const double ci_force =
-                    path.nebForce(ci_candidate_idx).norm();
-                int force_idx = ci_candidate_idx;
-                double max_band_force = ci_force;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double fi = path.nebForce(i).norm();
-                    if (fi > max_band_force) {
-                        max_band_force = fi;
-                        force_idx = i;
-                    }
-                }
-                if (force_idx != ci_candidate_idx &&
-                    max_band_force > 2.0 * ci_force &&
-                    max_band_force > 10.0 * config.conv_tol) {
-                    if (config.verbose) {
-                        std::cerr << "[gpneb] force-targeted acquisition: "
-                                     "outer="
-                                  << outer << " ci=" << ci_candidate_idx
-                                  << " (F=" << ci_force
-                                  << ") -> blocker=" << force_idx
-                                  << " (F=" << max_band_force << ")"
-                                  << std::endl;
-                    }
-                    secondary_idx = ci_candidate_idx;
-                    worst_idx = force_idx;
-                } else if (variance_exceeded && max_var_idx > 0 &&
-                    max_var_idx != worst_idx &&
-                    max_var_idx < path.numImages() - 1) {
-                    secondary_idx = max_var_idx;
-                }
-            } else if (variance_exceeded && max_var_idx > 0 &&
-                       max_var_idx < path.numImages() - 1) {
-                worst_idx = max_var_idx;
-            } else {
-                worst_idx = 1;
-                double best_F = -std::numeric_limits<double>::infinity();
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    const double f = path.nebForce(i).norm();
-                    if (f > best_F) {
-                        best_F = f;
-                        worst_idx = i;
-                    }
                 }
             }
             // OIE: one image evaluated per outer iter (no triplet at
@@ -2426,31 +2362,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   g_oracle);
             }
 
-            // Phase 2 secondary oracle: the IMSPE acquisition pick.
-            // worst_idx (the climbing image) drives convergence; this
-            // point feeds chain-wide posterior-variance service so a
-            // non-CI region cannot drift uncorrected while the CI is
-            // being resolved.
-            if (secondary_idx > 0) {
-                const Eigen::VectorXd secondary_positions =
-                    path.image(secondary_idx).positions;
-                const auto secondary_result =
-                    parallelEvaluate({secondary_positions}, oracle).front();
-                result.oracle_calls++;
-                result.oracle_calls_outer++;
-                path.image(secondary_idx).energy = secondary_result.energy;
-                path.image(secondary_idx).gradient = secondary_result.gradient;
-                path.image(secondary_idx).evaluated = true;
-                if (session) {
-                    session->appendObservation(
-                        secondary_idx, secondary_positions,
-                        secondary_result.energy, secondary_result.gradient);
-                } else {
-                    appendObservation(training_obs, secondary_positions,
-                                      secondary_result.energy,
-                                      secondary_result.gradient);
-                }
-            }
+            (void)secondary_idx;  // canonical OIE evaluates one image/round
 
             // Drop high-gradient training points before retraining.
             // Without this the variance-driven worst-image picker can
@@ -2571,75 +2483,60 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             result.outer_iterations = outer + 1;
 
-            // Convergence gate. In Phase 2 the saddle's true oracle
-            // force (path.nebForce(ci_image_idx).norm() with the just-
-            // installed oracle gradient) is the saddle-convergence
-            // criterion; the chain-wide max stays as a Phase 1
-            // backstop. Gating on chain-wide max alone with mixed
-            // oracle + GP gradients lets a single image with a high
-            // GP-mispredicted force block convergence indefinitely.
-            const bool ci_force_ok =
-                ci_active && oracle_updates_current_path &&
-                worst_idx == ci_image_idx &&
-                std::isfinite(oracle_target_force) &&
-                oracle_target_force < config.conv_tol;
-            // All-images-oracled precondition for chain-wide
-            // convergence (Koistinen 2017 / MATLAB
-            // atomic_GP_NEB_OIE.m L230-232 + L549-552: N_uneval == 0
-            // before checking max(F_R) < T_MEP). The chain-wide
-            // max_oracle_force above mixes oracle and GP-predicted
-            // gradients (path.nebForce uses the gradient already
-            // stored on each image, which is GP-mean for
-            // unevaluated images via refreshGpPath(preserve_evaluated
-            // =true)). Without this gate, OIE accepts force-
-            // converged but chemistry-wrong fixed points: smooth GP
-            // gradients on un-oracled images can drop below
-            // conv_tol regardless of where those images sit. The CI
-            // criterion (ci_force_ok) stays as a single-point fallback
-            // because the CI image is always oracled in Phase 2.
-            bool all_intermediate_evaluated = true;
+            // Canonical OIE convergence + sweep control (Koistinen 2017 /
+            // 2019 atomic_GP_NEB_OIE.m N_uneval==0 gate). Count the
+            // intermediate images that still lack a true oracle evaluation
+            // at their current geometry. The terminal force test fires only
+            // when every image is confirmed on the true PES, so the
+            // saddle's neighbours -- whose tangent the climbing-image NEB
+            // force depends on -- are always confirmed before convergence.
+            int n_uneval = 0;
             for (int i = 1; i < n_imgs - 1; ++i) {
-                if (!path.image(i).evaluated) {
-                    all_intermediate_evaluated = false;
-                    break;
-                }
+                if (!path.image(i).evaluated) ++n_uneval;
             }
-            const bool oracle_force_ok =
-                ci_force_ok ||
-                (oracle_updates_current_path &&
-                 all_intermediate_evaluated &&
-                 max_oracle_force < config.conv_tol);
+            const int conv_ci_idx = path.highestEnergyImageIndex();
+            const double ci_force_now =
+                (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
+                    ? path.nebForce(conv_ci_idx).norm()
+                    : std::numeric_limits<double>::infinity();
             // CI-image GP fixed-point trap: the climbing image's own GP
             // NEB force has fallen below inner_conv_tol while its true
             // oracle force stays above conv_tol -- the surrogate is
-            // confidently wrong at the CI. Keyed on the CI alone
-            // (ci_candidate_gp_force vs ci_force), not on max_inner
-            // over the whole chain: other images carrying large GP
-            // force must not mask the CI's trap, or the chain
-            // false-converges to the surrogate's fictitious barrier.
+            // confidently wrong at the CI. Consumed by the dimer hook.
             const bool ci_gp_min_trap =
                 oracle_updates_current_path &&
                 detail::shouldFlagGpMinTrap(ci_candidate_gp_force,
                                             oracle_target_force,
                                             config.conv_tol,
                                             config.inner_conv_tol);
-            // The physical saddle criterion is the oracle force at the
-            // selected image. Posterior variance controls exploration
-            // and the phase switch; force convergence at the oracle
-            // target can still terminate the run.
-            const bool unc_ok =
-                oracle_force_ok ||
-                detail::posteriorVarianceConverged(max_chain_var,
-                                                   config.unc_convergence);
-            if (unc_ok && oracle_force_ok) {
-                result.converged = true;
-                // The distributed oracle evaluation stores true-PES
-                // energy + gradient on path.image(worst_idx) at its
-                // converged position. Record the index so the
-                // post-loop barrier reads that stored oracle data
-                // directly.
-                converged_worst_idx = worst_idx;
-                break;
+            if (n_uneval == 0) {
+                // Every intermediate image carries a true oracle gradient
+                // at its current geometry, so max_oracle_force is a true-PES
+                // quantity. Accept when the MEP force is below conv_tol
+                // everywhere and (for CI-NEB) the climbing image is also
+                // below conv_tol.
+                const bool mep_ok = max_oracle_force < config.conv_tol;
+                const bool ci_ok =
+                    !ci_active || ci_force_now < config.conv_tol;
+                if (mep_ok && ci_ok) {
+                    result.converged = true;
+                    converged_worst_idx =
+                        (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
+                            ? conv_ci_idx
+                            : worst_idx;
+                    break;
+                }
+                // Confirmed un-converged on the true PES: leave the sweep
+                // and relax the band again against the now fully-sampled
+                // GP.
+                frozen_sweep = false;
+            } else {
+                // Not every image is confirmed yet. Enter (or stay in) the
+                // terminal sweep when the GP estimate puts the band force
+                // below conv_tol everywhere -- freeze the path and confirm
+                // images one per round. Otherwise keep exploring.
+                frozen_sweep = (std::isfinite(max_oracle_force) &&
+                                max_oracle_force < config.conv_tol);
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the
