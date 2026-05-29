@@ -505,9 +505,22 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // incremental-jitter Cholesky rescue continues to handle PD failures, so
     // the floor is a variance-calibration bound, not a numerical one.
     if (seed_length_scale_ > 0.0 && std::isfinite(seed_length_scale_)) {
+        // Floor at the chain SPACING, not the endpoint-range seed. seed =
+        // 0.2248*range_x, so range_x = seed/0.2248 and spacing =
+        // range_x/(n_im-1) = seed * 4.448/(n_im-1). Flooring at the seed
+        // itself (n_im factor omitted) is ~ (n_im-1)*0.225 too large and
+        // over-smooths the saddle; flooring at the spacing keeps l >=
+        // spacing (calibrated variance) while letting MAP sharpen l toward
+        // the resolvable feature size. Capped at the seed (small n_im) and
+        // at a 1e-4 absolute minimum (huge n_im).
+        double l_floor = seed_length_scale_;
+        if (chain_image_count_ > 2) {
+            const double spacing = seed_length_scale_ * 4.448 /
+                                   static_cast<double>(chain_image_count_ - 1);
+            l_floor = std::min(seed_length_scale_, std::max(1e-4, spacing));
+        }
         scg_opt_settings.use_tail_lower_barrier = true;
-        scg_opt_settings.tail_lower_barrier =
-            std::log(seed_length_scale_) - 1e-3;
+        scg_opt_settings.tail_lower_barrier = std::log(l_floor) - 1e-3;
     } else {
         scg_opt_settings.use_tail_lower_barrier = false;
         scg_opt_settings.tail_lower_barrier =

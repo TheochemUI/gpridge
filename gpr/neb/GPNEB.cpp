@@ -1322,6 +1322,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // seeds from data statistics. With a session that already
         // has fitted hyperparams from a previous phase, warm-start
         // instead.
+        // Tell the GP the chain image count so optimize() floors the SCG
+        // length scale at the chain spacing (range_x/(n_im-1)) instead of
+        // the endpoint-range seed. Image-count-adaptive; prevents both the
+        // length-scale collapse (variance pin) and the seed-floor
+        // over-smoothing of the saddle.
+        gp.setChainImageCount(path.numImages());
+        if (session) session->gp.setChainImageCount(path.numImages());
+
         const bool cold_start = (training_obs.R.rows() <= path.numImages());
         if (session) {
             session->refitGP(cold_start);

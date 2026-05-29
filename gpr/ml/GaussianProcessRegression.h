@@ -755,6 +755,11 @@ public:
      */
     inline void setJitterSigma2(const Index_t value);
 
+    /// Set the NEB chain image count so optimize() can floor the SCG
+    /// length scale at the chain spacing (range_x/(n_im-1)) rather than the
+    /// endpoint-range seed. Image-count-adaptive; see chain_image_count_.
+    inline void setChainImageCount(int n) { chain_image_count_ = n; }
+
     /**
      * @brief Set parameters of the GPR model.
      */
@@ -1513,6 +1518,15 @@ private:
     // posterior variance pinned at the prior between chain images, so the
     // OIE uncertainty gate never trips. 0 disables the floor.
     double seed_length_scale_ = 0.0;
+    // Number of NEB chain images, set by the driver. optimize() floors the
+    // SCG length scale at the chain SPACING = range_x/(n_im-1) rather than
+    // at the endpoint-range seed (0.2248*range_x), which is ~ (n_im-1)*0.225
+    // too large and over-smooths the saddle. Spacing-based flooring is
+    // image-count-adaptive: more images -> smaller spacing -> sharper
+    // length scale allowed, while still keeping l >= spacing so neighbour
+    // interpolation (and thus a posterior variance that drops with data)
+    // is preserved. 0 falls back to the seed-based floor.
+    int chain_image_count_ = 0;
     uint8_t optimization_alg;
     uint8_t report_level;
 
