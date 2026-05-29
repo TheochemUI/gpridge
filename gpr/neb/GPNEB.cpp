@@ -1838,9 +1838,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 const Eigen::VectorXd accepted_positions =
                     band_objective.positions();
-                // Pre-step chain force norm; used as the trust-region
-                // model objective.
-                const double f_norm_pre = band_objective.force().norm();
                 if (!band_optimizer.step(band_objective, band_max_step)) {
                     inner = config.max_inner_iter_gp;
                     break;
@@ -1849,86 +1846,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                // Trust-region radius adaptation (gradient-only
-                // quasi-Newton TR; Conn-Gould-Toint 2000 Sec 17.4.3).
-                // Compare residual force norms before and after the
-                // L-BFGS step. The step is always kept (rejecting +
-                // wiping the L-BFGS history loops indefinitely on rough
-                // GP surfaces because the next iter rebuilds the same
-                // step from H0=I).  Only the trust radius is touched:
-                //   ||F_post|| < ||F_pre||           : good model
-                //     at_boundary                    -> grow Delta x2
-                //   ||F_post|| >= ||F_pre||          : bad model
-                //                                       -> shrink Delta x0.5
-                // L-BFGS curvature pairs from the kept step still encode
-                // local model information; preserving them keeps the
-                // inner loop making progress between adaptations.
-                const Eigen::VectorXd proposed_positions =
-                    band_objective.positions();
-                const double f_norm_post =
-                    band_objective.force().norm();
-                const double step_norm =
-                    (proposed_positions - accepted_positions).norm();
-                if (std::isfinite(f_norm_pre) && f_norm_pre > 0.0 &&
-                    std::isfinite(f_norm_post)) {
-                    const bool at_boundary =
-                        std::isfinite(step_norm) &&
-                        step_norm > 0.99 * band_max_step;
-                    // Trust-region acceptance. The descent direction is
-                    // -F on the GP-mean surface; once the GP variance is
-                    // calibrated (length-scale floor), a step that
-                    // INCREASES the chain force norm is an overshoot, so
-                    // reject it: revert to the pre-step band, shrink the
-                    // radius, and reset the L-BFGS history (an uphill
-                    // (s,y) pair is not informative). At the radius floor
-                    // the surrogate cannot be relaxed further from here,
-                    // so break and let the picker oracle + retrain. This
-                    // cannot spin forever (unlike the earlier
-                    // reject+reset that lacked the floor break): each
-                    // rejection halves the radius until the floor, then
-                    // exits. A 1% tolerance ignores numerical ties.
-                    if (f_norm_post < f_norm_pre * (1.0 + 1e-2)) {
-                        // Step accepted. Size the next trust step to the
-                        // NEWTON step for the CURRENT force:
-                        // band_max_step = f / kappa, kappa = (s.y)/(s.s)
-                        // the GP-mean curvature. This descends fast when
-                        // far from the minimum (f large -> step ~ f/kappa)
-                        // and shrinks to tol/kappa as f -> inner_conv_tol,
-                        // where the clipped-step residual kappa*step -> tol,
-                        // so the band actually converges. A FIXED cap (0.1
-                        // or 1/kappa) cannot: it limit-cycles at the fixed
-                        // residual kappa*cap (SymPy derivation). Falls back
-                        // to the grow heuristic until a curvature pair
-                        // exists.
-                        const double kappa =
-                            band_optimizer.lastCurvatureScale();
-                        if (kappa > 0.0) {
-                            const double newton = f_norm_post / kappa;
-                            band_max_step = std::min(
-                                config.lbfgs_max_move,
-                                std::max(band_max_step_floor, newton));
-                        } else if (f_norm_post < f_norm_pre && at_boundary) {
-                            band_max_step =
-                                std::min(band_max_step_ceiling,
-                                         band_max_step * 2.0);
-                        }
-                    } else {
-                        // Overshoot (force increased): revert, shrink, keep
-                        // the L-BFGS history reset. No break at the floor --
-                        // the Newton-sized cap above shrinks the step as f
-                        // drops, so the loop converges rather than stalling;
-                        // the inner-iteration cap is the only hard exit.
-                        band_objective.setPositions(accepted_positions);
-                        if (!band_objective.refresh(false)) {
-                            inner = config.max_inner_iter_gp;
-                            break;
-                        }
-                        band_optimizer.reset();
-                        band_max_step = std::max(band_max_step_floor,
-                                                 band_max_step * 0.5);
-                        continue;
-                    }
-                }
+                // No force-norm step rejection: the NEB force (spring +
+                // tangent projection) is non-conservative -- it is not the
+                // gradient of any potential, so its norm is NOT a merit
+                // function that decreases monotonically along NEB steps.
+                // Rejecting steps that raise ||F|| (and resetting the
+                // L-BFGS history) rejected essentially every step, drove
+                // band_max_step to the floor, and left the band frozen
+                // (instrumented: exit=itercap, bms=1e-6, kappa=0). Standard
+                // NEB-L-BFGS (eOn / ASE) takes the capped quasi-Newton step
+                // and lets ||F|| relax non-monotonically to the MEP. The
+                // band step stays capped at lbfgs_max_move; the geometric
+                // trust certifier below bounds how far the band may leave
+                // the training data before another oracle call.
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
                 double max_cumulative_drift = 0.0;
