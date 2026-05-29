@@ -1738,8 +1738,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
+            // Surrogate-relaxation step budget per outer iteration
+            // (CatLearn ml_steps analog). The force tolerance and the
+            // geometric trust region are the primary stops; this caps
+            // the band L-BFGS at a sane budget so a cold or rough GP
+            // (flat mean, tiny trust-region steps) cannot spin toward
+            // the 10000 safety ceiling and stall the outer loop. If the
+            // band has not relaxed within the budget the picker oracles
+            // and retrains, which is the correct response to a GP that
+            // cannot yet be relaxed further.
             const int configured_inner_limit =
-                std::max(0, config.max_inner_iter_gp);
+                std::min(std::max(0, config.max_inner_iter_gp), 300);
             // Nystrom-sketched H0 rebuild for the chain L-BFGS (Phase B
             // wiring). Builds the rank-k Nystrom approximation of the
             // chain Hessian via k Hessian-vector products on the
