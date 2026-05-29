@@ -1518,6 +1518,28 @@ private:
     // posterior variance pinned at the prior between chain images, so the
     // OIE uncertainty gate never trips. 0 disables the floor.
     double seed_length_scale_ = 0.0;
+    // Output-normalization transform (transform-at-the-GP-boundary; see
+    // scripts/derive_gp_normalization.py). The GP trains on standardized
+    // targets E~=(E-y_mean_)/y_scale_ and G~=G/y_scale_ (y_scale_ = sigma_E);
+    // predictions are un-normalized as E = y_scale_*E~ + y_mean_,
+    // grad = y_scale_*grad~, var = y_scale_^2*var~. Identity (0,1) until the
+    // data defines a scale.
+    double y_mean_ = 0.0;
+    double y_scale_ = 1.0;
+
+    // Standardize an assembled [E ; G] target vector in place: centre the
+    // energy block by y_mean_ and scale the whole vector by 1/y_scale_ (so
+    // the gradient block is G/y_scale_). Called after every
+    // assembleVectorFromEnergyAndGradient so the kernel (magnSigma2=1,
+    // l=sigma_E/sigma_G, constSigma2=0) sees calibrated targets.
+    inline void standardizeTargets(Eigen::VectorXd& y,
+                                   Eigen::Index energy_count) const
+    {
+        const Eigen::Index n =
+            std::max<Eigen::Index>(0, std::min(energy_count, y.size()));
+        if (n > 0) y.head(n).array() -= y_mean_;
+        if (y_scale_ > 0.0 && y_scale_ != 1.0) y /= y_scale_;
+    }
     // Number of NEB chain images, set by the driver. optimize() floors the
     // SCG length scale at the chain SPACING = range_x/(n_im-1) rather than
     // at the endpoint-range seed (0.2248*range_x), which is ~ (n_im-1)*0.225

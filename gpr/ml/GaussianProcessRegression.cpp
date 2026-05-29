@@ -59,6 +59,7 @@
 #include "../../backend/DistributionFunctions.h"
 #include "../../managers/io/ErrorManager.h"
 #include "../auxiliary/Distance.h"
+#include "../auxiliary/InverseDistanceDescriptor.h"
 
 namespace gpr {
 
@@ -325,7 +326,6 @@ void GaussianProcessRegression::setHyperparameters(
     double mean_y;
     double range_x;
     double range_y;
-    double norm_inv;
     PriorBase prior_parameters;
 
     math::DistributionFunctions distr_func;
@@ -354,53 +354,101 @@ void GaussianProcessRegression::setHyperparameters(
                    "Object of sexpAt covariance function is not allocated!");
 #endif
 
-    // Variance-scale floor. The previous max(1, .) clamp on every
-    // energy-scale hyperparameter is calibrated for potentials whose
-    // energy range is O(10) (the original EMT benches); on eV-relative
-    // PET-MAD energies (barrier ~2 eV, range_y ~ 2) it pins constSigma2
-    // and the magnSigma2 / length-scale prior scales at 1, flooring the
-    // posterior energy variance at ~1 eV^2 (the SE-kernel prior is pulled
-    // up to magnSigma2 ~ 1 from its data-driven seed ~0.2). The GP then
-    // never becomes confident, the surrogate band never relaxes below
-    // conv_tol, and the OIE terminal sweep never engages. gpstuff uses no
-    // such floor (constSigma2 default 0.1, sqrt-t / log-uniform priors);
-    // a small epsilon keeps the seeds strictly positive without imposing
-    // an energy scale. eps^2 = 1e-6 eV^2 -> 1e-3 eV std floor, far below
-    // unc_convergence.
-    constexpr double kVarFloor = 1e-6;
-    if (update_const_cf_param)
-        const_cov_fun->setConstSigma2(std::max(kVarFloor, mean_y * mean_y));
+    // OUTPUT standardization (transform-at-the-GP-boundary): the GP trains on
+    // standardized targets E~=(E-mean_E)/sigma_E and the Cartesian gradient
+    // G~=G/sigma_E (= grad_R of the standardized energy; derived in
+    // scripts/derive_gp_normalization.py). y_mean_/y_scale_ un-normalize
+    // predictions. Removes the range_y/3 magnSigma2 seed and the mean_y^2
+    // constSigma2.
+    double sigma_E = 0.0;
+    if (has_energy && all_obs.E.size() > 1) {
+        const double me = all_obs.E.mean();
+        sigma_E = std::sqrt((all_obs.E.array() - me).square().sum() /
+                            static_cast<double>(all_obs.E.size() - 1));
+    }
+    const bool have_scale = std::isfinite(sigma_E) && sigma_E > 0.0;
+    y_mean_ = mean_y;
+    y_scale_ = have_scale ? sigma_E : 1.0;
+
+    if (update_const_cf_param) {
+        // Energy is mean-centred by the y_mean_ transform, so the GP models a
+        // zero-mean residual; the constant-offset kernel contributes nothing.
+        const_cov_fun->setConstSigma2(0.0);
+    }
 
     if (update_sexpat_cf_param) {
         if (update_const_cf_param) {
-            norm_inv = distr_func.normalCDFInverse(0.75, 0., range_y / 3.);
-            sexpat_cov_func->setMagnSigma2(norm_inv * norm_inv);
+            // Standardized output -> unit signal variance.
+            sexpat_cov_func->setMagnSigma2(1.0);
+        }
+        sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
+
+        // INPUT standardization in the kernel's OWN inverse-distance feature
+        // space (BoTorch/GPyTorch standard: scale inputs so the SE
+        // length-scale prior is correct). Per pairtype l_k = std of descriptor
+        // dimension k over the training set. This is the dimensionally correct
+        // length scale (a Cartesian scale like sigma_E/sigma_G is the wrong
+        // units for a descriptor-space kernel). The descriptor spread depends
+        // on the sampled geometries, NOT the NEB image count, so l_k is
+        // image-count-free and carries no magic constant (the old
+        // 0.2248*range_x seed and the range_x/(n_im-1) floor are gone).
+        Eigen::VectorXd ls_k(conf_info.n_pt);
+        bool have_descriptor_scale = false;
+        if (has_positions && all_obs.R.rows() > 0) {
+            const std::vector<int> fpt =
+                InverseDistanceDescriptor::featurePairtypes(conf_info);
+            const int d_feat = static_cast<int>(fpt.size());
+            Eigen::VectorXd sum = Eigen::VectorXd::Zero(conf_info.n_pt);
+            Eigen::VectorXd sumsq = Eigen::VectorXd::Zero(conf_info.n_pt);
+            Eigen::VectorXi cnt = Eigen::VectorXi::Zero(conf_info.n_pt);
+            Eigen::VectorXd phi;
+            for (Eigen::Index r = 0; r < all_obs.R.rows(); ++r) {
+                Coord xr = all_obs.R.row(r);
+                InverseDistanceDescriptor::compute(xr, conf_info, phi);
+                for (int f = 0; f < d_feat && f < phi.size(); ++f) {
+                    const int k = fpt[f];
+                    if (k < 0 || k >= static_cast<int>(conf_info.n_pt))
+                        continue;
+                    sum(k) += phi(f);
+                    sumsq(k) += phi(f) * phi(f);
+                    cnt(k) += 1;
+                }
+            }
+            have_descriptor_scale = true;
+            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                double s = 0.0;
+                if (cnt(k) > 1) {
+                    const double mk = sum(k) / cnt(k);
+                    const double vk = sumsq(k) / cnt(k) - mk * mk;
+                    s = vk > 0.0 ? std::sqrt(vk) : 0.0;
+                }
+                ls_k(k) = s;
+                if (!(std::isfinite(s) && s > 0.0)) have_descriptor_scale = false;
+            }
         }
 
-        sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
-        // Empty-observation cold-start guard. Without positions, the
-        // data-driven range estimate is undefined and the inverse-CDF seed
-        // collapses to zero. Use the Cordero 2008 covalent-radius sum per
-        // pairtype so the kernel has a physically plausible length scale.
-        // The threshold is intentionally narrow: small-but-nonzero training
-        // sets keep the data-driven range used by the variance gate.
-        if (!has_positions) {
+        if (have_descriptor_scale) {
+            for (Index_t k = 0; k < conf_info.n_pt; ++k)
+                sexpat_cov_func->getLengthScaleRef()(0, k) = ls_k(k);
+            seed_length_scale_ = ls_k.mean();
+        } else {
+            // Cold start / degenerate descriptor: Cordero 2008
+            // covalent-radius length per pairtype -- physical, no magic.
             const priors::CovalentBondPrior bond_prior(conf_info);
             const Eigen::VectorXd ls = bond_prior.lengthScalePerPairtype();
+            double acc = 0.0;
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
                 sexpat_cov_func->getLengthScaleRef()(0, k) = ls(k);
+                acc += ls(k);
             }
-        } else {
-            norm_inv = distr_func.normalCDFInverse(0.75, 0., range_x / 3.);
-            sexpat_cov_func->getLengthScaleRef().setConstant(norm_inv);
-            // Record the data-driven length-scale seed so the SCG fit can
-            // floor MAP there (prevents the length-scale collapse that pins
-            // posterior variance at the prior). norm_inv = 0.2248 * range_x.
-            if (std::isfinite(norm_inv) && norm_inv > 0.0)
-                seed_length_scale_ = norm_inv;
+            if (conf_info.n_pt > 0) seed_length_scale_ = acc / conf_info.n_pt;
         }
     }
 
+    // Prior-scale floor shared by the INLA/Laplace hyperparameter priors
+    // below (these paths are off the NEB MAP+SCG route; their range-scaled
+    // S2 is left for the magic-number cleanup pass).
+    constexpr double kVarFloor = 1e-6;
     if (update_sqrt_prior_param) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
         prior_parameters.setS2(
@@ -507,7 +555,7 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     switch (uncertainty_mode_) {
         case UncertaintyMode::SVGD:
             calculateVarianceSVGD(image1);
-            return;
+            break;
         case UncertaintyMode::LAPLACE:
         case UncertaintyMode::EB:
             // Empirical Bayes uses MAP for the mean (fast, no Taylor
@@ -520,21 +568,28 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
             // is unreliable but the K-grid mixture variance is still
             // informative.
             calculateVarianceLaplace(image1);
-            return;
+            break;
         case UncertaintyMode::LAPLACE_SLICE:
             if (use_delta_method_) {
                 calculateVarianceLaplaceDelta(image1);
             } else {
                 calculateVarianceLaplaceSlice(image1);
             }
-            return;
+            break;
         case UncertaintyMode::BMA:
             calculateVarianceBMA(image1);
-            return;
+            break;
         case UncertaintyMode::MAP:
         default:
             calculateVariance(image1);
-            return;
+            break;
+    }
+    // Un-normalize posterior variance from standardized to physical units:
+    // var(E) = y_scale_^2 var(E~), var(grad) = y_scale_^2 var(grad~).
+    if (y_scale_ != 1.0) {
+        const double s2 = y_scale_ * y_scale_;
+        if (image1.E.size() > 0) image1.E.array() *= s2;
+        if (image1.G.size() > 0) image1.G.array() *= s2;
     }
 }
 
