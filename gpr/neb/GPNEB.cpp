@@ -1351,16 +1351,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
         // Trust-region maximum step. Initialised from the
-        // lbfgs_max_move config, then adapted per inner step via the
-        // Sorensen 1982 / Nocedal-Wright 2006 (Numerical Optimization,
-        // Algorithm 4.1) rule based on the actual-vs-predicted reduction
-        // ratio of the chain NEB force norm. The trust radius shrinks
-        // by 0.5 on rho < 0.25 (poor model), grows by 2 on rho > 0.75
-        // when the step lands on the trust boundary (model trusts
-        // farther), and step is rejected for rho < 0.1 (the Sorensen
-        // acceptance threshold). The constants 0.25, 0.75, 0.1 and the
-        // 0.5/2 scaling are textbook values from the trust-region
-        // convergence proofs; they are not problem-specific.
+        // lbfgs_max_move config, then adapted per inner step. The L-BFGS
+        // band step is the Newton step on a quasi-potential whose
+        // gradient is -F_NEB; ratio-of-reductions is not directly
+        // computable without a proper Phi-value. The practical
+        // adaptation used here (Conn-Gould-Toint 2000 Sec 17.4.3 for
+        // gradient-only quasi-Newton TR) compares pre-step and post-step
+        // residual force norms:
+        //   ||F_post|| < ||F_pre||           : accept; on-boundary
+        //                                      grows Delta by 2
+        //   ||F_post|| >= ||F_pre||          : accept; shrink Delta by
+        //                                      0.5 (next step is
+        //                                      restricted but L-BFGS
+        //                                      keeps its curvature
+        //                                      pairs, which are still
+        //                                      informative about the
+        //                                      local model)
+        // No hard rejection: rejecting + clearing L-BFGS history loops
+        // forever on rough GP surfaces because the next iter rebuilds
+        // the same step from H0=I. Constants 0.5 and 2 are textbook.
         double band_max_step = config.lbfgs_max_move;
         const double band_max_step_floor =
             std::max(1e-4, config.lbfgs_max_move * 1e-3);
@@ -1726,29 +1735,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner = config.max_inner_iter_gp;
                     break;
                 }
-                // Trust-region radius update on the chain L-BFGS step.
-                //
-                // Model objective: phi(p) = 0.5 ||F(x + p)||^2, where F
-                // is the NEB force. The L-BFGS step is the Newton step
-                // for phi under the inverse-Hessian approximation it
-                // carries. Predicted reduction in phi for the Newton
-                // step is 0.5 ||F_pre||^2 (linear model at Newton
-                // root). Actual reduction is 0.5 (||F_pre||^2 -
-                // ||F_post||^2). Their ratio is
-                //   rho = (||F_pre||^2 - ||F_post||^2) / ||F_pre||^2
-                //
-                // Sorensen 1982 / Nocedal-Wright 2006 (Algo 4.1):
-                //   rho < 0.25            : poor model, shrink Delta
-                //                           by 0.5
-                //   rho > 0.75 at boundary: model trusts farther,
-                //                           grow Delta by 2
-                //   rho < eta (eta=0.1)   : reject the step, revert
-                //                           positions, reset L-BFGS
-                //                           history (curvature pairs
-                //                           are from a rejected step)
-                // The constants 0.25, 0.75, 0.1, 0.5, 2 are textbook
-                // values from the trust-region convergence proofs, not
-                // problem-specific.
+                // Trust-region radius adaptation (gradient-only
+                // quasi-Newton TR; Conn-Gould-Toint 2000 Sec 17.4.3).
+                // Compare residual force norms before and after the
+                // L-BFGS step. The step is always kept (rejecting +
+                // wiping the L-BFGS history loops indefinitely on rough
+                // GP surfaces because the next iter rebuilds the same
+                // step from H0=I).  Only the trust radius is touched:
+                //   ||F_post|| < ||F_pre||           : good model
+                //     at_boundary                    -> grow Delta x2
+                //   ||F_post|| >= ||F_pre||          : bad model
+                //                                       -> shrink Delta x0.5
+                // L-BFGS curvature pairs from the kept step still encode
+                // local model information; preserving them keeps the
+                // inner loop making progress between adaptations.
                 const Eigen::VectorXd proposed_positions =
                     band_objective.positions();
                 const double f_norm_post =
@@ -1757,32 +1757,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     (proposed_positions - accepted_positions).norm();
                 if (std::isfinite(f_norm_pre) && f_norm_pre > 0.0 &&
                     std::isfinite(f_norm_post)) {
-                    const double pred_reduction =
-                        0.5 * f_norm_pre * f_norm_pre;
-                    const double actual_reduction = 0.5 *
-                        (f_norm_pre * f_norm_pre -
-                         f_norm_post * f_norm_post);
-                    const double rho = (pred_reduction > 0.0)
-                                           ? actual_reduction / pred_reduction
-                                           : 0.0;
                     const bool at_boundary =
                         std::isfinite(step_norm) &&
                         step_norm > 0.99 * band_max_step;
-                    if (rho < 0.25) {
-                        band_max_step = std::max(band_max_step_floor,
-                                                 band_max_step * 0.5);
-                    } else if (rho > 0.75 && at_boundary) {
-                        band_max_step = std::min(band_max_step_ceiling,
-                                                 band_max_step * 2.0);
-                    }
-                    if (rho < 0.1) {
-                        band_objective.setPositions(accepted_positions);
-                        if (!band_objective.refresh(false)) {
-                            inner = config.max_inner_iter_gp;
-                            break;
+                    if (f_norm_post < f_norm_pre) {
+                        if (at_boundary) {
+                            band_max_step =
+                                std::min(band_max_step_ceiling,
+                                         band_max_step * 2.0);
                         }
-                        band_optimizer.reset();
-                        continue;
+                    } else {
+                        band_max_step =
+                            std::max(band_max_step_floor,
+                                     band_max_step * 0.5);
                     }
                 }
                 const Eigen::VectorXd proposal_positions =
