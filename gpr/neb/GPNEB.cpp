@@ -1508,6 +1508,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // so the previous outer's shrunk-down Delta is not the
             // right starting trust for the new model.
             band_max_step = config.lbfgs_max_move;
+            // The terminal confirmation sweep (frozen_sweep) holds the band
+            // geometry fixed and oracles one un-evaluated image per outer
+            // until every intermediate image carries a true gradient
+            // (n_uneval == 0), at which point the MEP force gate fires.
+            // restorePathPositions resets every image's evaluated flag to
+            // false, so running it during the sweep wipes the accumulated
+            // confirmations each outer -- the picker then re-oracles the same
+            // image forever, n_uneval never reaches 0, and the run freezes
+            // bit-identical until the iteration cap. Skip the restore (and the
+            // reparametrization, which also perturbs the held geometry) while
+            // the sweep is in progress; the cascade resumes once the sweep
+            // sets frozen_sweep=false (band confirmed wrong on the true PES ->
+            // relax again, or converged -> loop exits).
+            if (!frozen_sweep) {
             if (best_path_restored_pending) {
                 // Override the latest_*_positions restore below: the
                 // previous outer regressed past best_path_restart_factor
@@ -1560,6 +1574,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   path.maxSpacingDeviation() > config.reparam_tol))) {
                 (void)path.reparametrizeByArcLength();
             }
+            }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
