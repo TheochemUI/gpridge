@@ -1379,8 +1379,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // forever on rough GP surfaces because the next iter rebuilds
         // the same step from H0=I. Constants 0.5 and 2 are textbook.
         double band_max_step = config.lbfgs_max_move;
-        const double band_max_step_floor =
-            std::max(1e-4, config.lbfgs_max_move * 1e-3);
+        // Floor lowered to 1e-6 (was max(1e-4, lbfgs_max_move*1e-3)). The
+        // inner relaxation must reach max NEB force < inner_conv_tol; with
+        // GP-mean curvature kappa ~ 1.8e3 eV/Ang^2 the residual force at a
+        // clipped step is kappa * band_max_step, so the floor must satisfy
+        // band_max_step_floor <= inner_conv_tol / kappa ~ 1e-5. A 1e-4 floor
+        // plateaus the band at ~0.18 eV/Ang, above conv_tol (SymPy
+        // derivation, hpc-saddle-point-analyst).
+        const double band_max_step_floor = 1e-6;
         const double band_max_step_ceiling =
             10.0 * config.lbfgs_max_move;
 
@@ -1879,7 +1885,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // rejection halves the radius until the floor, then
                     // exits. A 1% tolerance ignores numerical ties.
                     if (f_norm_post < f_norm_pre * (1.0 + 1e-2)) {
-                        if (f_norm_post < f_norm_pre && at_boundary) {
+                        // Step accepted. Size the next trust step to the
+                        // Newton step of the GP-mean curvature
+                        // kappa = (s.y)/(s.s): band_max_step ~ 1/kappa. A
+                        // static cap limit-cycles at residual force
+                        // kappa*cap (~180 eV/Ang for cap=0.1, kappa~1.8e3);
+                        // 1/kappa lands near the Newton point so the band
+                        // descends to inner_conv_tol. Falls back to the
+                        // grow-on-improvement heuristic until the first
+                        // curvature pair exists.
+                        const double kappa =
+                            band_optimizer.lastCurvatureScale();
+                        if (kappa > 0.0) {
+                            band_max_step = std::min(
+                                config.lbfgs_max_move,
+                                std::max(band_max_step_floor, 1.0 / kappa));
+                        } else if (f_norm_post < f_norm_pre && at_boundary) {
                             band_max_step =
                                 std::min(band_max_step_ceiling,
                                          band_max_step * 2.0);
