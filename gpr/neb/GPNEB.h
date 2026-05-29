@@ -297,6 +297,21 @@ struct GPNEBConfig {
     // (= (0.3)^2 eV^2).
     double max_inner_chain_uncertainty = 0.09;
 
+    // Best-path-restart guard (CatLearn ML-NEB; analog of
+    // activelearning/activelearning.py:initiate_structure +
+    // check_fmax). At the end of each outer iter, track the chain
+    // positions at the outer iter where max_oracle_force at the
+    // picked image was the lowest seen so far. If a later outer's
+    // max_oracle_force is more than best_path_restart_factor x the
+    // best seen, rewind the chain to the best snapshot before the
+    // next outer's inner relaxation. Protects against the surrogate
+    // developing a fictitious low-force basin (observed: 01_hcn
+    // 18-image, bar=2.62 at outer 8 -> bar=8.07 at outer 99 as the
+    // chain falls into a wrong basin near image 11). Disabled when
+    // <= 1.0. Default 2.0: any oracle force >= 2 x best triggers
+    // rewind.
+    double best_path_restart_factor = 2.0;
+
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
     // num_bigiter_initparam: number of outer iters where the GP
     // hyperparameter seeds are re-derived from data statistics
