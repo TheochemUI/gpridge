@@ -286,17 +286,15 @@ struct GPNEBConfig {
     // Inner-loop early-halt on max chain posterior uncertainty
     // (CatLearn-style max_unc; Garrido Torres et al. 2019,
     // catlearn/optimizer/local.py:run_max_unc). After every L-BFGS
-    // step, compare the max chain per-image gradient-variance trace
-    // against this threshold; if exceeded the inner loop halts and
-    // the picker oracles the high-variance image at its current
-    // chain position. Image-count-independent: bounds the inner
-    // wandering distance regardless of how many beads are between
-    // the endpoints. 0 disables (run the inner loop to GP-force
-    // convergence). Units: (eV/A)^2 trace (matches
-    // probeChainGradientVariance). Default 0.09 = (0.3 eV/A)^2
-    // trace ceiling, calibrated against CatLearn's 0.3 eV
-    // energy-stdev gate translated to gradient units assuming
-    // sigma_E ~ sigma_F * d_atomic for atomic systems.
+    // step, compare max chain per-image energy variance against
+    // this threshold; if exceeded the inner loop halts and the
+    // picker oracles the high-variance image at its current chain
+    // position. Image-count-independent: bounds the inner wandering
+    // distance regardless of how many beads are between the
+    // endpoints. 0 disables (run the inner loop to GP-force
+    // convergence). Units: eV^2 (energy variance). Default 0.09
+    // matches CatLearn's max_unc = 0.3 eV uncertainty
+    // (= (0.3)^2 eV^2).
     double max_inner_chain_uncertainty = 0.09;
 
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
