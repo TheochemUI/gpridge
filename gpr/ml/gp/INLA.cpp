@@ -312,6 +312,8 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
                                                    opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
+    standardizeTargets(opt_energy_and_gradient,
+                       optimization_observation.E.size());
 
     // The BFGS-Newton mode-finder (computeInlaPosteriorMode) walks
     // through ~5-15 NLML evaluations per outer dimer iter on the
