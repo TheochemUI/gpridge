@@ -1450,27 +1450,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
         const std::vector<Eigen::VectorXd> initial_relaxation_positions =
             snapshotPathPositions();
-        std::vector<Eigen::VectorXd> latest_equal_positions;
-        std::vector<Eigen::VectorXd> latest_climb_positions;
-        bool have_latest_equal_positions = false;
-        bool have_latest_climb_positions = false;
-        // Best-path-restart (CatLearn ML-NEB analog,
+        // Best-path restart (CatLearn ML-NEB analog,
         // activelearning/activelearning.py:initiate_structure +
-        // check_fmax). Track the chain positions at the outer iter
-        // where the oracle force at the picked image was the lowest
-        // seen so far. If a later outer's max_oracle_force regresses
-        // by more than best_path_restart_factor, the chain is
-        // restored to that best snapshot before the next outer's
-        // inner relaxation. Protects against the GP surface
-        // developing a fictitious low-force basin that the L-BFGS
-        // band falls into and never escapes (observed: 01_hcn
-        // 18-image went from bar=2.62 at outer 8 to bar=8.07 at
-        // outer 99). Initialised to the initial path so the first
-        // regression check has a meaningful baseline.
+        // check_fmax). The outer-loop-top restore relaxes from
+        // best_path_positions every outer: the lowest whole-band-max-force
+        // band seen so far. Seeded to the initial interpolation so outer 0
+        // relaxes from the initial path. Protects against the L-BFGS band
+        // falling into a fictitious low-force GP basin (one image wandering
+        // into an extrapolation region) and carrying that diverged geometry
+        // into the next outer, where it compounds (observed: 01_hcn
+        // 18-image blew to bar=552 eV, 36-image to a 6.5e4 eV/A oracle
+        // force).
         std::vector<Eigen::VectorXd> best_path_positions =
             initial_relaxation_positions;
         double best_oracle_force = std::numeric_limits<double>::infinity();
-        bool best_path_restored_pending = false;
 
         // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
         // Koistinen 2019 JCTC 10.1021/acs.jctc.9b00692 atomic_GP_NEB_OIE.m;
@@ -1522,40 +1515,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // sets frozen_sweep=false (band confirmed wrong on the true PES ->
             // relax again, or converged -> loop exits).
             if (!frozen_sweep) {
-            if (best_path_restored_pending) {
-                // Override the latest_*_positions restore below: the
-                // previous outer regressed past best_path_restart_factor
-                // x best_oracle_force, so we rewind the chain to the
-                // best snapshot and re-anchor the inner relaxation
-                // there. The L-BFGS history is reset because curvature
-                // pairs from the bad-basin trajectory are not
-                // meaningful at the restored geometry.
-                restorePathPositions(best_path_positions);
-                if (ci_active) path.enableClimbingImage();
-                band_optimizer.reset();
-                best_path_restored_pending = false;
-            } else if (ci_active && have_latest_climb_positions) {
-                restorePathPositions(latest_climb_positions);
-                path.enableClimbingImage();
-            } else if (ci_active && have_latest_equal_positions) {
-                restorePathPositions(latest_equal_positions);
-                path.enableClimbingImage();
-            } else if (!ci_active) {
-                // Continue relaxing from the LAST band geometry, not the
-                // initial path. The band relaxes incrementally across outer
-                // iters as the GP improves (Koistinen/eOn); restarting from
-                // the initial path every outer (the old behavior, which
-                // fired because latest_equal_positions was only saved on
-                // full inner-convergence -- never reached, since the inner
-                // loop drift-breaks first) meant the band never accumulated
-                // relaxation, never converged, the CI never activated, and
-                // the barrier wandered.
-                if (have_latest_equal_positions) {
-                    restorePathPositions(latest_equal_positions);
-                } else {
-                    restorePathPositions(initial_relaxation_positions);
-                }
-            }
+            // Relax from the best (lowest whole-band max-force) band found so
+            // far each outer -- CatLearn ML-NEB best-path restart
+            // (activelearning.py check_fmax). best_path_positions is seeded to
+            // the initial interpolation, so outer 0 relaxes from the initial
+            // path; thereafter it is the lowest whole-band-max-force geometry
+            // seen. Pre-CI this is the improving MEP. Post-CI the
+            // climbing-image force inversion raises the band force, so no
+            // climb band beats the MEP: the anchor stays at the MEP and the
+            // CI re-climbs from it each outer on the GP refined by that
+            // outer's oracle call. This is what makes the method
+            // image-count independent -- a diverged inner relaxation (one
+            // image wandering into a GP-extrapolation region, observed
+            // blowing 18-image 01_hcn to bar=552 eV and 36-image to a 6.5e4
+            // eV/A oracle force) is discarded rather than carried into the
+            // next outer's starting geometry, where it would compound. The
+            // L-BFGS history is reset below regardless, so curvature pairs
+            // never carry across the restart.
+            restorePathPositions(best_path_positions);
+            if (ci_active) path.enableClimbingImage();
             // Arc-length reparametrization: redistributes images
             // uniformly when the band spacing has drifted (e.g. after
             // a sequence of trap-fallback nudges that move only the
@@ -2073,19 +2051,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // during a frozen sweep, where the inner loop is skipped and
             // this value is not consulted.
             const double relaxed_gp_force = max_inner;
-            // Save the relaxed band EVERY outer (not only on full
-            // inner-convergence) so the next outer continues relaxing from
-            // here. The inner loop usually drift-breaks before reaching
-            // effective_inner_conv_tol, so gating the save on convergence
-            // left these snapshots empty and forced a restart from the
-            // initial path each outer -- no cumulative progress.
-            if (!ci_active) {
-                latest_equal_positions = snapshotPathPositions();
-                have_latest_equal_positions = true;
-            } else {
-                latest_climb_positions = snapshotPathPositions();
-                have_latest_climb_positions = true;
-            }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
             //
@@ -2477,34 +2442,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 f0_baseline = detail::updateInitialForceBaseline(
                     f0_baseline, oracle_target_force, ci_active);
             }
-            // Best-path tracking (CatLearn ML-NEB; see
-            // best_path_positions decl above). If the oracle target
-            // force at this outer is the lowest seen, snapshot the
-            // chain positions. If it regressed past
-            // best_path_restart_factor x best_oracle_force, set the
-            // pending flag so the next outer rewinds to the best
-            // snapshot before its inner relaxation runs.
-            if (config.best_path_restart_factor > 1.0 &&
-                std::isfinite(oracle_target_force) &&
-                oracle_target_force > 0.0) {
-                if (oracle_target_force < best_oracle_force) {
-                    best_oracle_force = oracle_target_force;
-                    best_path_positions = snapshotPathPositions();
-                } else if (oracle_target_force >
-                           best_oracle_force *
-                               config.best_path_restart_factor) {
-                    best_path_restored_pending = true;
-                    if (config.verbose) {
-                        std::cerr
-                            << "[oie-restart] outer=" << outer
-                            << " trueF=" << oracle_target_force
-                            << " bestF=" << best_oracle_force
-                            << " regression="
-                            << (oracle_target_force / best_oracle_force)
-                            << "x -> rewind to best-path next outer"
-                            << std::endl;
-                    }
-                }
+            // Best-path tracking (CatLearn ML-NEB; see best_path_positions
+            // decl above). Snapshot the band whenever this outer's WHOLE-BAND
+            // max NEB force (max over every intermediate image, true gradient
+            // where evaluated else GP) is the lowest seen. The whole-band max
+            // -- not the picked image's force -- is the merit because the
+            // divergence that must be rejected is a single non-picked image
+            // collapsing into a GP-extrapolation region (force spiking to
+            // 1e3-1e4 eV/A while the picked image stays low); tracking only
+            // the picked image's force is blind to it. The outer-loop-top
+            // restore relaxes from this snapshot, so a band with any exploded
+            // image never becomes the anchor.
+            if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0 &&
+                max_oracle_force < best_oracle_force) {
+                best_oracle_force = max_oracle_force;
+                best_path_positions = snapshotPathPositions();
             }
             // Fallback initial F0: when the certifier bisects on every
             // early outer (rejected_proposal_acquisition set), the oracle
