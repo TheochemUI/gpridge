@@ -1527,12 +1527,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 restorePathPositions(latest_equal_positions);
                 path.enableClimbingImage();
             } else if (!ci_active) {
-                const bool use_latest_equal =
-                    have_latest_equal_positions &&
-                    outer >= config.phase1_min_iter;
-                restorePathPositions(use_latest_equal
-                                         ? latest_equal_positions
-                                         : initial_relaxation_positions);
+                // Continue relaxing from the LAST band geometry, not the
+                // initial path. The band relaxes incrementally across outer
+                // iters as the GP improves (Koistinen/eOn); restarting from
+                // the initial path every outer (the old behavior, which
+                // fired because latest_equal_positions was only saved on
+                // full inner-convergence -- never reached, since the inner
+                // loop drift-breaks first) meant the band never accumulated
+                // relaxation, never converged, the CI never activated, and
+                // the barrier wandered.
+                if (have_latest_equal_positions) {
+                    restorePathPositions(latest_equal_positions);
+                } else {
+                    restorePathPositions(initial_relaxation_positions);
+                }
             }
             // Arc-length reparametrization: redistributes images
             // uniformly when the band spacing has drifted (e.g. after
@@ -2050,13 +2058,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // during a frozen sweep, where the inner loop is skipped and
             // this value is not consulted.
             const double relaxed_gp_force = max_inner;
-            if (!ci_active && std::isfinite(max_inner) &&
-                max_inner < effective_inner_conv_tol) {
+            // Save the relaxed band EVERY outer (not only on full
+            // inner-convergence) so the next outer continues relaxing from
+            // here. The inner loop usually drift-breaks before reaching
+            // effective_inner_conv_tol, so gating the save on convergence
+            // left these snapshots empty and forced a restart from the
+            // initial path each outer -- no cumulative progress.
+            if (!ci_active) {
                 latest_equal_positions = snapshotPathPositions();
                 have_latest_equal_positions = true;
-            }
-            if (ci_active && std::isfinite(max_inner) &&
-                max_inner < effective_inner_conv_tol) {
+            } else {
                 latest_climb_positions = snapshotPathPositions();
                 have_latest_climb_positions = true;
             }
