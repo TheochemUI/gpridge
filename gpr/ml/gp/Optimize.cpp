@@ -513,23 +513,29 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         // spacing (calibrated variance) while letting MAP sharpen l toward
         // the resolvable feature size. Capped at the seed (small n_im) and
         // at a 1e-4 absolute minimum (huge n_im).
-        // Floor the length scale at the data-driven seed itself
-        // (0.2248*range_x = a robust-scale estimate of the descriptor
-        // range). The floor depends on NOTHING about the chain
-        // discretisation -- no image count, no per-chain conditional. The
-        // earlier bound range_x/(n_im-1) made the floor shrink as 1/n_im, so
-        // a 36-image chain got a ~5x shorter floor than an 8-image chain and
-        // the gradient-enhanced GP oscillated between sparse points and the
-        // band diverged into extrapolation (36-image 01_hcn: var 10-35 eV^2,
-        // force 1e2-1e3 eV/A) while 8/18-image converged. The PES
-        // correlation length is physical and independent of how many beads
-        // discretise the path, so the floor must be the same for every chain.
-        // SCG/MAP may still grow the length scale above the seed; the
-        // barrier only prevents the short-lengthscale collapse that pins the
-        // posterior variance. The saddle is resolved by the oracled climbing
-        // image (true force), not by GP sharpness, so flooring at the seed
-        // does not strand the barrier.
-        const double l_floor = seed_length_scale_;
+        double l_floor = seed_length_scale_;
+        if (chain_image_count_ > 2) {
+            // Floor in chain-SPACING units, but DO NOT let the floor shrink
+            // below the value an 8-image chain uses. The earlier bound
+            // range_x/(n_im-1) shrinks as 1/n_im, so a 36-image chain got a
+            // ~5x shorter length-scale floor than an 8-image chain. That is
+            // backwards: a finely-discretised chain has near-duplicate
+            // descriptors and (per oracle budget) sparser data, so it needs
+            // MORE smoothing, not less -- the short floor let the
+            // gradient-enhanced GP oscillate between sparse points and the
+            // band diverged into extrapolation (36-image 01_hcn: var 10-35
+            // eV^2, force 1e2-1e3 eV/A) while 8/18-image converged. The PES
+            // correlation length is physical and independent of how many
+            // beads discretise the path, so cap the divisor at the 8-image
+            // reference: chains with >= 8 images all get the 8-image floor
+            // (~0.635*seed), which is well-conditioned (8-image runs are
+            // fast and converge) and smooth enough to suppress the
+            // oscillation. n_im <= 8 keeps the original spacing.
+            const int eff_segments = std::min(chain_image_count_ - 1, 7);
+            const double spacing = seed_length_scale_ * 4.448 /
+                                   static_cast<double>(eff_segments);
+            l_floor = std::min(seed_length_scale_, std::max(1e-4, spacing));
+        }
         scg_opt_settings.use_tail_lower_barrier = true;
         scg_opt_settings.tail_lower_barrier = std::log(l_floor) - 1e-3;
     } else {
