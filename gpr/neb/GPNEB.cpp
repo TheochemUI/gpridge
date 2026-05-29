@@ -1825,12 +1825,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // guard collapses the inner loop to a no-op (inner stays 0)
             // without moving any image, so the per-image `evaluated`
             // flags persist across sweep rounds.
+            const char* inner_exit = "itercap";
             for (; !frozen_sweep && inner < configured_inner_limit; ++inner) {
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
+                    inner_exit = "refresh_fail";
                     break;
                 }
                 if (max_inner < effective_inner_conv_tol) {
+                    inner_exit = "converged";
                     break;
                 }
                 const Eigen::VectorXd accepted_positions =
@@ -2098,6 +2101,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
+                    inner_exit = drift_break ? "drift" : "trust_cert";
                     break;
                 }
             }
@@ -2667,7 +2671,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " worst=" << worst_idx
                           << " ci=" << (ci_active ? 1 : 0) << " hi=" << hi
                           << " bar=" << bar
-                          << " ntrain=" << training_obs.R.rows() << std::endl;
+                          << " ntrain=" << training_obs.R.rows()
+                          << " exit=" << inner_exit
+                          << " bms=" << band_max_step
+                          << " kappa=" << band_optimizer.lastCurvatureScale()
+                          << std::endl;
                 // Fitted-hyperparameter probe (GPR_DEBUG_HYP). Confirms
                 // whether the posterior-variance pin is short-lengthscale
                 // collapse: prints the global GP's magnSigma2, constSigma2,
