@@ -1426,6 +1426,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool have_latest_climb_positions = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
+            // Reset the trust-region radius each outer iter. The
+            // surrogate changes after every oracle eval + retrain,
+            // so the previous outer's shrunk-down Delta is not the
+            // right starting trust for the new model.
+            band_max_step = config.lbfgs_max_move;
             if (ci_active && have_latest_climb_positions) {
                 restorePathPositions(latest_climb_positions);
                 path.enableClimbingImage();
