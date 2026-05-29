@@ -1886,35 +1886,41 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // exits. A 1% tolerance ignores numerical ties.
                     if (f_norm_post < f_norm_pre * (1.0 + 1e-2)) {
                         // Step accepted. Size the next trust step to the
-                        // Newton step of the GP-mean curvature
-                        // kappa = (s.y)/(s.s): band_max_step ~ 1/kappa. A
-                        // static cap limit-cycles at residual force
-                        // kappa*cap (~180 eV/Ang for cap=0.1, kappa~1.8e3);
-                        // 1/kappa lands near the Newton point so the band
-                        // descends to inner_conv_tol. Falls back to the
-                        // grow-on-improvement heuristic until the first
-                        // curvature pair exists.
+                        // NEWTON step for the CURRENT force:
+                        // band_max_step = f / kappa, kappa = (s.y)/(s.s)
+                        // the GP-mean curvature. This descends fast when
+                        // far from the minimum (f large -> step ~ f/kappa)
+                        // and shrinks to tol/kappa as f -> inner_conv_tol,
+                        // where the clipped-step residual kappa*step -> tol,
+                        // so the band actually converges. A FIXED cap (0.1
+                        // or 1/kappa) cannot: it limit-cycles at the fixed
+                        // residual kappa*cap (SymPy derivation). Falls back
+                        // to the grow heuristic until a curvature pair
+                        // exists.
                         const double kappa =
                             band_optimizer.lastCurvatureScale();
                         if (kappa > 0.0) {
+                            const double newton = f_norm_post / kappa;
                             band_max_step = std::min(
                                 config.lbfgs_max_move,
-                                std::max(band_max_step_floor, 1.0 / kappa));
+                                std::max(band_max_step_floor, newton));
                         } else if (f_norm_post < f_norm_pre && at_boundary) {
                             band_max_step =
                                 std::min(band_max_step_ceiling,
                                          band_max_step * 2.0);
                         }
                     } else {
+                        // Overshoot (force increased): revert, shrink, keep
+                        // the L-BFGS history reset. No break at the floor --
+                        // the Newton-sized cap above shrinks the step as f
+                        // drops, so the loop converges rather than stalling;
+                        // the inner-iteration cap is the only hard exit.
                         band_objective.setPositions(accepted_positions);
                         if (!band_objective.refresh(false)) {
                             inner = config.max_inner_iter_gp;
                             break;
                         }
                         band_optimizer.reset();
-                        if (band_max_step <= band_max_step_floor * 1.0001) {
-                            break;
-                        }
                         band_max_step = std::max(band_max_step_floor,
                                                  band_max_step * 0.5);
                         continue;
