@@ -592,6 +592,22 @@ public:
     {
         return last_curvature_dot_;
     }
+    // Curvature scale kappa = (s . y) / (s . s) along the most recent
+    // accepted L-BFGS step -- the Rayleigh quotient of the (band) Hessian
+    // in the step direction. The trust-region cap is set to ~1/kappa so a
+    // single step lands near the Newton point instead of limit-cycling at
+    // residual force kappa * band_max_step (SymPy derivation: a static cap
+    // of 0.1 against the GP-mean curvature kappa ~ 1.8e3 eV/Ang^2 plateaus
+    // the band force at ~180 eV/Ang). Returns 0 when no curvature pair has
+    // been recorded yet.
+    [[nodiscard]] double lastCurvatureScale() const
+    {
+        if (s_history_.empty()) return 0.0;
+        const double ss = s_history_.back().squaredNorm();
+        if (!(ss > 0.0) || !std::isfinite(last_curvature_dot_)) return 0.0;
+        const double kappa = last_curvature_dot_ / ss;
+        return (std::isfinite(kappa) && kappa > 0.0) ? kappa : 0.0;
+    }
 
 private:
     void clearHistory();
