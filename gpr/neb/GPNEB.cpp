@@ -1830,25 +1830,37 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     probeChainGradientVariance(&proposal_per_image_var);
                 // CatLearn-style max-uncertainty inner halt
                 // (Garrido Torres et al. 2019, catlearn/optimizer/
-                // local.py:run_max_unc). After every L-BFGS step,
-                // halt the inner loop when max chain ENERGY-variance
-                // exceeds max_inner_chain_uncertainty (eV^2). Energy
-                // variance because it is scale-invariant w.r.t. dof
-                // count, matching CatLearn's per-image uncertainty
+                // local.py:run_max_unc). Halt the inner loop when
+                // max chain ENERGY-variance exceeds
+                // max_inner_chain_uncertainty (eV^2). Energy variance
+                // because it is scale-invariant w.r.t. dof count,
+                // matching CatLearn's per-image uncertainty
                 // semantics. Image-count-independent: bounds the
                 // inner wandering distance regardless of how many
                 // beads are between the endpoints. The picker
                 // (post-loop) routes the oracle to the high-variance
                 // image at its current chain position; no revert.
-                std::vector<double> proposal_per_image_energy_var;
-                const auto proposal_energy_variance_probe =
-                    probeChainEnergyVariance(
-                        &proposal_per_image_energy_var);
+                //
+                // Probe every unc_probe_stride iters (default 5) to
+                // amortise the per-image energy variance probe over
+                // the inner loop. The probe is the dominant cost
+                // when the inner loop runs many iters (each call
+                // takes N image leases that may refit local GPs).
+                // The bound on chain wandering remains within stride
+                // x lbfgs_max_move per probe interval.
                 if (config.max_inner_chain_uncertainty > 0.0 &&
-                    std::isfinite(proposal_energy_variance_probe.first) &&
-                    proposal_energy_variance_probe.first >
-                        config.max_inner_chain_uncertainty) {
-                    break;
+                    (config.unc_probe_stride <= 1 ||
+                     inner % config.unc_probe_stride == 0)) {
+                    std::vector<double> proposal_per_image_energy_var;
+                    const auto proposal_energy_variance_probe =
+                        probeChainEnergyVariance(
+                            &proposal_per_image_energy_var);
+                    if (std::isfinite(
+                            proposal_energy_variance_probe.first) &&
+                        proposal_energy_variance_probe.first >
+                            config.max_inner_chain_uncertainty) {
+                        break;
+                    }
                 }
                 Eigen::VectorXd rejected_certification_positions;
                 // Per-step trust gate via proposalTrustCertified. If
