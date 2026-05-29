@@ -288,27 +288,18 @@ struct GPNEBConfig {
                                    // lower bound.
 
     // Inner-loop early-halt on max chain posterior energy variance
-    // (CatLearn run_max_unc; Garrido Torres et al. 2019,
-    // catlearn/optimizer/local.py + activelearning/mlneb.py). CatLearn
-    // steps the surrogate optimizer and halts when the max predicted
-    // energy uncertainty exceeds max_unc (its mlneb driver uses
-    // max_unc_restart = 0.05 eV std = 0.0025 eV^2 variance), then
-    // evaluates the high-uncertainty structure. That absolute value is
-    // EMT-calibrated; PET-MAD posterior energy variance runs 0.1--500
-    // eV^2, so 0.0025 fires on the first inner step and strangles the
-    // relaxation. The value here is the same mechanism rescaled to the
-    // PET-MAD energy scale: a halt at energy variance 2.0 eV^2 (std
-    // ~1.4 eV, about half the ~2.5 eV Baker barrier scale) -- beyond
-    // this the surrogate energy is too uncertain to relax against, so
-    // the inner loop stops and the picker oracles the high-variance
-    // bead. Empirically separates healthy relaxation (n8/n18 01_hcn
-    // peak ~0.8 eV^2) from the high-image-count extrapolation blow-up
-    // (n36 reaches 3--35 eV^2). The probe runs every unc_probe_stride
-    // inner iters. This is a per-potential energy-scale threshold, not
-    // a scale-invariant geometric bound -- the geometric EMD trust
-    // region alone proved insufficient at high image count because EMD
-    // distance under the radius does not bound GP error on sparse data.
-    double max_inner_chain_uncertainty = 2.0;
+    // (CatLearn max_unc; Garrido Torres et al. 2019). Disabled by
+    // default. CatLearn's 0.3 eV (= 0.09 eV^2) gate is calibrated to
+    // EMT-scale potentials; PET-MAD posterior energy variance sits at
+    // 0.1--500 eV^2 (~1000x larger), so an absolute gate fires on the
+    // first inner step and strangles the surrogate relaxation -- the
+    // band never relaxes on the GP, every GP step costs an oracle
+    // call, and OIE loses its advantage over AIE. The geometric
+    // trust region (trust_metric distance to the training set,
+    // Koistinen 2017/2019) bounds inner-loop wandering instead, and
+    // is scale-invariant. Set > 0 only for EMT-scale benches whose
+    // variance lands near CatLearn's 0.09 eV^2.
+    double max_inner_chain_uncertainty = 0.0;
 
     // Inner-loop unc-halt probe cadence. Probes max chain energy
     // variance every unc_probe_stride inner iterations rather than
