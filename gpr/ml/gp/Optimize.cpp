@@ -480,6 +480,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                                    opt_R_matrix, opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(opt_observation,
                                                  opt_energy_and_gradient);
+    standardizeTargets(opt_energy_and_gradient, opt_observation.E.size());
 
     // Get current parameters to serve as the initial guess
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
@@ -494,33 +495,21 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Lengthscale regularisation lives in SCG.inl as a half-Student-t(4, 1)
     // prior on each log-lengthscale. Its heavy tails still let MAP collapse
     // the length scale toward ~1e-4 on gradient-rich data, which leaves the
-    // posterior variance pinned at the prior between chain images (no
-    // neighbour interpolation), so the OIE uncertainty gate never trips
-    // (confirmed: [gp_hyp] ls_mean=1.2e-4, max_var stuck at ~3.2 as ntrain
-    // grows). Re-enable the interior-point log-barrier with the floor at the
-    // data-driven seed (0.2248*range_x). That seed gives l/spacing =
-    // 0.2248*(n_im-1) >= 1.57 for n_im >= 8, so the posterior variance drops
-    // with data independent of image count (numeric derivation in
-    // /tmp/gp_var_calib.py). SCG may still grow the length scale. The
-    // incremental-jitter Cholesky rescue continues to handle PD failures, so
-    // the floor is a variance-calibration bound, not a numerical one.
+    // posterior variance pinned at the prior. Floor the log-lengthscale at
+    // the data-driven descriptor scale seed_length_scale_ (set in
+    // setHyperparameters to the mean per-pairtype descriptor std -- the
+    // input-normalization scale in the kernel's own inverse-distance feature
+    // space). This is IMAGE-COUNT-FREE: the descriptor spread depends on the
+    // sampled geometries, not the NEB image count. The previous floor used
+    // range_x/(n_im-1), whose 1/n_im factor shrank the floor at high image
+    // count and diverged 36-image bands; that image-count coupling is gone.
+    // No magic constant (seed is a data statistic; the -1e-3 is a numerical
+    // interior-point margin). The incremental-jitter Cholesky rescue handles
+    // PD failures, so the floor is a variance-calibration bound only.
     if (seed_length_scale_ > 0.0 && std::isfinite(seed_length_scale_)) {
-        // Floor at the chain SPACING, not the endpoint-range seed. seed =
-        // 0.2248*range_x, so range_x = seed/0.2248 and spacing =
-        // range_x/(n_im-1) = seed * 4.448/(n_im-1). Flooring at the seed
-        // itself (n_im factor omitted) is ~ (n_im-1)*0.225 too large and
-        // over-smooths the saddle; flooring at the spacing keeps l >=
-        // spacing (calibrated variance) while letting MAP sharpen l toward
-        // the resolvable feature size. Capped at the seed (small n_im) and
-        // at a 1e-4 absolute minimum (huge n_im).
-        double l_floor = seed_length_scale_;
-        if (chain_image_count_ > 2) {
-            const double spacing = seed_length_scale_ * 4.448 /
-                                   static_cast<double>(chain_image_count_ - 1);
-            l_floor = std::min(seed_length_scale_, std::max(1e-4, spacing));
-        }
         scg_opt_settings.use_tail_lower_barrier = true;
-        scg_opt_settings.tail_lower_barrier = std::log(l_floor) - 1e-3;
+        scg_opt_settings.tail_lower_barrier =
+            std::log(seed_length_scale_) - 1e-3;
     } else {
         scg_opt_settings.use_tail_lower_barrier = false;
         scg_opt_settings.tail_lower_barrier =
@@ -794,6 +783,7 @@ void GaussianProcessRegression::updateModelWithFullData(
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
+    standardizeTargets(energy_and_gradient, full_observation.E.size());
     ++laplace_model_revision_;
     // Do not reset laplace_posterior_ here. The stamp on the cached posterior
     // captures the old laplace_model_revision_; ensureLaplacePosterior()
@@ -859,6 +849,7 @@ void GaussianProcessRegression::optimizeFactorized(
                                                    opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(observation,
                                                  opt_energy_and_gradient);
+    standardizeTargets(opt_energy_and_gradient, observation.E.size());
 
     // Build the noiseless covariance matrix K_XX
     EigenMatrix K_XX;

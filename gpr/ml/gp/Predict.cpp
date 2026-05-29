@@ -413,10 +413,16 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 void GaussianProcessRegression::calculatePotentialDispatched(
     Observation& image1)
 {
+    // The trained model is in standardized output coordinates (targets
+    // E~=(E-y_mean_)/y_scale_, G~=G/y_scale_), so the inner predicts below
+    // return E~ and its raw-descriptor gradient. Un-normalize once after
+    // dispatch: E = y_scale_*E~ + y_mean_, grad = y_scale_*grad~ (derived in
+    // scripts/derive_gp_normalization.py). Variance is un-normalized in
+    // calculateVarianceDispatched (* y_scale_^2).
     switch (uncertainty_mode_) {
         case UncertaintyMode::LAPLACE:
             calculatePotentialLaplace(image1);
-            return;
+            break;
         case UncertaintyMode::LAPLACE_SLICE:
             // Cheap-mean path. The dimer's mean predict gets called many
             // times per outer iter (rotation/translation steps) but the
@@ -442,10 +448,10 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             } else {
                 calculatePotential(image1);
             }
-            return;
+            break;
         case UncertaintyMode::SVGD:
             calculatePotentialSVGD(image1);
-            return;
+            break;
         case UncertaintyMode::EB:
             // Empirical Bayes: use the MAP point estimate for the mean
             // (no Taylor correction risk on small data) but route the
@@ -453,14 +459,20 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             // hyperparameter uncertainty. Carlin & Louis 2008 standard;
             // R-INLA's approx hyperpar.dist mode does the same.
             calculatePotential(image1);
-            return;
+            break;
         case UncertaintyMode::BMA:
             calculatePotentialBMA(image1);
-            return;
+            break;
         case UncertaintyMode::MAP:
         default:
             calculatePotential(image1);
-            return;
+            break;
+    }
+    // Un-normalize the standardized prediction back to physical units.
+    if (y_scale_ != 1.0 || y_mean_ != 0.0) {
+        if (image1.E.size() > 0)
+            image1.E.array() = y_scale_ * image1.E.array() + y_mean_;
+        if (image1.G.size() > 0) image1.G.array() *= y_scale_;
     }
 }
 
