@@ -568,7 +568,13 @@ makeGpSetup(const char* reactant_path, bool use_prune,
         // re-uses them so the layered chain has the same numerical
         // baseline as gprd.
         params.gp_sigma2.value = 1e-5;
-        params.jitter_sigma2.value = 0.0;
+        // Principled nugget (was 0.0 + data-dependent rescue ladder, which let
+        // cond(K) float to wherever the minimal PD shift landed -> max|alpha|
+        // swinging 1e5-1e8). A fixed relative nugget (outputs are standardized
+        // to unit signal variance, so this is ~eps*signal) bounds cond ~ 1/eps
+        // deterministically. Testing eps=1e-4 (cond ~1e4). See
+        // project_kernel_conditioning_diagnosis.
+        params.jitter_sigma2.value = 1e-4;
         params.sigma2.value = 1e-7;
         params.magnSigma2.value = 0.0;
         params.constSigma2.value = 0.0;
