@@ -120,9 +120,11 @@ void RecipSqrtCube(double* HWY_RESTRICT invr, double* HWY_RESTRICT deriv,
         const auto v_invr = hn::Div(one, hn::Sqrt(v_r2));  // 1/sqrt(r2)
         hn::StoreU(v_invr, d, invr + i);
         const auto v_num = hn::LoadU(d, num + i);
-        // num * invr^3 (separate muls, matches scalar num*invr*invr*invr)
-        const auto v_invr3 = hn::Mul(hn::Mul(v_invr, v_invr), v_invr);
-        hn::StoreU(hn::Mul(v_num, v_invr3), d, deriv + i);
+        // ((num*invr)*invr)*invr -- LEFT-associated to match the scalar
+        // num*invr*invr*invr exactly (pure muls, no FMA, bit-identical).
+        const auto v_d =
+            hn::Mul(hn::Mul(hn::Mul(v_num, v_invr), v_invr), v_invr);
+        hn::StoreU(v_d, d, deriv + i);
     }
     for (; i < static_cast<size_t>(count); ++i) {
         const double invr_i = 1.0 / std::sqrt(r2[i]);
