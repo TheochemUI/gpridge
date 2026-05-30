@@ -40,6 +40,17 @@ HWY_ATTR void accumulate_gradient_blocks(
     const double* HWY_RESTRICT deriv2, double c, double deriv_x1, double invr1,
     int64_t count);
 
+// Batched: the whole n1 x n2 block in one call (d*_data = block bases, row
+// stride d_cols; invr1_arr/deriv_x1_arr = per-row precomputes) so the per-row
+// cross-TU dispatch/call overhead is amortized. Identical arithmetic to the
+// per-row variant.
+HWY_ATTR void accumulate_gradient_blocks_batched(
+    double* HWY_RESTRICT d1_data, double* HWY_RESTRICT d2_data,
+    double* HWY_RESTRICT d12_data, int64_t d_cols, int64_t n1,
+    const double* HWY_RESTRICT invr1_arr,
+    const double* HWY_RESTRICT deriv_x1_arr, const double* HWY_RESTRICT invr2,
+    const double* HWY_RESTRICT deriv2, double c, int64_t n2);
+
 }  // namespace hwy_kernels
 }  // namespace gpr
 
