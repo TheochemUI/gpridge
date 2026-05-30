@@ -1722,10 +1722,16 @@ struct CompSum {
     double sum = 0.0;
     double corr = 0.0;
     inline void add(double x) {
+#ifdef GPR_PLAIN_PREDICT_SUM
+        // A/B: plain double accumulation. Viable once the bounded nugget keeps
+        // max|alpha| ~1e4 (~4-digit cancellation, ~12 digits retained).
+        sum += x;
+#else
         const double t = sum + x;
         corr += (std::fabs(sum) >= std::fabs(x)) ? ((sum - t) + x)
                                                  : ((x - t) + sum);
         sum = t;
+#endif
     }
     inline double value() const { return sum + corr; }
 };
