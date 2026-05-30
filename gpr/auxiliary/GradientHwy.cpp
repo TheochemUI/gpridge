@@ -4,6 +4,18 @@
 
 #ifdef USE_HIGHWAY
 
+// Forbid fused multiply-add in this TU: the scalar gradient path is compiled
+// for the conda-forge -march=nocona baseline (no FMA), so a contracted FMA in
+// the AVX2/AVX-512 Highway targets would diverge from it. The NEB trajectory
+// is FP-sensitive (a tiny per-block difference cascades into a different outer
+// count), so this kernel must match the scalar bit-for-bit, not just within
+// tolerance.
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#elif defined(__GNUC__)
+#pragma GCC optimize("fp-contract=off")
+#endif
+
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "gpr/auxiliary/GradientHwy.cpp"
 #include <hwy/foreach_target.h>
