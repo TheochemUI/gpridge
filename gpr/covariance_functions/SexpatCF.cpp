@@ -1576,12 +1576,18 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
     // calculateDerivatives* push_backs reuse vector capacity; the
     // FieldMatrixd temporaries are fully overwritten before use. Value-
     // identical (pure allocation reuse). thread_local keeps scratch private
-    // per thread under the OpenMP serial-oracle region.
-    thread_local aux::Gradient grad_calculator;
-    thread_local FieldMatrixd dist;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    thread_local FieldMatrixd DK;
+    // per thread under the OpenMP serial-oracle region; local references
+    // resolve the TLS address once per call.
+    thread_local aux::Gradient tl_grad_calculator;
+    thread_local FieldMatrixd tl_dist;
+    thread_local Derivatives<std::vector<FieldMatrixd>> tl_derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> tl_derivatives_pt;
+    thread_local FieldMatrixd tl_DK;
+    aux::Gradient& grad_calculator = tl_grad_calculator;
+    FieldMatrixd& dist = tl_dist;
+    Derivatives<std::vector<FieldMatrixd>>& derivatives = tl_derivatives;
+    Derivatives<std::vector<FieldMatrixd>>& derivatives_pt = tl_derivatives_pt;
+    FieldMatrixd& DK = tl_DK;
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
@@ -1617,11 +1623,18 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 {
     // thread_local assembly scratch: see ginput2 above for the value-
     // identity argument. Cleared at entry so vector capacity is reused.
-    thread_local aux::Gradient grad_calculator;
-    thread_local FieldMatrixd dist;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    thread_local FieldMatrixd DK;
+    // Local references resolve the TLS address once per call instead of on
+    // every per-(i,j) access in the DK build loop below.
+    thread_local aux::Gradient tl_grad_calculator;
+    thread_local FieldMatrixd tl_dist;
+    thread_local Derivatives<std::vector<FieldMatrixd>> tl_derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> tl_derivatives_pt;
+    thread_local FieldMatrixd tl_DK;
+    aux::Gradient& grad_calculator = tl_grad_calculator;
+    FieldMatrixd& dist = tl_dist;
+    Derivatives<std::vector<FieldMatrixd>>& derivatives = tl_derivatives;
+    Derivatives<std::vector<FieldMatrixd>>& derivatives_pt = tl_derivatives_pt;
+    FieldMatrixd& DK = tl_DK;
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
@@ -1662,11 +1675,17 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 {
     // thread_local assembly scratch: see ginput2 above for the value-
     // identity argument. Cleared at entry so vector capacity is reused.
-    thread_local aux::Gradient grad_calculator;
-    thread_local FieldMatrixd dist;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    thread_local FieldMatrixd DK;
+    // Local references resolve the TLS address once per call.
+    thread_local aux::Gradient tl_grad_calculator;
+    thread_local FieldMatrixd tl_dist;
+    thread_local Derivatives<std::vector<FieldMatrixd>> tl_derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> tl_derivatives_pt;
+    thread_local FieldMatrixd tl_DK;
+    aux::Gradient& grad_calculator = tl_grad_calculator;
+    FieldMatrixd& dist = tl_dist;
+    Derivatives<std::vector<FieldMatrixd>>& derivatives = tl_derivatives;
+    Derivatives<std::vector<FieldMatrixd>>& derivatives_pt = tl_derivatives_pt;
+    FieldMatrixd& DK = tl_DK;
     derivatives.D1.clear();
     derivatives.D2.clear();
     derivatives.D12.clear();
