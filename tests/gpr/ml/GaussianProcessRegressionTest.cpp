@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -669,6 +670,56 @@ TEST_F(GaussianProcessRegressionTest,
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
     expectTrainingGeometryMatchesLivePath(*this, inputs);
+}
+
+// The Hutchinson stochastic-trace estimator (GPR_HUTCH_PROBES=m) must
+// converge to the exact dense-inverse gradient as m grows, and the
+// energy must be untouched (only the trace term of the gradient changes).
+// The estimator seed is fixed, so each m is deterministic and reproducible.
+// Active only where a dense inverse exists (the non-distributed path).
+TEST_F(GaussianProcessRegressionTest, HutchinsonTraceGradientConvergesToExact)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    auto eval = [&](const char* probes) {
+        if (probes != nullptr)
+            setenv("GPR_HUTCH_PROBES", probes, 1);
+        else
+            unsetenv("GPR_HUTCH_PROBES");
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient eg(energy, gradient);
+        evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y, eg);
+        return std::make_pair(energy, gradient);
+    };
+
+    // Exact reference (estimator disabled).
+    const auto exact = eval(nullptr);
+    // Few probes -> coarse; many probes -> fine.
+    const auto coarse = eval("64");
+    const auto fine = eval("16384");
+    unsetenv("GPR_HUTCH_PROBES");
+
+    ASSERT_EQ(exact.second.rows(), fine.second.rows());
+
+    // Energy is independent of the trace estimator.
+    EXPECT_LE(std::fabs(coarse.first - exact.first),
+              1e-12 * std::max(1.0, std::fabs(exact.first)));
+    EXPECT_LE(std::fabs(fine.first - exact.first),
+              1e-12 * std::max(1.0, std::fabs(exact.first)));
+
+    const double exact_norm = std::max(1e-30, exact.second.norm());
+    const double err_coarse =
+        (coarse.second - exact.second).norm() / exact_norm;
+    const double err_fine = (fine.second - exact.second).norm() / exact_norm;
+
+    // Convergence: more probes -> closer to the exact gradient. The absolute
+    // bound is generous because the Hutchinson variance on this small,
+    // ill-conditioned N=14 fixture is sizeable; the convergence check
+    // (fine strictly better than coarse) is the primary correctness signal.
+    EXPECT_LT(err_fine, err_coarse);
+    EXPECT_LT(err_fine, 0.10);
 }
 
 #ifdef GPR_LINALG_SCALAPACK
