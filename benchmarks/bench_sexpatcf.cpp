@@ -71,6 +71,85 @@ BENCHMARK(BM_calculateCovarianceMatrix)
     ->Args({20, 4})
     ->Unit(benchmark::kMicrosecond);
 
+// Gradient-enhanced K_gg derivative-block assembly: the GP-NEB hot path
+// (calculateGradOfCovMatrixWithDerivatives2 -> ginput3 ->
+// calculateGradientBetweenMovingAtoms + the exp() factor). This is what the
+// per-NLML / per-predict gradient work hammers; benchmark it directly on
+// synthetic data so the assembly optimisations are measured without an
+// oracle / NEB driver in the loop.
+void BM_gradKggDerivativeBlock(benchmark::State& state) {
+    int n_obs = state.range(0);
+    int n_mov = state.range(1);
+
+    auto cfg = make_config(n_mov);
+    auto x1 = make_coords(n_obs, n_mov, 42);
+    auto x2 = make_coords(n_obs, n_mov, 99);
+
+    gpr::SexpatCF cf;
+    cf.setConfInfo(cfg);
+    cf.setMagnSigma2(1.0);
+    cf.getLengthScaleRef().resize(1, cfg.n_pt);
+    cf.setLengthScale(1.0);
+
+    // Two distinct Cartesian derivative dimensions (1-based atom-component
+    // indices) -> the ginput3 cross-derivative path.
+    gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+    dims1(0, 0) = 1;
+    dims2(0, 0) = (3 * n_mov >= 4) ? 4 : 2;
+
+    std::vector<gpr::FieldMatrixd> DKff;
+
+    for (auto _ : state) {
+        cf.calculateGradOfCovMatrixWithDerivatives2(x1, x2, dims1, dims2, DKff);
+        benchmark::DoNotOptimize(DKff.data());
+        benchmark::ClobberMemory();
+    }
+
+    state.SetItemsProcessed(state.iterations() * n_obs * n_obs);
+}
+
+BENCHMARK(BM_gradKggDerivativeBlock)
+    ->Args({5, 2})
+    ->Args({10, 2})
+    ->Args({20, 2})
+    ->Args({40, 2})
+    ->Args({10, 4})
+    ->Args({20, 4})
+    ->Unit(benchmark::kMicrosecond);
+
+// Hyperparameter-gradient of the value kernel (calculateGradOfCovMatrix ->
+// ginput4 path): the dK/dtheta blocks summed per pairtype.
+void BM_gradKff(benchmark::State& state) {
+    int n_obs = state.range(0);
+    int n_mov = state.range(1);
+
+    auto cfg = make_config(n_mov);
+    auto x1 = make_coords(n_obs, n_mov, 42);
+    auto x2 = make_coords(n_obs, n_mov, 99);
+
+    gpr::SexpatCF cf;
+    cf.setConfInfo(cfg);
+    cf.setMagnSigma2(1.0);
+    cf.getLengthScaleRef().resize(1, cfg.n_pt);
+    cf.setLengthScale(1.0);
+
+    std::vector<gpr::FieldMatrixd> DKff;
+
+    for (auto _ : state) {
+        cf.calculateGradOfCovMatrix(x1, x2, DKff);
+        benchmark::DoNotOptimize(DKff.data());
+        benchmark::ClobberMemory();
+    }
+
+    state.SetItemsProcessed(state.iterations() * n_obs * n_obs);
+}
+
+BENCHMARK(BM_gradKff)
+    ->Args({10, 2})
+    ->Args({40, 2})
+    ->Args({20, 4})
+    ->Unit(benchmark::kMicrosecond);
+
 }  // anonymous namespace
 
 BENCHMARK_MAIN();
