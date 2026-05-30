@@ -1340,12 +1340,20 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             if (release_cached_inverse_trace) _mpi_st.invalidate_inv();
 #endif
 
+            // Hutchinson trace normalisation: the block walk accumulated the
+            // un-normalised estimator sum_j w_j^T dK z_j into Cdl; divide by
+            // the probe count m to obtain the tr(K^-1 dK) estimate. Only the
+            // trace term is affected; the quadratic (alpha-K) term is exact.
+            const double hutch_inv_m =
+                hutch_trace_W_ != nullptr
+                    ? 1.0 / static_cast<double>(hutch_trace_W_->cols())
+                    : 1.0;
             for (Index_t elt = 0; elt < n_hp; ++elt) {
                 const double quad_term =
                     alpha_k_quadratic.empty()
                         ? Bdl[elt]
                         : alpha_k_quadratic[static_cast<size_t>(elt)];
-                *(gdata.data() + elt) = 0.5 * (Cdl[elt] - quad_term);
+                *(gdata.data() + elt) = 0.5 * (Cdl[elt] * hutch_inv_m - quad_term);
             }
         }
         gpr::field::appendRows(gprior, gprior_cf);

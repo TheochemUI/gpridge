@@ -1095,6 +1095,17 @@ public:
      *   trace_accum += tr(invC * dK_block)
      *   quad_accum  += b^T dK_block b
      * without materializing the full dK matrix.
+     *
+     * Hutchinson option: when @c trace_probe_W and @c trace_probe_Z are
+     * supplied (both N x m), the trace term is accumulated as the
+     * un-normalized stochastic estimator
+     *   sum_j (W_block.col(j))^T dK_block (Z_block.col(j))
+     * instead of the exact tr(invC * dK_block). Summed over all blocks this
+     * gives sum_j w_j^T dK z_j; the caller divides the per-hyperparameter
+     * accumulator by m to obtain the Hutchinson estimate of tr(K^-1 dK) when
+     * w_j = K^-1 z_j. The quadratic (alpha / alpha-K) term is identical in
+     * both modes -- only the trace term changes -- so the estimator never
+     * perturbs the data-fit gradient.
      */
     void accumulateBlockContribution(
         const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
@@ -1500,6 +1511,18 @@ private:
     Eigen::VectorXd inla_warm_theta_;
     Eigen::MatrixXd inla_warm_inverse_hessian_;
     bool inla_warm_valid_ = false;
+
+    // Transient Hutchinson stochastic-trace probes. When both non-null, the
+    // hyperparameter-gradient trace term tr(K^-1 dK) is estimated by
+    // accumulateBlockContribution as (1/m) sum_j w_j^T dK z_j, with z_j the
+    // Rademacher probes (columns of *_Z) and w_j = K^-1 z_j (columns of *_W),
+    // reusing the exact-path dK block traversal. nullptr => exact invC trace.
+    // Set and cleared by calculateGradientWithCovFunc around the serial
+    // gradient loop; read-only during the (possibly OpenMP-parallel) walk so
+    // the bare pointers are safe to share. The number of probes m is
+    // hutch_trace_W_->cols(); the caller divides the trace accumulator by m.
+    const EigenMatrix* hutch_trace_W_ = nullptr;
+    const EigenMatrix* hutch_trace_Z_ = nullptr;
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
