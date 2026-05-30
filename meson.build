@@ -242,6 +242,7 @@ if hwy_dep.found()
     gpr_optim_deps += hwy_dep
     gpr_optim_sources += files(
         'gpr/auxiliary/DistanceHwy.cpp',
+        'gpr/auxiliary/GradientHwy.cpp',
         'gpr/covariance_functions/SexpatCFHwy.cpp',
     )
 endif

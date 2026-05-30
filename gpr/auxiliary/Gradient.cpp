@@ -12,6 +12,10 @@
 
 #include "Gradient.h"
 
+#ifdef USE_HIGHWAY
+#include "GradientHwy.h"
+#endif
+
 namespace aux {
 
 // calculateDerivative and evaluateValueInDerivativeField were moved to the
@@ -93,6 +97,27 @@ void Gradient::calculateGradientBetweenMovingAtoms(
             (p2i[dx2] - p2j[dx2]) * r_ij_2_inv * r_ij_2_inv * r_ij_2_inv;
     }
 
+    // SIMD fast path: all three blocks requested, no per-pairtype scatter.
+    // The inner (over m) accumulation is the compute-bound hot loop; the
+    // Highway kernel is bit-identical to the scalar evaluateValueInDerivative-
+    // Field calls below (non-fused mul/add). The pairtype / partial-option
+    // case stays on the scalar path.
+#ifdef USE_HIGHWAY
+    constexpr uint8_t kAllD = OptionsForGradCalculation::D1 |
+                              OptionsForGradCalculation::D2 |
+                              OptionsForGradCalculation::D12;
+    constexpr uint8_t kAnyPt = OptionsForGradCalculation::D1_pt |
+                               OptionsForGradCalculation::D2_pt |
+                               OptionsForGradCalculation::D12_pt;
+    const bool hwy_fast = (calc_options & kAllD) == kAllD &&
+                          (calc_options & kAnyPt) == 0 && n2 > 0;
+    double* const d1_data = hwy_fast ? derivatives.D1->data() : nullptr;
+    double* const d2_data = hwy_fast ? derivatives.D2->data() : nullptr;
+    double* const d12_data = hwy_fast ? derivatives.D12->data() : nullptr;
+    const Eigen::Index d_cols = hwy_fast ? derivatives.D1->cols() : 0;
+    const double hwy_c = -4. * lengtScale2_rec;
+#endif
+
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double* p1j = x1_data + n * x1_cols + x1_off_j;
         const double* p1i = x1_data + n * x1_cols + x1_off_i;
@@ -102,6 +127,15 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
         const double invr1 = 1.0 / r_ij_1;
         const double deriv_x1 = (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
+#ifdef USE_HIGHWAY
+        if (hwy_fast) {
+            gpr::hwy_kernels::accumulate_gradient_blocks(
+                d1_data + n * d_cols, d2_data + n * d_cols,
+                d12_data + n * d_cols, invr2.data(), deriv2.data(), hwy_c,
+                deriv_x1, invr1, static_cast<int64_t>(n2));
+            continue;
+        }
+#endif
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 
