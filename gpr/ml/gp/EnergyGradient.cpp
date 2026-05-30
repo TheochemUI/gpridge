@@ -22,8 +22,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <memory>
+#include <random>
 
 namespace gpr {
 
@@ -469,6 +471,34 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // Gradient with respect to covariance function parameters
     extractUniqueIndices(x_ind, uDdim);
 
+    // Hutchinson stochastic-trace estimator for the hyperparameter-gradient
+    // trace term tr(K^-1 dK), env-gated via GPR_HUTCH_PROBES=m (default off,
+    // exact). m Rademacher probes z_j with w_j = K^-1 z_j;
+    // accumulateBlockContribution estimates the trace from {w_j, z_j} instead
+    // of contracting the full dense inverse, leaving the quadratic (alpha-K)
+    // term exact. Fixed seed so SCG sees a deterministic gradient surrogate
+    // across NLML evaluations. Active only when a dense inverse is available
+    // (serial / non-distributed path); the distributed path leaves invC empty
+    // and keeps the exact trace. This stage forms w_j = invC*z_j to validate
+    // the estimator against the exact trace; the matrix-free w_j (solve via
+    // the Cholesky factor, no O(N^3) inverse) is the follow-up speed step.
+    EigenMatrix hutch_Z, hutch_W;
+    {
+        const char* hutch_env = std::getenv("GPR_HUTCH_PROBES");
+        const int hutch_m = (hutch_env != nullptr) ? std::atoi(hutch_env) : 0;
+        if (hutch_m > 0 && invC.size() > 0) {
+            const Eigen::Index N = invC.rows();
+            std::mt19937 rng(0x9E3779B9u);
+            hutch_Z.resize(N, hutch_m);
+            for (Eigen::Index a = 0; a < N; ++a)
+                for (int j = 0; j < hutch_m; ++j)
+                    hutch_Z(a, j) = (rng() & 1u) ? 1.0 : -1.0;
+            hutch_W.noalias() = invC * hutch_Z;
+            hutch_trace_W_ = &hutch_W;
+            hutch_trace_Z_ = &hutch_Z;
+        }
+    }
+
     const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior,
@@ -482,6 +512,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
                                  gdata, gprior,
                                  /*serial_per_rank=*/false, training_geom);
+    hutch_trace_W_ = nullptr;
+    hutch_trace_Z_ = nullptr;
     const double sexpat_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(sexpat_start))

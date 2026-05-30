@@ -717,6 +717,8 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
     double& quad_accum, bool transpose_field)
 {
+    const EigenMatrix* trace_probe_W = hutch_trace_W_;
+    const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
     Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
     Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
     Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
@@ -730,16 +732,42 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const auto b_row = b.segment(i_start, block_rows);
     const auto b_col = b.segment(j_start, block_cols);
 
-    const auto inv_block = invC.block(i_start, j_start, block_rows, block_cols);
+    const bool hutchinson = trace_probe_W != nullptr && trace_probe_Z != nullptr;
+
+    // Stochastic trace term: sum_j (W_block.col(j))^T field_block
+    // (Z_block.col(j)) accumulated over blocks. With M = field_block *
+    // Z_block (block_rows x m) this is the Frobenius inner product
+    // <W_block, M>. The quadratic term below is byte-identical to the exact
+    // path -- only the trace contribution is swapped.
+    auto trace_probe_contrib = [&](const EigenMatrix& field_block) -> double {
+        const Eigen::Index m = trace_probe_W->cols();
+        const auto W_block =
+            trace_probe_W->block(i_start, 0, block_rows, m);
+        const auto Z_block =
+            trace_probe_Z->block(j_start, 0, block_cols, m);
+        return (W_block.array() * (field_block * Z_block).array()).sum();
+    };
 
     if (!transpose_field) {
         const auto field_block = field.block(0, 0, block_rows, block_cols);
-        trace_accum += (inv_block.array() * field_block.array()).sum();
+        if (hutchinson) {
+            trace_accum += trace_probe_contrib(field_block);
+        } else {
+            const auto inv_block =
+                invC.block(i_start, j_start, block_rows, block_cols);
+            trace_accum += (inv_block.array() * field_block.array()).sum();
+        }
         quad_accum += b_row.dot(field_block * b_col);
     } else {
         const EigenMatrix field_block =
             field.block(0, 0, block_cols, block_rows).transpose();
-        trace_accum += (inv_block.array() * field_block.array()).sum();
+        if (hutchinson) {
+            trace_accum += trace_probe_contrib(field_block);
+        } else {
+            const auto inv_block =
+                invC.block(i_start, j_start, block_rows, block_cols);
+            trace_accum += (inv_block.array() * field_block.array()).sum();
+        }
         quad_accum += b_row.dot(field_block * b_col);
     }
 }
