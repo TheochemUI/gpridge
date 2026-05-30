@@ -257,10 +257,10 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     // symmetrically-equilibrated kernel with one iterative-refinement step. The
     // direct solve above carries the cond(K)~1e6 (pinned at the nugget floor)
     // into a ~6-digit-cancelling alpha; equilibration + refinement recover the
-    // exact K^{-1}y, both bit-reproducible-preserving. Skipped when the factor
-    // is distributed (the residual matvec needs the replicated kernel).
-    if (!training_cholesky_is_distributed_ && a.size() > 0 &&
-        R_matrix.rows() == a.size()) {
+    // exact K^{-1}y, both bit-reproducible-preserving. Self-contained: it
+    // assembles the replicated kernel and builds its own local Eigen factor, so
+    // it is independent of the (possibly distributed) member factor L.
+    if (a.size() > 0 && R_matrix.rows() == a.size()) {
         EigenMatrix C_local;
         evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
                                          /*serial_per_rank=*/true);
