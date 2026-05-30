@@ -36,6 +36,10 @@
 
 namespace gpr {
 
+// Defined in gpr/ml/gp/EnergyGradient.cpp: running max|alpha| conditioning
+// diagnostic, updated here on the live prediction path.
+extern double g_max_abs_alpha;
+
 namespace {
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -242,6 +246,14 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
         hasTrainingPermutation()
             ? gpr::unpermuteVector(a, training_permutation_)
             : a;
+    // Conditioning symptom on the live force path: alpha = K^{-1} y. With
+    // O(1-10) eV / (eV/A) targets, max|alpha| >> ~1e2 means K^{-1} is
+    // amplifying (ill-conditioned), so mu = sum alpha_i k_i cancels large
+    // terms and 1 ULP anywhere blows up. Defined in EnergyGradient.cpp.
+    if (a_unpermuted.size() > 0) {
+        const double amax = a_unpermuted.cwiseAbs().maxCoeff();
+        if (amax > g_max_abs_alpha) g_max_abs_alpha = amax;
+    }
     Eigen::VectorXd EG_R_local = Eigen::VectorXd::Zero(R_mod.rows());
     Eigen::VectorXd uDdim, uDdim2;
     extractUniqueIndices(R_indices, uDdim);
