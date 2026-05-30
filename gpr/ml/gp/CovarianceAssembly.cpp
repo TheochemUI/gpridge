@@ -18,12 +18,19 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <cstdio>
 #include <unordered_set>
 #include <vector>
 
 namespace gpr {
+
+// Cumulative wall time spent rebuilding the training kernel geometry
+// (prepareTrainingKernelGeometry). Attribution probe for the incremental-
+// geometry redesign: compared against the end-to-end wall it shows whether the
+// per-outer full O(D^2 N^2) geometry rebuild is worth making incremental.
+double g_geom_build_seconds = 0.0;
 
 using detail::addConstantCovarianceBlock;
 
@@ -133,6 +140,20 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     TrainingKernelGeometry& out) const
 {
+    // RAII timer: accumulate this build's wall into g_geom_build_seconds on
+    // every return path (attribution probe for the incremental-geometry work).
+    struct GeomTimer {
+        std::chrono::steady_clock::time_point t0 =
+            std::chrono::steady_clock::now();
+        ~GeomTimer()
+        {
+            g_geom_build_seconds +=
+                std::chrono::duration<double>(
+                    std::chrono::steady_clock::now() - t0)
+                    .count();
+        }
+    } geom_timer;
+
     out.clear();
     if (sexpat_cov_func == nullptr) return false;
     if (x.cols() < 2) {
