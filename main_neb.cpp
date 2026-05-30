@@ -433,6 +433,12 @@ LoadedFrame loadCon(const char* path)
 
 // ---- NEB oracle wrapping a PotentialWrapper -------------------------
 
+namespace gpr {
+// Defined in gpr/ml/gp/CovarianceAssembly.cpp: cumulative geometry-rebuild
+// wall, surfaced in the end-of-run telemetry for attribution.
+extern double g_geom_build_seconds;
+}  // namespace gpr
+
 // Total wall-clock seconds spent inside the true-potential oracle
 // (pot.force), summed across every GP-NEB outer pick and CI-dimer burst.
 // Compared against the end-to-end Elapsed time, this splits the run into
@@ -837,6 +843,12 @@ int main(int argc, char** argv)
 
     if (writer_rank == 0) {
         std::cout << "Elapsed time: " << elapsed_s << "s\n";
+        std::cout << "Geometry-rebuild time: " << gpr::g_geom_build_seconds
+                  << "s ("
+                  << (elapsed_s > 0.0
+                          ? 100.0 * gpr::g_geom_build_seconds / elapsed_s
+                          : 0.0)
+                  << "% of wall)\n";
         std::cout << "Oracle time: " << g_oracle_seconds << "s ("
                   << (elapsed_s > 0.0 ? 100.0 * g_oracle_seconds / elapsed_s
                                       : 0.0)
