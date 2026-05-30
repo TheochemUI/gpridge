@@ -1570,11 +1570,24 @@ double SexpatCF::calculateDirectionalLogPriorCurvature(
 void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                        std::vector<FieldMatrixd>& DKff)
 {
-    aux::Gradient grad_calculator;
-    FieldMatrixd dist;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    FieldMatrixd DK;
+    // thread_local assembly scratch: reuses the gradient-block temporaries
+    // across the many ginput calls per outer (per SCG NLML eval and per
+    // inner-loop predict). The Derivatives vectors are cleared at entry so
+    // calculateDerivatives* push_backs reuse vector capacity; the
+    // FieldMatrixd temporaries are fully overwritten before use. Value-
+    // identical (pure allocation reuse). thread_local keeps scratch private
+    // per thread under the OpenMP serial-oracle region.
+    thread_local aux::Gradient grad_calculator;
+    thread_local FieldMatrixd dist;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    thread_local FieldMatrixd DK;
+    derivatives.D1.clear();
+    derivatives.D2.clear();
+    derivatives.D12.clear();
+    derivatives_pt.D1.clear();
+    derivatives_pt.D2.clear();
+    derivatives_pt.D12.clear();
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
                            OptionsForGradCalculation::D12;
@@ -1602,11 +1615,19 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
 void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
                        FieldMatrixIdx& dims2, std::vector<FieldMatrixd>& DKff)
 {
-    aux::Gradient grad_calculator;
-    FieldMatrixd dist;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;  // dummy object
-    FieldMatrixd DK;
+    // thread_local assembly scratch: see ginput2 above for the value-
+    // identity argument. Cleared at entry so vector capacity is reused.
+    thread_local aux::Gradient grad_calculator;
+    thread_local FieldMatrixd dist;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    thread_local FieldMatrixd DK;
+    derivatives.D1.clear();
+    derivatives.D2.clear();
+    derivatives.D12.clear();
+    derivatives_pt.D1.clear();
+    derivatives_pt.D2.clear();
+    derivatives_pt.D12.clear();
     uint8_t calc_options = OptionsForGradCalculation::D1 |
                            OptionsForGradCalculation::D2 |
                            OptionsForGradCalculation::D12;
@@ -1639,11 +1660,19 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
 void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                        std::vector<FieldMatrixd>& DKff)
 {
-    aux::Gradient grad_calculator;
-    FieldMatrixd dist;
-    Derivatives<std::vector<FieldMatrixd>> derivatives;
-    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    FieldMatrixd DK;
+    // thread_local assembly scratch: see ginput2 above for the value-
+    // identity argument. Cleared at entry so vector capacity is reused.
+    thread_local aux::Gradient grad_calculator;
+    thread_local FieldMatrixd dist;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
+    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    thread_local FieldMatrixd DK;
+    derivatives.D1.clear();
+    derivatives.D2.clear();
+    derivatives.D12.clear();
+    derivatives_pt.D1.clear();
+    derivatives_pt.D2.clear();
+    derivatives_pt.D12.clear();
     uint8_t calc_options = OptionsForGradCalculation::D1;
 
     DKff.clear();

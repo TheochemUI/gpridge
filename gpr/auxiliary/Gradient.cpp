@@ -218,11 +218,18 @@ void Gradient::calculateDerivativesSameDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
 {
-    gpr::FieldMatrixd D1;
-    gpr::FieldMatrixd D2;
-    gpr::FieldMatrixd D12;
-    std::vector<double> invr2_scratch;
-    std::vector<double> deriv2_scratch;
+    // thread_local scratch: the accumulator matrices and the per-x2
+    // distance/derivative vectors are resized + zeroed on every call
+    // below (via resizeDerivativeFields and the pre-x1 loop in
+    // calculateGradientBetweenMovingAtoms), so reusing their Eigen/std
+    // storage across calls is value-identical while eliminating the
+    // per-call heap allocation. thread_local (not static) keeps each
+    // thread's scratch private under the OpenMP serial-oracle region.
+    thread_local gpr::FieldMatrixd D1;
+    thread_local gpr::FieldMatrixd D2;
+    thread_local gpr::FieldMatrixd D12;
+    thread_local std::vector<double> invr2_scratch;
+    thread_local std::vector<double> deriv2_scratch;
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
 
@@ -295,12 +302,16 @@ void Gradient::calculateDerivativesDiffDim(
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives,
     gpr::Derivatives<std::vector<gpr::FieldMatrixd> >& derivatives_pt)
 {
-    gpr::FieldMatrixd D1;
-    gpr::FieldMatrixd D2;
-    gpr::FieldMatrixd D12;
-    gpr::FieldMatrixd s2;
-    std::vector<double> invr2_scratch;
-    std::vector<double> deriv2_scratch;
+    // thread_local scratch: D1/D2/D12/s2 are resized + (re)initialized
+    // on every call below, so their Eigen storage is reused across
+    // calls value-identically; thread_local keeps each thread private
+    // under the OpenMP serial-oracle region.
+    thread_local gpr::FieldMatrixd D1;
+    thread_local gpr::FieldMatrixd D2;
+    thread_local gpr::FieldMatrixd D12;
+    thread_local gpr::FieldMatrixd s2;
+    thread_local std::vector<double> invr2_scratch;
+    thread_local std::vector<double> deriv2_scratch;
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
