@@ -10,10 +10,15 @@
 // is FP-sensitive (a tiny per-block difference cascades into a different outer
 // count), so this kernel must match the scalar bit-for-bit, not just within
 // tolerance.
+// Define GPR_ALLOW_FMA to build the FMA-on variant (for the conditioning
+// robustness experiment: a well-conditioned kernel should tolerate the 1-ULP
+// fused-vs-unfused difference and stay on the same NEB trajectory).
+#ifndef GPR_ALLOW_FMA
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #elif defined(__GNUC__)
 #pragma GCC optimize("fp-contract=off")
+#endif
 #endif
 
 #undef HWY_TARGET_INCLUDE
