@@ -33,6 +33,14 @@ using detail::addConstantCovarianceBlock;
 using detail::priorParametersVector;
 using detail::reduce_laplace_factor_vectors_in_grid_order;
 
+// Conditioning diagnostics: running max of cond(K) (from the local Cholesky
+// diagonal) and max|alpha| across SCG NLML evaluations. Surfaced in the
+// end-of-run telemetry to discriminate ill-conditioning (huge alpha, the
+// prediction mu = sum alpha_i k_i becomes a catastrophic cancellation of large
+// terms) from descriptor cancellation as the source of FP hypersensitivity.
+double g_max_cond_k = 0.0;
+double g_max_abs_alpha = 0.0;
+
 void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& w, const EigenMatrix& x,
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
@@ -126,6 +134,22 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
         } else {
             alpha_local = alpha_factor;
             invC = invC_factor;
+        }
+        // cond(K) ~ (max L_ii / min L_ii)^2 from the Cholesky diagonal; track
+        // it and max|alpha| to attribute the FP hypersensitivity.
+        {
+            const auto ldiag = matrix_llt.diagonal().array().abs();
+            const double lmin = ldiag.minCoeff();
+            const double lmax = ldiag.maxCoeff();
+            if (lmin > 0.0) {
+                const double ratio = lmax / lmin;
+                const double cond = ratio * ratio;
+                if (cond > g_max_cond_k) g_max_cond_k = cond;
+            }
+            if (alpha_local.size() > 0) {
+                const double amax = alpha_local.cwiseAbs().maxCoeff();
+                if (amax > g_max_abs_alpha) g_max_abs_alpha = amax;
+            }
         }
     }
 

@@ -57,6 +57,10 @@ namespace gpr {
 // Defined in gpr/ml/gp/CovarianceAssembly.cpp: cumulative geometry-rebuild
 // wall, surfaced in the end-of-run telemetry for attribution.
 extern double g_geom_build_seconds;
+// Defined in gpr/ml/gp/EnergyGradient.cpp: conditioning diagnostics
+// (running max of cond(K) and max|alpha| across SCG NLML evaluations).
+extern double g_max_cond_k;
+extern double g_max_abs_alpha;
 }  // namespace gpr
 
 namespace {
@@ -854,6 +858,8 @@ int main(int argc, char** argv)
                                       : 0.0)
                   << "% of wall, " << total_oracle << " calls); GP/host time: "
                   << (elapsed_s - g_oracle_seconds) << "s\n";
+        std::cout << "Conditioning: max cond(K)=" << gpr::g_max_cond_k
+                  << ", max|alpha|=" << gpr::g_max_abs_alpha << "\n";
         std::cout << "Outer relaxation iteration: " << result.outer_iterations
                   << "\n";
         std::cout << "Oracle calls (to convergence): " << oracle_to_conv
