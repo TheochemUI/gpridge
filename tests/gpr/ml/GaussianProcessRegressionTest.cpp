@@ -676,7 +676,9 @@ TEST_F(GaussianProcessRegressionTest,
 // converge to the exact dense-inverse gradient as m grows, and the
 // energy must be untouched (only the trace term of the gradient changes).
 // The estimator seed is fixed, so each m is deterministic and reproducible.
-// Active only where a dense inverse exists (the non-distributed path).
+// Guarded to the Eigen backend: the ScaLAPACK build leaves the dense inverse
+// empty on this path, so the estimator is intentionally inert there.
+#ifndef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest, HutchinsonTraceGradientConvergesToExact)
 {
     const TrainingGeometryInputs inputs =
@@ -721,6 +723,7 @@ TEST_F(GaussianProcessRegressionTest, HutchinsonTraceGradientConvergesToExact)
     EXPECT_LT(err_fine, err_coarse);
     EXPECT_LT(err_fine, 0.10);
 }
+#endif  // !GPR_LINALG_SCALAPACK
 
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
