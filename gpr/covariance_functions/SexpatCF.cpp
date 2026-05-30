@@ -1600,8 +1600,12 @@ void SexpatCF::ginput2(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // dist already stores squared distances here.
-    auto expdist = (-0.5 * dist.array()).exp().eval();
+    // dist already stores squared distances here. thread_local exp buffer
+    // reused across calls (RowMajor matches dist's storage).
+    thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor>
+        expdist;
+    expdist = (-0.5 * dist.array()).exp();
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         DK = (magnSigma2 * expdist *
@@ -1640,8 +1644,13 @@ void SexpatCF::ginput3(const Coord& x1, Coord& x2, FieldMatrixIdx& dims1,
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::y, derivatives, derivatives_pt);
 
-    // dist already stores squared distances here.
-    auto expdist = (-0.5 * dist.array()).exp().eval();
+    // dist already stores squared distances here. thread_local exp buffer
+    // reused across calls instead of a fresh per-call eval() temporary;
+    // RowMajor matches dist's storage so the assignment is a plain copy.
+    thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor>
+        expdist;
+    expdist = (-0.5 * dist.array()).exp();
 
     Index_t n = 0;
     for (Eigen::Index i = 0; i < dims1.size(); ++i) {
@@ -1685,8 +1694,12 @@ void SexpatCF::ginput4(const Coord& x1, Coord& x2, FieldMatrixIdx& dims,
                                                 dims, calc_options, derivatives,
                                                 derivatives_pt);
 
-    // Pre-compute the common exponential factor
-    auto exp_factor = (-0.5 * magnSigma2 * (-0.5 * dist.array()).exp()).eval();
+    // Pre-compute the common exponential factor. thread_local buffer reused
+    // across calls (RowMajor matches dist's storage).
+    thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
+                              Eigen::RowMajor>
+        exp_factor;
+    exp_factor = -0.5 * magnSigma2 * (-0.5 * dist.array()).exp();
 
     for (Eigen::Index n = 0; n < dims.size(); ++n) {
         DK = (exp_factor * derivatives.D1[n].array()).matrix();
