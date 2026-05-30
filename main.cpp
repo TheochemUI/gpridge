@@ -555,7 +555,11 @@ int main(int argc, char** argv)
         parameters.debug_dy.value = 0.1;
         parameters.debug_dz.value = 0.1;
         parameters.gp_sigma2.value = 1e-5;
-        parameters.jitter_sigma2.value = 0.0;
+        // Principled bounded nugget (was 0.0 + data-dependent rescue ladder,
+        // which floated cond(K) -> max|alpha| over 1e5-1e8). Outputs are
+        // standardized to unit signal variance, so 1e-4 is a scale-free
+        // relative nugget bounding cond ~1/eps. Mirrors main_neb.cpp (gprn).
+        parameters.jitter_sigma2.value = 1e-4;
         parameters.sigma2.value = 1e-7;
         parameters.magnSigma2.value = 0.0;
         parameters.constSigma2.value = 0.0;
