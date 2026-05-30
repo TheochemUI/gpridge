@@ -1328,26 +1328,15 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
     const Coord& x1, Coord& x2, FieldMatrixIdx& dims1, FieldMatrixIdx& dims2,
     std::vector<FieldMatrixd>& DKff)
 {
-    // thread_local assembly scratch reused across calls (same pattern as the
-    // ginput helpers): push_back vectors are cleared at entry so they reuse
-    // capacity; the matrices are fully overwritten before use. Value-identical
-    // allocation reuse; thread_local keeps each thread private under the
-    // OpenMP serial-oracle region.
-    thread_local aux::Gradient grad_calculator;
-    thread_local FieldMatrixd dist;
-    thread_local std::vector<FieldMatrixd> dist_pt;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives;
-    thread_local Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
-    thread_local std::vector<FieldMatrixd> DKdd;
-    thread_local FieldMatrixd DK;
-    dist_pt.clear();
-    DKdd.clear();
-    derivatives.D1.clear();
-    derivatives.D2.clear();
-    derivatives.D12.clear();
-    derivatives_pt.D1.clear();
-    derivatives_pt.D2.clear();
-    derivatives_pt.D12.clear();
+    std::vector<FieldMatrixd> Cdm;
+    aux::Gradient grad_calculator;
+    FieldMatrixd dist;
+    std::vector<FieldMatrixd> dist_pt;
+    std::vector<FieldMatrixd> DK_pt;
+    Derivatives<std::vector<FieldMatrixd>> derivatives;
+    Derivatives<std::vector<FieldMatrixd>> derivatives_pt;
+    std::vector<FieldMatrixd> DKdd;
+    FieldMatrixd DK;
     uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
         OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
@@ -1371,12 +1360,8 @@ void SexpatCF::calculateGradOfCovMatrixWithDerivatives2(
         x1, x2, conf_info, lengthScale, dims1, dims2, calc_options,
         Directions::x, derivatives, derivatives_pt);
 
-    // dist already stores squared distances here. thread_local exp buffer
-    // reused across calls (RowMajor matches dist's storage).
-    thread_local Eigen::Array<double, Eigen::Dynamic, Eigen::Dynamic,
-                              Eigen::RowMajor>
-        expdist;
-    expdist = (-0.5 * dist.array()).exp();
+    // dist already stores squared distances here.
+    auto expdist = (-0.5 * dist.array()).exp().eval();
 
     for (Index_t pt = 0; pt < conf_info.n_pt; ++pt) {
         for (Eigen::Index n = 0; n < dims1.size(); ++n) {
