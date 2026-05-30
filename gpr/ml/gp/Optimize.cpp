@@ -506,15 +506,18 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // No magic constant (seed is a data statistic; the -1e-3 is a numerical
     // interior-point margin). The incremental-jitter Cholesky rescue handles
     // PD failures, so the floor is a variance-calibration bound only.
-    if (seed_length_scale_ > 0.0 && std::isfinite(seed_length_scale_)) {
-        scg_opt_settings.use_tail_lower_barrier = true;
-        scg_opt_settings.tail_lower_barrier =
-            std::log(seed_length_scale_) - 1e-3;
-    } else {
-        scg_opt_settings.use_tail_lower_barrier = false;
-        scg_opt_settings.tail_lower_barrier =
-            -std::numeric_limits<double>::infinity();
-    }
+    // No hard lower barrier. With the inputs standardized in descriptor space
+    // (length scale seeded at the per-pairtype descriptor std) the
+    // half-Student-t(4,1) prior in SCG.inl is correctly scaled and its
+    // -log(l) term already penalises l->0, so it prevents the length-scale
+    // collapse on its own. A hard interior-point floor placed AT the seed
+    // (gap ~1e-3) produced a huge barrier gradient (~barrier_strength/gap)
+    // that trapped SCG into max-retry steps (~minutes/outer); removing it
+    // restores fast SCG and keeps the regularisation in the (now correctly
+    // scaled) prior. Image-count-free and magic-free.
+    scg_opt_settings.use_tail_lower_barrier = false;
+    scg_opt_settings.tail_lower_barrier =
+        -std::numeric_limits<double>::infinity();
 
     std::visit(
         [&](auto& opt) {
