@@ -1897,7 +1897,13 @@ void SexpatCF::predictMeanAlphaK(
 
     // Per-test-point loop.
     std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
-    std::vector<double> A_p(static_cast<size_t>(n_pairs));
+    // Extended-precision accumulator: A_p and mu_E sum k_i*scalar_i terms whose
+    // scalar_i carry max|alpha|~1e5 and cancel down to an O(1) result (~6-digit
+    // cancellation). A double accumulator loses the low-order bits that a 1-ULP
+    // kernel perturbation then flips into a different NEB trajectory; long
+    // double (80-bit, native x87) carries the cancellation. See
+    // project_kernel_conditioning_diagnosis.
+    std::vector<long double> A_p(static_cast<size_t>(n_pairs));
     std::vector<double> dv_test(static_cast<size_t>(n_pairs) * 6);
 
     for (Eigen::Index m = 0; m < num_test; ++m) {
@@ -1938,36 +1944,42 @@ void SexpatCF::predictMeanAlphaK(
         }
 
         // Reset A_p for this test point.
-        std::fill(A_p.begin(), A_p.end(), 0.0);
+        std::fill(A_p.begin(), A_p.end(), 0.0L);
 
+        long double mu_E_acc = 0.0L;
         // Sum over training points.
         for (Eigen::Index i = 0; i < num_train; ++i) {
             // Compute dist_sq_i_m = 2 * Sum_p inv_l2_p * (u_p_i - v_p_m)^2
             // (matches dist_at_cached_sq convention) and k_i_m.
             double dist_sq = 0.0;
-            double scalar_i = alpha_E(i);
+            // scalar_i = alpha_E[i] - 2*Sum_p inv_l2*uv*c cancels the large
+            // alpha against the kernel-weighted gradient term; accumulate in
+            // long double so the cancelled low-order bits survive.
+            long double scalar_i = static_cast<long double>(alpha_E(i));
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
                 const double uv = inv_r_train[static_cast<size_t>(p)][i] -
                                   inv_r_test[static_cast<size_t>(p)];
                 dist_sq += 2.0 * pinfo.inv_l2 * uv * uv;
-                // scalar_i = alpha_E[i] - 2 * Sum_p inv_l2 * uv *
-                // c_p_train[p][i]
-                scalar_i -= 2.0 * pinfo.inv_l2 * uv *
-                            c_p_train[static_cast<size_t>(p)][i];
+                scalar_i -= static_cast<long double>(
+                    2.0 * pinfo.inv_l2 * uv *
+                    c_p_train[static_cast<size_t>(p)][i]);
             }
             const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
-            mu_E_out(m) += k_i_m * scalar_i;
+            mu_E_acc += static_cast<long double>(k_i_m) * scalar_i;
 
             // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[p][i]]
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const double uv = inv_r_train[static_cast<size_t>(p)][i] -
                                   inv_r_test[static_cast<size_t>(p)];
                 A_p[static_cast<size_t>(p)] +=
-                    k_i_m *
-                    (scalar_i * uv + c_p_train[static_cast<size_t>(p)][i]);
+                    static_cast<long double>(k_i_m) *
+                    (scalar_i * static_cast<long double>(uv) +
+                     static_cast<long double>(
+                         c_p_train[static_cast<size_t>(p)][i]));
             }
         }
+        mu_E_out(m) += static_cast<double>(mu_E_acc);
 
         // Reduce per pair into mu_G_out(m, d_global) for each of the 6
         // (or 3 for moving-frozen) atomic-coord slots.
