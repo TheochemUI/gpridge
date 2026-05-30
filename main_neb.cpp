@@ -433,6 +433,13 @@ LoadedFrame loadCon(const char* path)
 
 // ---- NEB oracle wrapping a PotentialWrapper -------------------------
 
+// Total wall-clock seconds spent inside the true-potential oracle
+// (pot.force), summed across every GP-NEB outer pick and CI-dimer burst.
+// Compared against the end-to-end Elapsed time, this splits the run into
+// oracle vs GP/host work so the actual wall bottleneck is measured, not
+// assumed. Printed at the end of a writer-rank-0 run.
+double g_oracle_seconds = 0.0;
+
 gpr::neb::NEBOracle makeOracle(pot::PotentialWrapper& pot,
                                const std::vector<int>& atomic_numbers,
                                const std::array<double, 9>& box,
@@ -450,8 +457,13 @@ gpr::neb::NEBOracle makeOracle(pot::PotentialWrapper& pot,
         std::vector<double> F(static_cast<size_t>(positions.size()), 0.0);
         double U = 0.0;
         double variance = 0.0;
+        const auto oracle_t0 = std::chrono::steady_clock::now();
         pot.force(n_atoms, R.data(), atomic_numbers.data(), F.data(), &U,
                   &variance, box.data());
+        g_oracle_seconds +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          oracle_t0)
+                .count();
         Eigen::VectorXd grad(positions.size());
         // pot.force writes F = -dE/dR (forces); the NEB oracle expects
         // gradients dE/dR.
@@ -825,6 +837,11 @@ int main(int argc, char** argv)
 
     if (writer_rank == 0) {
         std::cout << "Elapsed time: " << elapsed_s << "s\n";
+        std::cout << "Oracle time: " << g_oracle_seconds << "s ("
+                  << (elapsed_s > 0.0 ? 100.0 * g_oracle_seconds / elapsed_s
+                                      : 0.0)
+                  << "% of wall, " << total_oracle << " calls); GP/host time: "
+                  << (elapsed_s - g_oracle_seconds) << "s\n";
         std::cout << "Outer relaxation iteration: " << result.outer_iterations
                   << "\n";
         std::cout << "Oracle calls (to convergence): " << oracle_to_conv
