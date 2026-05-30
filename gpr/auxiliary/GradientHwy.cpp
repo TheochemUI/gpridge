@@ -99,6 +99,36 @@ void AccumulateGradientBlocks(double* HWY_RESTRICT d1_row,
     }
 }
 
+// Vectorized inverse-distance precompute: invr[i] = 1/sqrt(r2[i]),
+// deriv[i] = num[i] * invr[i]^3. The expensive transcendental (sqrt) and the
+// reciprocal are done SIMD-wide over the contiguous r2/num arrays (the strided
+// coordinate gather stays scalar in the caller, which is cheap loads+subs).
+// Bit-identical to scalar 1.0/std::sqrt + the cube: hardware vsqrtpd and the
+// division round identically to std::sqrt / scalar divide (IEEE round-nearest).
+void RecipSqrtCube(double* HWY_RESTRICT invr, double* HWY_RESTRICT deriv,
+                   const double* HWY_RESTRICT r2, const double* HWY_RESTRICT num,
+                   int64_t count)
+{
+    const hn::ScalableTag<double> d;
+    const size_t N = hn::Lanes(d);
+    const auto one = hn::Set(d, 1.0);
+    size_t i = 0;
+    for (; i + N <= static_cast<size_t>(count); i += N) {
+        const auto v_r2 = hn::LoadU(d, r2 + i);
+        const auto v_invr = hn::Div(one, hn::Sqrt(v_r2));  // 1/sqrt(r2)
+        hn::StoreU(v_invr, d, invr + i);
+        const auto v_num = hn::LoadU(d, num + i);
+        // num * invr^3 (separate muls, matches scalar num*invr*invr*invr)
+        const auto v_invr3 = hn::Mul(hn::Mul(v_invr, v_invr), v_invr);
+        hn::StoreU(hn::Mul(v_num, v_invr3), d, deriv + i);
+    }
+    for (; i < static_cast<size_t>(count); ++i) {
+        const double invr_i = 1.0 / std::sqrt(r2[i]);
+        invr[i] = invr_i;
+        deriv[i] = num[i] * invr_i * invr_i * invr_i;
+    }
+}
+
 // Batched variant: the same per-(n,m) accumulation, but the whole n1 x n2
 // block in ONE call so the cross-TU dispatch/call overhead (perf: the per-n
 // wrapper cost 3.5% > the 2.0% AVX2 work) is amortized over all rows. invr1 /
@@ -171,6 +201,14 @@ namespace hwy_kernels {
 
 HWY_EXPORT(AccumulateGradientBlocks);
 HWY_EXPORT(AccumulateGradientBlocksBatched);
+HWY_EXPORT(RecipSqrtCube);
+
+void recip_sqrt_cube(double* HWY_RESTRICT invr, double* HWY_RESTRICT deriv,
+                     const double* HWY_RESTRICT r2,
+                     const double* HWY_RESTRICT num, int64_t count)
+{
+    HWY_DYNAMIC_DISPATCH(RecipSqrtCube)(invr, deriv, r2, num, count);
+}
 
 void accumulate_gradient_blocks(double* HWY_RESTRICT d1_row,
                                 double* HWY_RESTRICT d2_row,
