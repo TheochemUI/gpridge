@@ -225,11 +225,19 @@ void Gradient::calculateDerivativesSameDim(
     // storage across calls is value-identical while eliminating the
     // per-call heap allocation. thread_local (not static) keeps each
     // thread's scratch private under the OpenMP serial-oracle region.
-    thread_local gpr::FieldMatrixd D1;
-    thread_local gpr::FieldMatrixd D2;
-    thread_local gpr::FieldMatrixd D12;
-    thread_local std::vector<double> invr2_scratch;
-    thread_local std::vector<double> deriv2_scratch;
+    // Bind a local reference to each so the TLS address is resolved once
+    // per call rather than on every access inside the hot accumulation
+    // loops (avoids repeated __tls_get_addr).
+    thread_local gpr::FieldMatrixd tl_D1;
+    thread_local gpr::FieldMatrixd tl_D2;
+    thread_local gpr::FieldMatrixd tl_D12;
+    thread_local std::vector<double> tl_invr2_scratch;
+    thread_local std::vector<double> tl_deriv2_scratch;
+    gpr::FieldMatrixd& D1 = tl_D1;
+    gpr::FieldMatrixd& D2 = tl_D2;
+    gpr::FieldMatrixd& D12 = tl_D12;
+    std::vector<double>& invr2_scratch = tl_invr2_scratch;
+    std::vector<double>& deriv2_scratch = tl_deriv2_scratch;
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
     Eigen::Index N_fro = conf_info.atoms_froz_active.type.cols();
 
@@ -305,13 +313,20 @@ void Gradient::calculateDerivativesDiffDim(
     // thread_local scratch: D1/D2/D12/s2 are resized + (re)initialized
     // on every call below, so their Eigen storage is reused across
     // calls value-identically; thread_local keeps each thread private
-    // under the OpenMP serial-oracle region.
-    thread_local gpr::FieldMatrixd D1;
-    thread_local gpr::FieldMatrixd D2;
-    thread_local gpr::FieldMatrixd D12;
-    thread_local gpr::FieldMatrixd s2;
-    thread_local std::vector<double> invr2_scratch;
-    thread_local std::vector<double> deriv2_scratch;
+    // under the OpenMP serial-oracle region. Local references resolve the
+    // TLS address once per call instead of on every hot-loop access.
+    thread_local gpr::FieldMatrixd tl_D1;
+    thread_local gpr::FieldMatrixd tl_D2;
+    thread_local gpr::FieldMatrixd tl_D12;
+    thread_local gpr::FieldMatrixd tl_s2;
+    thread_local std::vector<double> tl_invr2_scratch;
+    thread_local std::vector<double> tl_deriv2_scratch;
+    gpr::FieldMatrixd& D1 = tl_D1;
+    gpr::FieldMatrixd& D2 = tl_D2;
+    gpr::FieldMatrixd& D12 = tl_D12;
+    gpr::FieldMatrixd& s2 = tl_s2;
+    std::vector<double>& invr2_scratch = tl_invr2_scratch;
+    std::vector<double>& deriv2_scratch = tl_deriv2_scratch;
     Eigen::Index n1 = x1.rows();
     Eigen::Index n2 = x2.rows();
     Eigen::Index N_mov = conf_info.atoms_mov.type.cols();
