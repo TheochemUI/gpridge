@@ -150,6 +150,58 @@ BENCHMARK(BM_gradKff)
     ->Args({20, 4})
     ->Unit(benchmark::kMicrosecond);
 
+// Predict-mean path (predictMeanAlphaK, Schmitz/Chmiela alpha-K exact per-pair
+// mean). This is where the compensated (Neumaier) accumulation lives; A/B it
+// against plain double (-DGPR_PLAIN_PREDICT_SUM) to measure the CompSum
+// overhead directly, without an oracle/NEB in the loop. n_test=8 = band images.
+void BM_predictMeanAlphaK(benchmark::State& state) {
+    int n_train = state.range(0);
+    int n_mov = state.range(1);
+    const int n_test = 8;
+    const int D = 3 * n_mov;
+
+    auto cfg = make_config(n_mov);
+    auto x_train = make_coords(n_train, n_mov, 42);
+    auto x_test = make_coords(n_test, n_mov, 99);
+
+    gpr::SexpatCF cf;
+    cf.setConfInfo(cfg);
+    cf.setMagnSigma2(1.0);
+    cf.getLengthScaleRef().resize(1, cfg.n_pt);
+    cf.setLengthScale(1.0);
+
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<double> ad(-1.0e4, 1.0e4);
+    Eigen::VectorXd alpha_E(n_train);
+    for (int i = 0; i < n_train; ++i) alpha_E(i) = ad(rng);
+    Eigen::VectorXd alpha_G_flat(static_cast<Eigen::Index>(D + 1) * n_train);
+    for (Eigen::Index i = 0; i < alpha_G_flat.size(); ++i)
+        alpha_G_flat(i) = ad(rng);
+
+    Eigen::VectorXd mu_E_out(n_test);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        mu_G_out(n_test, D);
+
+    for (auto _ : state) {
+        mu_E_out.setZero();
+        mu_G_out.setZero();
+        cf.predictMeanAlphaK(x_train, x_test, alpha_E, alpha_G_flat, mu_E_out,
+                             mu_G_out);
+        benchmark::DoNotOptimize(mu_E_out.data());
+        benchmark::DoNotOptimize(mu_G_out.data());
+        benchmark::ClobberMemory();
+    }
+    state.SetItemsProcessed(state.iterations() *
+                            static_cast<int64_t>(n_test) * n_train);
+}
+
+BENCHMARK(BM_predictMeanAlphaK)
+    ->Args({20, 2})
+    ->Args({40, 2})
+    ->Args({80, 2})
+    ->Args({40, 4})
+    ->Unit(benchmark::kMicrosecond);
+
 }  // anonymous namespace
 
 BENCHMARK_MAIN();
