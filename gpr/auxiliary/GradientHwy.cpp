@@ -32,6 +32,8 @@
 
 #include "GradientHwy.h"
 
+#include <cmath>
+
 HWY_BEFORE_NAMESPACE();
 namespace gpr {
 namespace hwy_kernels {
