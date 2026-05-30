@@ -1,4 +1,8 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["sympy>=1.12"]
+# ///
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Theochem @ Haskoli Islands
 #
