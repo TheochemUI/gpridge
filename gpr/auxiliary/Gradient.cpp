@@ -84,18 +84,29 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     // Pre-compute x2-dependent quantities outside the n-loop
     invr2.resize(n2);
     deriv2.resize(n2);
+    // Scalar gather (strided coords): stage r^2 in invr2 and the deriv
+    // numerator in deriv2, then transform in place with the vectorized
+    // 1/sqrt + cube (the expensive transcendental, SIMD-wide). Bit-identical
+    // to r=sqrt(r2); invr=1/r; deriv=num*invr^3.
     for (Eigen::Index m = 0; m < n2; ++m) {
         const double* p2j = x2_data + m * x2_cols + x2_off_j;
         const double* p2i = x2_data + m * x2_cols + x2_off_i;
         const double dx = p2j[0] - p2i[0];
         const double dy = p2j[1] - p2i[1];
         const double dz = p2j[2] - p2i[2];
-        const double r_ij_2 = std::sqrt(dx * dx + dy * dy + dz * dz);
-        const double r_ij_2_inv = 1.0 / r_ij_2;
-        invr2[m] = r_ij_2_inv;
-        deriv2[m] =
-            (p2i[dx2] - p2j[dx2]) * r_ij_2_inv * r_ij_2_inv * r_ij_2_inv;
+        invr2[m] = dx * dx + dy * dy + dz * dz;  // r^2
+        deriv2[m] = p2i[dx2] - p2j[dx2];         // numerator
     }
+#ifdef USE_HIGHWAY
+    gpr::hwy_kernels::recip_sqrt_cube(invr2.data(), deriv2.data(), invr2.data(),
+                                      deriv2.data(), static_cast<int64_t>(n2));
+#else
+    for (Eigen::Index m = 0; m < n2; ++m) {
+        const double invr = 1.0 / std::sqrt(invr2[m]);
+        invr2[m] = invr;
+        deriv2[m] = deriv2[m] * invr * invr * invr;
+    }
+#endif
 
     // SIMD fast path: all three blocks requested, no per-pairtype scatter.
     // The inner (over m) accumulation is the compute-bound hot loop; the
@@ -140,17 +151,20 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         thread_local std::vector<double> deriv_x1_arr;
         invr1_arr.resize(static_cast<size_t>(n1));
         deriv_x1_arr.resize(static_cast<size_t>(n1));
+        // Scalar gather -> stage r^2 / numerator, then vectorized 1/sqrt + cube
+        // in place (same in-place pattern as the m precompute above).
         for (Eigen::Index n = 0; n < n1; ++n) {
             const double* p1j = x1_data + n * x1_cols + x1_off_j;
             const double* p1i = x1_data + n * x1_cols + x1_off_i;
             const double dx = p1j[0] - p1i[0];
             const double dy = p1j[1] - p1i[1];
             const double dz = p1j[2] - p1i[2];
-            const double invr1 = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
-            invr1_arr[static_cast<size_t>(n)] = invr1;
-            deriv_x1_arr[static_cast<size_t>(n)] =
-                (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
+            invr1_arr[static_cast<size_t>(n)] = dx * dx + dy * dy + dz * dz;
+            deriv_x1_arr[static_cast<size_t>(n)] = p1i[dx1] - p1j[dx1];
         }
+        gpr::hwy_kernels::recip_sqrt_cube(
+            invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
+            deriv_x1_arr.data(), static_cast<int64_t>(n1));
         gpr::hwy_kernels::accumulate_gradient_blocks_batched(
             d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
             static_cast<int64_t>(n1), invr1_arr.data(), deriv_x1_arr.data(),

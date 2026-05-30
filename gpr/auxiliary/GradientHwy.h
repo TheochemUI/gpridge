@@ -51,6 +51,16 @@ HWY_ATTR void accumulate_gradient_blocks_batched(
     const double* HWY_RESTRICT deriv_x1_arr, const double* HWY_RESTRICT invr2,
     const double* HWY_RESTRICT deriv2, double c, int64_t n2);
 
+// Vectorized inverse-distance precompute over a contiguous batch:
+//   invr[i]  = 1 / sqrt(r2[i])
+//   deriv[i] = num[i] * invr[i]^3
+// The expensive sqrt/reciprocal is done SIMD-wide; bit-identical to the scalar
+// 1.0/std::sqrt + cube (hardware vsqrtpd rounds like std::sqrt).
+HWY_ATTR void recip_sqrt_cube(double* HWY_RESTRICT invr,
+                              double* HWY_RESTRICT deriv,
+                              const double* HWY_RESTRICT r2,
+                              const double* HWY_RESTRICT num, int64_t count);
+
 }  // namespace hwy_kernels
 }  // namespace gpr
 
