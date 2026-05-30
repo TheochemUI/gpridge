@@ -4,16 +4,20 @@
 
 #ifdef USE_HIGHWAY
 
-// Forbid fused multiply-add in this TU: the scalar gradient path is compiled
-// for the conda-forge -march=nocona baseline (no FMA), so a contracted FMA in
-// the AVX2/AVX-512 Highway targets would diverge from it. The NEB trajectory
-// is FP-sensitive (a tiny per-block difference cascades into a different outer
-// count), so this kernel must match the scalar bit-for-bit, not just within
-// tolerance.
-// Define GPR_ALLOW_FMA to build the FMA-on variant (for the conditioning
-// robustness experiment: a well-conditioned kernel should tolerate the 1-ULP
-// fused-vs-unfused difference and stay on the same NEB trajectory).
-#ifndef GPR_ALLOW_FMA
+// FMA is ALLOWED here. Earlier this TU forbade fused multiply-add because a
+// contracted FMA in the AVX2/AVX-512 Highway targets diverges from the
+// -march=nocona scalar path, and the NEB trajectory was FP-hypersensitive (a
+// 1-ULP per-block difference cascaded into a different outer count). That
+// hypersensitivity was a SYMPTOM of unbounded conditioning (jitter=0 + rescue
+// ladder let cond(K) float to 1e6-1e8, so max|alpha|~1e6-1e8 amplified 1 ULP
+// through the gates). With the principled bounded nugget (jitter=1e-4, cond
+// ~1e4, max|alpha|~1e4) the trajectory is robust to the fused-vs-unfused
+// difference -- verified on 01_hcn n8: FMA-on 24 outers / bar 2.1552 vs FMA-off
+// 23 / 2.1556, and 8/18/36 all converge to the ~2.156 eOn reference. So FMA is
+// re-enabled for the SIMD speedup. Define GPR_FORCE_NO_FMA to restore the
+// contract-off pragma if a future bit-identical comparison needs it. See
+// project_kernel_conditioning_diagnosis.
+#ifdef GPR_FORCE_NO_FMA
 #if defined(__clang__)
 #pragma clang fp contract(off)
 #elif defined(__GNUC__)
@@ -35,9 +39,10 @@ namespace HWY_NAMESPACE {
 
 namespace hn = hwy::HWY_NAMESPACE;
 
-// Bit-identical to the scalar evaluateValueInDerivativeField path: every
-// product is a separate Mul (no fused multiply-add), the accumulation a
-// separate Add, matching ((-4*l2rec)*val1)*val2 then D += deriv exactly.
+// Mirrors the scalar evaluateValueInDerivativeField path: ((-4*l2rec)*val1)*
+// val2 then D += deriv. The compiler may contract these Mul/Add into FMA on
+// the AVX targets (see the FMA note above) -- safe under the bounded-nugget
+// conditioning, which makes the trajectory robust to the 1-ULP difference.
 void AccumulateGradientBlocks(double* HWY_RESTRICT d1_row,
                               double* HWY_RESTRICT d2_row,
                               double* HWY_RESTRICT d12_row,
