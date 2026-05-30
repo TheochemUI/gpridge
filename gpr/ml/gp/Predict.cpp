@@ -42,66 +42,6 @@ extern double g_max_abs_alpha;
 
 namespace {
 
-// Neumaier compensated summation (pure double, deterministic) -- carries the
-// cancelling residual r = y - C*alpha (alpha = K^-1 y is large/oscillating,
-// max|alpha| ~ 1e5-1e8) so iterative refinement actually reaches its floor.
-struct CompAcc {
-    double s = 0.0;
-    double c = 0.0;
-    inline void add(double x) {
-        const double t = s + x;
-        c += (std::fabs(s) >= std::fabs(x)) ? ((s - t) + x) : ((x - t) + s);
-        s = t;
-    }
-    inline double value() const { return s + c; }
-};
-
-// Solve SPD C alpha = y by symmetric power-of-2 equilibration plus iterative
-// refinement -- the bit-reproducible "recovery" pair (van der Sluis 1969 /
-// Parlett-Reinsch 1969 balancing + Skeel 1980 / Carson-Higham 2018 refinement).
-// Equilibration B = D C D with d_i a power of 2 ~ 1/sqrt(C_ii) removes the
-// 1/l^2,1/l^4 gradient-block imbalance (cond pinned ~1e6 at the nugget floor)
-// exactly (the similarity introduces no rounding); refinement with a
-// compensated residual recovers the digits the cond~1e6 solve drops. Both
-// preserve the exact C^{-1}y. See project_kernel_conditioning_diagnosis.
-inline Eigen::VectorXd equilibratedRefinedSolve(const EigenMatrix& C,
-                                                const Eigen::VectorXd& y,
-                                                int refine_steps, bool& ok)
-{
-    const Eigen::Index n = C.rows();
-    ok = false;
-    if (n == 0 || y.size() != n) return Eigen::VectorXd::Zero(n);
-    Eigen::VectorXd d(n);
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double cii = C(i, i);
-        if (!(cii > 0.0)) return Eigen::VectorXd::Zero(n);
-        // d_i = 2^{-round(0.5 log2 C_ii)}: nearest power of 2 to 1/sqrt(C_ii),
-        // so D C D has unit-order diagonal and D is exact in floating point.
-        const int k = -static_cast<int>(std::lround(0.5 * std::log2(cii)));
-        d(i) = std::ldexp(1.0, k);
-    }
-    const EigenMatrix B = d.asDiagonal() * C * d.asDiagonal();
-    Eigen::LLT<EigenMatrix> llt(B);
-    if (llt.info() != Eigen::Success) return Eigen::VectorXd::Zero(n);
-    Eigen::VectorXd alpha =
-        (d.array() * llt.solve((d.array() * y.array()).matrix()).array())
-            .matrix();
-    for (int it = 0; it < refine_steps; ++it) {
-        Eigen::VectorXd r(n);
-        for (Eigen::Index i = 0; i < n; ++i) {
-            CompAcc acc;
-            acc.add(y(i));
-            for (Eigen::Index j = 0; j < n; ++j) acc.add(-C(i, j) * alpha(j));
-            r(i) = acc.value();
-        }
-        alpha += (d.array() *
-                  llt.solve((d.array() * r.array()).matrix()).array())
-                     .matrix();
-    }
-    ok = true;
-    return alpha;
-}
-
 #ifdef GPR_LINALG_SCALAPACK
 struct PredictProfile {
     std::atomic<long long> nanos_total{0};
@@ -253,32 +193,6 @@ void GaussianProcessRegression::refreshPosteriorWeights(
 #else
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
-    // Conditioning recovery on the replicated-local path: re-solve alpha on the
-    // symmetrically-equilibrated kernel with one iterative-refinement step. The
-    // direct solve above carries the cond(K)~1e6 (pinned at the nugget floor)
-    // into a ~6-digit-cancelling alpha; equilibration + refinement recover the
-    // exact K^{-1}y, both bit-reproducible-preserving. Self-contained: it
-    // assembles the replicated kernel and builds its own local Eigen factor, so
-    // it is independent of the (possibly distributed) member factor L.
-    if (a.size() > 0 && R_matrix.rows() == a.size()) {
-        EigenMatrix C_local;
-        evaluateTrainingCovarianceMatrix(R_matrix, R_indices, C_local,
-                                         /*serial_per_rank=*/true);
-        if (C_local.rows() == y.size()) {
-            if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
-            if (use_correction_) {
-                const double K_sum = C_local.diagonal().sum();
-                const double m = static_cast<double>(C_local.rows());
-                const double denom = 1.0 / correction_eps_ - m * m;
-                if (std::abs(denom) > 1e-30)
-                    C_local.diagonal().array() += K_sum * K_sum / denom;
-            }
-            bool ok = false;
-            const Eigen::VectorXd alpha_eq =
-                equilibratedRefinedSolve(C_local, y, /*refine_steps=*/1, ok);
-            if (ok) a = permuteTrainingVector(alpha_eq);
-        }
-    }
 #endif
 }
 
