@@ -130,6 +130,35 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     const double hwy_c = -4. * lengtScale2_rec;
 #endif
 
+#ifdef USE_HIGHWAY
+    if (hwy_fast) {
+        // Precompute the per-row invr1 / deriv_x1, then accumulate the whole
+        // n1 x n2 block in ONE batched SIMD call -- amortizes the per-row
+        // cross-TU dispatch/call overhead (perf: per-row wrapper 3.5% > 2.0%
+        // AVX2 work).
+        thread_local std::vector<double> invr1_arr;
+        thread_local std::vector<double> deriv_x1_arr;
+        invr1_arr.resize(static_cast<size_t>(n1));
+        deriv_x1_arr.resize(static_cast<size_t>(n1));
+        for (Eigen::Index n = 0; n < n1; ++n) {
+            const double* p1j = x1_data + n * x1_cols + x1_off_j;
+            const double* p1i = x1_data + n * x1_cols + x1_off_i;
+            const double dx = p1j[0] - p1i[0];
+            const double dy = p1j[1] - p1i[1];
+            const double dz = p1j[2] - p1i[2];
+            const double invr1 = 1.0 / std::sqrt(dx * dx + dy * dy + dz * dz);
+            invr1_arr[static_cast<size_t>(n)] = invr1;
+            deriv_x1_arr[static_cast<size_t>(n)] =
+                (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
+        }
+        gpr::hwy_kernels::accumulate_gradient_blocks_batched(
+            d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
+            static_cast<int64_t>(n1), invr1_arr.data(), deriv_x1_arr.data(),
+            invr2.data(), deriv2.data(), hwy_c, static_cast<int64_t>(n2));
+        return;
+    }
+#endif
+
     for (Eigen::Index n = 0; n < n1; ++n) {
         const double* p1j = x1_data + n * x1_cols + x1_off_j;
         const double* p1i = x1_data + n * x1_cols + x1_off_i;
@@ -139,17 +168,6 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         const double r_ij_1 = std::sqrt(dx * dx + dy * dy + dz * dz);
         const double invr1 = 1.0 / r_ij_1;
         const double deriv_x1 = (p1i[dx1] - p1j[dx1]) * invr1 * invr1 * invr1;
-#ifdef USE_HIGHWAY
-        if (hwy_fast) {
-            gpr::hwy_kernels::accumulate_gradient_blocks(
-                d1_data ? d1_data + n * d_cols : nullptr,
-                d2_data ? d2_data + n * d_cols : nullptr,
-                d12_data ? d12_data + n * d_cols : nullptr, invr2.data(),
-                deriv2.data(), hwy_c, deriv_x1, invr1,
-                static_cast<int64_t>(n2));
-            continue;
-        }
-#endif
         for (Eigen::Index m = 0; m < n2; ++m) {
             double r_diff_rec = invr1 - invr2[m];
 

@@ -99,6 +99,67 @@ void AccumulateGradientBlocks(double* HWY_RESTRICT d1_row,
     }
 }
 
+// Batched variant: the same per-(n,m) accumulation, but the whole n1 x n2
+// block in ONE call so the cross-TU dispatch/call overhead (perf: the per-n
+// wrapper cost 3.5% > the 2.0% AVX2 work) is amortized over all rows. invr1 /
+// deriv_x1 are precomputed per-row arrays; d*_data are the block bases with
+// row stride d_cols (null => that field inactive). Bit-for-bit identical to
+// the per-row AccumulateGradientBlocks (same ops, same order).
+void AccumulateGradientBlocksBatched(
+    double* HWY_RESTRICT d1_data, double* HWY_RESTRICT d2_data,
+    double* HWY_RESTRICT d12_data, int64_t d_cols, int64_t n1,
+    const double* HWY_RESTRICT invr1_arr,
+    const double* HWY_RESTRICT deriv_x1_arr, const double* HWY_RESTRICT invr2,
+    const double* HWY_RESTRICT deriv2, double c, int64_t n2)
+{
+    const hn::ScalableTag<double> d;
+    const size_t N = hn::Lanes(d);
+    const auto v_c = hn::Set(d, c);
+
+    for (int64_t n = 0; n < n1; ++n) {
+        const double c1 = c * deriv_x1_arr[n];
+        const double invr1 = invr1_arr[n];
+        const auto v_c1 = hn::Set(d, c1);
+        const auto v_invr1 = hn::Set(d, invr1);
+        double* HWY_RESTRICT d1_row =
+            d1_data ? d1_data + n * d_cols : nullptr;
+        double* HWY_RESTRICT d2_row =
+            d2_data ? d2_data + n * d_cols : nullptr;
+        double* HWY_RESTRICT d12_row =
+            d12_data ? d12_data + n * d_cols : nullptr;
+
+        size_t m = 0;
+        for (; m + N <= static_cast<size_t>(n2); m += N) {
+            const auto v_invr2 = hn::LoadU(d, invr2 + m);
+            const auto v_rdiff = hn::Sub(v_invr1, v_invr2);
+            if (d1_row != nullptr) {
+                auto v = hn::LoadU(d, d1_row + m);
+                v = hn::Add(v, hn::Mul(v_c1, v_rdiff));
+                hn::StoreU(v, d, d1_row + m);
+            }
+            if (d12_row != nullptr) {
+                const auto v_deriv2 = hn::LoadU(d, deriv2 + m);
+                auto v = hn::LoadU(d, d12_row + m);
+                v = hn::Add(v, hn::Mul(v_c1, v_deriv2));
+                hn::StoreU(v, d, d12_row + m);
+            }
+            if (d2_row != nullptr) {
+                const auto v_deriv2 = hn::LoadU(d, deriv2 + m);
+                const auto v_negrdiff = hn::Neg(v_rdiff);
+                auto v = hn::LoadU(d, d2_row + m);
+                v = hn::Add(v, hn::Mul(hn::Mul(v_c, v_negrdiff), v_deriv2));
+                hn::StoreU(v, d, d2_row + m);
+            }
+        }
+        for (; m < static_cast<size_t>(n2); ++m) {
+            const double rdiff = invr1 - invr2[m];
+            if (d1_row != nullptr) d1_row[m] += c1 * rdiff;
+            if (d12_row != nullptr) d12_row[m] += c1 * deriv2[m];
+            if (d2_row != nullptr) d2_row[m] += (c * (-rdiff)) * deriv2[m];
+        }
+    }
+}
+
 }  // namespace HWY_NAMESPACE
 }  // namespace hwy_kernels
 }  // namespace gpr
@@ -109,6 +170,7 @@ namespace gpr {
 namespace hwy_kernels {
 
 HWY_EXPORT(AccumulateGradientBlocks);
+HWY_EXPORT(AccumulateGradientBlocksBatched);
 
 void accumulate_gradient_blocks(double* HWY_RESTRICT d1_row,
                                 double* HWY_RESTRICT d2_row,
@@ -119,6 +181,18 @@ void accumulate_gradient_blocks(double* HWY_RESTRICT d1_row,
 {
     HWY_DYNAMIC_DISPATCH(AccumulateGradientBlocks)
     (d1_row, d2_row, d12_row, invr2, deriv2, c, deriv_x1, invr1, count);
+}
+
+void accumulate_gradient_blocks_batched(
+    double* HWY_RESTRICT d1_data, double* HWY_RESTRICT d2_data,
+    double* HWY_RESTRICT d12_data, int64_t d_cols, int64_t n1,
+    const double* HWY_RESTRICT invr1_arr,
+    const double* HWY_RESTRICT deriv_x1_arr, const double* HWY_RESTRICT invr2,
+    const double* HWY_RESTRICT deriv2, double c, int64_t n2)
+{
+    HWY_DYNAMIC_DISPATCH(AccumulateGradientBlocksBatched)
+    (d1_data, d2_data, d12_data, d_cols, n1, invr1_arr, deriv_x1_arr, invr2,
+     deriv2, c, n2);
 }
 
 }  // namespace hwy_kernels
