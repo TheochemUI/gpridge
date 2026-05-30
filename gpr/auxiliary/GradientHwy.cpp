@@ -4,6 +4,8 @@
 
 #ifdef USE_HIGHWAY
 
+#define GPR_ALLOW_FMA 1  // tmp: FMA-on robustness test at nugget=1e-4 -- REVERT
+
 // Forbid fused multiply-add in this TU: the scalar gradient path is compiled
 // for the conda-forge -march=nocona baseline (no FMA), so a contracted FMA in
 // the AVX2/AVX-512 Highway targets would diverge from it. The NEB trajectory
