@@ -103,18 +103,30 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     // Field calls below (non-fused mul/add). The pairtype / partial-option
     // case stays on the scalar path.
 #ifdef USE_HIGHWAY
-    constexpr uint8_t kAllD = OptionsForGradCalculation::D1 |
+    // SIMD eligible whenever no per-pairtype scatter is requested (the
+    // pairtype path stays scalar). Any subset of D1/D2/D12 may be active --
+    // calculateDerivativesDiffDim invokes this one field at a time -- so the
+    // kernel takes nullable per-field rows. -march=nocona limits the scalar
+    // auto-vectorizer to SSE3; Highway dispatches AVX2/AVX-512 at runtime.
+    constexpr uint8_t kAnyD = OptionsForGradCalculation::D1 |
                               OptionsForGradCalculation::D2 |
                               OptionsForGradCalculation::D12;
     constexpr uint8_t kAnyPt = OptionsForGradCalculation::D1_pt |
                                OptionsForGradCalculation::D2_pt |
                                OptionsForGradCalculation::D12_pt;
-    const bool hwy_fast = (calc_options & kAllD) == kAllD &&
+    const bool hwy_fast = (calc_options & kAnyD) != 0 &&
                           (calc_options & kAnyPt) == 0 && n2 > 0;
-    double* const d1_data = hwy_fast ? derivatives.D1->data() : nullptr;
-    double* const d2_data = hwy_fast ? derivatives.D2->data() : nullptr;
-    double* const d12_data = hwy_fast ? derivatives.D12->data() : nullptr;
-    const Eigen::Index d_cols = hwy_fast ? derivatives.D1->cols() : 0;
+    const bool hwy_d1 = hwy_fast && (calc_options & OptionsForGradCalculation::D1);
+    const bool hwy_d2 = hwy_fast && (calc_options & OptionsForGradCalculation::D2);
+    const bool hwy_d12 =
+        hwy_fast && (calc_options & OptionsForGradCalculation::D12);
+    double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
+    double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
+    double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
+    const Eigen::Index d_cols =
+        hwy_d1 ? derivatives.D1->cols()
+               : (hwy_d2 ? derivatives.D2->cols()
+                         : (hwy_d12 ? derivatives.D12->cols() : 0));
     const double hwy_c = -4. * lengtScale2_rec;
 #endif
 
@@ -130,9 +142,11 @@ void Gradient::calculateGradientBetweenMovingAtoms(
 #ifdef USE_HIGHWAY
         if (hwy_fast) {
             gpr::hwy_kernels::accumulate_gradient_blocks(
-                d1_data + n * d_cols, d2_data + n * d_cols,
-                d12_data + n * d_cols, invr2.data(), deriv2.data(), hwy_c,
-                deriv_x1, invr1, static_cast<int64_t>(n2));
+                d1_data ? d1_data + n * d_cols : nullptr,
+                d2_data ? d2_data + n * d_cols : nullptr,
+                d12_data ? d12_data + n * d_cols : nullptr, invr2.data(),
+                deriv2.data(), hwy_c, deriv_x1, invr1,
+                static_cast<int64_t>(n2));
             continue;
         }
 #endif
