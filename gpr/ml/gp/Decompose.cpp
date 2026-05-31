@@ -30,37 +30,54 @@
 
 namespace gpr {
 
+/**
+ * @brief Build the HS-SVD stable basis (#87) from the real training set.
+ *
+ * Maps the production SexpatCF gradient-enhanced kernel onto the StableBasisND
+ * Mercer/eigen-form, proven equivalent in scripts/derive_hssvd_sexpat_equiv.py.
+ *
+ * The covariance input @p x is the repetitive-coordinate matrix produced by
+ * AuxiliaryFunctionality::assembleMatrixOfRepetitiveCoordinates(R, x, ind) from
+ * the training positions R (N_im configs x D_cart Cartesian DOF). Its layout is
+ * BLOCK-major:
+ *   - shape: (N_im * (D_cart + 1)) rows x (D_cart + 1) columns;
+ *   - block b (rows b*N_im .. (b+1)*N_im-1) holds all N_im positions again;
+ *     block 0 is the energy observations, blocks 1..D_cart the gradient
+ *     components;
+ *   - columns 0..D_cart-1 are the position; the LAST column (index D_cart) is
+ *     the constant derivative index b, NOT a coordinate.
+ * Hence the unique training configs are rows 0..N_im-1 (block 0), and a config
+ * position is x.block(i, 0, 1, D_cart) -- the head, dropping the index column.
+ *
+ * For each config we form the inverse-distance descriptors q and Jacobian
+ * dq/dx (InverseDistanceDescriptor::computeWithJacobian), map the per-pairtype
+ * SexpatCF length scales to per-descriptor shapes eps_k = 1/(sqrt(2) l_k) (so
+ * exp(-0.5 (1/l_k^2) d^2) == exp(-eps_k^2 d^2)), and call factorizeGPCartesian
+ * with overall_scale = magnSigma2. Sets hssvd_basis_valid_ on success; returns
+ * false (leaving it invalid, caller falls back to Cholesky) on any shape or
+ * configuration mismatch.
+ */
 bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     (void)x_ind;
     hssvd_basis_valid_ = false;
     if (sexpat_cov_func == nullptr) return false;
-    const Eigen::Index D = x.cols();  // Cartesian comps per config
-    if (D <= 0) return false;
-    const Eigen::Index repeat = D + 1;  // 1 energy + D gradient rows per config
-    if (x.rows() % repeat != 0) {
-        std::fprintf(stderr,
-                     "[hssvd] guard: x.rows()=%lld not divisible by D+1=%lld\n",
-                     static_cast<long long>(x.rows()),
-                     static_cast<long long>(repeat));
-        return false;
-    }
-    const Eigen::Index M = x.rows() / repeat;
-    if (M <= 0) return false;
+    // x has D_cart+1 columns (position + derivative-index column); the last
+    // column is the index, so the Cartesian DOF per config is one fewer.
+    const Eigen::Index D_cart = x.cols() - 1;
+    if (D_cart <= 0) return false;
+    const Eigen::Index repeat = D_cart + 1;  // energy block + D_cart grad blocks
+    if (x.rows() % repeat != 0) return false;
+    const Eigen::Index N_im = x.rows() / repeat;  // unique training configs
+    if (N_im <= 0) return false;
 
-    // Per-descriptor shape eps_k = 1/(sqrt(2) lengthScale[pairtype_k]): the
-    // SexpatCF kernel exp(-0.5 (1/l^2) d^2) equals exp(-eps^2 d^2).
+    // Per-descriptor shape eps_k from the per-pairtype length scale.
     const std::vector<int> feat_pt =
         InverseDistanceDescriptor::featurePairtypes(atoms_config);
     const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
     const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
     if (dfeat <= 0) return false;
-    std::fprintf(stderr,
-                 "[hssvd] dims: M=%lld D=%lld dfeat=%lld n_pt=%lld\n",
-                 static_cast<long long>(M), static_cast<long long>(D),
-                 static_cast<long long>(dfeat),
-                 static_cast<long long>(ls.size()));
     Eigen::VectorXd eps(dfeat);
     for (Eigen::Index k = 0; k < dfeat; ++k) {
         const int pt = feat_pt[static_cast<std::size_t>(k)];
@@ -70,36 +87,30 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         eps(k) = 1.0 / (std::sqrt(2.0) * l);
     }
 
-    // Inverse-distance descriptors q and Jacobian dq/dx per config (the
-    // energy-observation rows sit at i*repeat).
-    Eigen::MatrixXd Q(M, dfeat);
-    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(M));
-    for (Eigen::Index i = 0; i < M; ++i) {
-        Coord xr = x.row(i * repeat);  // (1 x D)
+    // Descriptors q and Jacobian dq/dx per config. Block 0 (rows 0..N_im-1)
+    // holds the positions; the position is the first D_cart columns (the last
+    // column is the derivative index, dropped via .head(D_cart)).
+    Eigen::MatrixXd Q(N_im, dfeat);
+    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(N_im));
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        Coord xr = x.block(i, 0, 1, D_cart);  // (1 x D_cart) position
         Eigen::VectorXd q;
         EigenMatrix J;
         InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
-        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D) {
-            std::fprintf(stderr,
-                         "[hssvd] guard: descriptor/jacobian shape q=%lld "
-                         "J=%lldx%lld vs dfeat=%lld D=%lld\n",
-                         static_cast<long long>(q.size()),
-                         static_cast<long long>(J.rows()),
-                         static_cast<long long>(J.cols()),
-                         static_cast<long long>(dfeat),
-                         static_cast<long long>(D));
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart)
             return false;
-        }
         Q.row(i) = q.transpose();
         jac[static_cast<std::size_t>(i)] = J;
     }
 
     // alpha (Gaussian-weight scale) and max_degree are O(1) Mercer-expansion
     // knobs (validated in StableBasisNDTest); graded truncation above the obs
-    // count. overall_scale = magnSigma2.
+    // count. overall_scale = magnSigma2. component_major matches the GP's
+    // [E ; G column-major] target / a_unpermuted layout.
     const double magn = sexpat_cov_func->getMagnSigma2();
     hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
-                                      /*max_degree=*/24, jac);
+                                      /*max_degree=*/24, jac,
+                                      /*component_major=*/true);
     hssvd_basis_valid_ = true;
     return true;
 }

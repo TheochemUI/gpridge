@@ -106,18 +106,27 @@ public:
     // observations are CARTESIAN forces, not descriptor-space gradients. The
     // separable SE kernel K = overall_scale * prod_k exp(-eps_k^2 (q_k-q'_k)^2)
     // over the inverse-distance descriptors q matches SexpatCF exactly
-    // (eps_k = 1/(sqrt(2) l_pairtype(k)), overall_scale = magnSigma2). The
-    // energy design row is Phi(q_i) diag(sqrt(lambda)); a Cartesian-force row
-    // (config i, component c) is the descriptor-gradient feature contracted
-    // with the descriptor Jacobian column:
+    // (eps_k = 1/(sqrt(2) l_pairtype(k)), overall_scale = magnSigma2; proven in
+    // scripts/derive_hssvd_sexpat_equiv.py). The energy design row is
+    // Phi(q_i) diag(sqrt(lambda)); a Cartesian-force row (config i, component c)
+    // is the descriptor-gradient feature contracted with the descriptor
+    // Jacobian column:
     //   sum_k (d/dq_k Phi(q_i)) sqrt(lambda) * J_i(k, c),   J_i = dq/dx.
-    // Observation order matches the GP's [E ; per-config Cartesian-grad] target
-    // layout: M energy rows, then for each config its jacobians[i].cols()
-    // gradient rows. X = descriptor matrix (M x d); jacobians[i] = (d x C_i).
+    // X = descriptor matrix (M x d); jacobians[i] = (d x C_i).
+    //
+    // Gradient-row order:
+    //   component_major=false (default): M energy rows, then per config its
+    //     C_i gradient rows -- [E ; (G_0 of cfg0..), (G_1 of cfg0..), ...].
+    //   component_major=true: M energy rows, then per component across all
+    //     configs -- [E ; G_{*,0} ; G_{*,1} ; ...], matching the production GP
+    //     target (assembleVectorFromEnergyAndGradient ships G column-major) and
+    //     the a_unpermuted layout. Requires every jacobians[i] to share the
+    //     same column count C.
     void factorizeGPCartesian(const Eigen::MatrixXd& X,
                               const Eigen::VectorXd& eps, double alpha,
                               double overall_scale, int max_degree,
                               const std::vector<Eigen::MatrixXd>& jacobians,
+                              bool component_major = false,
                               double sv_rtol = 1e-13);
 
     // Least-squares solve Psi b = y (column-pivoted Householder QR; the
