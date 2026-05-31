@@ -32,6 +32,8 @@
 
 #include <Eigen/Core>
 
+#include <vector>
+
 namespace gpr {
 
 // 1D HS-SVD stable basis for K(x,z) = exp(-eps^2 (x-z)^2). The d-dimensional
@@ -76,6 +78,73 @@ private:
     Eigen::VectorXd sqrt_lam_;  // sqrt(lambda_n), length N
     Eigen::MatrixXd W_;             // V S^{-1}, N x rank
     Eigen::MatrixXd Psi_X_;         // A(X) W, M x rank (= U[:, kept])
+};
+
+// d-dimensional, GRADIENT-ENHANCED HS-SVD stable basis for the separable SE
+// kernel K(x,z) = prod_k exp(-eps_k^2 (x_k - z_k)^2) over d descriptor
+// dimensions (per-dimension shape eps_k = the per-pairtype length scale of
+// SexpatCF). The Mercer pair is the tensor product of the 1D pairs; gradient
+// observations contribute design rows d/dx_j Phi_alpha(x) sqrt(lambda_alpha)
+// stacked with the energy rows Phi_alpha(x) sqrt(lambda_alpha), so the SAME
+// thin-SVD stable basis conditions the whole [[K_EE,K_Eg],[K_gE,K_gg]] system.
+// Validated in scripts/hssvd_gradient_prototype.py (cond 6.4e13 -> 1.0,
+// off-node energy 1.5e-6 / gradient 4.4e-6) and symbolically in
+// scripts/derive_hssvd_gradient.py (A_full A_full^T == K_full to 2.2e-16).
+class StableBasisND {
+public:
+    // Factorize on training points X (M x d). eps = per-dimension shape (length
+    // d); alpha = Gaussian-weight global scale (O(1)); max_degree = graded
+    // total-degree truncation of the tensor multi-index set (|alpha| <=
+    // max_degree); gradient_enhanced stacks the d gradient rows per point;
+    // sv_rtol drops the Mercer tail. Observation order: M energy rows, then for
+    // each point its d gradient-component rows (matches a [E ; G] target).
+    void factorize(const Eigen::MatrixXd& X, const Eigen::VectorXd& eps,
+                   double alpha, int max_degree, bool gradient_enhanced,
+                   double sv_rtol = 1e-13);
+
+    // Least-squares solve Psi b = y (column-pivoted Householder QR; the
+    // orthonormality shortcut loses the threshold mode in float64 -- see
+    // StableBasis1D::solve). y length = M (energy-only) or M*(1+d) (enhanced).
+    Eigen::VectorXd solve(const Eigen::VectorXd& y) const;
+
+    // Predict energy s(x*) and gradient grad s(x*) at new points Xstar (m x d).
+    Eigen::VectorXd predictEnergy(const Eigen::MatrixXd& Xstar,
+                                  const Eigen::VectorXd& b) const;
+    Eigen::MatrixXd predictGradient(const Eigen::MatrixXd& Xstar,
+                                    const Eigen::VectorXd& b) const;
+
+    double conditionNumber() const;  // cond(Psi); ~1 when stable
+    int rank() const { return rank_; }
+    int numBasis() const { return static_cast<int>(midx_.rows()); }
+
+private:
+    // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
+    // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
+    // scaled Hermite recurrence (avoids 2^n n! overflow).
+    void eigen1d(double xk, int dim, Eigen::VectorXd& val,
+                 Eigen::VectorXd& deriv) const;
+    // Tensor eigenfunctions Phi (m x N) and, if want_grad, per-dimension
+    // gradients dPhi[j] (m x N) for all points X over the multi-index set.
+    void eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
+                     Eigen::MatrixXd& Phi,
+                     std::vector<Eigen::MatrixXd>& dPhi) const;
+    // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
+    void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
+                  std::vector<Eigen::MatrixXd>& A_g) const;
+
+    int dim_ = 0;
+    int M_ = 0;
+    int max_degree_ = 0;
+    int rank_ = 0;
+    bool gradient_enhanced_ = false;
+    double alpha_ = 1.0;
+    Eigen::VectorXd eps_;     // per-dim shape, length d
+    Eigen::VectorXd beta_;    // per-dim beta_k
+    Eigen::VectorXd delta2_;  // per-dim delta_k^2
+    Eigen::MatrixXi midx_;    // N x d graded multi-indices
+    Eigen::VectorXd sqrt_lam_;  // sqrt(lambda_alpha), length N
+    Eigen::MatrixXd W_;       // V S^{-1}, N x rank
+    Eigen::MatrixXd Psi_;     // A_full W, nobs x rank (= U[:, kept])
 };
 
 }  // namespace gpr
