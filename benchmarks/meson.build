@@ -35,3 +35,14 @@ executable(
     link_language: 'cpp',
     install: false,
 )
+
+# HS-SVD vs Cholesky GP-solve A/B (own main, no google-benchmark): deterministic
+# under callgrind/cachegrind. argv: chol|hssvd reps [n].
+executable(
+    'bench_hssvd_solve',
+    'bench_hssvd_solve.cpp',
+    dependencies: [gpr_optim_deps, gpr_optim_dep],
+    cpp_args: gpr_optim_args,
+    link_language: 'cpp',
+    install: false,
+)
