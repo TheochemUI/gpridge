@@ -281,6 +281,31 @@ test(
     env: test_env,
 )
 
+# HS-SVD stable-basis gates (#87). These carry their OWN main() (return 0 on
+# pass, 1 on fail) rather than gtest, so they use gpr_optim_deps -- NOT test_deps
+# -- to avoid linking a second gtest_main. StableBasisNDTest pins the
+# production-regime kernel match (standardized descriptors reproduce the SE
+# kernel that the raw large-eps expansion under-resolves).
+foreach sb_test : [
+    ['test_stable_basis', files('gpr/ml/gp/StableBasisTest.cpp')],
+    ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
+]
+    test(
+        sb_test.get(0),
+        executable(
+            sb_test.get(0),
+            sources: [sb_test.get(1)],
+            dependencies: gpr_optim_deps,
+            include_directories: gpr_optim_incdirs,
+            link_with: libgpr_optim,
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+endforeach
+
 if get_option('use_chemfiles')
     test(
         'test_chemfiles',
