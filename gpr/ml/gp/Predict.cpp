@@ -98,6 +98,28 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
         const Eigen::VectorXd alpha_nat =
             hssvd_basis_.solveNoisy(y, jitter_sigma2);
+        // One-shot diagnostic: compare the eigen-form alpha against the
+        // Cholesky alpha (natural order) to localise any ordering/scale/sign
+        // mismatch before the eigen-form drives the forces.
+        static bool hssvd_alpha_dbg = false;
+        if (!hssvd_alpha_dbg && L.rows() == y.size()) {
+            hssvd_alpha_dbg = true;
+            calculateMeanPrediction(y);       // b = L^{-1} y_perm
+            calculatePosteriorMeanPrediction();  // a = L^{-T} b (permuted)
+            const Eigen::VectorXd a_chol_nat =
+                hasTrainingPermutation()
+                    ? gpr::unpermuteVector(a, training_permutation_)
+                    : a;
+            const Eigen::VectorXd d = a_chol_nat - alpha_nat;
+            std::fprintf(stderr,
+                         "[hssvd-alpha] n=%lld ||chol||=%.4e ||hssvd||=%.4e "
+                         "maxdiff=%.4e jitter=%.2e | chol[0:3]=%.4e,%.4e,%.4e "
+                         "hssvd[0:3]=%.4e,%.4e,%.4e\n",
+                         static_cast<long long>(y.size()), a_chol_nat.norm(),
+                         alpha_nat.norm(), d.cwiseAbs().maxCoeff(), jitter_sigma2,
+                         a_chol_nat(0), a_chol_nat(1), a_chol_nat(2),
+                         alpha_nat(0), alpha_nat(1), alpha_nat(2));
+        }
         a = hasTrainingPermutation()
                 ? permuteTrainingVector(alpha_nat)
                 : alpha_nat;
