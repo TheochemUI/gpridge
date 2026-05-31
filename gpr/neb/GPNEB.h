@@ -188,6 +188,9 @@ struct GPNEBConfig {
     bool use_psis_deterministic = true;
     bool use_delta_method = false;
     int rff_features = 0;
+    // Hutchinson stochastic-trace probes for the hyperparameter gradient
+    // (0 = exact dense-inverse trace). Routed to the GP via applyConfigToGP.
+    int hutch_num_probes = 0;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
