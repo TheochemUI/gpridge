@@ -281,21 +281,39 @@ test(
     env: test_env,
 )
 
-# HS-SVD stable-basis gates (#87). These carry their OWN main() (return 0 on
-# pass, 1 on fail) rather than gtest, so they use gpr_optim_deps -- NOT test_deps
-# -- to avoid linking a second gtest_main. StableBasisNDTest pins the
-# production-regime kernel match (standardized descriptors reproduce the SE
-# kernel that the raw large-eps expansion under-resolves).
-foreach sb_test : [
-    ['test_stable_basis', files('gpr/ml/gp/StableBasisTest.cpp')],
-    ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
-]
+# HS-SVD 1D core gate (#84): carries its OWN main() (return 0/1), so it uses
+# gpr_optim_deps -- NOT test_deps -- to avoid linking a second gtest_main.
+test(
+    'test_stable_basis',
+    executable(
+        'test_stable_basis',
+        sources: [files('gpr/ml/gp/StableBasisTest.cpp')],
+        dependencies: gpr_optim_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    ),
+    workdir: meson.project_source_root(),
+    env: test_env,
+)
+
+# HS-SVD ND gates (#87/#88): Catch2 (Catch2WithMain provides main); pins the
+# production-regime kernel match (eps = 1/l + descriptor standardization) and
+# the randomized range finder reproducing the dense SVD factor.
+catch2_dep = dependency(
+    'Catch2',
+    method: 'cmake',
+    modules: ['Catch2::Catch2WithMain'],
+    required: false,
+)
+if catch2_dep.found()
     test(
-        sb_test.get(0),
+        'test_stable_basis_nd',
         executable(
-            sb_test.get(0),
-            sources: [sb_test.get(1)],
-            dependencies: gpr_optim_deps,
+            'test_stable_basis_nd',
+            sources: [files('gpr/ml/gp/StableBasisNDTest.cpp')],
+            dependencies: [gpr_optim_deps, catch2_dep],
             include_directories: gpr_optim_incdirs,
             link_with: libgpr_optim,
             cpp_args: test_args,
@@ -304,7 +322,7 @@ foreach sb_test : [
         workdir: meson.project_source_root(),
         env: test_env,
     )
-endforeach
+endif
 
 if get_option('use_chemfiles')
     test(

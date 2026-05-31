@@ -1,17 +1,19 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Theochem @ Haskoli Islands
 //
-// C++ validation of the gradient-enhanced, d-dimensional HS-SVD stable basis
-// StableBasisND: mirrors scripts/hssvd_gradient_prototype.py. cond(K_full) of
-// the direct gradient-enhanced kernel [[K_EE,K_Eg],[K_gE,K_gg]] collapses to
-// O(1) under the stable basis, while the interpolant reproduces a smooth
-// target's energy AND gradient off-node. Standalone (no gtest).
+// Catch2 validation of the gradient-enhanced, d-dimensional HS-SVD stable basis
+// StableBasisND (mirrors scripts/hssvd_gradient_prototype.py). Covers: cond
+// collapse + off-node interpolation, the noisy-GP eigen-form vs a direct
+// (K+sigma2 I) reference, the production Cartesian-force builder, the
+// production-regime kernel match (descriptor standardization + eps = 1/l), and
+// the randomized range finder (HMT) reproducing the dense factor.
 
 #include "gpr/ml/gp/StableBasis.h"
 
+#include <catch2/catch_test_macros.hpp>
+
 #include <Eigen/Dense>
 #include <cmath>
-#include <cstdio>
 #include <random>
 #include <vector>
 
@@ -48,8 +50,8 @@ Eigen::MatrixXd directKernelFull(const Eigen::MatrixXd& X)
         const double kij = std::exp(-EPS * EPS * d.squaredNorm());
         K(i, k) = kij;  // EE
         for (int b = 0; b < DIM; ++b) {
-            K(i, n + k * DIM + b) = 2.0 * EPS * EPS * d(b) * kij;       // Eg
-            K(n + i * DIM + b, k) = -2.0 * EPS * EPS * d(b) * kij;      // gE
+            K(i, n + k * DIM + b) = 2.0 * EPS * EPS * d(b) * kij;   // Eg
+            K(n + i * DIM + b, k) = -2.0 * EPS * EPS * d(b) * kij;  // gE
         }
         for (int a = 0; a < DIM; ++a)
             for (int b = 0; b < DIM; ++b)
@@ -62,8 +64,8 @@ Eigen::MatrixXd directKernelFull(const Eigen::MatrixXd& X)
     return K;
 }
 
-// Cross-covariance k*(x*, obs) for ENERGY prediction: energy-energy K(x*,x_k)
-// and energy-grad d/dz_b K(x*,x_k), blocked [E | per-point grad] like y.
+// Cross-covariance k*(x*, obs) for ENERGY prediction, blocked [E | per-point
+// grad] like y.
 Eigen::MatrixXd kstarEnergy(const Eigen::MatrixXd& Xstar,
                             const Eigen::MatrixXd& X)
 {
@@ -95,24 +97,137 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
         }
     return X;
 }
+}  // namespace
 
-// Production-regime kernel match. The benign EPS=0.5 / O(1)-data case above
-// hides a failure mode: production descriptors are OFFSET inverse distances with
-// a SMALL per-feature std, so the kernel length scale l_k = std(q_k) is small
-// and eps_k = 1/(sqrt(2) l_k) is LARGE. Feeding the raw, un-centered q with that
-// large eps places the data many eps-lengths from the Hermite-Mercer origin, so
-// the graded-degree truncation under-resolves the series and A A^T no longer
-// equals the SE kernel. The kernel value exp(-0.5 sum((q-q')/l)^2) is invariant
-// under standardizing q~ = (q - mean)/l with the UNIT shape eps~ = 1/sqrt(2),
-// which restores the convergent regime. factorizeStableBasisFromTraining must
-// standardize for exactly this reason; this test pins the property.
-bool productionRegimeKernelMatch()
+TEST_CASE("StableBasisND: cond collapse + off-node interpolation + noisy GP",
+          "[hssvd][nd]")
 {
+    std::mt19937 rng(0);
+    const Eigen::MatrixXd X = jitteredGrid(6, -1.8, 1.8, 0.12, rng);  // M=36
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    const Eigen::MatrixXd K = directKernelFull(X);
+    Eigen::JacobiSVD<Eigen::MatrixXd> ksvd(K);
+    const double condK =
+        ksvd.singularValues()(0) /
+        ksvd.singularValues()(ksvd.singularValues().size() - 1);
+
+    gpr::StableBasisND sb;
+    Eigen::VectorXd eps = Eigen::VectorXd::Constant(DIM, EPS);
+    sb.factorize(X, eps, ALPHA, /*max_degree=*/22, /*gradient_enhanced=*/true);
+    const double condPsi = sb.conditionNumber();
+    const Eigen::VectorXd b = sb.solve(y);
+
+    const Eigen::MatrixXd Xt = jitteredGrid(9, -1.6, 1.6, 0.0, rng);
+    Eigen::VectorXd ft;
+    Eigen::MatrixXd gt;
+    target(Xt, ft, gt);
+
+    SECTION("conditioning + off-node accuracy")
+    {
+        const double e_err = (sb.predictEnergy(Xt, b) - ft).cwiseAbs().maxCoeff();
+        const double g_err =
+            (sb.predictGradient(Xt, b) - gt).cwiseAbs().maxCoeff();
+        const Eigen::VectorXd e_tr = sb.predictEnergy(X, b);
+        const Eigen::MatrixXd g_tr = sb.predictGradient(X, b);
+        const double train_rmse =
+            std::sqrt(((e_tr - f).squaredNorm() + (g_tr - g).squaredNorm()) /
+                      (M * (1 + DIM)));
+        INFO("cond(K)=" << condK << " cond(Psi)=" << condPsi
+                        << " e_err=" << e_err << " g_err=" << g_err
+                        << " train_rmse=" << train_rmse);
+        CHECK(condPsi < condK / 1e6);  // O(1) vs the ill-conditioned direct K
+        CHECK(e_err < 1e-4);
+        CHECK(g_err < 1e-4);
+        CHECK(train_rmse < 1e-7);
+    }
+
+    SECTION("noisy-GP eigen-form vs direct (K + sigma2 I)")
+    {
+        const double sigma2 = 1e-4;
+        Eigen::MatrixXd Kreg = K;
+        Kreg.diagonal().array() += sigma2;
+        const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+        const Eigen::VectorXd alpha_ref = ldlt.solve(y);
+
+        const double alpha_err =
+            (sb.solveNoisy(y, sigma2) - alpha_ref).cwiseAbs().maxCoeff();
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Kreg);
+        const double logdet_err = std::abs(
+            sb.logDetNoisy(sigma2) - es.eigenvalues().array().log().sum());
+
+        const Eigen::MatrixXd Ks = kstarEnergy(Xt, X);
+        const double mu_err =
+            (sb.posteriorMeanEnergy(Xt, sb.solveNoisy(y, sigma2)) -
+             Ks * alpha_ref)
+                .cwiseAbs()
+                .maxCoeff();
+        const Eigen::MatrixXd KinvKs = ldlt.solve(Ks.transpose());
+        Eigen::VectorXd var_ref(Xt.rows());
+        for (Eigen::Index i = 0; i < Xt.rows(); ++i)
+            var_ref(i) = 1.0 - Ks.row(i).dot(KinvKs.col(i));
+        const double var_err =
+            (sb.posteriorVarianceEnergy(Xt, sigma2) - var_ref)
+                .cwiseAbs()
+                .maxCoeff();
+        INFO("alpha_err=" << alpha_err << " logdet_err=" << logdet_err
+                          << " mu_err=" << mu_err << " var_err=" << var_err);
+        CHECK(alpha_err < 1e-6);
+        CHECK(logdet_err < 1e-6);
+        CHECK(mu_err < 1e-7);
+        CHECK(var_err < 1e-7);
+    }
+
+    SECTION("factorizeGPCartesian (identity Jacobians) reproduces the solve")
+    {
+        const double sigma2 = 1e-4;
+        Eigen::MatrixXd Kreg = K;
+        Kreg.diagonal().array() += sigma2;
+        const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+        const Eigen::VectorXd alpha_ref = ldlt.solve(y);
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Kreg);
+        const double logdet_ref = es.eigenvalues().array().log().sum();
+
+        std::vector<Eigen::MatrixXd> jac(M, Eigen::MatrixXd::Identity(DIM, DIM));
+        gpr::StableBasisND sbc;
+        sbc.factorizeGPCartesian(X, eps, ALPHA, /*overall_scale=*/1.0,
+                                 /*max_degree=*/22, jac);
+        const double alphaC_err =
+            (sbc.solveNoisy(y, sigma2) - alpha_ref).cwiseAbs().maxCoeff();
+        const double logdetC_err =
+            std::abs(sbc.logDetNoisy(sigma2) - logdet_ref);
+        INFO("cond(Psi_cart)=" << sbc.conditionNumber()
+                               << " alphaC_err=" << alphaC_err
+                               << " logdetC_err=" << logdetC_err);
+        CHECK(sbc.conditionNumber() < 10.0);
+        CHECK(alphaC_err < 1e-6);
+        CHECK(logdetC_err < 1e-6);
+    }
+}
+
+TEST_CASE("StableBasisND: production-regime kernel match (eps = 1/l)",
+          "[hssvd][kernel]")
+{
+    // Production descriptors are OFFSET inverse distances with a SMALL
+    // per-feature std, so the length scale l_k = std(q_k) is small and the
+    // Mercer shape eps_k = 1/l_k is large -- raw, un-centered q sits many
+    // eps-lengths from the Hermite-Mercer origin and the graded-degree-24
+    // expansion under-resolves the kernel. Standardizing q~ = (q-mean)/l with
+    // the UNIT shape eps~ = 1 gives the IDENTICAL kernel value in the
+    // convergent regime. (SexpatCF uses two_inv_l2 = 2/l^2 inside
+    // exp(-0.5 dist_sq) -> kernel exp(-(1/l^2) dq^2), so eps = 1/l.)
     const int d = 3, n = 10;
     std::mt19937 rng(7);
     std::normal_distribution<double> nd(0.0, 1.0);
-    const double mu[3] = {0.62, 0.48, 0.35};  // inverse-distance-like offsets
-    const double sd[3] = {0.15, 0.10, 0.22};  // small spreads -> large eps
+    const double mu[3] = {0.62, 0.48, 0.35};
+    const double sd[3] = {0.15, 0.10, 0.22};
     Eigen::MatrixXd Q(n, d);
     for (int i = 0; i < n; ++i)
         for (int k = 0; k < d; ++k) Q(i, k) = mu[k] + sd[k] * nd(rng);
@@ -122,10 +237,7 @@ bool productionRegimeKernelMatch()
         mean(k) = Q.col(k).mean();
         l(k) = std::sqrt((Q.col(k).array() - mean(k)).square().sum() / n);
     }
-    const double magn = 1.7;  // overall_scale (magnSigma2)
-    // Production SexpatCF convention (SexpatCF.cpp: two_inv_l2 = 2/l^2 inside
-    // exp(-0.5 dist_sq)) -> K = magn * prod_k exp(-(1/l_k^2) (q_k - q'_k)^2);
-    // the shape is eps_k = 1/l_k (NOT 1/(sqrt(2) l_k)).
+    const double magn = 1.7;
     Eigen::MatrixXd Kref(n, n);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j) {
@@ -139,19 +251,16 @@ bool productionRegimeKernelMatch()
 
     std::vector<Eigen::MatrixXd> jac(n, Eigen::MatrixXd::Identity(d, d));
     auto eeRelErr = [&](const gpr::StableBasisND& sb) {
-        const Eigen::MatrixXd Kee =
-            sb.reconstructKernel(false).topLeftCorner(n, n);
-        return (Kee - Kref).norm() / (Kref.norm() + 1e-300);
+        return (sb.reconstructKernel(false).topLeftCorner(n, n) - Kref).norm() /
+               (Kref.norm() + 1e-300);
     };
 
-    // Raw (current production descriptors): eps = 1/l, un-centered Q.
     Eigen::VectorXd eps_raw(d);
     for (int k = 0; k < d; ++k) eps_raw(k) = 1.0 / l(k);
     gpr::StableBasisND raw;
     raw.factorizeGPCartesian(Q, eps_raw, ALPHA, magn, /*max_degree=*/24, jac);
     const double raw_err = eeRelErr(raw);
 
-    // Standardized (the fix): q~ = (q-mean)/l, unit shape eps~ = 1.
     Eigen::MatrixXd Qs(n, d);
     for (int i = 0; i < n; ++i)
         for (int k = 0; k < d; ++k) Qs(i, k) = (Q(i, k) - mean(k)) / l(k);
@@ -160,32 +269,28 @@ bool productionRegimeKernelMatch()
     norm.factorizeGPCartesian(Qs, eps_unit, ALPHA, magn, /*max_degree=*/24, jac);
     const double std_err = eeRelErr(norm);
 
-    std::printf("--- production-regime EE kernel match (d=%d n=%d) ---\n", d, n);
-    std::printf("raw  eps=1/l, uncentered         : EE relErr = %.3e\n", raw_err);
-    std::printf("std  centered + unit eps         : EE relErr = %.3e\n", std_err);
-    // The standardized path MUST reproduce the analytic SE kernel; the raw path
-    // demonstrates the under-resolved regime the fix avoids. The bound is the
-    // graded-degree-24 Hermite-Mercer convergence floor for this spread (~1e-7;
-    // tighter real-descriptor spreads reach ~1e-10), still six orders below the
-    // raw path's mismatch so it fails for ANY wrong kernel shape/descriptor.
-    return std_err < 1e-6 && raw_err > 1e-3;
+    INFO("raw (eps=1/l, uncentered) EE relErr=" << raw_err
+         << "  std (centered, eps=1) EE relErr=" << std_err);
+    // Standardized path reproduces the analytic SE kernel to the degree-24
+    // Mercer floor for this spread (~1e-7); the raw path is orders worse.
+    CHECK(std_err < 1e-6);
+    CHECK(raw_err > 1e-3);
 }
 
-// Randomized range finder (HMT) must reproduce the deterministic BDCSVD factor:
-// same training kernel K = Psi diag(Sr^2) Psi^T and same noisy-GP alpha =
-// (K+sigma2 I)^{-1} y, to the truncation tolerance, WITHOUT forming A A^T. Uses
-// the gradient-enhanced production design (factorizeGPCartesian) at a sketch
-// size above the numerical rank.
-bool randomizedMatchesDeterministic()
+TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
+          "[hssvd][randomized]")
 {
-    const int d = 3, n = 24;  // nobs = n*(1+d) = 96, as in the cachegrind A/B
+    // HMT randomized range finder must reproduce the dense BDCSVD factor: same
+    // training kernel K = Psi diag(Sr^2) Psi^T and same noisy-GP alpha, to the
+    // truncation tolerance, WITHOUT forming A A^T (cond(Psi) stays O(1)).
+    const int d = 3, n = 24;  // nobs = n*(1+d) = 96
     std::mt19937 rng(11);
     std::normal_distribution<double> nd(0.0, 1.0);
     Eigen::MatrixXd X(n, d);
     for (int i = 0; i < n; ++i)
-        for (int k = 0; k < d; ++k) X(i, k) = nd(rng);  // standardized inputs
-    const std::vector<Eigen::MatrixXd> jac(
-        n, Eigen::MatrixXd::Identity(d, d));
+        for (int k = 0; k < d; ++k) X(i, k) = nd(rng);
+    const std::vector<Eigen::MatrixXd> jac(n,
+                                           Eigen::MatrixXd::Identity(d, d));
     const Eigen::VectorXd eps = Eigen::VectorXd::Constant(d, 1.0);
     const double magn = 1.7;
     Eigen::VectorXd y(n * (1 + d));
@@ -199,139 +304,18 @@ bool randomizedMatchesDeterministic()
     rnd.factorizeGPCartesian(X, eps, 1.0, magn, 24, jac, true, 1e-13,
                              /*sketch_size=*/64, /*n_power_iter=*/2);
 
-    const Eigen::MatrixXd Kd = det.reconstructKernel(false);
-    const Eigen::MatrixXd Kr = rnd.reconstructKernel(false);
-    const double kerr = (Kr - Kd).norm() / (Kd.norm() + 1e-300);
+    const double kerr =
+        (rnd.reconstructKernel(false) - det.reconstructKernel(false)).norm() /
+        (det.reconstructKernel(false).norm() + 1e-300);
     const Eigen::VectorXd ad = det.solveNoisy(y, sigma2);
-    const Eigen::VectorXd ar = rnd.solveNoisy(y, sigma2);
-    const double aerr = (ar - ad).cwiseAbs().maxCoeff() / (ad.norm() + 1e-300);
-    const double condr = rnd.conditionNumber();
+    const double aerr =
+        (rnd.solveNoisy(y, sigma2) - ad).cwiseAbs().maxCoeff() /
+        (ad.norm() + 1e-300);
 
-    std::printf("--- randomized vs deterministic (HMT range finder) ---\n");
-    std::printf("rank det=%d rand=%d  cond(Psi_rand)=%.6f\n", det.rank(),
-                rnd.rank(), condr);
-    std::printf("relErr(K_rand,K_det)=%.3e  relErr(alpha)=%.3e\n", kerr, aerr);
-    // Same kernel + same posterior weights, and the sketched basis is still
-    // O(1)-conditioned (the whole point -- no Gram squaring).
-    return kerr < 1e-8 && aerr < 1e-7 && condr < 10.0;
-}
-}  // namespace
-
-int main()
-{
-    std::mt19937 rng(0);
-    const Eigen::MatrixXd X = jitteredGrid(6, -1.8, 1.8, 0.12, rng);  // M=36
-    const int M = static_cast<int>(X.rows());
-    Eigen::VectorXd f;
-    Eigen::MatrixXd g;
-    target(X, f, g);
-    // y = [E ; per-point gradient components]
-    Eigen::VectorXd y(M * (1 + DIM));
-    y.head(M) = f;
-    for (int i = 0; i < M; ++i)
-        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
-
-    // Direct gradient-enhanced kernel conditioning.
-    const Eigen::MatrixXd K = directKernelFull(X);
-    Eigen::JacobiSVD<Eigen::MatrixXd> ksvd(K);
-    const double condK = ksvd.singularValues()(0) /
-                         ksvd.singularValues()(ksvd.singularValues().size() - 1);
-
-    // HS-SVD gradient-enhanced stable basis.
-    gpr::StableBasisND sb;
-    Eigen::VectorXd eps = Eigen::VectorXd::Constant(DIM, EPS);
-    sb.factorize(X, eps, ALPHA, /*max_degree=*/22, /*gradient_enhanced=*/true);
-    const double condPsi = sb.conditionNumber();
-    const Eigen::VectorXd b = sb.solve(y);
-
-    // Off-node accuracy vs the analytic target (energy and gradient).
-    const Eigen::MatrixXd Xt = jitteredGrid(9, -1.6, 1.6, 0.0, rng);
-    Eigen::VectorXd ft;
-    Eigen::MatrixXd gt;
-    target(Xt, ft, gt);
-    const Eigen::VectorXd e_pred = sb.predictEnergy(Xt, b);
-    const Eigen::MatrixXd g_pred = sb.predictGradient(Xt, b);
-    const double e_err = (e_pred - ft).cwiseAbs().maxCoeff();
-    const double g_err = (g_pred - gt).cwiseAbs().maxCoeff();
-
-    // Training E+G consistency.
-    const Eigen::VectorXd e_tr = sb.predictEnergy(X, b);
-    const Eigen::MatrixXd g_tr = sb.predictGradient(X, b);
-    const double train_rmse =
-        std::sqrt(((e_tr - f).squaredNorm() + (g_tr - g).squaredNorm()) /
-                  (M * (1 + DIM)));
-
-    std::printf("dim=%d  M=%d  observations=%d  basis N=%d  rank=%d\n", DIM, M,
-                M * (1 + DIM), sb.numBasis(), sb.rank());
-    std::printf("cond(K_full)     = %.3e   (gradient-enhanced, direct)\n", condK);
-    std::printf("cond(Psi)        = %.6f   (HS-SVD stable basis)\n", condPsi);
-    std::printf("cond improvement = %.3e x\n", condK / condPsi);
-    std::printf("max|E_pred  - f_true|  = %.3e   (off-node energy)\n", e_err);
-    std::printf("max|grad_pred - g_true|= %.3e   (off-node gradient)\n", g_err);
-    std::printf("gradient-enhanced train RMSE = %.3e\n", train_rmse);
-
-    // --- Noisy GP API: validate the eigen-form solve/logdet/mean/var that
-    // replaces Cholesky, against a direct (K + sigma2 I) reference. ---
-    const double sigma2 = 1e-4;
-    Eigen::MatrixXd Kreg = K;
-    Kreg.diagonal().array() += sigma2;
-    const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
-    const Eigen::VectorXd alpha_ref = ldlt.solve(y);
-    const Eigen::VectorXd alpha = sb.solveNoisy(y, sigma2);
-    const double alpha_err = (alpha - alpha_ref).cwiseAbs().maxCoeff();
-
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Kreg);
-    const double logdet_ref = es.eigenvalues().array().log().sum();
-    const double logdet_err = std::abs(sb.logDetNoisy(sigma2) - logdet_ref);
-
-    const Eigen::MatrixXd Ks = kstarEnergy(Xt, X);            // m x nobs
-    const Eigen::VectorXd mu_ref = Ks * alpha_ref;
-    const Eigen::VectorXd mu = sb.posteriorMeanEnergy(Xt, alpha);
-    const double mu_err = (mu - mu_ref).cwiseAbs().maxCoeff();
-
-    const Eigen::MatrixXd KinvKs = ldlt.solve(Ks.transpose());  // nobs x m
-    Eigen::VectorXd var_ref(Xt.rows());
-    for (Eigen::Index i = 0; i < Xt.rows(); ++i)
-        var_ref(i) = 1.0 - Ks.row(i).dot(KinvKs.col(i));        // k(x*,x*)=1
-    const Eigen::VectorXd var = sb.posteriorVarianceEnergy(Xt, sigma2);
-    const double var_err = (var - var_ref).cwiseAbs().maxCoeff();
-
-    std::printf("--- noisy GP (sigma2=%.0e) vs direct (K+sigma2 I) ---\n",
-                sigma2);
-    std::printf("max|alpha - alpha_ref|     = %.3e\n", alpha_err);
-    std::printf("|logDet - logDet_ref|      = %.3e\n", logdet_err);
-    std::printf("max|mu - mu_ref|           = %.3e\n", mu_err);
-    std::printf("max|var - var_ref|         = %.3e\n", var_err);
-
-    const bool core_ok = (condPsi < condK / 1e6) && (e_err < 1e-4) &&
-                         (g_err < 1e-4) && (train_rmse < 1e-7);
-    const bool noisy_ok = (alpha_err < 1e-6) && (logdet_err < 1e-6) &&
-                          (mu_err < 1e-7) && (var_err < 1e-7);
-
-    // --- factorizeGPCartesian: with identity Jacobians per config the
-    // Cartesian-force rows reduce to the descriptor-gradient rows, so this must
-    // reproduce the gradient-enhanced kernel exactly (cond collapse + the same
-    // noisy-GP solve). This exercises the production-GP design-matrix builder
-    // (energy + Jacobian-contracted gradient rows, magnSigma2 scaling). ---
-    std::vector<Eigen::MatrixXd> jac(M, Eigen::MatrixXd::Identity(DIM, DIM));
-    gpr::StableBasisND sbc;
-    sbc.factorizeGPCartesian(X, eps, ALPHA, /*overall_scale=*/1.0,
-                             /*max_degree=*/22, jac);
-    const double condPsiC = sbc.conditionNumber();
-    const Eigen::VectorXd alphaC = sbc.solveNoisy(y, sigma2);
-    const double alphaC_err = (alphaC - alpha_ref).cwiseAbs().maxCoeff();
-    const double logdetC_err = std::abs(sbc.logDetNoisy(sigma2) - logdet_ref);
-    std::printf("--- factorizeGPCartesian (identity Jacobians) ---\n");
-    std::printf("cond(Psi_cart)             = %.6f\n", condPsiC);
-    std::printf("max|alpha_cart - alpha_ref|= %.3e\n", alphaC_err);
-    std::printf("|logDet_cart - logDet_ref| = %.3e\n", logdetC_err);
-    const bool cart_ok =
-        (condPsiC < 10.0) && (alphaC_err < 1e-6) && (logdetC_err < 1e-6);
-
-    const bool regime_ok = productionRegimeKernelMatch();
-    const bool rand_ok = randomizedMatchesDeterministic();
-
-    const bool ok = core_ok && noisy_ok && cart_ok && regime_ok && rand_ok;
-    std::printf("\nSTABLE_BASIS_ND_PASS=%d\n", ok ? 1 : 0);
-    return ok ? 0 : 1;
+    INFO("rank det=" << det.rank() << " rand=" << rnd.rank()
+                     << " cond(Psi_rand)=" << rnd.conditionNumber()
+                     << " relErr(K)=" << kerr << " relErr(alpha)=" << aerr);
+    CHECK(kerr < 1e-8);
+    CHECK(aerr < 1e-7);
+    CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
 }
