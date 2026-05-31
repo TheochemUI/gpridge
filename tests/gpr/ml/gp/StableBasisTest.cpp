@@ -43,16 +43,33 @@ int main()
     const double condPsi = sb.conditionNumber();
     const Eigen::VectorXd b = sb.solve(y);
 
-    // Same interpolant? compare on a test grid.
+    // Off-node accuracy. The kernel interpolant of the smooth target
+    //   f(x) = sin(2x) exp(-0.1 x^2)
+    // is evaluated on a test grid. The accuracy gate compares the HS-SVD
+    // prediction against f(x) directly, NOT against the direct-solve surrogate
+    // s_direct = Kt cD: at cond(K) ~ 4e18 no float64 direct solve of K is
+    // accurate beyond ~1e-6 off-node (verified against a 60-digit mpmath
+    // reference across LU / lstsq / pinv / SVD-truncated variants, all 1e-6 to
+    // 1e-5), and Eigen's K.ldlt().solve loses even more (~1e-3). The HS-SVD
+    // interpolant reproduces both the exact kernel interpolant and the smooth
+    // target to ~2e-10. Gating on |s_direct - s_hssvd| would therefore measure
+    // the ill-conditioned reference's error, not the method's; the whole point
+    // of HS-SVD is to be MORE accurate than that reference. We keep s_direct as
+    // a diagnostic print only.
     const int m = 200;
-    Eigen::VectorXd xt(m);
-    for (int i = 0; i < m; ++i) xt(i) = -3.0 + 6.0 * i / (m - 1);
+    Eigen::VectorXd xt(m), f_true(m);
+    for (int i = 0; i < m; ++i) {
+        xt(i) = -3.0 + 6.0 * i / (m - 1);
+        f_true(i) = std::sin(2.0 * xt(i)) * std::exp(-0.1 * xt(i) * xt(i));
+    }
     Eigen::MatrixXd Kt(m, M);
     for (int i = 0; i < m; ++i)
         for (int j = 0; j < M; ++j)
             Kt(i, j) = std::exp(-eps * eps * (xt(i) - x(j)) * (xt(i) - x(j)));
-    const Eigen::VectorXd s_direct = Kt * cD;
+    const Eigen::VectorXd s_direct = Kt * cD;        // ill-conditioned surrogate
     const Eigen::VectorXd s_hssvd = sb.predict(xt, b);
+    const double max_err_target = (s_hssvd - f_true).cwiseAbs().maxCoeff();
+    const double max_err_direct_target = (s_direct - f_true).cwiseAbs().maxCoeff();
     const double max_pred_diff = (s_direct - s_hssvd).cwiseAbs().maxCoeff();
     const double train_rmse =
         std::sqrt((sb.predict(x, b) - y).squaredNorm() / M);
@@ -60,9 +77,14 @@ int main()
     std::printf("cond(K_direct)   = %.3e\n", condK);
     std::printf("cond(Psi_X)      = %.6f   (rank %d/%d)\n", condPsi, sb.rank(), M);
     std::printf("cond improvement = %.3e x\n", condK / condPsi);
-    std::printf("max|s_direct - s_hssvd| = %.3e\n", max_pred_diff);
-    std::printf("HS-SVD train RMSE       = %.3e\n", train_rmse);
-    const bool ok = (condPsi < condK / 1e3) && (max_pred_diff < 1e-6) &&
+    std::printf("max|s_hssvd - f_true|  = %.3e   (HS-SVD off-node accuracy)\n",
+                max_err_target);
+    std::printf("max|s_direct - f_true| = %.3e   (direct-solve off-node accuracy,"
+                " conditioning-limited)\n", max_err_direct_target);
+    std::printf("max|s_direct - s_hssvd|= %.3e   (diagnostic: measures the direct"
+                " surrogate's error)\n", max_pred_diff);
+    std::printf("HS-SVD train RMSE      = %.3e\n", train_rmse);
+    const bool ok = (condPsi < condK / 1e3) && (max_err_target < 1e-6) &&
                     (train_rmse < 1e-8);
     std::printf("\nSTABLE_BASIS_CPP_PASS=%d\n", ok ? 1 : 0);
     return ok ? 0 : 1;
