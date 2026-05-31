@@ -107,11 +107,36 @@ public:
     // StableBasis1D::solve). y length = M (energy-only) or M*(1+d) (enhanced).
     Eigen::VectorXd solve(const Eigen::VectorXd& y) const;
 
-    // Predict energy s(x*) and gradient grad s(x*) at new points Xstar (m x d).
+    // Predict energy s(x*) and gradient grad s(x*) at new points Xstar (m x d)
+    // for the NOISELESS interpolant (b from solve()).
     Eigen::VectorXd predictEnergy(const Eigen::MatrixXd& Xstar,
                                   const Eigen::VectorXd& b) const;
     Eigen::MatrixXd predictGradient(const Eigen::MatrixXd& Xstar,
                                     const Eigen::VectorXd& b) const;
+
+    // --- Noisy GP API (the integration surface that replaces Cholesky) ---
+    // The stable basis gives an exact eigendecomposition of the training kernel
+    //   K_obs = A A^T = Psi diag(S^2) Psi^T   (Psi = U[:,kept], orthonormal),
+    // so the regularized GP linear algebra is explicit and stable, WITHOUT ever
+    // forming or Cholesky-factoring the ill-conditioned K:
+    //   (K + sigma2 I)^{-1} y = Psi diag(1/(S^2+sigma2)) Psi^T y
+    //                           + (1/sigma2)(y - Psi Psi^T y),
+    //   log det(K + sigma2 I) = sum_i log(S_i^2+sigma2) + (n-rank) log(sigma2).
+    // sigma2 is the Gaussian likelihood variance + jitter (the nugget).
+
+    // Posterior weights alpha = (K + sigma2 I)^{-1} y (length nobs).
+    Eigen::VectorXd solveNoisy(const Eigen::VectorXd& y, double sigma2) const;
+    // log det(K + sigma2 I) for the marginal likelihood.
+    double logDetNoisy(double sigma2) const;
+    // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
+    Eigen::VectorXd posteriorMeanEnergy(const Eigen::MatrixXd& Xstar,
+                                        const Eigen::VectorXd& alpha) const;
+    Eigen::MatrixXd posteriorMeanGradient(const Eigen::MatrixXd& Xstar,
+                                          const Eigen::VectorXd& alpha) const;
+    // Posterior predictive variance of the ENERGY at Xstar (length m):
+    //   var(x*) = k(x*,x*) - k*(x*)^T (K + sigma2 I)^{-1} k*(x*).
+    Eigen::VectorXd posteriorVarianceEnergy(const Eigen::MatrixXd& Xstar,
+                                            double sigma2) const;
 
     double conditionNumber() const;  // cond(Psi); ~1 when stable
     int rank() const { return rank_; }
@@ -145,6 +170,8 @@ private:
     Eigen::VectorXd sqrt_lam_;  // sqrt(lambda_alpha), length N
     Eigen::MatrixXd W_;       // V S^{-1}, N x rank
     Eigen::MatrixXd Psi_;     // A_full W, nobs x rank (= U[:, kept])
+    Eigen::VectorXd Sr_;      // retained singular values of A_full, length rank
+    Eigen::MatrixXd A_train_;  // training design A_full, nobs x N (for k*)
 };
 
 }  // namespace gpr
