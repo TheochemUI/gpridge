@@ -1566,6 +1566,12 @@ private:
     // is unavailable so the caller falls back to the Cholesky path.
     bool factorizeStableBasisFromTraining(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind);
+    // One-shot (per process) diagnostic: when use_hssvd_backend_, build the
+    // stable basis from the real training descriptors and print cond(C) (dense,
+    // local) vs cond(Psi). Validates the SexpatCF -> Mercer kernel mapping and
+    // the conditioning collapse on actual data. Called from both decompose
+    // paths; the JacobiSVD of C is O(n^3) so it runs once.
+    void maybeDiagnoseHssvd(const EigenMatrix& x, const Eigen::VectorXd& x_ind);
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
