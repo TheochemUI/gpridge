@@ -308,20 +308,25 @@ catch2_dep = dependency(
     required: false,
 )
 if catch2_dep.found()
-    test(
-        'test_stable_basis_nd',
-        executable(
-            'test_stable_basis_nd',
-            sources: [files('gpr/ml/gp/StableBasisNDTest.cpp')],
-            dependencies: [gpr_optim_deps, catch2_dep],
-            include_directories: gpr_optim_incdirs,
-            link_with: libgpr_optim,
-            cpp_args: test_args,
-            link_language: 'cpp',
-        ),
-        workdir: meson.project_source_root(),
-        env: test_env,
-    )
+    foreach c2 : [
+        ['test_stable_basis_nd', files('gpr/ml/gp/StableBasisNDTest.cpp')],
+        ['test_lowrank_solve', files('gpr/ml/gp/LowRankSolveTest.cpp')],
+    ]
+        test(
+            c2.get(0),
+            executable(
+                c2.get(0),
+                sources: [c2.get(1)],
+                dependencies: [gpr_optim_deps, catch2_dep],
+                include_directories: gpr_optim_incdirs,
+                link_with: libgpr_optim,
+                cpp_args: test_args,
+                link_language: 'cpp',
+            ),
+            workdir: meson.project_source_root(),
+            env: test_env,
+        )
+    endforeach
 endif
 
 if get_option('use_chemfiles')
