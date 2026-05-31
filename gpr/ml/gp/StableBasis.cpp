@@ -303,7 +303,8 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
 void StableBasisND::factorizeGPCartesian(
     const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
     double overall_scale, int max_degree,
-    const std::vector<Eigen::MatrixXd>& jacobians, double sv_rtol)
+    const std::vector<Eigen::MatrixXd>& jacobians, bool component_major,
+    double sv_rtol)
 {
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
@@ -348,14 +349,22 @@ void StableBasisND::factorizeGPCartesian(
     // Cartesian-force rows: contract the descriptor-gradient features with the
     // descriptor Jacobian column. config i, component c ->
     //   row = sum_k dPhi[k](i,:) * J_i(k,c).
+    // component_major: rows ordered [comp 0 across configs, comp 1 across
+    // configs, ...] to match the GP's G-column-major target; else config-major.
+    auto force_row = [&](int i, Eigen::Index c) {
+        Eigen::RowVectorXd g = Eigen::RowVectorXd::Zero(N);
+        for (int k = 0; k < dim_; ++k) g += jacobians[i](k, c) * dPhi[k].row(i);
+        return g;
+    };
     Eigen::Index row = M_;
-    for (int i = 0; i < M_; ++i) {
-        const Eigen::MatrixXd& J = jacobians[i];  // d x C_i
-        for (Eigen::Index c = 0; c < J.cols(); ++c) {
-            Eigen::RowVectorXd g = Eigen::RowVectorXd::Zero(N);
-            for (int k = 0; k < dim_; ++k) g += J(k, c) * dPhi[k].row(i);
-            A.row(row++) = g;
-        }
+    if (component_major) {
+        const Eigen::Index C = jacobians.empty() ? 0 : jacobians[0].cols();
+        for (Eigen::Index c = 0; c < C; ++c)
+            for (int i = 0; i < M_; ++i) A.row(row++) = force_row(i, c);
+    } else {
+        for (int i = 0; i < M_; ++i)
+            for (Eigen::Index c = 0; c < jacobians[i].cols(); ++c)
+                A.row(row++) = force_row(i, c);
     }
     A.array().rowwise() *= sqrt_lam_.transpose().array();
 
