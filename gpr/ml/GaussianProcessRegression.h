@@ -472,6 +472,17 @@ public:
         return profile_gradient_split_;
     }
 
+    // Number of Hutchinson stochastic-trace probes (0 = exact dense-inverse
+    // trace). Routed from the config system, not an environment variable.
+    void setHutchinsonProbes(int num_probes) noexcept
+    {
+        hutch_num_probes_ = num_probes > 0 ? num_probes : 0;
+    }
+    [[nodiscard]] int getHutchinsonProbes() const noexcept
+    {
+        return hutch_num_probes_;
+    }
+
     void setLogTrainingGeometry(bool enabled) noexcept
     {
         log_training_geometry_ = enabled;
@@ -1523,6 +1534,10 @@ private:
     // hutch_trace_W_->cols(); the caller divides the trace accumulator by m.
     const EigenMatrix* hutch_trace_W_ = nullptr;
     const EigenMatrix* hutch_trace_Z_ = nullptr;
+    // Number of Rademacher probes for the Hutchinson stochastic-trace estimate
+    // of tr(K^-1 dK) in the hyperparameter gradient. Set from the config
+    // system (setHutchinsonProbes); 0 keeps the exact dense-inverse trace.
+    int hutch_num_probes_ = 0;
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
