@@ -62,6 +62,25 @@ Eigen::MatrixXd directKernelFull(const Eigen::MatrixXd& X)
     return K;
 }
 
+// Cross-covariance k*(x*, obs) for ENERGY prediction: energy-energy K(x*,x_k)
+// and energy-grad d/dz_b K(x*,x_k), blocked [E | per-point grad] like y.
+Eigen::MatrixXd kstarEnergy(const Eigen::MatrixXd& Xstar,
+                            const Eigen::MatrixXd& X)
+{
+    const int ns = static_cast<int>(Xstar.rows());
+    const int n = static_cast<int>(X.rows());
+    Eigen::MatrixXd Ks(ns, n * (1 + DIM));
+    for (int i = 0; i < ns; ++i)
+        for (int k = 0; k < n; ++k) {
+            const Eigen::RowVectorXd d = Xstar.row(i) - X.row(k);
+            const double kij = std::exp(-EPS * EPS * d.squaredNorm());
+            Ks(i, k) = kij;
+            for (int b = 0; b < DIM; ++b)
+                Ks(i, n + k * DIM + b) = 2.0 * EPS * EPS * d(b) * kij;
+        }
+    return Ks;
+}
+
 Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
                              std::mt19937& rng)
 {
@@ -101,7 +120,7 @@ int main()
     // HS-SVD gradient-enhanced stable basis.
     gpr::StableBasisND sb;
     Eigen::VectorXd eps = Eigen::VectorXd::Constant(DIM, EPS);
-    sb.factorize(X, eps, ALPHA, /*max_degree=*/16, /*gradient_enhanced=*/true);
+    sb.factorize(X, eps, ALPHA, /*max_degree=*/22, /*gradient_enhanced=*/true);
     const double condPsi = sb.conditionNumber();
     const Eigen::VectorXd b = sb.solve(y);
 
@@ -130,8 +149,45 @@ int main()
     std::printf("max|E_pred  - f_true|  = %.3e   (off-node energy)\n", e_err);
     std::printf("max|grad_pred - g_true|= %.3e   (off-node gradient)\n", g_err);
     std::printf("gradient-enhanced train RMSE = %.3e\n", train_rmse);
-    const bool ok = (condPsi < condK / 1e6) && (e_err < 1e-4) &&
-                    (g_err < 1e-4) && (train_rmse < 1e-7);
+
+    // --- Noisy GP API: validate the eigen-form solve/logdet/mean/var that
+    // replaces Cholesky, against a direct (K + sigma2 I) reference. ---
+    const double sigma2 = 1e-4;
+    Eigen::MatrixXd Kreg = K;
+    Kreg.diagonal().array() += sigma2;
+    const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+    const Eigen::VectorXd alpha_ref = ldlt.solve(y);
+    const Eigen::VectorXd alpha = sb.solveNoisy(y, sigma2);
+    const double alpha_err = (alpha - alpha_ref).cwiseAbs().maxCoeff();
+
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Kreg);
+    const double logdet_ref = es.eigenvalues().array().log().sum();
+    const double logdet_err = std::abs(sb.logDetNoisy(sigma2) - logdet_ref);
+
+    const Eigen::MatrixXd Ks = kstarEnergy(Xt, X);            // m x nobs
+    const Eigen::VectorXd mu_ref = Ks * alpha_ref;
+    const Eigen::VectorXd mu = sb.posteriorMeanEnergy(Xt, alpha);
+    const double mu_err = (mu - mu_ref).cwiseAbs().maxCoeff();
+
+    const Eigen::MatrixXd KinvKs = ldlt.solve(Ks.transpose());  // nobs x m
+    Eigen::VectorXd var_ref(Xt.rows());
+    for (Eigen::Index i = 0; i < Xt.rows(); ++i)
+        var_ref(i) = 1.0 - Ks.row(i).dot(KinvKs.col(i));        // k(x*,x*)=1
+    const Eigen::VectorXd var = sb.posteriorVarianceEnergy(Xt, sigma2);
+    const double var_err = (var - var_ref).cwiseAbs().maxCoeff();
+
+    std::printf("--- noisy GP (sigma2=%.0e) vs direct (K+sigma2 I) ---\n",
+                sigma2);
+    std::printf("max|alpha - alpha_ref|     = %.3e\n", alpha_err);
+    std::printf("|logDet - logDet_ref|      = %.3e\n", logdet_err);
+    std::printf("max|mu - mu_ref|           = %.3e\n", mu_err);
+    std::printf("max|var - var_ref|         = %.3e\n", var_err);
+
+    const bool core_ok = (condPsi < condK / 1e6) && (e_err < 1e-4) &&
+                         (g_err < 1e-4) && (train_rmse < 1e-7);
+    const bool noisy_ok = (alpha_err < 1e-6) && (logdet_err < 1e-6) &&
+                          (mu_err < 1e-7) && (var_err < 1e-7);
+    const bool ok = core_ok && noisy_ok;
     std::printf("\nSTABLE_BASIS_ND_PASS=%d\n", ok ? 1 : 0);
     return ok ? 0 : 1;
 }

@@ -294,9 +294,10 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     rank_ = 0;
     while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
-    const Eigen::VectorXd Sr = S.head(rank_);
-    W_ = Vr.array().rowwise() / Sr.transpose().array();
+    Sr_ = S.head(rank_);
+    W_ = Vr.array().rowwise() / Sr_.transpose().array();
     Psi_ = A * W_;
+    A_train_ = A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
 }
 
 void StableBasisND::designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
@@ -334,6 +335,77 @@ Eigen::MatrixXd StableBasisND::predictGradient(const Eigen::MatrixXd& Xstar,
     Eigen::MatrixXd G(Xstar.rows(), dim_);
     for (int j = 0; j < dim_; ++j) G.col(j) = (A_g[j] * W_) * b;
     return G;
+}
+
+Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
+                                          double sigma2) const
+{
+    // (K + sigma2 I)^{-1} y with K = Psi diag(S^2) Psi^T (Psi orthonormal):
+    //   = Psi diag(1/(S^2+sigma2)) (Psi^T y) + (1/sigma2)(y - Psi (Psi^T y)).
+    const Eigen::VectorXd p = Psi_.transpose() * y;            // rank
+    const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
+    return Psi_ * (d.matrix().asDiagonal() * p) +
+           (1.0 / sigma2) * (y - Psi_ * p);
+}
+
+double StableBasisND::logDetNoisy(double sigma2) const
+{
+    // eigenvalues of K+sigma2 I: S_i^2+sigma2 (i<rank), sigma2 (the rest).
+    const Eigen::Index nobs = Psi_.rows();
+    double ld = (Sr_.array().square() + sigma2).log().sum();
+    ld += static_cast<double>(nobs - rank_) * std::log(sigma2);
+    return ld;
+}
+
+Eigen::VectorXd StableBasisND::posteriorMeanEnergy(
+    const Eigen::MatrixXd& Xstar, const Eigen::VectorXd& alpha) const
+{
+    // mu(x*) = k*(x*)^T alpha, k*(x*) = A(x*) A_train^T, so
+    //   mu(x*) = A_E(x*) (A_train^T alpha).
+    Eigen::MatrixXd A_E;
+    std::vector<Eigen::MatrixXd> A_g;
+    designAt(Xstar, A_E, A_g);
+    const Eigen::VectorXd v = A_train_.transpose() * alpha;    // N
+    return A_E * v;
+}
+
+Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
+    const Eigen::MatrixXd& Xstar, const Eigen::VectorXd& alpha) const
+{
+    Eigen::MatrixXd A_E;
+    std::vector<Eigen::MatrixXd> A_g;
+    designAt(Xstar, A_E, A_g);
+    const Eigen::VectorXd v = A_train_.transpose() * alpha;    // N
+    Eigen::MatrixXd G(Xstar.rows(), dim_);
+    for (int j = 0; j < dim_; ++j) G.col(j) = A_g[j] * v;
+    return G;
+}
+
+Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
+    const Eigen::MatrixXd& Xstar, double sigma2) const
+{
+    // var(x*) = k(x*,x*) - k*(x*)^T (K+sigma2 I)^{-1} k*(x*), with
+    //   k(x*,x*) = A_E(x*) A_E(x*)^T (row-wise self inner product),
+    //   k*(x*)   = A_E(x*) A_train^T  (one row per test point),
+    //   (K+sigma2 I)^{-1} applied column-wise via the eigen-form.
+    Eigen::MatrixXd A_E;
+    std::vector<Eigen::MatrixXd> A_g;
+    designAt(Xstar, A_E, A_g);
+    const Eigen::Index m = Xstar.rows();
+    const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();  // m x nobs
+    const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
+    Eigen::VectorXd var(m);
+    for (Eigen::Index i = 0; i < m; ++i) {
+        const Eigen::VectorXd ks = Kstar.row(i).transpose();  // nobs
+        const Eigen::VectorXd p = Psi_.transpose() * ks;      // rank
+        // (K+sigma2 I)^{-1} ks
+        const Eigen::VectorXd sol =
+            Psi_ * (d.matrix().asDiagonal() * p) +
+            (1.0 / sigma2) * (ks - Psi_ * p);
+        const double kself = A_E.row(i).squaredNorm();
+        var(i) = kself - ks.dot(sol);
+    }
+    return var;
 }
 
 double StableBasisND::conditionNumber() const
