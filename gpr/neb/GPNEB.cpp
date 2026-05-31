@@ -958,6 +958,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
     gp.setUncertaintyMode(config.uncertainty_mode);
     gp.setHutchinsonProbes(config.hutch_num_probes);
+    gp.setHssvdBackend(config.use_hssvd_solver);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
     if (config.scalapack_nprow > 0)

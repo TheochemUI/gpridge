@@ -50,6 +50,7 @@ class SteinVariational;  // out-param of fitSVGDFromScratch (impl in cpp)
 }  // namespace gpr
 #include "gpr/ml/ParamOpt.h"
 #include "gpr/ml/PermutationUtils.h"
+#include "gpr/ml/gp/StableBasis.h"  // HS-SVD eigen-form solver backend (#87)
 
 namespace gpr {
 
@@ -481,6 +482,14 @@ public:
     [[nodiscard]] int getHutchinsonProbes() const noexcept
     {
         return hutch_num_probes_;
+    }
+
+    // Select the HS-SVD eigen-form solver backend (#87). Off by default (the
+    // Cholesky-of-C path). Routed from the config system, not an envvar.
+    void setHssvdBackend(bool enabled) noexcept { use_hssvd_backend_ = enabled; }
+    [[nodiscard]] bool getHssvdBackend() const noexcept
+    {
+        return use_hssvd_backend_;
     }
 
     void setLogTrainingGeometry(bool enabled) noexcept
@@ -1538,6 +1547,16 @@ private:
     // of tr(K^-1 dK) in the hyperparameter gradient. Set from the config
     // system (setHutchinsonProbes); 0 keeps the exact dense-inverse trace.
     int hutch_num_probes_ = 0;
+
+    // HS-SVD eigen-form solver backend (#87): when use_hssvd_backend_ is set
+    // (config, setHssvdBackend), the training solve / log-det / posterior
+    // variance are computed from the stable-basis eigendecomposition
+    // K = Psi diag(S^2) Psi^T instead of the Cholesky-of-C + jitter ladder,
+    // making the regularized GP linear algebra O(1)-conditioned regardless of
+    // the nugget. Off by default (production path unchanged).
+    bool use_hssvd_backend_ = false;
+    StableBasisND hssvd_basis_;
+    bool hssvd_basis_valid_ = false;
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
