@@ -123,15 +123,18 @@ bool productionRegimeKernelMatch()
         l(k) = std::sqrt((Q.col(k).array() - mean(k)).square().sum() / n);
     }
     const double magn = 1.7;  // overall_scale (magnSigma2)
+    // Production SexpatCF convention (SexpatCF.cpp: two_inv_l2 = 2/l^2 inside
+    // exp(-0.5 dist_sq)) -> K = magn * prod_k exp(-(1/l_k^2) (q_k - q'_k)^2);
+    // the shape is eps_k = 1/l_k (NOT 1/(sqrt(2) l_k)).
     Eigen::MatrixXd Kref(n, n);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j) {
             double s = 0.0;
             for (int k = 0; k < d; ++k) {
                 const double dk = (Q(i, k) - Q(j, k)) / l(k);
-                s += dk * dk;
+                s += dk * dk;  // (Delta q / l)^2, no 0.5: eps = 1/l
             }
-            Kref(i, j) = magn * std::exp(-0.5 * s);
+            Kref(i, j) = magn * std::exp(-s);
         }
 
     std::vector<Eigen::MatrixXd> jac(n, Eigen::MatrixXd::Identity(d, d));
@@ -141,19 +144,18 @@ bool productionRegimeKernelMatch()
         return (Kee - Kref).norm() / (Kref.norm() + 1e-300);
     };
 
-    // Raw (current production): eps = 1/(sqrt(2) l), un-centered Q.
+    // Raw (current production descriptors): eps = 1/l, un-centered Q.
     Eigen::VectorXd eps_raw(d);
-    for (int k = 0; k < d; ++k) eps_raw(k) = 1.0 / (std::sqrt(2.0) * l(k));
+    for (int k = 0; k < d; ++k) eps_raw(k) = 1.0 / l(k);
     gpr::StableBasisND raw;
     raw.factorizeGPCartesian(Q, eps_raw, ALPHA, magn, /*max_degree=*/24, jac);
     const double raw_err = eeRelErr(raw);
 
-    // Standardized (the fix): q~ = (q-mean)/l, unit shape eps~ = 1/sqrt(2).
+    // Standardized (the fix): q~ = (q-mean)/l, unit shape eps~ = 1.
     Eigen::MatrixXd Qs(n, d);
     for (int i = 0; i < n; ++i)
         for (int k = 0; k < d; ++k) Qs(i, k) = (Q(i, k) - mean(k)) / l(k);
-    const Eigen::VectorXd eps_unit =
-        Eigen::VectorXd::Constant(d, 1.0 / std::sqrt(2.0));
+    const Eigen::VectorXd eps_unit = Eigen::VectorXd::Constant(d, 1.0);
     gpr::StableBasisND norm;
     norm.factorizeGPCartesian(Qs, eps_unit, ALPHA, magn, /*max_degree=*/24, jac);
     const double std_err = eeRelErr(norm);
