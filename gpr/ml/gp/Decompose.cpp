@@ -39,7 +39,13 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const Eigen::Index D = x.cols();  // Cartesian comps per config
     if (D <= 0) return false;
     const Eigen::Index repeat = D + 1;  // 1 energy + D gradient rows per config
-    if (x.rows() % repeat != 0) return false;
+    if (x.rows() % repeat != 0) {
+        std::fprintf(stderr,
+                     "[hssvd] guard: x.rows()=%lld not divisible by D+1=%lld\n",
+                     static_cast<long long>(x.rows()),
+                     static_cast<long long>(repeat));
+        return false;
+    }
     const Eigen::Index M = x.rows() / repeat;
     if (M <= 0) return false;
 
@@ -50,6 +56,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
     const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
     if (dfeat <= 0) return false;
+    std::fprintf(stderr,
+                 "[hssvd] dims: M=%lld D=%lld dfeat=%lld n_pt=%lld\n",
+                 static_cast<long long>(M), static_cast<long long>(D),
+                 static_cast<long long>(dfeat),
+                 static_cast<long long>(ls.size()));
     Eigen::VectorXd eps(dfeat);
     for (Eigen::Index k = 0; k < dfeat; ++k) {
         const int pt = feat_pt[static_cast<std::size_t>(k)];
@@ -68,8 +79,17 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         Eigen::VectorXd q;
         EigenMatrix J;
         InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
-        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D)
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D) {
+            std::fprintf(stderr,
+                         "[hssvd] guard: descriptor/jacobian shape q=%lld "
+                         "J=%lldx%lld vs dfeat=%lld D=%lld\n",
+                         static_cast<long long>(q.size()),
+                         static_cast<long long>(J.rows()),
+                         static_cast<long long>(J.cols()),
+                         static_cast<long long>(dfeat),
+                         static_cast<long long>(D));
             return false;
+        }
         Q.row(i) = q.transpose();
         jac[static_cast<std::size_t>(i)] = J;
     }
