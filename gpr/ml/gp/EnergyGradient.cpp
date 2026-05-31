@@ -496,8 +496,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     extractUniqueIndices(x_ind, uDdim);
 
     // Hutchinson stochastic-trace estimator for the hyperparameter-gradient
-    // trace term tr(K^-1 dK), env-gated via GPR_HUTCH_PROBES=m (default off,
-    // exact). m Rademacher probes z_j with w_j = K^-1 z_j;
+    // trace term tr(K^-1 dK), controlled by the config field hutch_num_probes_
+    // (setHutchinsonProbes; default 0 = off, exact). m Rademacher probes z_j
+    // with w_j = K^-1 z_j;
     // accumulateBlockContribution estimates the trace from {w_j, z_j} instead
     // of contracting the full dense inverse, leaving the quadratic (alpha-K)
     // term exact. Fixed seed so SCG sees a deterministic gradient surrogate
@@ -508,8 +509,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // the Cholesky factor, no O(N^3) inverse) is the follow-up speed step.
     EigenMatrix hutch_Z, hutch_W;
     {
-        const char* hutch_env = std::getenv("GPR_HUTCH_PROBES");
-        const int hutch_m = (hutch_env != nullptr) ? std::atoi(hutch_env) : 0;
+        const int hutch_m = hutch_num_probes_;
         if (hutch_m > 0 && invC.size() > 0) {
             const Eigen::Index N = invC.rows();
             std::mt19937 rng(0x9E3779B9u);
