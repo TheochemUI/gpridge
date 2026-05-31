@@ -10,7 +10,10 @@
 
 #include <Eigen/QR>
 #include <Eigen/SVD>
+
+#include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace gpr {
 
@@ -126,6 +129,217 @@ double StableBasis1D::conditionNumber() const
 {
     if (Psi_X_.size() == 0) return 0.0;
     Eigen::BDCSVD<Eigen::MatrixXd> svd(Psi_X_);
+    const Eigen::VectorXd& S = svd.singularValues();
+    if (S.size() == 0 || S(S.size() - 1) == 0.0) return 0.0;
+    return S(0) / S(S.size() - 1);
+}
+
+// ---------------------------------------------------------------------------
+// StableBasisND: d-dimensional, gradient-enhanced stable basis.
+// ---------------------------------------------------------------------------
+
+namespace {
+
+// All multi-indices alpha in N^dim with sum(alpha) <= max_degree, graded order
+// (by total degree, then lexicographic) -- the tensor truncation set.
+Eigen::MatrixXi gradedMultiIndices(int dim, int max_degree)
+{
+    std::vector<std::vector<int>> idx;
+    std::vector<int> a(dim, 0);
+    // odometer over {0..max_degree}^dim, keep sum <= max_degree
+    while (true) {
+        int s = 0;
+        for (int k = 0; k < dim; ++k) s += a[k];
+        if (s <= max_degree) idx.push_back(a);
+        int k = dim - 1;
+        while (k >= 0) {
+            if (++a[k] <= max_degree) break;
+            a[k] = 0;
+            --k;
+        }
+        if (k < 0) break;
+    }
+    std::sort(idx.begin(), idx.end(), [](const std::vector<int>& p,
+                                         const std::vector<int>& q) {
+        int sp = 0, sq = 0;
+        for (int v : p) sp += v;
+        for (int v : q) sq += v;
+        if (sp != sq) return sp < sq;
+        return p < q;
+    });
+    Eigen::MatrixXi M(static_cast<Eigen::Index>(idx.size()), dim);
+    for (Eigen::Index i = 0; i < M.rows(); ++i)
+        for (int k = 0; k < dim; ++k) M(i, k) = idx[i][k];
+    return M;
+}
+
+}  // namespace
+
+void StableBasisND::eigen1d(double xk, int dim, Eigen::VectorXd& val,
+                            Eigen::VectorXd& deriv) const
+{
+    // Normalized Hermite recurrence (see StableBasis1D::eigenfunctions):
+    //   psi_0 = sqrt(beta), psi_1 = sqrt(2 beta) u,
+    //   psi_{n+1} = sqrt(2/(n+1)) u psi_n - sqrt(n/(n+1)) psi_{n-1}, u=alpha*beta*x.
+    // phi_n(x) = exp(-delta2 x^2) psi_n. The derivative uses dpsi_n/du =
+    // sqrt(2n) psi_{n-1}, so phi_n'(x) = exp(-delta2 x^2)[ alpha*beta*sqrt(2n)
+    // psi_{n-1} - 2 delta2 x psi_n ].
+    const int P = max_degree_;
+    const double beta = beta_(dim);
+    const double delta2 = delta2_(dim);
+    const double u = alpha_ * beta * xk;
+    const double env = std::exp(-delta2 * xk * xk);
+    val.resize(P + 1);
+    deriv.resize(P + 1);
+    Eigen::VectorXd psi(P + 1);
+    psi(0) = std::sqrt(beta);
+    if (P >= 1) psi(1) = std::sqrt(2.0) * std::sqrt(beta) * u;
+    for (int n = 1; n < P; ++n)
+        psi(n + 1) = std::sqrt(2.0 / (n + 1)) * u * psi(n) -
+                     std::sqrt(static_cast<double>(n) / (n + 1)) * psi(n - 1);
+    for (int n = 0; n <= P; ++n) {
+        val(n) = env * psi(n);
+        const double dpsi = (n > 0)
+                                ? alpha_ * beta * std::sqrt(2.0 * n) * psi(n - 1)
+                                : 0.0;
+        deriv(n) = env * (dpsi - 2.0 * delta2 * xk * psi(n));
+    }
+}
+
+void StableBasisND::eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
+                                Eigen::MatrixXd& Phi,
+                                std::vector<Eigen::MatrixXd>& dPhi) const
+{
+    const Eigen::Index m = X.rows();
+    const Eigen::Index N = midx_.rows();
+    // Per-(point,dim) 1D tables: V[i][k] = phi_n(x_ik), D[i][k] = phi_n'(x_ik).
+    std::vector<std::vector<Eigen::VectorXd>> V(m), D(m);
+    for (Eigen::Index i = 0; i < m; ++i) {
+        V[i].resize(dim_);
+        D[i].resize(dim_);
+        for (int k = 0; k < dim_; ++k) eigen1d(X(i, k), k, V[i][k], D[i][k]);
+    }
+    Phi.setOnes(m, N);
+    for (Eigen::Index c = 0; c < N; ++c)
+        for (Eigen::Index i = 0; i < m; ++i) {
+            double p = 1.0;
+            for (int k = 0; k < dim_; ++k) p *= V[i][k](midx_(c, k));
+            Phi(i, c) = p;
+        }
+    if (!want_grad) return;
+    dPhi.assign(dim_, Eigen::MatrixXd::Zero(m, N));
+    for (int j = 0; j < dim_; ++j)
+        for (Eigen::Index c = 0; c < N; ++c)
+            for (Eigen::Index i = 0; i < m; ++i) {
+                double p = 1.0;
+                for (int k = 0; k < dim_; ++k)
+                    p *= (k == j) ? D[i][k](midx_(c, k)) : V[i][k](midx_(c, k));
+                dPhi[j](i, c) = p;
+            }
+}
+
+void StableBasisND::factorize(const Eigen::MatrixXd& X,
+                              const Eigen::VectorXd& eps, double alpha,
+                              int max_degree, bool gradient_enhanced,
+                              double sv_rtol)
+{
+    dim_ = static_cast<int>(X.cols());
+    M_ = static_cast<int>(X.rows());
+    alpha_ = alpha;
+    max_degree_ = max_degree;
+    gradient_enhanced_ = gradient_enhanced;
+    eps_ = eps;
+    // Per-dimension Fasshauer-McCourt constants.
+    beta_.resize(dim_);
+    delta2_.resize(dim_);
+    Eigen::VectorXd r(dim_), lam0(dim_);
+    for (int k = 0; k < dim_; ++k) {
+        const double e = eps_(k);
+        beta_(k) = std::pow(1.0 + std::pow(2.0 * e / alpha, 2), 0.25);
+        delta2_(k) = alpha * alpha / 2.0 * (beta_(k) * beta_(k) - 1.0);
+        const double denom = alpha * alpha + delta2_(k) + e * e;
+        r(k) = e * e / denom;
+        lam0(k) = std::sqrt(alpha * alpha / denom);
+    }
+    midx_ = gradedMultiIndices(dim_, max_degree);
+    const Eigen::Index N = midx_.rows();
+    // sqrt(lambda_alpha) = prod_k sqrt(lam0_k) * sqrt(r_k)^{alpha_k}.
+    sqrt_lam_.resize(N);
+    for (Eigen::Index c = 0; c < N; ++c) {
+        double s = 1.0;
+        for (int k = 0; k < dim_; ++k)
+            s *= std::sqrt(lam0(k)) * std::pow(std::sqrt(r(k)), midx_(c, k));
+        sqrt_lam_(c) = s;
+    }
+
+    // Stacked design A_full = [Phi ; dPhi rows] diag(sqrt_lam).
+    Eigen::MatrixXd Phi;
+    std::vector<Eigen::MatrixXd> dPhi;
+    eigenTensor(X, gradient_enhanced_, Phi, dPhi);
+    const Eigen::Index nobs =
+        gradient_enhanced_ ? M_ * (1 + dim_) : M_;
+    Eigen::MatrixXd A(nobs, N);
+    A.topRows(M_) = Phi;
+    if (gradient_enhanced_)
+        for (int i = 0; i < M_; ++i)
+            for (int j = 0; j < dim_; ++j)
+                A.row(M_ + i * dim_ + j) = dPhi[j].row(i);
+    A.array().rowwise() *= sqrt_lam_.transpose().array();
+
+    // Thin SVD + Mercer-tail truncation (cf. StableBasis1D::factorize).
+    Eigen::BDCSVD<Eigen::MatrixXd> svd(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const Eigen::VectorXd& S = svd.singularValues();
+    const double thresh = sv_rtol * S(0);
+    rank_ = 0;
+    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
+    const Eigen::VectorXd Sr = S.head(rank_);
+    W_ = Vr.array().rowwise() / Sr.transpose().array();
+    Psi_ = A * W_;
+}
+
+void StableBasisND::designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
+                             std::vector<Eigen::MatrixXd>& A_g) const
+{
+    Eigen::MatrixXd Phi;
+    std::vector<Eigen::MatrixXd> dPhi;
+    eigenTensor(Xstar, true, Phi, dPhi);
+    A_E = Phi.array().rowwise() * sqrt_lam_.transpose().array();
+    A_g.resize(dim_);
+    for (int j = 0; j < dim_; ++j)
+        A_g[j] = dPhi[j].array().rowwise() * sqrt_lam_.transpose().array();
+}
+
+Eigen::VectorXd StableBasisND::solve(const Eigen::VectorXd& y) const
+{
+    return Psi_.colPivHouseholderQr().solve(y);
+}
+
+Eigen::VectorXd StableBasisND::predictEnergy(const Eigen::MatrixXd& Xstar,
+                                             const Eigen::VectorXd& b) const
+{
+    Eigen::MatrixXd A_E;
+    std::vector<Eigen::MatrixXd> A_g;
+    designAt(Xstar, A_E, A_g);
+    return (A_E * W_) * b;
+}
+
+Eigen::MatrixXd StableBasisND::predictGradient(const Eigen::MatrixXd& Xstar,
+                                               const Eigen::VectorXd& b) const
+{
+    Eigen::MatrixXd A_E;
+    std::vector<Eigen::MatrixXd> A_g;
+    designAt(Xstar, A_E, A_g);
+    Eigen::MatrixXd G(Xstar.rows(), dim_);
+    for (int j = 0; j < dim_; ++j) G.col(j) = (A_g[j] * W_) * b;
+    return G;
+}
+
+double StableBasisND::conditionNumber() const
+{
+    if (Psi_.size() == 0) return 0.0;
+    Eigen::BDCSVD<Eigen::MatrixXd> svd(Psi_);
     const Eigen::VectorXd& S = svd.singularValues();
     if (S.size() == 0 || S(S.size() - 1) == 0.0) return 0.0;
     return S(0) / S(S.size() - 1);

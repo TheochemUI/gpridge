@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+//
+// C++ validation of the gradient-enhanced, d-dimensional HS-SVD stable basis
+// StableBasisND: mirrors scripts/hssvd_gradient_prototype.py. cond(K_full) of
+// the direct gradient-enhanced kernel [[K_EE,K_Eg],[K_gE,K_gg]] collapses to
+// O(1) under the stable basis, while the interpolant reproduces a smooth
+// target's energy AND gradient off-node. Standalone (no gtest).
+
+#include "gpr/ml/gp/StableBasis.h"
+
+#include <Eigen/Dense>
+#include <cmath>
+#include <cstdio>
+#include <random>
+#include <vector>
+
+namespace {
+constexpr double EPS = 0.5;  // per-dim shape (flat -> ill-conditioned direct K)
+constexpr double ALPHA = 1.0;
+constexpr int DIM = 2;
+
+// Smooth test energy f(x) and its gradient on points X (M x DIM).
+void target(const Eigen::MatrixXd& X, Eigen::VectorXd& f, Eigen::MatrixXd& g)
+{
+    const Eigen::Index m = X.rows();
+    f.resize(m);
+    g.resize(m, DIM);
+    for (Eigen::Index i = 0; i < m; ++i) {
+        const double x1 = X(i, 0), x2 = X(i, 1);
+        const double env = std::exp(-0.1 * (x1 * x1 + x2 * x2));
+        f(i) = std::sin(2.0 * x1) * env + 0.5 * std::cos(x2);
+        g(i, 0) = 2.0 * std::cos(2.0 * x1) * env +
+                  std::sin(2.0 * x1) * env * (-0.2 * x1);
+        g(i, 1) = std::sin(2.0 * x1) * env * (-0.2 * x2) - 0.5 * std::sin(x2);
+    }
+}
+
+// Dense gradient-enhanced kernel K_full = [[K_EE,K_Eg],[K_gE,K_gg]] (closed
+// form) for the conditioning headline / reference.
+Eigen::MatrixXd directKernelFull(const Eigen::MatrixXd& X)
+{
+    const int n = static_cast<int>(X.rows());
+    const int nobs = n * (1 + DIM);
+    Eigen::MatrixXd K(nobs, nobs);
+    auto block = [&](int i, int k) {
+        const Eigen::RowVectorXd d = X.row(i) - X.row(k);
+        const double kij = std::exp(-EPS * EPS * d.squaredNorm());
+        K(i, k) = kij;  // EE
+        for (int b = 0; b < DIM; ++b) {
+            K(i, n + k * DIM + b) = 2.0 * EPS * EPS * d(b) * kij;       // Eg
+            K(n + i * DIM + b, k) = -2.0 * EPS * EPS * d(b) * kij;      // gE
+        }
+        for (int a = 0; a < DIM; ++a)
+            for (int b = 0; b < DIM; ++b)
+                K(n + i * DIM + a, n + k * DIM + b) =
+                    (2.0 * EPS * EPS * (a == b ? 1.0 : 0.0) -
+                     4.0 * EPS * EPS * EPS * EPS * d(a) * d(b)) * kij;  // gg
+    };
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < n; ++k) block(i, k);
+    return K;
+}
+
+Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
+                             std::mt19937& rng)
+{
+    std::uniform_real_distribution<double> jd(-jitter, jitter);
+    Eigen::MatrixXd X(side * side, DIM);
+    int row = 0;
+    for (int a = 0; a < side; ++a)
+        for (int c = 0; c < side; ++c) {
+            X(row, 0) = lo + (hi - lo) * a / (side - 1) + jd(rng);
+            X(row, 1) = lo + (hi - lo) * c / (side - 1) + jd(rng);
+            ++row;
+        }
+    return X;
+}
+}  // namespace
+
+int main()
+{
+    std::mt19937 rng(0);
+    const Eigen::MatrixXd X = jitteredGrid(6, -1.8, 1.8, 0.12, rng);  // M=36
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    // y = [E ; per-point gradient components]
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    // Direct gradient-enhanced kernel conditioning.
+    const Eigen::MatrixXd K = directKernelFull(X);
+    Eigen::JacobiSVD<Eigen::MatrixXd> ksvd(K);
+    const double condK = ksvd.singularValues()(0) /
+                         ksvd.singularValues()(ksvd.singularValues().size() - 1);
+
+    // HS-SVD gradient-enhanced stable basis.
+    gpr::StableBasisND sb;
+    Eigen::VectorXd eps = Eigen::VectorXd::Constant(DIM, EPS);
+    sb.factorize(X, eps, ALPHA, /*max_degree=*/16, /*gradient_enhanced=*/true);
+    const double condPsi = sb.conditionNumber();
+    const Eigen::VectorXd b = sb.solve(y);
+
+    // Off-node accuracy vs the analytic target (energy and gradient).
+    const Eigen::MatrixXd Xt = jitteredGrid(9, -1.6, 1.6, 0.0, rng);
+    Eigen::VectorXd ft;
+    Eigen::MatrixXd gt;
+    target(Xt, ft, gt);
+    const Eigen::VectorXd e_pred = sb.predictEnergy(Xt, b);
+    const Eigen::MatrixXd g_pred = sb.predictGradient(Xt, b);
+    const double e_err = (e_pred - ft).cwiseAbs().maxCoeff();
+    const double g_err = (g_pred - gt).cwiseAbs().maxCoeff();
+
+    // Training E+G consistency.
+    const Eigen::VectorXd e_tr = sb.predictEnergy(X, b);
+    const Eigen::MatrixXd g_tr = sb.predictGradient(X, b);
+    const double train_rmse =
+        std::sqrt(((e_tr - f).squaredNorm() + (g_tr - g).squaredNorm()) /
+                  (M * (1 + DIM)));
+
+    std::printf("dim=%d  M=%d  observations=%d  basis N=%d  rank=%d\n", DIM, M,
+                M * (1 + DIM), sb.numBasis(), sb.rank());
+    std::printf("cond(K_full)     = %.3e   (gradient-enhanced, direct)\n", condK);
+    std::printf("cond(Psi)        = %.6f   (HS-SVD stable basis)\n", condPsi);
+    std::printf("cond improvement = %.3e x\n", condK / condPsi);
+    std::printf("max|E_pred  - f_true|  = %.3e   (off-node energy)\n", e_err);
+    std::printf("max|grad_pred - g_true|= %.3e   (off-node gradient)\n", g_err);
+    std::printf("gradient-enhanced train RMSE = %.3e\n", train_rmse);
+    const bool ok = (condPsi < condK / 1e6) && (e_err < 1e-4) &&
+                    (g_err < 1e-4) && (train_rmse < 1e-7);
+    std::printf("\nSTABLE_BASIS_ND_PASS=%d\n", ok ? 1 : 0);
+    return ok ? 0 : 1;
+}
