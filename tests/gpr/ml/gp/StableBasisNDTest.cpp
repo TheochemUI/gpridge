@@ -170,6 +170,51 @@ bool productionRegimeKernelMatch()
     // raw path's mismatch so it fails for ANY wrong kernel shape/descriptor.
     return std_err < 1e-6 && raw_err > 1e-3;
 }
+
+// Randomized range finder (HMT) must reproduce the deterministic BDCSVD factor:
+// same training kernel K = Psi diag(Sr^2) Psi^T and same noisy-GP alpha =
+// (K+sigma2 I)^{-1} y, to the truncation tolerance, WITHOUT forming A A^T. Uses
+// the gradient-enhanced production design (factorizeGPCartesian) at a sketch
+// size above the numerical rank.
+bool randomizedMatchesDeterministic()
+{
+    const int d = 3, n = 24;  // nobs = n*(1+d) = 96, as in the cachegrind A/B
+    std::mt19937 rng(11);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd X(n, d);
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < d; ++k) X(i, k) = nd(rng);  // standardized inputs
+    const std::vector<Eigen::MatrixXd> jac(
+        n, Eigen::MatrixXd::Identity(d, d));
+    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(d, 1.0);
+    const double magn = 1.7;
+    Eigen::VectorXd y(n * (1 + d));
+    for (Eigen::Index i = 0; i < y.size(); ++i) y(i) = nd(rng);
+    const double sigma2 = 1e-7;
+
+    gpr::StableBasisND det;
+    det.factorizeGPCartesian(X, eps, 1.0, magn, 24, jac, true, 1e-13,
+                             /*sketch_size=*/0);
+    gpr::StableBasisND rnd;
+    rnd.factorizeGPCartesian(X, eps, 1.0, magn, 24, jac, true, 1e-13,
+                             /*sketch_size=*/64, /*n_power_iter=*/2);
+
+    const Eigen::MatrixXd Kd = det.reconstructKernel(false);
+    const Eigen::MatrixXd Kr = rnd.reconstructKernel(false);
+    const double kerr = (Kr - Kd).norm() / (Kd.norm() + 1e-300);
+    const Eigen::VectorXd ad = det.solveNoisy(y, sigma2);
+    const Eigen::VectorXd ar = rnd.solveNoisy(y, sigma2);
+    const double aerr = (ar - ad).cwiseAbs().maxCoeff() / (ad.norm() + 1e-300);
+    const double condr = rnd.conditionNumber();
+
+    std::printf("--- randomized vs deterministic (HMT range finder) ---\n");
+    std::printf("rank det=%d rand=%d  cond(Psi_rand)=%.6f\n", det.rank(),
+                rnd.rank(), condr);
+    std::printf("relErr(K_rand,K_det)=%.3e  relErr(alpha)=%.3e\n", kerr, aerr);
+    // Same kernel + same posterior weights, and the sketched basis is still
+    // O(1)-conditioned (the whole point -- no Gram squaring).
+    return kerr < 1e-8 && aerr < 1e-7 && condr < 10.0;
+}
 }  // namespace
 
 int main()
@@ -284,8 +329,9 @@ int main()
         (condPsiC < 10.0) && (alphaC_err < 1e-6) && (logdetC_err < 1e-6);
 
     const bool regime_ok = productionRegimeKernelMatch();
+    const bool rand_ok = randomizedMatchesDeterministic();
 
-    const bool ok = core_ok && noisy_ok && cart_ok && regime_ok;
+    const bool ok = core_ok && noisy_ok && cart_ok && regime_ok && rand_ok;
     std::printf("\nSTABLE_BASIS_ND_PASS=%d\n", ok ? 1 : 0);
     return ok ? 0 : 1;
 }
