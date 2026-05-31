@@ -187,7 +187,28 @@ int main()
                          (g_err < 1e-4) && (train_rmse < 1e-7);
     const bool noisy_ok = (alpha_err < 1e-6) && (logdet_err < 1e-6) &&
                           (mu_err < 1e-7) && (var_err < 1e-7);
-    const bool ok = core_ok && noisy_ok;
+
+    // --- factorizeGPCartesian: with identity Jacobians per config the
+    // Cartesian-force rows reduce to the descriptor-gradient rows, so this must
+    // reproduce the gradient-enhanced kernel exactly (cond collapse + the same
+    // noisy-GP solve). This exercises the production-GP design-matrix builder
+    // (energy + Jacobian-contracted gradient rows, magnSigma2 scaling). ---
+    std::vector<Eigen::MatrixXd> jac(M, Eigen::MatrixXd::Identity(DIM, DIM));
+    gpr::StableBasisND sbc;
+    sbc.factorizeGPCartesian(X, eps, ALPHA, /*overall_scale=*/1.0,
+                             /*max_degree=*/22, jac);
+    const double condPsiC = sbc.conditionNumber();
+    const Eigen::VectorXd alphaC = sbc.solveNoisy(y, sigma2);
+    const double alphaC_err = (alphaC - alpha_ref).cwiseAbs().maxCoeff();
+    const double logdetC_err = std::abs(sbc.logDetNoisy(sigma2) - logdet_ref);
+    std::printf("--- factorizeGPCartesian (identity Jacobians) ---\n");
+    std::printf("cond(Psi_cart)             = %.6f\n", condPsiC);
+    std::printf("max|alpha_cart - alpha_ref|= %.3e\n", alphaC_err);
+    std::printf("|logDet_cart - logDet_ref| = %.3e\n", logdetC_err);
+    const bool cart_ok =
+        (condPsiC < 10.0) && (alphaC_err < 1e-6) && (logdetC_err < 1e-6);
+
+    const bool ok = core_ok && noisy_ok && cart_ok;
     std::printf("\nSTABLE_BASIS_ND_PASS=%d\n", ok ? 1 : 0);
     return ok ? 0 : 1;
 }

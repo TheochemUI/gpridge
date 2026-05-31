@@ -102,6 +102,24 @@ public:
                    double alpha, int max_degree, bool gradient_enhanced,
                    double sv_rtol = 1e-13);
 
+    // Factorize for the PRODUCTION gradient-enhanced GP, whose gradient
+    // observations are CARTESIAN forces, not descriptor-space gradients. The
+    // separable SE kernel K = overall_scale * prod_k exp(-eps_k^2 (q_k-q'_k)^2)
+    // over the inverse-distance descriptors q matches SexpatCF exactly
+    // (eps_k = 1/(sqrt(2) l_pairtype(k)), overall_scale = magnSigma2). The
+    // energy design row is Phi(q_i) diag(sqrt(lambda)); a Cartesian-force row
+    // (config i, component c) is the descriptor-gradient feature contracted
+    // with the descriptor Jacobian column:
+    //   sum_k (d/dq_k Phi(q_i)) sqrt(lambda) * J_i(k, c),   J_i = dq/dx.
+    // Observation order matches the GP's [E ; per-config Cartesian-grad] target
+    // layout: M energy rows, then for each config its jacobians[i].cols()
+    // gradient rows. X = descriptor matrix (M x d); jacobians[i] = (d x C_i).
+    void factorizeGPCartesian(const Eigen::MatrixXd& X,
+                              const Eigen::VectorXd& eps, double alpha,
+                              double overall_scale, int max_degree,
+                              const std::vector<Eigen::MatrixXd>& jacobians,
+                              double sv_rtol = 1e-13);
+
     // Least-squares solve Psi b = y (column-pivoted Householder QR; the
     // orthonormality shortcut loses the threshold mode in float64 -- see
     // StableBasis1D::solve). y length = M (energy-only) or M*(1+d) (enhanced).
