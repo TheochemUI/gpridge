@@ -154,6 +154,7 @@ struct CliArgs {
     bool use_psis_deterministic = true;         // --use-psis-deterministic
     bool use_delta_method = false;              // --use-delta-method
     int rff_features = 0;                       // --rff-features
+    bool use_hssvd_solver = false;              // --gp-hssvd
     int scalapack_block_size = 0;               // --scalapack-block-size
     int scalapack_nprow = 0;                    // --scalapack-nprow
     std::string trust_metric = "emd";           // --trust-metric
@@ -335,6 +336,8 @@ CliArgs parseCli(int argc, char** argv)
             a.use_delta_method = bopt(next("--use-delta-method"));
         else if (std::strcmp(argv[i], "--rff-features") == 0)
             a.rff_features = std::atoi(next("--rff-features"));
+        else if (std::strcmp(argv[i], "--gp-hssvd") == 0)
+            a.use_hssvd_solver = bopt(next("--gp-hssvd"));
         else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
             a.scalapack_block_size =
                 std::atoi(next("--scalapack-block-size"));
@@ -768,6 +771,7 @@ int main(int argc, char** argv)
     config.use_psis_deterministic = cli.use_psis_deterministic;
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
+    config.use_hssvd_solver = cli.use_hssvd_solver;
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.hyperparameter_mode =
