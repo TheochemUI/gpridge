@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <random>
 #include <vector>
 
 namespace gpr {
@@ -304,7 +305,7 @@ void StableBasisND::factorizeGPCartesian(
     const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
     double overall_scale, int max_degree,
     const std::vector<Eigen::MatrixXd>& jacobians, bool component_major,
-    double sv_rtol)
+    double sv_rtol, int sketch_size, int n_power_iter)
 {
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
@@ -368,6 +369,11 @@ void StableBasisND::factorizeGPCartesian(
     }
     A.array().rowwise() *= sqrt_lam_.transpose().array();
 
+    if (sketch_size > 0 && sketch_size < nobs) {
+        factorizeFromDesignRandomized(A, sketch_size, n_power_iter, sv_rtol);
+        return;
+    }
+
     Eigen::BDCSVD<Eigen::MatrixXd> svd(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
     const Eigen::VectorXd& S = svd.singularValues();
@@ -379,6 +385,72 @@ void StableBasisND::factorizeGPCartesian(
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
     Psi_ = A * W_;
     A_train_ = A;
+}
+
+// Randomized range finder (HMT, SIAM Review 2011, Alg 4.4 subspace iteration +
+// 5.1). Recovers the same top-rank left singular vectors Psi = U[:,kept],
+// singular values Sr, and W = V/Sr as the dense BDCSVD -- to the truncation
+// tolerance -- but via sketched GEMMs, never the Gram A A^T (so cond(Psi) stays
+// O(1)). The two GEMMs A*Omega (nobs x l) and Q^T A (l x N) are the surface the
+// ScaLAPACK path distributes block-cyclically over the N modes; the QR is the
+// TSQR target. A fixed-seed PRNG keeps the factorization deterministic.
+void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
+                                                  int sketch, int n_power,
+                                                  double sv_rtol)
+{
+    const Eigen::Index nobs = A.rows();
+    const Eigen::Index N = A.cols();
+    std::mt19937_64 gen(0xC0FFEEULL);  // fixed seed -> reproducible
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::Index l = std::min<Eigen::Index>(sketch, nobs);
+
+    for (;;) {
+        Eigen::MatrixXd Omega(N, l);
+        for (Eigen::Index j = 0; j < l; ++j)
+            for (Eigen::Index i = 0; i < N; ++i) Omega(i, j) = nd(gen);
+
+        // Y = A Omega, then n_power subspace iterations Y <- A (A^T Y) with a
+        // QR reorthonormalization each half-step to fight round-off (HMT 4.4).
+        Eigen::MatrixXd Y = A * Omega;  // nobs x l
+        for (int p = 0; p < n_power; ++p) {
+            const Eigen::MatrixXd Q1 =
+                Eigen::HouseholderQR<Eigen::MatrixXd>(Y).householderQ() *
+                Eigen::MatrixXd::Identity(nobs, l);
+            const Eigen::MatrixXd Z = A.transpose() * Q1;  // N x l
+            const Eigen::MatrixXd Q2 =
+                Eigen::HouseholderQR<Eigen::MatrixXd>(Z).householderQ() *
+                Eigen::MatrixXd::Identity(N, l);
+            Y = A * Q2;  // nobs x l
+        }
+        const Eigen::MatrixXd Q =
+            Eigen::HouseholderQR<Eigen::MatrixXd>(Y).householderQ() *
+            Eigen::MatrixXd::Identity(nobs, l);  // nobs x l, orthonormal
+
+        const Eigen::MatrixXd B = Q.transpose() * A;  // l x N
+        Eigen::BDCSVD<Eigen::MatrixXd> svdB(
+            B, Eigen::ComputeThinU | Eigen::ComputeThinV);
+        const Eigen::VectorXd& S = svdB.singularValues();
+        const double thresh = sv_rtol * S(0);
+        Eigen::Index rk = 0;
+        while (rk < S.size() && S(rk) > thresh) ++rk;
+
+        // If the kept rank saturates the sketch (and room remains), the range
+        // dimension was too small to capture the spectrum down to the
+        // threshold -- grow it and retry (bounded by nobs, the exact rank cap).
+        if (rk == l && l < nobs) {
+            l = std::min<Eigen::Index>(2 * l, nobs);
+            continue;
+        }
+
+        rank_ = static_cast<int>(rk);
+        // A = Q B = Q (U_b S V_b^T) = (Q U_b) S V_b^T, so U = Q U_b, V = V_b.
+        Psi_ = Q * svdB.matrixU().leftCols(rk);  // nobs x rank
+        Sr_ = S.head(rk);
+        const Eigen::MatrixXd Vr = svdB.matrixV().leftCols(rk);  // N x rank
+        W_ = Vr.array().rowwise() / Sr_.transpose().array();
+        A_train_ = A;
+        return;
+    }
 }
 
 void StableBasisND::designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
