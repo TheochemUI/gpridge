@@ -300,6 +300,78 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     A_train_ = A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
 }
 
+void StableBasisND::factorizeGPCartesian(
+    const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
+    double overall_scale, int max_degree,
+    const std::vector<Eigen::MatrixXd>& jacobians, double sv_rtol)
+{
+    dim_ = static_cast<int>(X.cols());
+    M_ = static_cast<int>(X.rows());
+    alpha_ = alpha;
+    max_degree_ = max_degree;
+    gradient_enhanced_ = true;
+    eps_ = eps;
+    beta_.resize(dim_);
+    delta2_.resize(dim_);
+    Eigen::VectorXd r(dim_), lam0(dim_);
+    for (int k = 0; k < dim_; ++k) {
+        const double e = eps_(k);
+        beta_(k) = std::pow(1.0 + std::pow(2.0 * e / alpha, 2), 0.25);
+        delta2_(k) = alpha * alpha / 2.0 * (beta_(k) * beta_(k) - 1.0);
+        const double denom = alpha * alpha + delta2_(k) + e * e;
+        r(k) = e * e / denom;
+        lam0(k) = std::sqrt(alpha * alpha / denom);
+    }
+    midx_ = gradedMultiIndices(dim_, max_degree);
+    const Eigen::Index N = midx_.rows();
+    // sqrt(lambda_alpha), with the overall kernel scale magnSigma2 folded in:
+    // K = A A^T scales by overall_scale when sqrt_lam *= sqrt(overall_scale).
+    const double scl = std::sqrt(overall_scale);
+    sqrt_lam_.resize(N);
+    for (Eigen::Index c = 0; c < N; ++c) {
+        double s = 1.0;
+        for (int k = 0; k < dim_; ++k)
+            s *= std::sqrt(lam0(k)) * std::pow(std::sqrt(r(k)), midx_(c, k));
+        sqrt_lam_(c) = scl * s;
+    }
+
+    // Eigenfunctions Phi (M x N) and descriptor gradients dPhi[k] (M x N).
+    Eigen::MatrixXd Phi;
+    std::vector<Eigen::MatrixXd> dPhi;
+    eigenTensor(X, /*want_grad=*/true, Phi, dPhi);
+
+    Eigen::Index ngrad = 0;
+    for (const auto& J : jacobians) ngrad += J.cols();
+    const Eigen::Index nobs = static_cast<Eigen::Index>(M_) + ngrad;
+    Eigen::MatrixXd A(nobs, N);
+    A.topRows(M_) = Phi;  // energy rows (sqrt_lam applied below)
+    // Cartesian-force rows: contract the descriptor-gradient features with the
+    // descriptor Jacobian column. config i, component c ->
+    //   row = sum_k dPhi[k](i,:) * J_i(k,c).
+    Eigen::Index row = M_;
+    for (int i = 0; i < M_; ++i) {
+        const Eigen::MatrixXd& J = jacobians[i];  // d x C_i
+        for (Eigen::Index c = 0; c < J.cols(); ++c) {
+            Eigen::RowVectorXd g = Eigen::RowVectorXd::Zero(N);
+            for (int k = 0; k < dim_; ++k) g += J(k, c) * dPhi[k].row(i);
+            A.row(row++) = g;
+        }
+    }
+    A.array().rowwise() *= sqrt_lam_.transpose().array();
+
+    Eigen::BDCSVD<Eigen::MatrixXd> svd(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const Eigen::VectorXd& S = svd.singularValues();
+    const double thresh = sv_rtol * S(0);
+    rank_ = 0;
+    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
+    Sr_ = S.head(rank_);
+    W_ = Vr.array().rowwise() / Sr_.transpose().array();
+    Psi_ = A * W_;
+    A_train_ = A;
+}
+
 void StableBasisND::designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                              std::vector<Eigen::MatrixXd>& A_g) const
 {
