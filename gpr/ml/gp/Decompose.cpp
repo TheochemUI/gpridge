@@ -84,6 +84,35 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     return true;
 }
 
+void GaussianProcessRegression::maybeDiagnoseHssvd(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+{
+    if (!use_hssvd_backend_) return;
+    static bool done = false;
+    if (done) return;
+    done = true;
+    if (!factorizeStableBasisFromTraining(x, x_ind)) {
+        std::fprintf(stderr,
+                     "[hssvd] stable-basis mapping unavailable; Cholesky\n");
+        return;
+    }
+    // Local dense C for the conditioning reference (one-shot; full matrix at
+    // np=1). Mirrors the serial-path assembly: permute + jitter.
+    EigenMatrix Cdense;
+    evaluateTrainingCovarianceMatrix(x, x_ind, Cdense);
+    if (hasTrainingPermutation())
+        Cdense = gpr::permuteSymmetricMatrix(Cdense, training_permutation_);
+    if (jitter_sigma2 > 0.) Cdense.diagonal().array() += jitter_sigma2;
+    Eigen::JacobiSVD<EigenMatrix> csvd(Cdense);
+    const Eigen::Index ns = csvd.singularValues().size();
+    const double condC =
+        ns > 0 ? csvd.singularValues()(0) / csvd.singularValues()(ns - 1) : 0.0;
+    std::fprintf(
+        stderr, "[hssvd] cond(C)=%.3e cond(Psi)=%.6f rank=%d/%d nobs=%lld\n",
+        condC, hssvd_basis_.conditionNumber(), hssvd_basis_.rank(),
+        hssvd_basis_.numBasis(), static_cast<long long>(Cdense.rows()));
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
@@ -644,6 +673,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
     const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
     if (decomposeCovarianceMatrixScalapack(x, x_ind)) {
+        maybeDiagnoseHssvd(x, x_ind);  // HS-SVD backend (#87) one-shot validation
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
@@ -672,33 +702,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
 
     if (linalg::cholesky(C, L)) {
-        // HS-SVD backend (#87): validate the SexpatCF -> stable-basis kernel
-        // mapping on the real training descriptors, once per process. cond(C)
-        // is O(1e4-1e19); the stable basis must collapse it to O(1) while
-        // representing the same kernel. One-shot (the JacobiSVD of C is O(n^3),
-        // not for the SCG inner loop).
-        if (use_hssvd_backend_) {
-            static bool hssvd_diag_done = false;
-            if (!hssvd_diag_done) {
-                hssvd_diag_done = true;
-                if (factorizeStableBasisFromTraining(x, x_ind)) {
-                    Eigen::JacobiSVD<EigenMatrix> csvd(C);
-                    const Eigen::Index ns = csvd.singularValues().size();
-                    const double condC =
-                        csvd.singularValues()(0) / csvd.singularValues()(ns - 1);
-                    std::fprintf(stderr,
-                                 "[hssvd] cond(C)=%.3e cond(Psi)=%.6f "
-                                 "rank=%d/%d nobs=%lld\n",
-                                 condC, hssvd_basis_.conditionNumber(),
-                                 hssvd_basis_.rank(), hssvd_basis_.numBasis(),
-                                 static_cast<long long>(C.rows()));
-                } else {
-                    std::fprintf(
-                        stderr,
-                        "[hssvd] stable-basis mapping unavailable; Cholesky\n");
-                }
-            }
-        }
+        maybeDiagnoseHssvd(x, x_ind);  // HS-SVD backend (#87) one-shot validation
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
