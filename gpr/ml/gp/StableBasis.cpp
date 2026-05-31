@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// HS-SVD stable basis -- C++ port of the algorithm validated in
+// scripts/hssvd_prototype.py (cond(K) 1.8e18 -> cond(Psi) 1.000, identical
+// interpolant). See StableBasis.h for the references / DOIs.
+
+#include "StableBasis.h"
+
+#include <Eigen/SVD>
+#include <cmath>
+
+namespace gpr {
+
+Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
+{
+    // phi_n(x) = sqrt(beta/(2^n n!)) exp(-delta2 x^2) H_n(alpha beta x), H_n the
+    // physicists' Hermite polynomial. Evaluated via the NORMALIZED recurrence
+    //   psi_n(u) = sqrt(beta/(2^n n!)) H_n(u),
+    //   psi_0 = sqrt(beta),  psi_1 = sqrt(2 beta) u,
+    //   psi_{n+1} = sqrt(2/(n+1)) u psi_n - sqrt(n/(n+1)) psi_{n-1},
+    // whose O(1) coefficients avoid the 2^n n! overflow of the direct form
+    // (numpy hermval overflowed for the large n the flat regime needs).
+    const Eigen::Index m = x.size();
+    Eigen::MatrixXd Phi(m, N_);
+    if (N_ <= 0) return Phi;
+    const Eigen::ArrayXd u = (alpha_ * beta_) * x.array();
+    const Eigen::ArrayXd env = (-delta2_ * x.array().square()).exp();
+    const double sb = std::sqrt(beta_);
+
+    Eigen::ArrayXd psi_prev = Eigen::ArrayXd::Constant(m, sb);  // psi_0
+    Phi.col(0) = (env * psi_prev).matrix();
+    if (N_ >= 2) {
+        Eigen::ArrayXd psi_cur = std::sqrt(2.0) * sb * u;       // psi_1
+        Phi.col(1) = (env * psi_cur).matrix();
+        for (int n = 1; n + 1 < N_; ++n) {
+            const double a = std::sqrt(2.0 / (n + 1));
+            const double b = std::sqrt(static_cast<double>(n) / (n + 1));
+            Eigen::ArrayXd psi_next = a * (u * psi_cur) - b * psi_prev;
+            Phi.col(n + 1) = (env * psi_next).matrix();
+            psi_prev = psi_cur;
+            psi_cur = psi_next;
+        }
+    }
+    return Phi;
+}
+
+void StableBasis1D::factorize(const Eigen::VectorXd& x, double eps, double alpha,
+                              int n_extra, double sv_rtol)
+{
+    eps_ = eps;
+    alpha_ = alpha;
+    M_ = static_cast<int>(x.size());
+    N_ = M_ + n_extra;
+    // Fasshauer-McCourt Gaussian-eigenpair constants (verified in
+    // scripts/derive_hssvd_gradient.py).
+    beta_ = std::pow(1.0 + std::pow(2.0 * eps / alpha, 2), 0.25);
+    delta2_ = alpha * alpha / 2.0 * (beta_ * beta_ - 1.0);
+    const double denom = alpha * alpha + delta2_ + eps * eps;
+    const double r = eps * eps / denom;             // eigenvalue ratio < 1
+    const double lam0 = std::sqrt(alpha * alpha / denom);
+    // sqrt(lambda_n) = sqrt(lam0) * r^{n/2}
+    sqrt_lam_.resize(N_);
+    const double sqrt_lam0 = std::sqrt(lam0);
+    const double sqrt_r = std::sqrt(r);
+    double s = sqrt_lam0;
+    for (int n = 0; n < N_; ++n) {
+        sqrt_lam_(n) = s;
+        s *= sqrt_r;
+    }
+
+    // A = Phi diag(sqrt(lambda))  (M x N), so K = A A^T.
+    const Eigen::MatrixXd Phi = eigenfunctions(x);  // M x N
+    Eigen::MatrixXd A = Phi;
+    A.array().rowwise() *= sqrt_lam_.transpose().array();
+
+    // Thin SVD: A = U S V^T. Stable basis Psi(x) = A(x) V S^{-1}; at the nodes
+    // Psi(X) = U (orthonormal) -> cond 1. Drop the Mercer tail (S <= rtol*S0)
+    // so 1/S does not reinject conditioning.
+    Eigen::BDCSVD<Eigen::MatrixXd> svd(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const Eigen::VectorXd& S = svd.singularValues();
+    const double thresh = sv_rtol * S(0);
+    rank_ = 0;
+    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+
+    const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);   // N x rank
+    const Eigen::VectorXd Sr = S.head(rank_);
+    W_ = Vr.array().rowwise() / Sr.transpose().array();         // N x rank
+    Psi_X_ = A * W_;                                            // M x rank (= U[:,kept])
+}
+
+Eigen::VectorXd StableBasis1D::solve(const Eigen::VectorXd& y) const
+{
+    // Psi_X columns are orthonormal (= U[:,kept]), so the least-squares
+    // coefficients are b = Psi_X^T y.
+    return Psi_X_.transpose() * y;
+}
+
+Eigen::MatrixXd StableBasis1D::evalBasis(const Eigen::VectorXd& xstar) const
+{
+    Eigen::MatrixXd A = eigenfunctions(xstar);  // m x N
+    A.array().rowwise() *= sqrt_lam_.transpose().array();
+    return A * W_;  // m x rank
+}
+
+Eigen::VectorXd StableBasis1D::predict(const Eigen::VectorXd& xstar,
+                                       const Eigen::VectorXd& b) const
+{
+    return evalBasis(xstar) * b;
+}
+
+double StableBasis1D::conditionNumber() const
+{
+    if (Psi_X_.size() == 0) return 0.0;
+    Eigen::BDCSVD<Eigen::MatrixXd> svd(Psi_X_);
+    const Eigen::VectorXd& S = svd.singularValues();
+    if (S.size() == 0 || S(S.size() - 1) == 0.0) return 0.0;
+    return S(0) / S(S.size() - 1);
+}
+
+}  // namespace gpr
