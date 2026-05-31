@@ -115,14 +115,26 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     return true;
 }
 
+/**
+ * @brief Refresh the HS-SVD stable-basis backend each decompose (#87) and emit
+ *        a one-shot cond(C)/cond(Psi) validation line.
+ *
+ * MUST run on every decompose: the gp_oie training set grows each outer
+ * iteration, so the stable basis (consumed by refreshPosteriorWeights ->
+ * solveNoisy) has to be rebuilt to the current size; a one-shot build would
+ * leave a stale, wrong-sized basis. Only the cond(C) reference print (a O(n^3)
+ * dense JacobiSVD) is one-shot. No-op unless use_hssvd_backend_.
+ */
 void GaussianProcessRegression::maybeDiagnoseHssvd(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     if (!use_hssvd_backend_) return;
-    static bool done = false;
-    if (done) return;
-    done = true;
-    if (!factorizeStableBasisFromTraining(x, x_ind)) {
+    // Rebuild the stable basis for the CURRENT training set every decompose.
+    const bool ok = factorizeStableBasisFromTraining(x, x_ind);
+    static bool printed = false;
+    if (printed) return;  // the cond(C) reference below is one-shot only
+    printed = true;
+    if (!ok) {
         std::fprintf(stderr,
                      "[hssvd] stable-basis mapping unavailable; Cholesky\n");
         return;

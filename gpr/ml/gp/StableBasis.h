@@ -168,6 +168,9 @@ public:
     double conditionNumber() const;  // cond(Psi); ~1 when stable
     int rank() const { return rank_; }
     int numBasis() const { return static_cast<int>(midx_.rows()); }
+    // Number of observations the basis was factorized for (energy + gradient
+    // rows). The caller must pass solveNoisy a y of exactly this length.
+    Eigen::Index numObs() const { return Psi_.rows(); }
 
 private:
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives

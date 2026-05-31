@@ -85,6 +85,25 @@ bool GaussianProcessRegression::usesRankOwnedMixturePosterior() const noexcept
 void GaussianProcessRegression::refreshPosteriorWeights(
     const Eigen::VectorXd& y)
 {
+    // HS-SVD eigen-form posterior weights (#87). When the stable-basis backend
+    // is active, alpha = (K + sigma2 I)^{-1} y is computed from the
+    // eigendecomposition K = Psi diag(S^2) Psi^T (StableBasisND::solveNoisy),
+    // which is O(1)-conditioned regardless of the nugget -- replacing the
+    // Cholesky forward/back solve below. y is in the natural [E ; G
+    // column-major] order, matching the component-major design rows, so
+    // solveNoisy returns alpha in natural order; store it into `a` in the
+    // permuted frame the predict path (calculatePotential) unpermutes. sigma2 =
+    // jitter_sigma2, the same nugget the Cholesky path adds to C's diagonal.
+    if (use_hssvd_backend_ && hssvd_basis_valid_ && y.size() > 0 &&
+        hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
+        const Eigen::VectorXd alpha_nat =
+            hssvd_basis_.solveNoisy(y, jitter_sigma2);
+        a = hasTrainingPermutation()
+                ? permuteTrainingVector(alpha_nat)
+                : alpha_nat;
+        b.resize(0);
+        return;
+    }
 #ifdef GPR_LINALG_SCALAPACK
     if (usesRankOwnedMixturePosterior()) {
         b.resize(0);
