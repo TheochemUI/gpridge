@@ -191,6 +191,8 @@ struct GPNEBConfig {
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
     // (0 = exact dense-inverse trace). Routed to the GP via applyConfigToGP.
     int hutch_num_probes = 0;
+    // HS-SVD eigen-form solver backend (#87): false = Cholesky-of-C path.
+    bool use_hssvd_solver = false;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
