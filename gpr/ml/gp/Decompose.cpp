@@ -105,19 +105,20 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         jac[static_cast<std::size_t>(i)] = J;
     }
 
-    // Input standardization for the Mercer expansion. The SexpatCF kernel value
-    //   K = magn * prod_k exp(-0.5 ((q_k - q'_k)/l_k)^2)
-    // is identical whether evaluated on raw q with shape eps_k = 1/(sqrt(2) l_k)
-    // or on standardized q~_k = (q_k - mean_k)/l_k with the UNIT shape eps~ =
-    // 1/sqrt(2) (the difference q-q' is invariant to the mean shift, and the l_k
-    // scaling cancels eps_k). But the Fasshauer-McCourt Hermite-Mercer basis is
-    // centred at the origin with an O(1) Gaussian weight: raw inverse-distance
-    // descriptors are offset (q ~ 0.3-1) with a SMALL per-feature std, so eps_k
-    // is large and the data sits many eps-lengths from the origin -> the
-    // graded-degree expansion under-resolves the kernel (StableBasisNDTest
-    // productionRegimeKernelMatch: raw EE relErr ~ 0.3, standardized < 1e-9).
-    // Standardizing returns the data to the convergent regime WITHOUT changing
-    // the kernel the basis represents; the gradient feature uses the chain rule
+    // Input standardization for the Mercer expansion. The production SexpatCF
+    // kernel (SexpatCF.cpp: dist_sq = sum_p two_inv_l2_p (dq_p)^2 with
+    // two_inv_l2 = 2/l_p^2, then k = magn exp(-0.5 dist_sq)) is
+    //   K = magn * prod_k exp(-(1/l_k^2) (q_k - q'_k)^2)
+    //     = magn * prod_k exp(-eps_k^2 (q_k - q'_k)^2),  eps_k = 1/l_k.
+    // (NOT 1/(sqrt(2) l_k): the 2/l^2 convention cancels the 0.5, so the shape
+    // is 1/l, verified against the assembled C in StableBasisNDTest.) That value
+    // is identical on standardized q~_k = (q_k - mean_k)/l_k with the UNIT shape
+    // eps~ = 1 (the q-q' difference is mean-shift invariant and the l_k scaling
+    // cancels eps_k). The Fasshauer-McCourt Hermite-Mercer basis is centred at
+    // the origin with an O(1) Gaussian weight, so feeding raw offset
+    // inverse-distance descriptors with a large eps under-resolves the kernel;
+    // standardizing returns the data to the convergent regime WITHOUT changing
+    // the represented kernel. The gradient feature uses the chain rule
     // dq~/dx = (1/l_k) dq/dx, so the Jacobian rows scale by 1/l_k.
     Eigen::RowVectorXd mean_feat = Q.colwise().mean();
     for (Eigen::Index i = 0; i < N_im; ++i) {
@@ -126,8 +127,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
         for (Eigen::Index k = 0; k < dfeat; ++k) J.row(k) /= l_feat(k);
     }
-    const Eigen::VectorXd eps =
-        Eigen::VectorXd::Constant(dfeat, 1.0 / std::sqrt(2.0));
+    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(dfeat, 1.0);
 
     // alpha (Gaussian-weight scale) and max_degree are O(1) Mercer-expansion
     // knobs (validated in StableBasisNDTest); graded truncation above the obs
