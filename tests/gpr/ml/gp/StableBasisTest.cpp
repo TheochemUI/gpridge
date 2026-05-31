@@ -39,7 +39,7 @@ int main()
 
     // HS-SVD stable basis.
     gpr::StableBasis1D sb;
-    sb.factorize(x, eps, alpha);
+    sb.factorize(x, eps, alpha, /*n_extra=*/40);
     const double condPsi = sb.conditionNumber();
     const Eigen::VectorXd b = sb.solve(y);
 
