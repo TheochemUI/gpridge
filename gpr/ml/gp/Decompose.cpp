@@ -72,19 +72,21 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const Eigen::Index N_im = x.rows() / repeat;  // unique training configs
     if (N_im <= 0) return false;
 
-    // Per-descriptor shape eps_k from the per-pairtype length scale.
+    // Per-feature length scale l_k = the pairtype length scale (= per-pairtype
+    // descriptor std; setHyperparameters sets the SexpatCF length scale to the
+    // training descriptor std -- the standard input normalization).
     const std::vector<int> feat_pt =
         InverseDistanceDescriptor::featurePairtypes(atoms_config);
     const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
     const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
     if (dfeat <= 0) return false;
-    Eigen::VectorXd eps(dfeat);
+    Eigen::VectorXd l_feat(dfeat);
     for (Eigen::Index k = 0; k < dfeat; ++k) {
         const int pt = feat_pt[static_cast<std::size_t>(k)];
         if (pt < 0 || pt >= ls.size()) return false;
         const double l = *(ls.data() + pt);
         if (!(l > 0.0)) return false;
-        eps(k) = 1.0 / (std::sqrt(2.0) * l);
+        l_feat(k) = l;
     }
 
     // Descriptors q and Jacobian dq/dx per config. Block 0 (rows 0..N_im-1)
@@ -102,6 +104,30 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         Q.row(i) = q.transpose();
         jac[static_cast<std::size_t>(i)] = J;
     }
+
+    // Input standardization for the Mercer expansion. The SexpatCF kernel value
+    //   K = magn * prod_k exp(-0.5 ((q_k - q'_k)/l_k)^2)
+    // is identical whether evaluated on raw q with shape eps_k = 1/(sqrt(2) l_k)
+    // or on standardized q~_k = (q_k - mean_k)/l_k with the UNIT shape eps~ =
+    // 1/sqrt(2) (the difference q-q' is invariant to the mean shift, and the l_k
+    // scaling cancels eps_k). But the Fasshauer-McCourt Hermite-Mercer basis is
+    // centred at the origin with an O(1) Gaussian weight: raw inverse-distance
+    // descriptors are offset (q ~ 0.3-1) with a SMALL per-feature std, so eps_k
+    // is large and the data sits many eps-lengths from the origin -> the
+    // graded-degree expansion under-resolves the kernel (StableBasisNDTest
+    // productionRegimeKernelMatch: raw EE relErr ~ 0.3, standardized < 1e-9).
+    // Standardizing returns the data to the convergent regime WITHOUT changing
+    // the kernel the basis represents; the gradient feature uses the chain rule
+    // dq~/dx = (1/l_k) dq/dx, so the Jacobian rows scale by 1/l_k.
+    Eigen::RowVectorXd mean_feat = Q.colwise().mean();
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        Q.row(i) = (Q.row(i) - mean_feat).array() /
+                   l_feat.transpose().array();
+        Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
+        for (Eigen::Index k = 0; k < dfeat; ++k) J.row(k) /= l_feat(k);
+    }
+    const Eigen::VectorXd eps =
+        Eigen::VectorXd::Constant(dfeat, 1.0 / std::sqrt(2.0));
 
     // alpha (Gaussian-weight scale) and max_degree are O(1) Mercer-expansion
     // knobs (validated in StableBasisNDTest); graded truncation above the obs
