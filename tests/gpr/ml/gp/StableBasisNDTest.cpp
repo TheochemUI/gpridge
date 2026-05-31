@@ -95,6 +95,76 @@ Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
         }
     return X;
 }
+
+// Production-regime kernel match. The benign EPS=0.5 / O(1)-data case above
+// hides a failure mode: production descriptors are OFFSET inverse distances with
+// a SMALL per-feature std, so the kernel length scale l_k = std(q_k) is small
+// and eps_k = 1/(sqrt(2) l_k) is LARGE. Feeding the raw, un-centered q with that
+// large eps places the data many eps-lengths from the Hermite-Mercer origin, so
+// the graded-degree truncation under-resolves the series and A A^T no longer
+// equals the SE kernel. The kernel value exp(-0.5 sum((q-q')/l)^2) is invariant
+// under standardizing q~ = (q - mean)/l with the UNIT shape eps~ = 1/sqrt(2),
+// which restores the convergent regime. factorizeStableBasisFromTraining must
+// standardize for exactly this reason; this test pins the property.
+bool productionRegimeKernelMatch()
+{
+    const int d = 3, n = 10;
+    std::mt19937 rng(7);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    const double mu[3] = {0.62, 0.48, 0.35};  // inverse-distance-like offsets
+    const double sd[3] = {0.15, 0.10, 0.22};  // small spreads -> large eps
+    Eigen::MatrixXd Q(n, d);
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < d; ++k) Q(i, k) = mu[k] + sd[k] * nd(rng);
+
+    Eigen::VectorXd l(d), mean(d);
+    for (int k = 0; k < d; ++k) {
+        mean(k) = Q.col(k).mean();
+        l(k) = std::sqrt((Q.col(k).array() - mean(k)).square().sum() / n);
+    }
+    const double magn = 1.7;  // overall_scale (magnSigma2)
+    Eigen::MatrixXd Kref(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) {
+            double s = 0.0;
+            for (int k = 0; k < d; ++k) {
+                const double dk = (Q(i, k) - Q(j, k)) / l(k);
+                s += dk * dk;
+            }
+            Kref(i, j) = magn * std::exp(-0.5 * s);
+        }
+
+    std::vector<Eigen::MatrixXd> jac(n, Eigen::MatrixXd::Identity(d, d));
+    auto eeRelErr = [&](const gpr::StableBasisND& sb) {
+        const Eigen::MatrixXd Kee =
+            sb.reconstructKernel(false).topLeftCorner(n, n);
+        return (Kee - Kref).norm() / (Kref.norm() + 1e-300);
+    };
+
+    // Raw (current production): eps = 1/(sqrt(2) l), un-centered Q.
+    Eigen::VectorXd eps_raw(d);
+    for (int k = 0; k < d; ++k) eps_raw(k) = 1.0 / (std::sqrt(2.0) * l(k));
+    gpr::StableBasisND raw;
+    raw.factorizeGPCartesian(Q, eps_raw, ALPHA, magn, /*max_degree=*/24, jac);
+    const double raw_err = eeRelErr(raw);
+
+    // Standardized (the fix): q~ = (q-mean)/l, unit shape eps~ = 1/sqrt(2).
+    Eigen::MatrixXd Qs(n, d);
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < d; ++k) Qs(i, k) = (Q(i, k) - mean(k)) / l(k);
+    const Eigen::VectorXd eps_unit =
+        Eigen::VectorXd::Constant(d, 1.0 / std::sqrt(2.0));
+    gpr::StableBasisND norm;
+    norm.factorizeGPCartesian(Qs, eps_unit, ALPHA, magn, /*max_degree=*/24, jac);
+    const double std_err = eeRelErr(norm);
+
+    std::printf("--- production-regime EE kernel match (d=%d n=%d) ---\n", d, n);
+    std::printf("raw  eps=1/(sqrt2 l), uncentered : EE relErr = %.3e\n", raw_err);
+    std::printf("std  centered + unit eps         : EE relErr = %.3e\n", std_err);
+    // The standardized path MUST reproduce the analytic SE kernel; the raw path
+    // demonstrates the under-resolved regime the fix avoids.
+    return std_err < 1e-9 && raw_err > 1e-3;
+}
 }  // namespace
 
 int main()
@@ -208,7 +278,9 @@ int main()
     const bool cart_ok =
         (condPsiC < 10.0) && (alphaC_err < 1e-6) && (logdetC_err < 1e-6);
 
-    const bool ok = core_ok && noisy_ok && cart_ok;
+    const bool regime_ok = productionRegimeKernelMatch();
+
+    const bool ok = core_ok && noisy_ok && cart_ok && regime_ok;
     std::printf("\nSTABLE_BASIS_ND_PASS=%d\n", ok ? 1 : 0);
     return ok ? 0 : 1;
 }
