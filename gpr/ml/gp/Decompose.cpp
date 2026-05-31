@@ -167,6 +167,37 @@ void GaussianProcessRegression::maybeDiagnoseHssvd(
                          (K_exact - K_sexpat).norm() / nsx,
                          (K_trunc - K_exact).norm() / nex, lik,
                          K_sexpat(0, 0), K_exact(0, 0));
+            // Block-wise localisation. Component-major rows are
+            // [E_0..E_{N-1} ; G_{*,0} ; ...], so the energy block is the
+            // leading N_im x N_im corner; the rest is gradient-coupled.
+            const Eigen::Index Dc = x.cols() - 1;
+            if (Dc > 0 && x.rows() % (Dc + 1) == 0) {
+                const Eigen::Index Nim = x.rows() / (Dc + 1);
+                if (Nim > 0 && Nim <= K_exact.rows()) {
+                    const Eigen::Index ng = K_exact.rows() - Nim;
+                    auto rel = [](const Eigen::MatrixXd& a,
+                                  const Eigen::MatrixXd& b) {
+                        return (a - b).norm() / (b.norm() + 1e-300);
+                    };
+                    const double ee =
+                        rel(K_exact.topLeftCorner(Nim, Nim),
+                            K_sexpat.topLeftCorner(Nim, Nim));
+                    double eg = 0.0, gg = 0.0;
+                    if (ng > 0) {
+                        eg = rel(K_exact.topRightCorner(Nim, ng),
+                                 K_sexpat.topRightCorner(Nim, ng));
+                        gg = rel(K_exact.bottomRightCorner(ng, ng),
+                                 K_sexpat.bottomRightCorner(ng, ng));
+                    }
+                    std::fprintf(stderr,
+                                 "[hssvd-Kblk] Nim=%lld ng=%lld relErr EE=%.3e "
+                                 "Eg=%.3e gg=%.3e | EE(0,1) Ksx=%.4e Kex=%.4e\n",
+                                 static_cast<long long>(Nim),
+                                 static_cast<long long>(ng), ee, eg, gg,
+                                 Nim > 1 ? K_sexpat(0, 1) : 0.0,
+                                 Nim > 1 ? K_exact(0, 1) : 0.0);
+                }
+            }
         } else {
             std::fprintf(stderr,
                          "[hssvd-K] size mismatch: Kexact=%lldx%lld "
