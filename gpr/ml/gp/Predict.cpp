@@ -92,12 +92,25 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     // Cholesky forward/back solve below. y is in the natural [E ; G
     // column-major] order, matching the component-major design rows, so
     // solveNoisy returns alpha in natural order; store it into `a` in the
-    // permuted frame the predict path (calculatePotential) unpermutes. sigma2 =
-    // jitter_sigma2, the same nugget the Cholesky path adds to C's diagonal.
+    // permuted frame the predict path (calculatePotential) unpermutes.
+    //
+    // The diagonal noise MUST match the total the Cholesky path inverts. The
+    // assembled training covariance C (CovarianceAssembly::
+    // evaluateTrainingCovarianceMatrix) is K_const + K_sexpat + sigma2 I, where
+    // sigma2 = lik_gaussian->getSigma2() is the uniform LikGaussian observation
+    // noise set on every energy AND gradient row (LikGaussian::
+    // evaluateTrainingCovarianceMatrix fills C.diagonal() with sigma2).
+    // Decompose then adds jitter_sigma2 on top via its rescue ladder. Under
+    // output standardization const_cov_fun is set to constSigma2 = 0, so
+    // K_const vanishes and the stable basis (which models only K_sexpat) is
+    // exact for the kernel; the effective nugget is sigma2 + jitter_sigma2.
+    // Passing only jitter_sigma2 under-regularizes by orders of magnitude
+    // (sigma2 >> jitter) and blows alpha up.
     if (use_hssvd_backend_ && hssvd_basis_valid_ && y.size() > 0 &&
         hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
+        const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
         const Eigen::VectorXd alpha_nat =
-            hssvd_basis_.solveNoisy(y, jitter_sigma2);
+            hssvd_basis_.solveNoisy(y, total_sigma2);
         // One-shot diagnostic: compare the eigen-form alpha against the
         // Cholesky alpha (natural order) to localise any ordering/scale/sign
         // mismatch before the eigen-form drives the forces.
@@ -113,10 +126,12 @@ void GaussianProcessRegression::refreshPosteriorWeights(
             const Eigen::VectorXd d = a_chol_nat - alpha_nat;
             std::fprintf(stderr,
                          "[hssvd-alpha] n=%lld ||chol||=%.4e ||hssvd||=%.4e "
-                         "maxdiff=%.4e jitter=%.2e | chol[0:3]=%.4e,%.4e,%.4e "
+                         "maxdiff=%.4e sigma2=%.4e (lik=%.4e+jit=%.2e) | "
+                         "chol[0:3]=%.4e,%.4e,%.4e "
                          "hssvd[0:3]=%.4e,%.4e,%.4e\n",
                          static_cast<long long>(y.size()), a_chol_nat.norm(),
-                         alpha_nat.norm(), d.cwiseAbs().maxCoeff(), jitter_sigma2,
+                         alpha_nat.norm(), d.cwiseAbs().maxCoeff(), total_sigma2,
+                         lik_gaussian->getSigma2(), jitter_sigma2,
                          a_chol_nat(0), a_chol_nat(1), a_chol_nat(2),
                          alpha_nat(0), alpha_nat(1), alpha_nat(2));
         }
