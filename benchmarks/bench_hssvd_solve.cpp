@@ -85,6 +85,8 @@ int main(int argc, char** argv)
             checksum += alpha.norm();
         }
     } else {
+        // sketch>0 selects the randomized range finder (mode "hssvd_rand").
+        const int sketch = (mode == "hssvd_rand") ? 64 : 0;
         const std::vector<Eigen::MatrixXd> jac(
             n, Eigen::MatrixXd::Identity(DIM, DIM));
         const Eigen::VectorXd eps = Eigen::VectorXd::Constant(DIM, EPS);
@@ -92,7 +94,8 @@ int main(int argc, char** argv)
             gpr::StableBasisND sb;
             sb.factorizeGPCartesian(X, eps, /*alpha=*/1.0, MAGN,
                                     /*max_degree=*/24, jac,
-                                    /*component_major=*/true);
+                                    /*component_major=*/true, /*sv_rtol=*/1e-13,
+                                    sketch, /*n_power_iter=*/2);
             const Eigen::VectorXd alpha = sb.solveNoisy(y, SIGMA2);
             checksum += alpha.norm();
         }

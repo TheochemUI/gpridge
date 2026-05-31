@@ -122,12 +122,22 @@ public:
     //     target (assembleVectorFromEnergyAndGradient ships G column-major) and
     //     the a_unpermuted layout. Requires every jacobians[i] to share the
     //     same column count C.
+    // sketch_size > 0 selects the randomized range finder (Halko-Martinsson-
+    // Tropp, SIAM Review 2011, Alg 4.4 + 5.1) instead of the dense BDCSVD: it
+    // sketches the N-mode design to an nobs x sketch_size range basis (one pass
+    // + n_power_iter subspace iterations), giving the same top-rank Psi/Sr/W to
+    // the truncation tolerance WITHOUT forming the Gram A A^T (conditioning
+    // preserved). Cheaper when the numerical rank << min(nobs, N); the sketched
+    // GEMMs (A*Omega, Q^T A) are the distribution surface for the ScaLAPACK
+    // path. sketch_size auto-expands (doubling, capped at nobs) if the recovered
+    // rank saturates the sketch. sketch_size <= 0 keeps the deterministic SVD.
     void factorizeGPCartesian(const Eigen::MatrixXd& X,
                               const Eigen::VectorXd& eps, double alpha,
                               double overall_scale, int max_degree,
                               const std::vector<Eigen::MatrixXd>& jacobians,
                               bool component_major = false,
-                              double sv_rtol = 1e-13);
+                              double sv_rtol = 1e-13, int sketch_size = 0,
+                              int n_power_iter = 2);
 
     // Least-squares solve Psi b = y (column-pivoted Householder QR; the
     // orthonormality shortcut loses the threshold mode in float64 -- see
@@ -194,6 +204,11 @@ private:
     // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
     void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                   std::vector<Eigen::MatrixXd>& A_g) const;
+    // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
+    // randomized range finder (HMT). sketch is the initial range dimension;
+    // n_power subspace iterations sharpen the spectrum capture.
+    void factorizeFromDesignRandomized(const Eigen::MatrixXd& A, int sketch,
+                                       int n_power, double sv_rtol);
 
     int dim_ = 0;
     int M_ = 0;
