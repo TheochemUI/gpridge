@@ -8,6 +8,7 @@
 
 #include "StableBasis.h"
 
+#include <Eigen/QR>
 #include <Eigen/SVD>
 #include <cmath>
 
@@ -93,9 +94,19 @@ void StableBasis1D::factorize(const Eigen::VectorXd& x, double eps, double alpha
 
 Eigen::VectorXd StableBasis1D::solve(const Eigen::VectorXd& y) const
 {
-    // Psi_X columns are orthonormal (= U[:,kept]), so the least-squares
-    // coefficients are b = Psi_X^T y.
-    return Psi_X_.transpose() * y;
+    // Solve the interpolation system Psi_X b = y in least-squares sense.
+    //
+    // In exact arithmetic Psi_X = A V S^{-1} = U[:,kept] has orthonormal
+    // columns, which would make b = Psi_X^T y. In float64 that orthonormality
+    // is LOST at the threshold mode: the last retained singular value sits at
+    // ~sv_rtol*S0 ~ 1e-13*S0, so forming A (V/S) divides by ~1e-13 and the
+    // rounding in that column drifts Psi_X^T Psi_X from I by ~3e-6. The
+    // transpose shortcut then carries that ~3e-6 error into b, which inflates
+    // the train residual to ~1e-9 and the off-node error to ~1e-3. A
+    // column-pivoted Householder QR solves the actual least-squares problem and
+    // restores train RMSE ~1e-16 and off-node accuracy ~1e-10 at the same rank
+    // (matching numpy.linalg.lstsq in the prototype).
+    return Psi_X_.colPivHouseholderQr().solve(y);
 }
 
 Eigen::MatrixXd StableBasis1D::evalBasis(const Eigen::VectorXd& xstar) const
