@@ -498,4 +498,17 @@ double StableBasisND::conditionNumber() const
     return S(0) / S(S.size() - 1);
 }
 
+Eigen::MatrixXd StableBasisND::reconstructKernel(bool truncated) const
+{
+    if (truncated) {
+        if (Psi_.size() == 0 || Sr_.size() == 0) return Eigen::MatrixXd();
+        // K_trunc = Psi diag(S^2) Psi^T (the rank-kept kernel solveNoisy uses).
+        return Psi_ * Sr_.array().square().matrix().asDiagonal() *
+               Psi_.transpose();
+    }
+    // K_exact = A_full A_full^T (the full Mercer Gram at this max_degree).
+    if (A_train_.size() == 0) return Eigen::MatrixXd();
+    return A_train_ * A_train_.transpose();
+}
+
 }  // namespace gpr

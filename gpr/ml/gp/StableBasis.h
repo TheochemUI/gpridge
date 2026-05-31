@@ -172,6 +172,14 @@ public:
     // rows). The caller must pass solveNoisy a y of exactly this length.
     Eigen::Index numObs() const { return Psi_.rows(); }
 
+    // Reconstruct the training kernel K_obs (nobs x nobs) for diagnostics.
+    // truncated=false: the full design Gram A_full A_full^T -- the Mercer kernel
+    // at this max_degree, which must match the assembled SexpatCF block.
+    // truncated=true: the rank-kept Psi diag(S^2) Psi^T -- the kernel solveNoisy
+    // actually inverts. Comparing K_exact vs the production kernel isolates a
+    // kernel-form error; K_trunc vs K_exact isolates SVD-truncation loss.
+    Eigen::MatrixXd reconstructKernel(bool truncated) const;
+
 private:
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
     // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably

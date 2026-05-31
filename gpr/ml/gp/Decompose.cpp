@@ -143,6 +143,41 @@ void GaussianProcessRegression::maybeDiagnoseHssvd(
     // np=1). Mirrors the serial-path assembly: permute + jitter.
     EigenMatrix Cdense;
     evaluateTrainingCovarianceMatrix(x, x_ind, Cdense);
+
+    // Decisive HS-SVD kernel-match check (natural order, BEFORE permute/jitter,
+    // so it lines up with the component-major basis rows). The assembled C is
+    // K_sexpat + sigma2 I (constSigma2 = 0 under standardization, so no const
+    // block); subtracting the uniform LikGaussian noise recovers the SexpatCF
+    // block the stable basis must reproduce. K_exact = full Mercer Gram tests
+    // the kernel FORM/descriptor/eps; K_trunc tests SVD-truncation loss.
+    {
+        const double lik = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        EigenMatrix K_sexpat = Cdense;
+        K_sexpat.diagonal().array() -= lik;
+        const Eigen::MatrixXd K_exact = hssvd_basis_.reconstructKernel(false);
+        const Eigen::MatrixXd K_trunc = hssvd_basis_.reconstructKernel(true);
+        if (K_exact.rows() == K_sexpat.rows() &&
+            K_exact.cols() == K_sexpat.cols()) {
+            const double nsx = K_sexpat.norm() + 1e-300;
+            const double nex = K_exact.norm() + 1e-300;
+            std::fprintf(stderr,
+                         "[hssvd-K] relErr(Kexact,Ksexpat)=%.3e "
+                         "relErr(Ktrunc,Kexact)=%.3e lik_sigma2=%.4e "
+                         "diag0 Ksx=%.4e Kex=%.4e\n",
+                         (K_exact - K_sexpat).norm() / nsx,
+                         (K_trunc - K_exact).norm() / nex, lik,
+                         K_sexpat(0, 0), K_exact(0, 0));
+        } else {
+            std::fprintf(stderr,
+                         "[hssvd-K] size mismatch: Kexact=%lldx%lld "
+                         "Ksexpat=%lldx%lld (row-order differs)\n",
+                         static_cast<long long>(K_exact.rows()),
+                         static_cast<long long>(K_exact.cols()),
+                         static_cast<long long>(K_sexpat.rows()),
+                         static_cast<long long>(K_sexpat.cols()));
+        }
+    }
+
     if (hasTrainingPermutation())
         Cdense = gpr::permuteSymmetricMatrix(Cdense, training_permutation_);
     if (jitter_sigma2 > 0.) Cdense.diagonal().array() += jitter_sigma2;
