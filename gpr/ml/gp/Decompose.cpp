@@ -7,6 +7,7 @@
 // directly into the BLACS block-cyclic buffer consumed by pdpotrf.
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../auxiliary/InverseDistanceDescriptor.h"
 #include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -18,6 +19,7 @@
 
 #include <Eigen/Cholesky>
 #include <Eigen/Core>
+#include <Eigen/SVD>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -27,6 +29,60 @@
 #include <vector>
 
 namespace gpr {
+
+bool GaussianProcessRegression::factorizeStableBasisFromTraining(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+{
+    (void)x_ind;
+    hssvd_basis_valid_ = false;
+    if (sexpat_cov_func == nullptr) return false;
+    const Eigen::Index D = x.cols();  // Cartesian comps per config
+    if (D <= 0) return false;
+    const Eigen::Index repeat = D + 1;  // 1 energy + D gradient rows per config
+    if (x.rows() % repeat != 0) return false;
+    const Eigen::Index M = x.rows() / repeat;
+    if (M <= 0) return false;
+
+    // Per-descriptor shape eps_k = 1/(sqrt(2) lengthScale[pairtype_k]): the
+    // SexpatCF kernel exp(-0.5 (1/l^2) d^2) equals exp(-eps^2 d^2).
+    const std::vector<int> feat_pt =
+        InverseDistanceDescriptor::featurePairtypes(atoms_config);
+    const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
+    const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
+    if (dfeat <= 0) return false;
+    Eigen::VectorXd eps(dfeat);
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        const int pt = feat_pt[static_cast<std::size_t>(k)];
+        if (pt < 0 || pt >= ls.size()) return false;
+        const double l = *(ls.data() + pt);
+        if (!(l > 0.0)) return false;
+        eps(k) = 1.0 / (std::sqrt(2.0) * l);
+    }
+
+    // Inverse-distance descriptors q and Jacobian dq/dx per config (the
+    // energy-observation rows sit at i*repeat).
+    Eigen::MatrixXd Q(M, dfeat);
+    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(M));
+    for (Eigen::Index i = 0; i < M; ++i) {
+        Coord xr = x.row(i * repeat);  // (1 x D)
+        Eigen::VectorXd q;
+        EigenMatrix J;
+        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D)
+            return false;
+        Q.row(i) = q.transpose();
+        jac[static_cast<std::size_t>(i)] = J;
+    }
+
+    // alpha (Gaussian-weight scale) and max_degree are O(1) Mercer-expansion
+    // knobs (validated in StableBasisNDTest); graded truncation above the obs
+    // count. overall_scale = magnSigma2.
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
+                                      /*max_degree=*/24, jac);
+    hssvd_basis_valid_ = true;
+    return true;
+}
 
 #ifdef GPR_LINALG_SCALAPACK
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
@@ -616,6 +672,33 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
 
     if (linalg::cholesky(C, L)) {
+        // HS-SVD backend (#87): validate the SexpatCF -> stable-basis kernel
+        // mapping on the real training descriptors, once per process. cond(C)
+        // is O(1e4-1e19); the stable basis must collapse it to O(1) while
+        // representing the same kernel. One-shot (the JacobiSVD of C is O(n^3),
+        // not for the SCG inner loop).
+        if (use_hssvd_backend_) {
+            static bool hssvd_diag_done = false;
+            if (!hssvd_diag_done) {
+                hssvd_diag_done = true;
+                if (factorizeStableBasisFromTraining(x, x_ind)) {
+                    Eigen::JacobiSVD<EigenMatrix> csvd(C);
+                    const Eigen::Index ns = csvd.singularValues().size();
+                    const double condC =
+                        csvd.singularValues()(0) / csvd.singularValues()(ns - 1);
+                    std::fprintf(stderr,
+                                 "[hssvd] cond(C)=%.3e cond(Psi)=%.6f "
+                                 "rank=%d/%d nobs=%lld\n",
+                                 condC, hssvd_basis_.conditionNumber(),
+                                 hssvd_basis_.rank(), hssvd_basis_.numBasis(),
+                                 static_cast<long long>(C.rows()));
+                } else {
+                    std::fprintf(
+                        stderr,
+                        "[hssvd] stable-basis mapping unavailable; Cholesky\n");
+                }
+            }
+        }
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }

@@ -1557,6 +1557,15 @@ private:
     bool use_hssvd_backend_ = false;
     StableBasisND hssvd_basis_;
     bool hssvd_basis_valid_ = false;
+    // Build hssvd_basis_ from the training configs in x (R_matrix): extract the
+    // unique positions (every (D+1)-th row, D = x.cols() Cartesian comps),
+    // compute inverse-distance descriptors q + Jacobian dq/dx per config, map
+    // SexpatCF -> StableBasis (eps_k = 1/(sqrt(2) lengthScale[pairtype_k]),
+    // overall_scale = magnSigma2), and factorizeGPCartesian. Sets
+    // hssvd_basis_valid_. Returns false (and leaves it invalid) if the mapping
+    // is unavailable so the caller falls back to the Cholesky path.
+    bool factorizeStableBasisFromTraining(const EigenMatrix& x,
+                                          const Eigen::VectorXd& x_ind);
     mutable std::size_t inla_warm_start_hits_for_testing_ = 0;
     mutable std::size_t inla_warm_start_misses_for_testing_ = 0;
 #ifdef GPR_LINALG_SCALAPACK
