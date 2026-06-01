@@ -343,7 +343,17 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 this->failedOptim = false;
                 break;
             } else if (std::fabs(f_new - f_old) <
-                       settings.common.tolerance_func) {
+                       settings.common.tolerance_func *
+                           (std::fabs(f_old) + 1.0)) {
+                // Relative (plus unit-floor) function-change test. An absolute
+                // tolerance on |f_new - f_old| is a scale-magic number: the
+                // marginal-likelihood objective scales with the target
+                // magnitude, so under un-normalized (raw eV) targets the NLML
+                // and its per-step change are large and never fall below an
+                // O(1)-tuned absolute tolerance -- SCG then runs to the
+                // iteration cap (Success: 0) even when f has flattened. Scaling
+                // by (|f_old| + 1) converges on the relative change and reduces
+                // to the original test when |f| ~ 1.
                 exit_code = 3;
                 this->failedOptim = false;
                 break;
