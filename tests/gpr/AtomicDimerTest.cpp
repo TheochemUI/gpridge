@@ -9,6 +9,7 @@
 #include "AtomicDimerTest.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 
 #include "../../gpr/potentials/PotentialWrapper.h"
@@ -158,6 +159,93 @@ void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer,
     dimer.initialize(params, init_obs, init_mid, orient, config);
 }
 
+gpr::AtomsConfiguration makeTriatomicConfig(const gpr::Coord& positions)
+{
+    gpr::AtomsConfiguration config;
+    config.positions = positions;
+    config.is_frozen.resize(1, 3);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 3);
+    config.id << 0, 1, 2;
+    config.type.resize(1, 3);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 3);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 3);
+    config.pairtype.setZero();
+    config.n_pt = 1;
+    config.atoms_mov.resize(3);
+    config.atoms_mov.type.resize(1, 3);
+    config.atoms_mov.type.setZero();
+    for (Eigen::Index atom = 0; atom < 3; ++atom) {
+        gpr::coord::set(config.atoms_mov.positions, 0, atom,
+                        {positions(0, 3 * atom + 0),
+                         positions(0, 3 * atom + 1),
+                         positions(0, 3 * atom + 2)});
+    }
+    return config;
+}
+
+void appendTriatomicQuadraticObservation(gpr::Observation& observed_data,
+                                         const gpr::Coord& reference,
+                                         const Eigen::VectorXd& displacement)
+{
+    gpr::Observation obs;
+    obs.R.resize(1, reference.cols());
+    obs.R.row(0) = reference.row(0) + displacement.transpose();
+
+    Eigen::VectorXd curvature(reference.cols());
+    curvature << -1.7, 0.8, 1.2, 1.9, -0.6, 0.7, 0.5, 1.4, -0.9;
+    const Eigen::VectorXd gradient = curvature.cwiseProduct(displacement);
+
+    obs.E.resize(1, 1);
+    obs.E(0, 0) = 0.5 * displacement.dot(gradient);
+    obs.G.resize(1, reference.cols());
+    obs.G.row(0) = gradient.transpose();
+    observed_data.append(obs);
+}
+
+void initializeTriatomicDimerForHssvdTest(atmd::AtomicDimer& dimer,
+                                          const gpr::Coord& positions)
+{
+    gpr::InputParameters params;
+    params.num_iter.value = 2;
+    params.num_bigiter.value = 1;
+    params.num_iter_rot_gp.value = 0;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-8;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 1e-14;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.use_prune.value = false;
+
+    gpr::Coord orient(1, positions.cols());
+    orient.setZero();
+    orient(0, 3) = 1.0;
+    orient(0, 6) = -1.0;
+    orient /= orient.norm();
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = positions;
+    dimer.initialize(params, init_obs, init_mid, orient,
+                     makeTriatomicConfig(positions));
+}
+
 }  // namespace
 
 AtomicDimerTest::AtomicDimerTest()
@@ -207,6 +295,11 @@ gpr::Coord AtomicDimerTest::lowestModeFromGradientJacobian(
     const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const
 {
     return dimer.lowestModeFromGradientJacobian(gradient_jacobian, R);
+}
+
+gpr::Coord AtomicDimerTest::estimateLowestModeFromGP(const gpr::Coord& R)
+{
+    return dimer.estimateLowestModeFromGP(R);
 }
 
 double AtomicDimerTest::performRotationAndTranslationWithGPR(
@@ -851,6 +944,45 @@ TEST_F(AtomicDimerTest, LowestModeSelectionProjectsRigidBodyModes)
     ASSERT_EQ(mode.rows(), 1);
     ASSERT_EQ(mode.cols(), 6);
     EXPECT_NEAR(std::abs(gpr::field::flatDot(mode, expected)), 1.0, 1e-12);
+}
+
+TEST_F(AtomicDimerTest, LowestModeFromGPUsesHssvdHessianVectorPath)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+
+    const gpr::Coord mode = estimateLowestModeFromGP(reference);
+
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+    EXPECT_TRUE(mode.allFinite());
+    EXPECT_NEAR(mode.norm(), 1.0, 1e-12);
+    EXPECT_GT(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 0u);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)

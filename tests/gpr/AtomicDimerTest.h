@@ -37,6 +37,7 @@ public:
     gpr::Coord lowestModeFromGradientJacobian(
         const gpr::FieldMatrixd& gradient_jacobian,
         const gpr::Coord& R) const;
+    gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R);
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
