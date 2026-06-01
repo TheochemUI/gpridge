@@ -300,6 +300,11 @@ struct ActiveLearningSession {
     /// ~setHyperparameters~ and the EMD distance metric.
     gpr::AtomsConfiguration atoms_config;
 
+    /// Input parameters cached from ~gp_setup~. Per-image local GPs
+    /// are clones of the global setup and do not re-enter the caller's
+    /// setup callback.
+    gpr::InputParameters input_parameters;
+
     /// Callback that builds the (parameters, atoms_config) pair the
     /// GP needs to ~initialize()~. Same shape as
     /// ~GPNEBConfig::gp_setup~. Populated by the caller (typically
@@ -318,9 +323,8 @@ struct ActiveLearningSession {
     {
         if (initialised) return;
         if (!gp_setup) return;
-        gpr::InputParameters parameters;
-        gp_setup(parameters, atoms_config);
-        gp.initialize(parameters, atoms_config);
+        gp_setup(input_parameters, atoms_config);
+        gp.initialize(input_parameters, atoms_config);
         initialised = true;
     }
 
@@ -344,12 +348,9 @@ struct ActiveLearningSession {
         // setParameters(global_theta) has correctly-sized kernel storage.
         gpr::Observation seed_obs;
         for (int i = 0; i < n_images; ++i) {
-            gpr::InputParameters parameters;
-            gpr::AtomsConfiguration ac_local;
-            gp_setup(parameters, ac_local);
             auto g = std::make_unique<gpr::GaussianProcessRegression>();
-            g->initialize(parameters, ac_local);
-            g->setHyperparameters(seed_obs, ac_local, true, true, true);
+            g->initialize(input_parameters, atoms_config);
+            g->setHyperparameters(seed_obs, atoms_config, true, true, true);
             ImageModel model;
             model.setGP(std::move(g));
             image_models.push_back(std::move(model));
