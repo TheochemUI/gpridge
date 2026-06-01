@@ -150,6 +150,12 @@ struct GPNEBConfig {
     // proposal). Kept as an escape hatch until the new path is
     // benchmarked across the full Baker24 sweep.
     bool use_three_phase_picker = true;
+    // Exact IMSPE fixed-theta refresh gate. When > 0 and IMSPE picks
+    // an ordinary chain image, the GP appends the oracle row and
+    // refreshes the posterior at the current hyperparameters when
+    // selected IMSPE gain / trace(K_post_chain) is below this
+    // dimensionless tolerance. Zero disables the gate.
+    double imspe_refit_skip_relative_tol = 0.0;
     // Seed the GP with oracle evaluations at every intermediate image
     // of the initial path before the outer loop starts. Disabled by
     // default: the canonical OIE references (Koistinen 2017/2019,
@@ -437,6 +443,15 @@ namespace detail {
 
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
+[[nodiscard]] double imspeRelativeGain(double selected_score,
+                                       double chain_trace);
+
+[[nodiscard]] bool shouldUseFixedThetaRefreshFromImspe(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    double selected_score, double chain_trace, bool reinit_hyperparams,
+    bool frozen_sweep, bool rejected_proposal,
+    bool oracle_updates_current_path);
+
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
 
@@ -674,6 +689,8 @@ struct GPNEBResult {
     // barrier_energy / max_energy_image PES-true rather than
     // GP-predicted. NOT part of the algorithmic cost-to-convergence.
     int oracle_calls_validation = 0;
+    int hyperparameter_refits = 0;
+    int imspe_fixed_theta_refreshes = 0;
     int outer_iterations = 0;
     int max_energy_image = 0;
     // Forward barrier: E_saddle - E_reactant (image[0]).
