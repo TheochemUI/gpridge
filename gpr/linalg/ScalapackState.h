@@ -203,6 +203,14 @@ public:
         Cblacs_gridinfo(lin_ictxt_, &lin_nprow, &lin_npcol, &lin_myrow_,
                         &lin_mycol_);
 
+        // Column-block (1 x nprocs) grid: process j owns the j-th contiguous
+        // block of mode columns for the mode-distributed HS-SVD design build.
+        Cblacs_get(-1, 0, &col_ictxt_);
+        Cblacs_gridinit(&col_ictxt_, "Row-major", 1, nprocs_);
+        int col_nprow = 0, col_npcol = 0;
+        Cblacs_gridinfo(col_ictxt_, &col_nprow, &col_npcol, &col_myrow_,
+                        &col_mycol_);
+
         initialized_ = true;
     }
 
@@ -223,6 +231,44 @@ public:
         int zero = 0;
         return numroc_(&m, &mb_, &lin_myrow_, &zero, &nprocs_);
     }
+
+    // Block width for the contiguous 1 x nprocs column distribution: with
+    // nb = ceil(n/np), process j owns exactly the columns [j*nb, (j+1)*nb),
+    // one contiguous block per rank (the last possibly short, later ranks
+    // empty). This is the column ownership the mode-distributed design build
+    // must match so each rank computes only its own modes.
+    int col_block_nb(int n) const { return (n + nprocs_ - 1) / nprocs_; }
+
+    // This rank's contiguous global column range [start, start+count) on the
+    // 1 x nprocs column-block grid. count == 0 for ranks past the last block.
+    void col_block_range(int n, int& start, int& count) const
+    {
+        const int nb = col_block_nb(n);
+        start = col_mycol_ * nb;
+        if (start >= n) {
+            start = n;
+            count = 0;
+        } else {
+            count = std::min(nb, n - start);
+        }
+    }
+
+    // Source descriptor for the col-block layout on col_ictxt_: a single row
+    // block (mb = m) and nb = ceil(n/np), so each rank's local array is the
+    // contiguous m x count column slice it built. Feed to Cpdgemr2d to
+    // redistribute into the block-cyclic compute grid for pdgesvd.
+    void make_col_desc(int m, int n, int* desc) const
+    {
+        const int nb = col_block_nb(n);
+        int lld = std::max(1, m);
+        int info = 0;
+        int zero = 0;
+        descinit_(desc, &m, &n, &m, &nb, &zero, &zero, &col_ictxt_, &lld,
+                  &info);
+        assert(info == 0);
+    }
+
+    int compute_ictxt() const { return ictxt_; }
 
     int lin_local_cols(int n) const
     {
@@ -795,6 +841,15 @@ private:
     int lin_ictxt_ = -1;
     int lin_myrow_ = 0;
     int lin_mycol_ = 0;
+
+    // Column-block (1 x nprocs) context for the mode-distributed HS-SVD design
+    // build. Each rank owns a contiguous block of ceil(n/np) mode columns, so
+    // the per-rank design build computes exactly its column slice; one
+    // Cpdgemr2d redistributes into the block-cyclic compute grid before
+    // pdgesvd. Distinct from lin_ictxt_ (nprocs x 1, row-distributed).
+    int col_ictxt_ = -1;
+    int col_myrow_ = 0;
+    int col_mycol_ = 0;
 
     std::vector<double> L_lin_cache_;
     int L_lin_desc_[9] = {};
