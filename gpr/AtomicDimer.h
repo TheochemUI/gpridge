@@ -370,6 +370,7 @@ private:
     gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R);
 
     void optimizeGPRModel();
+    void refreshGPRModelFixedTheta();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
     void logPhaseTimingSummary(double elapsed_seconds);
@@ -689,6 +690,7 @@ private:
     double gp_predict_seconds_ = 0.0;
     double gp_predict_mean_seconds_ = 0.0;
     double gp_predict_variance_seconds_ = 0.0;
+    double gp_fixed_theta_refresh_seconds_ = 0.0;
     gpr::Index_t accurate_potential_calls_ = 0;
     gpr::Index_t gp_optimize_calls_ = 0;
     gpr::Index_t gp_predict_calls_ = 0;
@@ -754,6 +756,13 @@ public:
         /// uninformative entries. Set as a fraction of the GP
         /// lengthscale or a small absolute number (1e-3 default).
         double imspe_emd_novelty_threshold = 1e-3;
+
+        /// Relative IMSPE threshold for skipping the next dimer SCG
+        /// hyperparameter refit. The accepted oracle row is still
+        /// appended; the GP posterior is rebuilt at the current theta
+        /// when S(x*) / trace(K_post(history U x*)) is below this
+        /// tolerance. <= 0 disables the fixed-theta refresh gate.
+        double imspe_refit_skip_relative_tol = 0.0;
     };
 
     void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
@@ -798,6 +807,10 @@ public:
     [[nodiscard]] gpr::Index_t getImspeSoftSkippedCalls() const noexcept
     {
         return imspe_soft_skipped_calls_;
+    }
+    [[nodiscard]] gpr::Index_t getImspeFixedThetaRefreshCalls() const noexcept
+    {
+        return imspe_fixed_theta_refresh_calls_;
     }
     /// Number of freshly oracled rows the dimer rejected as EMD
     /// near-duplicates of an existing observation during ~execute~.
@@ -852,6 +865,13 @@ private:
     double alignment_abort_tol_ = 0.0;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
     gpr::Index_t imspe_soft_skipped_calls_ = 0;
+    gpr::Index_t imspe_fixed_theta_refresh_calls_ = 0;
+    bool pending_query_has_imspe_refit_score_ = false;
+    bool pending_query_fixed_theta_ok_ = false;
+    bool phase_refit_tracking_active_ = false;
+    bool phase_has_appended_observation_ = false;
+    bool phase_fixed_theta_ok_ = true;
+    bool next_phase_fixed_theta_refresh_ = false;
     // EMD-filtered ring buffer of recent dimer GP-query points. The
     // IMSPE soft-skip predicate scores a candidate against this set:
     // a low score means oracling the candidate would not collapse
@@ -870,6 +890,10 @@ private:
     // which case the existing variance gate / oracle dispatch handles
     // it).
     [[nodiscard]] bool maybeSoftSkipViaImspe(const gpr::Coord& R_query);
+    void beginPhaseRefitTracking() noexcept;
+    void notePhaseObservationAppend(bool appended) noexcept;
+    void finishPhaseRefitTracking() noexcept;
+    [[nodiscard]] bool shouldRefreshFixedTheta(bool reinitialize) const noexcept;
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
     // per-call heap allocations for the probe's R / E / G buffers on

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -60,6 +61,36 @@ double effectivePosteriorVarianceThreshold(const GPNEBConfig& config,
 double sanitizePosteriorVariance(double variance)
 {
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
+}
+
+double imspeRelativeGain(double selected_score, double chain_trace)
+{
+    if (!(selected_score >= 0.0) || !std::isfinite(selected_score)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (!(chain_trace > 0.0) || !std::isfinite(chain_trace)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return selected_score / chain_trace;
+}
+
+bool shouldUseFixedThetaRefreshFromImspe(
+    const GPNEBConfig& config, AcquisitionType acquisition,
+    double selected_score, double chain_trace, bool reinit_hyperparams,
+    bool frozen_sweep, bool rejected_proposal,
+    bool oracle_updates_current_path)
+{
+    if (!(config.imspe_refit_skip_relative_tol > 0.0) ||
+        !std::isfinite(config.imspe_refit_skip_relative_tol)) {
+        return false;
+    }
+    if (acquisition != AcquisitionType::IMSPE) return false;
+    if (reinit_hyperparams || frozen_sweep || rejected_proposal) return false;
+    if (!oracle_updates_current_path) return false;
+    const double relative_gain =
+        imspeRelativeGain(selected_score, chain_trace);
+    return std::isfinite(relative_gain) &&
+           relative_gain < config.imspe_refit_skip_relative_tol;
 }
 
 double observationEnergyVariance(const gpr::Observation& variance)
@@ -1364,6 +1395,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                   cold_start, cold_start);
             gp.optimize(training_obs);
         }
+        ++result.hyperparameter_refits;
 
         // Prune state mirrors AtomicDimer's; tightens as the training
         // set grows past start_prune_at_state (doubles each tightening).
@@ -1482,6 +1514,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // force).
         std::vector<Eigen::VectorXd> best_path_positions =
             initial_relaxation_positions;
+        std::vector<Eigen::VectorXd> latest_equal_positions =
+            initial_relaxation_positions;
+        std::vector<Eigen::VectorXd> latest_climb_positions =
+            initial_relaxation_positions;
+        bool have_latest_equal_positions = false;
+        bool have_latest_climb_positions = false;
         double best_oracle_force = std::numeric_limits<double>::infinity();
 
         // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
@@ -1551,7 +1589,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // next outer's starting geometry, where it would compound. The
             // L-BFGS history is reset below regardless, so curvature pairs
             // never carry across the restart.
-            restorePathPositions(best_path_positions);
+            const bool use_latest_climb =
+                ci_active && have_latest_climb_positions;
+            const bool use_latest_equal =
+                !use_latest_climb &&
+                ci_active && have_latest_equal_positions &&
+                outer >= config.phase1_min_iter;
+            if (use_latest_climb) {
+                restorePathPositions(latest_climb_positions);
+            } else {
+                restorePathPositions(use_latest_equal ? latest_equal_positions
+                                                      : best_path_positions);
+            }
             if (ci_active) path.enableClimbingImage();
             // Arc-length reparametrization: redistributes images
             // uniformly when the band spacing has drifted (e.g. after
@@ -1853,7 +1902,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // without moving any image, so the per-image `evaluated`
             // flags persist across sweep rounds.
             const char* inner_exit = "itercap";
-            for (; !frozen_sweep && inner < configured_inner_limit; ++inner) {
+            for (; inner < configured_inner_limit; ++inner) {
+                if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
                     inner = config.max_inner_iter_gp;
                     inner_exit = "refresh_fail";
@@ -2070,6 +2120,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // during a frozen sweep, where the inner loop is skipped and
             // this value is not consulted.
             const double relaxed_gp_force = max_inner;
+            if (!ci_active && std::strcmp(inner_exit, "converged") == 0) {
+                latest_equal_positions = snapshotPathPositions();
+                have_latest_equal_positions = true;
+            }
+            if (ci_active && std::strcmp(inner_exit, "converged") == 0) {
+                latest_climb_positions = snapshotPathPositions();
+                have_latest_climb_positions = true;
+            }
 
             // ---- Pick worst image, oracle-eval, retrain -----------------
             //
@@ -2091,6 +2149,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double max_chain_var = 0.0;
             int max_var_idx = 1;
             const int n_im = path.numImages();
+            double selected_imspe_score =
+                std::numeric_limits<double>::quiet_NaN();
+            double imspe_chain_trace =
+                std::numeric_limits<double>::quiet_NaN();
             std::vector<double> per_image_var(n_im, 0.0);
             const auto variance_probe = probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
@@ -2100,6 +2162,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config, std::optional<double>{
                                 gp.getSexpAtCovarianceFunction()
                                     .getMagnSigma2()});
+            const bool variance_exceeded =
+                detail::posteriorVarianceExceedsTolerance(
+                    max_chain_var, uncertainty_threshold);
             {
                 // Phase 1 acquisition dispatch. config.acquisition
                 // selects one of (UCB / IMSPE-approx / EI / MaxVar /
@@ -2122,7 +2187,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 double best_score = -std::numeric_limits<double>::infinity();
                 const double kappa = config.ucb_kappa;
-                const double sigma_n_sq = 1e-6;
+                const double sigma_n_sq =
+                    std::max(0.0, gp.getLikGaussian().getSigma2());
                 if (config.acquisition == AcquisitionType::IMSPE) {
                     // Exact IMSPE acquisition (Sacks 1989 / R&W \S 5.4.2).
                     // Pick the chain image i that maximally reduces summed
@@ -2154,6 +2220,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     EigenMatrix K_post;
                     gp.calculateChainPosteriorCovariance(chain_pos, K_post);
+                    imspe_chain_trace = 0.0;
+                    for (Eigen::Index ki = 0; ki < K_post.rows(); ++ki) {
+                        imspe_chain_trace +=
+                            detail::sanitizePosteriorVariance(K_post(ki, ki));
+                    }
                     for (int i = 1; i < n_im - 1; ++i) {
                         const Eigen::Index ki = i - 1;
                         const double denom = K_post(ki, ki) + sigma_n_sq;
@@ -2219,9 +2290,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                     }
                 }
+                if (variance_exceeded && max_var_idx <= 0) {
+                    max_var_idx = variance_probe.second;
+                }
                 max_var_idx = detail::selectUnobservedAcquisitionIndex(
                     acquisition_score, acquisition_eligible,
                     acquisition_positions, training_obs, max_var_idx);
+                if (config.acquisition == AcquisitionType::IMSPE &&
+                    max_var_idx > 0 && max_var_idx < n_im) {
+                    selected_imspe_score = acquisition_score[max_var_idx];
+                }
             }
             // Phase 1 -> Phase 2 (CI activation): the current
             // highest-energy image is the climbing-image candidate.
@@ -2264,6 +2342,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.enableClimbingImage();
             }
 
+            // Acquisition. worst_idx is chosen from the frozen sweep,
+            // trust-certified rejected proposal, or Phase-1 acquisition
+            // target.
             // Three-phase acquisition dispatch. Phase 1 (exploration):
             // pick argmax IMSPE score (the image whose oracle evaluation
             // maximally reduces summed chain posterior variance, R&W
@@ -2326,6 +2407,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // wants to enter. oracle_positions below reads the bisected
                 // coordinates from rejected_proposal_acquisition.positions.
                 worst_idx = rejected_proposal_acquisition.image_index;
+            } else if (variance_exceeded && max_var_idx > 0 &&
+                       max_var_idx < path.numImages() - 1) {
+                worst_idx = max_var_idx;
             } else if (max_var_idx > 0 && max_var_idx < path.numImages() - 1) {
                 worst_idx = max_var_idx;
             }
@@ -2395,6 +2479,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             (void)secondary_idx;  // canonical OIE evaluates one image/round
 
+            // Phase 2 secondary oracle: canonical OIE keeps one oracle
+            // evaluation per outer iteration; CI refinement uses the same
+            // worst_idx slot.
+
             // Drop high-gradient training points before retraining.
             // Without this the variance-driven worst-image picker can
             // pile crashed geometries onto the training set, poisoning
@@ -2414,13 +2502,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // climbing-image marker reassignment is correct.
             const bool reinit_hyperparams =
                 (outer < config.num_bigiter_initparam);
-            if (session) {
-                session->refitGP(reinit_hyperparams);
+            const bool fixed_theta_refresh =
+                detail::shouldUseFixedThetaRefreshFromImspe(
+                    config, config.acquisition, selected_imspe_score,
+                    imspe_chain_trace, reinit_hyperparams, frozen_sweep,
+                    static_cast<bool>(rejected_proposal_acquisition),
+                    oracle_updates_current_path);
+            if (fixed_theta_refresh) {
+                if (session) {
+                    session->refreshCovarianceCache();
+                } else {
+                    gp.updateModelWithFullData(training_obs);
+                }
+                ++result.imspe_fixed_theta_refreshes;
             } else {
-                gp.setHyperparameters(training_obs, atoms_config,
-                                      reinit_hyperparams, reinit_hyperparams,
-                                      reinit_hyperparams);
-                gp.optimize(training_obs);
+                if (session) {
+                    session->refitGP(reinit_hyperparams);
+                } else {
+                    gp.setHyperparameters(training_obs, atoms_config,
+                                          reinit_hyperparams,
+                                          reinit_hyperparams,
+                                          reinit_hyperparams);
+                    gp.optimize(training_obs);
+                }
+                ++result.hyperparameter_refits;
             }
             // Force gates use the refit posterior for unevaluated images
             // while retaining oracle data installed on the accepted band.

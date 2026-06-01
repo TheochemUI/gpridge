@@ -178,6 +178,8 @@ struct CliArgs {
                                             // overrides the dimer's
                                             // relative variance gate.)
     double mmf_imspe_soft_threshold = 0.0;  // --mmf-imspe-soft-threshold
+    double imspe_refit_skip_relative_tol =
+        0.0;  // --imspe-refit-skip-relative-tol
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -376,6 +378,10 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--mmf-imspe-soft-threshold") == 0)
             a.mmf_imspe_soft_threshold =
                 std::atof(next("--mmf-imspe-soft-threshold"));
+        else if (std::strcmp(argv[i],
+                             "--imspe-refit-skip-relative-tol") == 0)
+            a.imspe_refit_skip_relative_tol =
+                std::atof(next("--imspe-refit-skip-relative-tol"));
     }
     if (!a.reactant_file || !a.product_file) {
         std::cerr
@@ -643,6 +649,10 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
         static_cast<double>(result.oracle_calls_validation);
     const double n_oracle_to_conv =
         static_cast<double>(result.oracle_calls_to_convergence());
+    const double n_gp_refits =
+        static_cast<double>(result.hyperparameter_refits);
+    const double n_fixed_theta =
+        static_cast<double>(result.imspe_fixed_theta_refreshes);
     const double conv = result.converged ? 1.0 : 0.0;
     const double max_idx = static_cast<double>(result.max_energy_image);
     dump.dump("/summary/barrier_eV", &barrier, 1);
@@ -654,6 +664,8 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     dump.dump("/summary/oracle_calls_initial", &n_oracle_init, 1);
     dump.dump("/summary/oracle_calls_outer", &n_oracle_outer, 1);
     dump.dump("/summary/oracle_calls_validation", &n_oracle_val, 1);
+    dump.dump("/summary/gp_hyperparameter_refits", &n_gp_refits, 1);
+    dump.dump("/summary/imspe_fixed_theta_refreshes", &n_fixed_theta, 1);
     dump.dump("/summary/converged", &conv, 1);
     dump.dump("/summary/max_energy_image", &max_idx, 1);
 }
@@ -761,6 +773,8 @@ int main(int argc, char** argv)
     config.use_geometric_spring = cli.use_geometric_spring;
     config.acquisition = cli.acquisition;
     config.use_three_phase_picker = cli.use_three_phase_picker;
+    config.imspe_refit_skip_relative_tol =
+        cli.imspe_refit_skip_relative_tol;
     config.seed_full_chain = cli.seed_full_chain;
     config.evals_per_iter = cli.evals_per_iter;
     config.seed = cli.seed;
@@ -884,6 +898,10 @@ int main(int argc, char** argv)
         std::cout << "Oracle calls (with validation): " << total_oracle
                   << "  (validation=" << result.oracle_calls_validation
                   << ")\n";
+        std::cout << "GP hyperparameter refits: "
+                  << result.hyperparameter_refits
+                  << "  (IMSPE fixed-theta refreshes="
+                  << result.imspe_fixed_theta_refreshes << ")\n";
         // Back-compat one-liner for downstream parsers.
         std::cout << "Oracle calls: " << total_oracle
                   << "  (neb=" << result.oracle_calls

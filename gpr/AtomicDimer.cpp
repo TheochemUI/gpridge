@@ -53,6 +53,11 @@ double finiteAbsOrInf(const double value)
     return std::abs(value);
 }
 
+double positiveFiniteOrZero(const double value)
+{
+    return (value > 0.0 && std::isfinite(value)) ? value : 0.0;
+}
+
 double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
                                   const ConvergenceNormType norm_type)
 {
@@ -239,6 +244,7 @@ void AtomicDimer::clear()
     gp_predict_seconds_ = 0.0;
     gp_predict_mean_seconds_ = 0.0;
     gp_predict_variance_seconds_ = 0.0;
+    gp_fixed_theta_refresh_seconds_ = 0.0;
     accurate_potential_calls_ = 0;
     gp_optimize_calls_ = 0;
     gp_predict_calls_ = 0;
@@ -247,6 +253,13 @@ void AtomicDimer::clear()
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
     consecutive_uninformative_rotations_ = 0;
+    imspe_fixed_theta_refresh_calls_ = 0;
+    pending_query_has_imspe_refit_score_ = false;
+    pending_query_fixed_theta_ok_ = false;
+    phase_refit_tracking_active_ = false;
+    phase_has_appended_observation_ = false;
+    phase_fixed_theta_ok_ = true;
+    next_phase_fixed_theta_refresh_ = false;
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -259,6 +272,19 @@ void AtomicDimer::optimizeGPRModel()
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
     ++gp_optimize_calls_;
+}
+
+void AtomicDimer::refreshGPRModelFixedTheta()
+{
+    if (gpr_model == nullptr || all_obs.R.rows() == 0) return;
+    const auto start = std::chrono::steady_clock::now();
+    gpr_model->updateModelWithFullData(all_obs);
+    ++imspe_fixed_theta_refresh_calls_;
+    if (!profile_phase_timing_) return;
+
+    gp_fixed_theta_refresh_seconds_ +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
 }
 
 void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
@@ -297,13 +323,17 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
 
     const double other_seconds =
         std::max(0.0, elapsed_seconds - accurate_potential_seconds_ -
-                          gp_optimize_seconds_ - gp_predict_seconds_);
+                          gp_optimize_seconds_ -
+                          gp_fixed_theta_refresh_seconds_ -
+                          gp_predict_seconds_);
 
     log_man << "Phase timing summary:\n";
     log_man << " Accurate potential: " << accurate_potential_seconds_ << "s"
             << " across " << accurate_potential_calls_ << " calls\n";
     log_man << " GP optimize: " << gp_optimize_seconds_ << "s"
             << " across " << gp_optimize_calls_ << " calls\n";
+    log_man << " GP fixed-theta refresh: " << gp_fixed_theta_refresh_seconds_
+            << "s across " << imspe_fixed_theta_refresh_calls_ << " calls\n";
     log_man << " GP predict: " << gp_predict_seconds_ << "s"
             << " across " << gp_predict_calls_ << " calls\n";
     log_man << "   mean: " << gp_predict_mean_seconds_ << "s across "
@@ -312,7 +342,51 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
             << gp_predict_variance_calls_ << " calls\n";
     log_man << " Variance-gated skips: " << variance_skipped_accurate_calls_
             << "\n";
+    log_man << " IMSPE soft skips: " << imspe_soft_skipped_calls_ << "\n";
     log_man << " Other/control: " << other_seconds << "s\n";
+}
+
+void AtomicDimer::beginPhaseRefitTracking() noexcept
+{
+    phase_refit_tracking_active_ = true;
+    phase_has_appended_observation_ = false;
+    phase_fixed_theta_ok_ = true;
+    pending_query_has_imspe_refit_score_ = false;
+    pending_query_fixed_theta_ok_ = false;
+}
+
+void AtomicDimer::notePhaseObservationAppend(bool appended) noexcept
+{
+    if (!phase_refit_tracking_active_) return;
+    if (!appended) {
+        pending_query_has_imspe_refit_score_ = false;
+        pending_query_fixed_theta_ok_ = false;
+        return;
+    }
+
+    phase_has_appended_observation_ = true;
+    if (!pending_query_has_imspe_refit_score_ ||
+        !pending_query_fixed_theta_ok_) {
+        phase_fixed_theta_ok_ = false;
+    }
+    pending_query_has_imspe_refit_score_ = false;
+    pending_query_fixed_theta_ok_ = false;
+}
+
+void AtomicDimer::finishPhaseRefitTracking() noexcept
+{
+    next_phase_fixed_theta_refresh_ =
+        phase_refit_tracking_active_ && phase_has_appended_observation_ &&
+        phase_fixed_theta_ok_;
+    phase_refit_tracking_active_ = false;
+    pending_query_has_imspe_refit_score_ = false;
+    pending_query_fixed_theta_ok_ = false;
+}
+
+bool AtomicDimer::shouldRefreshFixedTheta(bool reinitialize) const noexcept
+{
+    return next_phase_fixed_theta_refresh_ && !reinitialize &&
+           gpr_model != nullptr && all_obs.R.rows() > 0;
 }
 
 bool AtomicDimer::isAtomsConfigurationCorrect()
@@ -509,6 +583,8 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
             // subspace and are reset when that subspace changes.
             rot_info.clear();
             trans_info.clear();
+            phase_fixed_theta_ok_ = false;
+            next_phase_fixed_theta_refresh_ = false;
 
             // Hyperparameters are re-optimized after the configuration is
             // synchronized in performRotationAndTranslationWithGPR.
@@ -1204,7 +1280,13 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
     // any region the dimer cares about). Suppress the oracle and
     // fall back to the GP mean.
     if (gpr_model == nullptr) return false;
-    if (!(variance_gate_.imspe_soft_threshold > 0.0)) return false;
+    const bool soft_skip_enabled =
+        variance_gate_.imspe_soft_threshold > 0.0 &&
+        std::isfinite(variance_gate_.imspe_soft_threshold);
+    const bool refit_skip_enabled =
+        variance_gate_.imspe_refit_skip_relative_tol > 0.0 &&
+        std::isfinite(variance_gate_.imspe_refit_skip_relative_tol);
+    if (!soft_skip_enabled && !refit_skip_enabled) return false;
     if (variance_gate_.imspe_history_size <= 0) return false;
     if (R_query.rows() != 1) return false;
 
@@ -1303,13 +1385,26 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
         sum_sq += k_post_qh * k_post_qh;
     }
     const double score = sum_sq / denom;
+    double chain_trace = 0.0;
+    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+        chain_trace += positiveFiniteOrZero(K_post(i, i));
+    }
+    if (refit_skip_enabled && chain_trace > 0.0) {
+        const double relative_gain = score / chain_trace;
+        if (std::isfinite(relative_gain)) {
+            pending_query_has_imspe_refit_score_ = true;
+            pending_query_fixed_theta_ok_ =
+                relative_gain < variance_gate_.imspe_refit_skip_relative_tol;
+        }
+    }
 
     // Append regardless of skip decision: tracking the dimer's query
     // trajectory is the whole point of the history. EMD-novelty was
     // already enforced above, so duplicate entries are bounded.
     push_to_history();
 
-    if (std::isfinite(score) && score < variance_gate_.imspe_soft_threshold) {
+    if (soft_skip_enabled && std::isfinite(score) &&
+        score < variance_gate_.imspe_soft_threshold) {
         ++imspe_soft_skipped_calls_;
         return true;
     }
@@ -1334,14 +1429,22 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // Path 2 is system-adaptive: the SCG re-fit updates magnSigma2 each
     // outer iteration, so the effective cap tracks the current GP
     // signal variance without operator intervention.
+    pending_query_has_imspe_refit_score_ = false;
+    pending_query_fixed_theta_ok_ = false;
     if (gpr_model == nullptr) return false;
     double tau = variance_gate_.accept_tau;
     if (tau <= 0.0) {
         const double tau_rel = variance_gate_.accept_tau_relative;
-        if (tau_rel <= 0.0) return false;
+        if (tau_rel <= 0.0) {
+            (void)maybeSoftSkipViaImspe(obs.R);
+            return false;
+        }
         const double magn_sigma2 =
             gpr_model->getSexpAtCovarianceFunction().getMagnSigma2();
-        if (!(magn_sigma2 > 0.0)) return false;
+        if (!(magn_sigma2 > 0.0)) {
+            (void)maybeSoftSkipViaImspe(obs.R);
+            return false;
+        }
         tau = tau_rel * magn_sigma2;
     }
 
@@ -1464,13 +1567,16 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         all_obs.append(obs);
+        notePhaseObservationAppend(true);
         return true;
     }
     // EMD dedup at the all_obs entry point: a near-duplicate row makes
     // the GP covariance singular and per-burst SCG diverge. Reject it
     // here so the dimer's own hyperparameter optimisation always runs
     // on an EMD-distinct training set.
-    return appendObservationIfEmdDistinct(obs);
+    const bool appended = appendObservationIfEmdDistinct(obs);
+    notePhaseObservationAppend(appended);
+    return appended;
 }
 
 void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
@@ -1628,15 +1734,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
-        // Every outer iter pays a full SCG re-fit + per-call Laplace /
-        // SVGD / BMA fit. The per-call fit cost is bounded by the
-        // distributed collectives in the cache-free redesign; the wall-
-        // time win for non-MAP modes comes from variance-gated
-        // acquisition skipping accurate force evaluations.
-        gpr_model->setHyperparameters(
-            all_obs, atoms_config, reinitialize_hyperparameters,
-            reinitialize_hyperparameters, reinitialize_hyperparameters);
-        optimizeGPRModel();
+        if (shouldRefreshFixedTheta(reinitialize_hyperparameters)) {
+            refreshGPRModelFixedTheta();
+        } else {
+            gpr_model->setHyperparameters(
+                all_obs, atoms_config, reinitialize_hyperparameters,
+                reinitialize_hyperparameters, reinitialize_hyperparameters);
+            optimizeGPRModel();
+        }
+        next_phase_fixed_theta_refresh_ = false;
+        beginPhaseRefitTracking();
 
         if (divisor_stop_criteria_gpr > 0) {
             stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
@@ -1691,6 +1798,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                                /*apply_emd_dedup=*/false);
             }
         }
+        finishPhaseRefitTracking();
         if (rotation_uninformative) {
             ++consecutive_uninformative_rotations_;
         } else {
