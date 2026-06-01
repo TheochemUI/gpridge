@@ -242,6 +242,12 @@ public:
                                           const Eigen::MatrixXd& residuals,
                                           const Eigen::MatrixXd& basis,
                                           const Eigen::VectorXd& b) const;
+    Eigen::MatrixXd predictGradientHessianVectorAffine(
+        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
+        const Eigen::MatrixXd& basis,
+        const Eigen::MatrixXd& tangent_directions,
+        const Eigen::MatrixXd& residual_directions,
+        const Eigen::VectorXd& b) const;
     Eigen::VectorXd posteriorVarianceEnergyAffine(
         const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
         double sigma2) const;
@@ -300,6 +306,9 @@ private:
     // scaled Hermite recurrence (avoids 2^n n! overflow).
     void eigen1d(double xk, int dim, Eigen::VectorXd& val,
                  Eigen::VectorXd& deriv) const;
+    void eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
+                       Eigen::VectorXd& deriv,
+                       Eigen::VectorXd& second) const;
     // Tensor eigenfunctions Phi (m x N) and, if want_grad, per-dimension
     // gradients dPhi[j] (m x N) for all points X over the multi-index set.
     void eigenTensor(const Eigen::MatrixXd& X, bool want_grad,

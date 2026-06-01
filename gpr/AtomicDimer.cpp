@@ -12,6 +12,8 @@
 
 #include "AtomicDimer.h"
 
+#include <Eigen/Eigenvalues>
+
 #include <algorithm>
 #include <cmath>
 #ifdef GPR_LINALG_SCALAPACK
@@ -94,6 +96,43 @@ double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
             }
             return max_variance;
     }
+}
+
+Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof)
+{
+    std::vector<Eigen::VectorXd> basis;
+    basis.reserve(static_cast<std::size_t>(dof));
+    const double threshold =
+        std::sqrt(std::numeric_limits<double>::epsilon()) *
+        std::sqrt(static_cast<double>(std::max<Eigen::Index>(dof, 1)));
+
+    for (Eigen::Index c = 0; c < dof; ++c) {
+        Eigen::VectorXd v = Eigen::VectorXd::Zero(dof);
+        v(c) = 1.0;
+        if (R.size() > 0 && R.rows() == 1 && R.cols() == dof &&
+            dof % 3 == 0)
+            dimer::project_out_rot_trans_with_feedback(R, v);
+        for (const Eigen::VectorXd& q: basis) v -= q.dot(v) * q;
+        const double norm = v.norm();
+        if (norm > threshold) basis.push_back(v / norm);
+    }
+
+    Eigen::MatrixXd Q(dof, static_cast<Eigen::Index>(basis.size()));
+    for (Eigen::Index c = 0; c < Q.cols(); ++c)
+        Q.col(c) = basis[static_cast<std::size_t>(c)];
+    return Q;
+}
+
+gpr::Coord rowModeFromVector(const Eigen::VectorXd& mode)
+{
+    if (mode.size() == 0 || mode.norm() == 0.0) return {};
+    Eigen::VectorXd normalized = mode / mode.norm();
+    Eigen::Index pivot = 0;
+    normalized.cwiseAbs().maxCoeff(&pivot);
+    if (normalized(pivot) < 0.0) normalized *= -1.0;
+    gpr::Coord out(1, normalized.size());
+    out.row(0) = normalized.transpose();
+    return out;
 }
 
 }  // namespace
@@ -925,6 +964,20 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
 
+    const gpr::Coord hssvd_mode = estimateLowestModeFromGP(middle_point.R);
+    if (hssvd_mode.size() == orient.size()) {
+        if (gpr::field::flatDot(orient, hssvd_mode) < 0.0)
+            orient = -hssvd_mode;
+        else
+            orient = hssvd_mode;
+        gpr::Coord temp;
+        approx_obs.R = middle_point.R;
+        updateLocation(orient, middle_point.R, temp);
+        gpr::field::appendRows(approx_obs.R, temp);
+        calculateApproximatePotential(approx_obs);
+        log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+    }
+
     // If necessary, rotate the dimer and re-calculate approximated
     // energy and gradient at image 1
     for (gpr::Index_t inner_iter_rot = 0;
@@ -945,6 +998,54 @@ double AtomicDimer::performRotationAndTranslationPure(
                    R_new);
 
     return curvature;
+}
+
+gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
+    const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const
+{
+    if (gradient_jacobian.rows() != gradient_jacobian.cols() ||
+        gradient_jacobian.rows() == 0)
+        return {};
+
+    const Eigen::Index dof = gradient_jacobian.cols();
+    const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof);
+    if (Q.cols() == 0) return {};
+
+    const Eigen::MatrixXd H =
+        0.5 *
+        (Eigen::MatrixXd(gradient_jacobian) +
+         Eigen::MatrixXd(gradient_jacobian).transpose());
+    Eigen::MatrixXd Hsub = Q.transpose() * H * Q;
+    Hsub = 0.5 * (Hsub + Hsub.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
+    if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0) return {};
+
+    return rowModeFromVector(Q * es.eigenvectors().col(0));
+}
+
+gpr::Coord AtomicDimer::estimateLowestModeFromGP(const gpr::Coord& R)
+{
+    if (gpr_model == nullptr || R.rows() != 1 || R.cols() == 0) return {};
+
+    const Eigen::Index dof = R.cols();
+    const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof);
+    if (Q.cols() == 0) return {};
+
+    Eigen::MatrixXd HQ(dof, Q.cols());
+    for (Eigen::Index c = 0; c < Q.cols(); ++c) {
+        Eigen::VectorXd hv;
+        if (!gpr_model->calculateMeanHessianVectorHssvd(R, Q.col(c), hv) ||
+            hv.size() != dof || !hv.allFinite())
+            return {};
+        HQ.col(c) = hv;
+    }
+
+    Eigen::MatrixXd Hsub = Q.transpose() * HQ;
+    Hsub = 0.5 * (Hsub + Hsub.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
+    if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0) return {};
+
+    return rowModeFromVector(Q * es.eigenvectors().col(0));
 }
 
 void AtomicDimer::pruneObservedData()

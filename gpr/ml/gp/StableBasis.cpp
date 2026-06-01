@@ -330,6 +330,14 @@ void StableBasisND::projectToAffineSpan(const Eigen::MatrixXd& centered_X,
 void StableBasisND::eigen1d(double xk, int dim, Eigen::VectorXd& val,
                             Eigen::VectorXd& deriv) const
 {
+    Eigen::VectorXd second;
+    eigen1dSecond(xk, dim, val, deriv, second);
+}
+
+void StableBasisND::eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
+                                  Eigen::VectorXd& deriv,
+                                  Eigen::VectorXd& second) const
+{
     // Normalized Hermite recurrence (see StableBasis1D::eigenfunctions):
     //   psi_0 = sqrt(beta), psi_1 = sqrt(2 beta) u,
     //   psi_{n+1} = sqrt(2/(n+1)) u psi_n - sqrt(n/(n+1)) psi_{n-1}, u=alpha*beta*x.
@@ -343,6 +351,7 @@ void StableBasisND::eigen1d(double xk, int dim, Eigen::VectorXd& val,
     const double env = std::exp(-delta2 * xk * xk);
     val.resize(P + 1);
     deriv.resize(P + 1);
+    second.resize(P + 1);
     Eigen::VectorXd psi(P + 1);
     psi(0) = std::sqrt(beta);
     if (P >= 1) psi(1) = std::sqrt(2.0) * std::sqrt(beta) * u;
@@ -354,7 +363,16 @@ void StableBasisND::eigen1d(double xk, int dim, Eigen::VectorXd& val,
         const double dpsi = (n > 0)
                                 ? alpha_ * beta * std::sqrt(2.0 * n) * psi(n - 1)
                                 : 0.0;
+        const double ddpsi =
+            (n > 1)
+                ? alpha_ * alpha_ * beta * beta * 2.0 *
+                      std::sqrt(static_cast<double>(n) * (n - 1)) * psi(n - 2)
+                : 0.0;
         deriv(n) = env * (dpsi - 2.0 * delta2 * xk * psi(n));
+        second(n) =
+            env *
+            (ddpsi - 4.0 * delta2 * xk * dpsi +
+             (4.0 * delta2 * delta2 * xk * xk - 2.0 * delta2) * psi(n));
     }
 }
 
@@ -998,6 +1016,143 @@ Eigen::MatrixXd StableBasisND::predictGradientAffine(
         G.row(i) = gu * basis.transpose() + gr * projector;
     }
     return G;
+}
+
+Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
+    const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
+    const Eigen::MatrixXd& basis,
+    const Eigen::MatrixXd& tangent_directions,
+    const Eigen::MatrixXd& residual_directions,
+    const Eigen::VectorXd& b) const
+{
+    const Eigen::Index m = Ustar.rows();
+    const Eigen::Index N = midx_.rows();
+
+    std::vector<std::vector<Eigen::VectorXd>> V(m), D(m), DD(m);
+    for (Eigen::Index i = 0; i < m; ++i) {
+        V[i].resize(dim_);
+        D[i].resize(dim_);
+        DD[i].resize(dim_);
+        for (int k = 0; k < dim_; ++k)
+            eigen1dSecond(Ustar(i, k), k, V[i][k], D[i][k], DD[i][k]);
+    }
+
+    Eigen::MatrixXd Phi(m, N);
+    std::vector<Eigen::MatrixXd> dPhi(
+        dim_, Eigen::MatrixXd::Zero(m, N));
+    std::vector<Eigen::MatrixXd> d2PhiDirection(
+        dim_, Eigen::MatrixXd::Zero(m, N));
+
+    for (Eigen::Index c = 0; c < N; ++c) {
+        for (Eigen::Index i = 0; i < m; ++i) {
+            double p = 1.0;
+            for (int k = 0; k < dim_; ++k) p *= V[i][k](midx_(c, k));
+            Phi(i, c) = p;
+
+            for (int j = 0; j < dim_; ++j) {
+                double gp = 1.0;
+                for (int k = 0; k < dim_; ++k)
+                    gp *= (k == j) ? D[i][k](midx_(c, k))
+                                   : V[i][k](midx_(c, k));
+                dPhi[j](i, c) = gp;
+
+                double hp = 0.0;
+                for (int l = 0; l < dim_; ++l) {
+                    double term = tangent_directions(i, l);
+                    for (int k = 0; k < dim_; ++k) {
+                        if (k == j && k == l)
+                            term *= DD[i][k](midx_(c, k));
+                        else if (k == j || k == l)
+                            term *= D[i][k](midx_(c, k));
+                        else
+                            term *= V[i][k](midx_(c, k));
+                    }
+                    hp += term;
+                }
+                d2PhiDirection[j](i, c) = hp;
+            }
+        }
+    }
+
+    const Eigen::MatrixXd Phi_s =
+        Phi.array().rowwise() * sqrt_lam_.transpose().array();
+    std::vector<Eigen::MatrixXd> dPhi_s(dim_), d2PhiDirection_s(dim_);
+    for (int k = 0; k < dim_; ++k) {
+        dPhi_s[k] =
+            dPhi[k].array().rowwise() * sqrt_lam_.transpose().array();
+        d2PhiDirection_s[k] =
+            d2PhiDirection[k].array().rowwise() *
+            sqrt_lam_.transpose().array();
+    }
+
+    const Eigen::VectorXd coeff = W_ * b;
+    const Eigen::VectorXd base_coeff = coeff.head(N);
+    const double sqrt2 = std::sqrt(2.0);
+    const Eigen::MatrixXd projector =
+        Eigen::MatrixXd::Identity(affine_full_dim_, affine_full_dim_) -
+        basis * basis.transpose();
+    Eigen::MatrixXd HV(m, affine_full_dim_);
+
+    for (Eigen::Index i = 0; i < m; ++i) {
+        const Eigen::RowVectorXd ri = residuals.row(i);
+        const Eigen::RowVectorXd dri = residual_directions.row(i);
+        const double scale = std::exp(-ri.squaredNorm());
+        const double dscale = -2.0 * scale * ri.dot(dri);
+
+        const double base_value = Phi_s.row(i).dot(base_coeff);
+        Eigen::RowVectorXd base_grad = Eigen::RowVectorXd::Zero(dim_);
+        Eigen::RowVectorXd base_hv = Eigen::RowVectorXd::Zero(dim_);
+        for (int k = 0; k < dim_; ++k) {
+            base_grad(k) = dPhi_s[k].row(i).dot(base_coeff);
+            base_hv(k) = d2PhiDirection_s[k].row(i).dot(base_coeff);
+        }
+        const double dbase_value = base_grad.dot(tangent_directions.row(i));
+
+        Eigen::VectorXd normal_values(affine_full_dim_);
+        Eigen::VectorXd dnormal_values(affine_full_dim_);
+        Eigen::MatrixXd normal_grad =
+            Eigen::MatrixXd::Zero(affine_full_dim_, dim_);
+        Eigen::MatrixXd normal_hv =
+            Eigen::MatrixXd::Zero(affine_full_dim_, dim_);
+        for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
+            const Eigen::VectorXd normal_coeff =
+                coeff.segment((p + 1) * N, N);
+            normal_values(p) = Phi_s.row(i).dot(normal_coeff);
+            for (int k = 0; k < dim_; ++k) {
+                normal_grad(p, k) = dPhi_s[k].row(i).dot(normal_coeff);
+                normal_hv(p, k) =
+                    d2PhiDirection_s[k].row(i).dot(normal_coeff);
+            }
+            dnormal_values(p) =
+                normal_grad.row(p).dot(tangent_directions.row(i));
+        }
+
+        Eigen::RowVectorXd gu_arg = base_grad;
+        Eigen::RowVectorXd dgu_arg = base_hv;
+        for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
+            gu_arg += sqrt2 * ri(p) * normal_grad.row(p);
+            dgu_arg += sqrt2 * (dri(p) * normal_grad.row(p) +
+                                ri(p) * normal_hv.row(p));
+        }
+        const Eigen::RowVectorXd dgu = dscale * gu_arg + scale * dgu_arg;
+
+        const double normal_dot = ri.dot(normal_values);
+        const double dnormal_dot =
+            dri.dot(normal_values) + ri.dot(dnormal_values);
+        const double h = base_value + sqrt2 * normal_dot;
+        const double dh = dbase_value + sqrt2 * dnormal_dot;
+
+        Eigen::RowVectorXd gr_arg(affine_full_dim_);
+        Eigen::RowVectorXd dgr_arg(affine_full_dim_);
+        for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
+            gr_arg(p) = -2.0 * ri(p) * h + sqrt2 * normal_values(p);
+            dgr_arg(p) = -2.0 * dri(p) * h - 2.0 * ri(p) * dh +
+                         sqrt2 * dnormal_values(p);
+        }
+        const Eigen::RowVectorXd dgr = dscale * gr_arg + scale * dgr_arg;
+        HV.row(i) = dgu * basis.transpose() + dgr * projector;
+    }
+    return HV;
 }
 
 Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
