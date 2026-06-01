@@ -265,6 +265,8 @@ public:
     // without enumerating the multi-indices.
     static bool gradedModeCountExceedsLimit(int dim, int max_degree,
                                             Eigen::Index limit);
+    static int capMaxDegreeByModeCount(int dim, int requested_degree,
+                                       Eigen::Index mode_limit);
     // Orthonormal basis for the column span of already-centred descriptor rows.
     // The numerical-rank tolerance follows the SVD backward-error scale.
     static Eigen::MatrixXd affineSpanBasis(const Eigen::MatrixXd& centered_X);
