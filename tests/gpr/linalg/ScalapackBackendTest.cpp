@@ -385,4 +385,50 @@ TEST(ScalapackBackendTest, DistributedThinSvdMatchesSerial)
     const gpr::EigenMatrix UtU = U.transpose() * U;
     EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
 }
+
+// Mode-distributed thin SVD (#89 strong-scaling entry): each rank passes ONLY
+// the contiguous column block it owns (col_block_range) -- the full m x n design
+// is never formed on one rank -- and the Cpdgemr2d redistribution + pdgesvd must
+// reproduce the serial Eigen SVD identically. At np=1 one rank owns all columns
+// (degenerate-but-valid); at np=4 the four ranks own disjoint contiguous mode
+// blocks.
+TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
+{
+    const int m = 12, n = 30;  // short-fat design (nobs x N modes)
+    auto column = [](int i, int j) {
+        return std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) +
+               0.01 * (i - j);
+    };
+
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int start = 0, count = 0;
+    st.col_block_range(n, start, count);
+
+    // This rank builds ONLY its contiguous column slice [start, start+count).
+    gpr::EigenMatrix A_local(m, count);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < count; ++j)
+            A_local(i, j) = column(i, start + j);
+
+    gpr::EigenMatrix U, V;
+    Eigen::VectorXd S;
+    ASSERT_TRUE(
+        gpr::linalg::distributed_thin_svd_colblock(A_local, m, n, U, S, V));
+
+    // Reference: full design assembled serially, Eigen SVD.
+    gpr::EigenMatrix A(m, n);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < n; ++j) A(i, j) = column(i, j);
+    Eigen::BDCSVD<gpr::EigenMatrix> ref(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const int k = std::min(m, n);
+    ASSERT_EQ(S.size(), k);
+    for (int i = 0; i < k; ++i)
+        EXPECT_NEAR(S(i), ref.singularValues()(i), 1e-10);
+    const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
+    EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
+    const gpr::EigenMatrix UtU = U.transpose() * U;
+    EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
+}
 #endif
