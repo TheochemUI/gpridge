@@ -480,10 +480,37 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                                    opt_R_matrix, opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(opt_observation,
                                                  opt_energy_and_gradient);
-    standardizeTargets(opt_energy_and_gradient, opt_observation.E.size());
+    // Condition the SCG hyperparameter objective. The marginal-likelihood
+    // objective scales with the target magnitude, so raw (un-normalized)
+    // targets give an O(|y|^2) NLML whose gradient w.r.t. log(magnSigma2) SCG's
+    // O(1)-calibrated steps overshoot, wandering to the iteration cap
+    // (Success: 0). HS-SVD conditions the linear SOLVE (cond Psi=1) but not this
+    // optimizer's objective -- a separate numerical problem. Standardize the
+    // targets for the FIT only; the fitted log(magnSigma2) is shifted into this
+    // frame below and scaled back before return, so the stored GP keeps raw
+    // (un-normalized) hyperparameters. When output normalization is active the
+    // existing standardizeTargets already puts y on unit scale (no-op here).
+    double scg_cond_scale = 1.0;
+    if (disable_output_normalization_) {
+        const Eigen::Index m = opt_energy_and_gradient.size();
+        if (m > 0) {
+            const double rms = std::sqrt(opt_energy_and_gradient.squaredNorm() /
+                                         static_cast<double>(m));
+            if (std::isfinite(rms) && rms > 0.0) {
+                scg_cond_scale = rms;
+                opt_energy_and_gradient /= scg_cond_scale;
+            }
+        }
+    } else {
+        standardizeTargets(opt_energy_and_gradient, opt_observation.E.size());
+    }
 
     // Get current parameters to serve as the initial guess
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
+    // Shift log(magnSigma2) into the SCG conditioning frame (magnSigma2 scales
+    // with the squared target magnitude); undone before return.
+    if (scg_cond_scale != 1.0 && parameters_cf.size() > 0)
+        parameters_cf(0) -= 2.0 * std::log(scg_cond_scale);
     Eigen::VectorXd old_parameters_cf = parameters_cf;
     const double max_log_magnsigma2 = std::log(2.0);
 
@@ -570,6 +597,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         << " < " << skip_scg_threshold
                         << "; reusing theta_MAP.\n";
             }
+            if (scg_cond_scale != 1.0 && parameters_cf.size() > 0)
+                parameters_cf(0) += 2.0 * std::log(scg_cond_scale);
             return parameters_cf;
         }
         if (report_level >= 1) {
@@ -626,6 +655,10 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 << (old_parameters_cf - parameters_cf).norm() << "\n";
     }
 
+    // Undo the conditioning shift: scale the fitted log(magnSigma2) back to raw
+    // target units so the stored GP stays un-normalized.
+    if (scg_cond_scale != 1.0 && parameters_cf.size() > 0)
+        parameters_cf(0) += 2.0 * std::log(scg_cond_scale);
     return parameters_cf;
 }
 
