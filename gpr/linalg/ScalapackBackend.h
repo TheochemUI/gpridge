@@ -232,6 +232,56 @@ inline bool distributed_thin_svd(const EigenMatrix& A, EigenMatrix& U,
     return true;
 }
 
+// Mode-distributed thin SVD (#89, the strong-scaling entry). Each rank passes
+// the CONTIGUOUS column block it owns: A_local is m x count for the modes in
+// ScalapackState::col_block_range, so the (~60%) per-rank design build never
+// forms the full m x n design on any single rank. The block redistributes from
+// the 1 x np column grid into the block-cyclic compute grid via Cpdgemr2d, then
+// pdgesvd runs exactly as distributed_thin_svd. U (m x k), S (k), V (n x k),
+// k = min(m, n), gathered to replicated. Returns false on a ScaLAPACK error.
+inline bool distributed_thin_svd_colblock(const EigenMatrix& A_local, int m,
+                                          int n, EigenMatrix& U,
+                                          Eigen::VectorXd& S, EigenMatrix& V)
+{
+    auto& st = ScalapackState::instance();
+    st.initialize();
+    const int k = std::min(m, n);
+
+    int descSrc[9], descA[9], descU[9], descVT[9];
+    st.make_col_desc(m, n, descSrc);  // 1 x np contiguous column blocks
+    std::vector<double> Aloc = st.alloc_local(m, n, descA);  // block-cyclic
+    std::vector<double> Uloc = st.alloc_local(m, k, descU);
+    std::vector<double> VTloc = st.alloc_local(k, n, descVT);
+    std::vector<double> Svec(static_cast<size_t>(k), 0.0);
+
+    // Redistribute the per-rank column block into the compute grid. Ranks with
+    // an empty block (count == 0) still participate in the collective; their
+    // source pointer is unused by Cpdgemr2d so a dummy keeps it non-null.
+    double dummy = 0.0;
+    const double* src = A_local.size() ? A_local.data() : &dummy;
+    Cpdgemr2d(m, n, src, 1, 1, descSrc, Aloc.data(), 1, 1, descA,
+              st.compute_ictxt());
+
+    int one = 1, info = 0, lwork = -1;
+    double wq = 0.0;
+    pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
+             Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
+             &wq, &lwork, &info);  // workspace query
+    if (info != 0) return false;
+    lwork = static_cast<int>(wq);
+    std::vector<double> work(static_cast<size_t>(std::max(1, lwork)), 0.0);
+    pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
+             Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
+             work.data(), &lwork, &info);
+    if (info != 0) return false;
+
+    U = st.gather(Uloc.data(), descU, m, k);
+    const EigenMatrix VT = st.gather(VTloc.data(), descVT, k, n);
+    V = VT.transpose();  // n x k
+    S = Eigen::Map<Eigen::VectorXd>(Svec.data(), k);
+    return true;
+}
+
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
     auto& st = ScalapackState::instance();
