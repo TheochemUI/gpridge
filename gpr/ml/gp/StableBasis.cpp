@@ -269,6 +269,24 @@ int StableBasisND::autoMaxDegree(const Eigen::VectorXd& eps, double alpha,
     return deg;
 }
 
+bool StableBasisND::gradedModeCountExceedsLimit(int dim, int max_degree,
+                                                Eigen::Index limit)
+{
+    if (dim < 0 || max_degree < 0 || limit < 0) return true;
+    if (dim == 0 || max_degree == 0) return 1 > limit;
+
+    const int k = std::min(dim, max_degree);
+    const int n = dim + max_degree;
+    long double count = 1.0L;
+    const long double cap = static_cast<long double>(limit);
+    for (int i = 1; i <= k; ++i) {
+        count *= static_cast<long double>(n - k + i);
+        count /= static_cast<long double>(i);
+        if (count > cap) return true;
+    }
+    return count > cap;
+}
+
 void StableBasisND::eigen1d(double xk, int dim, Eigen::VectorXd& val,
                             Eigen::VectorXd& deriv) const
 {

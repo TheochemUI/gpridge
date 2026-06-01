@@ -232,6 +232,12 @@ public:
     // via standardChop. Replaces a fixed max_degree with an eps-adaptive one.
     static int autoMaxDegree(const Eigen::VectorXd& eps, double alpha, int dim,
                              double target_tol, int max_degree_cap = 40);
+    // True when the graded total-degree tensor set
+    // C(dim + max_degree, max_degree) exceeds a caller-provided matrix-size
+    // limit. This lets callers reject expansions that cannot be represented
+    // without enumerating the multi-indices.
+    static bool gradedModeCountExceedsLimit(int dim, int max_degree,
+                                            Eigen::Index limit);
 
     double conditionNumber() const;  // cond(Psi); ~1 when stable
     int rank() const { return rank_; }
