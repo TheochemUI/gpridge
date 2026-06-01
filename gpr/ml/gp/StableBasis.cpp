@@ -297,7 +297,13 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
-    Psi_ = A * W_;
+    // Psi = U[:,kept] taken DIRECTLY from the SVD: A W = A (V/S) = U exactly, so
+    // svd.matrixU() avoids the A*W GEMM (~37% of the decompose, the largest
+    // single cost) AND is strictly more orthonormal -- A*W divides by the
+    // ~1e-13 threshold singular value, drifting Psi^T Psi from I by ~3e-6, which
+    // the solveNoisy projector (1/sigma2)(y - Psi Psi^T y) then amplifies. W_ is
+    // still kept for the prediction path (predictEnergy = A_E W b).
+    Psi_ = svd.matrixU().leftCols(rank_);
     A_train_ = A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
 }
 
@@ -383,7 +389,13 @@ void StableBasisND::factorizeGPCartesian(
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
-    Psi_ = A * W_;
+    // Psi = U[:,kept] taken DIRECTLY from the SVD: A W = A (V/S) = U exactly, so
+    // svd.matrixU() avoids the A*W GEMM (~37% of the decompose, the largest
+    // single cost) AND is strictly more orthonormal -- A*W divides by the
+    // ~1e-13 threshold singular value, drifting Psi^T Psi from I by ~3e-6, which
+    // the solveNoisy projector (1/sigma2)(y - Psi Psi^T y) then amplifies. W_ is
+    // still kept for the prediction path (predictEnergy = A_E W b).
+    Psi_ = svd.matrixU().leftCols(rank_);
     A_train_ = A;
 }
 
