@@ -1592,6 +1592,10 @@ private:
     Eigen::RowVectorXd hssvd_mean_feat_;
     Eigen::VectorXd hssvd_l_feat_;
     Eigen::MatrixXd hssvd_feature_basis_;
+    Eigen::MatrixXd hssvd_train_qtil_;
+    std::vector<Eigen::MatrixXd> hssvd_train_jtil_;
+    Eigen::VectorXd hssvd_dual_predict_weights_;
+    bool hssvd_dual_kernel_ = false;
     // Cancellation-free reduced posterior-mean coefficients p (length rank),
     // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
     // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha formed).
@@ -1599,6 +1603,11 @@ private:
     // Cancellation-free HS-SVD prediction of energy + Cartesian forces at the
     // query geometries in image1, using hssvd_basis_/hssvd_p_/standardization.
     void predictPotentialHssvd(Observation& image1);
+    void predictPotentialHssvdDual(Observation& image1);
+    void calculateVarianceHssvdDual(Observation& image1);
+    bool calculateMeanHessianVectorHssvdDual(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
     // Build hssvd_basis_ from the training configs in x (R_matrix): extract the
     // unique positions (every (D+1)-th row, D = x.cols() Cartesian comps),
     // compute inverse-distance descriptors q + Jacobian dq/dx per config, map
