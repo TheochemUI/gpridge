@@ -88,6 +88,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         if (!(l > 0.0)) return false;
         l_feat(k) = l;
     }
+    if (report_level >= 2) {
+        log_man << "HS-SVD stable basis: start configs=" << N_im
+                << " cart_dim=" << D_cart << " features=" << dfeat << ".\n";
+    }
 
     // Descriptors q and Jacobian dq/dx per config. Block 0 (rows 0..N_im-1)
     // holds the positions; the position is the first D_cart columns (the last
@@ -103,6 +107,9 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
             return false;
         Q.row(i) = q.transpose();
         jac[static_cast<std::size_t>(i)] = J;
+    }
+    if (report_level >= 2) {
+        log_man << "HS-SVD stable basis: descriptors built.\n";
     }
 
     // Input standardization for the Mercer expansion. The production SexpatCF
@@ -128,6 +135,9 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         for (Eigen::Index k = 0; k < dfeat; ++k) J.row(k) /= l_feat(k);
     }
     const Eigen::VectorXd eps = Eigen::VectorXd::Constant(dfeat, 1.0);
+    if (report_level >= 2) {
+        log_man << "HS-SVD stable basis: descriptors standardized.\n";
+    }
 
     // alpha (Gaussian-weight scale) and max_degree are O(1) Mercer-expansion
     // knobs (validated in StableBasisNDTest); graded truncation above the obs
@@ -139,12 +149,21 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // degree-24 set is ~2925 modes but only ~80 are numerically significant for
     // the obs count here, so the eigenfunction-tensor build and SVD run on the
     // significant few without changing the retained rank or singular values.
+    if (report_level >= 2) {
+        log_man << "HS-SVD stable basis: factorize start magnSigma2=" << magn
+                << ".\n";
+    }
     hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
                                       /*max_degree=*/24, jac,
                                       /*component_major=*/true,
                                       /*sv_rtol=*/1e-13, /*sketch_size=*/0,
                                       /*n_power_iter=*/2,
                                       /*mode_prune_rtol=*/1e-13);
+    if (report_level >= 2) {
+        log_man << "HS-SVD stable basis: factorize done rank="
+                << hssvd_basis_.rank() << " basis=" << hssvd_basis_.numBasis()
+                << ".\n";
+    }
     // Store the descriptor standardization for the cancellation-free predict.
     hssvd_mean_feat_ = mean_feat;
     hssvd_l_feat_ = l_feat;
@@ -291,6 +310,11 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     training_cholesky_is_distributed_ = false;
 
     const int n = static_cast<int>(x.rows());
+    if (report_level >= 2) {
+        log_man << "ScaLAPACK decompose: start rows=" << n
+                << " tile=" << obs_tile_size << " ranks=" << st.nprocs()
+                << ".\n";
+    }
     if (obs_tile_size <= 0 || n % obs_tile_size != 0) {
         return false;
     }
@@ -420,6 +444,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
 
     const std::vector<double> base_covariance = build_distributed_covariance();
     ++distributed_training_covariance_assemblies_for_testing_;
+    if (report_level >= 2) {
+        log_man << "ScaLAPACK decompose: covariance assembled local_rows="
+                << local_rows << " local_cols=" << st.local_cols(n) << ".\n";
+    }
 
     auto attempt_factorization = [&](const double extra_jitter) {
         std::vector<double> trial = base_covariance;
@@ -435,10 +463,17 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
             }
         }
 
+        if (report_level >= 2) {
+            log_man << "ScaLAPACK decompose: cholesky start extra_jitter="
+                    << extra_jitter << ".\n";
+        }
         return linalg::cholesky_distributed(std::move(trial), desc, n, L);
     };
 
     if (attempt_factorization(0.0)) {
+        if (report_level >= 2) {
+            log_man << "ScaLAPACK decompose: cholesky done extra_jitter=0.\n";
+        }
         C.resize(0, 0);
         is_training_cov_matrix_evaluated = true;
         training_cholesky_is_distributed_ = true;
@@ -448,6 +483,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     double rescue_jitter = std::max(jitter_sigma2, 1e-10);
     for (int attempt = 0; attempt < 5; ++attempt) {
         if (attempt_factorization(rescue_jitter)) {
+            if (report_level >= 2) {
+                log_man << "ScaLAPACK decompose: cholesky done extra_jitter="
+                        << rescue_jitter << ".\n";
+            }
             C.resize(0, 0);
             is_training_cov_matrix_evaluated = true;
             training_cholesky_is_distributed_ = true;
