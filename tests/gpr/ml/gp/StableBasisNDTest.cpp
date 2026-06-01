@@ -212,6 +212,51 @@ TEST_CASE("StableBasisND: cond collapse + off-node interpolation + noisy GP",
     }
 }
 
+TEST_CASE("StableBasisND: cancellation-free posterior mean (no large alpha)",
+          "[hssvd][predict]")
+{
+    // The reduced coeff p = S^2/(S^2+sigma2) (Psi^T y) feeds predictEnergy(x*,p)
+    // to give the SAME posterior mean as k*(x*)^T alpha, but without ever
+    // forming alpha = (K+sigma2 I)^{-1} y (whose entries cause the cancellation
+    // fragility). Validate equality to the direct alpha-form AND that
+    // max|p| << max|alpha|.
+    std::mt19937 rng(0);
+    const Eigen::MatrixXd X = jitteredGrid(6, -1.8, 1.8, 0.12, rng);  // M=36
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    const Eigen::MatrixXd K = directKernelFull(X);
+    const double sigma2 = 1e-7;  // tiny noise -> large alpha (the fragility)
+    Eigen::MatrixXd Kreg = K;
+    Kreg.diagonal().array() += sigma2;
+    const Eigen::VectorXd alpha_ref = Kreg.ldlt().solve(y);
+
+    const Eigen::MatrixXd Xt = jitteredGrid(5, -1.6, 1.6, 0.0, rng);
+    const Eigen::MatrixXd Ks = kstarEnergy(Xt, X);
+    const Eigen::VectorXd mu_ref = Ks * alpha_ref;  // k*^T alpha (cancellation)
+
+    gpr::StableBasisND sb;
+    Eigen::VectorXd eps = Eigen::VectorXd::Constant(DIM, EPS);
+    sb.factorize(X, eps, ALPHA, /*max_degree=*/22, /*gradient_enhanced=*/true);
+    const Eigen::VectorXd p = sb.posteriorMeanReducedCoeffs(y, sigma2);
+    const Eigen::VectorXd mu_cf = sb.predictEnergy(Xt, p);  // A_E W p, no alpha
+
+    const double mu_err =
+        (mu_cf - mu_ref).cwiseAbs().maxCoeff() / (mu_ref.norm() + 1e-300);
+    INFO("max|alpha|=" << alpha_ref.cwiseAbs().maxCoeff()
+                       << " max|p|=" << p.cwiseAbs().maxCoeff()
+                       << " relErr(mu)=" << mu_err);
+    CHECK(mu_err < 1e-6);  // same mean as the direct alpha-form
+    CHECK(p.cwiseAbs().maxCoeff() <
+          alpha_ref.cwiseAbs().maxCoeff());  // smaller intermediate
+}
+
 TEST_CASE("StableBasisND: production-regime kernel match (eps = 1/l)",
           "[hssvd][kernel]")
 {

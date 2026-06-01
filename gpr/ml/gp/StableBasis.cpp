@@ -490,6 +490,15 @@ Eigen::MatrixXd StableBasisND::predictGradient(const Eigen::MatrixXd& Xstar,
     return G;
 }
 
+Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
+    const Eigen::VectorXd& y, double sigma2) const
+{
+    // p_i = S_i^2/(S_i^2+sigma2) * (Psi^T y)_i. predictEnergy(x*, p) then yields
+    // A_E(x*) W p = A_E(x*) A_train^T (K+sigma2 I)^{-1} y without forming alpha.
+    const Eigen::ArrayXd s2 = Sr_.array().square();
+    return ((s2 / (s2 + sigma2)) * (Psi_.transpose() * y).array()).matrix();
+}
+
 Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
                                           double sigma2) const
 {
