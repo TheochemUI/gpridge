@@ -43,6 +43,14 @@ int numroc_(const int* n, const int* nb, const int* iproc, const int* isrcproc,
 void Cpdgemr2d(int m, int n, const double* a, int ia, int ja, const int* desca,
                double* b, int ib, int jb, const int* descb, int ictxt);
 
+// Distributed SVD A = U S V^T (jobu/jobvt = 'V' compute, 'N' skip). S is
+// returned replicated; U (m x size) and VT (size x n), size=min(m,n).
+void pdgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
+              double* a, const int* ia, const int* ja, const int* desca,
+              double* s, double* u, const int* iu, const int* ju,
+              const int* descu, double* vt, const int* ivt, const int* jvt,
+              const int* descvt, double* work, const int* lwork, int* info);
+
 }  // extern "C"
 
 namespace gpr {
@@ -424,6 +432,16 @@ public:
         Cpdgemr2d(m, n, global_data, 1, 1, desc_g, local.data(), 1, 1, desc,
                   ictxt_);
         return local;
+    }
+
+    // Allocate a zero-filled block-cyclic local buffer for an m x n distributed
+    // matrix and fill its descriptor. Used for SVD output factors (U, VT) that
+    // pdgesvd writes but the caller does not pre-populate.
+    std::vector<double> alloc_local(int m, int n, int* desc) const
+    {
+        make_desc(m, n, desc);
+        return std::vector<double>(
+            static_cast<size_t>(local_rows(m)) * local_cols(n), 0.0);
     }
 
     // Broadcast a replicated root vector and pack the owned entries directly
