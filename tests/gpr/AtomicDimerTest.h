@@ -40,6 +40,8 @@ public:
         gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
         const size_t& outer_iter_idx);
+    bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
+                                         double alignment_abort_tol);
     void appendPhaseRecordForTest(double curvature);
     void clearDimerForTest();
 
