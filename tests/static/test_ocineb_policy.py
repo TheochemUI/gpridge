@@ -220,14 +220,36 @@ def test_gp_oie_refit_refreshes_unevaluated_images_before_force_gate():
     )
 
     assert "session->refitGP(reinit_hyperparams);" in post_refit_block
+    assert "session->refreshCovarianceCache();" in post_refit_block
     assert "gp.optimize(training_obs);" in post_refit_block
+    assert "gp.updateModelWithFullData(training_obs);" in post_refit_block
     assert "refreshGpPath(/*preserve_evaluated=*/true)" in post_refit_block
     assert post_refit_block.index("session->refitGP(reinit_hyperparams);") < (
+        post_refit_block.index("refreshGpPath(/*preserve_evaluated=*/true)")
+    )
+    assert post_refit_block.index("session->refreshCovarianceCache();") < (
         post_refit_block.index("refreshGpPath(/*preserve_evaluated=*/true)")
     )
     assert post_refit_block.index("gp.optimize(training_obs);") < (
         post_refit_block.index("refreshGpPath(/*preserve_evaluated=*/true)")
     )
+    assert post_refit_block.index("gp.updateModelWithFullData(training_obs);") < (
+        post_refit_block.index("refreshGpPath(/*preserve_evaluated=*/true)")
+    )
+
+
+def test_gp_oie_imspe_refit_skip_is_relative_and_cli_visible():
+    gpneb_h = _read("gpr/neb/GPNEB.h")
+    gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
+    main_neb = _read("main_neb.cpp")
+
+    assert _has_default(
+        gpneb_h, "double", "imspe_refit_skip_relative_tol", "0.0"
+    )
+    assert "--imspe-refit-skip-relative-tol" in main_neb
+    assert "imspeRelativeGain" in gpneb_cpp
+    assert "selected_score / chain_trace" in gpneb_cpp
+    assert "shouldUseFixedThetaRefreshFromImspe" in gpneb_cpp
 
 
 def test_gp_oie_gp_prediction_refresh_clears_oracle_evaluated_flag():

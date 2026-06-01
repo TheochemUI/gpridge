@@ -123,6 +123,44 @@ TEST(GPNEBTest, OIEDoesNotPreEvaluateAllIntermediates)
     EXPECT_EQ(oracle_calls, result.oracle_calls);
 }
 
+TEST(GPNEBTest, ImspeRefitSkipRequiresSmallRelativeGainAndLiveFit)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.acquisition = gpr::neb::AcquisitionType::IMSPE;
+    cfg.imspe_refit_skip_relative_tol = 0.05;
+
+    EXPECT_NEAR(gpr::neb::detail::imspeRelativeGain(0.2, 10.0), 0.02,
+                1e-15);
+    EXPECT_TRUE(gpr::neb::detail::shouldUseFixedThetaRefreshFromImspe(
+        cfg, gpr::neb::AcquisitionType::IMSPE, 0.2, 10.0,
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshFromImspe(
+        cfg, gpr::neb::AcquisitionType::IMSPE, 1.0, 10.0,
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshFromImspe(
+        cfg, gpr::neb::AcquisitionType::IMSPE, 0.2, 10.0,
+        /*reinit_hyperparams=*/true, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshFromImspe(
+        cfg, gpr::neb::AcquisitionType::IMSPE, 0.2, 10.0,
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/true,
+        /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshFromImspe(
+        cfg, gpr::neb::AcquisitionType::IMSPE, 0.2, 10.0,
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/true, /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshFromImspe(
+        cfg, gpr::neb::AcquisitionType::UCB, 0.2, 10.0,
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseFixedThetaRefreshFromImspe(
+        cfg, gpr::neb::AcquisitionType::IMSPE, 0.2, 0.0,
+        /*reinit_hyperparams=*/false, /*frozen_sweep=*/false,
+        /*rejected_proposal=*/false, /*oracle_updates_current_path=*/true));
+}
+
 TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
 {
     gpr::neb::ActiveLearningSession session;
