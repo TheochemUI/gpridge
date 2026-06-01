@@ -405,6 +405,16 @@ TEST_CASE("StableBasisND: autoMaxDegree adapts the Mercer degree to eps",
     CHECK(deg_unit <= 40);          // capped
 }
 
+TEST_CASE("StableBasisND: autoMaxDegree uses Chebfun chop before the search cap",
+          "[hssvd][chop]")
+{
+    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(3, 1.0);
+    const int degree = gpr::StableBasisND::autoMaxDegree(
+        eps, 1.0, /*dim=*/3, /*target_tol=*/1.0e-6, /*max_degree_cap=*/80);
+
+    CHECK(degree == 33);
+}
+
 TEST_CASE("StableBasisND: Mercer mode pruning matches the full build",
           "[hssvd][prune]")
 {

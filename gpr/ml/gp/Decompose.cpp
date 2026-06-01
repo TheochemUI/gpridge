@@ -144,13 +144,13 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // count. overall_scale = magnSigma2. component_major matches the GP's
     // [E ; G column-major] target / a_unpermuted layout.
     const double magn = sexpat_cov_func->getMagnSigma2();
-    // mode_prune_rtol = sv_rtol: drop Mercer modes whose sqrt(lambda) is below
-    // the SVD truncation tail up front (Karhunen-Loeve truncation). The graded
-    // degree-24 set is modest for the small descriptor spaces validated by
-    // StableBasisNDTest, but it grows combinatorially with descriptor count.
-    // Reject unrepresentable tensor sets without enumerating the multi-indices;
-    // the Cholesky factor built above remains the active decomposition.
-    constexpr int hssvd_max_degree = 24;
+    // Chebfun standardChop selects the Mercer total degree from the per-degree
+    // eigenvalue envelope. The tensor set still grows combinatorially with
+    // descriptor count, so reject unrepresentable expansions without
+    // enumerating the multi-indices; the Cholesky factor built above remains
+    // the active decomposition.
+    constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
+    constexpr int hssvd_degree_cap = 80;
     if (dfeat > std::numeric_limits<int>::max()) {
         if (report_level >= 2) {
             log_man << "HS-SVD stable basis: skipped features=" << dfeat
@@ -160,20 +160,26 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return false;
     }
     const int dfeat_int = static_cast<int>(dfeat);
+    const int hssvd_max_degree = StableBasisND::autoMaxDegree(
+        eps, /*alpha=*/1.0, dfeat_int, hssvd_kernel_target_rel_tol,
+        hssvd_degree_cap);
+    const Eigen::Index matrix_entry_limit =
+        x.rows() > 0 ? std::numeric_limits<int>::max() / x.rows()
+                     : std::numeric_limits<int>::max();
     if (StableBasisND::gradedModeCountExceedsLimit(
-            dfeat_int, hssvd_max_degree, std::numeric_limits<int>::max())) {
+            dfeat_int, hssvd_max_degree, matrix_entry_limit)) {
         if (report_level >= 2) {
             log_man << "HS-SVD stable basis: skipped features=" << dfeat
                     << " max_degree=" << hssvd_max_degree
-                    << " because the graded tensor mode count exceeds the "
-                       "matrix index limit.\n";
+                    << " because the graded tensor design exceeds the matrix "
+                       "index limit.\n";
         }
         return false;
     }
 
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: factorize start magnSigma2=" << magn
-                << ".\n";
+                << " max_degree=" << hssvd_max_degree << ".\n";
     }
     hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
                                       hssvd_max_degree, jac,
