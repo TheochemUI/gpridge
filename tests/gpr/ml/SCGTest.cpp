@@ -553,6 +553,39 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
     }
 }
 
+TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesMapShiftMetric)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta = data.w;
+    Eigen::VectorXd gradient(theta.size());
+    double energy = 0.0;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y, eg);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+    ASSERT_TRUE(gradient.allFinite());
+
+    Eigen::MatrixXd U(theta.size(), theta.size());
+    U << 2.0, 0.7, -0.2,
+        0.0, 1.5, 0.4,
+        0.0, 0.0, 1.1;
+    const Eigen::VectorXd expected_shift =
+        U.transpose().triangularView<Eigen::Lower>().solve(gradient);
+    const double expected_norm = expected_shift.norm();
+
+    data.model.setObjectiveStationarityHessianCholForTesting(U);
+    const double map_norm = data.model.computeObjectiveStationarityShiftNorm(
+        data.x, data.x_ind, data.y, theta);
+    EXPECT_NEAR(map_norm, expected_norm, expected_norm * 1.0e-12);
+
+    data.model.setSliceLaplaceHessianCholForTesting(U);
+    const double slice_norm = data.model.computeObjectiveStationarityShiftNorm(
+        data.x, data.x_ind, data.y, theta);
+    EXPECT_NEAR(slice_norm, expected_norm, expected_norm * 1.0e-12);
+}
+
 TEST_F(SCGTest,
        calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit)
 {
