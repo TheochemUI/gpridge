@@ -67,7 +67,15 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                                                std::log(100.0 * y_var_floor));
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
     const double bayes_prior_weight = barrier_strength;
-    constexpr double half_cauchy_A_sq = 2.0;
+    // Half-Cauchy C+(0, A) scale on sigma_m = sqrt(magnSigma2). The scale must
+    // track the actual signal magnitude: with standardized targets Var(y) ~ 1
+    // and A^2 = 2 recovers the Gelman 2006 weakly-informative default, but with
+    // raw (un-normalized) targets the signal variance is the natural unit, so
+    // tie A^2 to it. Otherwise the O(1) prior pulls sigma_m toward ~sqrt(2)
+    // while the likelihood wants sigma_m ~ sqrt(Var(y)) >> 1, and SCG fights the
+    // prior to the iteration cap (Success: 0) -- the no-norm hyperparameter
+    // optimization failure. Scale-free: reduces to 2.0 when Var(y) == 1.
+    const double half_cauchy_A_sq = 2.0 * y_var_floor;
     constexpr double student_t_nu = 4.0;
     constexpr double student_t_sigma_sq = 1.0;
     constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);
