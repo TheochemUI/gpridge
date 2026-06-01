@@ -59,9 +59,12 @@ namespace gpr {
 bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    (void)x_ind;
     hssvd_basis_valid_ = false;
+    hssvd_dual_kernel_ = false;
     hssvd_feature_basis_.resize(0, 0);
+    hssvd_train_qtil_.resize(0, 0);
+    hssvd_train_jtil_.clear();
+    hssvd_dual_predict_weights_.resize(0);
     if (sexpat_cov_func == nullptr) return false;
     // x has D_cart+1 columns (position + derivative-index column); the last
     // column is the index, so the Cartesian DOF per config is one fewer.
@@ -138,6 +141,41 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         log_man << "HS-SVD stable basis: descriptors standardized.\n";
     }
 
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
+    const double total_sigma2 =
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    const double posterior_shrinkage_tol = hssvd_kernel_target_rel_tol;
+    const double hssvd_sv_abs_tol =
+        (total_sigma2 > 0.0 && posterior_shrinkage_tol > 0.0 &&
+         posterior_shrinkage_tol < 1.0)
+            ? std::sqrt(total_sigma2 * posterior_shrinkage_tol /
+                        (1.0 - posterior_shrinkage_tol))
+            : 0.0;
+
+    EigenMatrix kernel;
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+        kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol);
+    if (hssvd_basis_.rank() > 0) {
+        hssvd_mean_feat_ = mean_feat;
+        hssvd_l_feat_ = l_feat;
+        hssvd_train_qtil_ = Q;
+        hssvd_train_jtil_ = jac;
+        hssvd_dual_kernel_ = true;
+        hssvd_basis_valid_ = true;
+        if (report_level >= 2) {
+            log_man << "HS-SVD stable basis: dual kernel factorize done rank="
+                    << hssvd_basis_.rank()
+                    << " basis=" << hssvd_basis_.numBasis()
+                    << " cond=" << hssvd_basis_.conditionNumber()
+                    << " sv_abs_tol=" << hssvd_sv_abs_tol << ".\n";
+        }
+        return true;
+    }
+
     const Eigen::MatrixXd feature_basis = StableBasisND::affineSpanBasis(Q);
     if (feature_basis.cols() <= 0) {
         if (report_level >= 2) {
@@ -169,13 +207,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // knobs (validated in StableBasisNDTest); graded truncation above the obs
     // count. overall_scale = magnSigma2. component_major matches the GP's
     // [E ; G column-major] target / a_unpermuted layout.
-    const double magn = sexpat_cov_func->getMagnSigma2();
     // An Aurentz-Trefethen-style standardChop selects the Mercer total degree
     // from the per-degree eigenvalue envelope. The tensor set grows
     // combinatorially with affine rank and the normal-derivative augmentation
     // multiplies the column count by the full descriptor dimension, so reject
     // unrepresentable expansions before enumerating the multi-indices.
-    constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
     constexpr int hssvd_degree_cap = 80;
     if (feature_basis.cols() > std::numeric_limits<int>::max()) {
         if (report_level >= 2) {
@@ -222,15 +258,6 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return false;
     }
 
-    const double total_sigma2 =
-        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
-    const double posterior_shrinkage_tol = hssvd_kernel_target_rel_tol;
-    const double hssvd_sv_abs_tol =
-        (total_sigma2 > 0.0 && posterior_shrinkage_tol > 0.0 &&
-         posterior_shrinkage_tol < 1.0)
-            ? std::sqrt(total_sigma2 * posterior_shrinkage_tol /
-                        (1.0 - posterior_shrinkage_tol))
-            : 0.0;
     const int hssvd_initial_sketch =
         (nobs_hssvd > 1)
             ? static_cast<int>(std::min<Eigen::Index>(
@@ -265,6 +292,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 
 void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 {
+    if (hssvd_dual_kernel_) {
+        predictPotentialHssvdDual(image1);
+        return;
+    }
+
     // Cancellation-free HS-SVD prediction: energy mu_E(x*) = A_E(x*) c and the
     // Cartesian force d mu_E/dx via the chain rule, with c folded into the
     // reduced coeff hssvd_p_ (predictEnergy/predictGradient consume p, never
@@ -313,10 +345,43 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     ++num_of_potential_calls;
 }
 
+void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
+{
+    const Eigen::Index N_im = image1.R.rows();
+    const Eigen::Index D = image1.R.cols();
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix R_mod;
+    Eigen::VectorXd R_mod_ind;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
+
+    EigenMatrix Kstar;
+    evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, Kstar,
+                             /*serial_per_rank=*/true);
+    const Eigen::VectorXd EG_R =
+        Kstar.transpose() * hssvd_dual_predict_weights_;
+
+    image1.E.resize(1, N_im);
+    image1.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
+    image1.G.resize(N_im, D);
+    image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
+                                              Eigen::Dynamic, Eigen::ColMajor>>(
+        EG_R.data() + N_im, N_im, D);
+
+    if (y_scale_ != 1.0 || y_mean_ != 0.0) {
+        image1.E.array() = y_scale_ * image1.E.array() + y_mean_;
+        image1.G.array() *= y_scale_;
+    }
+    ++num_of_potential_calls;
+}
+
 bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
+    if (hssvd_dual_kernel_)
+        return calculateMeanHessianVectorHssvdDual(R, direction,
+                                                   hessian_vector);
+
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
         hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
         direction.size() != R.cols())
@@ -362,8 +427,84 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     return true;
 }
 
+bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector) const
+{
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ ||
+        !hssvd_dual_kernel_ || hssvd_dual_predict_weights_.size() == 0 ||
+        hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
+        direction.size() != R.cols() || sexpat_cov_func == nullptr)
+        return false;
+
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    const Eigen::Index dof = R.cols();
+    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1))
+        return false;
+
+    Coord xr = R.row(0);
+    Eigen::VectorXd q;
+    EigenMatrix J;
+    EigenMatrix HJ_direction;
+    InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+        xr, atoms_config, direction, q, J, HJ_direction);
+    if (q.size() != dfeat || J.rows() != dfeat ||
+        HJ_direction.rows() != dfeat)
+        return false;
+
+    Eigen::RowVectorXd qtil(dfeat);
+    Eigen::MatrixXd Jtil = J;
+    Eigen::MatrixXd HJtil = HJ_direction;
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        qtil(k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+        Jtil.row(k) /= hssvd_l_feat_(k);
+        HJtil.row(k) /= hssvd_l_feat_(k);
+    }
+    const Eigen::RowVectorXd vq = (Jtil * direction).transpose();
+
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    Eigen::RowVectorXd desc_grad = Eigen::RowVectorXd::Zero(dfeat);
+    Eigen::RowVectorXd desc_hv = Eigen::RowVectorXd::Zero(dfeat);
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::RowVectorXd r = qtil - hssvd_train_qtil_.row(i);
+        const double k = magn * std::exp(-r.squaredNorm());
+        const double rv = r.dot(vq);
+        const double wE = hssvd_dual_predict_weights_(i);
+        desc_grad += wE * (-2.0 * r * k);
+        desc_hv += wE * (-2.0 * vq + 4.0 * rv * r) * k;
+
+        const Eigen::MatrixXd& Ji =
+            hssvd_train_jtil_[static_cast<std::size_t>(i)];
+        if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
+        for (Eigen::Index c = 0; c < dof; ++c) {
+            const double wG =
+                hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
+            const Eigen::RowVectorXd jc = Ji.col(c).transpose();
+            const double a = r.dot(jc);
+            const double jv = jc.dot(vq);
+            desc_grad += wG * (2.0 * jc * k - 4.0 * a * r * k);
+            desc_hv += wG *
+                       (-4.0 * rv * jc - 4.0 * jv * r - 4.0 * a * vq +
+                        8.0 * a * rv * r) *
+                       k;
+        }
+    }
+
+    hessian_vector =
+        Jtil.transpose() * desc_hv.transpose() +
+        HJtil.transpose() * desc_grad.transpose();
+    hessian_vector *= y_scale_;
+    return hessian_vector.allFinite();
+}
+
 void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
 {
+    if (hssvd_dual_kernel_) {
+        calculateVarianceHssvdDual(image1);
+        return;
+    }
+
     // Stable-basis posterior energy variance, consistent with the HS-SVD mean.
     //   var_E(x*) = k(x*,x*) - k*(x*)^T (K+sigma2 I)^{-1} k*(x*)
     // via the eigen-form (StableBasisND::posteriorVarianceEnergy). It inflates
@@ -401,6 +542,38 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     image1.E.resize(1, N_im);
     for (Eigen::Index i = 0; i < N_im; ++i)
         image1.E(0, i) = std::max(0.0, s2 * varE(i));
+    image1.G.resize(N_im, D);
+    image1.G.setZero();
+}
+
+void GaussianProcessRegression::calculateVarianceHssvdDual(Observation& image1)
+{
+    const Eigen::Index N_im = image1.R.rows();
+    const Eigen::Index D = image1.R.cols();
+    EigenMatrix R_q(N_im, D + 1);
+    R_q.leftCols(D) = image1.R;
+    R_q.col(D).setZero();
+    Eigen::VectorXd R_q_ind = Eigen::VectorXd::Zero(N_im);
+
+    EigenMatrix Kstar;
+    evaluateCovarianceMatrix(R_matrix, R_q, R_indices, R_q_ind, Kstar,
+                             /*serial_per_rank=*/true);
+
+    EigenMatrix Kqq;
+    evaluateTrainingCovarianceMatrix(R_q, R_q_ind, Kqq,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr && Kqq.rows() == Kqq.cols())
+        Kqq.diagonal().array() -= lik_gaussian->getSigma2();
+
+    const double total_sigma2 =
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    image1.E.resize(1, N_im);
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        const Eigen::VectorXd ks = Kstar.col(i);
+        const Eigen::VectorXd sol = hssvd_basis_.solveNoisy(ks, total_sigma2);
+        const double var = Kqq(i, i) - ks.dot(sol);
+        image1.E(0, i) = std::max(0.0, y_scale_ * y_scale_ * var);
+    }
     image1.G.resize(N_im, D);
     image1.G.setZero();
 }
