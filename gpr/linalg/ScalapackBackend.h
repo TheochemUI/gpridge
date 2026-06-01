@@ -16,35 +16,11 @@
 #include <vector>
 
 #include "ScalapackState.h"
-
-// ScaLAPACK computational routines (Fortran, lowercase + underscore)
-extern "C" {
-void pdpotrf_(const char* uplo, const int* n, double* a, const int* ia,
-              const int* ja, const int* desca, int* info);
-void pdpotri_(const char* uplo, const int* n, double* a, const int* ia,
-              const int* ja, const int* desca, int* info);
-void pdtrsm_(const char* side, const char* uplo, const char* trans,
-             const char* diag, const int* m, const int* n, const double* alpha,
-             const double* a, const int* ia, const int* ja, const int* desca,
-             double* b, const int* ib, const int* jb, const int* descb);
-void pdgemv_(const char* trans, const int* m, const int* n, const double* alpha,
-             const double* a, const int* ia, const int* ja, const int* desca,
-             const double* x, const int* ix, const int* jx, const int* descx,
-             const int* incx, const double* beta, double* y, const int* iy,
-             const int* jy, const int* descy, const int* incy);
-// Used by the incremental Cholesky append path:
-//  - pdsyrk: rank-k symmetric update for the Schur complement
-//    D - Y^T Y via uplo='L', trans='T'.
-//  - pdtran: transpose Y into the bottom-left block of the appended
-//    L_new at sub-position (cached_n+1, 1).
-void pdsyrk_(const char* uplo, const char* trans, const int* n, const int* k,
-             const double* alpha, const double* a, const int* ia, const int* ja,
-             const int* desca, const double* beta, double* c, const int* ic,
-             const int* jc, const int* descc);
-void pdtran_(const int* m, const int* n, const double* alpha, const double* a,
-             const int* ia, const int* ja, const int* desca, const double* beta,
-             double* c, const int* ic, const int* jc, const int* descc);
-}
+// pdpotrf_/pdtrsm_/pdpotri_/pdgemv_/pdsyrk_/pdtran_ and the BLACS symbols are
+// runtime-loaded forwarders from ScalapackLib.h (pulled in via ScalapackState.h
+// above); the incremental-Cholesky append path uses pdsyrk (Schur complement
+// D - Y^T Y, uplo='L', trans='T') and pdtran (transpose Y into the appended
+// L_new bottom-left block).
 
 namespace gpr {
 namespace linalg {

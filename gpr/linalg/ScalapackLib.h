@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file ScalapackLib.h
+ * @brief Runtime loader for ScaLAPACK / BLACS symbols (dlopen + dlsym).
+ *
+ * ScaLAPACK is loaded at runtime, not linked, so a single binary runs serially
+ * on hosts without libscalapack and distributes on hosts that have it -- the
+ * same pattern CusolverBackend uses for libcusolver/libcublas, and the way eOn
+ * dlopens external potential libraries. Backend dispatch gates on
+ * ScalapackLib::available() (false when libscalapack is absent) and falls back
+ * to the Eigen serial path; nothing here throws on a missing library.
+ *
+ * MPI stays LINKED (it is the launch substrate -- mpirun-injected, and np==1
+ * falls back to Eigen regardless). libscalapack calls MPI internally, so the
+ * handle is opened RTLD_GLOBAL: the dlopen'd ScaLAPACK then resolves its MPI
+ * symbols against the libmpi already linked into this process, keeping BLACS
+ * grids and our MPI_COMM_WORLD on the same communicator. RTLD_LOCAL would let
+ * ScaLAPACK bind a second libmpi and the contexts would not match.
+ */
+
+#ifndef GPR_LINALG_SCALAPACK_LIB_H_
+#define GPR_LINALG_SCALAPACK_LIB_H_
+
+#include <dlfcn.h>
+
+namespace gpr {
+namespace linalg {
+
+class ScalapackLib {
+public:
+    // BLACS (C interface).
+    using Cblacs_pinfo_t = void (*)(int*, int*);
+    using Cblacs_get_t = void (*)(int, int, int*);
+    using Cblacs_gridinit_t = void (*)(int*, const char*, int, int);
+    using Cblacs_gridinfo_t = void (*)(int, int*, int*, int*, int*);
+    using Cblacs_gridexit_t = void (*)(int);
+    using Cblacs_exit_t = void (*)(int);
+    using Cblacs2sys_handle_t = int (*)(int);
+
+    // ScaLAPACK tools (Fortran interface).
+    using descinit_t = void (*)(int*, const int*, const int*, const int*,
+                                const int*, const int*, const int*, const int*,
+                                const int*, int*);
+    using numroc_t = int (*)(const int*, const int*, const int*, const int*,
+                             const int*);
+    using Cpdgemr2d_t = void (*)(int, int, const double*, int, int, const int*,
+                                 double*, int, int, const int*, int);
+
+    // PBLAS / ScaLAPACK compute kernels.
+    using pdgesvd_t = void (*)(const char*, const char*, const int*, const int*,
+                               double*, const int*, const int*, const int*,
+                               double*, double*, const int*, const int*,
+                               const int*, double*, const int*, const int*,
+                               const int*, double*, const int*, int*);
+    using pdpotrf_t = void (*)(const char*, const int*, double*, const int*,
+                               const int*, const int*, int*);
+    using pdpotri_t = void (*)(const char*, const int*, double*, const int*,
+                               const int*, const int*, int*);
+    using pdtrsm_t = void (*)(const char*, const char*, const char*,
+                              const char*, const int*, const int*,
+                              const double*, const double*, const int*,
+                              const int*, const int*, double*, const int*,
+                              const int*, const int*);
+    using pdgemv_t = void (*)(const char*, const int*, const int*,
+                              const double*, const double*, const int*,
+                              const int*, const int*, const double*, const int*,
+                              const int*, const int*, const int*, const double*,
+                              double*, const int*, const int*, const int*,
+                              const int*);
+    using pdsyrk_t = void (*)(const char*, const char*, const int*, const int*,
+                              const double*, const double*, const int*,
+                              const int*, const int*, const double*, double*,
+                              const int*, const int*, const int*);
+    using pdtran_t = void (*)(const int*, const int*, const double*,
+                              const double*, const int*, const int*, const int*,
+                              const double*, double*, const int*, const int*,
+                              const int*);
+
+    Cblacs_pinfo_t Cblacs_pinfo = nullptr;
+    Cblacs_get_t Cblacs_get = nullptr;
+    Cblacs_gridinit_t Cblacs_gridinit = nullptr;
+    Cblacs_gridinfo_t Cblacs_gridinfo = nullptr;
+    Cblacs_gridexit_t Cblacs_gridexit = nullptr;
+    Cblacs_exit_t Cblacs_exit = nullptr;
+    Cblacs2sys_handle_t Cblacs2sys_handle = nullptr;
+    descinit_t descinit = nullptr;
+    numroc_t numroc = nullptr;
+    Cpdgemr2d_t Cpdgemr2d = nullptr;
+    pdgesvd_t pdgesvd = nullptr;
+    pdpotrf_t pdpotrf = nullptr;
+    pdpotri_t pdpotri = nullptr;
+    pdtrsm_t pdtrsm = nullptr;
+    pdgemv_t pdgemv = nullptr;
+    pdsyrk_t pdsyrk = nullptr;
+    pdtran_t pdtran = nullptr;
+
+    static ScalapackLib& instance()
+    {
+        static ScalapackLib lib;
+        return lib;
+    }
+
+    // True iff libscalapack loaded and every required symbol resolved. Backend
+    // dispatch must check this before calling any member; otherwise fall back
+    // to the Eigen serial path.
+    bool available() const noexcept { return available_; }
+
+private:
+    void* handle_ = nullptr;
+    bool available_ = false;
+
+    template <typename T>
+    bool bind(T& fn, const char* name)
+    {
+        fn = reinterpret_cast<T>(dlsym(handle_, name));
+        return fn != nullptr;
+    }
+
+    ScalapackLib()
+    {
+        // conda-forge scalapack 2.1.0 bundles BLACS into libscalapack.so; try
+        // the bare soname and common ABI versions. RTLD_GLOBAL so the loaded
+        // ScaLAPACK resolves MPI against this process's linked libmpi.
+        const char* names[] = {"libscalapack.so",   "libscalapack.so.2",
+                               "libscalapack.so.2.1", "libscalapack.so.1",
+                               "libscalapack-openmpi.so", nullptr};
+        for (int i = 0; names[i]; ++i) {
+            handle_ = dlopen(names[i], RTLD_NOW | RTLD_GLOBAL);
+            if (handle_) break;
+        }
+        if (!handle_) return;  // available_ stays false -> Eigen fallback
+
+        bool ok = true;
+        ok &= bind(Cblacs_pinfo, "Cblacs_pinfo");
+        ok &= bind(Cblacs_get, "Cblacs_get");
+        ok &= bind(Cblacs_gridinit, "Cblacs_gridinit");
+        ok &= bind(Cblacs_gridinfo, "Cblacs_gridinfo");
+        ok &= bind(Cblacs_gridexit, "Cblacs_gridexit");
+        ok &= bind(Cblacs_exit, "Cblacs_exit");
+        bind(Cblacs2sys_handle, "Cblacs2sys_handle");  // optional, not required
+        ok &= bind(descinit, "descinit_");
+        ok &= bind(numroc, "numroc_");
+        ok &= bind(Cpdgemr2d, "Cpdgemr2d");
+        ok &= bind(pdgesvd, "pdgesvd_");
+        ok &= bind(pdpotrf, "pdpotrf_");
+        ok &= bind(pdpotri, "pdpotri_");
+        ok &= bind(pdtrsm, "pdtrsm_");
+        ok &= bind(pdgemv, "pdgemv_");
+        ok &= bind(pdsyrk, "pdsyrk_");
+        ok &= bind(pdtran, "pdtran_");
+        available_ = ok;
+    }
+};
+
+}  // namespace linalg
+}  // namespace gpr
+
+// Global-scope forwarders preserving the original ScaLAPACK / BLACS symbol
+// names, so existing call sites compile unchanged after their extern "C"
+// declarations are removed in favour of including this header. Each forwards to
+// the runtime-loaded function pointer. Callers MUST gate on
+// gpr::linalg::ScalapackLib::available() before reaching any of these (the
+// distributed-vs-Eigen dispatch already does); a forwarder reached while
+// unavailable asserts rather than dereferencing a null pointer.
+#include <cassert>
+
+inline void Cblacs_pinfo(int* a, int* b)
+{
+    auto& L = gpr::linalg::ScalapackLib::instance();
+    assert(L.available());
+    L.Cblacs_pinfo(a, b);
+}
+inline void Cblacs_get(int a, int b, int* c)
+{
+    gpr::linalg::ScalapackLib::instance().Cblacs_get(a, b, c);
+}
+inline void Cblacs_gridinit(int* a, const char* b, int c, int d)
+{
+    gpr::linalg::ScalapackLib::instance().Cblacs_gridinit(a, b, c, d);
+}
+inline void Cblacs_gridinfo(int a, int* b, int* c, int* d, int* e)
+{
+    gpr::linalg::ScalapackLib::instance().Cblacs_gridinfo(a, b, c, d, e);
+}
+inline void Cblacs_gridexit(int a)
+{
+    gpr::linalg::ScalapackLib::instance().Cblacs_gridexit(a);
+}
+inline void Cblacs_exit(int a)
+{
+    gpr::linalg::ScalapackLib::instance().Cblacs_exit(a);
+}
+inline int Cblacs2sys_handle(int a)
+{
+    return gpr::linalg::ScalapackLib::instance().Cblacs2sys_handle(a);
+}
+inline void descinit_(int* desc, const int* m, const int* n, const int* mb,
+                      const int* nb, const int* irsrc, const int* icsrc,
+                      const int* ictxt, const int* lld, int* info)
+{
+    gpr::linalg::ScalapackLib::instance().descinit(desc, m, n, mb, nb, irsrc,
+                                                   icsrc, ictxt, lld, info);
+}
+inline int numroc_(const int* n, const int* nb, const int* iproc,
+                   const int* isrcproc, const int* nprocs)
+{
+    return gpr::linalg::ScalapackLib::instance().numroc(n, nb, iproc, isrcproc,
+                                                        nprocs);
+}
+inline void Cpdgemr2d(int m, int n, const double* a, int ia, int ja,
+                      const int* desca, double* b, int ib, int jb,
+                      const int* descb, int ictxt)
+{
+    gpr::linalg::ScalapackLib::instance().Cpdgemr2d(m, n, a, ia, ja, desca, b,
+                                                    ib, jb, descb, ictxt);
+}
+inline void pdgesvd_(const char* jobu, const char* jobvt, const int* m,
+                     const int* n, double* a, const int* ia, const int* ja,
+                     const int* desca, double* s, double* u, const int* iu,
+                     const int* ju, const int* descu, double* vt,
+                     const int* ivt, const int* jvt, const int* descvt,
+                     double* work, const int* lwork, int* info)
+{
+    gpr::linalg::ScalapackLib::instance().pdgesvd(jobu, jobvt, m, n, a, ia, ja,
+                                                  desca, s, u, iu, ju, descu, vt,
+                                                  ivt, jvt, descvt, work, lwork,
+                                                  info);
+}
+inline void pdpotrf_(const char* uplo, const int* n, double* a, const int* ia,
+                     const int* ja, const int* desca, int* info)
+{
+    gpr::linalg::ScalapackLib::instance().pdpotrf(uplo, n, a, ia, ja, desca,
+                                                  info);
+}
+inline void pdpotri_(const char* uplo, const int* n, double* a, const int* ia,
+                     const int* ja, const int* desca, int* info)
+{
+    gpr::linalg::ScalapackLib::instance().pdpotri(uplo, n, a, ia, ja, desca,
+                                                  info);
+}
+inline void pdtrsm_(const char* side, const char* uplo, const char* trans,
+                    const char* diag, const int* m, const int* n,
+                    const double* alpha, const double* a, const int* ia,
+                    const int* ja, const int* desca, double* b, const int* ib,
+                    const int* jb, const int* descb)
+{
+    gpr::linalg::ScalapackLib::instance().pdtrsm(side, uplo, trans, diag, m, n,
+                                                 alpha, a, ia, ja, desca, b, ib,
+                                                 jb, descb);
+}
+inline void pdgemv_(const char* trans, const int* m, const int* n,
+                    const double* alpha, const double* a, const int* ia,
+                    const int* ja, const int* desca, const double* x,
+                    const int* ix, const int* jx, const int* descx,
+                    const int* incx, const double* beta, double* y,
+                    const int* iy, const int* jy, const int* descy,
+                    const int* incy)
+{
+    gpr::linalg::ScalapackLib::instance().pdgemv(trans, m, n, alpha, a, ia, ja,
+                                                 desca, x, ix, jx, descx, incx,
+                                                 beta, y, iy, jy, descy, incy);
+}
+inline void pdsyrk_(const char* uplo, const char* trans, const int* n,
+                    const int* k, const double* alpha, const double* a,
+                    const int* ia, const int* ja, const int* desca,
+                    const double* beta, double* c, const int* ic, const int* jc,
+                    const int* descc)
+{
+    gpr::linalg::ScalapackLib::instance().pdsyrk(uplo, trans, n, k, alpha, a, ia,
+                                                 ja, desca, beta, c, ic, jc,
+                                                 descc);
+}
+inline void pdtran_(const int* m, const int* n, const double* alpha,
+                    const double* a, const int* ia, const int* ja,
+                    const int* desca, const double* beta, double* c,
+                    const int* ic, const int* jc, const int* descc)
+{
+    gpr::linalg::ScalapackLib::instance().pdtran(m, n, alpha, a, ia, ja, desca,
+                                                 beta, c, ic, jc, descc);
+}
+
+#endif  // GPR_LINALG_SCALAPACK_LIB_H_

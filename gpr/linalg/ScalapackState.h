@@ -17,41 +17,11 @@
 #include <vector>
 
 #include "../../backend/Macros.h"
-
-// ScaLAPACK / BLACS / PBLAS C-callable Fortran routines.
-// Conda-forge scalapack 2.1.0 uses lowercase + underscore mangling.
-extern "C" {
-
-// BLACS (C interface -- no underscore)
-void Cblacs_pinfo(int* mypnum, int* nprocs);
-void Cblacs_get(int context, int request, int* value);
-void Cblacs_gridinit(int* context, const char* order, int np_row, int np_col);
-void Cblacs_gridinfo(int context, int* np_row, int* np_col, int* my_row,
-                     int* my_col);
-void Cblacs_gridexit(int context);
-void Cblacs_exit(int doneflag);
-int Cblacs2sys_handle(int context);
-
-// ScaLAPACK tools (Fortran interface -- underscore)
-void descinit_(int* desc, const int* m, const int* n, const int* mb,
-               const int* nb, const int* irsrc, const int* icsrc,
-               const int* ictxt, const int* lld, int* info);
-int numroc_(const int* n, const int* nb, const int* iproc, const int* isrcproc,
-            const int* nprocs);
-
-// Redistribution
-void Cpdgemr2d(int m, int n, const double* a, int ia, int ja, const int* desca,
-               double* b, int ib, int jb, const int* descb, int ictxt);
-
-// Distributed SVD A = U S V^T (jobu/jobvt = 'V' compute, 'N' skip). S is
-// returned replicated; U (m x size) and VT (size x n), size=min(m,n).
-void pdgesvd_(const char* jobu, const char* jobvt, const int* m, const int* n,
-              double* a, const int* ia, const int* ja, const int* desca,
-              double* s, double* u, const int* iu, const int* ju,
-              const int* descu, double* vt, const int* ivt, const int* jvt,
-              const int* descvt, double* work, const int* lwork, int* info);
-
-}  // extern "C"
+// ScaLAPACK / BLACS / PBLAS symbols are loaded at runtime (dlopen + dlsym); the
+// loader provides global forwarders preserving the original symbol names so the
+// calls below are unchanged. Conda-forge scalapack 2.1.0 bundles BLACS into
+// libscalapack.so. See ScalapackLib.h for the runtime-vs-Eigen rationale.
+#include "ScalapackLib.h"
 
 namespace gpr {
 namespace linalg {
