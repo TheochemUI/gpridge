@@ -588,6 +588,8 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
         "psis_grid",
         "delta",
         "rff",
+        "hssvd",
+        "no_output_norm",
         "hopt",
         "optimize",
     ]
