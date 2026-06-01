@@ -12,6 +12,7 @@ GP uses. Composable via ``.delta()``, ``.rff(D)``, ``.psis()``,
 Example::
 
     Surrogate.map()
+    Surrogate.map().hssvd()
     Surrogate.laplace_slice()
     Surrogate.laplace_slice().delta()
     Surrogate.laplace_slice().delta().rff(512)
@@ -39,6 +40,8 @@ class Surrogate:
     delta_max_ratio: float = 100.0
     rff_features: int = 0
     hyperparameter_mode: str = "scg"
+    use_hssvd_backend: bool = False
+    disable_output_normalization: bool = False
 
     # ---- Factory entrypoints -------------------------------------------
 
@@ -104,12 +107,25 @@ class Surrogate:
             raise ValueError(f"unknown hyperparameter_mode {mode!r}")
         return replace(self, hyperparameter_mode=mode)
 
+    def hssvd(self, *, no_output_norm: bool = True) -> "Surrogate":
+        """Enable the HS-SVD stable-basis solver path."""
+        return replace(
+            self,
+            use_hssvd_backend=True,
+            disable_output_normalization=bool(no_output_norm),
+        )
+
     # ---- Introspection -------------------------------------------------
 
     @property
     def label(self) -> str:
         if self.uncertainty_mode == "map":
-            return "map"
+            parts = ["map"]
+            if self.use_hssvd_backend:
+                parts.append("hssvd")
+            if self.disable_output_normalization:
+                parts.append("nonorm")
+            return "+".join(parts)
         if self.uncertainty_mode == "laplace-slice":
             parts = ["lapslice"]
             if self.use_psis_laplace:
@@ -118,7 +134,16 @@ class Surrogate:
                 parts.append("delta")
             if self.rff_features:
                 parts.append(f"rff{self.rff_features}")
+            if self.use_hssvd_backend:
+                parts.append("hssvd")
+            if self.disable_output_normalization:
+                parts.append("nonorm")
             return "+".join(parts)
+        if self.use_hssvd_backend:
+            suffix = "+hssvd"
+            if self.disable_output_normalization:
+                suffix += "+nonorm"
+            return f"{self.uncertainty_mode}{suffix}"
         return self.uncertainty_mode
 
     def __repr__(self) -> str:
@@ -134,6 +159,12 @@ class Surrogate:
         cfg.use_psis_deterministic = self.use_psis_deterministic
         cfg.use_delta_method = self.use_delta_method
         cfg.rff_features = self.rff_features
+        if hasattr(cfg, "use_hssvd_solver"):
+            cfg.use_hssvd_solver = self.use_hssvd_backend
+        if hasattr(cfg, "disable_output_normalization"):
+            cfg.disable_output_normalization = (
+                self.disable_output_normalization
+            )
         cfg.hyperparameter_mode = hopt_map[self.hyperparameter_mode]
 
     def _apply_to_gpr_model(self, gp) -> None:
@@ -154,6 +185,10 @@ class Surrogate:
                 if setter is not None:
                     setter(value)
         gp.set_rff_features_requested(self.rff_features)
+        gp.set_hssvd_backend(self.use_hssvd_backend)
+        gp.set_disable_output_normalization(
+            self.disable_output_normalization
+        )
         gp.set_hyperparameter_optimization_mode(
             hopt_map[self.hyperparameter_mode]
         )

@@ -37,3 +37,32 @@ def test_dimer_imspe_admission_is_separate_from_retrain_skip():
     assert "computeImspeAdmissionScore" in dimer_cpp
     assert "davidson_cap" in dimer_cpp
     assert "next_phase_fixed_theta_refresh_" not in dimer_h
+
+
+def test_gprd_cli_replays_gp_options_after_dimer_initialization():
+    main_cpp = (ROOT / "main.cpp").read_text()
+
+    assert "void applyGpCliOptions" in main_cpp
+    helper = main_cpp[
+        main_cpp.index("void applyGpCliOptions"):
+        main_cpp.index("// ---------------------------------------------------------------------------\n// main")
+    ]
+    assert "setHssvdBackend" in helper
+    assert "setDisableOutputNormalization" in helper
+    assert "setObjectiveStationaritySkipThreshold" in helper
+
+    con_setup = "setUpProblemFromCon(cli.pos_file, cli.config_file"
+    assert con_setup in main_cpp
+    assert (
+        main_cpp.index("applyGpCliOptions(cli, atomic_dimer);",
+                       main_cpp.index(con_setup))
+        > main_cpp.index(con_setup)
+    )
+
+    legacy_setup = "setUpProblemCuH2(atomic_dimer);"
+    assert legacy_setup in main_cpp
+    assert (
+        main_cpp.index("applyGpCliOptions(cli, atomic_dimer);",
+                       main_cpp.index(legacy_setup))
+        > main_cpp.index(legacy_setup)
+    )
