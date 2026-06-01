@@ -367,6 +367,43 @@ TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
     CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
 }
 
+TEST_CASE("StableBasisND: standardChop matches Chebfun reference",
+          "[hssvd][chop]")
+{
+    // Chebfun standardChop.m documented example: coeffs = 10.^-(1:50) chops at
+    // 18 (with default tol = machine eps). Short sequences (< 17) are never
+    // chopped. A geometric decay resolves at a tol-dependent cutoff.
+    Eigen::VectorXd geom(50);
+    for (int i = 0; i < 50; ++i) geom(i) = std::pow(10.0, -(i + 1));
+    const double eps_mach = std::numeric_limits<double>::epsilon();
+    CHECK(gpr::StableBasisND::standardChop(geom, eps_mach) == 18);
+
+    Eigen::VectorXd shortseq(10);
+    for (int i = 0; i < 10; ++i) shortseq(i) = std::pow(10.0, -(i + 1));
+    CHECK(gpr::StableBasisND::standardChop(shortseq, eps_mach) == 10);  // n<17
+
+    // A looser tol chops earlier.
+    CHECK(gpr::StableBasisND::standardChop(geom, 1e-6) <
+          gpr::StableBasisND::standardChop(geom, eps_mach));
+}
+
+TEST_CASE("StableBasisND: autoMaxDegree adapts the Mercer degree to eps",
+          "[hssvd][chop]")
+{
+    // Smaller eps -> faster Mercer decay (smaller r) -> fewer degrees needed to
+    // resolve the kernel to a target tolerance. autoMaxDegree must be monotone
+    // nondecreasing in eps and bounded by the cap.
+    const int d = 3;
+    const int deg_small = gpr::StableBasisND::autoMaxDegree(
+        Eigen::VectorXd::Constant(d, 0.2), 1.0, d, 1e-6);
+    const int deg_unit = gpr::StableBasisND::autoMaxDegree(
+        Eigen::VectorXd::Constant(d, 1.0), 1.0, d, 1e-6);
+    INFO("autoMaxDegree eps=0.2 -> " << deg_small << ", eps=1.0 -> " << deg_unit);
+    CHECK(deg_small >= 1);
+    CHECK(deg_unit >= deg_small);   // larger eps needs at least as many degrees
+    CHECK(deg_unit <= 40);          // capped
+}
+
 TEST_CASE("StableBasisND: Mercer mode pruning matches the full build",
           "[hssvd][prune]")
 {
