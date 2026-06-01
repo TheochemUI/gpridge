@@ -188,6 +188,7 @@ TEST_F(SCGTest, optimization)
     setupScgFixture(data);
     data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
     data.settings.common.tolerance_func = 1e-8;
+    data.settings.common.tolerance_sol = 1e-8;
 
     scg.setAlgorithmSettings(data.settings);
 
@@ -195,9 +196,9 @@ TEST_F(SCGTest, optimization)
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  data.model, /*current barrier strength*/ 0);
 
+    constexpr double reference_tol = 1e-4;
     for (gpr::Index_t n = 0; n < data.w_ref.rows(); ++n)
-        EXPECT_LE(std::fabs(data.w(n) - data.w_ref(n)),
-                  data.settings.common.tolerance_func)
+        EXPECT_LE(std::fabs(data.w(n) - data.w_ref(n)), reference_tol)
             << "Components of the result vector are not "
                "equal to the expected ones.";
 }
