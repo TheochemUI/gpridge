@@ -51,17 +51,17 @@ namespace gpr {
  *
  * For each config we form the inverse-distance descriptors q and Jacobian
  * dq/dx (InverseDistanceDescriptor::computeWithJacobian), map the per-pairtype
- * SexpatCF length scales to per-descriptor shapes eps_k = 1/(sqrt(2) l_k) (so
- * exp(-0.5 (1/l_k^2) d^2) == exp(-eps_k^2 d^2)), and call factorizeGPCartesian
- * with overall_scale = magnSigma2. Sets hssvd_basis_valid_ on success; returns
- * false (leaving it invalid, caller falls back to Cholesky) on any shape or
- * configuration mismatch.
+ * SexpatCF length scales to standardized unit-shape descriptors, and call the
+ * affine-span stable-basis factorization with overall_scale = magnSigma2. Sets
+ * hssvd_basis_valid_ on success; returns false (leaving it invalid, caller
+ * falls back to Cholesky) on any shape or configuration mismatch.
  */
 bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     (void)x_ind;
     hssvd_basis_valid_ = false;
+    hssvd_feature_basis_.resize(0, 0);
     if (sexpat_cov_func == nullptr) return false;
     // x has D_cart+1 columns (position + derivative-index column); the last
     // column is the index, so the Cartesian DOF per config is one fewer.
@@ -134,9 +134,35 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
         for (Eigen::Index k = 0; k < dfeat; ++k) J.row(k) /= l_feat(k);
     }
-    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(dfeat, 1.0);
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: descriptors standardized.\n";
+    }
+
+    const Eigen::MatrixXd feature_basis = StableBasisND::affineSpanBasis(Q);
+    if (feature_basis.cols() <= 0) {
+        if (report_level >= 2) {
+            log_man << "HS-SVD stable basis: skipped because the standardized "
+                       "descriptor affine span has zero numerical rank.\n";
+        }
+        return false;
+    }
+    Eigen::MatrixXd U;
+    Eigen::MatrixXd train_residuals;
+    StableBasisND::projectToAffineSpan(Q, feature_basis, U, train_residuals);
+    std::vector<Eigen::MatrixXd> jac_tangent(static_cast<std::size_t>(N_im));
+    std::vector<Eigen::MatrixXd> jac_normal(static_cast<std::size_t>(N_im));
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        const Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
+        jac_tangent[static_cast<std::size_t>(i)] = feature_basis.transpose() * J;
+        jac_normal[static_cast<std::size_t>(i)] =
+            J - feature_basis * jac_tangent[static_cast<std::size_t>(i)];
+    }
+    const Eigen::VectorXd eps =
+        Eigen::VectorXd::Constant(feature_basis.cols(), 1.0);
+    if (report_level >= 2) {
+        log_man << "HS-SVD stable basis: affine span rank="
+                << feature_basis.cols()
+                << " residual_norm=" << train_residuals.norm() << ".\n";
     }
 
     // alpha (Gaussian-weight scale) and max_degree are O(1) Mercer-expansion
@@ -145,34 +171,39 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // [E ; G column-major] target / a_unpermuted layout.
     const double magn = sexpat_cov_func->getMagnSigma2();
     // An Aurentz-Trefethen-style standardChop selects the Mercer total degree
-    // from the per-degree eigenvalue envelope. The tensor set still grows
-    // combinatorially with descriptor count, so reject unrepresentable
-    // expansions without enumerating the multi-indices; the Cholesky factor
-    // built above remains the active decomposition.
+    // from the per-degree eigenvalue envelope. The tensor set grows
+    // combinatorially with affine rank and the normal-derivative augmentation
+    // multiplies the column count by the full descriptor dimension, so reject
+    // unrepresentable expansions before enumerating the multi-indices.
     constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
     constexpr int hssvd_degree_cap = 80;
-    if (dfeat > std::numeric_limits<int>::max()) {
+    if (feature_basis.cols() > std::numeric_limits<int>::max()) {
         if (report_level >= 2) {
-            log_man << "HS-SVD stable basis: skipped features=" << dfeat
-                    << " because the descriptor count exceeds the matrix "
+            log_man << "HS-SVD stable basis: skipped affine_rank="
+                    << feature_basis.cols()
+                    << " because the span rank exceeds the matrix "
                        "index limit.\n";
         }
         return false;
     }
-    const int dfeat_int = static_cast<int>(dfeat);
+    const int affine_rank_int = static_cast<int>(feature_basis.cols());
     const int hssvd_max_degree = StableBasisND::autoMaxDegree(
-        eps, /*alpha=*/1.0, dfeat_int, hssvd_kernel_target_rel_tol,
+        eps, /*alpha=*/1.0, affine_rank_int, hssvd_kernel_target_rel_tol,
         hssvd_degree_cap);
     const Eigen::Index matrix_entry_limit =
         x.rows() > 0 ? std::numeric_limits<int>::max() / x.rows()
                      : std::numeric_limits<int>::max();
+    const Eigen::Index augmented_blocks = dfeat + 1;
+    const Eigen::Index mode_entry_limit =
+        augmented_blocks > 0 ? matrix_entry_limit / augmented_blocks : 0;
     if (StableBasisND::gradedModeCountExceedsLimit(
-            dfeat_int, hssvd_max_degree, matrix_entry_limit)) {
+            affine_rank_int, hssvd_max_degree, mode_entry_limit)) {
         if (report_level >= 2) {
             log_man << "HS-SVD stable basis: skipped features=" << dfeat
+                    << " affine_rank=" << feature_basis.cols()
                     << " max_degree=" << hssvd_max_degree
-                    << " because the graded tensor design exceeds the matrix "
-                       "index limit.\n";
+                    << " because the augmented affine design exceeds the "
+                       "matrix index limit.\n";
         }
         return false;
     }
@@ -181,12 +212,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         log_man << "HS-SVD stable basis: factorize start magnSigma2=" << magn
                 << " max_degree=" << hssvd_max_degree << ".\n";
     }
-    hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
-                                      hssvd_max_degree, jac,
-                                      /*component_major=*/true,
-                                      /*sv_rtol=*/1e-13, /*sketch_size=*/0,
-                                      /*n_power_iter=*/2,
-                                      /*mode_prune_rtol=*/1e-13);
+    hssvd_basis_.factorizeGPCartesianAffine(
+        U, eps, /*alpha=*/1.0, magn, hssvd_max_degree, jac_tangent, jac_normal,
+        /*component_major=*/true, /*sv_rtol=*/1e-13, /*sketch_size=*/0,
+        /*n_power_iter=*/2, /*mode_prune_rtol=*/1e-13);
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: factorize done rank="
                 << hssvd_basis_.rank() << " basis=" << hssvd_basis_.numBasis()
@@ -195,6 +224,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // Store the descriptor standardization for the cancellation-free predict.
     hssvd_mean_feat_ = mean_feat;
     hssvd_l_feat_ = l_feat;
+    hssvd_feature_basis_ = feature_basis;
     hssvd_basis_valid_ = true;
     return true;
 }
@@ -227,10 +257,14 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
         Jtil[static_cast<std::size_t>(i)] = Js;
     }
 
-    const Eigen::VectorXd muE =
-        hssvd_basis_.predictEnergy(Qtil, hssvd_p_);  // N_im (standardized)
-    const Eigen::MatrixXd Gdesc =
-        hssvd_basis_.predictGradient(Qtil, hssvd_p_);  // N_im x dfeat
+    Eigen::MatrixXd Uq;
+    Eigen::MatrixXd Rq;
+    StableBasisND::projectToAffineSpan(Qtil, hssvd_feature_basis_, Uq, Rq);
+
+    const Eigen::VectorXd muE = hssvd_basis_.predictEnergyAffine(
+        Uq, Rq, hssvd_p_);  // N_im (standardized)
+    const Eigen::MatrixXd Gdesc = hssvd_basis_.predictGradientAffine(
+        Uq, Rq, hssvd_feature_basis_, hssvd_p_);  // N_im x dfeat
 
     for (Eigen::Index i = 0; i < N_im; ++i) {
         image1.E(0, i) = y_scale_ * muE(i) + y_mean_;
@@ -272,9 +306,13 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
             Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
     }
 
+    Eigen::MatrixXd Uq;
+    Eigen::MatrixXd Rq;
+    StableBasisND::projectToAffineSpan(Qtil, hssvd_feature_basis_, Uq, Rq);
+
     const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
-    const Eigen::VectorXd varE =
-        hssvd_basis_.posteriorVarianceEnergy(Qtil, total_sigma2);  // standardized
+    const Eigen::VectorXd varE = hssvd_basis_.posteriorVarianceEnergyAffine(
+        Uq, Rq, total_sigma2);  // standardized
     const double s2 = y_scale_ * y_scale_;  // physical eV^2
 
     image1.E.resize(1, N_im);

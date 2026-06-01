@@ -1581,10 +1581,13 @@ private:
     bool hssvd_basis_valid_ = false;
     // Descriptor standardization (mean, length scale per feature) used when the
     // basis was built; the cancellation-free predict at a query geometry must
-    // standardize q the SAME way: q~ = (q - mean)/l, and the Cartesian-force
-    // chain rule scales the descriptor Jacobian by 1/l.
+    // standardize q the SAME way: q~ = (q - mean)/l. hssvd_feature_basis_ spans
+    // the centred training descriptors in this standardized space; the
+    // Cartesian-force chain rule scales the descriptor Jacobian by 1/l before
+    // applying the affine-span projection.
     Eigen::RowVectorXd hssvd_mean_feat_;
     Eigen::VectorXd hssvd_l_feat_;
+    Eigen::MatrixXd hssvd_feature_basis_;
     // Cancellation-free reduced posterior-mean coefficients p (length rank),
     // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
     // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha formed).
@@ -1595,8 +1598,8 @@ private:
     // Build hssvd_basis_ from the training configs in x (R_matrix): extract the
     // unique positions (every (D+1)-th row, D = x.cols() Cartesian comps),
     // compute inverse-distance descriptors q + Jacobian dq/dx per config, map
-    // SexpatCF -> StableBasis (eps_k = 1/(sqrt(2) lengthScale[pairtype_k]),
-    // overall_scale = magnSigma2), and factorizeGPCartesian. Sets
+    // SexpatCF -> StableBasis (standardized q gives unit descriptor shapes,
+    // overall_scale = magnSigma2), and factorize the affine-span design. Sets
     // hssvd_basis_valid_. Returns false (and leaves it invalid) if the mapping
     // is unavailable so the caller falls back to the Cholesky path.
     bool factorizeStableBasisFromTraining(const EigenMatrix& x,
