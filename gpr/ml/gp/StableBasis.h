@@ -139,6 +139,25 @@ public:
                               double sv_rtol = 1e-13, int sketch_size = 0,
                               int n_power_iter = 2);
 
+#ifdef GPR_LINALG_SCALAPACK
+    // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
+    // builds ONLY the contiguous block of Mercer mode-columns it owns
+    // (ScalapackState::col_block_range), so the (~60%) eigenfunction-tensor +
+    // Cartesian-force-contraction design build never assembles the full
+    // nobs x N design on one rank. The local column block feeds
+    // distributed_thin_svd_colblock; the gathered U/S/V set Psi_/Sr_/W_/rank_
+    // exactly as the serial path. A_train_ stays empty (the production
+    // reduced-coefficient predict uses A_E*W_*p, never A_train_); the explicit
+    // alpha-K form and reconstructKernel are unavailable on this path. Bitwise
+    // arguments match factorizeGPCartesian. Returns false if the distributed
+    // SVD fails (caller falls back to the serial path).
+    bool factorizeGPCartesianDistributed(
+        const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
+        double overall_scale, int max_degree,
+        const std::vector<Eigen::MatrixXd>& jacobians,
+        bool component_major = false, double sv_rtol = 1e-13);
+#endif
+
     // Least-squares solve Psi b = y (column-pivoted Householder QR; the
     // orthonormality shortcut loses the threshold mode in float64 -- see
     // StableBasis1D::solve). y length = M (energy-only) or M*(1+d) (enhanced).
@@ -217,6 +236,15 @@ private:
     void eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
                      Eigen::MatrixXd& Phi,
                      std::vector<Eigen::MatrixXd>& dPhi) const;
+    // Column-restricted eigenTensor: builds only mode columns [c0, c0+count) of
+    // Phi (m x count) and, if want_grad, dPhi[j] (m x count). The per-(point,
+    // dim) 1D Hermite tables are shared; only the tensor product over the
+    // requested multi-indices is computed -- the per-rank work of the
+    // mode-distributed design build.
+    void eigenTensorCols(const Eigen::MatrixXd& X, bool want_grad,
+                         Eigen::Index c0, Eigen::Index count,
+                         Eigen::MatrixXd& Phi,
+                         std::vector<Eigen::MatrixXd>& dPhi) const;
     // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
     void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                   std::vector<Eigen::MatrixXd>& A_g) const;
