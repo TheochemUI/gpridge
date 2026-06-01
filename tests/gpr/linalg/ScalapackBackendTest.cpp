@@ -351,3 +351,38 @@ TEST(ScalapackBackendTest, RecommendedProcessGridStaysCloseToSquare)
     EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 129), 4);
 }
 #endif
+
+#ifdef GPR_LINALG_SCALAPACK
+#include <Eigen/SVD>
+// Distributed thin SVD (pdgesvd) must reproduce the serial Eigen SVD: same
+// singular values and a reconstruction U S V^T == A. Runs at np=1 and np=4
+// (the harness wires both); the result is gathered to replicated, so every rank
+// asserts the same. This is the HS-SVD strong-scaling kernel (#89).
+TEST(ScalapackBackendTest, DistributedThinSvdMatchesSerial)
+{
+    const int m = 12, n = 30;  // short-fat design (nobs x N modes)
+    gpr::EigenMatrix A(m, n);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < n; ++j)
+            A(i, j) = std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) +
+                      0.01 * (i - j);
+
+    gpr::EigenMatrix U, V;
+    Eigen::VectorXd S;
+    ASSERT_TRUE(gpr::linalg::distributed_thin_svd(A, U, S, V));
+
+    Eigen::BDCSVD<gpr::EigenMatrix> ref(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const int k = std::min(m, n);
+    ASSERT_EQ(S.size(), k);
+    // Singular values match (descending order, both libraries).
+    for (int i = 0; i < k; ++i)
+        EXPECT_NEAR(S(i), ref.singularValues()(i), 1e-10);
+    // Reconstruction U S V^T == A (sign-robust: tests the product, not factors).
+    const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
+    EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
+    // Left factor orthonormal (cond(Psi)=1, the HS-SVD invariant).
+    const gpr::EigenMatrix UtU = U.transpose() * U;
+    EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
+}
+#endif
