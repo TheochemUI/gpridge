@@ -88,6 +88,7 @@ inline const gpr::Coord& AtomicDimer::getFinalOrientation() const
 
 inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
 {
+    markObservedDataChanged();
     return all_obs.R;
 }
 
@@ -96,6 +97,7 @@ inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
  */
 inline gpr::FieldMatrixd& AtomicDimer::getEnergyForAllObservationPointsRef()
 {
+    markObservedDataChanged();
     return all_obs.E;
 }
 
@@ -104,6 +106,7 @@ inline gpr::FieldMatrixd& AtomicDimer::getEnergyForAllObservationPointsRef()
  */
 inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
 {
+    markObservedDataChanged();
     return all_obs.G;
 }
 

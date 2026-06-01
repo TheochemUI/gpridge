@@ -16,6 +16,7 @@
 #include <Eigen/Dense>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -490,8 +491,24 @@ private:
 #endif
 
     void pruneObservedData();
+    void markObservedDataChanged() noexcept
+    {
+        ++all_obs_revision_;
+        optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
+    }
+    void markGPRModelOptimizedForObservedData() noexcept
+    {
+        optimized_all_obs_revision_ = all_obs_revision_;
+    }
+    [[nodiscard]] bool hasOptimizedCurrentObservedData() const noexcept
+    {
+        return optimized_all_obs_revision_ == all_obs_revision_;
+    }
 
 private:
+    static constexpr std::uint64_t kUnoptimizedObservationRevision =
+        std::numeric_limits<std::uint64_t>::max();
+
     /**
      * Dimensions of the computational box.
      */
@@ -516,6 +533,9 @@ private:
      * Coordinates, energies and gradients of all observation points (N_obs x D)
      */
     gpr::Observation all_obs;
+    std::uint64_t all_obs_revision_ = 0;
+    std::uint64_t optimized_all_obs_revision_ =
+        kUnoptimizedObservationRevision;
 
     /**
      * Final results

@@ -282,6 +282,7 @@ void AtomicDimerTest::setObservedDataAndFitGPR(
     const gpr::Observation& observed_data)
 {
     dimer.all_obs = observed_data;
+    dimer.markObservedDataChanged();
     dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config, true,
                                         true, true);
     dimer.gpr_model->updateModelWithFullData(dimer.all_obs);
@@ -481,6 +482,24 @@ TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
 
     EXPECT_EQ(gpOptimizeCallsForTest(), 1)
         << "Unchanged all_obs must not pay a second GP optimization.";
+}
+
+TEST_F(AtomicDimerTest, MutableObservationAccessInvalidatesOptimizeGuard)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 3.0);
+    appendHarmonicBondObservation(observed_data, 3.2);
+    appendHarmonicBondObservation(observed_data, 3.4);
+    setObservedDataForOptimizationTest(observed_data);
+
+    optimizeGPRModelForTest();
+    ASSERT_TRUE(hasOptimizedCurrentObservedDataForTest());
+
+    dimer.getEnergyForAllObservationPointsRef()(0, 0) += 1.0e-3;
+
+    EXPECT_FALSE(hasOptimizedCurrentObservedDataForTest());
 }
 
 TEST_F(AtomicDimerTest, EvalImage1AddsForwardProbeWithWarmStartData)
