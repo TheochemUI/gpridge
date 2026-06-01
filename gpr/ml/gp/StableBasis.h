@@ -36,6 +36,11 @@
 
 namespace gpr {
 
+struct StableBasisPosteriorWeights {
+    Eigen::VectorXd alpha;
+    Eigen::VectorXd reduced;
+};
+
 // 1D HS-SVD stable basis for K(x,z) = exp(-eps^2 (x-z)^2). The d-dimensional
 // separable SE kernel composes these per descriptor dimension via the
 // tensor-product eigenfunctions (build-out); this 1D core is the validated
@@ -229,6 +234,8 @@ public:
     // cancellation-free predict). y in natural [E ; G] order; length numObs().
     Eigen::VectorXd posteriorMeanReducedCoeffs(const Eigen::VectorXd& y,
                                                double sigma2) const;
+    StableBasisPosteriorWeights noisyPosteriorWeights(
+        const Eigen::VectorXd& y, double sigma2) const;
     // log det(K + sigma2 I) for the marginal likelihood.
     double logDetNoisy(double sigma2) const;
     // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
