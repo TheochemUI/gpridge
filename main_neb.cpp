@@ -599,6 +599,7 @@ makeGpSetup(const char* reactant_path, bool use_prune,
         params.tolerance_sol.value = 1e-3;
         params.lambda_limit.value = 1e16;
         params.lambda.value = 100.0;
+        params.curvature_mode.value = "exact";
         params.check_derivative.value = "false";
         params.report_level.value = 0;
         params.es_dist_metric.value = DistanceMetricType::EMD;
