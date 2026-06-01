@@ -431,4 +431,54 @@ TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
     const gpr::EigenMatrix UtU = U.transpose() * U;
     EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
 }
+
+#include "../../../gpr/ml/gp/StableBasis.h"
+// The mode-distributed design build (factorizeGPCartesianDistributed, #89) must
+// produce the SAME gradient-enhanced GP as the serial factorizeGPCartesian.
+// The posterior mean A^T (K+sigma2 I)^{-1} y is basis-independent, so the
+// predicted energy is sign-robust under SVD sign/degeneracy ambiguity: serial
+// and distributed predictEnergy must agree to ~1e-9. At np=4 the four ranks
+// each build a disjoint block of the N mode-columns; at np=1 one rank builds
+// all of them (so this also guards the serial-equivalent code path).
+TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
+{
+    const int d = 3, M = 6, C = 3;  // 3 descriptors, 6 configs, 3 force comps
+    const int max_degree = 8;
+    gpr::EigenMatrix X(M, d);
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < d; ++j)
+            X(i, j) = 0.4 + 0.15 * std::sin(1.7 * i + 0.9 * j);
+    std::vector<gpr::EigenMatrix> jac(M, gpr::EigenMatrix(d, C));
+    for (int i = 0; i < M; ++i)
+        for (int k = 0; k < d; ++k)
+            for (int c = 0; c < C; ++c)
+                jac[i](k, c) = std::cos(0.5 * i + 1.3 * k - 0.7 * c) + 0.05 * k;
+    Eigen::VectorXd eps(d);
+    for (int j = 0; j < d; ++j) eps(j) = 0.8 + 0.1 * j;
+
+    gpr::StableBasisND serial, dist;
+    serial.factorizeGPCartesian(X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
+                                max_degree, jac, /*component_major=*/true);
+    ASSERT_TRUE(dist.factorizeGPCartesianDistributed(
+        X, eps, 1.0, 1.0, max_degree, jac, /*component_major=*/true));
+
+    // Same Mercer mode count and (truncation is data-driven) numerical rank.
+    EXPECT_EQ(serial.numBasis(), dist.numBasis());
+    EXPECT_EQ(serial.rank(), dist.rank());
+
+    // Targets in [E ; G] order (component_major G); arbitrary smooth values.
+    const int nobs = M + M * C;
+    Eigen::VectorXd y(nobs);
+    for (int i = 0; i < nobs; ++i) y(i) = std::sin(0.3 * i) + 0.2 * i;
+    const double sigma2 = 1e-6;
+    const Eigen::VectorXd p_s = serial.posteriorMeanReducedCoeffs(y, sigma2);
+    const Eigen::VectorXd p_d = dist.posteriorMeanReducedCoeffs(y, sigma2);
+
+    gpr::EigenMatrix Xstar(4, d);
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < d; ++j) Xstar(i, j) = 0.45 + 0.1 * i - 0.03 * j;
+    const Eigen::VectorXd mu_s = serial.predictEnergy(Xstar, p_s);
+    const Eigen::VectorXd mu_d = dist.predictEnergy(Xstar, p_d);
+    EXPECT_LT((mu_s - mu_d).norm(), 1e-9);
+}
 #endif
