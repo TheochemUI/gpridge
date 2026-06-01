@@ -212,6 +212,14 @@ double AtomicDimerTest::performRotationAndTranslationWithGPR(
         outer_iter_idx);
 }
 
+bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
+    gpr::Index_t consecutive_probes, double alignment_abort_tol)
+{
+    dimer.consecutive_degenerate_probes_ = consecutive_probes;
+    dimer.alignment_abort_tol_ = alignment_abort_tol;
+    return dimer.shouldAbortDegenerateProbeBurst();
+}
+
 void AtomicDimerTest::appendPhaseRecordForTest(double curvature)
 {
     atmd::AtomicDimer::DimerPhaseRecord record;
@@ -316,6 +324,13 @@ TEST_F(AtomicDimerTest, InitializeDropsPhaseHistory)
     initializeDimerForStartPathTest(dimer, 0, middle_point, orient);
 
     EXPECT_TRUE(dimer.getPhaseHistory().empty());
+}
+
+TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
+{
+    EXPECT_FALSE(shouldAbortDegenerateProbeBurst(3, 0.0));
+    EXPECT_FALSE(shouldAbortDegenerateProbeBurst(2, 0.8));
+    EXPECT_TRUE(shouldAbortDegenerateProbeBurst(3, 0.8));
 }
 
 TEST_F(AtomicDimerTest, EvalImage1AddsForwardProbeWithWarmStartData)
