@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -180,6 +181,93 @@ Eigen::MatrixXi gradedMultiIndices(int dim, int max_degree)
 }
 
 }  // namespace
+
+Eigen::Index StableBasisND::standardChop(const Eigen::VectorXd& coeffs,
+                                         double tol)
+{
+    // Faithful port of Chebfun standardChop.m (Aurentz-Trefethen 2015). Indices
+    // kept 1-based to match the paper; returns the count of leading entries to
+    // retain (== coeffs.size() if "not happy", i.e. no plateau found).
+    const int n = static_cast<int>(coeffs.size());
+    if (tol >= 1.0) return 1;
+    if (n < 17) return n;
+    // Step 1: monotone-nonincreasing envelope, normalized to begin at 1.
+    std::vector<double> m(n + 1, 0.0);
+    m[n] = std::abs(coeffs(n - 1));
+    for (int j = n - 1; j >= 1; --j)
+        m[j] = std::max(std::abs(coeffs(j - 1)), m[j + 1]);
+    if (m[1] == 0.0) return 1;
+    std::vector<double> env(n + 1, 0.0);
+    for (int j = 1; j <= n; ++j) env[j] = m[j] / m[1];
+    // Step 2: scan for a plateau point.
+    int plateauPoint = 0, j2 = 0;
+    bool found = false;
+    for (int j = 2; j <= n; ++j) {
+        j2 = static_cast<int>(std::round(1.25 * j + 5.0));
+        if (j2 > n) return n;  // no plateau -> not happy
+        const double e1 = env[j], e2 = env[j2];
+        const double r = 3.0 * (1.0 - std::log(e1) / std::log(tol));
+        if (e1 == 0.0 || e2 / e1 > r) {
+            plateauPoint = j - 1;
+            found = true;
+            break;
+        }
+    }
+    if (!found) return n;
+    // Step 3: refine the cutoff with a left-biasing linear tilt.
+    if (env[plateauPoint] == 0.0) return std::max(plateauPoint, 1);
+    const double t76 = std::pow(tol, 7.0 / 6.0);
+    int j3 = 0;
+    for (int j = 1; j <= n; ++j)
+        if (env[j] >= t76) ++j3;
+    if (j3 < j2) {
+        j2 = j3 + 1;
+        if (j2 <= n) env[j2] = t76;
+    }
+    const double slope = (-1.0 / 3.0) * std::log10(tol);
+    int dmin = 1;
+    double best = std::numeric_limits<double>::infinity();
+    for (int j = 1; j <= j2; ++j) {
+        const double lin = (j2 > 1) ? slope * static_cast<double>(j - 1) /
+                                          static_cast<double>(j2 - 1)
+                                    : 0.0;
+        const double cc = std::log10(env[j]) + lin;
+        if (cc < best) {
+            best = cc;
+            dmin = j;
+        }
+    }
+    return std::max(dmin - 1, 1);
+}
+
+int StableBasisND::autoMaxDegree(const Eigen::VectorXd& eps, double alpha,
+                                 int dim, double target_tol, int max_degree_cap)
+{
+    // The largest sqrt(lambda) at total degree D concentrates the degree in the
+    // slowest-decaying dimension: env(D) = prod_k sqrt(lam0_k) (max_k
+    // sqrt(r_k))^D, a geometric series. standardChop on this per-degree
+    // envelope returns where the Mercer expansion resolves the kernel to
+    // target_tol, giving an eps-adaptive degree in place of a fixed constant.
+    double prod_lam0 = 1.0, max_sqrt_r = 0.0;
+    for (int k = 0; k < dim; ++k) {
+        const double e = eps(k);
+        const double beta = std::pow(1.0 + std::pow(2.0 * e / alpha, 2), 0.25);
+        const double delta2 = alpha * alpha / 2.0 * (beta * beta - 1.0);
+        const double denom = alpha * alpha + delta2 + e * e;
+        const double rr = e * e / denom;
+        const double lam0 = std::sqrt(alpha * alpha / denom);
+        prod_lam0 *= std::sqrt(lam0);
+        max_sqrt_r = std::max(max_sqrt_r, std::sqrt(rr));
+    }
+    Eigen::VectorXd env(max_degree_cap + 1);
+    for (int D = 0; D <= max_degree_cap; ++D)
+        env(D) = prod_lam0 * std::pow(max_sqrt_r, static_cast<double>(D));
+    const int cut = static_cast<int>(standardChop(env, target_tol));
+    int deg = cut - 1;  // degrees 0..cut-1 retained
+    if (deg < 1) deg = 1;
+    if (deg > max_degree_cap) deg = max_degree_cap;
+    return deg;
+}
 
 void StableBasisND::eigen1d(double xk, int dim, Eigen::VectorXd& val,
                             Eigen::VectorXd& deriv) const

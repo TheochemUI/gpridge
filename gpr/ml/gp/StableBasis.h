@@ -219,6 +219,20 @@ public:
     Eigen::VectorXd posteriorVarianceEnergy(const Eigen::MatrixXd& Xstar,
                                             double sigma2) const;
 
+    // Chebfun standardChop (Aurentz-Trefethen, "Chopping a Chebyshev series",
+    // arXiv:1512.01803): given a (typically decaying) coefficient magnitude
+    // sequence and a target relative tolerance tol in (0,1), return the cutoff
+    // index = number of leading entries to retain, by detecting the plateau /
+    // noise floor rather than a fixed threshold. Returns coeffs.size() when no
+    // plateau is found ("not happy"). Used here to select the Mercer expansion
+    // degree adaptively from the eigenvalue decay (autoMaxDegree).
+    static Eigen::Index standardChop(const Eigen::VectorXd& coeffs, double tol);
+    // Smallest graded total degree whose per-degree Mercer envelope
+    // (max sqrt(lambda) at that degree) resolves the kernel to target_tol,
+    // via standardChop. Replaces a fixed max_degree with an eps-adaptive one.
+    static int autoMaxDegree(const Eigen::VectorXd& eps, double alpha, int dim,
+                             double target_tol, int max_degree_cap = 40);
+
     double conditionNumber() const;  // cond(Psi); ~1 when stable
     int rank() const { return rank_; }
     int numBasis() const { return static_cast<int>(midx_.rows()); }
