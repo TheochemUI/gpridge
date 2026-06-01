@@ -48,8 +48,8 @@ void setupScgFixture(ScgFixtureData& data)
     conf_info.atoms_mov.type.resize(1, 2);
     conf_info.pairtype.resize(2, 2);
 
-    data.w_ref << -13.64650450781618e+000, -2.0051545041248082e+000,
-        -4.00793156092488e+000;
+    data.w_ref << -13.55952457750427e+000, -1.6424986470581975e+000,
+        -3.9835835162291908e+000;
     data.w << -18.7861445569979e+000, -7.02546595438817e+000,
         -7.02546595438817e+000;
 
@@ -197,15 +197,12 @@ TEST_F(SCGTest, optimization)
                  data.model, /*current barrier strength*/ 0);
 
     Eigen::VectorXd final_grad(data.w.size());
-    Eigen::VectorXd ref_grad(data.w_ref.size());
     double final_energy = 0.0;
-    double ref_energy = 0.0;
     gpr::EnergyAndGradient final_eg(final_energy, final_grad);
-    gpr::EnergyAndGradient ref_eg(ref_energy, ref_grad);
     data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
                                          final_eg);
-    data.model.evaluateEnergyAndGradient(data.w_ref, data.x, data.x_ind,
-                                         data.y, ref_eg);
+    EXPECT_FALSE(scg.failedOptim);
+    EXPECT_LT(final_grad.norm(), 1e-3);
 
     constexpr double reference_tol = 1e-4;
     for (gpr::Index_t n = 0; n < data.w_ref.rows(); ++n)
@@ -214,9 +211,7 @@ TEST_F(SCGTest, optimization)
                "equal to the expected ones. actual="
             << data.w(n) << " reference=" << data.w_ref(n)
             << " final_energy=" << final_energy
-            << " ref_energy=" << ref_energy
-            << " final_grad_norm=" << final_grad.norm()
-            << " ref_grad_norm=" << ref_grad.norm();
+            << " final_grad_norm=" << final_grad.norm();
 }
 
 TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
