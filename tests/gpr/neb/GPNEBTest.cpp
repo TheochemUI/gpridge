@@ -39,6 +39,56 @@ gpr::Observation makeRows(int n_rows, int dim)
     return obs;
 }
 
+gpr::InputParameters makeTwoAtomGPParams()
+{
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-5;
+    params.jitter_sigma2.value = 1e-4;
+    params.sigma2.value = 1e-7;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 1;
+    params.tolerance_func.value = 1e-3;
+    params.tolerance_sol.value = 1e-3;
+    params.lambda_limit.value = 1e16;
+    params.lambda.value = 100.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    return params;
+}
+
+gpr::AtomsConfiguration makeTwoAtomGPConfig()
+{
+    gpr::AtomsConfiguration cfg;
+    const gpr::Index_t n_atoms = 2;
+    cfg.positions.resize(1, 3 * n_atoms);
+    cfg.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.5;
+    cfg.is_frozen.resize(1, n_atoms);
+    cfg.is_frozen.setConstant(MOVING_ATOM);
+    cfg.id.resize(1, n_atoms);
+    cfg.id << 0, 1;
+    cfg.atomicNrs.resize(1, n_atoms);
+    cfg.atomicNrs.setConstant(1);
+    cfg.type.resize(1, n_atoms);
+    cfg.type.setZero();
+    cfg.atoms_mov.resize(n_atoms);
+    cfg.atoms_mov.type.resize(1, n_atoms);
+    cfg.atoms_mov.type.setZero();
+    for (gpr::Index_t i = 0; i < n_atoms; ++i)
+        gpr::coord::set(cfg.atoms_mov.positions, 0, i,
+                        gpr::coord::at(cfg.positions, i));
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
 TEST(GPNEBTest, StandardNEB)
 {
     Eigen::VectorXd min1(2), min2(2);
@@ -189,6 +239,29 @@ TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
     EXPECT_DOUBLE_EQ(session.training_obs.E(1, 0), -1.5);
     EXPECT_TRUE(session.training_obs.G.row(0).transpose().isApprox(grad0));
     EXPECT_TRUE(session.training_obs.G.row(1).transpose().isApprox(grad1));
+}
+
+TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
+{
+    gpr::neb::ActiveLearningSession session;
+    int setup_calls = 0;
+    session.gp_setup = [&setup_calls](gpr::InputParameters& params,
+                                      gpr::AtomsConfiguration& atoms_config) {
+        ++setup_calls;
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+
+    session.initializePerImage(4);
+
+    EXPECT_EQ(setup_calls, 1);
+    ASSERT_EQ(session.image_models.size(), 4U);
+    for (const auto& model: session.image_models) {
+        EXPECT_NE(model.gp(), nullptr);
+    }
+
+    session.initializePerImage(4);
+    EXPECT_EQ(setup_calls, 1);
 }
 
 TEST(GPNEBTest, ActiveLearningSessionDropsDuplicateGlobalRows)
