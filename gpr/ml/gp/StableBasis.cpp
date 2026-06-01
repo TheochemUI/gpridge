@@ -1236,13 +1236,13 @@ StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
 {
     const Eigen::VectorXd z = Psi_.transpose() * y;
     const Eigen::ArrayXd s2 = Sr_.array().square();
-    Eigen::MatrixXd projected_rhs(rank_, 2);
-    projected_rhs.col(0) = (z.array() / (s2 + sigma2)).matrix();
-    projected_rhs.col(1) = z;
-    const Eigen::MatrixXd projected = Psi_ * projected_rhs;
+    const Eigen::VectorXd noisy_projected =
+        Psi_ * (z.array() / (s2 + sigma2)).matrix();
+    const Eigen::VectorXd orthogonal_projected = Psi_ * z;
 
     StableBasisPosteriorWeights weights;
-    weights.alpha = projected.col(0) + (1.0 / sigma2) * (y - projected.col(1));
+    weights.alpha =
+        noisy_projected + (1.0 / sigma2) * (y - orthogonal_projected);
     weights.reduced = ((s2 / (s2 + sigma2)) * z.array()).matrix();
     return weights;
 }
