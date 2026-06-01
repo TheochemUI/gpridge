@@ -163,6 +163,22 @@ public:
 
     // Posterior weights alpha = (K + sigma2 I)^{-1} y (length nobs).
     Eigen::VectorXd solveNoisy(const Eigen::VectorXd& y, double sigma2) const;
+
+    // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha sums
+    // ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries reach
+    // ~1e5-1e7 for the ill-conditioned gradient-enhanced kernel -> ~6 digit
+    // cancellation, the source of the 1-ULP force fragility. Collapsing
+    //   A_train^T (K+sigma2 I)^{-1} y = V diag(S/(S^2+sigma2)) (Psi^T y)
+    // analytically (A_train = U S V^T, Psi=U) removes alpha entirely: the
+    // reduced rank-r coefficient
+    //   p_i = S_i^2/(S_i^2+sigma2) * (Psi^T y)_i        (O(1), no cancellation)
+    // feeds the EXISTING predictEnergy(x*, p) = A_E(x*) W p = A_E(x*) A_train^T
+    // (K+sigma2 I)^{-1} y and predictGradient(x*, p) (descriptor-space gradient).
+    // Verified vs the direct alpha-form to ~1e-10 (scripts/derive math). This is
+    // what lets the HS-SVD path run with NO output normalization (cond=1 solve +
+    // cancellation-free predict). y in natural [E ; G] order; length numObs().
+    Eigen::VectorXd posteriorMeanReducedCoeffs(const Eigen::VectorXd& y,
+                                               double sigma2) const;
     // log det(K + sigma2 I) for the marginal likelihood.
     double logDetNoisy(double sigma2) const;
     // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
