@@ -367,8 +367,17 @@ void GaussianProcessRegression::setHyperparameters(
                             static_cast<double>(all_obs.E.size() - 1));
     }
     const bool have_scale = std::isfinite(sigma_E) && sigma_E > 0.0;
-    y_mean_ = mean_y;
-    y_scale_ = have_scale ? sigma_E : 1.0;
+    // Config-gated: the HS-SVD stable basis solves at cond=1 regardless of
+    // target scale, so output standardization is optional there. Leaving raw
+    // targets (y_scale_=1, y_mean_=0) exposes whether the prediction
+    // cancellation actually harms the forces on the HS-SVD path.
+    if (disable_output_normalization_) {
+        y_mean_ = 0.0;
+        y_scale_ = 1.0;
+    } else {
+        y_mean_ = mean_y;
+        y_scale_ = have_scale ? sigma_E : 1.0;
+    }
 
     if (update_const_cf_param) {
         // Energy is mean-centred by the y_mean_ transform, so the GP models a

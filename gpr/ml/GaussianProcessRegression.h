@@ -492,6 +492,16 @@ public:
         return use_hssvd_backend_;
     }
 
+    // Disable output target standardization (y_scale_=1, y_mean_=0): the GP
+    // trains on raw E/G targets. For the HS-SVD path, whose stable basis solves
+    // at cond=1 regardless of target scale, normalization is unnecessary; this
+    // exposes whether the prediction cancellation (max|alpha|) actually harms
+    // the forces. Config-routed, not an envvar.
+    void setDisableOutputNormalization(bool d) noexcept
+    {
+        disable_output_normalization_ = d;
+    }
+
     void setLogTrainingGeometry(bool enabled) noexcept
     {
         log_training_geometry_ = enabled;
@@ -1555,6 +1565,9 @@ private:
     // making the regularized GP linear algebra O(1)-conditioned regardless of
     // the nugget. Off by default (production path unchanged).
     bool use_hssvd_backend_ = false;
+
+    // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
+    bool disable_output_normalization_ = false;
     StableBasisND hssvd_basis_;
     bool hssvd_basis_valid_ = false;
     // Build hssvd_basis_ from the training configs in x (R_matrix): extract the
