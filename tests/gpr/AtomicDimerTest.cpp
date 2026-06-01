@@ -708,6 +708,10 @@ TEST_F(AtomicDimerTest, TrustBoundaryStopStoresResumePointWithoutAcceptedDimer)
         orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
 
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    ASSERT_EQ(R_previous.rows(), initial_R.rows());
+    ASSERT_EQ(R_previous.cols(), initial_R.cols());
+    ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
+    ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
     EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
 }
