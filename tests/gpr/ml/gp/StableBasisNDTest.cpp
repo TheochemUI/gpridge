@@ -988,6 +988,34 @@ TEST_CASE("StableBasisND: kernel eigenspace gives HS-SVD prediction weights",
     CHECK(mu_err < 1e-8);
 }
 
+TEST_CASE("StableBasisND: combined noisy posterior weights reuse one projection",
+          "[hssvd][dual]")
+{
+    std::mt19937 rng(11);
+    const Eigen::MatrixXd X = jitteredGrid(3, -1.0, 1.0, 0.04, rng);
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(directKernelFull(X), /*sv_rtol=*/1e-13,
+                       /*sv_abs_tol=*/0.0);
+    const double sigma2 = 1e-5;
+
+    const gpr::StableBasisPosteriorWeights combined =
+        sb.noisyPosteriorWeights(y, sigma2);
+    const Eigen::VectorXd alpha = sb.solveNoisy(y, sigma2);
+    const Eigen::VectorXd reduced = sb.posteriorMeanReducedCoeffs(y, sigma2);
+
+    CHECK((combined.alpha - alpha).cwiseAbs().maxCoeff() < 1e-12);
+    CHECK((combined.reduced - reduced).cwiseAbs().maxCoeff() < 1e-12);
+}
+
 // Golden values captured at commit 47c88ac7 (Psi=matrixU + gradient AXPY).
 #define GOLDEN_RANK 64
 #define GOLDEN_ALPHA_N 5.63379685e+02
