@@ -22,6 +22,11 @@ namespace {
 
 class DimerIntegrationTest : public ::testing::Test {
 protected:
+    void isolateTrace(atmd::AtomicDimer& dimer) const
+    {
+        dimer.setHdf5TracePath("gpr_optim_dimer_integration_test_out.h5");
+    }
+
     gpr::InputParameters makeParams() {
         gpr::InputParameters p;
 
@@ -214,6 +219,7 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
     orient /= norm;
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.execute(harmonic_pot);
 
@@ -264,6 +270,7 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.execute(harmonic_pot);
 
@@ -309,6 +316,7 @@ TEST_F(DimerIntegrationTest, ExitStatusReportsNonConvergedDimerAsFailure)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.execute(harmonic_pot);
 
@@ -323,6 +331,7 @@ TEST_F(DimerIntegrationTest, ExitStatusReportsNonConvergedDimerAsFailure)
 TEST_F(DimerIntegrationTest, VarianceAcceptTau_DefaultIsZero)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     EXPECT_EQ(dimer.getVarianceAcceptTau(), 0.0)
         << "Default variance_accept_tau must be 0 so the gate is "
            "disabled and MAP-equivalent behaviour is preserved.";
@@ -333,6 +342,7 @@ TEST_F(DimerIntegrationTest, VarianceAcceptTau_DefaultIsZero)
 TEST_F(DimerIntegrationTest, VarianceAcceptTau_SetAndGetRoundtrip)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
 
     dimer.setVarianceAcceptTau(1e-3);
     EXPECT_DOUBLE_EQ(dimer.getVarianceAcceptTau(), 1e-3);
@@ -386,6 +396,7 @@ TEST_F(DimerIntegrationTest, VarianceGate_Disabled_NoSkips)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     // Explicitly leave tau at default 0.
     dimer.execute(harmonic_pot);
@@ -434,6 +445,7 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     // Threshold larger than any plausible GP posterior variance (eV^2).
     // Every variance probe comes in well below this, so every gate
@@ -453,6 +465,7 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
 TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_DefaultIsZero)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     EXPECT_EQ(dimer.getVarianceAcceptTauRelative(), 0.0)
         << "Default variance_accept_tau_relative must be 0 so the "
            "relative gate is opt-in.";
@@ -461,6 +474,7 @@ TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_DefaultIsZero)
 TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_SetAndGetRoundtrip)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
 
     dimer.setVarianceAcceptTauRelative(1e-4);
     EXPECT_DOUBLE_EQ(dimer.getVarianceAcceptTauRelative(), 1e-4);
@@ -475,6 +489,7 @@ TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_SetAndGetRoundtrip)
 TEST_F(DimerIntegrationTest, ImspeAdmissionCountersDefaultToZero)
 {
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     EXPECT_EQ(dimer.getImspeFixedThetaRefreshCalls(), 0);
     EXPECT_EQ(dimer.getFixedThetaRefreshCalls(), 0);
     EXPECT_EQ(dimer.getImspeAdmittedNearDuplicateObservations(), 0);
@@ -519,6 +534,7 @@ TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.setVarianceAcceptTauRelative(1.0);  // 100% of magnSigma2
     dimer.execute(harmonic_pot);
@@ -570,6 +586,7 @@ TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
     orient /= orient.norm();
 
     atmd::AtomicDimer dimer;
+    isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
     dimer.setVarianceAcceptTau(1e-30);          // absolute, near-zero
     dimer.setVarianceAcceptTauRelative(1.0);    // relative, would skip all

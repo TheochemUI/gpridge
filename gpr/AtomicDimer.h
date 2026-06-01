@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "../data_types/Field.h"
@@ -858,8 +859,17 @@ public:
     {
         return getProfilePhaseTiming();
     }
+    void setHdf5TracePath(const std::string& path)
+    {
+        hdf5_trace_path_ = path;
+    }
+    [[nodiscard]] const std::string& getHdf5TracePath() const noexcept
+    {
+        return hdf5_trace_path_;
+    }
 
 private:
+    std::string hdf5_trace_path_ = "gpr_optim_out.h5";
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
     double alignment_abort_tol_ = 0.0;
