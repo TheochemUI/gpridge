@@ -747,7 +747,7 @@ TEST_F(AtomicDimerTest,
 
     dimer.setVarianceAcceptTau(std::max(2.0 * energy_var, 1e-30));
     EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
-    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0);
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0u);
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
