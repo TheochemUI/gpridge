@@ -367,13 +367,13 @@ TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
     CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
 }
 
-// Golden values captured at commit 5f4f3433 (Psi=matrixU).
-#define GOLDEN_RANK 39
-#define GOLDEN_ALPHA_N 1.0
-#define GOLDEN_P_N 1.0
-#define GOLDEN_MU0 1.0
-#define GOLDEN_MU1 1.0
-#define GOLDEN_G00 1.0
+// Golden values captured at commit 47c88ac7 (Psi=matrixU + gradient AXPY).
+#define GOLDEN_RANK 64
+#define GOLDEN_ALPHA_N 5.63379685e+02
+#define GOLDEN_P_N 7.27509641e+00
+#define GOLDEN_MU0 (-3.49038564e-01)
+#define GOLDEN_MU1 (-8.56990861e-01)
+#define GOLDEN_G00 (-3.91208562e+00)
 
 // Golden-master regression lock for the full HS-SVD pipeline (factorizeGPCartesian
 // -> solveNoisy -> posteriorMeanReducedCoeffs -> predictEnergy/Gradient) on a
