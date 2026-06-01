@@ -86,6 +86,96 @@ Eigen::MatrixXd kstarEnergy(const Eigen::MatrixXd& Xstar,
     return Ks;
 }
 
+Eigen::MatrixXd directKernelCartesian(const Eigen::MatrixXd& X,
+                                      const std::vector<Eigen::MatrixXd>& jac,
+                                      double magn, bool component_major)
+{
+    const Eigen::Index n = X.rows();
+    const Eigen::Index cdim = jac.empty() ? 0 : jac[0].cols();
+    const Eigen::Index nobs = n + n * cdim;
+    Eigen::MatrixXd K(nobs, nobs);
+    auto grad_row = [&](Eigen::Index i, Eigen::Index c) {
+        return component_major ? n + c * n + i : n + i * cdim + c;
+    };
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = 0; j < n; ++j) {
+            const Eigen::RowVectorXd dq = X.row(i) - X.row(j);
+            const double kij = magn * std::exp(-dq.squaredNorm());
+            K(i, j) = kij;
+            for (Eigen::Index ci = 0; ci < cdim; ++ci) {
+                const Eigen::VectorXd Ji = jac[static_cast<std::size_t>(i)].col(ci);
+                const Eigen::Index ri = grad_row(i, ci);
+                K(ri, j) = -2.0 * Ji.dot(dq.transpose()) * kij;
+                for (Eigen::Index cj = 0; cj < cdim; ++cj) {
+                    const Eigen::VectorXd Jj =
+                        jac[static_cast<std::size_t>(j)].col(cj);
+                    const Eigen::Index rj = grad_row(j, cj);
+                    if (ci == 0) K(i, rj) = 2.0 * dq.dot(Jj) * kij;
+                    K(ri, rj) =
+                        (2.0 * Ji.dot(Jj) -
+                         4.0 * Ji.dot(dq.transpose()) * dq.dot(Jj)) *
+                        kij;
+                }
+            }
+        }
+    }
+    return K;
+}
+
+Eigen::MatrixXd kstarEnergyCartesian(
+    const Eigen::MatrixXd& Xstar, const Eigen::MatrixXd& X,
+    const std::vector<Eigen::MatrixXd>& jac, double magn, bool component_major)
+{
+    const Eigen::Index ns = Xstar.rows();
+    const Eigen::Index n = X.rows();
+    const Eigen::Index cdim = jac.empty() ? 0 : jac[0].cols();
+    Eigen::MatrixXd Ks(ns, n + n * cdim);
+    auto grad_col = [&](Eigen::Index i, Eigen::Index c) {
+        return component_major ? n + c * n + i : n + i * cdim + c;
+    };
+    for (Eigen::Index i = 0; i < ns; ++i)
+        for (Eigen::Index j = 0; j < n; ++j) {
+            const Eigen::RowVectorXd dq = Xstar.row(i) - X.row(j);
+            const double kij = magn * std::exp(-dq.squaredNorm());
+            Ks(i, j) = kij;
+            for (Eigen::Index c = 0; c < cdim; ++c) {
+                const Eigen::VectorXd Jj =
+                    jac[static_cast<std::size_t>(j)].col(c);
+                Ks(i, grad_col(j, c)) = 2.0 * dq.dot(Jj) * kij;
+            }
+        }
+    return Ks;
+}
+
+Eigen::MatrixXd directDescriptorGradientCartesian(
+    const Eigen::MatrixXd& Xstar, const Eigen::MatrixXd& X,
+    const std::vector<Eigen::MatrixXd>& jac, const Eigen::VectorXd& alpha,
+    double magn, bool component_major)
+{
+    const Eigen::Index ns = Xstar.rows();
+    const Eigen::Index n = X.rows();
+    const Eigen::Index d = X.cols();
+    const Eigen::Index cdim = jac.empty() ? 0 : jac[0].cols();
+    Eigen::MatrixXd G = Eigen::MatrixXd::Zero(ns, d);
+    auto grad_col = [&](Eigen::Index i, Eigen::Index c) {
+        return component_major ? n + c * n + i : n + i * cdim + c;
+    };
+    for (Eigen::Index i = 0; i < ns; ++i)
+        for (Eigen::Index j = 0; j < n; ++j) {
+            const Eigen::RowVectorXd dq = Xstar.row(i) - X.row(j);
+            const double kij = magn * std::exp(-dq.squaredNorm());
+            G.row(i) += alpha(j) * (-2.0 * dq * kij);
+            for (Eigen::Index c = 0; c < cdim; ++c) {
+                const Eigen::RowVectorXd Jj =
+                    jac[static_cast<std::size_t>(j)].col(c).transpose();
+                const double dot = dq.dot(Jj);
+                G.row(i) += alpha(grad_col(j, c)) *
+                            (2.0 * Jj * kij - 4.0 * dot * dq * kij);
+            }
+        }
+    return G;
+}
+
 Eigen::MatrixXd jitteredGrid(int side, double lo, double hi, double jitter,
                              std::mt19937& rng)
 {
@@ -518,6 +608,95 @@ TEST_CASE("StableBasisND: affine span projection preserves descriptor gradient",
         (grad_sub * basis.transpose() - 2.0 * mu_sub * qresiduals.row(0));
 
     CHECK((grad_full_projected - grad_full_direct).norm() < 1e-12);
+}
+
+TEST_CASE("StableBasisND: affine HS-SVD preserves high-dimensional derivative "
+          "kernel",
+          "[hssvd][affine]")
+{
+    Eigen::VectorXd bvec(4);
+    bvec << 1.0, -2.0, 0.5, 1.5;
+    bvec.normalize();
+    Eigen::VectorXd u(5);
+    u << -1.1, -0.4, 0.2, 0.8, 1.4;
+    Eigen::MatrixXd X(u.size(), bvec.size());
+    for (Eigen::Index i = 0; i < u.size(); ++i)
+        X.row(i) = u(i) * bvec.transpose();
+    const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
+
+    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(X.rows()));
+    for (Eigen::Index i = 0; i < X.rows(); ++i) {
+        Eigen::MatrixXd J(4, 2);
+        J << 0.4 + 0.1 * i, -0.2,
+             0.3, 0.7 - 0.05 * i,
+             -0.6 + 0.02 * i, 0.5,
+             0.2, -0.4 - 0.03 * i;
+        jac[static_cast<std::size_t>(i)] = J;
+    }
+
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+    REQUIRE(basis.cols() == 1);
+    Eigen::MatrixXd coords;
+    Eigen::MatrixXd residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
+    REQUIRE(residuals.norm() < 1e-12);
+
+    std::vector<Eigen::MatrixXd> jac_tangent(jac.size()), jac_normal(jac.size());
+    for (std::size_t i = 0; i < jac.size(); ++i) {
+        jac_tangent[i] = basis.transpose() * jac[i];
+        jac_normal[i] = jac[i] - basis * jac_tangent[i];
+    }
+
+    const double magn = 1.3;
+    gpr::StableBasisND sb;
+    sb.factorizeGPCartesianAffine(
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA, magn,
+        /*max_degree=*/24, jac_tangent, jac_normal,
+        /*component_major=*/false, /*sv_rtol=*/1e-13, /*sketch_size=*/0,
+        /*n_power_iter=*/2, /*mode_prune_rtol=*/1e-13);
+
+    const Eigen::MatrixXd Kref =
+        directKernelCartesian(centered, jac, magn, /*component_major=*/false);
+    const double kerr =
+        (sb.reconstructKernel(false) - Kref).norm() / (Kref.norm() + 1e-300);
+    INFO("affine derivative kernel relErr=" << kerr
+                                            << " rank=" << sb.rank()
+                                            << " basis=" << sb.numBasis());
+    CHECK(kerr < 1e-8);
+
+    Eigen::MatrixXd Xq(2, 4);
+    Xq << 0.25, -0.1, 0.35, -0.2,
+          1.0, -1.8, 0.9, 1.2;
+    Xq = Xq.rowwise() - X.colwise().mean();
+    Eigen::MatrixXd Uq, Rq;
+    gpr::StableBasisND::projectToAffineSpan(Xq, basis, Uq, Rq);
+
+    const double sigma2 = 1e-6;
+    Eigen::VectorXd y(Kref.rows());
+    for (Eigen::Index i = 0; i < y.size(); ++i)
+        y(i) = std::sin(0.37 * static_cast<double>(i + 1));
+    Eigen::MatrixXd Kreg = Kref;
+    Kreg.diagonal().array() += sigma2;
+    const Eigen::VectorXd alpha_ref = Kreg.ldlt().solve(y);
+    const Eigen::VectorXd p = sb.posteriorMeanReducedCoeffs(y, sigma2);
+
+    const Eigen::MatrixXd Ks = kstarEnergyCartesian(
+        Xq, centered, jac, magn, /*component_major=*/false);
+    const Eigen::VectorXd mu_ref = Ks * alpha_ref;
+    const Eigen::VectorXd mu = sb.predictEnergyAffine(Uq, Rq, p);
+    const Eigen::MatrixXd grad_ref = directDescriptorGradientCartesian(
+        Xq, centered, jac, alpha_ref, magn, /*component_major=*/false);
+    const Eigen::MatrixXd grad = sb.predictGradientAffine(Uq, Rq, basis, p);
+    const Eigen::MatrixXd KinvKs = Kreg.ldlt().solve(Ks.transpose());
+    Eigen::VectorXd var_ref(Xq.rows());
+    for (Eigen::Index i = 0; i < Xq.rows(); ++i)
+        var_ref(i) = magn - Ks.row(i).dot(KinvKs.col(i));
+    const Eigen::VectorXd var =
+        sb.posteriorVarianceEnergyAffine(Uq, Rq, sigma2);
+
+    CHECK((mu - mu_ref).cwiseAbs().maxCoeff() < 1e-7);
+    CHECK((grad - grad_ref).cwiseAbs().maxCoeff() < 1e-7);
+    CHECK((var - var_ref).cwiseAbs().maxCoeff() < 1e-7);
 }
 
 TEST_CASE("StableBasisND: Mercer mode pruning matches the full build",
