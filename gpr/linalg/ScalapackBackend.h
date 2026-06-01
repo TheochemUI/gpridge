@@ -191,6 +191,47 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
+// Distributed thin SVD A = U S V^T via ScaLAPACK pdgesvd (#89, HS-SVD strong
+// scaling). A is the replicated design (m x n, m=nobs <= n=N modes); the SVD
+// distributes over the BLACS grid. Returns U (m x k), S (k), V (n x k),
+// k=min(m,n), gathered to replicated for the (small) downstream Psi/Sr/W. The
+// distributed pdgesvd is the kernel; the per-rank design build is the larger
+// strong-scaling lever (follow-on). Returns false on a ScaLAPACK error.
+inline bool distributed_thin_svd(const EigenMatrix& A, EigenMatrix& U,
+                                 Eigen::VectorXd& S, EigenMatrix& V)
+{
+    auto& st = ScalapackState::instance();
+    st.initialize();
+    const int m = static_cast<int>(A.rows());
+    const int n = static_cast<int>(A.cols());
+    const int k = std::min(m, n);
+
+    int descA[9], descU[9], descVT[9];
+    std::vector<double> Aloc = st.scatter(A, m, n, descA);     // m x n
+    std::vector<double> Uloc = st.alloc_local(m, k, descU);    // m x k
+    std::vector<double> VTloc = st.alloc_local(k, n, descVT);  // k x n
+    std::vector<double> Svec(static_cast<size_t>(k), 0.0);
+
+    int one = 1, info = 0, lwork = -1;
+    double wq = 0.0;
+    pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
+             Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
+             &wq, &lwork, &info);  // workspace query
+    if (info != 0) return false;
+    lwork = static_cast<int>(wq);
+    std::vector<double> work(static_cast<size_t>(std::max(1, lwork)), 0.0);
+    pdgesvd_("V", "V", &m, &n, Aloc.data(), &one, &one, descA, Svec.data(),
+             Uloc.data(), &one, &one, descU, VTloc.data(), &one, &one, descVT,
+             work.data(), &lwork, &info);
+    if (info != 0) return false;
+
+    U = st.gather(Uloc.data(), descU, m, k);
+    const EigenMatrix VT = st.gather(VTloc.data(), descVT, k, n);
+    V = VT.transpose();  // n x k
+    S = Eigen::Map<Eigen::VectorXd>(Svec.data(), k);
+    return true;
+}
+
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
     auto& st = ScalapackState::instance();
