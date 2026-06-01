@@ -112,15 +112,12 @@ struct GPNEBConfig {
     double ci_activation_tol = 0.5;
     double ci_activation_factor = 0.8;
 
-    // Uncertainty-convergence threshold (variance, eV^2). This
-    // controls the acquisition and final convergence confidence
-    // gates: the relaxed chain is accepted only when max chain
-    // variance < unc_convergence. CI activation uses the true-force
-    // baseline predicate, while CI-candidate variance can request an
-    // oracle before activation.
-    // 0.05 eV^2 (~0.22 eV posterior std) is the empirically right
-    // setting for PET-MAD HCN; tune to 0.0025 (canonical, 0.05 eV
-    // std) for EMT-scale benches where variance lands in 1e-3 eV^2.
+    // Uncertainty-convergence threshold as a fraction of the GP signal
+    // variance. The effective variance cap is unc_convergence * magnSigma2
+    // when the fitted signal variance is available, and this raw value for
+    // model-free helper calls. CI activation uses the true-force baseline
+    // predicate, while CI-candidate variance can request an oracle before
+    // activation.
     double unc_convergence = 0.05;
 
     // Minimum number of outer iters of pure exploration before the
@@ -421,7 +418,10 @@ namespace detail {
 
 [[nodiscard]] bool shouldEvaluateClimbingImageCandidate(
     const GPNEBConfig& config, bool ci_active, int outer, double true_force,
-    double f0, double ci_candidate_variance);
+    double f0, double ci_candidate_variance, double signal_variance = 1.0);
+
+[[nodiscard]] double effectivePosteriorVarianceThreshold(
+    const GPNEBConfig& config, double signal_variance);
 
 [[nodiscard]] double updateInitialForceBaseline(double current_baseline,
                                                 double oracle_force,
