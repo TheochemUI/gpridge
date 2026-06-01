@@ -196,12 +196,27 @@ TEST_F(SCGTest, optimization)
                  &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
                  data.model, /*current barrier strength*/ 0);
 
+    Eigen::VectorXd final_grad(data.w.size());
+    Eigen::VectorXd ref_grad(data.w_ref.size());
+    double final_energy = 0.0;
+    double ref_energy = 0.0;
+    gpr::EnergyAndGradient final_eg(final_energy, final_grad);
+    gpr::EnergyAndGradient ref_eg(ref_energy, ref_grad);
+    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
+                                         final_eg);
+    data.model.evaluateEnergyAndGradient(data.w_ref, data.x, data.x_ind,
+                                         data.y, ref_eg);
+
     constexpr double reference_tol = 1e-4;
     for (gpr::Index_t n = 0; n < data.w_ref.rows(); ++n)
         EXPECT_LE(std::fabs(data.w(n) - data.w_ref(n)), reference_tol)
             << "Components of the result vector are not "
                "equal to the expected ones. actual="
-            << data.w(n) << " reference=" << data.w_ref(n);
+            << data.w(n) << " reference=" << data.w_ref(n)
+            << " final_energy=" << final_energy
+            << " ref_energy=" << ref_energy
+            << " final_grad_norm=" << final_grad.norm()
+            << " ref_grad_norm=" << ref_grad.norm();
 }
 
 TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
