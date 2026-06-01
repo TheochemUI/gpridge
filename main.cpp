@@ -63,6 +63,7 @@ bool shouldReportProcessStatus()
     return true;
 }
 
+#ifndef USE_CAPNP
 bool hasBinaryConfigExtension(const char* path)
 {
     if (path == nullptr) return false;
@@ -73,6 +74,7 @@ bool hasBinaryConfigExtension(const char* path)
            config_path.compare(config_path.size() - extension_size,
                                extension_size, extension) == 0;
 }
+#endif
 
 }  // namespace
 
