@@ -619,6 +619,24 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
                                       training_geom);
 
+    // Condition the fixed variance terms (noise, jitter, constant offset) into
+    // the same standardized-target frame as the data and magnSigma2, so the
+    // NLML the SCG sees is self-consistent on the conditioned scale (the
+    // noise-to-signal and mean ratios are preserved). Restored to raw after the
+    // optimize; the fitted magnSigma2 is scaled back via the parameter shift, so
+    // the stored GP is fully un-normalized.
+    const double scg_saved_sigma2 = lik_gaussian->getSigma2();
+    const double scg_saved_jitter = jitter_sigma2;
+    const double scg_saved_const =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    if (scg_cond_scale != 1.0) {
+        const double inv_c2 = 1.0 / (scg_cond_scale * scg_cond_scale);
+        lik_gaussian->setSigma2(scg_saved_sigma2 * inv_c2);
+        jitter_sigma2 = scg_saved_jitter * inv_c2;
+        if (const_cov_fun)
+            const_cov_fun->setConstSigma2(scg_saved_const * inv_c2);
+    }
+
     if (training_geom_ready) {
         TrainingGeometryObjective geometry_objective{*this, training_geom};
         std::visit(
@@ -642,6 +660,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 failedOptimizer = _popt.failedOptim;
             },
             popt);
+    }
+
+    // Restore the fixed variance terms to raw units (the GP uses them un-scaled;
+    // only the fitted magnSigma2 is scaled back via the parameter shift below).
+    if (scg_cond_scale != 1.0) {
+        lik_gaussian->setSigma2(scg_saved_sigma2);
+        jitter_sigma2 = scg_saved_jitter;
+        if (const_cov_fun) const_cov_fun->setConstSigma2(scg_saved_const);
     }
 
     if (this->report_level >= 2) {
