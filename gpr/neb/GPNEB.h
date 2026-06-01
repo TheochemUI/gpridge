@@ -187,6 +187,9 @@ struct GPNEBConfig {
     bool use_psis_laplace = false;
     bool use_psis_deterministic = true;
     bool use_delta_method = false;
+    // Disable output target standardization (raw E/G targets). Paired with the
+    // HS-SVD backend (cond=1) to run normalization-free. --gp-no-output-norm.
+    bool disable_output_normalization = false;
     int rff_features = 0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
     // (0 = exact dense-inverse trace). Routed to the GP via applyConfigToGP.
