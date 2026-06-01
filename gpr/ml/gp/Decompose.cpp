@@ -198,6 +198,45 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     ++num_of_potential_calls;
 }
 
+void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
+{
+    // Stable-basis posterior energy variance, consistent with the HS-SVD mean.
+    //   var_E(x*) = k(x*,x*) - k*(x*)^T (K+sigma2 I)^{-1} k*(x*)
+    // via the eigen-form (StableBasisND::posteriorVarianceEnergy). It inflates
+    // to magnSigma2 where x* leaves the training data (k* -> 0), so a band that
+    // wanders into a GP-extrapolation region is flagged uncertain instead of
+    // confidently wrong. The query descriptors are standardized exactly as the
+    // basis was built (q~ = (q-mean)/l); the energy variance is written into
+    // image1.E (the calculateVariance convention) and un-normalized by
+    // y_scale_^2. The energy-variance form yields no gradient variance, so
+    // image1.G is zeroed (the acquisition / uncertainty halt reads the energy
+    // variance).
+    const Eigen::Index N_im = image1.R.rows();
+    const Eigen::Index D = image1.R.cols();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+
+    Eigen::MatrixXd Qtil(N_im, dfeat);
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        Coord xr = image1.R.row(i);
+        Eigen::VectorXd q;
+        EigenMatrix J;
+        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        for (Eigen::Index k = 0; k < dfeat; ++k)
+            Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+    }
+
+    const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
+    const Eigen::VectorXd varE =
+        hssvd_basis_.posteriorVarianceEnergy(Qtil, total_sigma2);  // standardized
+    const double s2 = y_scale_ * y_scale_;  // physical eV^2
+
+    image1.E.resize(1, N_im);
+    for (Eigen::Index i = 0; i < N_im; ++i)
+        image1.E(0, i) = std::max(0.0, s2 * varE(i));
+    image1.G.resize(N_im, D);
+    image1.G.setZero();
+}
+
 /**
  * @brief Refresh the HS-SVD stable-basis backend each decompose (#87) and emit
  *        a one-shot cond(C)/cond(Psi) validation line.

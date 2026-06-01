@@ -561,6 +561,17 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
+    // When the HS-SVD stable basis supplies the mean, take the variance from
+    // the SAME factorization so it stays consistent and well-conditioned.
+    // Routing the mean through the stable basis while the variance came from
+    // the Laplace/Cholesky path left the variance over-confident at
+    // extrapolation (var ~ 0 where the band wandered far from data), letting the
+    // band escape. Needs the serial cross-covariance; otherwise fall through.
+    if (use_hssvd_backend_ && hssvd_basis_valid_ &&
+        hssvd_basis_.hasCrossCovariance() && hssvd_basis_.rank() > 0) {
+        calculateVarianceHssvd(image1);
+        return;
+    }
     switch (uncertainty_mode_) {
         case UncertaintyMode::SVGD:
             calculateVarianceSVGD(image1);

@@ -235,6 +235,10 @@ public:
 
     double conditionNumber() const;  // cond(Psi); ~1 when stable
     int rank() const { return rank_; }
+    // True when the training cross-covariance A_train is retained (serial
+    // factorize). The distributed path leaves it empty, so posteriorVariance*
+    // and reconstructKernel are unavailable there; callers must check this.
+    bool hasCrossCovariance() const { return A_train_.size() > 0; }
     int numBasis() const { return static_cast<int>(midx_.rows()); }
     // Number of observations the basis was factorized for (energy + gradient
     // rows). The caller must pass solveNoisy a y of exactly this length.

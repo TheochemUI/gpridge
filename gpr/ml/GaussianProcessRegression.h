@@ -752,6 +752,15 @@ public:
     /// AcquisitionStrategy consumers call this to respect the CLI flag.
     void calculateVarianceDispatched(Observation& image1);
 
+    /// Stable-basis posterior energy variance, consistent with the HS-SVD
+    /// mean. var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k* via the eigen-form;
+    /// inflates to magnSigma2 where x* leaves the training data, fixing the
+    /// over-confidence of routing the mean through the stable basis while the
+    /// variance still came from the Laplace/Cholesky path. Writes energy
+    /// variance into image1.E (calculateVariance convention). Requires the
+    /// serial factorize (A_train retained); callers fall back otherwise.
+    void calculateVarianceHssvd(Observation& image1);
+
     /// Compute the energy-channel posterior covariance matrix between a
     /// set of query positions (typically NEB chain images):
     ///     K_post(i, j) = k(q_i, q_j) - k(q_i, X)^T K^{-1} k(X, q_j),
