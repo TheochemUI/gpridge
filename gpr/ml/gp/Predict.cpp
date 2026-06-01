@@ -109,15 +109,15 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     if (use_hssvd_backend_ && hssvd_basis_valid_ && y.size() > 0 &&
         hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size()) {
         const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
-        const Eigen::VectorXd alpha_nat =
-            hssvd_basis_.solveNoisy(y, total_sigma2);
+        const StableBasisPosteriorWeights weights =
+            hssvd_basis_.noisyPosteriorWeights(y, total_sigma2);
         a = hasTrainingPermutation()
-                ? permuteTrainingVector(alpha_nat)
-                : alpha_nat;
+                ? permuteTrainingVector(weights.alpha)
+                : weights.alpha;
         // Cancellation-free posterior-mean coefficients for the stable predict
         // path (predictPotentialHssvd): p = S^2/(S^2+sigma2) (Psi^T y), in the
         // natural [E ; G] order, never forming the large alpha.
-        hssvd_p_ = hssvd_basis_.posteriorMeanReducedCoeffs(y, total_sigma2);
+        hssvd_p_ = weights.reduced;
         if (hssvd_dual_kernel_) {
             hssvd_dual_predict_weights_ =
                 hssvd_basis_.leftSingularVectors() *
