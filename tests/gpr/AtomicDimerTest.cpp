@@ -324,6 +324,31 @@ bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     return dimer.shouldAbortDegenerateProbeBurst();
 }
 
+void AtomicDimerTest::setObservedDataForOptimizationTest(
+    const gpr::Observation& observed_data)
+{
+    dimer.all_obs = observed_data;
+    dimer.markObservedDataChanged();
+    dimer.gpr_model->setHyperparameters(dimer.all_obs, dimer.atoms_config, true,
+                                        true, true);
+    dimer.setProfilePhaseTiming(true);
+}
+
+bool AtomicDimerTest::hasOptimizedCurrentObservedDataForTest() const
+{
+    return dimer.hasOptimizedCurrentObservedData();
+}
+
+void AtomicDimerTest::optimizeGPRModelForTest()
+{
+    dimer.optimizeGPRModel();
+}
+
+gpr::Index_t AtomicDimerTest::gpOptimizeCallsForTest() const
+{
+    return dimer.gp_optimize_calls_;
+}
+
 void AtomicDimerTest::appendPhaseRecordForTest(double curvature)
 {
     atmd::AtomicDimer::DimerPhaseRecord record;
@@ -435,6 +460,27 @@ TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(3, 0.0));
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(2, 0.8));
     EXPECT_TRUE(shouldAbortDegenerateProbeBurst(3, 0.8));
+}
+
+TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 3.0);
+    appendHarmonicBondObservation(observed_data, 3.2);
+    appendHarmonicBondObservation(observed_data, 3.4);
+    setObservedDataForOptimizationTest(observed_data);
+
+    ASSERT_FALSE(hasOptimizedCurrentObservedDataForTest());
+    optimizeGPRModelForTest();
+    ASSERT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    ASSERT_EQ(gpOptimizeCallsForTest(), 1);
+
+    if (!hasOptimizedCurrentObservedDataForTest()) optimizeGPRModelForTest();
+
+    EXPECT_EQ(gpOptimizeCallsForTest(), 1)
+        << "Unchanged all_obs must not pay a second GP optimization.";
 }
 
 TEST_F(AtomicDimerTest, EvalImage1AddsForwardProbeWithWarmStartData)
