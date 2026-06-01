@@ -17,6 +17,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <limits>
 #include <map>
 
 #ifdef USE_OPENMP
@@ -82,6 +83,9 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
 {
     const int n = cost_matrix.rows();
     if (n == 0) return 0.0;
+    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
 
     // We want to find a maximum weight matching, so we use max costs.
     // EMD is a minimum cost problem, so we negate the distances later.
@@ -147,6 +151,9 @@ double solve_assignment_problem_highs(const Eigen::MatrixXd& cost_matrix)
 {
     const int n = cost_matrix.rows();
     if (n == 0) return 0.0;
+    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
 
     // 1. Create a HiGHS instance
     Highs highs;
