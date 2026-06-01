@@ -1231,6 +1231,22 @@ Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
     return ((s2 / (s2 + sigma2)) * (Psi_.transpose() * y).array()).matrix();
 }
 
+StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
+    const Eigen::VectorXd& y, double sigma2) const
+{
+    const Eigen::VectorXd z = Psi_.transpose() * y;
+    const Eigen::ArrayXd s2 = Sr_.array().square();
+    Eigen::MatrixXd projected_rhs(rank_, 2);
+    projected_rhs.col(0) = (z.array() / (s2 + sigma2)).matrix();
+    projected_rhs.col(1) = z;
+    const Eigen::MatrixXd projected = Psi_ * projected_rhs;
+
+    StableBasisPosteriorWeights weights;
+    weights.alpha = projected.col(0) + (1.0 / sigma2) * (y - projected.col(1));
+    weights.reduced = ((s2 / (s2 + sigma2)) * z.array()).matrix();
+    return weights;
+}
+
 Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
                                           double sigma2) const
 {
