@@ -16,6 +16,11 @@
 #include <random>
 #include <vector>
 
+#ifdef GPR_LINALG_SCALAPACK
+#include "../../linalg/ScalapackBackend.h"  // distributed_thin_svd_colblock
+#include "../../linalg/ScalapackState.h"    // col_block_range
+#endif
+
 namespace gpr {
 
 Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
@@ -239,6 +244,42 @@ void StableBasisND::eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
             }
 }
 
+void StableBasisND::eigenTensorCols(const Eigen::MatrixXd& X, bool want_grad,
+                                    Eigen::Index c0, Eigen::Index count,
+                                    Eigen::MatrixXd& Phi,
+                                    std::vector<Eigen::MatrixXd>& dPhi) const
+{
+    const Eigen::Index m = X.rows();
+    // Per-(point,dim) 1D tables shared across all requested columns.
+    std::vector<std::vector<Eigen::VectorXd>> V(m), D(m);
+    for (Eigen::Index i = 0; i < m; ++i) {
+        V[i].resize(dim_);
+        D[i].resize(dim_);
+        for (int k = 0; k < dim_; ++k) eigen1d(X(i, k), k, V[i][k], D[i][k]);
+    }
+    Phi.setOnes(m, count);
+    for (Eigen::Index cc = 0; cc < count; ++cc) {
+        const Eigen::Index c = c0 + cc;
+        for (Eigen::Index i = 0; i < m; ++i) {
+            double p = 1.0;
+            for (int k = 0; k < dim_; ++k) p *= V[i][k](midx_(c, k));
+            Phi(i, cc) = p;
+        }
+    }
+    if (!want_grad) return;
+    dPhi.assign(dim_, Eigen::MatrixXd::Zero(m, count));
+    for (int j = 0; j < dim_; ++j)
+        for (Eigen::Index cc = 0; cc < count; ++cc) {
+            const Eigen::Index c = c0 + cc;
+            for (Eigen::Index i = 0; i < m; ++i) {
+                double p = 1.0;
+                for (int k = 0; k < dim_; ++k)
+                    p *= (k == j) ? D[i][k](midx_(c, k)) : V[i][k](midx_(c, k));
+                dPhi[j](i, cc) = p;
+            }
+        }
+}
+
 void StableBasisND::factorize(const Eigen::MatrixXd& X,
                               const Eigen::VectorXd& eps, double alpha,
                               int max_degree, bool gradient_enhanced,
@@ -403,6 +444,107 @@ void StableBasisND::factorizeGPCartesian(
     Psi_ = svd.matrixU().leftCols(rank_);
     A_train_ = A;
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+bool StableBasisND::factorizeGPCartesianDistributed(
+    const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
+    double overall_scale, int max_degree,
+    const std::vector<Eigen::MatrixXd>& jacobians, bool component_major,
+    double sv_rtol)
+{
+    // Mercer/eigen setup is identical to factorizeGPCartesian (cheap, O(N));
+    // every rank computes it so midx_/sqrt_lam_ are replicated for prediction.
+    dim_ = static_cast<int>(X.cols());
+    M_ = static_cast<int>(X.rows());
+    alpha_ = alpha;
+    max_degree_ = max_degree;
+    gradient_enhanced_ = true;
+    eps_ = eps;
+    beta_.resize(dim_);
+    delta2_.resize(dim_);
+    Eigen::VectorXd r(dim_), lam0(dim_);
+    for (int k = 0; k < dim_; ++k) {
+        const double e = eps_(k);
+        beta_(k) = std::pow(1.0 + std::pow(2.0 * e / alpha, 2), 0.25);
+        delta2_(k) = alpha * alpha / 2.0 * (beta_(k) * beta_(k) - 1.0);
+        const double denom = alpha * alpha + delta2_(k) + e * e;
+        r(k) = e * e / denom;
+        lam0(k) = std::sqrt(alpha * alpha / denom);
+    }
+    midx_ = gradedMultiIndices(dim_, max_degree);
+    const Eigen::Index N = midx_.rows();
+    const double scl = std::sqrt(overall_scale);
+    sqrt_lam_.resize(N);
+    for (Eigen::Index c = 0; c < N; ++c) {
+        double s = 1.0;
+        for (int k = 0; k < dim_; ++k)
+            s *= std::sqrt(lam0(k)) * std::pow(std::sqrt(r(k)), midx_(c, k));
+        sqrt_lam_(c) = scl * s;
+    }
+
+    // This rank owns a contiguous block [c0, c0+count) of the N mode columns.
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int c0i = 0, cnt = 0;
+    st.col_block_range(static_cast<int>(N), c0i, cnt);
+    const Eigen::Index c0 = c0i;
+    const Eigen::Index count = cnt;
+
+    // Build ONLY the local eigenfunction columns (the per-rank design work).
+    Eigen::MatrixXd Phi;
+    std::vector<Eigen::MatrixXd> dPhi;
+    eigenTensorCols(X, /*want_grad=*/true, c0, count, Phi, dPhi);
+
+    Eigen::Index ngrad = 0;
+    for (const auto& J : jacobians) ngrad += J.cols();
+    const Eigen::Index nobs = static_cast<Eigen::Index>(M_) + ngrad;
+    Eigen::MatrixXd Aloc(nobs, count);
+    if (count > 0) {
+        Aloc.topRows(M_) = Phi;  // energy rows (sqrt_lam applied below)
+        // Cartesian-force row (config i, component c): contract local
+        // descriptor-gradient columns with the descriptor Jacobian column.
+        auto force_row = [&](int i, Eigen::Index comp) {
+            Eigen::RowVectorXd g = Eigen::RowVectorXd::Zero(count);
+            for (int k = 0; k < dim_; ++k)
+                g += jacobians[i](k, comp) * dPhi[k].row(i);
+            return g;
+        };
+        Eigen::Index row = M_;
+        if (component_major) {
+            const Eigen::Index C = jacobians.empty() ? 0 : jacobians[0].cols();
+            for (Eigen::Index comp = 0; comp < C; ++comp)
+                for (int i = 0; i < M_; ++i) Aloc.row(row++) = force_row(i, comp);
+        } else {
+            for (int i = 0; i < M_; ++i)
+                for (Eigen::Index comp = 0; comp < jacobians[i].cols(); ++comp)
+                    Aloc.row(row++) = force_row(i, comp);
+        }
+        Aloc.array().rowwise() *=
+            sqrt_lam_.segment(c0, count).transpose().array();
+    }
+
+    // Distributed SVD of the mode-distributed design: A = U S V^T. U/S/V are
+    // gathered to replicated (small: nobs x k, k, N x k).
+    Eigen::MatrixXd U, V;
+    Eigen::VectorXd S;
+    if (!gpr::linalg::distributed_thin_svd_colblock(
+            Aloc, static_cast<int>(nobs), static_cast<int>(N), U, S, V))
+        return false;
+
+    const double thresh = sv_rtol * S(0);
+    rank_ = 0;
+    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    const Eigen::MatrixXd Vr = V.leftCols(rank_);  // N x rank
+    Sr_ = S.head(rank_);
+    W_ = Vr.array().rowwise() / Sr_.transpose().array();
+    Psi_ = U.leftCols(rank_);  // nobs x rank (= the kept left singular vectors)
+    // The production reduced-coefficient predict path uses A_E*W_*p only; the
+    // full nobs x N design is never assembled on one rank, so A_train_ (the
+    // explicit alpha-K cross-covariance and reconstructKernel) stays empty.
+    A_train_.resize(0, 0);
+    return true;
+}
+#endif  // GPR_LINALG_SCALAPACK
 
 // Randomized range finder (HMT, SIAM Review 2011, Alg 4.4 subspace iteration +
 // 5.1). Recovers the same top-rank left singular vectors Psi = U[:,kept],
