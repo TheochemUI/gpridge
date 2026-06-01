@@ -71,6 +71,7 @@ if [[ -n "${LIB_DIRS}" ]]; then
 fi
 
 mkdir -p "${OUT_DIR}"
+OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 mkdir -p "$(dirname "${LOCK_PATH}")"
 exec 9>"${LOCK_PATH}"
 flock 9
