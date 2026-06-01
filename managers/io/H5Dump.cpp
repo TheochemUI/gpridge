@@ -67,11 +67,11 @@ H5Dumper::H5Dumper(const std::string& path, Mode mode) : file_(-1)
         file_ = H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                           H5P_DEFAULT);
     } else {
-        // OpenOrCreate: open if exists, else create.
+        // OpenOrCreate: open an accessible file, otherwise create a fresh trace.
         if (H5Fis_accessible(path.c_str(), H5P_DEFAULT) > 0) {
             file_ = H5Fopen(path.c_str(), H5F_ACC_RDWR, H5P_DEFAULT);
         } else {
-            file_ = H5Fcreate(path.c_str(), H5F_ACC_EXCL, H5P_DEFAULT,
+            file_ = H5Fcreate(path.c_str(), H5F_ACC_TRUNC, H5P_DEFAULT,
                               H5P_DEFAULT);
         }
     }
