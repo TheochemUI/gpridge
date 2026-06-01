@@ -146,15 +146,37 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const double magn = sexpat_cov_func->getMagnSigma2();
     // mode_prune_rtol = sv_rtol: drop Mercer modes whose sqrt(lambda) is below
     // the SVD truncation tail up front (Karhunen-Loeve truncation). The graded
-    // degree-24 set is ~2925 modes but only ~80 are numerically significant for
-    // the obs count here, so the eigenfunction-tensor build and SVD run on the
-    // significant few without changing the retained rank or singular values.
+    // degree-24 set is modest for the small descriptor spaces validated by
+    // StableBasisNDTest, but it grows combinatorially with descriptor count.
+    // Reject unrepresentable tensor sets without enumerating the multi-indices;
+    // the Cholesky factor built above remains the active decomposition.
+    constexpr int hssvd_max_degree = 24;
+    if (dfeat > std::numeric_limits<int>::max()) {
+        if (report_level >= 2) {
+            log_man << "HS-SVD stable basis: skipped features=" << dfeat
+                    << " because the descriptor count exceeds the matrix "
+                       "index limit.\n";
+        }
+        return false;
+    }
+    const int dfeat_int = static_cast<int>(dfeat);
+    if (StableBasisND::gradedModeCountExceedsLimit(
+            dfeat_int, hssvd_max_degree, std::numeric_limits<int>::max())) {
+        if (report_level >= 2) {
+            log_man << "HS-SVD stable basis: skipped features=" << dfeat
+                    << " max_degree=" << hssvd_max_degree
+                    << " because the graded tensor mode count exceeds the "
+                       "matrix index limit.\n";
+        }
+        return false;
+    }
+
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: factorize start magnSigma2=" << magn
                 << ".\n";
     }
     hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
-                                      /*max_degree=*/24, jac,
+                                      hssvd_max_degree, jac,
                                       /*component_major=*/true,
                                       /*sv_rtol=*/1e-13, /*sketch_size=*/0,
                                       /*n_power_iter=*/2,
