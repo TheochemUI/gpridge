@@ -382,7 +382,12 @@ TEST_CASE("StableBasisND: Mercer mode pruning matches the full build",
         for (int k = 0; k < d; ++k) X(i, k) = nd(rng);
     const std::vector<Eigen::MatrixXd> jac(n,
                                            Eigen::MatrixXd::Identity(d, d));
-    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(d, 1.0);
+    // eps = 0.25 makes the Mercer sqrt(lambda) decay (~0.236^deg) cross the
+    // 1e-13 floor within degree 24, so the prune actually fires. (At eps=1 the
+    // decay only reaches ~7e-6 and nothing is below the floor: the prune is
+    // then a correctness-preserving no-op, which the kernel/alpha checks below
+    // still hold for; the shrink check requires a regime where it bites.)
+    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(d, 0.25);
     const double magn = 1.7;
     Eigen::VectorXd y(n * (1 + d));
     for (Eigen::Index i = 0; i < y.size(); ++i) y(i) = nd(rng);
