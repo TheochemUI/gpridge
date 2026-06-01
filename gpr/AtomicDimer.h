@@ -365,6 +365,14 @@ private:
     /// for invoking the accurate potential when this returns false.
     bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
 
+    double convergenceForceValue(const gpr::Observation& obs) const;
+    bool updateTrustCenterFromOracleForce(
+        const gpr::Observation& candidate_middle_point,
+        const gpr::Coord& candidate_orient,
+        gpr::Observation& best_middle_point, gpr::Coord& best_orient,
+        double& best_force, gpr::Coord& R_previous,
+        gpr::Coord& orient_previous);
+
     void optimizeGPRModel();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
