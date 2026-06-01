@@ -11,6 +11,7 @@
 #   GPR_PETMAD_UQ_RANKS   - mpirun -np values (default "8")
 #   GPR_PETMAD_UQ_OUT     - results dir (default bench_data/petmad_uncertainty)
 #   GPR_HYPERPARAMETER_MODE - hyperparameter optimizer: scg|inla (default scg)
+#   GPR_PETMAD_UQ_EXTRA_ARGS - extra gprd flags appended to each run
 #
 # Assumes build-scalapack-real exists (run bench-mpi-scaling-real first).
 set -euo pipefail
@@ -24,6 +25,7 @@ REPS="${GPR_PETMAD_UQ_REPS:-3}"
 RANKS="${GPR_PETMAD_UQ_RANKS:-8}"
 HYPERPARAMETER_MODE="${GPR_HYPERPARAMETER_MODE:-scg}"
 LOCK_PATH="${GPR_SCALAPACK_BENCH_LOCK:-${HOME}/.cache/gpr_optim-scalapack-bench.lock}"
+read -r -a GLOBAL_EXTRA_ARGS <<< "${GPR_PETMAD_UQ_EXTRA_ARGS:-}"
 
 PETMAD_POS="${GPR_SCALAPACK_PETMAD_POS:-${PETMAD_DIR}/d016_pos.con}"
 PETMAD_ORIENT="${GPR_SCALAPACK_PETMAD_ORIENT:-${PETMAD_DIR}/d016_direction.dat}"
@@ -99,6 +101,7 @@ echo "  reps  : ${REPS}"
 echo "  ranks : ${RANKS}"
 echo "  build : ${BUILD_DIR}"
 echo "  hopt  : ${HYPERPARAMETER_MODE}"
+echo "  extra : ${GPR_PETMAD_UQ_EXTRA_ARGS:-<none>}"
 
 printf '%-10s %-6s %-6s %-6s %-12s %-12s %-12s\n' \
     "mode" "hopt" "ranks" "rep" "elapsed_s" "wall_s" "endpoint_eV" \
@@ -132,19 +135,25 @@ for rank in ${RANKS}; do
                 extra_args+=(--use-psis-laplace true --use-delta-method true
                              --rff-features "${d_rff}")
             fi
+            run_work_dir="${OUT_DIR}/work_${tag}"
+            mkdir -p "${run_work_dir}"
             start_ns=$(date +%s%N)
-            mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
-                ${MPI_BIN_PREFIX} \
-                "${BUILD_DIR}/gprd" \
-                --pos "${PETMAD_POS}" \
-                --orient "${PETMAD_ORIENT}" \
-                --config "${PETMAD_CONFIG}" \
-                --potential metatomic \
-                --model "${PETMAD_MODEL}" \
-                --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
-                --uncertainty-mode "${cli_mode}" \
-                "${extra_args[@]}" \
-                > "${run_log}" 2>&1 || true
+            (
+                cd "${run_work_dir}"
+                mpirun "${MPI_ENV_ARGS[@]}" -np "${rank}" \
+                    ${MPI_BIN_PREFIX} \
+                    "${BUILD_DIR}/gprd" \
+                    --pos "${PETMAD_POS}" \
+                    --orient "${PETMAD_ORIENT}" \
+                    --config "${PETMAD_CONFIG}" \
+                    --potential metatomic \
+                    --model "${PETMAD_MODEL}" \
+                    --hyperparameter-mode "${HYPERPARAMETER_MODE}" \
+                    --uncertainty-mode "${cli_mode}" \
+                    "${extra_args[@]}" \
+                    "${GLOBAL_EXTRA_ARGS[@]}" \
+                    > "${run_log}" 2>&1
+            ) || true
             end_ns=$(date +%s%N)
 
             wall_s=$(awk -v s="${start_ns}" -v e="${end_ns}" 'BEGIN{printf "%.3f", (e-s)/1e9}')
