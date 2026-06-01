@@ -255,12 +255,15 @@ void AtomicDimer::clear()
     consecutive_uninformative_rotations_ = 0;
     fixed_theta_refresh_calls_ = 0;
     imspe_admitted_near_duplicate_observations_ = 0;
+    all_obs_revision_ = 0;
+    optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 }
 
 void AtomicDimer::optimizeGPRModel()
 {
     const auto start = std::chrono::steady_clock::now();
     gpr_model->optimize(all_obs);
+    markGPRModelOptimizedForObservedData();
     if (!profile_phase_timing_) return;
 
     gp_optimize_seconds_ +=
@@ -815,6 +818,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // 'atoms_config'
         if (updateActiveFrozenAtoms(R_new, rot_info, trans_info)) {
             log_man << "updateActiveFrozenAtoms\n";
+            optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
             optimizeGPRModel();
         }
 
@@ -1253,6 +1257,7 @@ void AtomicDimer::pruneObservedData()
                     gpr::field::deleteRow(
                         all_obs.G,
                         (gpr::Index_t)std::distance(allMax.begin(), k));
+                    markObservedDataChanged();
                     allMax.erase(k);
                 } else {
                     log_man << all_obs.G.row(i).cwiseAbs().maxCoeff() << " for "
@@ -1333,6 +1338,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
 
         // Assemble coordinates, energy and gradients of all Observation& points
         all_obs.append(middle_point);
+        markObservedDataChanged();
     } else {
         E_zero_level = middle_point_init.E;
 
@@ -1353,6 +1359,7 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
         all_obs.R = middle_point_init.R;
         all_obs.E = middle_point_init.E;
         all_obs.G = middle_point_init.G;
+        markObservedDataChanged();
         problem_setup.cutOffEnergy(E_zero_level, all_obs.E);
     }
 }
@@ -1601,6 +1608,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     // an empty all_obs would leave the GP without conditioning data.
     if (all_obs.R.rows() == 0 || obs.R.rows() == 0) {
         all_obs.append(obs);
+        markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
         return true;
@@ -1620,6 +1628,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
                           : std::numeric_limits<double>::infinity();
     if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_) {
         all_obs.append(obs);
+        markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
         return true;
@@ -1649,6 +1658,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     }
 
     all_obs.append(obs);
+    markObservedDataChanged();
     recordImspeQueryHistory(obs.R);
     ++imspe_admitted_near_duplicate_observations_;
     consecutive_degenerate_probes_ = 0;
@@ -1687,6 +1697,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         all_obs.append(obs);
+        markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
         return true;
     }
@@ -1750,8 +1761,12 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         // redesign); the wall-time win for non-MAP modes comes from
         // variance-gated acquisition skipping accurate force evaluations,
         // not from skipping per-iter hyperparameter optimisation.
-        gpr_model->setHyperparameters(all_obs, atoms_config);
-        optimizeGPRModel();
+        if (!hasOptimizedCurrentObservedData()) {
+            gpr_model->setHyperparameters(all_obs, atoms_config);
+            optimizeGPRModel();
+        } else if (profile_phase_timing_) {
+            log_man << "GP optimize skipped: observation data unchanged.\n";
+        }
 
         orient_old = orient;
         orient = orient_init;
@@ -1852,10 +1867,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
-        gpr_model->setHyperparameters(
-            all_obs, atoms_config, reinitialize_hyperparameters,
-            reinitialize_hyperparameters, reinitialize_hyperparameters);
-        optimizeGPRModel();
+        if (!hasOptimizedCurrentObservedData()) {
+            gpr_model->setHyperparameters(
+                all_obs, atoms_config, reinitialize_hyperparameters,
+                reinitialize_hyperparameters, reinitialize_hyperparameters);
+            optimizeGPRModel();
+        } else if (profile_phase_timing_) {
+            log_man << "GP optimize skipped: observation data unchanged.\n";
+        }
 
         if (divisor_stop_criteria_gpr > 0) {
             stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
