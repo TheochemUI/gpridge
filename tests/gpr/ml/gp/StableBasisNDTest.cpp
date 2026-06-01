@@ -762,6 +762,17 @@ TEST_CASE("StableBasisND: graded tensor mode count rejects impossible expansions
         /*dim=*/91, /*max_degree=*/24, matrix_index_limit));
 }
 
+TEST_CASE("StableBasisND: degree cap respects augmented affine mode budget",
+          "[hssvd][affine]")
+{
+    CHECK(gpr::StableBasisND::capMaxDegreeByModeCount(
+              /*dim=*/4, /*requested_degree=*/33, /*mode_limit=*/89) == 4);
+    CHECK(gpr::StableBasisND::capMaxDegreeByModeCount(
+              /*dim=*/3, /*requested_degree=*/33, /*mode_limit=*/84) == 6);
+    CHECK(gpr::StableBasisND::capMaxDegreeByModeCount(
+              /*dim=*/2, /*requested_degree=*/33, /*mode_limit=*/595) == 33);
+}
+
 // Golden values captured at commit 47c88ac7 (Psi=matrixU + gradient AXPY).
 #define GOLDEN_RANK 64
 #define GOLDEN_ALPHA_N 5.63379685e+02
