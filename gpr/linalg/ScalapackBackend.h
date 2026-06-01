@@ -258,6 +258,112 @@ inline bool distributed_thin_svd_colblock(const EigenMatrix& A_local, int m,
     return true;
 }
 
+// TSQR-based mode-distributed thin SVD (#90). The design A is distributed by
+// mode-columns, so A^T is tall-skinny (N >> nobs) with its rows (modes)
+// distributed across ranks -- exactly the communication-avoiding TSQR target
+// (Demmel-Grigori-Hoemmen-Langou, SIAM J. Sci. Comput. 2012). Pure MPI + Eigen:
+// no ScaLAPACK/BLACS, no pdgesvd, never the Gram A A^T (so cond(Psi) stays
+// O(1)). The steps:
+//   1. local QR of each rank's A_local^T block (count x nobs) -> R_local
+//      (rloc x nobs, rloc=min(count,nobs)); each local QR is unconditioned.
+//   2. Allgatherv the tiny R factors, stack, re-factor -> the global R
+//      (nobs x nobs). This is the one-level reduction; for the rank counts here
+//      (<= a few tens) it costs one collective of ~np*nobs^2 doubles, far below
+//      pdgesvd's distributed bidiagonalization, and it sidesteps the small-
+//      matrix Comm_create overhead entirely.
+//   3. dense SVD of R (nobs x nobs): R = U_R S V_R^T. Since A^T = Q R with Q the
+//      composed (implicit) TSQR factor, A = V_R S (Q U_R)^T, so the left
+//      singular vectors of A are U_A = V_R (replicated, free) and S = diag.
+//   4. the right singular vectors need no Q reconstruction: V = A^T U_A S^{-1},
+//      so each rank forms V_local = A_local^T U_A diag(1/S) (count x k) and the
+//      contiguous mode-row blocks are gathered to V (N x k).
+// Returns U (nobs x k), S (k), V (N x k), k=min(nobs,N). TSQR is the exact QR of
+// A^T to machine precision, so S matches the dense Eigen SVD. A_local is this
+// rank's contiguous column block per ScalapackState::col_block_range.
+inline bool distributed_thin_svd_tsqr(const EigenMatrix& A_local, int nobs,
+                                      int N, EigenMatrix& U,
+                                      Eigen::VectorXd& S, EigenMatrix& V)
+{
+    auto& st = ScalapackState::instance();
+    st.initialize();
+    MPI_Comm comm = st.world_comm();
+    const int np = st.nprocs();
+    const int count = static_cast<int>(A_local.cols());
+    const int k = std::min(nobs, N);
+
+    // 1. Local QR of A_local^T (count x nobs). R_local = upper-tri rloc x nobs.
+    const int rloc = std::min(count, nobs);
+    EigenMatrix R_local(rloc, nobs);
+    if (count > 0) {
+        const EigenMatrix At = A_local.transpose();  // count x nobs
+        Eigen::HouseholderQR<EigenMatrix> qr(At);
+        R_local = qr.matrixQR()
+                      .topRows(rloc)
+                      .template triangularView<Eigen::Upper>();
+    }
+
+    // 2. Gather the variable-height R factors and stack into R_all.
+    const int my_rows = rloc;
+    std::vector<int> rows_all(np);
+    MPI_Allgather(&my_rows, 1, MPI_INT, rows_all.data(), 1, MPI_INT, comm);
+    std::vector<int> elem_counts(np), elem_displs(np);
+    int total_rows = 0, total_elems = 0;
+    for (int i = 0; i < np; ++i) {
+        elem_displs[i] = total_elems;
+        elem_counts[i] = rows_all[i] * nobs;  // ColMajor rows_all[i] x nobs
+        total_elems += elem_counts[i];
+        total_rows += rows_all[i];
+    }
+    std::vector<double> rbuf(std::max(1, total_elems));
+    MPI_Allgatherv(R_local.data(), my_rows * nobs, MPI_DOUBLE, rbuf.data(),
+                   elem_counts.data(), elem_displs.data(), MPI_DOUBLE, comm);
+    EigenMatrix R_all(total_rows, nobs);
+    int roff = 0;
+    for (int i = 0; i < np; ++i) {
+        if (rows_all[i] == 0) continue;
+        R_all.block(roff, 0, rows_all[i], nobs) =
+            Eigen::Map<const EigenMatrix>(rbuf.data() + elem_displs[i],
+                                          rows_all[i], nobs);
+        roff += rows_all[i];
+    }
+
+    // 3. Global R (nobs x nobs) then its dense SVD. U_A = V_R, S = singular.
+    Eigen::HouseholderQR<EigenMatrix> qr_all(R_all);
+    const EigenMatrix R_final = qr_all.matrixQR()
+                                    .topRows(std::min(total_rows, nobs))
+                                    .template triangularView<Eigen::Upper>();
+    Eigen::BDCSVD<EigenMatrix> svdR(R_final, Eigen::ComputeThinU |
+                                                 Eigen::ComputeThinV);
+    S = svdR.singularValues().head(k);
+    U = svdR.matrixV().leftCols(k);  // U_A = V_R (nobs x k)
+
+    // 4. V = A^T U_A S^{-1}: each rank's contiguous mode-row block, gathered.
+    Eigen::VectorXd invS = S.array().inverse();
+    EigenMatrix V_local(count, k);
+    if (count > 0)
+        V_local = (A_local.transpose() * U) * invS.asDiagonal();  // count x k
+    std::vector<int> vrows(np), vcounts(np), vdispls(np);
+    MPI_Allgather(&count, 1, MPI_INT, vrows.data(), 1, MPI_INT, comm);
+    int vtot = 0;
+    for (int i = 0; i < np; ++i) {
+        vdispls[i] = vtot;
+        vcounts[i] = vrows[i] * k;
+        vtot += vcounts[i];
+    }
+    std::vector<double> vbuf(std::max(1, vtot));
+    MPI_Allgatherv(V_local.data(), count * k, MPI_DOUBLE, vbuf.data(),
+                   vcounts.data(), vdispls.data(), MPI_DOUBLE, comm);
+    V.resize(N, k);
+    int vroff = 0;  // contiguous mode-row offset (col_block_range is contiguous)
+    for (int i = 0; i < np; ++i) {
+        if (vrows[i] == 0) continue;
+        V.block(vroff, 0, vrows[i], k) =
+            Eigen::Map<const EigenMatrix>(vbuf.data() + vdispls[i], vrows[i], k);
+        vroff += vrows[i];
+    }
+    return true;
+}
+
 inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
 {
     auto& st = ScalapackState::instance();

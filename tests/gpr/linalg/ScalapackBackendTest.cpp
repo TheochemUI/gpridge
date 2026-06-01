@@ -432,6 +432,44 @@ TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
     EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
 }
 
+// TSQR thin SVD (#90): each rank passes only its contiguous mode-column block;
+// the local-QR + R-reduction + small-SVD pipeline (pure MPI + Eigen, no ScaLAPACK)
+// must reproduce the serial Eigen SVD. At np=4 the four ranks hold disjoint
+// mode-row blocks of A^T; at np=1 one rank holds all of it.
+TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
+{
+    const int m = 12, n = 30;  // nobs x N modes (A^T is N x nobs, tall-skinny)
+    auto column = [](int i, int j) {
+        return std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) + 0.01 * (i - j);
+    };
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int start = 0, count = 0;
+    st.col_block_range(n, start, count);
+    gpr::EigenMatrix A_local(m, count);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < count; ++j) A_local(i, j) = column(i, start + j);
+
+    gpr::EigenMatrix U, V;
+    Eigen::VectorXd S;
+    ASSERT_TRUE(
+        gpr::linalg::distributed_thin_svd_tsqr(A_local, m, n, U, S, V));
+
+    gpr::EigenMatrix A(m, n);
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < n; ++j) A(i, j) = column(i, j);
+    Eigen::BDCSVD<gpr::EigenMatrix> ref(
+        A, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    const int k = std::min(m, n);
+    ASSERT_EQ(S.size(), k);
+    for (int i = 0; i < k; ++i)
+        EXPECT_NEAR(S(i), ref.singularValues()(i), 1e-10);
+    const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
+    EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
+    const gpr::EigenMatrix UtU = U.transpose() * U;
+    EXPECT_LT((UtU - gpr::EigenMatrix::Identity(k, k)).norm(), 1e-10);
+}
+
 #include "../../../gpr/ml/gp/StableBasis.h"
 // The mode-distributed design build (factorizeGPCartesianDistributed, #89) must
 // produce the SAME gradient-enhanced GP as the serial factorizeGPCartesian.
