@@ -759,6 +759,51 @@ TEST_F(AtomicDimerTest, TrustBoundaryStopUpdatesResumePointOverSurrogateDimer)
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
 }
 
+TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord initial_orient = orient;
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e6, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
+    EXPECT_EQ(R_latest_conv.size(), 0);
+    EXPECT_EQ(orient_latest_conv.size(), 0);
+    ASSERT_EQ(R_previous.rows(), initial_R.rows());
+    ASSERT_EQ(R_previous.cols(), initial_R.cols());
+    ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
+    ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
+    EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+}
+
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
 {
     gpr::Coord R_latest_conv(1, 3);
