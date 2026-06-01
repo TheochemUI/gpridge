@@ -46,6 +46,15 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
            max_variance <= threshold;
 }
 
+double effectivePosteriorVarianceThreshold(const GPNEBConfig& config,
+                                           double signal_variance)
+{
+    const double base = config.unc_convergence;
+    if (!(base > 0.0) || !std::isfinite(base)) return base;
+    if (!(signal_variance > 0.0) || !std::isfinite(signal_variance)) return base;
+    return base * signal_variance;
+}
+
 double sanitizePosteriorVariance(double variance)
 {
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
@@ -114,12 +123,14 @@ bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
 bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
                                           bool ci_active, int outer,
                                           double true_force, double f0,
-                                          double ci_candidate_variance)
+                                          double ci_candidate_variance,
+                                          double signal_variance)
 {
+    const double threshold =
+        effectivePosteriorVarianceThreshold(config, signal_variance);
     return ciActivationForceGateReady(config, ci_active, outer, true_force,
                                       f0) &&
-           posteriorVarianceExceedsTolerance(ci_candidate_variance,
-                                             config.unc_convergence);
+           posteriorVarianceExceedsTolerance(ci_candidate_variance, threshold);
 }
 
 double updateInitialForceBaseline(double current_baseline,
@@ -1013,9 +1024,11 @@ void applyConfigToGP(const GPNEBConfig& config,
     }
     max_var_out = max_var;
 
-    const bool unc_phase =
-        detail::posteriorVarianceExceedsTolerance(max_var,
-                                                  config.unc_convergence);
+    const double uncertainty_threshold =
+        detail::effectivePosteriorVarianceThreshold(
+            config, gp.getSexpAtCovarianceFunction().getMagnSigma2());
+    const bool unc_phase = detail::posteriorVarianceExceedsTolerance(
+        max_var, uncertainty_threshold);
     if (unc_phase) {
         // Explore: oracle the image with highest posterior
         // variance. MAP mode still has a predictive variance through
@@ -2079,6 +2092,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const auto variance_probe = probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
+            const double uncertainty_threshold =
+                detail::effectivePosteriorVarianceThreshold(
+                    config, gp.getSexpAtCovarianceFunction().getMagnSigma2());
             {
                 // Phase 1 acquisition dispatch. config.acquisition
                 // selects one of (UCB / IMSPE-approx / EI / MaxVar /
@@ -2327,6 +2343,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " worst=" << worst_idx
                               << " ci_cand=" << ci_idx
                               << " maxVar=" << max_chain_var
+                              << " uncTol=" << uncertainty_threshold
                               << " max_var_idx=" << max_var_idx
                               << std::endl;
                 }
@@ -2571,8 +2588,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // everywhere (MATLAB normF_R < T_MEP). relaxed_gp_force is
                 // the band force BEFORE this round's oracle + retrain, so
                 // the post-retrain jump cannot block the freeze.
+                const bool variance_confident =
+                    detail::posteriorVarianceConverged(
+                        max_chain_var, uncertainty_threshold);
                 frozen_sweep = (std::isfinite(relaxed_gp_force) &&
-                                relaxed_gp_force < config.conv_tol);
+                                relaxed_gp_force < config.conv_tol &&
+                                variance_confident);
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the
