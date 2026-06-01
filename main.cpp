@@ -63,6 +63,17 @@ bool shouldReportProcessStatus()
     return true;
 }
 
+bool hasBinaryConfigExtension(const char* path)
+{
+    if (path == nullptr) return false;
+    const std::string config_path(path);
+    constexpr const char* extension = ".bin";
+    constexpr std::size_t extension_size = 4;
+    return config_path.size() >= extension_size &&
+           config_path.compare(config_path.size() - extension_size,
+                               extension_size, extension) == 0;
+}
+
 }  // namespace
 
 #ifdef RGPOT_HAS_METATOMIC
@@ -621,6 +632,13 @@ int main(int argc, char** argv)
         parameters.prune_threshold.value = 0.5;
         parameters.rotation_removal_projection_threshold.value = 50000;
 
+#ifndef USE_CAPNP
+        if (hasBinaryConfigExtension(cli.config_file)) {
+            std::cerr << "Error: --config " << cli.config_file
+                      << " is a binary Cap'n Proto config and requires building with -Duse_capnp=true\n";
+            return 1;
+        }
+#endif
         setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
                             atomic_dimer, parameters);
         applyHyperparameterMode(cli, atomic_dimer);
