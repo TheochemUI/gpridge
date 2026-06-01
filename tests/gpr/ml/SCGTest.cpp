@@ -187,6 +187,7 @@ TEST_F(SCGTest, optimization)
     ScgFixtureData data;
     setupScgFixture(data);
     data.settings.curvature_mode = gpr::ScgCurvatureMode::FINITE_DIFFERENCE;
+    data.settings.common.tolerance_func = 1e-8;
 
     scg.setAlgorithmSettings(data.settings);
 
