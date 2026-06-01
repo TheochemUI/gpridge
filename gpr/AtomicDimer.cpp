@@ -634,12 +634,7 @@ void AtomicDimer::defineStartPath(
     const bool has_latest_converged_dimer = R_latest_conv.size() != 0;
     const bool has_stored_stop_point = R_previous.size() != 0;
 
-    if (assume_many_iterations && has_latest_converged_dimer) {
-        middle_point.R = R_latest_conv;
-        orient = orient_latest_conv;
-        log_man << "Started relaxation phase from the latest converged "
-                   "dimer.\n";
-    } else if (has_stored_stop_point) {
+    if (has_stored_stop_point) {
         middle_point.R = R_previous;
         orient = orient_previous;
         log_man << "Started relaxation phase from the stored stop point.\n";
@@ -665,6 +660,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     const size_t& outer_iter_idx)
 {
     (void)outer_iter_idx;
+    (void)R_latest_conv;
+    (void)orient_latest_conv;
     //    gpr::LBFGSInfo rot_info;               // Information on rotation
     //    gpr::LBFGSInfo trans_info;           // Information on translation
     gpr::LBFGSInfo rot_info;
@@ -696,9 +693,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // IMPROVE: move this convergence check to a method like
         // isFinalConvergenceReached to avoid duplicated logic
         if (approx_obs.G.row(0).cwiseAbs().maxCoeff() < stop_dimer_gp) {
-            R_latest_conv = middle_point.R;
-            orient_latest_conv = orient;
-            log_man << "Stopped relaxation phase: converged after "
+            R_previous = middle_point.R;
+            orient_previous = orient;
+            log_man << "Stopped relaxation phase: GP surrogate force "
+                       "criterion met after "
                     << inner_iter + 1 << " inner iterations.\n";
             break;
         }
@@ -784,10 +782,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             (n_init_ref > 0) ? gpr::Coord(all_obs.R.topRows(n_init_ref))
                              : all_obs.R;
         if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
-            if (!assume_many_iterations || R_latest_conv.size() == 0) {
-                R_previous = middle_point.R;
-                orient_previous = orient;
-            }
+            R_previous = middle_point.R;
+            orient_previous = orient;
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
                     << " inner iterations: inter-atomic distance changes too"
                        " much compared to 'nearest' observed data point.\n";
@@ -1615,6 +1611,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
 
         if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
+            R_latest_conv = middle_point.R;
+            orient_latest_conv = orient;
             final_converged_ = true;
             log_man << "Final convergence obtained after " << outer_iter + 1
                     << " relaxation phases (total number of image evaluations: "
