@@ -273,6 +273,8 @@ struct CliArgs {
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
+    bool use_hssvd = false;             // --gp-hssvd: stable-basis GP solver
+    bool disable_output_norm = false;   // --gp-no-output-norm
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
@@ -367,6 +369,19 @@ CliArgs parseCli(int argc, char** argv)
                   std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
         } else if (std::strcmp(argv[i], "--no-prune") == 0) {
             args.use_prune = false;
+        } else if (std::strcmp(argv[i], "--gp-hssvd") == 0) {
+            // Bare or value form: --gp-hssvd [true|false].
+            args.use_hssvd = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.use_hssvd = (++i, false);
+        } else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0) {
+            args.disable_output_norm = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.disable_output_norm = (++i, false);
         } else if (std::strcmp(argv[i], "--use-psis-laplace") == 0 &&
                    i + 1 < argc) {
             const char* v = argv[++i];
@@ -476,6 +491,17 @@ int main(int argc, char** argv)
             atomic_dimer.getGPRModel()->setUncertaintyMode(
                 gpr::UncertaintyMode::MAP);
         }
+    }
+
+    // HS-SVD stable-basis solver backend (#87) for the dimer GP: the mean and
+    // (consistently) the posterior variance come from the eigen-form, so the
+    // saddle search runs without the alpha-K cancellation fragility and without
+    // output normalization. --gp-no-output-norm drops the target standardization
+    // (the stable basis keeps cond(Psi)=1 regardless).
+    if (atomic_dimer.getGPRModel()) {
+        if (cli.use_hssvd) atomic_dimer.getGPRModel()->setHssvdBackend(true);
+        if (cli.disable_output_norm)
+            atomic_dimer.getGPRModel()->setDisableOutputNormalization(true);
     }
 
     // Variance-gated acquisition threshold. Opt-in: zero / sentinel
