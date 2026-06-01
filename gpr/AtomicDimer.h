@@ -365,6 +365,10 @@ private:
     /// for invoking the accurate potential when this returns false.
     bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
 
+    gpr::Coord lowestModeFromGradientJacobian(
+        const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;
+    gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R);
+
     void optimizeGPRModel();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
