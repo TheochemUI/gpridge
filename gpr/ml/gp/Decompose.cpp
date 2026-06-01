@@ -137,8 +137,57 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
                                       /*max_degree=*/24, jac,
                                       /*component_major=*/true);
+    // Store the descriptor standardization for the cancellation-free predict.
+    hssvd_mean_feat_ = mean_feat;
+    hssvd_l_feat_ = l_feat;
     hssvd_basis_valid_ = true;
     return true;
+}
+
+void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
+{
+    // Cancellation-free HS-SVD prediction: energy mu_E(x*) = A_E(x*) c and the
+    // Cartesian force d mu_E/dx via the chain rule, with c folded into the
+    // reduced coeff hssvd_p_ (predictEnergy/predictGradient consume p, never
+    // forming the large alpha). The query descriptor is standardized the SAME
+    // way the basis was built (q~ = (q-mean)/l), and the descriptor Jacobian is
+    // scaled by 1/l so dmu_E/dx = sum_j (dmu_E/dq~_j) (J(x*)_{j,:}/l_j).
+    const Eigen::Index N_im = image1.R.rows();
+    const Eigen::Index D = image1.R.cols();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    image1.E.resize(1, N_im);
+    image1.G.resize(N_im, D);
+
+    Eigen::MatrixXd Qtil(N_im, dfeat);
+    std::vector<Eigen::MatrixXd> Jtil(static_cast<std::size_t>(N_im));
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        Coord xr = image1.R.row(i);
+        Eigen::VectorXd q;
+        EigenMatrix J;
+        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        for (Eigen::Index k = 0; k < dfeat; ++k)
+            Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+        Eigen::MatrixXd Js = J;  // dfeat x D
+        for (Eigen::Index k = 0; k < dfeat; ++k) Js.row(k) /= hssvd_l_feat_(k);
+        Jtil[static_cast<std::size_t>(i)] = Js;
+    }
+
+    const Eigen::VectorXd muE =
+        hssvd_basis_.predictEnergy(Qtil, hssvd_p_);  // N_im (standardized)
+    const Eigen::MatrixXd Gdesc =
+        hssvd_basis_.predictGradient(Qtil, hssvd_p_);  // N_im x dfeat
+
+    for (Eigen::Index i = 0; i < N_im; ++i) {
+        image1.E(0, i) = y_scale_ * muE(i) + y_mean_;
+        const Eigen::MatrixXd& Js = Jtil[static_cast<std::size_t>(i)];
+        for (Eigen::Index c = 0; c < D; ++c) {
+            double g = 0.0;
+            for (Eigen::Index k = 0; k < dfeat; ++k)
+                g += Gdesc(i, k) * Js(k, c);
+            image1.G(i, c) = y_scale_ * g;
+        }
+    }
+    ++num_of_potential_calls;
 }
 
 /**
