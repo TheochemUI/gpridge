@@ -523,11 +523,13 @@ bool StableBasisND::factorizeGPCartesianDistributed(
             sqrt_lam_.segment(c0, count).transpose().array();
     }
 
-    // Distributed SVD of the mode-distributed design: A = U S V^T. U/S/V are
-    // gathered to replicated (small: nobs x k, k, N x k).
+    // Thin SVD of the mode-distributed design via TSQR (#90): local QR of each
+    // rank's A_local^T block, gather/refactor the tiny R, dense SVD of R, then
+    // V = A^T U S^{-1}. Pure MPI + Eigen -- no pdgesvd, no Gram, conditioning
+    // preserved. U/S/V are gathered to replicated (nobs x k, k, N x k).
     Eigen::MatrixXd U, V;
     Eigen::VectorXd S;
-    if (!gpr::linalg::distributed_thin_svd_colblock(
+    if (!gpr::linalg::distributed_thin_svd_tsqr(
             Aloc, static_cast<int>(nobs), static_cast<int>(N), U, S, V))
         return false;
 
