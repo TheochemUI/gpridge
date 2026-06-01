@@ -367,6 +367,53 @@ TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
     CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
 }
 
+TEST_CASE("StableBasisND: Mercer mode pruning matches the full build",
+          "[hssvd][prune]")
+{
+    // Pruning graded modes whose sqrt(lambda) is below the SVD tail must not
+    // change the retained kernel K = Psi diag(Sr^2) Psi^T or the noisy-GP alpha,
+    // while dropping the numerically negligible columns (numBasis shrinks). This
+    // is the Karhunen-Loeve truncation up front instead of inside the SVD.
+    const int d = 3, n = 24;
+    std::mt19937 rng(11);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd X(n, d);
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < d; ++k) X(i, k) = nd(rng);
+    const std::vector<Eigen::MatrixXd> jac(n,
+                                           Eigen::MatrixXd::Identity(d, d));
+    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(d, 1.0);
+    const double magn = 1.7;
+    Eigen::VectorXd y(n * (1 + d));
+    for (Eigen::Index i = 0; i < y.size(); ++i) y(i) = nd(rng);
+    const double sigma2 = 1e-7;
+
+    gpr::StableBasisND full;
+    full.factorizeGPCartesian(X, eps, 1.0, magn, 24, jac, true, 1e-13,
+                              /*sketch_size=*/0, /*n_power_iter=*/2,
+                              /*mode_prune_rtol=*/0.0);
+    gpr::StableBasisND pruned;
+    pruned.factorizeGPCartesian(X, eps, 1.0, magn, 24, jac, true, 1e-13,
+                                /*sketch_size=*/0, /*n_power_iter=*/2,
+                                /*mode_prune_rtol=*/1e-13);
+
+    const double kerr = (pruned.reconstructKernel(false) -
+                         full.reconstructKernel(false))
+                            .norm() /
+                        (full.reconstructKernel(false).norm() + 1e-300);
+    const Eigen::VectorXd af = full.solveNoisy(y, sigma2);
+    const double aerr = (pruned.solveNoisy(y, sigma2) - af).cwiseAbs().maxCoeff() /
+                        (af.norm() + 1e-300);
+    INFO("numBasis full=" << full.numBasis() << " pruned=" << pruned.numBasis()
+                          << " rank full=" << full.rank()
+                          << " pruned=" << pruned.rank() << " relErr(K)=" << kerr
+                          << " relErr(alpha)=" << aerr);
+    CHECK(pruned.numBasis() < full.numBasis());  // modes were dropped
+    CHECK(pruned.rank() == full.rank());          // retained rank unchanged
+    CHECK(kerr < 1e-8);
+    CHECK(aerr < 1e-7);
+}
+
 // Golden values captured at commit 47c88ac7 (Psi=matrixU + gradient AXPY).
 #define GOLDEN_RANK 64
 #define GOLDEN_ALPHA_N 5.63379685e+02
