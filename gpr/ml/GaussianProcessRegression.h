@@ -516,6 +516,15 @@ public:
     {
         return use_hssvd_backend_;
     }
+    void resetHssvdHessianVectorCallsForTesting() const noexcept
+    {
+        hssvd_hessian_vector_calls_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t getHssvdHessianVectorCallsForTesting()
+        const noexcept
+    {
+        return hssvd_hessian_vector_calls_for_testing_;
+    }
 
     // Disable output target standardization (y_scale_=1, y_mean_=0): the GP
     // trains on raw E/G targets. For the HS-SVD path, whose stable basis solves
@@ -1610,6 +1619,7 @@ private:
     // making the regularized GP linear algebra O(1)-conditioned regardless of
     // the nugget. Off by default (production path unchanged).
     bool use_hssvd_backend_ = false;
+    mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
