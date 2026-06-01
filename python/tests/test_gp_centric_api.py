@@ -61,10 +61,11 @@ def test_surrogate_label_is_compact():
     from gpr_optim.surrogate import Surrogate
 
     assert Surrogate.map().label == "map"
+    assert Surrogate.map().hssvd().label == "map+hssvd+nonorm"
     assert Surrogate.laplace_slice().label == "lapslice+psis"
     assert (
-        Surrogate.laplace_slice().delta().rff(512).label
-        == "lapslice+psis+delta+rff512"
+        Surrogate.laplace_slice().delta().rff(512).hssvd().label
+        == "lapslice+psis+delta+rff512+hssvd+nonorm"
     )
 
 
@@ -538,6 +539,12 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
 
         def set_rff_features_requested(self, count):
             self.calls.append(("rff", count))
+
+        def set_hssvd_backend(self, enabled):
+            self.calls.append(("hssvd", enabled))
+
+        def set_disable_output_normalization(self, enabled):
+            self.calls.append(("no_output_norm", enabled))
 
         def set_hyperparameter_optimization_mode(self, mode):
             self.calls.append(("hopt", mode))
@@ -1300,6 +1307,12 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
         def set_hyperparameter_optimization_mode(self, value):
             internal_calls.append(("hopt", value))
 
+        def set_hssvd_backend(self, value):
+            internal_calls.append(("hssvd", value))
+
+        def set_disable_output_normalization(self, value):
+            internal_calls.append(("no_output_norm", value))
+
     class _CoreDimer:
         def initialize(self, params, init_obs, init_middle, orient, cfg):
             assert init_obs.R.shape == (1, 6)
@@ -1336,6 +1349,7 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
             Surrogate.laplace_slice()
             .delta()
             .rff(3)
+            .hssvd()
             .with_hyperparameter_mode("inla")
         ),
         template_atoms=atoms,
@@ -1351,9 +1365,11 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
     assert dimer.run(fmax=0.1, steps=1) is False
     assert ("delta", True) in internal_calls
     assert ("rff", 3) in internal_calls
+    assert ("hssvd", True) in internal_calls
+    assert ("no_output_norm", True) in internal_calls
     assert fit_calls == ["fit"]
     assert repr(dimer) == (
-        "GPDimer(n_atoms=2, chain='lapslice+psis+delta+rff3', "
+        "GPDimer(n_atoms=2, chain='lapslice+psis+delta+rff3+hssvd+nonorm', "
         "warm_started=False, energy_eV=0.7500, oracle_calls=3, "
         "converged=False)"
     )

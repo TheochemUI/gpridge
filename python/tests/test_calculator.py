@@ -126,6 +126,12 @@ class TestGPRCalculator:
             def set_rff_features_requested(self, value):
                 pass
 
+            def set_hssvd_backend(self, value):
+                pass
+
+            def set_disable_output_normalization(self, value):
+                pass
+
         calc = GPRCalculator(
             inner_calc=object(),
             uncertainty_mode="map",

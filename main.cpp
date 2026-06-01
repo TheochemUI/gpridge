@@ -441,6 +441,60 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
 }
 
+void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
+{
+    auto* gp = dimer.getGPRModel();
+    if (!gp) return;
+
+    // Runtime GP switches require the descriptor created by AtomicDimer
+    // initialization on the self-owned path.
+    if (cli.uncertainty_mode) {
+        if (std::strcmp(cli.uncertainty_mode, "laplace") == 0) {
+            gp->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+        } else if (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
+                   std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0) {
+            gp->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
+            gp->setUsePsisLaplace(cli.use_psis_laplace);
+            gp->setUsePsisDeterministicGrid(cli.use_psis_deterministic);
+            gp->setUseDeltaMethod(cli.use_delta_method);
+            gp->setRFFFeaturesRequested(cli.rff_features);
+        } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
+            gp->setUncertaintyMode(gpr::UncertaintyMode::EB);
+        } else if (std::strcmp(cli.uncertainty_mode, "svgd") == 0) {
+            gp->setUncertaintyMode(gpr::UncertaintyMode::SVGD);
+        } else if (std::strcmp(cli.uncertainty_mode, "bma") == 0) {
+            gp->setUncertaintyMode(gpr::UncertaintyMode::BMA);
+        } else {
+            gp->setUncertaintyMode(gpr::UncertaintyMode::MAP);
+        }
+    }
+
+    if (cli.use_hssvd) gp->setHssvdBackend(true);
+    if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
+    if (cli.theta_shift_skip_tol > 0.0) {
+        gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
+    }
+
+    applyHyperparameterMode(cli, dimer);
+}
+
+void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
+{
+    if (cli.variance_accept_tau > 0.0) {
+        dimer.setVarianceAcceptTau(cli.variance_accept_tau);
+    }
+    if (cli.variance_accept_tau_relative > 0.0) {
+        dimer.setVarianceAcceptTauRelative(cli.variance_accept_tau_relative);
+    } else if (cli.variance_accept_tau_relative < 0.0 &&
+               (cli.use_psis_laplace || cli.use_delta_method) &&
+               cli.uncertainty_mode &&
+               (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
+                std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
+        dimer.setVarianceAcceptTauRelative(1.0e-5);
+    }
+    if (cli.use_hssvd) dimer.setEvaluateImage1EachPhase(true);
+}
+
 // ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
@@ -454,118 +508,6 @@ int main(int argc, char** argv)
     auto cli = parseCli(argc, argv);
     atmd::AtomicDimer atomic_dimer;
 
-    // Apply --uncertainty-mode to the underlying GPR. The dispatch seam
-    // (calculatePotentialDispatched) routes between MAP / BMA / LAPLACE
-    // at every call site in AtomicDimer.
-    if (cli.uncertainty_mode && atomic_dimer.getGPRModel()) {
-        if (std::strcmp(cli.uncertainty_mode, "laplace") == 0) {
-            atomic_dimer.getGPRModel()->setUncertaintyMode(
-                gpr::UncertaintyMode::LAPLACE);
-        } else if (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
-                   std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0) {
-            // Slice-sampling Laplace marginalisation (Murray & Adams
-            // 2010 NIPS, Neal 2003 doubling slice). Replaces the CCD
-            // grid with M ~ 100 posterior samples drawn from -NLML(theta);
-            // per-fit cost is M * ~5 Cholesky upfront, per-predict cost
-            // is O(M * n_train * n_query) with no new Cholesky.
-            //
-            // --use-psis-laplace true switches the slice burst to the
-            // PSIS-Laplace path (K Cholesky + Pareto k_hat); see the
-            // setUsePsisLaplace call below.
-            atomic_dimer.getGPRModel()->setUncertaintyMode(
-                gpr::UncertaintyMode::LAPLACE_SLICE);
-            atomic_dimer.getGPRModel()->setUsePsisLaplace(
-                cli.use_psis_laplace);
-            atomic_dimer.getGPRModel()->setUsePsisDeterministicGrid(
-                cli.use_psis_deterministic);
-            atomic_dimer.getGPRModel()->setUseDeltaMethod(
-                cli.use_delta_method);
-            // RFF layered predict: when --rff-features > 0 the GPR
-            // optimize() rebuilds the RFFModel on every successful
-            // SCG fit; the LAPLACE_SLICE dispatch routes mean
-            // predicts through it instead of the MAP cross-cov +
-            // matvec. INLA-Delta variance is unchanged.
-            atomic_dimer.getGPRModel()->setRFFFeaturesRequested(
-                cli.rff_features);
-        } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
-            // Empirical Bayes: MAP mean (no Taylor risk on small data)
-            // + LAPLACE mixture variance (calibrated for the gate).
-            atomic_dimer.getGPRModel()->setUncertaintyMode(
-                gpr::UncertaintyMode::EB);
-        } else if (std::strcmp(cli.uncertainty_mode, "svgd") == 0) {
-            // Stein Variational Gradient Descent posterior particles
-            // (Liu & Wang 2016 NeurIPS). Particle locations adapt to
-            // the actual posterior shape; mixture mean = (1/K) sum
-            // mu(x | theta_k); mixture variance via law of total
-            // variance over particles. Best when CCD's symmetric
-            // grid over-integrates passenger directions.
-            atomic_dimer.getGPRModel()->setUncertaintyMode(
-                gpr::UncertaintyMode::SVGD);
-        } else if (std::strcmp(cli.uncertainty_mode, "bma") == 0) {
-            atomic_dimer.getGPRModel()->setUncertaintyMode(
-                gpr::UncertaintyMode::BMA);
-        } else {
-            atomic_dimer.getGPRModel()->setUncertaintyMode(
-                gpr::UncertaintyMode::MAP);
-        }
-    }
-
-    // HS-SVD stable-basis solver backend (#87) for the dimer GP: the mean and
-    // (consistently) the posterior variance come from the eigen-form, so the
-    // saddle search runs without the alpha-K cancellation fragility and without
-    // output normalization. --gp-no-output-norm drops the target standardization
-    // (the stable basis keeps cond(Psi)=1 regardless).
-    if (atomic_dimer.getGPRModel()) {
-        if (cli.use_hssvd) atomic_dimer.getGPRModel()->setHssvdBackend(true);
-        if (cli.disable_output_norm)
-            atomic_dimer.getGPRModel()->setDisableOutputNormalization(true);
-        if (cli.theta_shift_skip_tol > 0.0) {
-            atomic_dimer.getGPRModel()->setObjectiveStationaritySkipThreshold(
-                cli.theta_shift_skip_tol);
-        }
-    }
-
-    // Variance-gated acquisition threshold. Opt-in: zero / sentinel
-    // disables. Two forms:
-    //   --variance-accept-tau <eV^2>           absolute cap on var_max
-    //   --variance-accept-tau-relative <frac>  cap = frac * magnSigma2
-    // The relative form is system-adaptive (cuh2 vs PETMAD) because
-    // magnSigma2 is fitted per-dataset. Default behaviour matches MAP:
-    // no skips, no auto-on, so the LAPLACE/SVGD/EB mode-comparison
-    // numbers are not contaminated by an acquisition trick.
-    if (cli.variance_accept_tau > 0.0) {
-        atomic_dimer.setVarianceAcceptTau(cli.variance_accept_tau);
-    }
-    if (cli.variance_accept_tau_relative > 0.0) {
-        atomic_dimer.setVarianceAcceptTauRelative(
-            cli.variance_accept_tau_relative);
-    } else if (cli.variance_accept_tau_relative < 0.0 &&
-               (cli.use_psis_laplace || cli.use_delta_method) &&
-               cli.uncertainty_mode &&
-               (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
-                std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
-        // Auto-enable the variance gate at the bench-validated
-        // relative threshold of 1e-5 whenever a laplace-slice arm
-        // with a calibrated variance estimator is selected. PET-MAD
-        // d016 np=1 (2026-05-17): LSLICE+DELTA at this gate hits
-        // 10.5s vs MAP+SCG 14.0s, 0.75x baseline, 12 oracle calls
-        // vs 17, endpoint -7.18355 vs -7.18323 (-0.3 meV drift).
-        // The delta-method variance is O(p N) per query without a
-        // sampling burst, so the eval-skip savings translate
-        // directly to wall. PSIS at the same gate threshold saves
-        // the same five oracle calls but pays an M=1+2p~21
-        // importance-sample burst per outer iter (each iteration
-        // evaluates a full cross-cov and an alpha solve), so the
-        // burst cost swamps the saving and PSIS lands at 1.7x
-        // baseline. PSIS stays in tree for multimodal
-        // hyperparameter posteriors that a single Laplace
-        // approximation cannot cover. Vault notes
-        // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org,
-        // PSIS_Laplace_Design_2026_05.org, INLA_Delta_Design_2026
-        // _05.org. Override by setting --variance-accept-tau-
-        // relative explicitly.
-        atomic_dimer.setVarianceAcceptTauRelative(1.0e-5);
-    }
     if (cli.pos_file) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
@@ -650,8 +592,8 @@ int main(int argc, char** argv)
 #endif
         setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
                             atomic_dimer, parameters);
-        applyHyperparameterMode(cli, atomic_dimer);
-        if (cli.use_hssvd) atomic_dimer.setEvaluateImage1EachPhase(true);
+        applyGpCliOptions(cli, atomic_dimer);
+        applyDimerCliOptions(cli, atomic_dimer);
 
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
@@ -698,8 +640,8 @@ int main(int argc, char** argv)
     } else {
         // Legacy CuH2 path (no CLI args)
         setUpProblemCuH2(atomic_dimer);
-        applyHyperparameterMode(cli, atomic_dimer);
-        if (cli.use_hssvd) atomic_dimer.setEvaluateImage1EachPhase(true);
+        applyGpCliOptions(cli, atomic_dimer);
+        applyDimerCliOptions(cli, atomic_dimer);
         rgpot::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         atomic_dimer.execute(potential);
