@@ -378,6 +378,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
+    ++hssvd_hessian_vector_calls_for_testing_;
     if (hssvd_dual_kernel_)
         return calculateMeanHessianVectorHssvdDual(R, direction,
                                                    hessian_vector);
