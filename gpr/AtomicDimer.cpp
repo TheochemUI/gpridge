@@ -631,23 +631,29 @@ void AtomicDimer::defineStartPath(
         return;
     }
 
-    if (assume_many_iterations || R_previous.size() == 0) {
-        if (R_latest_conv.size() != 0) {
-            middle_point.R = R_latest_conv;
-            orient = orient_latest_conv;
-            log_man << "Started relaxation phase from the latest converged "
-                       "dimer.\n";
-        } else {
-            middle_point.R = middle_point_init.R;
-            orient = orient_init_gpr;
-            log_man << "Started relaxation phase from the initial location.\n";
-        }
-    } else {
+    const bool has_latest_converged_dimer = R_latest_conv.size() != 0;
+    const bool has_stored_stop_point = R_previous.size() != 0;
+
+    if (assume_many_iterations && has_latest_converged_dimer) {
+        middle_point.R = R_latest_conv;
+        orient = orient_latest_conv;
+        log_man << "Started relaxation phase from the latest converged "
+                   "dimer.\n";
+    } else if (has_stored_stop_point) {
         middle_point.R = R_previous;
         orient = orient_previous;
         log_man << "Started relaxation phase from the stored stop point.\n";
         R_previous.resize(0, 0);
         orient_previous.resize(0, 0);
+    } else if (has_latest_converged_dimer) {
+        middle_point.R = R_latest_conv;
+        orient = orient_latest_conv;
+        log_man << "Started relaxation phase from the latest converged "
+                   "dimer.\n";
+    } else {
+        middle_point.R = middle_point_init.R;
+        orient = orient_init_gpr;
+        log_man << "Started relaxation phase from the initial location.\n";
     }
 }
 
@@ -778,7 +784,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             (n_init_ref > 0) ? gpr::Coord(all_obs.R.topRows(n_init_ref))
                              : all_obs.R;
         if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
-            if (!assume_many_iterations) {
+            if (!assume_many_iterations || R_latest_conv.size() == 0) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
             }
