@@ -740,6 +740,16 @@ NB_MODULE(_core, m) {
       .def("get_cutlass_plugin_path",
            &gpr::GaussianProcessRegression::getCutlassPluginPath,
            "Return the CUTLASS GEMM plugin path.")
+      .def("set_hssvd_backend",
+           &gpr::GaussianProcessRegression::setHssvdBackend, "enabled"_a,
+           "Enable the HS-SVD stable-basis solver backend.")
+      .def("get_hssvd_backend",
+           &gpr::GaussianProcessRegression::getHssvdBackend,
+           "Return whether the HS-SVD stable-basis backend is enabled.")
+      .def("set_disable_output_normalization",
+           &gpr::GaussianProcessRegression::setDisableOutputNormalization,
+           "enabled"_a,
+           "Disable output target normalization for stable-basis runs.")
       .def("set_use_psis_laplace",
            &gpr::GaussianProcessRegression::setUsePsisLaplace, "enabled"_a,
            "Enable PSIS-Laplace importance-weighted variance mixture inside "
@@ -891,6 +901,9 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::use_psis_deterministic)
       .def_rw("use_delta_method", &gpr::neb::GPNEBConfig::use_delta_method)
       .def_rw("rff_features", &gpr::neb::GPNEBConfig::rff_features)
+      .def_rw("disable_output_normalization",
+              &gpr::neb::GPNEBConfig::disable_output_normalization)
+      .def_rw("use_hssvd_solver", &gpr::neb::GPNEBConfig::use_hssvd_solver)
       .def_rw("scalapack_block_size",
               &gpr::neb::GPNEBConfig::scalapack_block_size)
       .def_rw("scalapack_nprow", &gpr::neb::GPNEBConfig::scalapack_nprow)
