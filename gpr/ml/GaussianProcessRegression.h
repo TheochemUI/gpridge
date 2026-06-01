@@ -461,6 +461,14 @@ public:
     {
         return objective_stationarity_hessian_valid_;
     }
+    void setObjectiveStationarityHessianCholForTesting(
+        const Eigen::MatrixXd& U)
+    {
+        objective_stationarity_hessian_chol_U_ = U;
+        objective_stationarity_hessian_valid_ =
+            U.rows() > 0 && U.rows() == U.cols();
+    }
+    void setSliceLaplaceHessianCholForTesting(const Eigen::MatrixXd& U);
 
     void setUseTrainingGeometryHandle(bool use) noexcept
     {

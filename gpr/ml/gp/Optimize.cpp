@@ -867,6 +867,15 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference);
 }
 
+void GaussianProcessRegression::setSliceLaplaceHessianCholForTesting(
+    const Eigen::MatrixXd& U)
+{
+    laplace_posterior_.reset();
+    slice_laplace_state_ = std::make_unique<SliceLaplaceState>();
+    slice_laplace_state_->hessian_chol_U = U;
+    slice_laplace_state_->valid = U.rows() > 0 && U.rows() == U.cols();
+}
+
 bool GaussianProcessRegression::cacheObjectiveStationarityHessian(
     const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
     const Eigen::VectorXd& opt_y,
