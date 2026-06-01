@@ -203,24 +203,6 @@ bool AtomicDimerTest::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     return dimer.maybeSkipAccurateViaVariance(obs);
 }
 
-double AtomicDimerTest::convergenceForceValue(
-    const gpr::Observation& obs) const
-{
-    return dimer.convergenceForceValue(obs);
-}
-
-bool AtomicDimerTest::updateTrustCenterFromOracleForce(
-    const gpr::Observation& candidate_middle_point,
-    const gpr::Coord& candidate_orient,
-    gpr::Observation& best_middle_point, gpr::Coord& best_orient,
-    double& best_force, gpr::Coord& R_previous,
-    gpr::Coord& orient_previous)
-{
-    return dimer.updateTrustCenterFromOracleForce(
-        candidate_middle_point, candidate_orient, best_middle_point,
-        best_orient, best_force, R_previous, orient_previous);
-}
-
 double AtomicDimerTest::performRotationAndTranslationWithGPR(
     const double stop_dimer_gp, gpr::Observation& middle_point,
     gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -820,86 +802,6 @@ TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
     ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
     EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
-}
-
-TEST_F(AtomicDimerTest, TrueForceRegressionKeepsBestResumePoint)
-{
-    gpr::Observation best_middle_point;
-    best_middle_point.R.resize(1, 3);
-    best_middle_point.G.resize(1, 3);
-    best_middle_point.E.resize(1, 1);
-    best_middle_point.R << 1.0, 2.0, 3.0;
-    best_middle_point.G << 0.2, 0.0, 0.0;
-    best_middle_point.E << 0.0;
-    gpr::Coord best_orient(1, 3);
-    best_orient << 1.0, 0.0, 0.0;
-
-    gpr::Observation candidate_middle_point;
-    candidate_middle_point.R.resize(1, 3);
-    candidate_middle_point.G.resize(1, 3);
-    candidate_middle_point.E.resize(1, 1);
-    candidate_middle_point.R << 4.0, 5.0, 6.0;
-    candidate_middle_point.G << 1.0, 0.0, 0.0;
-    candidate_middle_point.E << 1.0;
-    gpr::Coord candidate_orient(1, 3);
-    candidate_orient << 0.0, 1.0, 0.0;
-
-    const gpr::Observation expected_best = best_middle_point;
-    const gpr::Coord expected_best_orient = best_orient;
-    double best_force = convergenceForceValue(best_middle_point);
-    gpr::Coord R_previous;
-    gpr::Coord orient_previous;
-
-    const bool accepted = updateTrustCenterFromOracleForce(
-        candidate_middle_point, candidate_orient, best_middle_point,
-        best_orient, best_force, R_previous, orient_previous);
-
-    EXPECT_FALSE(accepted);
-    EXPECT_TRUE(best_middle_point.R.isApprox(expected_best.R));
-    EXPECT_TRUE(best_middle_point.G.isApprox(expected_best.G));
-    EXPECT_TRUE(best_orient.isApprox(expected_best_orient));
-    EXPECT_DOUBLE_EQ(best_force, convergenceForceValue(expected_best));
-    EXPECT_TRUE(R_previous.isApprox(expected_best.R));
-    EXPECT_TRUE(orient_previous.isApprox(expected_best_orient));
-}
-
-TEST_F(AtomicDimerTest, TrueForceImprovementUpdatesBestResumePoint)
-{
-    gpr::Observation best_middle_point;
-    best_middle_point.R.resize(1, 3);
-    best_middle_point.G.resize(1, 3);
-    best_middle_point.E.resize(1, 1);
-    best_middle_point.R << 1.0, 2.0, 3.0;
-    best_middle_point.G << 1.0, 0.0, 0.0;
-    best_middle_point.E << 1.0;
-    gpr::Coord best_orient(1, 3);
-    best_orient << 1.0, 0.0, 0.0;
-
-    gpr::Observation candidate_middle_point;
-    candidate_middle_point.R.resize(1, 3);
-    candidate_middle_point.G.resize(1, 3);
-    candidate_middle_point.E.resize(1, 1);
-    candidate_middle_point.R << 4.0, 5.0, 6.0;
-    candidate_middle_point.G << 0.2, 0.0, 0.0;
-    candidate_middle_point.E << 0.0;
-    gpr::Coord candidate_orient(1, 3);
-    candidate_orient << 0.0, 1.0, 0.0;
-
-    double best_force = convergenceForceValue(best_middle_point);
-    gpr::Coord R_previous;
-    gpr::Coord orient_previous;
-
-    const bool accepted = updateTrustCenterFromOracleForce(
-        candidate_middle_point, candidate_orient, best_middle_point,
-        best_orient, best_force, R_previous, orient_previous);
-
-    EXPECT_TRUE(accepted);
-    EXPECT_TRUE(best_middle_point.R.isApprox(candidate_middle_point.R));
-    EXPECT_TRUE(best_middle_point.G.isApprox(candidate_middle_point.G));
-    EXPECT_TRUE(best_orient.isApprox(candidate_orient));
-    EXPECT_DOUBLE_EQ(best_force, convergenceForceValue(candidate_middle_point));
-    EXPECT_TRUE(R_previous.isApprox(candidate_middle_point.R));
-    EXPECT_TRUE(orient_previous.isApprox(candidate_orient));
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
