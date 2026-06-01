@@ -7,10 +7,11 @@
 // representative size. No PET-MAD, no MPI -- so callgrind gives a reproducible
 // instruction count (Ir) and cachegrind a reproducible D1/LL miss profile for
 // the linear algebra alone. Pick the path with argv[1]:
-// (chol | hssvd | hssvd_split | hssvd_weights | hssvd_tensor); argv[2] =
-// repetitions. The Cholesky, hssvd, hssvd_split, and hssvd_weights paths use
-// the SAME dense gradient-enhanced kernel; hssvd_tensor keeps the explicit
-// Mercer feature path available for separate profiling.
+// (chol | hssvd | hssvd_split | hssvd_weights | hssvd_split_refresh |
+// hssvd_weights_refresh | hssvd_tensor); argv[2] = repetitions. The Cholesky,
+// hssvd, hssvd_split, hssvd_weights, and refresh-only paths use the SAME dense
+// gradient-enhanced kernel; hssvd_tensor keeps the explicit Mercer feature path
+// available for separate profiling.
 
 #include "gpr/ml/gp/StableBasis.h"
 
@@ -107,6 +108,23 @@ int main(int argc, char** argv)
             sb.factorizeKernel(K, /*sv_rtol=*/1e-13,
                                /*sv_abs_tol=*/0.0);
             if (mode == "hssvd_split") {
+                const Eigen::VectorXd alpha = sb.solveNoisy(y, SIGMA2);
+                const Eigen::VectorXd reduced =
+                    sb.posteriorMeanReducedCoeffs(y, SIGMA2);
+                checksum += alpha.norm() + reduced.norm();
+            } else {
+                const gpr::StableBasisPosteriorWeights weights =
+                    sb.noisyPosteriorWeights(y, SIGMA2);
+                checksum += weights.alpha.norm() + weights.reduced.norm();
+            }
+        }
+    } else if (mode == "hssvd_split_refresh" ||
+               mode == "hssvd_weights_refresh") {
+        const Eigen::MatrixXd K = kernelFull(X);
+        gpr::StableBasisND sb;
+        sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+        for (int r = 0; r < reps; ++r) {
+            if (mode == "hssvd_split_refresh") {
                 const Eigen::VectorXd alpha = sb.solveNoisy(y, SIGMA2);
                 const Eigen::VectorXd reduced =
                     sb.posteriorMeanReducedCoeffs(y, SIGMA2);
