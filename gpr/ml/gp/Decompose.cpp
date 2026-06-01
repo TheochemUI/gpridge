@@ -297,6 +297,55 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     ++num_of_potential_calls;
 }
 
+bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
+    const Coord& R, const Eigen::VectorXd& direction,
+    Eigen::VectorXd& hessian_vector) const
+{
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ || hssvd_p_.size() == 0 ||
+        hssvd_mean_feat_.size() == 0 || R.rows() != 1 ||
+        direction.size() != R.cols())
+        return false;
+
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    Coord xr = R.row(0);
+    Eigen::VectorXd q;
+    EigenMatrix J;
+    EigenMatrix HJ_direction;
+    InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+        xr, atoms_config, direction, q, J, HJ_direction);
+
+    Eigen::MatrixXd Qtil(1, dfeat);
+    Eigen::MatrixXd Dqtil(1, dfeat);
+    Eigen::MatrixXd Jtil = J;
+    Eigen::MatrixXd HJtil = HJ_direction;
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        Qtil(0, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+        Jtil.row(k) /= hssvd_l_feat_(k);
+        HJtil.row(k) /= hssvd_l_feat_(k);
+        Dqtil(0, k) = Jtil.row(k).dot(direction);
+    }
+
+    Eigen::MatrixXd Uq;
+    Eigen::MatrixXd Rq;
+    StableBasisND::projectToAffineSpan(Qtil, hssvd_feature_basis_, Uq, Rq);
+    const Eigen::MatrixXd tangent_direction = Dqtil * hssvd_feature_basis_;
+    const Eigen::MatrixXd residual_direction =
+        Dqtil - tangent_direction * hssvd_feature_basis_.transpose();
+
+    const Eigen::MatrixXd Gdesc = hssvd_basis_.predictGradientAffine(
+        Uq, Rq, hssvd_feature_basis_, hssvd_p_);
+    const Eigen::MatrixXd Hdesc_direction =
+        hssvd_basis_.predictGradientHessianVectorAffine(
+            Uq, Rq, hssvd_feature_basis_, tangent_direction,
+            residual_direction, hssvd_p_);
+
+    hessian_vector =
+        Jtil.transpose() * Hdesc_direction.row(0).transpose() +
+        HJtil.transpose() * Gdesc.row(0).transpose();
+    hessian_vector *= y_scale_;
+    return true;
+}
+
 void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
 {
     // Stable-basis posterior energy variance, consistent with the HS-SVD mean.

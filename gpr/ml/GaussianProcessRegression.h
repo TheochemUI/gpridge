@@ -357,6 +357,10 @@ public:
      */
     void calculatePotential(Observation& image1);
 
+    [[nodiscard]] bool calculateMeanHessianVectorHssvd(
+        const Coord& R, const Eigen::VectorXd& direction,
+        Eigen::VectorXd& hessian_vector) const;
+
     /**
      * @brief Laplace-mixture-mean potential prediction (INLA, Rue et al. 2009).
      *

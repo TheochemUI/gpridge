@@ -145,6 +145,40 @@ TEST(InverseDistanceDescriptor, JacobianWithFrozen) {
     }
 }
 
+TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen) {
+    auto conf = makeConfigWithFrozen();
+    Coord x(1, 6);
+    x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
+    Eigen::VectorXd direction(6);
+    direction << 0.2, -0.3, 0.4, -0.5, 0.1, 0.7;
+
+    Eigen::VectorXd phi;
+    EigenMatrix J_phi;
+    EigenMatrix HJ_phi;
+    InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
+        x, conf, direction, phi, J_phi, HJ_phi);
+
+    double eps = 1e-6;
+    Coord x_plus = x;
+    Coord x_minus = x;
+    for (Eigen::Index d = 0; d < x.cols(); ++d) {
+        *(x_plus.data() + d) += eps * direction(d);
+        *(x_minus.data() + d) -= eps * direction(d);
+    }
+
+    Eigen::VectorXd phi_plus, phi_minus;
+    EigenMatrix J_plus, J_minus;
+    InverseDistanceDescriptor::computeWithJacobian(x_plus, conf, phi_plus,
+                                                   J_plus);
+    InverseDistanceDescriptor::computeWithJacobian(x_minus, conf, phi_minus,
+                                                   J_minus);
+
+    const EigenMatrix fd = (J_plus - J_minus) / (2.0 * eps);
+    ASSERT_EQ(HJ_phi.rows(), fd.rows());
+    ASSERT_EQ(HJ_phi.cols(), fd.cols());
+    EXPECT_TRUE(HJ_phi.isApprox(fd, 1e-6));
+}
+
 TEST(InverseDistanceDescriptor, Pairtypes) {
     auto conf = makeConfigWithFrozen();
     auto pt = InverseDistanceDescriptor::featurePairtypes(conf);
