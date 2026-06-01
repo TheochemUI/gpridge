@@ -134,9 +134,17 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // count. overall_scale = magnSigma2. component_major matches the GP's
     // [E ; G column-major] target / a_unpermuted layout.
     const double magn = sexpat_cov_func->getMagnSigma2();
+    // mode_prune_rtol = sv_rtol: drop Mercer modes whose sqrt(lambda) is below
+    // the SVD truncation tail up front (Karhunen-Loeve truncation). The graded
+    // degree-24 set is ~2925 modes but only ~80 are numerically significant for
+    // the obs count here, so the eigenfunction-tensor build and SVD run on the
+    // significant few without changing the retained rank or singular values.
     hssvd_basis_.factorizeGPCartesian(Q, eps, /*alpha=*/1.0, magn,
                                       /*max_degree=*/24, jac,
-                                      /*component_major=*/true);
+                                      /*component_major=*/true,
+                                      /*sv_rtol=*/1e-13, /*sketch_size=*/0,
+                                      /*n_power_iter=*/2,
+                                      /*mode_prune_rtol=*/1e-13);
     // Store the descriptor standardization for the cancellation-free predict.
     hssvd_mean_feat_ = mean_feat;
     hssvd_l_feat_ = l_feat;

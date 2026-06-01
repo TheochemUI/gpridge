@@ -131,13 +131,21 @@ public:
     // GEMMs (A*Omega, Q^T A) are the distribution surface for the ScaLAPACK
     // path. sketch_size auto-expands (doubling, capped at nobs) if the recovered
     // rank saturates the sketch. sketch_size <= 0 keeps the deterministic SVD.
+    // mode_prune_rtol > 0 applies the Mercer / Karhunen-Loeve truncation up
+    // front: graded multi-indices whose sqrt(lambda) falls below
+    // mode_prune_rtol * max_k sqrt(lambda_k) are dropped before the
+    // eigenfunction-tensor build, since their design columns (scaled by
+    // sqrt(lambda)) sit below the SVD tail and cannot yield a retained
+    // singular vector. This cuts the build (the dominant decompose cost) and
+    // the SVD from N modes to the numerically significant few (e.g. 79/2925 on
+    // 01_hcn) without changing the retained rank / singular values. 0 disables.
     void factorizeGPCartesian(const Eigen::MatrixXd& X,
                               const Eigen::VectorXd& eps, double alpha,
                               double overall_scale, int max_degree,
                               const std::vector<Eigen::MatrixXd>& jacobians,
                               bool component_major = false,
                               double sv_rtol = 1e-13, int sketch_size = 0,
-                              int n_power_iter = 2);
+                              int n_power_iter = 2, double mode_prune_rtol = 0.0);
 
 #ifdef GPR_LINALG_SCALAPACK
     // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
@@ -155,7 +163,8 @@ public:
         const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
         double overall_scale, int max_degree,
         const std::vector<Eigen::MatrixXd>& jacobians,
-        bool component_major = false, double sv_rtol = 1e-13);
+        bool component_major = false, double sv_rtol = 1e-13,
+        double mode_prune_rtol = 0.0);
 #endif
 
     // Least-squares solve Psi b = y (column-pivoted Householder QR; the
@@ -245,6 +254,13 @@ private:
                          Eigen::Index c0, Eigen::Index count,
                          Eigen::MatrixXd& Phi,
                          std::vector<Eigen::MatrixXd>& dPhi) const;
+    // Fill sqrt_lam_ = scl * prod_k sqrt(lam0_k) sqrt(r_k)^midx for the current
+    // midx_, then (if prune_rtol > 0) drop modes with sqrt_lam below
+    // prune_rtol * max sqrt_lam, shrinking midx_ and sqrt_lam_ together (the
+    // Mercer / Karhunen-Loeve truncation).
+    void buildSqrtLamAndPrune(const Eigen::VectorXd& r,
+                              const Eigen::VectorXd& lam0, double scl,
+                              double prune_rtol);
     // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
     void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                   std::vector<Eigen::MatrixXd>& A_g) const;

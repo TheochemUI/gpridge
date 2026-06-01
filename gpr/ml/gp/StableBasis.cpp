@@ -244,6 +244,43 @@ void StableBasisND::eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
             }
 }
 
+void StableBasisND::buildSqrtLamAndPrune(const Eigen::VectorXd& r,
+                                         const Eigen::VectorXd& lam0,
+                                         double scl, double prune_rtol)
+{
+    const Eigen::Index Nfull = midx_.rows();
+    Eigen::VectorXd lamfull(Nfull);
+    for (Eigen::Index c = 0; c < Nfull; ++c) {
+        double s = 1.0;
+        for (int k = 0; k < dim_; ++k)
+            s *= std::sqrt(lam0(k)) * std::pow(std::sqrt(r(k)), midx_(c, k));
+        lamfull(c) = scl * s;
+    }
+    if (prune_rtol <= 0.0 || Nfull == 0) {
+        sqrt_lam_ = std::move(lamfull);
+        return;
+    }
+    // Mercer / Karhunen-Loeve truncation: a mode whose sqrt(lambda) is below
+    // prune_rtol * max sqrt(lambda) scales its design column below the SVD
+    // tail, so it cannot contribute a retained singular vector. Dropping it up
+    // front shrinks the eigenfunction-tensor build and the SVD without changing
+    // the retained rank or singular values.
+    const double thresh = prune_rtol * lamfull.maxCoeff();
+    std::vector<Eigen::Index> keep;
+    keep.reserve(static_cast<size_t>(Nfull));
+    for (Eigen::Index c = 0; c < Nfull; ++c)
+        if (lamfull(c) >= thresh) keep.push_back(c);
+    const Eigen::Index Nk = static_cast<Eigen::Index>(keep.size());
+    Eigen::MatrixXi midx_keep(Nk, dim_);
+    Eigen::VectorXd lam_keep(Nk);
+    for (Eigen::Index j = 0; j < Nk; ++j) {
+        midx_keep.row(j) = midx_.row(keep[static_cast<size_t>(j)]);
+        lam_keep(j) = lamfull(keep[static_cast<size_t>(j)]);
+    }
+    midx_ = std::move(midx_keep);
+    sqrt_lam_ = std::move(lam_keep);
+}
+
 void StableBasisND::eigenTensorCols(const Eigen::MatrixXd& X, bool want_grad,
                                     Eigen::Index c0, Eigen::Index count,
                                     Eigen::MatrixXd& Phi,
@@ -352,7 +389,7 @@ void StableBasisND::factorizeGPCartesian(
     const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
     double overall_scale, int max_degree,
     const std::vector<Eigen::MatrixXd>& jacobians, bool component_major,
-    double sv_rtol, int sketch_size, int n_power_iter)
+    double sv_rtol, int sketch_size, int n_power_iter, double mode_prune_rtol)
 {
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
@@ -372,17 +409,11 @@ void StableBasisND::factorizeGPCartesian(
         lam0(k) = std::sqrt(alpha * alpha / denom);
     }
     midx_ = gradedMultiIndices(dim_, max_degree);
-    const Eigen::Index N = midx_.rows();
     // sqrt(lambda_alpha), with the overall kernel scale magnSigma2 folded in:
     // K = A A^T scales by overall_scale when sqrt_lam *= sqrt(overall_scale).
     const double scl = std::sqrt(overall_scale);
-    sqrt_lam_.resize(N);
-    for (Eigen::Index c = 0; c < N; ++c) {
-        double s = 1.0;
-        for (int k = 0; k < dim_; ++k)
-            s *= std::sqrt(lam0(k)) * std::pow(std::sqrt(r(k)), midx_(c, k));
-        sqrt_lam_(c) = scl * s;
-    }
+    buildSqrtLamAndPrune(r, lam0, scl, mode_prune_rtol);
+    const Eigen::Index N = midx_.rows();
 
     // Eigenfunctions Phi (M x N) and descriptor gradients dPhi[k] (M x N).
     Eigen::MatrixXd Phi;
@@ -450,7 +481,7 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
     double overall_scale, int max_degree,
     const std::vector<Eigen::MatrixXd>& jacobians, bool component_major,
-    double sv_rtol)
+    double sv_rtol, double mode_prune_rtol)
 {
     // Mercer/eigen setup is identical to factorizeGPCartesian (cheap, O(N));
     // every rank computes it so midx_/sqrt_lam_ are replicated for prediction.
@@ -472,15 +503,9 @@ bool StableBasisND::factorizeGPCartesianDistributed(
         lam0(k) = std::sqrt(alpha * alpha / denom);
     }
     midx_ = gradedMultiIndices(dim_, max_degree);
-    const Eigen::Index N = midx_.rows();
     const double scl = std::sqrt(overall_scale);
-    sqrt_lam_.resize(N);
-    for (Eigen::Index c = 0; c < N; ++c) {
-        double s = 1.0;
-        for (int k = 0; k < dim_; ++k)
-            s *= std::sqrt(lam0(k)) * std::pow(std::sqrt(r(k)), midx_(c, k));
-        sqrt_lam_(c) = scl * s;
-    }
+    buildSqrtLamAndPrune(r, lam0, scl, mode_prune_rtol);
+    const Eigen::Index N = midx_.rows();
 
     // This rank owns a contiguous block [c0, c0+count) of the N mode columns.
     auto& st = gpr::linalg::ScalapackState::instance();
