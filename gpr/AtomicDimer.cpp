@@ -253,13 +253,8 @@ void AtomicDimer::clear()
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
     consecutive_uninformative_rotations_ = 0;
-    imspe_fixed_theta_refresh_calls_ = 0;
-    pending_query_has_imspe_refit_score_ = false;
-    pending_query_fixed_theta_ok_ = false;
-    phase_refit_tracking_active_ = false;
-    phase_has_appended_observation_ = false;
-    phase_fixed_theta_ok_ = true;
-    next_phase_fixed_theta_refresh_ = false;
+    fixed_theta_refresh_calls_ = 0;
+    imspe_admitted_near_duplicate_observations_ = 0;
 }
 
 void AtomicDimer::optimizeGPRModel()
@@ -279,7 +274,7 @@ void AtomicDimer::refreshGPRModelFixedTheta()
     if (gpr_model == nullptr || all_obs.R.rows() == 0) return;
     const auto start = std::chrono::steady_clock::now();
     gpr_model->updateModelWithFullData(all_obs);
-    ++imspe_fixed_theta_refresh_calls_;
+    ++fixed_theta_refresh_calls_;
     if (!profile_phase_timing_) return;
 
     gp_fixed_theta_refresh_seconds_ +=
@@ -333,7 +328,7 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
     log_man << " GP optimize: " << gp_optimize_seconds_ << "s"
             << " across " << gp_optimize_calls_ << " calls\n";
     log_man << " GP fixed-theta refresh: " << gp_fixed_theta_refresh_seconds_
-            << "s across " << imspe_fixed_theta_refresh_calls_ << " calls\n";
+            << "s across " << fixed_theta_refresh_calls_ << " calls\n";
     log_man << " GP predict: " << gp_predict_seconds_ << "s"
             << " across " << gp_predict_calls_ << " calls\n";
     log_man << "   mean: " << gp_predict_mean_seconds_ << "s across "
@@ -343,50 +338,9 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
     log_man << " Variance-gated skips: " << variance_skipped_accurate_calls_
             << "\n";
     log_man << " IMSPE soft skips: " << imspe_soft_skipped_calls_ << "\n";
+    log_man << " IMSPE EMD-gray admissions: "
+            << imspe_admitted_near_duplicate_observations_ << "\n";
     log_man << " Other/control: " << other_seconds << "s\n";
-}
-
-void AtomicDimer::beginPhaseRefitTracking() noexcept
-{
-    phase_refit_tracking_active_ = true;
-    phase_has_appended_observation_ = false;
-    phase_fixed_theta_ok_ = true;
-    pending_query_has_imspe_refit_score_ = false;
-    pending_query_fixed_theta_ok_ = false;
-}
-
-void AtomicDimer::notePhaseObservationAppend(bool appended) noexcept
-{
-    if (!phase_refit_tracking_active_) return;
-    if (!appended) {
-        pending_query_has_imspe_refit_score_ = false;
-        pending_query_fixed_theta_ok_ = false;
-        return;
-    }
-
-    phase_has_appended_observation_ = true;
-    if (!pending_query_has_imspe_refit_score_ ||
-        !pending_query_fixed_theta_ok_) {
-        phase_fixed_theta_ok_ = false;
-    }
-    pending_query_has_imspe_refit_score_ = false;
-    pending_query_fixed_theta_ok_ = false;
-}
-
-void AtomicDimer::finishPhaseRefitTracking() noexcept
-{
-    next_phase_fixed_theta_refresh_ =
-        phase_refit_tracking_active_ && phase_has_appended_observation_ &&
-        phase_fixed_theta_ok_;
-    phase_refit_tracking_active_ = false;
-    pending_query_has_imspe_refit_score_ = false;
-    pending_query_fixed_theta_ok_ = false;
-}
-
-bool AtomicDimer::shouldRefreshFixedTheta(bool reinitialize) const noexcept
-{
-    return next_phase_fixed_theta_refresh_ && !reinitialize &&
-           gpr_model != nullptr && all_obs.R.rows() > 0;
 }
 
 bool AtomicDimer::isAtomsConfigurationCorrect()
@@ -583,8 +537,6 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
             // subspace and are reset when that subspace changes.
             rot_info.clear();
             trans_info.clear();
-            phase_fixed_theta_ok_ = false;
-            next_phase_fixed_theta_refresh_ = false;
 
             // Hyperparameters are re-optimized after the configuration is
             // synchronized in performRotationAndTranslationWithGPR.
@@ -1107,21 +1059,156 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(const gpr::Coord& R)
     const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof);
     if (Q.cols() == 0) return {};
 
-    Eigen::MatrixXd HQ(dof, Q.cols());
-    for (Eigen::Index c = 0; c < Q.cols(); ++c) {
-        Eigen::VectorXd hv;
-        if (!gpr_model->calculateMeanHessianVectorHssvd(R, Q.col(c), hv) ||
-            hv.size() != dof || !hv.allFinite())
+    auto full_subspace_solve = [&]() -> gpr::Coord {
+        Eigen::MatrixXd HQ(dof, Q.cols());
+        for (Eigen::Index c = 0; c < Q.cols(); ++c) {
+            Eigen::VectorXd hv;
+            if (!gpr_model->calculateMeanHessianVectorHssvd(R, Q.col(c), hv) ||
+                hv.size() != dof || !hv.allFinite())
+                return {};
+            HQ.col(c) = hv;
+        }
+
+        Eigen::MatrixXd Hsub = Q.transpose() * HQ;
+        Hsub = 0.5 * (Hsub + Hsub.transpose());
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
+        if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0)
             return {};
-        HQ.col(c) = hv;
+
+        return rowModeFromVector(Q * es.eigenvectors().col(0));
+    };
+
+    const Eigen::Index sub_dim = Q.cols();
+    if (sub_dim <= 2) return full_subspace_solve();
+
+    auto apply_projected_hessian =
+        [&](const Eigen::VectorXd& q_sub, Eigen::VectorXd& out_sub) -> bool {
+        const Eigen::VectorXd q_cart = Q * q_sub;
+        Eigen::VectorXd hv_cart;
+        if (!gpr_model->calculateMeanHessianVectorHssvd(R, q_cart, hv_cart) ||
+            hv_cart.size() != dof || !hv_cart.allFinite())
+            return false;
+        out_sub = Q.transpose() * hv_cart;
+        return out_sub.allFinite();
+    };
+
+    const Eigen::Index davidson_cap =
+        std::min<Eigen::Index>(sub_dim,
+                               std::max<Eigen::Index>(
+                                   8, 2 * static_cast<Eigen::Index>(
+                                          std::ceil(std::sqrt(
+                                              static_cast<double>(sub_dim))))));
+    const double orth_tol =
+        std::sqrt(std::numeric_limits<double>::epsilon()) *
+        std::sqrt(static_cast<double>(sub_dim));
+
+    std::vector<Eigen::VectorXd> V;
+    std::vector<Eigen::VectorXd> AV;
+    V.reserve(static_cast<std::size_t>(davidson_cap));
+    AV.reserve(static_cast<std::size_t>(davidson_cap));
+
+    auto append_basis = [&](Eigen::VectorXd q) -> bool {
+        if (q.size() != sub_dim || !q.allFinite()) return false;
+        for (const Eigen::VectorXd& v: V) q -= v.dot(q) * v;
+        const double norm = q.norm();
+        if (norm <= orth_tol) return false;
+        V.push_back(q / norm);
+        return true;
+    };
+
+    Eigen::VectorXd q0 = Q.transpose() * orient_init.transpose();
+    if (!append_basis(q0)) {
+        q0 = Eigen::VectorXd::Zero(sub_dim);
+        q0(0) = 1.0;
+        if (!append_basis(q0)) return full_subspace_solve();
     }
 
-    Eigen::MatrixXd Hsub = Q.transpose() * HQ;
-    Hsub = 0.5 * (Hsub + Hsub.transpose());
-    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
-    if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0) return {};
+    Eigen::VectorXd diag =
+        Eigen::VectorXd::Constant(sub_dim,
+                                  std::numeric_limits<double>::quiet_NaN());
+    auto update_preconditioner_diagonal =
+        [&](const Eigen::VectorXd& residual) {
+        std::vector<std::pair<double, Eigen::Index>> candidates;
+        candidates.reserve(static_cast<std::size_t>(sub_dim));
+        for (Eigen::Index i = 0; i < sub_dim; ++i) {
+            if (!std::isfinite(diag(i)))
+                candidates.emplace_back(std::abs(residual(i)), i);
+        }
+        std::sort(candidates.begin(), candidates.end(),
+                  [](const auto& a, const auto& b) {
+                      return a.first > b.first;
+                  });
+        const Eigen::Index n_probe = std::min<Eigen::Index>(
+            static_cast<Eigen::Index>(candidates.size()),
+            std::max<Eigen::Index>(
+                1, static_cast<Eigen::Index>(
+                       std::ceil(std::sqrt(static_cast<double>(sub_dim))))));
+        for (Eigen::Index k = 0; k < n_probe; ++k) {
+            const Eigen::Index idx = candidates[static_cast<std::size_t>(k)].second;
+            Eigen::VectorXd e = Eigen::VectorXd::Zero(sub_dim);
+            e(idx) = 1.0;
+            Eigen::VectorXd Ae;
+            if (apply_projected_hessian(e, Ae)) diag(idx) = Ae(idx);
+        }
+    };
 
-    return rowModeFromVector(Q * es.eigenvectors().col(0));
+    gpr::Coord converged;
+    for (Eigen::Index iter = 0; iter < davidson_cap; ++iter) {
+        while (AV.size() < V.size()) {
+            Eigen::VectorXd Av;
+            if (!apply_projected_hessian(V[AV.size()], Av)) return {};
+            AV.push_back(std::move(Av));
+        }
+
+        const Eigen::Index k_dim = static_cast<Eigen::Index>(V.size());
+        Eigen::MatrixXd T = Eigen::MatrixXd::Zero(k_dim, k_dim);
+        for (Eigen::Index i = 0; i < k_dim; ++i) {
+            for (Eigen::Index j = 0; j <= i; ++j) {
+                const double value = V[static_cast<std::size_t>(i)].dot(
+                    AV[static_cast<std::size_t>(j)]);
+                T(i, j) = value;
+                T(j, i) = value;
+            }
+        }
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(T);
+        if (es.info() != Eigen::Success) return full_subspace_solve();
+        const Eigen::VectorXd y = es.eigenvectors().col(0);
+        const double lambda = es.eigenvalues()(0);
+        Eigen::VectorXd mode_sub = Eigen::VectorXd::Zero(sub_dim);
+        Eigen::VectorXd A_mode = Eigen::VectorXd::Zero(sub_dim);
+        for (Eigen::Index i = 0; i < k_dim; ++i) {
+            const auto idx = static_cast<std::size_t>(i);
+            mode_sub += y(i) * V[idx];
+            A_mode += y(i) * AV[idx];
+        }
+        Eigen::VectorXd residual_vec = A_mode - lambda * mode_sub;
+        for (const Eigen::VectorXd& v: V)
+            residual_vec -= v.dot(residual_vec) * v;
+        const double residual = residual_vec.norm();
+        const double residual_tol =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            std::max(1.0, std::abs(lambda));
+        if (residual <= residual_tol) {
+            converged = rowModeFromVector(Q * mode_sub);
+            break;
+        }
+        update_preconditioner_diagonal(residual_vec);
+
+        Eigen::VectorXd correction = Eigen::VectorXd::Zero(sub_dim);
+        for (Eigen::Index i = 0; i < sub_dim; ++i) {
+            const double denom =
+                std::isfinite(diag(i)) ? (diag(i) - lambda) : -lambda;
+            correction(i) =
+                (std::abs(denom) > residual_tol) ? -residual_vec(i) / denom
+                                                 : -residual_vec(i);
+        }
+        if (!append_basis(correction) && !append_basis(residual_vec))
+            return full_subspace_solve();
+    }
+
+    if (converged.size() == dof) return converged;
+
+    return full_subspace_solve();
 }
 
 void AtomicDimer::pruneObservedData()
@@ -1270,145 +1357,156 @@ void AtomicDimer::evaluateAccurateEnergyAndForceAtMidPoint(
     }
 }
 
-bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
+void AtomicDimer::recordImspeQueryHistory(const gpr::Coord& R_query)
 {
-    // Variance gate already decided "fire oracle by default" (caller
-    // contract). The IMSPE soft-skip tightens that decision: if
-    // oracling at R_query would not collapse summed posterior variance
-    // over the dimer's EMD-filtered recent-query history, the new
-    // oracle eval is wasted (the local GP fit will not improve in
-    // any region the dimer cares about). Suppress the oracle and
-    // fall back to the GP mean.
-    if (gpr_model == nullptr) return false;
-    const bool soft_skip_enabled =
-        variance_gate_.imspe_soft_threshold > 0.0 &&
-        std::isfinite(variance_gate_.imspe_soft_threshold);
-    const bool refit_skip_enabled =
-        variance_gate_.imspe_refit_skip_relative_tol > 0.0 &&
-        std::isfinite(variance_gate_.imspe_refit_skip_relative_tol);
-    if (!soft_skip_enabled && !refit_skip_enabled) return false;
-    if (variance_gate_.imspe_history_size <= 0) return false;
-    if (R_query.rows() != 1) return false;
-
-    // EMD novelty check against the training set. We reuse
-    // gpr::Coord-based dist_emd from auxiliary/Distance.h, which is
-    // the same primitive the per-image dedup path uses. A candidate
-    // already close to existing training data is degenerate: the GP
-    // already has near-zero posterior variance there, so the IMSPE
-    // score collapses to a constant and the soft gate has no signal.
-    // Such candidates fall through to the existing variance gate /
-    // oracle dispatch unchanged.
-    const auto& training_R = all_obs.R;
-    if (training_R.rows() > 0) {
-        aux::Distance distance;
-        gpr::Coord R_new_coord = R_query;
-        gpr::Coord R_all_coord = training_R;
-        gpr::FieldMatrixd dist_mat;
-        distance.dist_emd(R_new_coord, R_all_coord, atoms_config, dist_mat);
-        if (dist_mat.size() == 0) return false;
-        const double min_dist = dist_mat.minCoeff();
-        if (!(min_dist > variance_gate_.imspe_emd_novelty_threshold)) {
-            // Not novel enough relative to training. Let the
-            // standard oracle path decide; EMD dedup elsewhere
-            // catches truly redundant fires.
-            return false;
-        }
-    }
-
+    if (variance_gate_.imspe_history_size <= 0 || R_query.rows() != 1) return;
     const int D = static_cast<int>(R_query.cols());
     const int K = variance_gate_.imspe_history_size;
-
-    // Bootstrap: insufficient history -> can't score yet. Append
-    // R_query to the ring buffer and let the oracle fire normally.
-    // This pays the cost of the first K oracle calls per dimer burst
-    // to seed the soft-gate state.
     if (imspe_query_history_.cols() != D || imspe_query_history_.rows() != K) {
         imspe_query_history_ = Eigen::MatrixXd::Zero(K, D);
         imspe_query_history_count_ = 0;
         imspe_query_history_head_ = 0;
     }
-    auto push_to_history = [&]() {
-        imspe_query_history_.row(imspe_query_history_head_) =
-            R_query.row(0).template cast<double>();
-        imspe_query_history_head_ = (imspe_query_history_head_ + 1) % K;
-        if (imspe_query_history_count_ < K) {
-            ++imspe_query_history_count_;
+    imspe_query_history_.row(imspe_query_history_head_) =
+        R_query.row(0).template cast<double>();
+    imspe_query_history_head_ = (imspe_query_history_head_ + 1) % K;
+    if (imspe_query_history_count_ < K) ++imspe_query_history_count_;
+}
+
+bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
+                                             double& score,
+                                             double& relative_gain)
+{
+    score = std::numeric_limits<double>::quiet_NaN();
+    relative_gain = std::numeric_limits<double>::quiet_NaN();
+    if (gpr_model == nullptr || variance_gate_.imspe_history_size <= 0 ||
+        R_query.rows() != 1 || R_query.cols() == 0)
+        return false;
+
+    const Eigen::Index D = R_query.cols();
+    std::vector<Eigen::VectorXd> rows;
+    rows.reserve(static_cast<std::size_t>(imspe_query_history_count_ + 5));
+    const double duplicate_tol =
+        std::sqrt(std::numeric_limits<double>::epsilon()) *
+        std::sqrt(static_cast<double>(std::max<Eigen::Index>(D, 1)));
+
+    auto push_row = [&](const gpr::Coord& R) {
+        if (R.rows() != 1 || R.cols() != D) return;
+        Eigen::VectorXd row = R.row(0).transpose();
+        if (!row.allFinite()) return;
+        if ((row - R_query.row(0).transpose()).norm() <= duplicate_tol)
+            return;
+        for (const auto& existing: rows) {
+            if ((row - existing).norm() <= duplicate_tol) return;
         }
+        rows.push_back(std::move(row));
     };
 
-    if (imspe_query_history_count_ < std::min(K, 4)) {
-        push_to_history();
-        return false;
+    for (int i = 0; i < imspe_query_history_count_; ++i) {
+        gpr::Coord hist(1, D);
+        hist.row(0) = imspe_query_history_.row(i);
+        push_row(hist);
+    }
+    push_row(middle_point_init.R);
+    push_row(image1.R);
+
+    const gpr::Coord mode = estimateLowestModeFromGP(R_query);
+    if (mode.rows() == 1 && mode.cols() == D && mode.allFinite()) {
+        gpr::Coord plus = R_query + dimer_sep * mode;
+        gpr::Coord minus = R_query - dimer_sep * mode;
+        push_row(plus);
+        push_row(minus);
     }
 
-    // Build (history U R_query) chain matrix and compute K_post via
-    // the existing distributed primitive. K_post is n_chain x n_chain
-    // where n_chain = history_count + 1, with R_query as the LAST
-    // row. The IMSPE score over the history is the standard Sacks
-    // 1989 / R&W 5.4.2 expected-variance-reduction summand:
-    //
-    //   S(R_query) = sum_{h in history} K_post(query, h)^2
-    //                / (K_post(query, query) + sigma_n^2)
-    Eigen::MatrixXd chain_pos(
-        static_cast<Eigen::Index>(imspe_query_history_count_) + 1, D);
-    for (int i = 0; i < imspe_query_history_count_; ++i) {
-        chain_pos.row(i) = imspe_query_history_.row(i);
-    }
-    chain_pos.row(imspe_query_history_count_) =
+    if (rows.empty()) return false;
+
+    Eigen::MatrixXd chain_pos(static_cast<Eigen::Index>(rows.size()) + 1, D);
+    for (Eigen::Index i = 0; i < static_cast<Eigen::Index>(rows.size()); ++i)
+        chain_pos.row(i) = rows[static_cast<std::size_t>(i)].transpose();
+    chain_pos.row(static_cast<Eigen::Index>(rows.size())) =
         R_query.row(0).template cast<double>();
 
     gpr::EigenMatrix K_post;
     try {
         gpr_model->calculateChainPosteriorCovariance(chain_pos, K_post);
     } catch (...) {
-        // calculateChainPosteriorCovariance failed (e.g. cached L
-        // mismatch). Bail safely; the standard oracle path runs.
-        push_to_history();
         return false;
     }
     if (K_post.rows() != chain_pos.rows() ||
         K_post.cols() != chain_pos.rows()) {
-        push_to_history();
         return false;
     }
 
     const Eigen::Index query_idx = chain_pos.rows() - 1;
     const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
     const double denom = K_post(query_idx, query_idx) + sigma_n2;
-    if (!(denom > 0.0)) {
-        push_to_history();
-        return false;
-    }
+    if (!(denom > 0.0)) return false;
     double sum_sq = 0.0;
     for (Eigen::Index h = 0; h < query_idx; ++h) {
         const double k_post_qh = K_post(query_idx, h);
         sum_sq += k_post_qh * k_post_qh;
     }
-    const double score = sum_sq / denom;
+    score = sum_sq / denom;
     double chain_trace = 0.0;
-    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+    for (Eigen::Index i = 0; i < query_idx; ++i) {
         chain_trace += positiveFiniteOrZero(K_post(i, i));
     }
-    if (refit_skip_enabled && chain_trace > 0.0) {
-        const double relative_gain = score / chain_trace;
-        if (std::isfinite(relative_gain)) {
-            pending_query_has_imspe_refit_score_ = true;
-            pending_query_fixed_theta_ok_ =
-                relative_gain < variance_gate_.imspe_refit_skip_relative_tol;
-        }
-    }
+    if (!(chain_trace > 0.0) || !std::isfinite(score)) return false;
+    relative_gain = score / chain_trace;
+    return std::isfinite(relative_gain);
+}
 
-    // Append regardless of skip decision: tracking the dimer's query
-    // trajectory is the whole point of the history. EMD-novelty was
-    // already enforced above, so duplicate entries are bounded.
-    push_to_history();
+bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
+{
+    const bool soft_skip_enabled =
+        variance_gate_.imspe_soft_threshold > 0.0 &&
+        std::isfinite(variance_gate_.imspe_soft_threshold);
+    if (!soft_skip_enabled) return false;
 
-    if (soft_skip_enabled && std::isfinite(score) &&
-        score < variance_gate_.imspe_soft_threshold) {
+    double score = 0.0;
+    double relative_gain = 0.0;
+    const bool scored =
+        computeImspeAdmissionScore(R_query, score, relative_gain);
+    recordImspeQueryHistory(R_query);
+
+    if (scored && score < variance_gate_.imspe_soft_threshold) {
         ++imspe_soft_skipped_calls_;
         return true;
     }
     return false;
+}
+
+bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
+{
+    if (gpr_model == nullptr || R_query.rows() != 1 || all_obs.R.rows() == 0)
+        return false;
+
+    aux::Distance distance;
+    gpr::FieldMatrixd dist;
+    distance.dist_emd(R_query, all_obs.R, atoms_config, dist);
+    if (dist.size() == 0) return false;
+    const double min_emd = dist.minCoeff();
+    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_ ||
+        min_emd <= kEmdDedupFloor)
+        return false;
+
+    double score = 0.0;
+    double relative_gain = 0.0;
+    if (!computeImspeAdmissionScore(R_query, score, relative_gain))
+        return false;
+
+    const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
+    if (score > sigma_n2) return false;
+
+    ++imspe_soft_skipped_calls_;
+    ++dedup_rejected_observations_;
+    ++consecutive_degenerate_probes_;
+    recordImspeQueryHistory(R_query);
+    log_man << "IMSPE admission: skipped EMD-gray oracle (min EMD "
+            << min_emd << " < " << emd_dedup_threshold_
+            << ", score " << score << " <= noise " << sigma_n2
+            << ", relative gain " << relative_gain << ").\n";
+    return true;
 }
 
 bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
@@ -1429,9 +1527,11 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // Path 2 is system-adaptive: the SCG re-fit updates magnSigma2 each
     // outer iteration, so the effective cap tracks the current GP
     // signal variance without operator intervention.
-    pending_query_has_imspe_refit_score_ = false;
-    pending_query_fixed_theta_ok_ = false;
     if (gpr_model == nullptr) return false;
+    if (shouldSkipOracleByImspeAdmission(obs.R)) {
+        calculateApproximatePotential(obs);
+        return true;
+    }
     double tau = variance_gate_.accept_tau;
     if (tau <= 0.0) {
         const double tau_rel = variance_gate_.accept_tau_relative;
@@ -1495,12 +1595,13 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     return true;
 }
 
-bool AtomicDimer::appendObservationIfEmdDistinct(const gpr::Observation& obs)
+bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
 {
     // First row is always kept: there is nothing to dedup against, and
     // an empty all_obs would leave the GP without conditioning data.
     if (all_obs.R.rows() == 0 || obs.R.rows() == 0) {
         all_obs.append(obs);
+        recordImspeQueryHistory(obs.R);
         consecutive_degenerate_probes_ = 0;
         return true;
     }
@@ -1517,25 +1618,44 @@ bool AtomicDimer::appendObservationIfEmdDistinct(const gpr::Observation& obs)
     const double min_emd =
         (dist.size() > 0) ? dist.minCoeff()
                           : std::numeric_limits<double>::infinity();
-    const bool degenerate =
-        std::isfinite(min_emd) && min_emd < emd_dedup_threshold_;
+    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_) {
+        all_obs.append(obs);
+        recordImspeQueryHistory(obs.R);
+        consecutive_degenerate_probes_ = 0;
+        return true;
+    }
 
-    if (degenerate) {
-        // Near-duplicate of an existing observation: it adds no
-        // conditioning information and would push the GP covariance
-        // toward rank deficiency. Drop it and count it toward the
-        // early-handback criterion.
+    double score = 0.0;
+    double relative_gain = 0.0;
+    const double sigma_n2 =
+        gpr_model ? gpr_model->getLikGaussian().getSigma2()
+                  : std::numeric_limits<double>::infinity();
+    const bool exact_degenerate = min_emd <= kEmdDedupFloor;
+    const bool imspe_informative =
+        !exact_degenerate &&
+        computeImspeAdmissionScore(obs.R, score, relative_gain) &&
+        score > sigma_n2;
+
+    if (!imspe_informative) {
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
-        log_man << "EMD dedup: rejected near-duplicate observation (min EMD "
-                << min_emd << " < " << emd_dedup_threshold_
-                << "); consecutive degenerate probes "
+        recordImspeQueryHistory(obs.R);
+        log_man << "IMSPE admission: rejected EMD-near observation (min EMD "
+                << min_emd << " < " << emd_dedup_threshold_ << ", score "
+                << score << ", noise " << sigma_n2 << ", relative gain "
+                << relative_gain << "); consecutive degenerate probes "
                 << consecutive_degenerate_probes_ << ".\n";
         return false;
     }
 
     all_obs.append(obs);
+    recordImspeQueryHistory(obs.R);
+    ++imspe_admitted_near_duplicate_observations_;
     consecutive_degenerate_probes_ = 0;
+    log_man << "IMSPE admission: accepted EMD-gray observation (min EMD "
+            << min_emd << " < " << emd_dedup_threshold_ << ", score "
+            << score << " > noise " << sigma_n2 << ", relative gain "
+            << relative_gain << ").\n";
     return true;
 }
 
@@ -1567,16 +1687,14 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
     if (!apply_emd_dedup) {
         // Structural companion probe (image 1): always appended.
         all_obs.append(obs);
-        notePhaseObservationAppend(true);
+        recordImspeQueryHistory(obs.R);
         return true;
     }
     // EMD dedup at the all_obs entry point: a near-duplicate row makes
     // the GP covariance singular and per-burst SCG diverge. Reject it
     // here so the dimer's own hyperparameter optimisation always runs
     // on an EMD-distinct training set.
-    const bool appended = appendObservationIfEmdDistinct(obs);
-    notePhaseObservationAppend(appended);
-    return appended;
+    return appendObservationIfInformative(obs);
 }
 
 void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
@@ -1734,16 +1852,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
-        if (shouldRefreshFixedTheta(reinitialize_hyperparameters)) {
-            refreshGPRModelFixedTheta();
-        } else {
-            gpr_model->setHyperparameters(
-                all_obs, atoms_config, reinitialize_hyperparameters,
-                reinitialize_hyperparameters, reinitialize_hyperparameters);
-            optimizeGPRModel();
-        }
-        next_phase_fixed_theta_refresh_ = false;
-        beginPhaseRefitTracking();
+        gpr_model->setHyperparameters(
+            all_obs, atoms_config, reinitialize_hyperparameters,
+            reinitialize_hyperparameters, reinitialize_hyperparameters);
+        optimizeGPRModel();
 
         if (divisor_stop_criteria_gpr > 0) {
             stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
@@ -1798,7 +1910,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                                                /*apply_emd_dedup=*/false);
             }
         }
-        finishPhaseRefitTracking();
         if (rotation_uninformative) {
             ++consecutive_uninformative_rotations_;
         } else {

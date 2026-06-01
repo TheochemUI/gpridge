@@ -472,19 +472,12 @@ TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_SetAndGetRoundtrip)
     EXPECT_EQ(dimer.getVarianceAcceptTauRelative(), 0.0);
 }
 
-TEST_F(DimerIntegrationTest, ImspeFixedThetaRefreshConfigRoundtrip)
+TEST_F(DimerIntegrationTest, ImspeAdmissionCountersDefaultToZero)
 {
     atmd::AtomicDimer dimer;
-    auto cfg = dimer.getVarianceGateConfig();
-    EXPECT_DOUBLE_EQ(cfg.imspe_refit_skip_relative_tol, 0.0);
     EXPECT_EQ(dimer.getImspeFixedThetaRefreshCalls(), 0);
-
-    cfg.imspe_refit_skip_relative_tol = 0.05;
-    dimer.setVarianceGateConfig(cfg);
-
-    EXPECT_DOUBLE_EQ(dimer.getVarianceGateConfig()
-                         .imspe_refit_skip_relative_tol,
-                     0.05);
+    EXPECT_EQ(dimer.getFixedThetaRefreshCalls(), 0);
+    EXPECT_EQ(dimer.getImspeAdmittedNearDuplicateObservations(), 0);
 }
 
 TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)

@@ -578,35 +578,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         growth_factor * gpr::coord::numPoints(opt_observation.R);
     auto start = std::chrono::steady_clock::now();
 
-    // Laplace-driven skip-SCG. A cached Hessian H at theta_MAP predicts the
-    // posterior shift under one new observation as delta = -H^{-1} g_new,
-    // where g_new is the augmented-set NLML gradient at theta_MAP. If
-    // ||delta||_M is below skip_scg_threshold, the observation does not move
-    // theta meaningfully and SCG reuses theta_MAP.
-    const double skip_scg_threshold = laplace_skip_scg_threshold_;
-    const bool has_posterior_hessian =
-        (laplace_posterior_ && laplace_posterior_->valid) ||
-        (slice_laplace_state_ && slice_laplace_state_->valid &&
-         slice_laplace_state_->hessian_chol_U.size() > 0);
-    if (skip_scg_threshold > 0.0 && has_posterior_hessian) {
-        const double shift_norm = computeLaplaceSkipScgShiftNorm(
-            opt_R_matrix, opt_R_indices, opt_energy_and_gradient);
-        if (std::isfinite(shift_norm) && shift_norm < skip_scg_threshold) {
-            if (report_level >= 1) {
-                log_man << "Laplace skip-SCG: ||H^-1 g_new||=" << shift_norm
-                        << " < " << skip_scg_threshold
-                        << "; reusing theta_MAP.\n";
-            }
-            if (scg_cond_scale != 1.0 && parameters_cf.size() > 0)
-                parameters_cf(0) += 2.0 * std::log(scg_cond_scale);
-            return parameters_cf;
-        }
-        if (report_level >= 1) {
-            log_man << "Laplace skip-SCG: ||H^-1 g_new||=" << shift_norm
-                    << " >= " << skip_scg_threshold << "; running SCG.\n";
-        }
-    }
-
     // Per-outer-iter training-kernel geometry handle. Built once here and
     // owned by a lexical objective holder so the inner-iter K assembly skips
     // dist_at + per-pair derivative recompute and applies theta to the
@@ -637,6 +608,37 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             const_cov_fun->setConstSigma2(scg_saved_const * inv_c2);
     }
 
+    // Objective-stationarity skip-SCG. A cached Hessian H at theta_MAP predicts
+    // the shift under the augmented observation set as delta = -H^{-1} g_new.
+    // The predicate is evaluated after fixed variance terms are transformed
+    // into the same conditioned target frame SCG uses.
+    const double skip_scg_threshold = laplace_skip_scg_threshold_;
+    if (skip_scg_threshold > 0.0) {
+        const double shift_norm = computeObjectiveStationarityShiftNorm(
+            opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+            parameters_cf);
+        if (std::isfinite(shift_norm) && shift_norm < skip_scg_threshold) {
+            if (report_level >= 1) {
+                log_man << "Objective skip-SCG: ||H^-1 g_new||="
+                        << shift_norm << " < " << skip_scg_threshold
+                        << "; refreshing posterior at fixed theta.\n";
+            }
+            failedOptimizer = false;
+            if (scg_cond_scale != 1.0) {
+                lik_gaussian->setSigma2(scg_saved_sigma2);
+                jitter_sigma2 = scg_saved_jitter;
+                if (const_cov_fun) const_cov_fun->setConstSigma2(scg_saved_const);
+            }
+            if (scg_cond_scale != 1.0 && parameters_cf.size() > 0)
+                parameters_cf(0) += 2.0 * std::log(scg_cond_scale);
+            return parameters_cf;
+        }
+        if (report_level >= 1 && std::isfinite(shift_norm)) {
+            log_man << "Objective skip-SCG: ||H^-1 g_new||=" << shift_norm
+                    << " >= " << skip_scg_threshold << "; running SCG.\n";
+        }
+    }
+
     if (training_geom_ready) {
         TrainingGeometryObjective geometry_objective{*this, training_geom};
         std::visit(
@@ -660,6 +662,14 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 failedOptimizer = _popt.failedOptim;
             },
             popt);
+    }
+
+    if (!failedOptimizer && skip_scg_threshold > 0.0) {
+        (void)cacheObjectiveStationarityHessian(
+            opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
+            parameters_cf);
+    } else if (failedOptimizer) {
+        invalidateObjectiveStationarityHessian();
     }
 
     // Restore the fixed variance terms to raw units (the GP uses them un-scaled;
@@ -780,23 +790,25 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  *
  * @param full_observation The complete set of observations.
  */
-double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
+double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
-    const Eigen::VectorXd& opt_y)
+    const Eigen::VectorXd& opt_y,
+    const Eigen::VectorXd& theta_reference)
 {
     if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (theta_reference.size() == 0) {
         return std::numeric_limits<double>::infinity();
     }
 
     // The predicate consumes the Mahalanobis shift norm
     //   sqrt(g_new^T H^{-1} g_new) = ||L^T g_new||_2
-    // where L L^T = H^{-1}. Two posterior caches can supply L: the
-    // delta-method INLA / standard Laplace path uses laplace_posterior_,
-    // while the laplace-slice + PSIS path stashes U_H with H = U_H^T U_H
-    // in slice_laplace_state_->hessian_chol_U. Reading either keeps the
-    // predicate live in whichever uncertainty mode the driver picked.
+    // where L L^T = H^{-1}. Laplace stores L directly; slice/PSIS and
+    // MAP/SCG store U with H = U^T U and solve U^T v = g_new.
     const Eigen::MatrixXd* L_posterior = nullptr;
     Eigen::MatrixXd L_from_slice;
+    const Eigen::MatrixXd* U_hessian = nullptr;
     if (laplace_posterior_ && laplace_posterior_->valid) {
         const Eigen::MatrixXd& L_p = laplace_posterior_->laplace.lScale();
         if (L_p.size() > 0) {
@@ -813,26 +825,97 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
                 Eigen::MatrixXd::Identity(U.rows(), U.cols()));
         L_posterior = &L_from_slice;
     }
-    if (L_posterior == nullptr) {
+    if (L_posterior == nullptr && objective_stationarity_hessian_valid_ &&
+        objective_stationarity_hessian_chol_U_.rows() == theta_reference.size()) {
+        U_hessian = &objective_stationarity_hessian_chol_U_;
+    }
+    if (L_posterior == nullptr && U_hessian == nullptr) {
         return std::numeric_limits<double>::infinity();
     }
-    const Eigen::MatrixXd& L = *L_posterior;
 
-    // Reuse current cov-func parameters (theta_MAP from the prior fit).
-    const Eigen::VectorXd theta_map = sexpat_cov_func->combineParameters();
     double energy_buf = 0.0;
-    Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_map.size());
+    Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
     EnergyAndGradient eg(energy_buf, grad_buf);
-    // evaluateEnergyAndGradient does setParameters(theta_map) internally,
-    // so the GP state is restored to theta_MAP on return.
-    evaluateEnergyAndGradient(theta_map, opt_R_matrix, opt_R_indices, opt_y,
-                              eg);
-    if (!std::isfinite(energy_buf) || grad_buf.size() != L.rows() ||
+    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
+                              opt_y, eg);
+    const Eigen::Index hdim =
+        L_posterior != nullptr ? L_posterior->rows() : U_hessian->rows();
+    if (!std::isfinite(energy_buf) || grad_buf.size() != hdim ||
         !grad_buf.allFinite()) {
         return std::numeric_limits<double>::infinity();
     }
-    const Eigen::VectorXd v = L.transpose() * grad_buf;
+
+    Eigen::VectorXd v;
+    if (L_posterior != nullptr) {
+        v = L_posterior->transpose() * grad_buf;
+    } else {
+        v = U_hessian->transpose()
+                .template triangularView<Eigen::Lower>()
+                .solve(grad_buf);
+    }
     return v.norm();
+}
+
+double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
+    const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
+    const Eigen::VectorXd& opt_y)
+{
+    const Eigen::VectorXd theta_reference =
+        sexpat_cov_func ? sexpat_cov_func->combineParameters()
+                        : Eigen::VectorXd{};
+    return computeObjectiveStationarityShiftNorm(
+        opt_R_matrix, opt_R_indices, opt_y, theta_reference);
+}
+
+bool GaussianProcessRegression::cacheObjectiveStationarityHessian(
+    const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
+    const Eigen::VectorXd& opt_y,
+    const Eigen::VectorXd& theta_reference)
+{
+    invalidateObjectiveStationarityHessian();
+    if (theta_reference.size() == 0) return false;
+
+    double energy_buf = 0.0;
+    Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
+    EnergyAndGradient eg(energy_buf, grad_buf);
+    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
+                              opt_y, eg);
+    if (!std::isfinite(energy_buf) || !grad_buf.allFinite()) return false;
+
+    Eigen::MatrixXd H;
+    if (!assembleExactHessian(opt_R_indices, opt_R_matrix, opt_y,
+                              static_cast<int>(theta_reference.size()), H)) {
+        return false;
+    }
+    if (H.rows() != theta_reference.size() || H.cols() != theta_reference.size()
+        || !H.allFinite()) {
+        return false;
+    }
+
+    H = 0.5 * (H + H.transpose().eval());
+    const double scale = std::max(1.0, H.cwiseAbs().maxCoeff());
+    Eigen::LLT<Eigen::MatrixXd> llt(H);
+    if (llt.info() != Eigen::Success) {
+        const double eps = std::numeric_limits<double>::epsilon();
+        bool factored = false;
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            Eigen::MatrixXd H_jittered = H;
+            const double jitter =
+                scale * std::sqrt(eps) * std::pow(10.0, attempt);
+            H_jittered.diagonal().array() += jitter;
+            llt.compute(H_jittered);
+            if (llt.info() == Eigen::Success) {
+                factored = true;
+                break;
+            }
+        }
+        if (!factored) return false;
+    }
+
+    objective_stationarity_hessian_chol_U_ = llt.matrixU();
+    objective_stationarity_hessian_valid_ =
+        objective_stationarity_hessian_chol_U_.rows() == theta_reference.size();
+    return objective_stationarity_hessian_valid_;
 }
 
 void GaussianProcessRegression::updateModelWithFullData(
@@ -920,6 +1003,7 @@ void GaussianProcessRegression::updateConfiguration(
     is_training_cov_matrix_evaluated = false;
     ++laplace_model_revision_;
     laplace_posterior_.reset();
+    invalidateObjectiveStationarityHessian();
 }
 
 void GaussianProcessRegression::optimizeFactorized(

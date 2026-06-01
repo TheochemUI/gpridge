@@ -263,13 +263,20 @@ public:
         return training_geometry_apply_calls_for_testing_;
     }
 
-    /// Compute the Laplace-driven skip-SCG predicate: ||H^{-1} g_new||_2
-    /// where H is the cached Hessian of NLML at the reference theta_MAP
-    /// (from laplace_posterior_->laplace) and g_new is the gradient of
-    /// NLML evaluated at theta_MAP on the augmented training set. Used
-    /// by performHyperparameterOptimization to skip the outer SCG call
-    /// when the shift is below the configured threshold. Returns +infinity
-    /// when no usable Laplace Hessian is cached.
+    /// Compute the cached objective-stationarity skip-SCG predicate:
+    /// sqrt(g_new^T H^{-1} g_new), where H is an observed-information
+    /// Hessian at the reference theta and g_new is the augmented-set
+    /// NLML gradient evaluated at that same theta. Laplace, slice/PSIS,
+    /// and MAP/SCG Hessian caches can supply H. Returns +infinity when no
+    /// usable Hessian cache is available.
+    [[nodiscard]] double computeObjectiveStationarityShiftNorm(
+        const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
+        const Eigen::VectorXd& opt_y,
+        const Eigen::VectorXd& theta_reference);
+
+    /// Compatibility wrapper for callers that use the previous Laplace
+    /// name. Uses the current covariance-function parameter vector as the
+    /// reference point.
     [[nodiscard]] double computeLaplaceSkipScgShiftNorm(
         const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
         const Eigen::VectorXd& opt_y);
@@ -439,6 +446,20 @@ public:
     [[nodiscard]] double getLaplaceSkipScgThreshold() const noexcept
     {
         return laplace_skip_scg_threshold_;
+    }
+
+    void setObjectiveStationaritySkipThreshold(double threshold) noexcept
+    {
+        laplace_skip_scg_threshold_ = threshold;
+    }
+    [[nodiscard]] double getObjectiveStationaritySkipThreshold() const noexcept
+    {
+        return laplace_skip_scg_threshold_;
+    }
+    [[nodiscard]] bool hasObjectiveStationarityHessianForTesting()
+        const noexcept
+    {
+        return objective_stationarity_hessian_valid_;
     }
 
     void setUseTrainingGeometryHandle(bool use) noexcept
@@ -1521,6 +1542,8 @@ private:
     bool profile_gradient_split_ = false;
     bool log_training_geometry_ = false;
     bool log_rank_block_cholesky_ = false;
+    Eigen::MatrixXd objective_stationarity_hessian_chol_U_;
+    bool objective_stationarity_hessian_valid_ = false;
     int scalapack_block_size_ = 0;
     int scalapack_nprow_ = 0;
     std::string cutlass_plugin_path_;
@@ -1543,6 +1566,15 @@ private:
     Eigen::VectorXd incremental_cholesky_signature_;
     bool incremental_cholesky_cache_valid_ = false;
     mutable std::size_t incremental_cholesky_updates_for_testing_ = 0;
+    void invalidateObjectiveStationarityHessian() noexcept
+    {
+        objective_stationarity_hessian_chol_U_.resize(0, 0);
+        objective_stationarity_hessian_valid_ = false;
+    }
+    [[nodiscard]] bool cacheObjectiveStationarityHessian(
+        const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
+        const Eigen::VectorXd& opt_y,
+        const Eigen::VectorXd& theta_reference);
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;

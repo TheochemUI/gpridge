@@ -293,8 +293,7 @@ struct CliArgs {
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
-    double imspe_refit_skip_relative_tol =
-        0.0;  // --imspe-refit-skip-relative-tol
+    double theta_shift_skip_tol = 0.0;  // --theta-shift-skip-tol
     // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
     // ChemPhysChem, arxiv 2510.06030 -- the published method for this
     // repo). Default true: production runs cap n_obs at Msub <= 30 via
@@ -377,10 +376,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0 &&
                  i + 1 < argc)
             args.variance_accept_tau_relative = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i],
-                             "--imspe-refit-skip-relative-tol") == 0 &&
+        else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0 &&
                  i + 1 < argc)
-            args.imspe_refit_skip_relative_tol = std::atof(argv[++i]);
+            args.theta_shift_skip_tol = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             args.use_prune =
@@ -521,6 +519,10 @@ int main(int argc, char** argv)
         if (cli.use_hssvd) atomic_dimer.getGPRModel()->setHssvdBackend(true);
         if (cli.disable_output_norm)
             atomic_dimer.getGPRModel()->setDisableOutputNormalization(true);
+        if (cli.theta_shift_skip_tol > 0.0) {
+            atomic_dimer.getGPRModel()->setObjectiveStationaritySkipThreshold(
+                cli.theta_shift_skip_tol);
+        }
     }
 
     // Variance-gated acquisition threshold. Opt-in: zero / sentinel
@@ -564,13 +566,6 @@ int main(int argc, char** argv)
         // relative explicitly.
         atomic_dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
-    if (cli.imspe_refit_skip_relative_tol > 0.0) {
-        auto vg = atomic_dimer.getVarianceGateConfig();
-        vg.imspe_refit_skip_relative_tol =
-            cli.imspe_refit_skip_relative_tol;
-        atomic_dimer.setVarianceGateConfig(vg);
-    }
-
     if (cli.pos_file) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
