@@ -398,6 +398,41 @@ TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
         /*ci_candidate_variance=*/0.08));
 }
 
+TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.unc_convergence = 0.05;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
+                         cfg, /*signal_variance=*/1.0),
+                     0.05);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
+                         cfg, /*signal_variance=*/200.0),
+                     10.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
+                         cfg, /*signal_variance=*/0.0),
+                     0.05);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
+                         cfg, std::numeric_limits<double>::quiet_NaN()),
+                     0.05);
+}
+
+TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.phase1_min_iter = 10;
+    cfg.ci_activation_factor = 0.2;
+    cfg.unc_convergence = 0.05;
+
+    EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        /*ci_candidate_variance=*/0.08, /*signal_variance=*/200.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        /*ci_candidate_variance=*/12.0, /*signal_variance=*/200.0));
+}
+
 TEST(GPNEBTest, InitialForceBaselineDoesNotGrowOnLaterExcursions)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::updateInitialForceBaseline(
