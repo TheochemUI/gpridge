@@ -976,7 +976,7 @@ TEST_CASE("StableBasisND: kernel eigenspace gives HS-SVD prediction weights",
     const Eigen::VectorXd p = sb.posteriorMeanReducedCoeffs(y, sigma2);
     const Eigen::VectorXd stable_weights =
         sb.leftSingularVectors() *
-        (p.array() / sb.singularValues().array()).matrix();
+        (p.array() / sb.singularValues().array().square()).matrix();
     const Eigen::VectorXd mu = K * stable_weights;
 
     const double alpha_err = (alpha - alpha_ref).cwiseAbs().maxCoeff();

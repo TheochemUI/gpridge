@@ -8,6 +8,7 @@
 
 #include "StableBasis.h"
 
+#include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <Eigen/SVD>
 
@@ -316,6 +317,52 @@ int StableBasisND::capMaxDegreeByModeCount(int dim, int requested_degree,
            gradedModeCountExceedsLimit(dim, degree, mode_limit))
         --degree;
     return degree;
+}
+
+void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
+                                    double sv_rtol, double sv_abs_tol)
+{
+    dim_ = 0;
+    M_ = static_cast<int>(kernel.rows());
+    max_degree_ = 0;
+    gradient_enhanced_ = true;
+    affine_full_dim_ = 0;
+    midx_.resize(0, 0);
+    sqrt_lam_.resize(0);
+    W_.resize(0, 0);
+    A_train_.resize(0, 0);
+
+    if (kernel.rows() == 0 || kernel.rows() != kernel.cols()) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return;
+    }
+
+    const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return;
+    }
+
+    const Eigen::VectorXd evals_asc = es.eigenvalues();
+    const Eigen::MatrixXd evecs_asc = es.eigenvectors();
+    const Eigen::Index n = evals_asc.size();
+    Eigen::VectorXd S(n);
+    Eigen::MatrixXd U(kernel.rows(), n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const Eigen::Index src = n - 1 - i;
+        S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
+        U.col(i) = evecs_asc.col(src);
+    }
+
+    rank_ = static_cast<int>(keptSingularRank(S, singularCutoff(S, sv_rtol,
+                                                                sv_abs_tol)));
+    Sr_ = S.head(rank_);
+    Psi_ = U.leftCols(rank_);
 }
 
 Eigen::MatrixXd StableBasisND::affineSpanBasis(
