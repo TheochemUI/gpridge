@@ -147,6 +147,23 @@ public:
                               double sv_rtol = 1e-13, int sketch_size = 0,
                               int n_power_iter = 2, double mode_prune_rtol = 0.0);
 
+    // Factorize a high-dimensional descriptor kernel whose training descriptors
+    // lie in a low-dimensional affine span. U is the coordinate matrix in that
+    // span (M x r). jac_tangent[i] is B^T dq_i/dx and jac_normal[i] is
+    // (I-BB^T)dq_i/dx in the original descriptor coordinates. The design uses
+    // the r-dimensional Mercer tensor basis for the affine span plus explicit
+    // first normal-derivative columns, preserving the full descriptor-space
+    // Gaussian energy/force covariance without enumerating a d-dimensional
+    // tensor product.
+    void factorizeGPCartesianAffine(
+        const Eigen::MatrixXd& U, const Eigen::VectorXd& eps, double alpha,
+        double overall_scale, int max_degree,
+        const std::vector<Eigen::MatrixXd>& jac_tangent,
+        const std::vector<Eigen::MatrixXd>& jac_normal,
+        bool component_major = false, double sv_rtol = 1e-13,
+        int sketch_size = 0, int n_power_iter = 2,
+        double mode_prune_rtol = 0.0);
+
 #ifdef GPR_LINALG_SCALAPACK
     // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
     // builds ONLY the contiguous block of Mercer mode-columns it owns
@@ -218,6 +235,16 @@ public:
     //   var(x*) = k(x*,x*) - k*(x*)^T (K + sigma2 I)^{-1} k*(x*).
     Eigen::VectorXd posteriorVarianceEnergy(const Eigen::MatrixXd& Xstar,
                                             double sigma2) const;
+    Eigen::VectorXd predictEnergyAffine(const Eigen::MatrixXd& Ustar,
+                                        const Eigen::MatrixXd& residuals,
+                                        const Eigen::VectorXd& b) const;
+    Eigen::MatrixXd predictGradientAffine(const Eigen::MatrixXd& Ustar,
+                                          const Eigen::MatrixXd& residuals,
+                                          const Eigen::MatrixXd& basis,
+                                          const Eigen::VectorXd& b) const;
+    Eigen::VectorXd posteriorVarianceEnergyAffine(
+        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
+        double sigma2) const;
 
     // Aurentz-Trefethen standardChop ("Chopping a Chebyshev series",
     // doi:10.1145/2998442): given a decaying coefficient magnitude
@@ -316,6 +343,8 @@ private:
     Eigen::MatrixXd Psi_;     // A_full W, nobs x rank (= U[:, kept])
     Eigen::VectorXd Sr_;      // retained singular values of A_full, length rank
     Eigen::MatrixXd A_train_;  // training design A_full, nobs x N (for k*)
+    Eigen::Index affine_full_dim_ = 0;
+    double overall_scale_ = 1.0;
 };
 
 }  // namespace gpr
