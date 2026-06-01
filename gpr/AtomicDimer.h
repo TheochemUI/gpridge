@@ -922,6 +922,13 @@ private:
     // consecutive_degenerate_probes_.
     bool appendObservationIfEmdDistinct(const gpr::Observation& obs);
 
+    [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept
+    {
+        return alignment_abort_tol_ > 0.0 &&
+               consecutive_degenerate_probes_ >=
+                   kMaxConsecutiveDegenerateProbes;
+    }
+
     // Auxiliary counter
     gpr::Index_t file_counter = 0;
     gpr::EnergySurfaceOutputInfo debug_output_info;

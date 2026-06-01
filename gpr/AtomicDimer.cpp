@@ -1625,8 +1625,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // is a Skipped-equivalent termination, alongside the alignment
         // and positive-curvature handback criteria; the OCI-NEB
         // controller restores the pre-burst CI position.
-        if (consecutive_degenerate_probes_ >=
-            kMaxConsecutiveDegenerateProbes) {
+        if (shouldAbortDegenerateProbeBurst()) {
             log_man << "Degenerate-probe handback: " << consecutive_degenerate_probes_
                     << " consecutive EMD near-duplicate probes after "
                     << outer_iter + 1
