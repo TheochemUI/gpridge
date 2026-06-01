@@ -49,6 +49,8 @@ mkdir -p "$(dirname "$LOG")" "$(dirname "$JSON")"
 # the main repo's tree and snakemake's output-existence check fails.
 LOG="$(readlink -f "$LOG")"
 JSON="$(readlink -f "$JSON")"
+RUN_WORK_DIR="$(dirname "$JSON")/work"
+mkdir -p "$RUN_WORK_DIR"
 
 # Resolve pixi: snakemake's slurm executor strips the parent shell PATH, so
 # pixi may not be on PATH inside the sbatch job. Fall back to the canonical
@@ -210,7 +212,9 @@ START_NS=$(date +%s%N)
 # slurm's wall-time kill us instead, this script is sbatch-wrapped.
 set +e
 export PIXI PIXI_MANIFEST PIXI_ENV RANKS BIN SYS_ARGS CFG_FLAGS LOG DIAG_LOG
+export RUN_WORK_DIR
 setsid bash -c '
+    cd "$RUN_WORK_DIR"
     "$PIXI" run --manifest-path "$PIXI_MANIFEST" -e "$PIXI_ENV" bash -c "
         OMPI_MCA_btl='\''^ofi'\'' mpirun -np $RANKS \
             -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
