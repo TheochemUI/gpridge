@@ -35,4 +35,5 @@ def test_dimer_imspe_admission_is_separate_from_retrain_skip():
     assert "appendObservationIfInformative" in dimer_cpp
     assert "getImspeAdmittedNearDuplicateObservations" in dimer_h
     assert "computeImspeAdmissionScore" in dimer_cpp
+    assert "davidson_cap" in dimer_cpp
     assert "next_phase_fixed_theta_refresh_" not in dimer_h
