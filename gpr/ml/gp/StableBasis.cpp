@@ -185,9 +185,10 @@ Eigen::MatrixXi gradedMultiIndices(int dim, int max_degree)
 Eigen::Index StableBasisND::standardChop(const Eigen::VectorXd& coeffs,
                                          double tol)
 {
-    // Faithful port of Chebfun standardChop.m (Aurentz-Trefethen 2015). Indices
-    // kept 1-based to match the paper; returns the count of leading entries to
-    // retain (== coeffs.size() if "not happy", i.e. no plateau found).
+    // Port of the Aurentz-Trefethen standardChop algorithm
+    // (doi:10.1145/2998442). Indices are kept 1-based to match the paper;
+    // returns the count of leading entries to retain, or coeffs.size() when no
+    // plateau is found.
     const int n = static_cast<int>(coeffs.size());
     if (tol >= 1.0) return 1;
     if (n < 17) return n;
