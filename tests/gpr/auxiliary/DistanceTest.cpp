@@ -8,6 +8,7 @@
 
 #include "DistanceTest.h"
 
+#include <limits>
 #include <set>
 #include <vector>
 
@@ -701,6 +702,41 @@ TEST_F(DistanceTest, EmdFailsRotationInvariance)
     EXPECT_NEAR(dist(0, 0), std::sqrt(2.0) / 2.0, 1e-9);
     EXPECT_FALSE(std::abs(dist(0, 0)) < 1e-9)
         << "Metric should NOT be rotation invariant";
+}
+
+TEST_F(DistanceTest, AssignmentReturnsInfinityForNonfiniteCost)
+{
+    Eigen::MatrixXd cost_matrix(2, 2);
+    cost_matrix << 0.0, 1.0, std::numeric_limits<double>::infinity(), 2.0;
+
+    const double min_cost = aux::solve_assignment_problem(cost_matrix);
+
+    EXPECT_TRUE(std::isinf(min_cost));
+    EXPECT_GT(min_cost, 0.0);
+}
+
+TEST_F(DistanceTest, EmdReturnsInfinityForNonfiniteCoordinate)
+{
+    gpr::Coord x1, x2;
+    x1.resize(1, 3 * 2);
+    x2.resize(1, 3 * 2);
+
+    gpr::coord::set(x1, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(x1, 0, 1, {1.0, 0.0, 0.0});
+    gpr::coord::set(x2, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(x2, 0, 1,
+                    {std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0});
+
+    AtomsConfiguration local_conf;
+    setup_local_conf(local_conf, 2, {0, 0});
+
+    gpr::FieldMatrixd dist;
+    distance.dist_emd(x1, x2, local_conf, dist);
+
+    ASSERT_EQ(dist.rows(), 1);
+    ASSERT_EQ(dist.cols(), 1);
+    EXPECT_TRUE(std::isinf(dist(0, 0)));
+    EXPECT_GT(dist(0, 0), 0.0);
 }
 
 #ifdef USE_HIGHS
