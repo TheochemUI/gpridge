@@ -203,6 +203,12 @@ bool AtomicDimerTest::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     return dimer.maybeSkipAccurateViaVariance(obs);
 }
 
+gpr::Coord AtomicDimerTest::lowestModeFromGradientJacobian(
+    const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const
+{
+    return dimer.lowestModeFromGradientJacobian(gradient_jacobian, R);
+}
+
 double AtomicDimerTest::performRotationAndTranslationWithGPR(
     const double stop_dimer_gp, gpr::Observation& middle_point,
     gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -802,6 +808,49 @@ TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
     ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
     EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+}
+
+TEST_F(AtomicDimerTest, LowestModeSelectionEscapesStationaryHigherMode)
+{
+    gpr::FieldMatrixd gradient_jacobian(3, 3);
+    gradient_jacobian.setZero();
+    gradient_jacobian(0, 0) = -2.0;
+    gradient_jacobian(1, 1) = 1.0;
+    gradient_jacobian(2, 2) = 4.0;
+
+    gpr::Coord mode = lowestModeFromGradientJacobian(gradient_jacobian, {});
+
+    gpr::Coord expected(1, 3);
+    expected << 1.0, 0.0, 0.0;
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), 3);
+    EXPECT_NEAR(std::abs(gpr::field::flatDot(mode, expected)), 1.0, 1e-12);
+}
+
+TEST_F(AtomicDimerTest, LowestModeSelectionProjectsRigidBodyModes)
+{
+    gpr::Coord R(1, 6);
+    R << 0.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+
+    Eigen::VectorXd translation_x(6);
+    translation_x << 1.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    translation_x.normalize();
+
+    Eigen::VectorXd stretch_z(6);
+    stretch_z << 0.0, 0.0, -1.0, 0.0, 0.0, 1.0;
+    stretch_z.normalize();
+
+    gpr::FieldMatrixd gradient_jacobian =
+        -10.0 * (translation_x * translation_x.transpose()) -
+        (stretch_z * stretch_z.transpose());
+
+    gpr::Coord mode = lowestModeFromGradientJacobian(gradient_jacobian, R);
+
+    gpr::Coord expected(1, 6);
+    expected = stretch_z.transpose();
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), 6);
+    EXPECT_NEAR(std::abs(gpr::field::flatDot(mode, expected)), 1.0, 1e-12);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
