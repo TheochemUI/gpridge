@@ -16,6 +16,7 @@
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -454,6 +455,17 @@ TEST_CASE("StableBasisND: Mercer mode pruning matches the full build",
     CHECK(pruned.rank() == full.rank());          // retained rank unchanged
     CHECK(kerr < 1e-8);
     CHECK(aerr < 1e-7);
+}
+
+TEST_CASE("StableBasisND: graded tensor mode count rejects impossible expansions",
+          "[hssvd][prune]")
+{
+    const Eigen::Index matrix_index_limit = std::numeric_limits<int>::max();
+
+    CHECK_FALSE(gpr::StableBasisND::gradedModeCountExceedsLimit(
+        /*dim=*/3, /*max_degree=*/24, matrix_index_limit));
+    CHECK(gpr::StableBasisND::gradedModeCountExceedsLimit(
+        /*dim=*/91, /*max_degree=*/24, matrix_index_limit));
 }
 
 // Golden values captured at commit 47c88ac7 (Psi=matrixU + gradient AXPY).
