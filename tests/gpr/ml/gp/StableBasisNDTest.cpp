@@ -10,10 +10,12 @@
 
 #include "gpr/ml/gp/StableBasis.h"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <cstdio>
 #include <random>
 #include <vector>
 
@@ -363,4 +365,57 @@ TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
     CHECK(kerr < 1e-8);
     CHECK(aerr < 1e-7);
     CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
+}
+
+// Golden values captured at commit 5f4f3433 (Psi=matrixU).
+#define GOLDEN_RANK 39
+#define GOLDEN_ALPHA_N 1.0
+#define GOLDEN_P_N 1.0
+#define GOLDEN_MU0 1.0
+#define GOLDEN_MU1 1.0
+#define GOLDEN_G00 1.0
+
+// Golden-master regression lock for the full HS-SVD pipeline (factorizeGPCartesian
+// -> solveNoisy -> posteriorMeanReducedCoeffs -> predictEnergy/Gradient) on a
+// FIXED deterministic input. Any change to the basis, SVD path, or coeff math
+// that perturbs the numeric output beyond float round-off trips this. Golden
+// values captured at commit 5f4f3433 (Psi=matrixU). The GOLDEN: line prints the
+// live values to ease re-baselining when an intended change shifts them.
+TEST_CASE("StableBasisND: GOLDEN MASTER full pipeline (regression lock)",
+          "[hssvd][golden]")
+{
+    const int n = 16, d = 3;
+    std::mt19937 rng(42);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd X(n, d);
+    for (int i = 0; i < n; ++i)
+        for (int k = 0; k < d; ++k) X(i, k) = nd(rng);
+    const std::vector<Eigen::MatrixXd> jac(n,
+                                           Eigen::MatrixXd::Identity(d, d));
+    const Eigen::VectorXd eps = Eigen::VectorXd::Constant(d, 1.0);
+    const double magn = 1.7, sigma2 = 1e-7;
+    Eigen::VectorXd y(n * (1 + d));
+    for (Eigen::Index i = 0; i < y.size(); ++i) y(i) = nd(rng);
+    Eigen::MatrixXd Xq(2, d);
+    Xq << 0.1, -0.2, 0.3, -0.4, 0.5, -0.6;
+
+    gpr::StableBasisND sb;
+    sb.factorizeGPCartesian(X, eps, 1.0, magn, 24, jac, true, 1e-13);
+    const Eigen::VectorXd alpha = sb.solveNoisy(y, sigma2);
+    const Eigen::VectorXd p = sb.posteriorMeanReducedCoeffs(y, sigma2);
+    const Eigen::VectorXd mu = sb.predictEnergy(Xq, p);
+    const Eigen::MatrixXd gr = sb.predictGradient(Xq, p);
+
+    std::printf("GOLDEN: rank=%d cond=%.6f alphaN=%.8e pN=%.8e mu0=%.8e "
+                "mu1=%.8e g00=%.8e\n",
+                sb.rank(), sb.conditionNumber(), alpha.norm(), p.norm(), mu(0),
+                mu(1), gr(0, 0));
+
+    CHECK(sb.rank() == GOLDEN_RANK);
+    CHECK(sb.conditionNumber() == Catch::Approx(1.0).margin(1e-4));
+    CHECK(alpha.norm() == Catch::Approx(GOLDEN_ALPHA_N).epsilon(1e-6));
+    CHECK(p.norm() == Catch::Approx(GOLDEN_P_N).epsilon(1e-6));
+    CHECK(mu(0) == Catch::Approx(GOLDEN_MU0).epsilon(1e-6));
+    CHECK(mu(1) == Catch::Approx(GOLDEN_MU1).epsilon(1e-6));
+    CHECK(gr(0, 0) == Catch::Approx(GOLDEN_G00).epsilon(1e-6));
 }
