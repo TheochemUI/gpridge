@@ -187,7 +187,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return false;
     }
     const int affine_rank_int = static_cast<int>(feature_basis.cols());
-    const int hssvd_max_degree = StableBasisND::autoMaxDegree(
+    const int requested_hssvd_max_degree = StableBasisND::autoMaxDegree(
         eps, /*alpha=*/1.0, affine_rank_int, hssvd_kernel_target_rel_tol,
         hssvd_degree_cap);
     const Eigen::Index matrix_entry_limit =
@@ -196,6 +196,22 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const Eigen::Index augmented_blocks = dfeat + 1;
     const Eigen::Index mode_entry_limit =
         augmented_blocks > 0 ? matrix_entry_limit / augmented_blocks : 0;
+    constexpr Eigen::Index hssvd_affine_augmented_column_budget = 8192;
+    const Eigen::Index budget_mode_limit =
+        hssvd_affine_augmented_column_budget / augmented_blocks;
+    const Eigen::Index mode_limit =
+        std::max<Eigen::Index>(1, std::min(mode_entry_limit, budget_mode_limit));
+    const int hssvd_max_degree = StableBasisND::capMaxDegreeByModeCount(
+        affine_rank_int, requested_hssvd_max_degree, mode_limit);
+    if (hssvd_max_degree <= 0) {
+        if (report_level >= 2) {
+            log_man << "HS-SVD stable basis: skipped features=" << dfeat
+                    << " affine_rank=" << feature_basis.cols()
+                    << " because the augmented affine design has no "
+                       "representable Mercer modes under the column budget.\n";
+        }
+        return false;
+    }
     if (StableBasisND::gradedModeCountExceedsLimit(
             affine_rank_int, hssvd_max_degree, mode_entry_limit)) {
         if (report_level >= 2) {
@@ -210,7 +226,9 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: factorize start magnSigma2=" << magn
-                << " max_degree=" << hssvd_max_degree << ".\n";
+                << " max_degree=" << hssvd_max_degree
+                << " requested_degree=" << requested_hssvd_max_degree
+                << " mode_limit=" << mode_limit << ".\n";
     }
     hssvd_basis_.factorizeGPCartesianAffine(
         U, eps, /*alpha=*/1.0, magn, hssvd_max_degree, jac_tangent, jac_normal,

@@ -288,6 +288,18 @@ bool StableBasisND::gradedModeCountExceedsLimit(int dim, int max_degree,
     return count > cap;
 }
 
+int StableBasisND::capMaxDegreeByModeCount(int dim, int requested_degree,
+                                           Eigen::Index mode_limit)
+{
+    if (requested_degree <= 0) return 0;
+    if (mode_limit <= 0) return 0;
+    int degree = requested_degree;
+    while (degree > 0 &&
+           gradedModeCountExceedsLimit(dim, degree, mode_limit))
+        --degree;
+    return degree;
+}
+
 Eigen::MatrixXd StableBasisND::affineSpanBasis(
     const Eigen::MatrixXd& centered_X)
 {
