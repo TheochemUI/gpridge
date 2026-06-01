@@ -190,17 +190,15 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const int requested_hssvd_max_degree = StableBasisND::autoMaxDegree(
         eps, /*alpha=*/1.0, affine_rank_int, hssvd_kernel_target_rel_tol,
         hssvd_degree_cap);
+    const Eigen::Index nobs_hssvd = x.rows();
     const Eigen::Index matrix_entry_limit =
-        x.rows() > 0 ? std::numeric_limits<int>::max() / x.rows()
-                     : std::numeric_limits<int>::max();
+        nobs_hssvd > 0 ? std::numeric_limits<int>::max() / nobs_hssvd
+                       : std::numeric_limits<int>::max();
     const Eigen::Index augmented_blocks = dfeat + 1;
     const Eigen::Index mode_entry_limit =
         augmented_blocks > 0 ? matrix_entry_limit / augmented_blocks : 0;
-    constexpr Eigen::Index hssvd_affine_augmented_column_budget = 8192;
-    const Eigen::Index budget_mode_limit =
-        hssvd_affine_augmented_column_budget / augmented_blocks;
     const Eigen::Index mode_limit =
-        std::max<Eigen::Index>(1, std::min(mode_entry_limit, budget_mode_limit));
+        std::max<Eigen::Index>(1, std::min(mode_entry_limit, nobs_hssvd));
     const int hssvd_max_degree = StableBasisND::capMaxDegreeByModeCount(
         affine_rank_int, requested_hssvd_max_degree, mode_limit);
     if (hssvd_max_degree <= 0) {
@@ -224,16 +222,34 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return false;
     }
 
+    const double total_sigma2 =
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    const double posterior_shrinkage_tol = hssvd_kernel_target_rel_tol;
+    const double hssvd_sv_abs_tol =
+        (total_sigma2 > 0.0 && posterior_shrinkage_tol > 0.0 &&
+         posterior_shrinkage_tol < 1.0)
+            ? std::sqrt(total_sigma2 * posterior_shrinkage_tol /
+                        (1.0 - posterior_shrinkage_tol))
+            : 0.0;
+    const int hssvd_initial_sketch =
+        (nobs_hssvd > 1)
+            ? static_cast<int>(std::min<Eigen::Index>(
+                  (nobs_hssvd + 1) / 2, std::numeric_limits<int>::max()))
+            : 0;
+
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: factorize start magnSigma2=" << magn
                 << " max_degree=" << hssvd_max_degree
                 << " requested_degree=" << requested_hssvd_max_degree
-                << " mode_limit=" << mode_limit << ".\n";
+                << " mode_limit=" << mode_limit
+                << " sv_abs_tol=" << hssvd_sv_abs_tol
+                << " sketch=" << hssvd_initial_sketch << ".\n";
     }
     hssvd_basis_.factorizeGPCartesianAffine(
         U, eps, /*alpha=*/1.0, magn, hssvd_max_degree, jac_tangent, jac_normal,
-        /*component_major=*/true, /*sv_rtol=*/1e-13, /*sketch_size=*/0,
-        /*n_power_iter=*/2, /*mode_prune_rtol=*/1e-13);
+        /*component_major=*/true, /*sv_rtol=*/1e-13,
+        /*sketch_size=*/hssvd_initial_sketch, /*n_power_iter=*/2,
+        /*mode_prune_rtol=*/1e-13, hssvd_sv_abs_tol);
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: factorize done rank="
                 << hssvd_basis_.rank() << " basis=" << hssvd_basis_.numBasis()

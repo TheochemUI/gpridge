@@ -886,6 +886,66 @@ TEST_CASE("StableBasisND: degree cap respects augmented affine mode budget",
               /*dim=*/3, /*requested_degree=*/33, /*mode_limit=*/84) == 6);
     CHECK(gpr::StableBasisND::capMaxDegreeByModeCount(
               /*dim=*/2, /*requested_degree=*/33, /*mode_limit=*/595) == 33);
+    CHECK(gpr::StableBasisND::capMaxDegreeByModeCount(
+              /*dim=*/31, /*requested_degree=*/33, /*mode_limit=*/1419) == 2);
+}
+
+TEST_CASE("StableBasisND: affine randomized SVD matches deterministic solve",
+          "[hssvd][affine][randomized]")
+{
+    Eigen::MatrixXd X(5, 4);
+    X << -1.0, 0.2, 0.1, -0.4,
+          -0.4, 0.1, 0.3, -0.2,
+           0.2, 0.0, 0.5, 0.1,
+           0.7, -0.1, 0.7, 0.2,
+           1.1, -0.2, 0.9, 0.5;
+    const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+    Eigen::MatrixXd coords;
+    Eigen::MatrixXd residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
+
+    std::vector<Eigen::MatrixXd> jac(X.rows());
+    for (Eigen::Index i = 0; i < X.rows(); ++i) {
+        jac[static_cast<std::size_t>(i)].resize(4, 3);
+        jac[static_cast<std::size_t>(i)] <<
+            0.2 + 0.03 * i, -0.1, 0.4,
+            -0.3, 0.5 + 0.02 * i, 0.1,
+            0.6, -0.2, -0.4 + 0.01 * i,
+            -0.1, 0.3, 0.2 + 0.04 * i;
+    }
+    std::vector<Eigen::MatrixXd> jac_tangent(jac.size()), jac_normal(jac.size());
+    for (std::size_t i = 0; i < jac.size(); ++i) {
+        jac_tangent[i] = basis.transpose() * jac[i];
+        jac_normal[i] = jac[i] - basis * jac_tangent[i];
+    }
+
+    gpr::StableBasisND det;
+    det.factorizeGPCartesianAffine(
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA,
+        /*overall_scale=*/1.4, /*max_degree=*/4, jac_tangent, jac_normal,
+        /*component_major=*/false, /*sv_rtol=*/1e-13, /*sketch_size=*/0,
+        /*n_power_iter=*/2, /*mode_prune_rtol=*/1e-13);
+
+    gpr::StableBasisND rnd;
+    rnd.factorizeGPCartesianAffine(
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA,
+        /*overall_scale=*/1.4, /*max_degree=*/4, jac_tangent, jac_normal,
+        /*component_major=*/false, /*sv_rtol=*/1e-13, /*sketch_size=*/4,
+        /*n_power_iter=*/2, /*mode_prune_rtol=*/1e-13);
+
+    Eigen::VectorXd y(det.numObs());
+    for (Eigen::Index i = 0; i < y.size(); ++i)
+        y(i) = std::cos(0.21 * static_cast<double>(i + 1));
+    const double sigma2 = 1e-6;
+    const Eigen::VectorXd alpha_det = det.solveNoisy(y, sigma2);
+    const Eigen::VectorXd alpha_rnd = rnd.solveNoisy(y, sigma2);
+    const double rel =
+        (alpha_rnd - alpha_det).norm() / (alpha_det.norm() + 1e-300);
+    INFO("det rank=" << det.rank() << " rnd rank=" << rnd.rank()
+                     << " rel=" << rel);
+    CHECK(rnd.rank() == det.rank());
+    CHECK(rel < 1e-8);
 }
 
 // Golden values captured at commit 47c88ac7 (Psi=matrixU + gradient AXPY).
