@@ -10,15 +10,15 @@
 # PRODUCTION SexpatCF gradient-enhanced kernel exactly -- the correctness pivot
 # that gates routing the GP solve through the eigen-form (#87). Two claims:
 #
-#   (1) Kernel-form equivalence. SexpatCF assembles (SexpatCF.cpp:297)
-#         C = magnSigma2 * exp(-0.5 * sum_k (1/l_k^2) (q_k - q'_k)^2),
+#   (1) Kernel-form equivalence. SexpatCF assembles
+#         C = magnSigma2 * exp(-0.5 * sum_k (2/l_k^2) (q_k - q'_k)^2),
 #       a squared-exponential over the inverse-distance descriptors q with a
 #       per-pairtype length scale l_k. The StableBasis Mercer kernel is
 #         K = magnSigma2 * prod_k exp(-eps_k^2 (q_k - q'_k)^2).
-#       With eps_k = 1/(sqrt(2) l_k) these are IDENTICAL. The SexpatCF "sum over
-#       pairtypes in the exponent" is exactly the separable tensor product
-#       (exp of a sum = product of exps), so the Mercer eigen-pair applies with
-#       no deviation -- there is no per-pairtype-summation mismatch.
+#       With eps_k = 1/l_k these are IDENTICAL. The SexpatCF "sum over pairtypes
+#       in the exponent" is exactly the separable tensor product (exp of a sum =
+#       product of exps), so the Mercer eigen-pair applies with no deviation --
+#       there is no per-pairtype-summation mismatch.
 #
 #   (2) Cartesian-force block = Jacobian-contracted descriptor-gradient block.
 #       The GP observes CARTESIAN forces, not descriptor gradients. With the
@@ -36,11 +36,11 @@ import sympy as sp
 
 print("=== (1) kernel-form equivalence: SexpatCF == magnSigma2 * separable SE ===")
 l, magn, q, qp = sp.symbols("l magnSigma2 q q_prime", positive=True)
-K_sexpat = magn * sp.exp(-sp.Rational(1, 2) * (q - qp) ** 2 / l**2)
-eps = 1 / (sp.sqrt(2) * l)
+K_sexpat = magn * sp.exp(-sp.Rational(1, 2) * 2 * (q - qp) ** 2 / l**2)
+eps = 1 / l
 K_mercer = magn * sp.exp(-(eps**2) * (q - qp) ** 2)
 ok1 = sp.simplify(K_sexpat - K_mercer) == 0
-print(f"  eps_k = 1/(sqrt(2) l_k): SexpatCF == Mercer  ->  {ok1}")
+print(f"  eps_k = 1/l_k: SexpatCF == Mercer  ->  {ok1}")
 
 print("=== (2) Cartesian-force blocks = Jacobian-contracted descriptor blocks ===")
 # Two inverse-distance descriptors sharing a Cartesian coordinate (toy but

@@ -106,7 +106,7 @@ public:
     // observations are CARTESIAN forces, not descriptor-space gradients. The
     // separable SE kernel K = overall_scale * prod_k exp(-eps_k^2 (q_k-q'_k)^2)
     // over the inverse-distance descriptors q matches SexpatCF exactly
-    // (eps_k = 1/(sqrt(2) l_pairtype(k)), overall_scale = magnSigma2; proven in
+    // (eps_k = 1/l_pairtype(k), overall_scale = magnSigma2; proven in
     // scripts/derive_hssvd_sexpat_equiv.py). The energy design row is
     // Phi(q_i) diag(sqrt(lambda)); a Cartesian-force row (config i, component c)
     // is the descriptor-gradient feature contracted with the descriptor
@@ -322,6 +322,9 @@ private:
     // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
     void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
                   std::vector<Eigen::MatrixXd>& A_g) const;
+    void designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
+                              const Eigen::MatrixXd& residuals,
+                              Eigen::MatrixXd& A_E) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.
