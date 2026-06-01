@@ -948,6 +948,46 @@ TEST_CASE("StableBasisND: affine randomized SVD matches deterministic solve",
     CHECK(rel < 1e-8);
 }
 
+TEST_CASE("StableBasisND: kernel eigenspace gives HS-SVD prediction weights",
+          "[hssvd][dual]")
+{
+    std::mt19937 rng(7);
+    const Eigen::MatrixXd X = jitteredGrid(3, -1.2, 1.1, 0.05, rng);
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    const Eigen::MatrixXd K = directKernelFull(X);
+    const double sigma2 = 1e-5;
+    Eigen::MatrixXd Kreg = K;
+    Kreg.diagonal().array() += sigma2;
+    const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+    const Eigen::VectorXd alpha_ref = ldlt.solve(y);
+    const Eigen::VectorXd mu_ref = K * alpha_ref;
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    const Eigen::VectorXd alpha = sb.solveNoisy(y, sigma2);
+    const Eigen::VectorXd p = sb.posteriorMeanReducedCoeffs(y, sigma2);
+    const Eigen::VectorXd stable_weights =
+        sb.leftSingularVectors() *
+        (p.array() / sb.singularValues().array()).matrix();
+    const Eigen::VectorXd mu = K * stable_weights;
+
+    const double alpha_err = (alpha - alpha_ref).cwiseAbs().maxCoeff();
+    const double mu_err = (mu - mu_ref).cwiseAbs().maxCoeff();
+    INFO("rank=" << sb.rank() << " cond(Psi)=" << sb.conditionNumber()
+                 << " alpha_err=" << alpha_err << " mu_err=" << mu_err);
+    CHECK(sb.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK(alpha_err < 1e-7);
+    CHECK(mu_err < 1e-8);
+}
+
 // Golden values captured at commit 47c88ac7 (Psi=matrixU + gradient AXPY).
 #define GOLDEN_RANK 64
 #define GOLDEN_ALPHA_N 5.63379685e+02

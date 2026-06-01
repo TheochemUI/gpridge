@@ -166,6 +166,9 @@ public:
         int sketch_size = 0, int n_power_iter = 2,
         double mode_prune_rtol = 0.0, double sv_abs_tol = 0.0);
 
+    void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
+                         double sv_abs_tol = 0.0);
+
 #ifdef GPR_LINALG_SCALAPACK
     // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
     // builds ONLY the contiguous block of Mercer mode-columns it owns
@@ -293,6 +296,8 @@ public:
     // Number of observations the basis was factorized for (energy + gradient
     // rows). The caller must pass solveNoisy a y of exactly this length.
     Eigen::Index numObs() const { return Psi_.rows(); }
+    const Eigen::MatrixXd& leftSingularVectors() const { return Psi_; }
+    const Eigen::VectorXd& singularValues() const { return Sr_; }
 
     // Reconstruct the training kernel K_obs (nobs x nobs) for diagnostics.
     // truncated=false: the full design Gram A_full A_full^T -- the Mercer kernel
