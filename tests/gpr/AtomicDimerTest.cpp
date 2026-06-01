@@ -24,12 +24,14 @@ namespace {
 void initializeDimerForStartPathTest(atmd::AtomicDimer& dimer,
                                      const int num_bigiter_initloc,
                                      const gpr::Observation& middle_point_init,
-                                     const gpr::Coord& orient_init)
+                                     const gpr::Coord& orient_init,
+                                     const bool assume_many_iterations = false)
 {
     gpr::InputParameters params;
     params.num_bigiter_initloc.value = num_bigiter_initloc;
     params.num_iter.value = 5;
     params.num_bigiter.value = 5;
+    params.islarge_num_iter.value = assume_many_iterations ? 1 : 2;
 
     gpr::Observation init_obs;
     gpr::AtomsConfiguration config;
@@ -78,7 +80,9 @@ void appendHarmonicBondObservation(gpr::Observation& observed_data,
 }
 
 void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer,
-                                          const double force_tolerance = 0.05)
+                                          const double force_tolerance = 0.05,
+                                          const bool assume_many_iterations =
+                                              false)
 {
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -97,7 +101,7 @@ void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer,
     params.ratio_at_limit.value = 0.666666666666667;
     params.num_bigiter.value = 1;
     params.num_iter.value = 2;
-    params.islarge_num_iter.value = 2;
+    params.islarge_num_iter.value = assume_many_iterations ? 1 : 2;
     params.gp_sigma2.value = 1e-8;
     params.jitter_sigma2.value = 1e-6;
     params.sigma2.value = 1e-8;
@@ -669,6 +673,45 @@ TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
            "the relaxation accepts it.";
 }
 
+TEST_F(AtomicDimerTest, TrustBoundaryStopStoresResumePointWithoutAcceptedDimer)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation middle_point;
+    appendHarmonicBondObservation(middle_point, 3.5);
+    const gpr::Coord initial_R = middle_point.R;
+
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    const gpr::Coord initial_orient = orient;
+
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+
+    performRotationAndTranslationWithGPR(
+        1e-12, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
+    EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+}
+
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
 {
     gpr::Coord R_latest_conv(1, 3);
@@ -743,6 +786,37 @@ TEST_F(AtomicDimerTest, DefineStartPathResumesPreviousStopPoint)
     middle_point_init.R << 7.0, 8.0, 9.0;
     initializeDimerForStartPathTest(dimer, 0, middle_point_init,
                                     orient_init_gpr);
+
+    defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
+                    R_previous, orient_previous, middle_point, orient);
+
+    EXPECT_TRUE(middle_point.R.isApprox(expected_R_previous));
+    EXPECT_TRUE(orient.isApprox(expected_orient_previous));
+    EXPECT_EQ(R_previous.size(), 0);
+    EXPECT_EQ(orient_previous.size(), 0);
+}
+
+TEST_F(AtomicDimerTest,
+       DefineStartPathResumesStoredStopPointWithoutAcceptedDimer)
+{
+    gpr::Coord R_latest_conv;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_init_gpr(1, 3);
+    gpr::Coord R_previous(1, 3);
+    gpr::Coord orient_previous(1, 3);
+    gpr::Observation middle_point;
+    gpr::Coord orient;
+
+    orient_init_gpr << 1.0, 0.0, 0.0;
+    R_previous << 4.0, 5.0, 6.0;
+    orient_previous << 0.0, 0.0, 1.0;
+    const gpr::Coord expected_R_previous = R_previous;
+    const gpr::Coord expected_orient_previous = orient_previous;
+    gpr::Observation middle_point_init;
+    middle_point_init.R.resize(1, 3);
+    middle_point_init.R << 7.0, 8.0, 9.0;
+    initializeDimerForStartPathTest(dimer, 0, middle_point_init,
+                                    orient_init_gpr, true);
 
     defineStartPath(R_latest_conv, orient_latest_conv, orient_init_gpr, 2,
                     R_previous, orient_previous, middle_point, orient);
