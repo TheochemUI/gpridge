@@ -114,6 +114,10 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         a = hasTrainingPermutation()
                 ? permuteTrainingVector(alpha_nat)
                 : alpha_nat;
+        // Cancellation-free posterior-mean coefficients for the stable predict
+        // path (predictPotentialHssvd): p = S^2/(S^2+sigma2) (Psi^T y), in the
+        // natural [E ; G] order, never forming the large alpha.
+        hssvd_p_ = hssvd_basis_.posteriorMeanReducedCoeffs(y, total_sigma2);
         b.resize(0);
         return;
     }
@@ -270,6 +274,17 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
             for (Index_t j = 0; j < D; ++j)
                 image1.G(i, j) = nan;
         ++num_of_potential_calls;
+        return;
+    }
+
+    // HS-SVD cancellation-free force path: predict energy + Cartesian forces
+    // from the stable basis (predictEnergy/Gradient on the reduced coeff p),
+    // never forming the ill-conditioned alpha = K^{-1} y. This is what makes the
+    // HS-SVD path numerically robust WITHOUT output normalization. Gated behind
+    // the backend (off by default; production path unchanged).
+    if (use_hssvd_backend_ && hssvd_basis_valid_ && hssvd_p_.size() > 0 &&
+        hssvd_mean_feat_.size() > 0) {
+        predictPotentialHssvd(image1);
         return;
     }
 

@@ -1570,6 +1570,19 @@ private:
     bool disable_output_normalization_ = false;
     StableBasisND hssvd_basis_;
     bool hssvd_basis_valid_ = false;
+    // Descriptor standardization (mean, length scale per feature) used when the
+    // basis was built; the cancellation-free predict at a query geometry must
+    // standardize q the SAME way: q~ = (q - mean)/l, and the Cartesian-force
+    // chain rule scales the descriptor Jacobian by 1/l.
+    Eigen::RowVectorXd hssvd_mean_feat_;
+    Eigen::VectorXd hssvd_l_feat_;
+    // Cancellation-free reduced posterior-mean coefficients p (length rank),
+    // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
+    // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha formed).
+    Eigen::VectorXd hssvd_p_;
+    // Cancellation-free HS-SVD prediction of energy + Cartesian forces at the
+    // query geometries in image1, using hssvd_basis_/hssvd_p_/standardization.
+    void predictPotentialHssvd(Observation& image1);
     // Build hssvd_basis_ from the training configs in x (R_matrix): extract the
     // unique positions (every (D+1)-th row, D = x.cols() Cartesian comps),
     // compute inverse-distance descriptors q + Jacobian dq/dx per config, map
