@@ -476,11 +476,11 @@ TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
     ASSERT_FALSE(hasOptimizedCurrentObservedDataForTest());
     optimizeGPRModelForTest();
     ASSERT_TRUE(hasOptimizedCurrentObservedDataForTest());
-    ASSERT_EQ(gpOptimizeCallsForTest(), 1);
+    ASSERT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1));
 
     if (!hasOptimizedCurrentObservedDataForTest()) optimizeGPRModelForTest();
 
-    EXPECT_EQ(gpOptimizeCallsForTest(), 1)
+    EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1))
         << "Unchanged all_obs must not pay a second GP optimization.";
 }
 
