@@ -46,6 +46,11 @@ public:
         const size_t& outer_iter_idx);
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
+    void setObservedDataForOptimizationTest(
+        const gpr::Observation& observed_data);
+    bool hasOptimizedCurrentObservedDataForTest() const;
+    void optimizeGPRModelForTest();
+    gpr::Index_t gpOptimizeCallsForTest() const;
     void appendPhaseRecordForTest(double curvature);
     void clearDimerForTest();
 
