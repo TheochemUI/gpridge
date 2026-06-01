@@ -580,6 +580,7 @@ TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesMapShiftMetric)
         data.x, data.x_ind, data.y, theta);
     EXPECT_NEAR(map_norm, expected_norm, expected_norm * 1.0e-12);
 
+    data.model.setObjectiveStationarityHessianCholForTesting(2.0 * U);
     data.model.setSliceLaplaceHessianCholForTesting(U);
     const double slice_norm = data.model.computeObjectiveStationarityShiftNorm(
         data.x, data.x_ind, data.y, theta);
