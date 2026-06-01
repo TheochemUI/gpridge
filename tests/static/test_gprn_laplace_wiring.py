@@ -124,16 +124,15 @@ def test_gpneb_scalapack_controls_are_bound_in_python():
 
 def test_gpneb_gpoie_uses_dispatched_mean_and_variance_paths():
     gpneb_cpp = _read("gpr/neb/GPNEB.cpp")
-    predict_block = _between(gpneb_cpp, "auto predictAt", "auto varianceAt")
-    variance_block = _between(gpneb_cpp, "auto varianceAt", "// ---- Initial")
+    session_h = _read("gpr/neb/Session.h")
 
     assert gpneb_cpp.count("applyConfigToGP(config, gp)") >= 2
-    assert "predictAt(i, single_pt)" in gpneb_cpp
-    assert "model.gp().calculatePotentialDispatched(pt)" in predict_block
-    assert "model.gp().calculatePotentialDispatched(pl)" in predict_block
-    assert "varianceAt(i, probe)" in gpneb_cpp
-    assert "model.gp().calculateVarianceDispatched(pt)" in variance_block
-    assert "model.gp().calculateVarianceDispatched(vl)" in variance_block
+    assert "calculatePotentialDispatched(" in gpneb_cpp
+    assert "calculateVarianceDispatched(" in gpneb_cpp
+    assert "void predictAtImage" in session_h
+    assert "void varianceAtImage" in session_h
+    assert "model.gp().calculatePotentialDispatched(probe)" in session_h
+    assert "model.gp().calculateVarianceDispatched(probe)" in session_h
 
 
 def test_integration_smoke_exercises_laplace_slice_psis_delta_and_rff():
