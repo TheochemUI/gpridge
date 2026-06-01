@@ -34,6 +34,9 @@ public:
                                      gpr::Index_t& num_es1);
     void setObservedDataAndFitGPR(const gpr::Observation& observed_data);
     bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
+    gpr::Coord lowestModeFromGradientJacobian(
+        const gpr::FieldMatrixd& gradient_jacobian,
+        const gpr::Coord& R) const;
     double performRotationAndTranslationWithGPR(
         const double stop_dimer_gp, gpr::Observation& middle_point,
         gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
