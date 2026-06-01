@@ -144,11 +144,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // count. overall_scale = magnSigma2. component_major matches the GP's
     // [E ; G column-major] target / a_unpermuted layout.
     const double magn = sexpat_cov_func->getMagnSigma2();
-    // Chebfun standardChop selects the Mercer total degree from the per-degree
-    // eigenvalue envelope. The tensor set still grows combinatorially with
-    // descriptor count, so reject unrepresentable expansions without
-    // enumerating the multi-indices; the Cholesky factor built above remains
-    // the active decomposition.
+    // An Aurentz-Trefethen-style standardChop selects the Mercer total degree
+    // from the per-degree eigenvalue envelope. The tensor set still grows
+    // combinatorially with descriptor count, so reject unrepresentable
+    // expansions without enumerating the multi-indices; the Cholesky factor
+    // built above remains the active decomposition.
     constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
     constexpr int hssvd_degree_cap = 80;
     if (dfeat > std::numeric_limits<int>::max()) {

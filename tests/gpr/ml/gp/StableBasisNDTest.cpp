@@ -368,12 +368,13 @@ TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
     CHECK(rnd.conditionNumber() < 10.0);  // no Gram squaring
 }
 
-TEST_CASE("StableBasisND: standardChop matches Chebfun reference",
+TEST_CASE("StableBasisND: standardChop matches the Aurentz-Trefethen reference",
           "[hssvd][chop]")
 {
-    // Chebfun standardChop.m documented example: coeffs = 10.^-(1:50) chops at
-    // 18 (with default tol = machine eps). Short sequences (< 17) are never
-    // chopped. A geometric decay resolves at a tol-dependent cutoff.
+    // Aurentz-Trefethen reference example (doi:10.1145/2998442):
+    // coeffs = 10.^-(1:50) chops at 18 with machine-epsilon tolerance. Short
+    // sequences (< 17) are never chopped. A geometric decay resolves at a
+    // tol-dependent cutoff.
     Eigen::VectorXd geom(50);
     for (int i = 0; i < 50; ++i) geom(i) = std::pow(10.0, -(i + 1));
     const double eps_mach = std::numeric_limits<double>::epsilon();
@@ -405,7 +406,7 @@ TEST_CASE("StableBasisND: autoMaxDegree adapts the Mercer degree to eps",
     CHECK(deg_unit <= 40);          // capped
 }
 
-TEST_CASE("StableBasisND: autoMaxDegree uses Chebfun chop before the search cap",
+TEST_CASE("StableBasisND: autoMaxDegree uses standardChop before the search cap",
           "[hssvd][chop]")
 {
     const Eigen::VectorXd eps = Eigen::VectorXd::Constant(3, 1.0);
@@ -413,6 +414,110 @@ TEST_CASE("StableBasisND: autoMaxDegree uses Chebfun chop before the search cap"
         eps, 1.0, /*dim=*/3, /*target_tol=*/1.0e-6, /*max_degree_cap=*/80);
 
     CHECK(degree == 33);
+}
+
+TEST_CASE("StableBasisND: affine span projection preserves high-dimensional "
+          "Gaussian cross-covariance",
+          "[hssvd][affine]")
+{
+    Eigen::MatrixXd B(5, 2);
+    B << 1.0, 0.0,
+         0.0, 1.0,
+         0.0, 0.0,
+         0.0, 0.0,
+         0.0, 0.0;
+    Eigen::RowVectorXd mean(5);
+    mean << 0.7, -0.2, 0.4, 0.1, -0.3;
+    Eigen::MatrixXd U(4, 2);
+    U << -1.0, -0.2,
+          0.0,  0.3,
+          0.8, -0.5,
+          1.3,  0.9;
+    Eigen::MatrixXd X = U * B.transpose();
+    X.rowwise() += mean;
+    const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
+
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+    REQUIRE(basis.cols() == 2);
+    CHECK((basis.transpose() * basis - Eigen::MatrixXd::Identity(2, 2)).norm() <
+          1e-12);
+
+    Eigen::MatrixXd coords;
+    Eigen::MatrixXd residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
+    CHECK(residuals.norm() < 1e-12);
+
+    Eigen::RowVectorXd query = mean + 0.25 * B.col(0).transpose() -
+                               0.6 * B.col(1).transpose();
+    query(2) += 0.7;  // orthogonal to the training affine span
+    Eigen::MatrixXd qcenter(1, 5);
+    qcenter.row(0) = query - X.colwise().mean();
+    Eigen::MatrixXd qcoords;
+    Eigen::MatrixXd qresiduals;
+    gpr::StableBasisND::projectToAffineSpan(qcenter, basis, qcoords,
+                                            qresiduals);
+
+    const double residual_scale = std::exp(-qresiduals.row(0).squaredNorm());
+    for (Eigen::Index i = 0; i < centered.rows(); ++i) {
+        const double full =
+            std::exp(-(qcenter.row(0) - centered.row(i)).squaredNorm());
+        const double projected =
+            residual_scale *
+            std::exp(-(qcoords.row(0) - coords.row(i)).squaredNorm());
+        CHECK(projected == Catch::Approx(full).margin(1e-12));
+    }
+}
+
+TEST_CASE("StableBasisND: affine span projection preserves descriptor gradient",
+          "[hssvd][affine]")
+{
+    Eigen::MatrixXd B(4, 2);
+    B << 1.0, 0.0,
+         0.0, 1.0,
+         0.0, 0.0,
+         0.0, 0.0;
+    Eigen::MatrixXd U(3, 2);
+    U << -0.4, 0.2,
+          0.3, 0.6,
+          1.1, -0.5;
+    Eigen::MatrixXd X = U * B.transpose();
+    const Eigen::MatrixXd centered = X.rowwise() - X.colwise().mean();
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+
+    Eigen::MatrixXd coords;
+    Eigen::MatrixXd residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
+    REQUIRE(residuals.norm() < 1e-12);
+
+    Eigen::MatrixXd qcenter(1, 4);
+    qcenter << 0.2, -0.1, 0.35, -0.25;
+    Eigen::MatrixXd qcoords;
+    Eigen::MatrixXd qresiduals;
+    gpr::StableBasisND::projectToAffineSpan(qcenter, basis, qcoords,
+                                            qresiduals);
+
+    Eigen::VectorXd weights(3);
+    weights << 0.8, -0.3, 0.5;
+    double mu_sub = 0.0;
+    Eigen::RowVectorXd grad_sub = Eigen::RowVectorXd::Zero(basis.cols());
+    Eigen::RowVectorXd grad_full_direct = Eigen::RowVectorXd::Zero(4);
+    for (Eigen::Index i = 0; i < centered.rows(); ++i) {
+        const Eigen::RowVectorXd du = qcoords.row(0) - coords.row(i);
+        const double ku = std::exp(-du.squaredNorm());
+        mu_sub += weights(i) * ku;
+        grad_sub += weights(i) * (-2.0 * du * ku);
+
+        const Eigen::RowVectorXd dq = qcenter.row(0) - centered.row(i);
+        const double kfull = std::exp(-dq.squaredNorm());
+        grad_full_direct += weights(i) * (-2.0 * dq * kfull);
+    }
+
+    const double residual_scale = std::exp(-qresiduals.row(0).squaredNorm());
+    const Eigen::RowVectorXd grad_full_projected =
+        residual_scale *
+        (grad_sub * basis.transpose() - 2.0 * mu_sub * qresiduals.row(0));
+
+    CHECK((grad_full_projected - grad_full_direct).norm() < 1e-12);
 }
 
 TEST_CASE("StableBasisND: Mercer mode pruning matches the full build",
