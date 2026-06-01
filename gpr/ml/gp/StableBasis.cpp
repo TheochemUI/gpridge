@@ -358,20 +358,29 @@ void StableBasisND::factorizeGPCartesian(
     //   row = sum_k dPhi[k](i,:) * J_i(k,c).
     // component_major: rows ordered [comp 0 across configs, comp 1 across
     // configs, ...] to match the GP's G-column-major target; else config-major.
-    auto force_row = [&](int i, Eigen::Index c) {
-        Eigen::RowVectorXd g = Eigen::RowVectorXd::Zero(N);
-        for (int k = 0; k < dim_; ++k) g += jacobians[i](k, c) * dPhi[k].row(i);
-        return g;
-    };
-    Eigen::Index row = M_;
+    // Per-config gradient block as a GEMM: for config i the C Cartesian-force
+    // rows are J_i^T (C x dim) * dPhi_i (dim x N), where dPhi_i stacks row i of
+    // each dPhi[k]. This replaces the per-(i,c) AXPY contraction (the 26% GEMV
+    // in cachegrind) with a single BLAS GEMM per config.
+    Eigen::MatrixXd dPhi_i(dim_, N);
     if (component_major) {
         const Eigen::Index C = jacobians.empty() ? 0 : jacobians[0].cols();
-        for (Eigen::Index c = 0; c < C; ++c)
-            for (int i = 0; i < M_; ++i) A.row(row++) = force_row(i, c);
+        for (int i = 0; i < M_; ++i) {
+            for (int k = 0; k < dim_; ++k) dPhi_i.row(k) = dPhi[k].row(i);
+            const Eigen::MatrixXd Agi =
+                jacobians[i].transpose() * dPhi_i;  // C x N
+            for (Eigen::Index c = 0; c < C; ++c)
+                A.row(M_ + c * M_ + i) = Agi.row(c);
+        }
     } else {
-        for (int i = 0; i < M_; ++i)
+        Eigen::Index row = M_;
+        for (int i = 0; i < M_; ++i) {
+            for (int k = 0; k < dim_; ++k) dPhi_i.row(k) = dPhi[k].row(i);
+            const Eigen::MatrixXd Agi =
+                jacobians[i].transpose() * dPhi_i;  // C x N
             for (Eigen::Index c = 0; c < jacobians[i].cols(); ++c)
-                A.row(row++) = force_row(i, c);
+                A.row(row++) = Agi.row(c);
+        }
     }
     A.array().rowwise() *= sqrt_lam_.transpose().array();
 
