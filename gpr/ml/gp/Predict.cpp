@@ -118,6 +118,15 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         // path (predictPotentialHssvd): p = S^2/(S^2+sigma2) (Psi^T y), in the
         // natural [E ; G] order, never forming the large alpha.
         hssvd_p_ = hssvd_basis_.posteriorMeanReducedCoeffs(y, total_sigma2);
+        if (hssvd_dual_kernel_) {
+            hssvd_dual_predict_weights_ =
+                hssvd_basis_.leftSingularVectors() *
+                (hssvd_p_.array() /
+                 hssvd_basis_.singularValues().array().square())
+                    .matrix();
+        } else {
+            hssvd_dual_predict_weights_.resize(0);
+        }
         b.resize(0);
         return;
     }
