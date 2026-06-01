@@ -840,12 +840,27 @@ void GaussianProcessRegression::updateModelWithFullData(
 {
     aux::AuxiliaryFunctionality aux_func;
 
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: assemble observations n="
+                << full_observation.R.rows() << " dim="
+                << full_observation.R.cols() << ".\n";
+    }
+
     // Assemble matrices with the full dataset.
     aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R, R_matrix,
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: assembled design rows=" << R_matrix.rows()
+                << " cols=" << R_matrix.cols()
+                << " targets=" << energy_and_gradient.size() << ".\n";
+    }
     standardizeTargets(energy_and_gradient, full_observation.E.size());
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: targets standardized scale=" << y_scale_
+                << " mean=" << y_mean_ << ".\n";
+    }
     ++laplace_model_revision_;
     // Do not reset laplace_posterior_ here. The stamp on the cached posterior
     // captures the old laplace_model_revision_; ensureLaplacePosterior()
@@ -854,7 +869,17 @@ void GaussianProcessRegression::updateModelWithFullData(
     // old H to estimate the Newton-step magnitude under the new data.
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: covariance decompose start hssvd="
+                << (use_hssvd_backend_ ? 1 : 0) << ".\n";
+    }
     is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: covariance decompose status="
+                << (is_decomposed_succesfully ? 1 : 0)
+                << " hssvd_valid=" << (hssvd_basis_valid_ ? 1 : 0)
+                << " hssvd_rank=" << hssvd_basis_.rank() << ".\n";
+    }
 
     if (!is_decomposed_succesfully) {
         if (report_level >= 1) {
@@ -862,7 +887,13 @@ void GaussianProcessRegression::updateModelWithFullData(
                        "re-evaluation with full dataset.\n";
         }
     } else {
+        if (this->report_level >= 2) {
+            log_man << "Full-data rebuild: posterior refresh start.\n";
+        }
         refreshPosteriorWeights(energy_and_gradient);
+        if (this->report_level >= 2) {
+            log_man << "Full-data rebuild: posterior refresh done.\n";
+        }
     }
 
     if (this->report_level >= 2) {
