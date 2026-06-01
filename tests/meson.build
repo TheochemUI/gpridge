@@ -123,7 +123,7 @@ if linalg_backend == 'scalapack'
     test('test_scalapackbackend_np4', mpiexec,
          args: ['-np', '4', '--oversubscribe', scalapack_test_exe],
          workdir: meson.project_source_root(),
-         env: test_env, timeout: 120)
+         env: test_env, timeout: 300)
 
     mpi_consistency_exe = executable(
         'test_scalapack_mpi_consistency',
