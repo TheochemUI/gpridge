@@ -24,6 +24,24 @@
 
 namespace gpr {
 
+namespace {
+
+double singularCutoff(const Eigen::VectorXd& S, double sv_rtol,
+                      double sv_abs_tol)
+{
+    if (S.size() == 0) return 0.0;
+    return std::max(sv_rtol * S(0), sv_abs_tol);
+}
+
+Eigen::Index keptSingularRank(const Eigen::VectorXd& S, double cutoff)
+{
+    Eigen::Index rank = 0;
+    while (rank < S.size() && S(rank) > cutoff) ++rank;
+    return rank;
+}
+
+}  // namespace
+
 Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
 {
     // phi_n(x) = sqrt(beta/(2^n n!)) exp(-delta2 x^2) H_n(alpha beta x), H_n the
@@ -555,7 +573,8 @@ void StableBasisND::factorizeGPCartesian(
     const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
     double overall_scale, int max_degree,
     const std::vector<Eigen::MatrixXd>& jacobians, bool component_major,
-    double sv_rtol, int sketch_size, int n_power_iter, double mode_prune_rtol)
+    double sv_rtol, int sketch_size, int n_power_iter, double mode_prune_rtol,
+    double sv_abs_tol)
 {
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
@@ -621,16 +640,16 @@ void StableBasisND::factorizeGPCartesian(
     A.array().rowwise() *= sqrt_lam_.transpose().array();
 
     if (sketch_size > 0 && sketch_size < nobs) {
-        factorizeFromDesignRandomized(A, sketch_size, n_power_iter, sv_rtol);
+        factorizeFromDesignRandomized(A, sketch_size, n_power_iter, sv_rtol,
+                                      sv_abs_tol);
         return;
     }
 
     Eigen::BDCSVD<Eigen::MatrixXd> svd(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
     const Eigen::VectorXd& S = svd.singularValues();
-    const double thresh = sv_rtol * S(0);
-    rank_ = 0;
-    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    rank_ = static_cast<int>(keptSingularRank(S, singularCutoff(S, sv_rtol,
+                                                                sv_abs_tol)));
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
@@ -649,7 +668,8 @@ void StableBasisND::factorizeGPCartesianAffine(
     double overall_scale, int max_degree,
     const std::vector<Eigen::MatrixXd>& jac_tangent,
     const std::vector<Eigen::MatrixXd>& jac_normal, bool component_major,
-    double sv_rtol, int sketch_size, int n_power_iter, double mode_prune_rtol)
+    double sv_rtol, int sketch_size, int n_power_iter, double mode_prune_rtol,
+    double sv_abs_tol)
 {
     dim_ = static_cast<int>(U.cols());
     M_ = static_cast<int>(U.rows());
@@ -715,16 +735,16 @@ void StableBasisND::factorizeGPCartesianAffine(
     }
 
     if (sketch_size > 0 && sketch_size < nobs) {
-        factorizeFromDesignRandomized(A, sketch_size, n_power_iter, sv_rtol);
+        factorizeFromDesignRandomized(A, sketch_size, n_power_iter, sv_rtol,
+                                      sv_abs_tol);
         return;
     }
 
     Eigen::BDCSVD<Eigen::MatrixXd> svd(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
     const Eigen::VectorXd& S = svd.singularValues();
-    const double thresh = sv_rtol * S(0);
-    rank_ = 0;
-    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    rank_ = static_cast<int>(keptSingularRank(S, singularCutoff(S, sv_rtol,
+                                                                sv_abs_tol)));
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
@@ -838,7 +858,8 @@ bool StableBasisND::factorizeGPCartesianDistributed(
 // TSQR target. A fixed-seed PRNG keeps the factorization deterministic.
 void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
                                                   int sketch, int n_power,
-                                                  double sv_rtol)
+                                                  double sv_rtol,
+                                                  double sv_abs_tol)
 {
     const Eigen::Index nobs = A.rows();
     const Eigen::Index N = A.cols();
@@ -872,9 +893,8 @@ void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
         Eigen::BDCSVD<Eigen::MatrixXd> svdB(
             B, Eigen::ComputeThinU | Eigen::ComputeThinV);
         const Eigen::VectorXd& S = svdB.singularValues();
-        const double thresh = sv_rtol * S(0);
-        Eigen::Index rk = 0;
-        while (rk < S.size() && S(rk) > thresh) ++rk;
+        const double thresh = singularCutoff(S, sv_rtol, sv_abs_tol);
+        const Eigen::Index rk = keptSingularRank(S, thresh);
 
         // If the kept rank saturates the sketch (and room remains), the range
         // dimension was too small to capture the spectrum down to the

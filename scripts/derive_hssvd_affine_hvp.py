@@ -17,6 +17,7 @@ def check_zero(name: str, expr: sp.Expr) -> None:
 def main() -> None:
     sqrt2 = sp.sqrt(2)
     t = sp.symbols("t")
+    sigma2, tau = sp.symbols("sigma2 tau", positive=True)
 
     r1, r2 = sp.symbols("r1 r2")
     dr1, dr2 = sp.symbols("dr1 dr2")
@@ -86,6 +87,12 @@ def main() -> None:
             f"dgr[{i}]",
             sp.diff(gr[i], t).subs(t, 0) - dgr_expected[i],
         )
+
+    lam_cut = sigma2 * tau / (1 - tau)
+    check_zero(
+        "posterior_shrinkage_threshold",
+        (lam_cut / (lam_cut + sigma2)) - tau,
+    )
 
     print("ALL_CHECKS_PASS")
 
