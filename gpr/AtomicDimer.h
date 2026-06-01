@@ -751,18 +751,9 @@ public:
 
         /// EMD-distance threshold for admitting a new probe into the
         /// IMSPE history. Candidates closer than this to any current
-        /// training-set point are degenerate (K_post ~ 0 by training
-        /// data) and would inflate the IMSPE history with
-        /// uninformative entries. Set as a fraction of the GP
-        /// lengthscale or a small absolute number (1e-3 default).
+        /// training-set point are omitted from the trajectory history
+        /// because the GP already pins their posterior variance.
         double imspe_emd_novelty_threshold = 1e-3;
-
-        /// Relative IMSPE threshold for skipping the next dimer SCG
-        /// hyperparameter refit. The accepted oracle row is still
-        /// appended; the GP posterior is rebuilt at the current theta
-        /// when S(x*) / trace(K_post(history U x*)) is below this
-        /// tolerance. <= 0 disables the fixed-theta refresh gate.
-        double imspe_refit_skip_relative_tol = 0.0;
     };
 
     void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
@@ -810,7 +801,16 @@ public:
     }
     [[nodiscard]] gpr::Index_t getImspeFixedThetaRefreshCalls() const noexcept
     {
-        return imspe_fixed_theta_refresh_calls_;
+        return fixed_theta_refresh_calls_;
+    }
+    [[nodiscard]] gpr::Index_t getFixedThetaRefreshCalls() const noexcept
+    {
+        return fixed_theta_refresh_calls_;
+    }
+    [[nodiscard]] gpr::Index_t getImspeAdmittedNearDuplicateObservations()
+        const noexcept
+    {
+        return imspe_admitted_near_duplicate_observations_;
     }
     /// Number of freshly oracled rows the dimer rejected as EMD
     /// near-duplicates of an existing observation during ~execute~.
@@ -865,13 +865,8 @@ private:
     double alignment_abort_tol_ = 0.0;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
     gpr::Index_t imspe_soft_skipped_calls_ = 0;
-    gpr::Index_t imspe_fixed_theta_refresh_calls_ = 0;
-    bool pending_query_has_imspe_refit_score_ = false;
-    bool pending_query_fixed_theta_ok_ = false;
-    bool phase_refit_tracking_active_ = false;
-    bool phase_has_appended_observation_ = false;
-    bool phase_fixed_theta_ok_ = true;
-    bool next_phase_fixed_theta_refresh_ = false;
+    gpr::Index_t fixed_theta_refresh_calls_ = 0;
+    gpr::Index_t imspe_admitted_near_duplicate_observations_ = 0;
     // EMD-filtered ring buffer of recent dimer GP-query points. The
     // IMSPE soft-skip predicate scores a candidate against this set:
     // a low score means oracling the candidate would not collapse
@@ -881,19 +876,17 @@ private:
     Eigen::MatrixXd imspe_query_history_;
     int imspe_query_history_count_ = 0;
     int imspe_query_history_head_ = 0;
-    // Returns true if R_query should be soft-skipped: the candidate
-    // is EMD-novel against the training set AND the IMSPE score over
-    // the existing history is below variance_gate_.imspe_soft_threshold.
-    // Also appends R_query to the EMD-filtered ring buffer on accept.
-    // Returns false (do not skip) when the soft gate is disabled, no
-    // history yet, or the candidate fails the EMD novelty check (in
-    // which case the existing variance gate / oracle dispatch handles
-    // it).
+    // Returns true if R_query should be soft-skipped. The candidate is
+    // judged against the same local IMSPE stencil used by observation
+    // admission, keeping oracle scheduling and training-set admission
+    // coupled to the same information criterion.
     [[nodiscard]] bool maybeSoftSkipViaImspe(const gpr::Coord& R_query);
-    void beginPhaseRefitTracking() noexcept;
-    void notePhaseObservationAppend(bool appended) noexcept;
-    void finishPhaseRefitTracking() noexcept;
-    [[nodiscard]] bool shouldRefreshFixedTheta(bool reinitialize) const noexcept;
+    void recordImspeQueryHistory(const gpr::Coord& R_query);
+    [[nodiscard]] bool computeImspeAdmissionScore(const gpr::Coord& R_query,
+                                                  double& score,
+                                                  double& relative_gain);
+    [[nodiscard]] bool shouldSkipOracleByImspeAdmission(
+        const gpr::Coord& R_query);
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
     // per-call heap allocations for the probe's R / E / G buffers on
@@ -952,11 +945,10 @@ private:
     static constexpr gpr::Index_t kMaxUninformativeRotations = 3;
     gpr::Index_t consecutive_uninformative_rotations_ = 0;
 
-    // Append `obs` to all_obs only if it is EMD-distinct from every
-    // existing observation. Returns true on append, false on dedup
-    // rejection. Maintains dedup_rejected_observations_ and
-    // consecutive_degenerate_probes_.
-    bool appendObservationIfEmdDistinct(const gpr::Observation& obs);
+    // Append `obs` to all_obs when it is EMD-distinct, or when the local
+    // IMSPE stencil says an EMD-near row still reduces posterior
+    // uncertainty by more than the observation-noise floor.
+    bool appendObservationIfInformative(const gpr::Observation& obs);
 
     [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept
     {

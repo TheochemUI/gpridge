@@ -320,6 +320,11 @@ void GaussianProcessRegression::setHyperparameters(
     const bool update_sexpat_cf_param, const bool update_const_cf_param,
     const bool update_sqrt_prior_param)
 {
+    if (update_sexpat_cf_param || update_const_cf_param ||
+        update_sqrt_prior_param) {
+        invalidateObjectiveStationarityHessian();
+    }
+
     aux::Distance distance;
     FieldMatrixd dist;
     FieldMatrixd dummy(1, 1);
