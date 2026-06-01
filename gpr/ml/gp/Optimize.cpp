@@ -807,7 +807,6 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     // where L L^T = H^{-1}. Laplace stores L directly; slice/PSIS and
     // MAP/SCG store U with H = U^T U and solve U^T v = g_new.
     const Eigen::MatrixXd* L_posterior = nullptr;
-    Eigen::MatrixXd L_from_slice;
     const Eigen::MatrixXd* U_hessian = nullptr;
     if (laplace_posterior_ && laplace_posterior_->valid) {
         const Eigen::MatrixXd& L_p = laplace_posterior_->laplace.lScale();
@@ -818,14 +817,10 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     if (L_posterior == nullptr && slice_laplace_state_ &&
         slice_laplace_state_->valid &&
         slice_laplace_state_->hessian_chol_U.size() > 0) {
-        // H = U^T U; sqrt(g^T H^{-1} g) = ||U^{-T} g||_2. Solve once.
-        const auto& U = slice_laplace_state_->hessian_chol_U;
-        L_from_slice =
-            U.transpose().template triangularView<Eigen::Lower>().solve(
-                Eigen::MatrixXd::Identity(U.rows(), U.cols()));
-        L_posterior = &L_from_slice;
+        U_hessian = &slice_laplace_state_->hessian_chol_U;
     }
-    if (L_posterior == nullptr && objective_stationarity_hessian_valid_ &&
+    if (L_posterior == nullptr && U_hessian == nullptr &&
+        objective_stationarity_hessian_valid_ &&
         objective_stationarity_hessian_chol_U_.rows() == theta_reference.size()) {
         U_hessian = &objective_stationarity_hessian_chol_U_;
     }
