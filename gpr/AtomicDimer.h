@@ -820,6 +820,14 @@ public:
     {
         return alignment_abort_tol_;
     }
+    void setEvaluateImage1EachPhase(bool enabled) noexcept
+    {
+        evaluate_image1_each_phase_ = enabled;
+    }
+    [[nodiscard]] bool getEvaluateImage1EachPhase() const noexcept
+    {
+        return evaluate_image1_each_phase_;
+    }
 
     void setProfilePhaseTiming(bool enabled) noexcept
     {

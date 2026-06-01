@@ -644,6 +644,7 @@ int main(int argc, char** argv)
         setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
                             atomic_dimer, parameters);
         applyHyperparameterMode(cli, atomic_dimer);
+        if (cli.use_hssvd) atomic_dimer.setEvaluateImage1EachPhase(true);
 
         if (cli.potential == "lj") {
             rgpot::LJPot lj;
@@ -691,6 +692,7 @@ int main(int argc, char** argv)
         // Legacy CuH2 path (no CLI args)
         setUpProblemCuH2(atomic_dimer);
         applyHyperparameterMode(cli, atomic_dimer);
+        if (cli.use_hssvd) atomic_dimer.setEvaluateImage1EachPhase(true);
         rgpot::CuH2Pot cuh2;
         auto potential = pot::PotentialWrapper::from_rgpot(cuh2);
         atomic_dimer.execute(potential);
