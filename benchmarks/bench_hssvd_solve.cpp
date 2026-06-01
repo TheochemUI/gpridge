@@ -6,10 +6,11 @@
 // eigen-form (StableBasisND::factorizeKernel + solveNoisy), at a production-
 // representative size. No PET-MAD, no MPI -- so callgrind gives a reproducible
 // instruction count (Ir) and cachegrind a reproducible D1/LL miss profile for
-// the linear algebra alone. Pick the path with argv[1]
-// (chol | hssvd | hssvd_tensor); argv[2] = repetitions. The Cholesky and hssvd
-// paths solve the SAME dense gradient-enhanced kernel; hssvd_tensor keeps the
-// explicit Mercer feature path available for separate profiling.
+// the linear algebra alone. Pick the path with argv[1]:
+// (chol | hssvd | hssvd_split | hssvd_weights | hssvd_tensor); argv[2] =
+// repetitions. The Cholesky, hssvd, hssvd_split, and hssvd_weights paths use
+// the SAME dense gradient-enhanced kernel; hssvd_tensor keeps the explicit
+// Mercer feature path available for separate profiling.
 
 #include "gpr/ml/gp/StableBasis.h"
 
@@ -98,6 +99,23 @@ int main(int argc, char** argv)
                                     sketch, /*n_power_iter=*/2);
             const Eigen::VectorXd alpha = sb.solveNoisy(y, SIGMA2);
             checksum += alpha.norm();
+        }
+    } else if (mode == "hssvd_split" || mode == "hssvd_weights") {
+        for (int r = 0; r < reps; ++r) {
+            const Eigen::MatrixXd K = kernelFull(X);
+            gpr::StableBasisND sb;
+            sb.factorizeKernel(K, /*sv_rtol=*/1e-13,
+                               /*sv_abs_tol=*/0.0);
+            if (mode == "hssvd_split") {
+                const Eigen::VectorXd alpha = sb.solveNoisy(y, SIGMA2);
+                const Eigen::VectorXd reduced =
+                    sb.posteriorMeanReducedCoeffs(y, SIGMA2);
+                checksum += alpha.norm() + reduced.norm();
+            } else {
+                const gpr::StableBasisPosteriorWeights weights =
+                    sb.noisyPosteriorWeights(y, SIGMA2);
+                checksum += weights.alpha.norm() + weights.reduced.norm();
+            }
         }
     } else {
         for (int r = 0; r < reps; ++r) {
