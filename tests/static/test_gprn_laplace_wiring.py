@@ -64,6 +64,17 @@ def test_gprn_cli_forwards_laplace_flags_to_gpneb_config():
     )
 
 
+def test_gprn_gp_setup_restamps_scg_curvature_default():
+    main_neb = _read("main_neb.cpp")
+    gp_setup_block = _between(
+        main_neb,
+        "makeGpSetup(const char* reactant_path",
+        "// ---- HDF5 writer",
+    )
+
+    assert 'params.curvature_mode.value = "exact"' in gp_setup_block
+
+
 def test_gpneb_config_exposes_gprd_layered_chain_knobs():
     gpneb_h = _read("gpr/neb/GPNEB.h")
 
