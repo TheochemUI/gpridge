@@ -145,7 +145,9 @@ public:
                               const std::vector<Eigen::MatrixXd>& jacobians,
                               bool component_major = false,
                               double sv_rtol = 1e-13, int sketch_size = 0,
-                              int n_power_iter = 2, double mode_prune_rtol = 0.0);
+                              int n_power_iter = 2,
+                              double mode_prune_rtol = 0.0,
+                              double sv_abs_tol = 0.0);
 
     // Factorize a high-dimensional descriptor kernel whose training descriptors
     // lie in a low-dimensional affine span. U is the coordinate matrix in that
@@ -162,7 +164,7 @@ public:
         const std::vector<Eigen::MatrixXd>& jac_normal,
         bool component_major = false, double sv_rtol = 1e-13,
         int sketch_size = 0, int n_power_iter = 2,
-        double mode_prune_rtol = 0.0);
+        double mode_prune_rtol = 0.0, double sv_abs_tol = 0.0);
 
 #ifdef GPR_LINALG_SCALAPACK
     // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
@@ -340,7 +342,8 @@ private:
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.
     void factorizeFromDesignRandomized(const Eigen::MatrixXd& A, int sketch,
-                                       int n_power, double sv_rtol);
+                                       int n_power, double sv_rtol,
+                                       double sv_abs_tol);
 
     int dim_ = 0;
     int M_ = 0;
