@@ -3,13 +3,13 @@
 //
 // Deterministic A/B of the GP posterior-weight solve: the Cholesky path
 // (dense LLT of the gradient-enhanced kernel K + sigma2 I) vs the HS-SVD
-// eigen-form (StableBasisND::factorizeGPCartesian + solveNoisy), at a
-// production-representative size. No PET-MAD, no MPI -- so callgrind gives a
-// reproducible instruction count (Ir) and cachegrind a reproducible D1/LL miss
-// profile for the linear algebra alone. Pick the path with argv[1]
-// (chol | hssvd); argv[2] = repetitions. The two paths solve the SAME system
-// (the standardized SexpatCF kernel exp(-(1/l^2) dq^2) with eps = 1 on
-// standardized descriptors), so the alpha norms printed must agree.
+// eigen-form (StableBasisND::factorizeKernel + solveNoisy), at a production-
+// representative size. No PET-MAD, no MPI -- so callgrind gives a reproducible
+// instruction count (Ir) and cachegrind a reproducible D1/LL miss profile for
+// the linear algebra alone. Pick the path with argv[1]
+// (chol | hssvd | hssvd_tensor); argv[2] = repetitions. The Cholesky and hssvd
+// paths solve the SAME dense gradient-enhanced kernel; hssvd_tensor keeps the
+// explicit Mercer feature path available for separate profiling.
 
 #include "gpr/ml/gp/StableBasis.h"
 
@@ -84,7 +84,7 @@ int main(int argc, char** argv)
             const Eigen::VectorXd alpha = llt.solve(y);
             checksum += alpha.norm();
         }
-    } else {
+    } else if (mode == "hssvd_tensor" || mode == "hssvd_rand") {
         // sketch>0 selects the randomized range finder (mode "hssvd_rand").
         const int sketch = (mode == "hssvd_rand") ? 64 : 0;
         const std::vector<Eigen::MatrixXd> jac(
@@ -96,6 +96,15 @@ int main(int argc, char** argv)
                                     /*max_degree=*/24, jac,
                                     /*component_major=*/true, /*sv_rtol=*/1e-13,
                                     sketch, /*n_power_iter=*/2);
+            const Eigen::VectorXd alpha = sb.solveNoisy(y, SIGMA2);
+            checksum += alpha.norm();
+        }
+    } else {
+        for (int r = 0; r < reps; ++r) {
+            const Eigen::MatrixXd K = kernelFull(X);
+            gpr::StableBasisND sb;
+            sb.factorizeKernel(K, /*sv_rtol=*/1e-13,
+                               /*sv_abs_tol=*/0.0);
             const Eigen::VectorXd alpha = sb.solveNoisy(y, SIGMA2);
             checksum += alpha.norm();
         }
