@@ -200,7 +200,8 @@ TEST_F(SCGTest, optimization)
     for (gpr::Index_t n = 0; n < data.w_ref.rows(); ++n)
         EXPECT_LE(std::fabs(data.w(n) - data.w_ref(n)), reference_tol)
             << "Components of the result vector are not "
-               "equal to the expected ones.";
+               "equal to the expected ones. actual="
+            << data.w(n) << " reference=" << data.w_ref(n);
 }
 
 TEST_F(SCGTest, exactCurvatureMatchesDirectionalFiniteDifference)
