@@ -79,8 +79,8 @@ COMPARE="${OUT_DIR}/cachegrind_compare.txt"
             fi
             totals=$(grep -E 'PROGRAM TOTALS' "${summary_file}" | head -1)
             ir=$(awk '{print $1}' <<< "${totals}" | tr -d ',')
-            d1mr=$(awk '{print $5}' <<< "${totals}" | tr -d ',')
-            dlmr=$(awk '{print $8}' <<< "${totals}" | tr -d ',')
+            d1mr=$(awk '{print $9}' <<< "${totals}" | tr -d ',')
+            dlmr=$(awk '{print $11}' <<< "${totals}" | tr -d ',')
             printf '%-12s %-8s %-18s %-18s %-18s\n' \
                 "${mode}" "${n}" "${ir:-NA}" "${d1mr:-NA}" "${dlmr:-NA}"
         done
