@@ -47,12 +47,14 @@ bool posteriorVarianceConverged(double max_variance, double threshold)
 }
 
 double effectivePosteriorVarianceThreshold(const GPNEBConfig& config,
-                                           double signal_variance)
+                                           std::optional<double> signal_variance)
 {
     const double base = config.unc_convergence;
     if (!(base > 0.0) || !std::isfinite(base)) return base;
-    if (!(signal_variance > 0.0) || !std::isfinite(signal_variance)) return base;
-    return base * signal_variance;
+    if (!signal_variance.has_value()) return base;
+    const double signal = *signal_variance;
+    if (!(signal > 0.0) || !std::isfinite(signal)) return base;
+    return base * signal;
 }
 
 double sanitizePosteriorVariance(double variance)
@@ -124,7 +126,7 @@ bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
                                           bool ci_active, int outer,
                                           double true_force, double f0,
                                           double ci_candidate_variance,
-                                          double signal_variance)
+                                          std::optional<double> signal_variance)
 {
     const double threshold =
         effectivePosteriorVarianceThreshold(config, signal_variance);
@@ -1026,7 +1028,8 @@ void applyConfigToGP(const GPNEBConfig& config,
 
     const double uncertainty_threshold =
         detail::effectivePosteriorVarianceThreshold(
-            config, gp.getSexpAtCovarianceFunction().getMagnSigma2());
+            config, std::optional<double>{
+                        gp.getSexpAtCovarianceFunction().getMagnSigma2()});
     const bool unc_phase = detail::posteriorVarianceExceedsTolerance(
         max_var, uncertainty_threshold);
     if (unc_phase) {
@@ -2094,7 +2097,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             max_var_idx = variance_probe.second;
             const double uncertainty_threshold =
                 detail::effectivePosteriorVarianceThreshold(
-                    config, gp.getSexpAtCovarianceFunction().getMagnSigma2());
+                    config, std::optional<double>{
+                                gp.getSexpAtCovarianceFunction()
+                                    .getMagnSigma2()});
             {
                 // Phase 1 acquisition dispatch. config.acquisition
                 // selects one of (UCB / IMSPE-approx / EI / MaxVar /
