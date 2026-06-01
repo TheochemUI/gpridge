@@ -291,57 +291,6 @@ bool AtomicDimer::isAtomsConfigurationCorrect()
     return res;
 }
 
-double AtomicDimer::convergenceForceValue(const gpr::Observation& obs) const
-{
-    if (obs.G.size() == 0) return std::numeric_limits<double>::infinity();
-
-    switch (convergence_force_norm) {
-        case ConvergenceNormType::LINF_NORM:
-            return obs.G.cwiseAbs().maxCoeff();
-        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
-            if (obs.G.size() % 3 != 0)
-                return std::numeric_limits<double>::infinity();
-            const Eigen::Index num_atoms = obs.G.size() / 3;
-            Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, 3,
-                                           Eigen::RowMajor>>
-                forces(obs.G.data(), num_atoms, 3);
-            return forces.rowwise().norm().maxCoeff();
-        }
-        case ConvergenceNormType::L2_NORM:
-        default:
-            return obs.G.norm();
-    }
-}
-
-bool AtomicDimer::updateTrustCenterFromOracleForce(
-    const gpr::Observation& candidate_middle_point,
-    const gpr::Coord& candidate_orient, gpr::Observation& best_middle_point,
-    gpr::Coord& best_orient, double& best_force, gpr::Coord& R_previous,
-    gpr::Coord& orient_previous)
-{
-    const double candidate_force =
-        convergenceForceValue(candidate_middle_point);
-    const bool accepts_candidate =
-        std::isfinite(candidate_force) &&
-        (!std::isfinite(best_force) || candidate_force <= best_force);
-
-    if (accepts_candidate) {
-        best_middle_point = candidate_middle_point;
-        best_orient = candidate_orient;
-        best_force = candidate_force;
-        R_previous = candidate_middle_point.R;
-        orient_previous = candidate_orient;
-        return true;
-    }
-
-    R_previous = best_middle_point.R;
-    orient_previous = best_orient;
-    log_man << "Trust-center rejected oracle point: force "
-            << candidate_force << " > best " << best_force
-            << "; resuming from best true-force point.\n";
-    return false;
-}
-
 void AtomicDimer::updateLocation(const gpr::Coord orient,
                                  const gpr::Coord& middle_point,
                                  gpr::Coord& new_point)
@@ -352,7 +301,26 @@ void AtomicDimer::updateLocation(const gpr::Coord orient,
 bool AtomicDimer::isFinalConvergenceReached(
     const gpr::Observation& middle_point, const double stop_criteria)
 {
-    const double max_value = convergenceForceValue(middle_point);
+    double max_value = 0.0;
+
+    switch (convergence_force_norm) {
+        case ConvergenceNormType::LINF_NORM:
+            max_value = middle_point.G.cwiseAbs().maxCoeff();
+            break;
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
+            // Reshape G (1 x D) into (num_atoms x 3) and take max row-wise norm
+            Eigen::Index num_atoms = middle_point.G.size() / 3;
+            Eigen::Map<
+                const Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>>
+                forces(middle_point.G.data(), num_atoms, 3);
+            max_value = forces.rowwise().norm().maxCoeff();
+            break;
+        }
+        case ConvergenceNormType::L2_NORM:
+        default:
+            max_value = middle_point.G.norm();
+            break;
+    }
 
     if (max_value < stop_criteria) return true;
     log_man << "Current Max is " << max_value << "\n";
@@ -1548,9 +1516,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     double curvature = 0.;
 
     orient_init_gpr = orient;
-    gpr::Observation best_middle_point = middle_point;
-    gpr::Coord best_orient = orient;
-    double best_force = convergenceForceValue(best_middle_point);
 
     for (outer_iter = 0; outer_iter < max_iter_new_pairs.outer; ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
@@ -1653,14 +1618,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     << " relaxation phases (total number of image evaluations: "
                     << getNumEvaluations() << ").\n";
             break;
-        }
-
-        const bool accepted_trust_center = updateTrustCenterFromOracleForce(
-            middle_point, orient, best_middle_point, best_orient, best_force,
-            R_previous, orient_previous);
-        if (!accepted_trust_center) {
-            middle_point = best_middle_point;
-            orient = best_orient;
         }
 
         // OCI-NEB degenerate-probe handback. When successive burst
