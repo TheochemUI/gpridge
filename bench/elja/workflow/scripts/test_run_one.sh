@@ -19,6 +19,8 @@ FAKE_PIXI="$TMP/pixi"
     printf 'set -euo pipefail\n'
     printf 'case "${FAKE_PIXI_MODE:-success}" in\n'
     printf '  success)\n'
+    printf '    printf "PWD:%%s\\n" "$PWD"\n'
+    printf '    : > gpr_optim_out.h5\n'
     printf '    printf "Elapsed time: 1.25s\\n"\n'
     printf '    printf "Oracle calls: 17 (neb=17, dimer=0)\\n"\n'
     printf '    printf "Outer relaxation iteration: 16\\n"\n'
@@ -64,14 +66,17 @@ run_wrapper() {
         --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg"
 }
 
-SUCCESS_LOG="$TMP/success.log"
-SUCCESS_JSON="$TMP/success.json"
+SUCCESS_LOG="$TMP/success/run.log"
+SUCCESS_JSON="$TMP/success/run.json"
 run_wrapper success "$SUCCESS_LOG" "$SUCCESS_JSON"
 grep -q '"rc":0' "$SUCCESS_JSON"
 grep -q '"evals":17' "$SUCCESS_JSON"
 grep -q '"endpoint_eV":2.26' "$SUCCESS_JSON"
 grep -q '"converged":"yes"' "$SUCCESS_JSON"
 grep -q '"outer_iters":16' "$SUCCESS_JSON"
+grep -q "PWD:$TMP/success/work" "$SUCCESS_LOG"
+[[ -f "$TMP/success/work/gpr_optim_out.h5" ]]
+[[ ! -f "$REPO/gpr_optim_out.h5" ]]
 
 NONCONV_LOG="$TMP/nonconverged.log"
 NONCONV_JSON="$TMP/nonconverged.json"
