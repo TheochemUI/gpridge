@@ -28,6 +28,7 @@
 #include <functional>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "AcquisitionStrategy.h"
@@ -418,10 +419,11 @@ namespace detail {
 
 [[nodiscard]] bool shouldEvaluateClimbingImageCandidate(
     const GPNEBConfig& config, bool ci_active, int outer, double true_force,
-    double f0, double ci_candidate_variance, double signal_variance = 1.0);
+    double f0, double ci_candidate_variance,
+    std::optional<double> signal_variance);
 
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
-    const GPNEBConfig& config, double signal_variance);
+    const GPNEBConfig& config, std::optional<double> signal_variance);
 
 [[nodiscard]] double updateInitialForceBaseline(double current_baseline,
                                                 double oracle_force,

@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -383,19 +384,19 @@ TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 
     EXPECT_TRUE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.08));
+        /*ci_candidate_variance=*/0.08, std::nullopt));
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.01));
+        /*ci_candidate_variance=*/0.01, std::nullopt));
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
         cfg, false, 10, /*true_force=*/1.4, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.08));
+        /*ci_candidate_variance=*/0.08, std::nullopt));
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
         cfg, true, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.08));
+        /*ci_candidate_variance=*/0.08, std::nullopt));
 }
 
 TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
@@ -404,16 +405,20 @@ TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
     cfg.unc_convergence = 0.05;
 
     EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
-                         cfg, /*signal_variance=*/1.0),
+                         cfg, std::nullopt),
                      0.05);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
-                         cfg, /*signal_variance=*/200.0),
+                         cfg, std::optional<double>{1.0}),
+                     0.05);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
+                         cfg, std::optional<double>{200.0}),
                      10.0);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
-                         cfg, /*signal_variance=*/0.0),
+                         cfg, std::optional<double>{0.0}),
                      0.05);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::effectivePosteriorVarianceThreshold(
-                         cfg, std::numeric_limits<double>::quiet_NaN()),
+                         cfg, std::optional<double>{
+                                  std::numeric_limits<double>::quiet_NaN()}),
                      0.05);
 }
 
@@ -427,10 +432,10 @@ TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*ci_candidate_variance=*/0.08, /*signal_variance=*/200.0));
+        /*ci_candidate_variance=*/0.08, std::optional<double>{200.0}));
     EXPECT_TRUE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
-        /*ci_candidate_variance=*/12.0, /*signal_variance=*/200.0));
+        /*ci_candidate_variance=*/12.0, std::optional<double>{200.0}));
 }
 
 TEST(GPNEBTest, InitialForceBaselineDoesNotGrowOnLaterExcursions)
