@@ -219,13 +219,13 @@ public:
     Eigen::VectorXd posteriorVarianceEnergy(const Eigen::MatrixXd& Xstar,
                                             double sigma2) const;
 
-    // Chebfun standardChop (Aurentz-Trefethen, "Chopping a Chebyshev series",
-    // arXiv:1512.01803): given a (typically decaying) coefficient magnitude
+    // Aurentz-Trefethen standardChop ("Chopping a Chebyshev series",
+    // doi:10.1145/2998442): given a decaying coefficient magnitude
     // sequence and a target relative tolerance tol in (0,1), return the cutoff
     // index = number of leading entries to retain, by detecting the plateau /
     // noise floor rather than a fixed threshold. Returns coeffs.size() when no
-    // plateau is found ("not happy"). Used here to select the Mercer expansion
-    // degree adaptively from the eigenvalue decay (autoMaxDegree).
+    // plateau is found. Used here to select the Mercer expansion degree
+    // adaptively from the eigenvalue decay (autoMaxDegree).
     static Eigen::Index standardChop(const Eigen::VectorXd& coeffs, double tol);
     // Smallest graded total degree whose per-degree Mercer envelope
     // (max sqrt(lambda) at that degree) resolves the kernel to target_tol,
@@ -238,6 +238,13 @@ public:
     // without enumerating the multi-indices.
     static bool gradedModeCountExceedsLimit(int dim, int max_degree,
                                             Eigen::Index limit);
+    // Orthonormal basis for the column span of already-centred descriptor rows.
+    // The numerical-rank tolerance follows the SVD backward-error scale.
+    static Eigen::MatrixXd affineSpanBasis(const Eigen::MatrixXd& centered_X);
+    static void projectToAffineSpan(const Eigen::MatrixXd& centered_X,
+                                    const Eigen::MatrixXd& basis,
+                                    Eigen::MatrixXd& coords,
+                                    Eigen::MatrixXd& residuals);
 
     double conditionNumber() const;  // cond(Psi); ~1 when stable
     int rank() const { return rank_; }
