@@ -70,6 +70,28 @@ configs:
         Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture.
       supplement: true
 
+  map_lbfgs_hssvd_rrr_preemd_nm:
+    uncertainty_mode: map
+    hyperparameter_mode: map_lbfgs
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-lapack-rrr, "true",
+       --dimer-imspe-history-size, "0",
+       --dimer-pre-oracle-emd-near-skip, "true",
+       --profile-dimer-times, "true"]
+    notes: >-
+      Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint
+      oracle skip and nonmonotone Armijo line search.
+    history:
+      decision: "probe"
+      reason: >-
+        Literature-motivated line-search probe for the np=1 d016 parity
+        envelope.
+      supplement: true
+      references:
+        - "doi:10.1137/0723046"
+        - "doi:10.1137/S1052623403428208"
+
   map_lbfgs_hssvd_preemd:
     uncertainty_mode: map
     hyperparameter_mode: map_lbfgs
@@ -126,6 +148,7 @@ restrict_configs:
   - map_lbfgs_hssvd_rrr
   - map_lbfgs_hssvd_rrr_no_imspe_probe
   - map_lbfgs_hssvd_rrr_preemd
+  - map_lbfgs_hssvd_rrr_preemd_nm
   - map_lbfgs_hssvd_preemd
   - map_lbfgs_hssvd_rrr_struct_imspe
 restrict_systems: [d016]
