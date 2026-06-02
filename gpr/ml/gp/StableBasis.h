@@ -177,6 +177,17 @@ public:
     // remain the exact-path truncation controls.
     void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
                          double sv_abs_tol = 0.0, double sv_chop_tol = 0.0);
+    // Randomized Rayleigh-Ritz dual-kernel factorization for PSD K
+    // (Halko-Martinsson-Tropp randomized range finding, doi:10.1137/090771806):
+    // draw an observation-space range Q, diagonalize T=Q^T K Q, and lift the
+    // kept Ritz vectors as Psi=QZ. When the range contains the retained
+    // eigenspace, K Psi = Psi diag(S^2) and Psi^T Psi = I, so the HS-SVD noisy
+    // solve keeps the same cond(Psi)=1 invariant as the exact dual path.
+    void factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
+                                   int sketch_size, int n_power_iter = 2,
+                                   double sv_rtol = 1e-13,
+                                   double sv_abs_tol = 0.0,
+                                   double sv_chop_tol = 0.0);
     // Rank-block update of a dual-kernel HS-SVD factorization. The appended
     // kernel is K_+ = [[K_old, cross_old_new], [cross_old_new^T, new_kernel]],
     // where K_old is represented by old_basis. The update diagonalizes only the

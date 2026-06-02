@@ -376,6 +376,93 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     Psi_ = U.leftCols(rank_);
 }
 
+void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
+                                              int sketch_size,
+                                              int n_power_iter,
+                                              double sv_rtol,
+                                              double sv_abs_tol,
+                                              double sv_chop_tol)
+{
+    if (sketch_size <= 0) {
+        factorizeKernel(kernel, sv_rtol, sv_abs_tol, sv_chop_tol);
+        return;
+    }
+
+    dim_ = 0;
+    M_ = static_cast<int>(kernel.rows());
+    max_degree_ = 0;
+    gradient_enhanced_ = true;
+    affine_full_dim_ = 0;
+    midx_.resize(0, 0);
+    sqrt_lam_.resize(0);
+    W_.resize(0, 0);
+    A_train_.resize(0, 0);
+
+    if (kernel.rows() == 0 || kernel.rows() != kernel.cols()) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return;
+    }
+
+    const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
+    const Eigen::Index n = sym.rows();
+    Eigen::Index l = std::min<Eigen::Index>(
+        std::max<Eigen::Index>(1, static_cast<Eigen::Index>(sketch_size)), n);
+    const int n_power = std::max(0, n_power_iter);
+
+    for (;;) {
+        std::mt19937_64 gen(0x5EED1234ULL);
+        std::normal_distribution<double> nd(0.0, 1.0);
+        Eigen::MatrixXd Omega(n, l);
+        for (Eigen::Index j = 0; j < l; ++j)
+            for (Eigen::Index i = 0; i < n; ++i) Omega(i, j) = nd(gen);
+
+        Eigen::MatrixXd Y = sym * Omega;
+        for (int p = 0; p < n_power; ++p) {
+            const Eigen::MatrixXd Qp =
+                Eigen::HouseholderQR<Eigen::MatrixXd>(Y).householderQ() *
+                Eigen::MatrixXd::Identity(n, l);
+            Y = sym * Qp;
+        }
+        const Eigen::MatrixXd Q =
+            Eigen::HouseholderQR<Eigen::MatrixXd>(Y).householderQ() *
+            Eigen::MatrixXd::Identity(n, l);
+        Eigen::MatrixXd T = Q.transpose() * sym * Q;
+        T = 0.5 * (T + T.transpose()).eval();
+
+        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(T);
+        if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
+            rank_ = 0;
+            Psi_.resize(n, 0);
+            Sr_.resize(0);
+            return;
+        }
+
+        const Eigen::VectorXd evals_asc = es.eigenvalues();
+        const Eigen::MatrixXd evecs_asc = es.eigenvectors();
+        Eigen::VectorXd S(l);
+        Eigen::MatrixXd Z(l, l);
+        for (Eigen::Index i = 0; i < l; ++i) {
+            const Eigen::Index src = l - 1 - i;
+            S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
+            Z.col(i) = evecs_asc.col(src);
+        }
+
+        const Eigen::Index rk = keptSingularRankWithChop(
+            S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol);
+        if (rk == l && l < n) {
+            l = std::min<Eigen::Index>(2 * l, n);
+            continue;
+        }
+
+        rank_ = static_cast<int>(rk);
+        Sr_ = S.head(rk);
+        Psi_ = Q * Z.leftCols(rk);
+        return;
+    }
+}
+
 bool StableBasisND::factorizeKernelAppend(
     const StableBasisND& old_basis, const Eigen::MatrixXd& cross_old_new,
     const Eigen::MatrixXd& new_kernel, double sv_rtol, double sv_abs_tol,
