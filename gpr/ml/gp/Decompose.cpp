@@ -67,6 +67,7 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
         x.rows() != x_ind.rows() || x.cols() != hssvd_append_x_.cols() ||
         hssvd_append_x_.rows() != hssvd_append_x_ind_.rows())
         return false;
+    if (hssvd_dual_randomized_sketch_ > 0) return false;
 
     if (signature.size() != hssvd_append_signature_.size()) return false;
     if (signature.size() > 0 &&
@@ -295,8 +296,14 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                                      /*serial_per_rank=*/true);
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
-    hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
-                                 hssvd_dual_chop_tol_);
+    if (hssvd_dual_randomized_sketch_ > 0) {
+        hssvd_basis_.factorizeKernelRandomized(
+            kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
+            /*sv_rtol=*/1e-13, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
+    } else {
+        hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
+                                     hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
+    }
     if (hssvd_basis_.rank() > 0) {
         hssvd_mean_feat_ = mean_feat;
         hssvd_l_feat_ = l_feat;
@@ -311,7 +318,9 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << " basis=" << hssvd_basis_.numBasis()
                     << " cond=" << hssvd_basis_.conditionNumber()
                     << " sv_abs_tol=" << hssvd_sv_abs_tol
-                    << " sv_chop_tol=" << hssvd_dual_chop_tol_ << ".\n";
+                    << " sv_chop_tol=" << hssvd_dual_chop_tol_
+                    << " dual_sketch=" << hssvd_dual_randomized_sketch_
+                    << ".\n";
         }
         return true;
     }
