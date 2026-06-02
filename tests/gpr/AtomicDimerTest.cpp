@@ -323,6 +323,39 @@ double AtomicDimerTest::performRotationAndTranslationWithGPR(
         outer_iter_idx);
 }
 
+std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    dimer.setProfilePhaseTiming(true);
+    gpr::Observation middle_point;
+    middle_point.R = R;
+
+    gpr::Observation approx_obs;
+    approx_obs.R = R;
+    gpr::Coord image1;
+    dimer.updateLocation(orient, R, image1);
+    gpr::field::appendRows(approx_obs.R, image1);
+    dimer.calculateApproximatePotential(approx_obs);
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = R.cols();
+    rot_info.num_lbfgs_iter = R.cols();
+    gpr::LBFGSInfo trans_info;
+    trans_info.clear();
+    trans_info.num_cg_iter = R.cols();
+    trans_info.num_lbfgs_iter = R.cols();
+
+    const auto calls_before =
+        static_cast<std::size_t>(dimer.gp_predict_mean_calls_);
+    gpr::Coord R_new;
+    (void)dimer.performRotationAndTranslationPure(
+        middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+    const auto calls_after =
+        static_cast<std::size_t>(dimer.gp_predict_mean_calls_);
+    return calls_after - calls_before;
+}
+
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     gpr::Index_t consecutive_probes, double alignment_abort_tol)
 {
@@ -1098,6 +1131,48 @@ TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
     EXPECT_TRUE(mode.allFinite());
     EXPECT_NEAR(mode.norm(), 1.0, 1e-12);
     EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 3u);
+}
+
+TEST_F(AtomicDimerTest, PureStepReusesApproximationForAlignedHssvdMode)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+
+    const std::size_t extra_predict_calls =
+        performPureWithInitialApproxPredictDeltaForTest(reference, orient);
+
+    EXPECT_EQ(extra_predict_calls, 0u);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
