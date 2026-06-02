@@ -84,6 +84,22 @@ def test_gprn_cli_forwards_laplace_flags_to_gpneb_config():
     )
 
 
+def test_gprn_cli_forwards_objective_stationarity_skip_to_gpneb_config():
+    main_neb = _read("main_neb.cpp")
+    config_block = _between(
+        main_neb,
+        "gpr::neb::GPNEBConfig config;",
+        "// Build the GP-setup callback",
+    )
+
+    assert "--theta-shift-skip-tol" in main_neb
+    assert "theta_shift_skip_tol" in main_neb
+    assert (
+        "config.theta_shift_skip_tol = cli.theta_shift_skip_tol"
+        in config_block
+    )
+
+
 def test_gprn_gp_setup_restamps_scg_curvature_default():
     main_neb = _read("main_neb.cpp")
     gp_setup_block = _between(
@@ -107,6 +123,7 @@ def test_gpneb_config_exposes_gprd_layered_chain_knobs():
         "int scalapack_block_size",
         "int scalapack_nprow",
         "gpr::HyperparameterOptimizationMode hyperparameter_mode",
+        "double theta_shift_skip_tol",
     ]:
         assert field in gpneb_h
 
@@ -131,6 +148,17 @@ def test_gpneb_applies_laplace_config_to_internal_gp():
     assert "gp.setRFFFeaturesRequested(config.rff_features)" in apply_block
     assert "gp.setScalapackBlockSize(config.scalapack_block_size)" in apply_block
     assert "gp.setScalapackNprow(config.scalapack_nprow)" in apply_block
+    assert (
+        "gp.setObjectiveStationaritySkipThreshold("
+        "config.theta_shift_skip_tol)" in apply_block
+    )
+
+
+def test_gpneb_objective_stationarity_skip_is_bound_in_python():
+    bindings = _read("python/gpr_optim/_core.cpp")
+
+    assert '"theta_shift_skip_tol"' in bindings
+    assert "GPNEBConfig::theta_shift_skip_tol" in bindings
 
 
 def test_gpneb_scalapack_controls_are_bound_in_python():
