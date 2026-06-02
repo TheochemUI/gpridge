@@ -1534,7 +1534,17 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
         return false;
 
     const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
-    if (score > sigma_n2) return false;
+    double exact_score = score;
+    double exact_relative_gain = relative_gain;
+    if (score > sigma_n2) {
+        const bool needs_exact_confirmation =
+            gpr_model->getHssvdLocalPosteriorActiveSetSize() > 0;
+        if (!needs_exact_confirmation ||
+            !computeImspeAdmissionScore(R_query, exact_score,
+                                        exact_relative_gain, false) ||
+            exact_score > sigma_n2)
+            return false;
+    }
 
     ++imspe_soft_skipped_calls_;
     ++dedup_rejected_observations_;
@@ -1542,8 +1552,8 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     recordImspeQueryHistory(R_query);
     log_man << "IMSPE admission: skipped EMD-gray oracle (min EMD "
             << min_emd << " < " << emd_dedup_threshold_
-            << ", score " << score << " <= noise " << sigma_n2
-            << ", relative gain " << relative_gain << ").\n";
+            << ", score " << exact_score << " <= noise " << sigma_n2
+            << ", relative gain " << exact_relative_gain << ").\n";
     return true;
 }
 
