@@ -1087,12 +1087,23 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
     const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof);
     if (Q.cols() == 0) return {};
 
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared_hssvd;
+    const bool have_prepared_hssvd =
+        gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
+    auto apply_hssvd_hessian =
+        [&](const Eigen::VectorXd& q_cart, Eigen::VectorXd& hv_cart) -> bool {
+        if (have_prepared_hssvd)
+            return gpr_model->applyMeanHessianVectorHssvd(prepared_hssvd,
+                                                          q_cart, hv_cart);
+        return gpr_model->calculateMeanHessianVectorHssvd(R, q_cart, hv_cart);
+    };
+
     auto full_subspace_solve = [&]() -> gpr::Coord {
         Eigen::MatrixXd HQ(dof, Q.cols());
         for (Eigen::Index c = 0; c < Q.cols(); ++c) {
             Eigen::VectorXd hv;
-            if (!gpr_model->calculateMeanHessianVectorHssvd(R, Q.col(c), hv) ||
-                hv.size() != dof || !hv.allFinite())
+            if (!apply_hssvd_hessian(Q.col(c), hv) || hv.size() != dof ||
+                !hv.allFinite())
                 return {};
             HQ.col(c) = hv;
         }
@@ -1124,8 +1135,8 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         [&](const Eigen::VectorXd& q_sub, Eigen::VectorXd& out_sub) -> bool {
         const Eigen::VectorXd q_cart = Q * q_sub;
         Eigen::VectorXd hv_cart;
-        if (!gpr_model->calculateMeanHessianVectorHssvd(R, q_cart, hv_cart) ||
-            hv_cart.size() != dof || !hv_cart.allFinite())
+        if (!apply_hssvd_hessian(q_cart, hv_cart) || hv_cart.size() != dof ||
+            !hv_cart.allFinite())
             return false;
         out_sub = Q.transpose() * hv_cart;
         return out_sub.allFinite();
