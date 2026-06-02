@@ -643,6 +643,55 @@ TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
     EXPECT_EQ(this->getCutlassPluginPath(), "/tmp/libgpr_cutlass_gemm.so");
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       HssvdRankBlockAppendRefreshesObservationBasis)
+{
+    gpr::InputParameters params;
+    this->initialize(params, conf_info);
+    this->setHssvdBackend(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+
+    aux::AuxiliaryFunctionality aux_func;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::EigenMatrix R3(3, x1.cols());
+    R3.topRows(2) = R2;
+    R3.row(2) = R2.row(1);
+    R3(2, 0) += 2.5e-3;
+    R3(2, 3) -= 1.5e-3;
+
+    gpr::EigenMatrix X2, X3;
+    Eigen::VectorXd ind2, ind3;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R2, X2, ind2);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(R3, X3, ind3);
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(X2, ind2));
+    EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X2.rows());
+
+    this->resetHssvdAppendCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(X3, ind3));
+
+    EXPECT_EQ(this->hssvdAppendUpdatesForTesting(), 1u);
+    EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X3.rows());
+    EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        ScalapackSettersConfigureDistributedState)
