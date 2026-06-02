@@ -289,6 +289,16 @@ public:
                                         gpr::Observation& middle_point);
 
     /**
+     * @brief GP-stencil rotational convergence test.
+     *
+     * Evaluates the same finite-dimer angle equation used by the rotation
+     * optimizer on an approximate midpoint/image-1 stencil.
+     */
+    bool isApproximateRotationalConvergenceReached(
+        const gpr::Coord& orient, const gpr::Observation& approx_obs,
+        const double stop_criteria);
+
+    /**
      * @brief Rotate the dimer.
      */
     bool rotateDimer(const double stop_criteria, gpr::Coord& orient,
