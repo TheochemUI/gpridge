@@ -45,7 +45,7 @@ configs:
     notes: "Exact HS-SVD RRR MAP L-BFGS with objective-stationarity skip at 5e-2."
 
 paths:
-  repo: /home/goswami/Git/Github/TheochemUI/gpr_optim
+  repo: /home/goswami/gpr_optim
   build_dir: build-scalapack-real
   pixi_env: scalapack
   results: results/d016_hssvd_maplbfgs
