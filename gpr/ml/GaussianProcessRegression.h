@@ -788,8 +788,16 @@ public:
         HyperparameterOptimizationMode mode) noexcept
     {
         hyperparameter_optimization_mode_ = mode;
-        optimization_alg =
-            (mode == HyperparameterOptimizationMode::INLA) ? INLA_opt : SCG_opt;
+        if (mode == HyperparameterOptimizationMode::INLA) {
+            optimization_alg = INLA_opt;
+            popt.emplace<funcmin::SCG>();
+        } else if (mode == HyperparameterOptimizationMode::MAP_LBFGS) {
+            optimization_alg = SCG_opt;
+            popt.emplace<funcmin::MapLBFGS>();
+        } else {
+            optimization_alg = SCG_opt;
+            popt.emplace<funcmin::SCG>();
+        }
         ++laplace_model_revision_;
     }
     [[nodiscard]] HyperparameterOptimizationMode
