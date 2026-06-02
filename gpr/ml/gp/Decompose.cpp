@@ -565,6 +565,127 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     return true;
 }
 
+bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
+    const Coord& R, PreparedHssvdHessianVector& prepared) const
+{
+    prepared = PreparedHssvdHessianVector{};
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ ||
+        !hssvd_dual_kernel_ || hssvd_dual_predict_weights_.size() == 0 ||
+        hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
+        sexpat_cov_func == nullptr)
+        return false;
+
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    const Eigen::Index dof = R.cols();
+    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1))
+        return false;
+
+    Coord xr = R.row(0);
+    Eigen::VectorXd q;
+    EigenMatrix J;
+    InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
+        return false;
+
+    Eigen::RowVectorXd qtil(dfeat);
+    Eigen::MatrixXd Jtil = J;
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        qtil(k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+        Jtil.row(k) /= hssvd_l_feat_(k);
+    }
+
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    const Eigen::MatrixXd identity = Eigen::MatrixXd::Identity(dfeat, dfeat);
+    Eigen::RowVectorXd desc_grad = Eigen::RowVectorXd::Zero(dfeat);
+    Eigen::MatrixXd desc_hessian = Eigen::MatrixXd::Zero(dfeat, dfeat);
+    // Descriptor-space gradient and Hessian of k(r)=magn*exp(-r^T r).
+    // The prepared HVP applies H_desc (J v) and adds (D_v J)^T grad_desc;
+    // tests/symbolic/test_hssvd_dual_hvp.py proves the contraction identities.
+    const bool have_force_weight_cache =
+        hssvd_dual_force_jacobian_weights_.rows() == ntrain &&
+        hssvd_dual_force_jacobian_weights_.cols() == dfeat;
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::RowVectorXd r_row = qtil - hssvd_train_qtil_.row(i);
+        const Eigen::VectorXd r = r_row.transpose();
+        const double k = magn * std::exp(-r.squaredNorm());
+        const double wE = hssvd_dual_predict_weights_(i);
+        const Eigen::MatrixXd rrT = r * r.transpose();
+        desc_grad += wE * (-2.0 * r_row * k);
+        desc_hessian.noalias() += wE * (-2.0 * identity + 4.0 * rrT) * k;
+
+        const Eigen::MatrixXd& Ji =
+            hssvd_train_jtil_[static_cast<std::size_t>(i)];
+        if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
+        if (have_force_weight_cache) {
+            const Eigen::VectorXd gi =
+                hssvd_dual_force_jacobian_weights_.row(i).transpose();
+            const double rg = r.dot(gi);
+            desc_grad += (2.0 * gi.transpose() - 4.0 * rg * r_row) * k;
+            desc_hessian.noalias() +=
+                (-4.0 * gi * r.transpose() - 4.0 * r * gi.transpose() -
+                 4.0 * rg * identity + 8.0 * rg * rrT) *
+                k;
+        } else {
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                const double wG =
+                    hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
+                const Eigen::VectorXd jc = Ji.col(c);
+                const double a = r.dot(jc);
+                desc_grad +=
+                    wG * (2.0 * jc.transpose() * k - 4.0 * a * r_row * k);
+                desc_hessian.noalias() +=
+                    wG *
+                    (-4.0 * jc * r.transpose() -
+                     4.0 * r * jc.transpose() - 4.0 * a * identity +
+                     8.0 * a * rrT) *
+                    k;
+            }
+        }
+    }
+
+    prepared.R = R;
+    prepared.Jtil = std::move(Jtil);
+    prepared.desc_grad = std::move(desc_grad);
+    prepared.desc_hessian = std::move(desc_hessian);
+    prepared.length_scales = hssvd_l_feat_;
+    prepared.y_scale = y_scale_;
+    prepared.valid = true;
+    return true;
+}
+
+bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
+    const PreparedHssvdHessianVector& prepared,
+    const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector) const
+{
+    ++hssvd_hessian_vector_calls_for_testing_;
+    if (!prepared.valid || prepared.R.rows() != 1 ||
+        direction.size() != prepared.R.cols() ||
+        prepared.Jtil.cols() != direction.size() ||
+        prepared.desc_grad.size() != prepared.Jtil.rows() ||
+        prepared.desc_hessian.rows() != prepared.Jtil.rows() ||
+        prepared.desc_hessian.cols() != prepared.Jtil.rows() ||
+        prepared.length_scales.size() != prepared.Jtil.rows())
+        return false;
+
+    EigenMatrix HJ_direction;
+    InverseDistanceDescriptor::computeDirectionalHessian(
+        prepared.R.row(0), atoms_config, direction, HJ_direction);
+    if (HJ_direction.rows() != prepared.Jtil.rows() ||
+        HJ_direction.cols() != direction.size())
+        return false;
+    for (Eigen::Index k = 0; k < HJ_direction.rows(); ++k)
+        HJ_direction.row(k) /= prepared.length_scales(k);
+
+    const Eigen::VectorXd vq = prepared.Jtil * direction;
+    const Eigen::VectorXd desc_hv = prepared.desc_hessian * vq;
+    hessian_vector =
+        prepared.Jtil.transpose() * desc_hv +
+        HJ_direction.transpose() * prepared.desc_grad.transpose();
+    hessian_vector *= prepared.y_scale;
+    return hessian_vector.allFinite();
+}
+
 bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
