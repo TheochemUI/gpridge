@@ -988,6 +988,67 @@ TEST_CASE("StableBasisND: kernel eigenspace gives HS-SVD prediction weights",
     CHECK(mu_err < 1e-8);
 }
 
+TEST_CASE("StableBasisND: rank-block kernel append matches full eigensolve",
+          "[hssvd][dual][append]")
+{
+    std::mt19937 rng(17);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    constexpr Eigen::Index n_old = 18;
+    constexpr Eigen::Index n_append = 5;
+    constexpr Eigen::Index n_full = n_old + n_append;
+    constexpr Eigen::Index n_feat = 31;
+
+    Eigen::MatrixXd A(n_full, n_feat);
+    for (Eigen::Index i = 0; i < n_full; ++i)
+        for (Eigen::Index j = 0; j < n_feat; ++j)
+            A(i, j) = std::pow(0.88, static_cast<double>(j)) * nd(rng);
+    const Eigen::MatrixXd K = A * A.transpose();
+
+    gpr::StableBasisND old_basis;
+    old_basis.factorizeKernel(K.topLeftCorner(n_old, n_old),
+                              /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    gpr::StableBasisND append_basis;
+    append_basis.factorizeKernelAppend(
+        old_basis, K.topRightCorner(n_old, n_append),
+        K.bottomRightCorner(n_append, n_append), /*sv_rtol=*/1e-13,
+        /*sv_abs_tol=*/0.0);
+
+    gpr::StableBasisND full_basis;
+    full_basis.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+
+    const Eigen::MatrixXd K_append = append_basis.reconstructKernel(true);
+    const Eigen::MatrixXd K_full = full_basis.reconstructKernel(true);
+    const double kernel_rel =
+        (K_append - K_full).norm() / (K_full.norm() + 1e-300);
+    const double gram_err =
+        (append_basis.leftSingularVectors().transpose() *
+             append_basis.leftSingularVectors() -
+         Eigen::MatrixXd::Identity(append_basis.rank(), append_basis.rank()))
+            .norm();
+
+    Eigen::VectorXd y(n_full);
+    for (Eigen::Index i = 0; i < n_full; ++i)
+        y(i) = std::sin(0.19 * static_cast<double>(i + 1));
+    constexpr double sigma2 = 1.0e-6;
+    const Eigen::VectorXd alpha_append = append_basis.solveNoisy(y, sigma2);
+    const Eigen::VectorXd alpha_full = full_basis.solveNoisy(y, sigma2);
+    const double alpha_rel =
+        (alpha_append - alpha_full).norm() / (alpha_full.norm() + 1e-300);
+
+    INFO("old_rank=" << old_basis.rank()
+                     << " append_rank=" << append_basis.rank()
+                     << " full_rank=" << full_basis.rank()
+                     << " cond(Psi)=" << append_basis.conditionNumber()
+                     << " kernel_rel=" << kernel_rel
+                     << " alpha_rel=" << alpha_rel << " gram_err=" << gram_err);
+    CHECK(append_basis.numObs() == n_full);
+    CHECK(append_basis.rank() == full_basis.rank());
+    CHECK(append_basis.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK(gram_err < 1e-10);
+    CHECK(kernel_rel < 1e-10);
+    CHECK(alpha_rel < 1e-8);
+}
+
 TEST_CASE("StableBasisND: combined noisy posterior weights reuse one projection",
           "[hssvd][dual]")
 {
