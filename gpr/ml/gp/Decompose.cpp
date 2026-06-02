@@ -343,11 +343,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // knobs (validated in StableBasisNDTest); graded truncation above the obs
     // count. overall_scale = magnSigma2. component_major matches the GP's
     // [E ; G column-major] target / a_unpermuted layout.
-    // An Aurentz-Trefethen-style standardChop selects the Mercer total degree
-    // from the per-degree eigenvalue envelope. The tensor set grows
-    // combinatorially with affine rank and the normal-derivative augmentation
-    // multiplies the column count by the full descriptor dimension, so reject
-    // unrepresentable expansions before enumerating the multi-indices.
+    // Adaptive Chebyshev chopping (doi:10.1145/2998442) selects the Mercer
+    // total degree from E_D = prod_k sqrt(lambda_0k) *
+    // (max_k sqrt(r_k))^D. The tensor set has C(r + D, D) graded modes; with
+    // normal-derivative blocks the design has nobs * (dfeat + 1) rows, so
+    // unrepresentable expansions are rejected before multi-index enumeration.
     constexpr int hssvd_degree_cap = 80;
     if (feature_basis.cols() > std::numeric_limits<int>::max()) {
         if (report_level >= 2) {
