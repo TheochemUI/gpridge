@@ -17,6 +17,28 @@ def _cfg_flags(wc):
     return " ".join(parts)
 
 
+def _parity_flags(wc):
+    """Compose optional fail-fast ceilings for parity-screened runs."""
+    c = config["configs"][wc.cfg]
+    parity = {}
+    parity.update(config.get("parity", {}))
+    parity.update(c.get("parity", {}))
+    mapping = [
+        ("max_evals", "--max-evals"),
+        ("max_accurate_calls", "--max-accurate-calls"),
+        ("max_outer_iters", "--max-outer-iters"),
+    ]
+    parts = []
+    for key, flag in mapping:
+        if key not in parity or parity[key] is None:
+            continue
+        value = str(parity[key])
+        if not value.isdigit():
+            raise ValueError(f"parity {key!r} must be a non-negative integer")
+        parts.extend([flag, value])
+    return " ".join(parts)
+
+
 def _sys_args(wc):
     """Build the binary-specific CLI args for `system`. The kind field
     (dimer | neb) dispatches between gprd and gprn shapes."""
@@ -73,6 +95,7 @@ rule run_one_trial:
             + "/{system}/{cfg}/np{ranks}/trial{trial}/run.json",
     params:
         cfg_flags=_cfg_flags,
+        parity_flags=_parity_flags,
         sys_args=_sys_args,
         bin_name=_bin_name,
         repo=config["paths"]["repo"],
@@ -109,5 +132,6 @@ rule run_one_trial:
             --log {output.log} \
             --json {output.json} \
             --sys-args {params.sys_args:q} \
-            --cfg-flags {params.cfg_flags:q}
+            --cfg-flags {params.cfg_flags:q} \
+            {params.parity_flags}
         """

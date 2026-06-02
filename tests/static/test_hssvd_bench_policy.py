@@ -66,6 +66,10 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     assert "--dimer-imspe-soft-threshold" not in preemd_section
 
     assert "--theta-shift-skip-tol" not in config
+    assert "parity:" in config
+    assert "  max_evals: 25" in config
+    assert "  max_accurate_calls: 26" in config
+    assert "  max_outer_iters: 12" in config
 
     restrict_block = config.split("restrict_configs:", 1)[1]
     assert "  - map_scg_hssvd_rrr" in restrict_block

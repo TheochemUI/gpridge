@@ -56,6 +56,11 @@ paths:
   pixi_env: scalapack
   results: results/d016_hssvd_maplbfgs
 
+parity:
+  max_evals: 25
+  max_accurate_calls: 26
+  max_outer_iters: 12
+
 ranks: [1]
 trials: 3
 
