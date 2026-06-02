@@ -351,6 +351,7 @@ struct CliArgs {
     // note RFF_LayeredPredict_2026_05.org. Default 0 (RFF off,
     // bit-identical to main).
     int rff_features = 0;  // --rff-features <D_rff>
+    bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -449,6 +450,12 @@ CliArgs parseCli(int argc, char** argv)
         } else if (std::strcmp(argv[i], "--rff-features") == 0 &&
                    i + 1 < argc) {
             args.rff_features = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--profile-dimer-times") == 0) {
+            args.profile_dimer_times = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.profile_dimer_times = (++i, false);
         }
     }
     return args;
@@ -534,6 +541,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
     if (cli.use_hssvd) dimer.setEvaluateImage1EachPhase(true);
+    if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 
 // ---------------------------------------------------------------------------

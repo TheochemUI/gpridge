@@ -71,6 +71,14 @@ def test_gprd_cli_replays_gp_options_after_dimer_initialization():
     )
 
 
+def test_gprd_cli_wires_phase_timing_profile_flag():
+    main_cpp = (ROOT / "main.cpp").read_text()
+
+    assert "--profile-dimer-times" in main_cpp
+    assert "profile_dimer_times" in main_cpp
+    assert "dimer.setProfileDimerTimes(true)" in main_cpp
+
+
 def test_hssvd_dual_lapack_rrr_flag_is_wired_to_gprd_and_gprn():
     main_cpp = (ROOT / "main.cpp").read_text()
     main_neb_cpp = (ROOT / "main_neb.cpp").read_text()
