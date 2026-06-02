@@ -18,6 +18,9 @@ configs:
     notes: "Exact dual-kernel HS-SVD with BB-seeded MAP L-BFGS and LAPACK RRR."
 
 paths:
+  repo: /home/goswami/Git/Github/TheochemUI/gpr_optim
+  build_dir: build-scalapack-real
+  pixi_env: scalapack
   results: results/d016_hssvd_maplbfgs
 
 ranks: [1]
