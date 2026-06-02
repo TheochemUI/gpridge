@@ -8,6 +8,14 @@ trap 'rm -rf "$TMP"' EXIT
 
 REPO="$TMP/repo"
 mkdir -p "$REPO/.pixi/envs/scalapack/lib/python3.12/site-packages"
+SP="$REPO/.pixi/envs/scalapack/lib/python3.12/site-packages"
+mkdir -p "$SP/torch" "$SP/torch/lib" "$SP/metatensor/lib" "$SP/vesin/lib"
+for pkg in metatensor metatomic; do
+    for torch_abi in 2.7 2.8 2.10; do
+        mkdir -p "$SP/$pkg/torch/torch-$torch_abi/lib"
+    done
+done
+printf "__version__ = '2.8.0+cpu'\n" > "$SP/torch/version.py"
 mkdir -p "$REPO/build"
 : > "$REPO/pixi.toml"
 {
@@ -16,6 +24,7 @@ mkdir -p "$REPO/build"
     printf 'case "${FAKE_RUN_MODE:-success}" in\n'
     printf '  success)\n'
     printf '    printf "PWD:%%s\\n" "$PWD"\n'
+    printf '    printf "LD_LIBRARY_PATH:%%s\\n" "$LD_LIBRARY_PATH"\n'
     printf '    : > gpr_optim_out.h5\n'
     printf '    printf "Elapsed time: 1.25s\\n"\n'
     printf '    printf "Oracle calls: 17 (neb=17, dimer=0)\\n"\n'
@@ -80,6 +89,10 @@ grep -q '"endpoint_eV":2.26' "$SUCCESS_JSON"
 grep -q '"converged":"yes"' "$SUCCESS_JSON"
 grep -q '"outer_iters":16' "$SUCCESS_JSON"
 grep -q "PWD:$TMP/success/work" "$SUCCESS_LOG"
+grep -q "metatensor/torch/torch-2.8/lib" "$SUCCESS_LOG"
+grep -q "metatomic/torch/torch-2.8/lib" "$SUCCESS_LOG"
+! grep -q "torch-2.7/lib" "$SUCCESS_LOG"
+! grep -q "torch-2.10/lib" "$SUCCESS_LOG"
 [[ -f "$TMP/success/work/gpr_optim_out.h5" ]]
 [[ ! -f "$REPO/gpr_optim_out.h5" ]]
 
