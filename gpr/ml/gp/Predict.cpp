@@ -124,8 +124,10 @@ void GaussianProcessRegression::refreshPosteriorWeights(
                 (hssvd_p_.array() /
                  hssvd_basis_.singularValues().array().square())
                     .matrix();
+            refreshHssvdDualForceJacobianWeights();
         } else {
             hssvd_dual_predict_weights_.resize(0);
+            hssvd_dual_force_jacobian_weights_.resize(0, 0);
         }
         b.resize(0);
         return;
@@ -239,6 +241,39 @@ void GaussianProcessRegression::refreshPosteriorWeights(
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
 #endif
+}
+
+void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
+{
+    hssvd_dual_force_jacobian_weights_.resize(0, 0);
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    if (ntrain <= 0 || dfeat <= 0 ||
+        static_cast<Eigen::Index>(hssvd_train_jtil_.size()) != ntrain)
+        return;
+
+    const Eigen::Index total_weights = hssvd_dual_predict_weights_.size();
+    if (total_weights <= ntrain || total_weights % ntrain != 0) return;
+    const Eigen::Index dof = total_weights / ntrain - 1;
+    if (dof <= 0) return;
+
+    hssvd_dual_force_jacobian_weights_ =
+        Eigen::MatrixXd::Zero(ntrain, dfeat);
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::MatrixXd& Ji =
+            hssvd_train_jtil_[static_cast<std::size_t>(i)];
+        if (Ji.rows() != dfeat || Ji.cols() != dof) {
+            hssvd_dual_force_jacobian_weights_.resize(0, 0);
+            return;
+        }
+        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
+        for (Eigen::Index c = 0; c < dof; ++c) {
+            const double wG =
+                hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
+            gi.noalias() += wG * Ji.col(c).transpose();
+        }
+        hssvd_dual_force_jacobian_weights_.row(i) = gi;
+    }
 }
 
 void GaussianProcessRegression::calculateMeanPrediction(

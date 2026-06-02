@@ -40,6 +40,7 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_train_qtil_.resize(0, 0);
     hssvd_train_jtil_.clear();
     hssvd_dual_predict_weights_.resize(0);
+    hssvd_dual_force_jacobian_weights_.resize(0, 0);
     hssvd_p_.resize(0);
     hssvd_append_x_.resize(0, 0);
     hssvd_append_x_ind_.resize(0);
@@ -603,6 +604,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     const double magn = sexpat_cov_func->getMagnSigma2();
     Eigen::RowVectorXd desc_grad = Eigen::RowVectorXd::Zero(dfeat);
     Eigen::RowVectorXd desc_hv = Eigen::RowVectorXd::Zero(dfeat);
+    const bool have_force_weight_cache =
+        hssvd_dual_force_jacobian_weights_.rows() == ntrain &&
+        hssvd_dual_force_jacobian_weights_.cols() == dfeat;
     for (Eigen::Index i = 0; i < ntrain; ++i) {
         const Eigen::RowVectorXd r = qtil - hssvd_train_qtil_.row(i);
         const double k = magn * std::exp(-r.squaredNorm());
@@ -614,17 +618,29 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
         const Eigen::MatrixXd& Ji =
             hssvd_train_jtil_[static_cast<std::size_t>(i)];
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
-        for (Eigen::Index c = 0; c < dof; ++c) {
-            const double wG =
-                hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
-            const Eigen::RowVectorXd jc = Ji.col(c).transpose();
-            const double a = r.dot(jc);
-            const double jv = jc.dot(vq);
-            desc_grad += wG * (2.0 * jc * k - 4.0 * a * r * k);
-            desc_hv += wG *
-                       (-4.0 * rv * jc - 4.0 * jv * r - 4.0 * a * vq +
-                        8.0 * a * rv * r) *
-                       k;
+        if (have_force_weight_cache) {
+            const Eigen::RowVectorXd gi =
+                hssvd_dual_force_jacobian_weights_.row(i);
+            const double rg = r.dot(gi);
+            const double vg = gi.dot(vq);
+            desc_grad += (2.0 * gi - 4.0 * rg * r) * k;
+            desc_hv +=
+                (-4.0 * rv * gi - 4.0 * vg * r - 4.0 * rg * vq +
+                 8.0 * rg * rv * r) *
+                k;
+        } else {
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                const double wG =
+                    hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
+                const Eigen::RowVectorXd jc = Ji.col(c).transpose();
+                const double a = r.dot(jc);
+                const double jv = jc.dot(vq);
+                desc_grad += wG * (2.0 * jc * k - 4.0 * a * r * k);
+                desc_hv += wG *
+                           (-4.0 * rv * jc - 4.0 * jv * r - 4.0 * a * vq +
+                            8.0 * a * rv * r) *
+                           k;
+            }
         }
     }
 
