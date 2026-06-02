@@ -1004,16 +1004,19 @@ double AtomicDimer::performRotationAndTranslationPure(
                                                             : hssvd_mode;
         bool reuse_existing_approx = false;
         if (approx_obs.R.rows() >= 2 && approx_obs.G.rows() >= 2 &&
+            approx_obs.R.cols() == middle_point.R.cols() &&
             approx_obs.E.cols() >= 2) {
-            // The image-1 row is a GP prediction at R + h v. Reuse with mode
-            // e is identity-preserving only when the Cartesian stencil
-            // displacement h(e-v) is roundoff scale; otherwise the gradient
-            // changes by H h(e-v) + O(||h(e-v)||^2).
+            // The image-1 row is a GP prediction at its stored coordinate.
+            // Reuse with mode e is identity-preserving only when that
+            // coordinate equals R + h e at roundoff scale; otherwise the
+            // gradient changes by H delta + O(||delta||^2).
+            const gpr::Coord expected_image1 =
+                middle_point.R + aligned_hssvd_mode * dimer_sep;
             const double stencil_delta =
-                dimer_sep * (aligned_hssvd_mode - orient).norm();
+                (approx_obs.R.row(1) - expected_image1.row(0)).norm();
             const double stencil_tol =
                 64.0 * std::numeric_limits<double>::epsilon() *
-                std::max(1.0, middle_point.R.norm());
+                std::max(1.0, expected_image1.norm());
             reuse_existing_approx = stencil_delta <= stencil_tol;
         }
         if (reuse_existing_approx) {
