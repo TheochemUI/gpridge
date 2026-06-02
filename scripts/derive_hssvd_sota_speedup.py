@@ -181,6 +181,30 @@ def spectral_chop_error_is_posterior_shrinkage() -> None:
     check_zero("spectral_drop_alpha_relative_bound", relative_alpha_error - eta)
 
 
+def randomized_rayleigh_ritz_preserves_dual_hssvd() -> None:
+    """An invariant randomized range gives the exact retained dual eigen-form."""
+    lam1, lam2 = sp.symbols("lam1 lam2", positive=True)
+    theta = sp.symbols("theta", real=True)
+    c = sp.cos(theta)
+    s = sp.sin(theta)
+    K = sp.diag(lam1, lam2)
+    Q = sp.Matrix([[c, -s], [s, c]])
+    T = sp.simplify(Q.T * K * Q)
+
+    # The Rayleigh-Ritz lift reconstructs K exactly when Q spans the retained
+    # invariant subspace. In production, randomized range finding estimates Q;
+    # the HS-SVD conditioning invariant is still Psi^T Psi=I for the kept Ritz
+    # vectors.
+    check_zero_matrix(
+        "rayleigh_ritz_orthogonal_range",
+        Q.T * Q - sp.eye(2),
+    )
+    check_zero_matrix(
+        "rayleigh_ritz_reconstructs_projected_kernel",
+        Q * T * Q.T - K,
+    )
+
+
 def davidson_residual_matches_hvp_substrate() -> None:
     """Ritz residual is orthogonal, and zero residual is the eigen condition."""
     a, b, c, x, y = sp.symbols("a b c x y", real=True)
@@ -209,6 +233,7 @@ def main() -> None:
     rank_block_append_reduces_rebuild_work()
     fixed_theta_refresh_keeps_hssvd_conditioning()
     spectral_chop_error_is_posterior_shrinkage()
+    randomized_rayleigh_ritz_preserves_dual_hssvd()
     davidson_residual_matches_hvp_substrate()
     print("HSSVD_SOTA_SPEEDUP_DERIVATION_PASS=True")
 

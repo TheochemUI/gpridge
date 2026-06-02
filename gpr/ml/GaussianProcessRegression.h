@@ -554,6 +554,14 @@ public:
     {
         return hssvd_dual_chop_tol_;
     }
+    void setHssvdDualRandomizedSketch(int sketch_size) noexcept
+    {
+        hssvd_dual_randomized_sketch_ = sketch_size > 0 ? sketch_size : 0;
+    }
+    [[nodiscard]] int getHssvdDualRandomizedSketch() const noexcept
+    {
+        return hssvd_dual_randomized_sketch_;
+    }
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
@@ -1685,6 +1693,7 @@ private:
     // the nugget. Off by default (production path unchanged).
     bool use_hssvd_backend_ = false;
     double hssvd_dual_chop_tol_ = 0.0;
+    int hssvd_dual_randomized_sketch_ = 0;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
