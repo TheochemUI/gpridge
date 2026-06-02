@@ -47,5 +47,6 @@ trials: 3
 restrict_configs:
   - map_scg_hssvd_rrr
   - map_lbfgs_hssvd_rrr
+  - map_lbfgs_hssvd_rrr_no_imspe_probe
   - map_lbfgs_hssvd_rrr_struct_imspe
 restrict_systems: [d016]
