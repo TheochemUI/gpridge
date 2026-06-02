@@ -48,6 +48,7 @@ public:
         const size_t& outer_iter_idx);
     std::size_t performPureWithInitialApproxPredictDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
+    void setGPRRotationToleranceForTest(double angle);
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
     void setObservedDataForOptimizationTest(
