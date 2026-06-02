@@ -780,6 +780,13 @@ public:
         /// training-set point are omitted from the trajectory history
         /// because the GP already pins their posterior variance.
         double imspe_emd_novelty_threshold = 1e-3;
+
+        /// Use the GP mean for midpoint candidates inside the EMD
+        /// admission reject band instead of paying an accurate oracle
+        /// call whose row cannot enter all_obs. The final convergence
+        /// certificate still calls the accurate potential when the GP
+        /// midpoint satisfies the force threshold.
+        bool pre_oracle_emd_near_skip = false;
     };
 
     void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
@@ -922,6 +929,8 @@ private:
                                                   double& relative_gain,
                                                   bool allow_hssvd_local);
     [[nodiscard]] bool shouldSkipOracleByImspeAdmission(
+        const gpr::Coord& R_query);
+    [[nodiscard]] bool shouldSkipMidpointOracleByEmdNear(
         const gpr::Coord& R_query);
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
