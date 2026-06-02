@@ -83,10 +83,10 @@ configs:
       Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint
       oracle skip and nonmonotone Armijo line search.
     history:
-      decision: "probe"
+      decision: "dominated"
       reason: >-
-        Literature-motivated line-search probe for the np=1 d016 parity
-        envelope.
+        Reaches the np=1 d016 parity envelope with the same force-call count
+        and endpoint as the pre-EMD record, but does not reduce wall time.
       supplement: true
       references:
         - "doi:10.1137/0723046"
