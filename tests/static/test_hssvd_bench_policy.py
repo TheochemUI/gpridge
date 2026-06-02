@@ -58,8 +58,8 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     restrict_block = config.split("restrict_configs:", 1)[1]
     assert "  - map_scg_hssvd_rrr" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr" in restrict_block
+    assert "  - map_lbfgs_hssvd_rrr_no_imspe_probe" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr_struct_imspe" in restrict_block
-    assert "map_lbfgs_hssvd_rrr_no_imspe_probe" not in restrict_block
     assert "tshift" not in restrict_block
 
 
