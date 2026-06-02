@@ -24,6 +24,42 @@
 #include <vector>
 
 namespace gpr {
+namespace {
+
+bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
+                                            const EigenMatrix& Kstar,
+                                            const EigenMatrix& K_qq,
+                                            const double total_sigma2,
+                                            EigenMatrix& K_post)
+{
+    const Eigen::MatrixXd& psi = basis.leftSingularVectors();
+    const Eigen::VectorXd& singular_values = basis.singularValues();
+    if (psi.rows() != Kstar.rows() || psi.cols() != singular_values.size() ||
+        K_qq.rows() != Kstar.cols() || K_qq.cols() != Kstar.cols())
+        return false;
+
+    const Eigen::ArrayXd inv_projected =
+        (singular_values.array().square() + total_sigma2).inverse();
+    K_post = K_qq;
+    for (Eigen::Index j = 0; j < Kstar.cols(); ++j) {
+        const Eigen::VectorXd projected = psi.transpose() * Kstar.col(j);
+        const Eigen::VectorXd sol =
+            psi * (inv_projected.matrix().asDiagonal() * projected);
+        if (sol.size() != Kstar.rows()) return false;
+        K_post.col(j).noalias() -= Kstar.transpose() * sol;
+    }
+    K_post = 0.5 * (K_post + K_post.transpose()).eval();
+    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
+        const double roundoff =
+            std::numeric_limits<double>::epsilon() *
+            std::max(1.0, std::abs(K_qq(i, i)));
+        if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff)
+            K_post(i, i) = 0.0;
+    }
+    return K_post.allFinite();
+}
+
+}  // namespace
 
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
@@ -158,7 +194,9 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     // with channel index 0. The training side keeps its existing
     // multi-channel layout (energy + per-dim gradient rows).
     //
-    // Implementation matches the variance path's distributed contract:
+    // When the HS-SVD backend owns the posterior, the covariance uses the
+    // same stable-basis inverse as the scalar variance path. The Cholesky
+    // branch matches the variance path's distributed contract:
     //   1) Build a tile-aligned (n_chain padded to block_size) query
     //      matrix R_q with all channel indices = 0.
     //   2) assembleCrossCovarianceDistributed(R_train, R_q, ...) gives
@@ -169,8 +207,7 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     //   5) K_qq is the local prior kernel between query rows.
     //   6) Subtract and slice down to the real n_chain x n_chain block.
     //
-    // No new factorisation; reuses the cached L from the variance/
-    // potential paths.
+    // No new factorisation; reuses the active posterior representation.
     const Eigen::Index n_chain = positions.rows();
     const Eigen::Index D_q = positions.cols();
     hssvd_last_local_posterior_config_count_for_testing_ = 0;
@@ -183,6 +220,7 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     if (allow_hssvd_local &&
         calculateChainPosteriorCovarianceHssvdLocal(positions, K_post))
         return;
+    if (calculateChainPosteriorCovarianceHssvd(positions, K_post)) return;
 
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = linalg::ScalapackState::instance();
@@ -239,6 +277,38 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     K_post = K_post_pad.block(0, 0, n_chain, n_chain);
 }
 
+bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvd(
+    const EigenMatrix& positions, EigenMatrix& K_post)
+{
+    const Eigen::Index n_chain = positions.rows();
+    const Eigen::Index D_q = positions.cols();
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
+        n_chain <= 0 || D_q <= 0 || R_matrix.rows() <= 0 ||
+        R_indices.rows() != R_matrix.rows() || R_matrix.cols() != D_q + 1)
+        return false;
+
+    EigenMatrix R_q(n_chain, D_q + 1);
+    R_q.leftCols(D_q) = positions;
+    R_q.col(D_q).setZero();
+    Eigen::VectorXd R_q_ind = Eigen::VectorXd::Zero(n_chain);
+
+    EigenMatrix Kstar;
+    evaluateCovarianceMatrix(R_matrix, R_q, R_indices, R_q_ind, Kstar,
+                             /*serial_per_rank=*/true);
+    if (Kstar.rows() != R_matrix.rows() || Kstar.cols() != n_chain)
+        return false;
+
+    EigenMatrix K_qq;
+    evaluateCovarianceMatrix(R_q, R_q, R_q_ind, R_q_ind, K_qq,
+                             /*serial_per_rank=*/true);
+    if (K_qq.rows() != n_chain || K_qq.cols() != n_chain) return false;
+
+    const double total_sigma2 =
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    return subtractStableBasisProjectedCovariance(hssvd_basis_, Kstar, K_qq,
+                                                  total_sigma2, K_post);
+}
+
 bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvdLocal(
     const EigenMatrix& positions, EigenMatrix& K_post)
 {
@@ -287,28 +357,9 @@ bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvdLocal(
     // assembly residue by 1/sigma2 and can break the Schur-complement PSD
     // identity. The covariance path therefore applies only the Psi-range
     // inverse; posterior means still use solveNoisy(y, sigma2).
-    const Eigen::MatrixXd& psi = local_model.basis.leftSingularVectors();
-    const Eigen::VectorXd& singular_values = local_model.basis.singularValues();
-    if (psi.rows() != Kstar.rows() || psi.cols() != singular_values.size())
+    if (!subtractStableBasisProjectedCovariance(local_model.basis, Kstar, K_qq,
+                                                total_sigma2, K_post))
         return false;
-    const Eigen::ArrayXd inv_projected =
-        (singular_values.array().square() + total_sigma2).inverse();
-    K_post = K_qq;
-    for (Eigen::Index j = 0; j < n_chain; ++j) {
-        const Eigen::VectorXd projected = psi.transpose() * Kstar.col(j);
-        const Eigen::VectorXd sol =
-            psi * (inv_projected.matrix().asDiagonal() * projected);
-        if (sol.size() != Kstar.rows()) return false;
-        K_post.col(j).noalias() -= Kstar.transpose() * sol;
-    }
-    K_post = 0.5 * (K_post + K_post.transpose()).eval();
-    for (Eigen::Index i = 0; i < K_post.rows(); ++i) {
-        const double roundoff =
-            std::numeric_limits<double>::epsilon() *
-            std::max(1.0, std::abs(K_qq(i, i)));
-        if (K_post(i, i) < 0.0 && std::abs(K_post(i, i)) <= roundoff)
-            K_post(i, i) = 0.0;
-    }
 
     hssvd_last_local_posterior_config_count_for_testing_ =
         local_model.config_count;
@@ -316,7 +367,7 @@ bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvdLocal(
         local_model.observation_count;
     hssvd_last_local_posterior_condition_for_testing_ =
         local_model.condition_number;
-    return K_post.allFinite();
+    return true;
 }
 
 void GaussianProcessRegression::calculatePotentialLocal(

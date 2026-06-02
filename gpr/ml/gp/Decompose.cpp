@@ -448,6 +448,34 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     return true;
 }
 
+bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
+{
+    if (!use_hssvd_backend_ || R_matrix.rows() <= 0 ||
+        R_indices.rows() != R_matrix.rows() ||
+        energy_and_gradient.size() != R_matrix.rows())
+        return false;
+
+    prepareTrainingPermutation(R_indices);
+    if (!factorizeStableBasisFromTraining(R_matrix, R_indices)) return false;
+    if (!hssvd_dual_kernel_) return false;
+
+#ifdef GPR_LINALG_SCALAPACK
+    auto& st = linalg::ScalapackState::instance();
+    st.invalidate_L();
+    st.invalidate_inv();
+#endif
+    C.resize(0, 0);
+    L.resize(0, 0);
+    b.resize(0);
+    incremental_cholesky_cache_valid_ = false;
+    training_cholesky_is_distributed_ = false;
+    is_training_cov_matrix_evaluated = false;
+
+    refreshPosteriorWeights(energy_and_gradient);
+    return hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
+           hssvd_p_.size() == hssvd_basis_.rank();
+}
+
 void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 {
     if (hssvd_dual_kernel_) {

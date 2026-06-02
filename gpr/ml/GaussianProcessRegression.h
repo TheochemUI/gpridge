@@ -966,11 +966,11 @@ public:
     /// set of query positions (typically NEB chain images):
     ///     K_post(i, j) = k(q_i, q_j) - k(q_i, X)^T K^{-1} k(X, q_j),
     /// returned as a small N_q x N_q EigenMatrix on every rank. Uses the
-    /// existing distributed Cholesky factor L (stored in ScalapackState's
-    /// cache, same as the variance path) so no extra factorisation work
-    /// is performed. The query side is energy-channel only (one row per
-    /// image, channel index 0); gradient channels of the query are NOT
-    /// included. Used by the IMSPE acquisition picker
+    /// active posterior representation: HS-SVD stable-basis inverse when
+    /// that backend owns the posterior, otherwise the cached Cholesky factor
+    /// from the variance path. The query side is energy-channel only (one
+    /// row per image, channel index 0); gradient channels of the query are
+    /// NOT included. Used by the IMSPE acquisition picker
     /// (Sacks 1989 / R&W Sec 5.4.2), which scores image i by
     ///     Score(i) = Sum_j K_post(i, j)^2 / (K_post(i, i) + sigma_n^2)
     /// and picks the image whose oracle observation maximally reduces
@@ -1845,6 +1845,9 @@ private:
     void predictPotentialHssvdDual(Observation& image1);
     void refreshHssvdDualForceJacobianWeights();
     void calculateVarianceHssvdDual(Observation& image1);
+    bool refreshFullDataPosteriorHssvd();
+    bool calculateChainPosteriorCovarianceHssvd(const EigenMatrix& positions,
+                                                EigenMatrix& K_post);
     bool calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
