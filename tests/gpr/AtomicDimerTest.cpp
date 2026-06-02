@@ -1144,6 +1144,27 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
         reference, direction.transpose(), hv));
     EXPECT_EQ(hv.size(), reference.cols());
     EXPECT_TRUE(hv.allFinite());
+
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    ASSERT_TRUE(
+        dimer.getGPRModel()->prepareMeanHessianVectorHssvd(reference,
+                                                           prepared));
+    Eigen::VectorXd hv_prepared;
+    EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
+        prepared, direction.transpose(), hv_prepared));
+    EXPECT_EQ(hv_prepared.size(), hv.size());
+    EXPECT_NEAR((hv - hv_prepared).norm(), 0.0, 1e-10);
+
+    gpr::Coord direction2(1, 9);
+    direction2 << 0.0, 0.0, 0.0, 0.1, -0.3, 0.2, -0.1, 0.3, -0.2;
+    direction2.normalize();
+    Eigen::VectorXd hv2;
+    Eigen::VectorXd hv2_prepared;
+    EXPECT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorHssvd(
+        reference, direction2.transpose(), hv2));
+    EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
+        prepared, direction2.transpose(), hv2_prepared));
+    EXPECT_NEAR((hv2 - hv2_prepared).norm(), 0.0, 1e-10);
 }
 
 TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
