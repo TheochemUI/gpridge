@@ -492,12 +492,29 @@ public:
     {
         return objective_stationarity_hessian_valid_;
     }
+    [[nodiscard]] bool hasObjectiveStationarityInverseHessianForTesting()
+        const noexcept
+    {
+        return objective_stationarity_inverse_hessian_valid_;
+    }
     void setObjectiveStationarityHessianCholForTesting(
         const Eigen::MatrixXd& U)
     {
         objective_stationarity_hessian_chol_U_ = U;
         objective_stationarity_hessian_valid_ =
             U.rows() > 0 && U.rows() == U.cols();
+        objective_stationarity_inverse_hessian_.resize(0, 0);
+        objective_stationarity_inverse_hessian_valid_ = false;
+    }
+    void setObjectiveStationarityInverseHessianForTesting(
+        const Eigen::MatrixXd& H_inverse)
+    {
+        objective_stationarity_hessian_chol_U_.resize(0, 0);
+        objective_stationarity_hessian_valid_ = false;
+        objective_stationarity_inverse_hessian_ = H_inverse;
+        objective_stationarity_inverse_hessian_valid_ =
+            H_inverse.rows() > 0 && H_inverse.rows() == H_inverse.cols() &&
+            H_inverse.allFinite();
     }
     void setSliceLaplaceHessianCholForTesting(const Eigen::MatrixXd& U);
 
@@ -1704,6 +1721,8 @@ private:
     bool log_rank_block_cholesky_ = false;
     Eigen::MatrixXd objective_stationarity_hessian_chol_U_;
     bool objective_stationarity_hessian_valid_ = false;
+    Eigen::MatrixXd objective_stationarity_inverse_hessian_;
+    bool objective_stationarity_inverse_hessian_valid_ = false;
     int scalapack_block_size_ = 0;
     int scalapack_nprow_ = 0;
     std::string cutlass_plugin_path_;
@@ -1730,7 +1749,12 @@ private:
     {
         objective_stationarity_hessian_chol_U_.resize(0, 0);
         objective_stationarity_hessian_valid_ = false;
+        objective_stationarity_inverse_hessian_.resize(0, 0);
+        objective_stationarity_inverse_hessian_valid_ = false;
     }
+    [[nodiscard]] bool cacheObjectiveStationarityInverseHessian(
+        const Eigen::MatrixXd& H_inverse,
+        const Eigen::VectorXd& theta_reference);
     [[nodiscard]] bool cacheObjectiveStationarityHessian(
         const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
         const Eigen::VectorXd& opt_y,
