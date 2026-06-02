@@ -352,6 +352,7 @@ struct CliArgs {
     // bit-identical to main).
     int rff_features = 0;  // --rff-features <D_rff>
     bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
+    int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -393,6 +394,14 @@ CliArgs parseCli(int argc, char** argv)
                   std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
         } else if (std::strcmp(argv[i], "--no-prune") == 0) {
             args.use_prune = false;
+        } else if (std::strcmp(argv[i], "--eval-image1-each-phase") == 0 &&
+                   i + 1 < argc) {
+            const char* v = argv[++i];
+            args.eval_image1_each_phase =
+                (std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
+                 std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0)
+                    ? 0
+                    : 1;
         } else if (std::strcmp(argv[i], "--gp-hssvd") == 0) {
             // Bare or value form: --gp-hssvd [true|false].
             args.use_hssvd = true;
@@ -540,7 +549,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
                 std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
         dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
-    if (cli.use_hssvd) dimer.setEvaluateImage1EachPhase(true);
+    if (cli.eval_image1_each_phase >= 0)
+        dimer.setEvaluateImage1EachPhase(cli.eval_image1_each_phase != 0);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 

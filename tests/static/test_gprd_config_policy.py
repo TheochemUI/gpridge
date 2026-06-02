@@ -116,6 +116,15 @@ def test_gprd_cli_wires_phase_timing_profile_flag():
     assert "dimer.setProfileDimerTimes(true)" in main_cpp
 
 
+def test_gprd_hssvd_does_not_force_image1_every_phase():
+    main_cpp = (ROOT / "main.cpp").read_text()
+
+    assert "--eval-image1-each-phase" in main_cpp
+    assert "eval_image1_each_phase = -1" in main_cpp
+    assert "setEvaluateImage1EachPhase(cli.eval_image1_each_phase != 0)" in main_cpp
+    assert "if (cli.use_hssvd) dimer.setEvaluateImage1EachPhase(true)" not in main_cpp
+
+
 def test_hssvd_dual_lapack_rrr_flag_is_wired_to_gprd_and_gprn():
     main_cpp = (ROOT / "main.cpp").read_text()
     main_neb_cpp = (ROOT / "main_neb.cpp").read_text()
