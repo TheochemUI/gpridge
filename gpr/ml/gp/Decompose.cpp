@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <limits>
+#include <numeric>
 #include <utility>
 #include <vector>
 
@@ -585,20 +586,161 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     return true;
 }
 
-bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
-    const Coord& R, PreparedHssvdHessianVector& prepared) const
+std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
+    const Coord& R) const
 {
-    prepared = PreparedHssvdHessianVector{};
-    if (!use_hssvd_backend_ || !hssvd_basis_valid_ ||
-        !hssvd_dual_kernel_ || hssvd_dual_predict_weights_.size() == 0 ||
-        hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
-        sexpat_cov_func == nullptr)
-        return false;
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    const Eigen::Index dof = R.cols();
+    if (hssvd_local_active_set_size_ <= 0 || ntrain <= 0 ||
+        hssvd_local_active_set_size_ >= ntrain || R.rows() != 1 ||
+        dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
+        return {};
+
+    Coord xr = R.row(0);
+    Eigen::VectorXd q;
+    EigenMatrix J;
+    InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
+        return {};
+
+    Eigen::RowVectorXd qtil(dfeat);
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        if (!(hssvd_l_feat_(k) > 0.0)) return {};
+        qtil(k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+    }
+
+    std::vector<double> distances(static_cast<std::size_t>(ntrain),
+                                  std::numeric_limits<double>::infinity());
+    std::vector<int> order(static_cast<std::size_t>(ntrain));
+    std::iota(order.begin(), order.end(), 0);
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        distances[static_cast<std::size_t>(i)] =
+            (hssvd_train_qtil_.row(i) - qtil).squaredNorm();
+    }
+
+    const int cap = std::min<int>(hssvd_local_active_set_size_,
+                                  static_cast<int>(ntrain));
+    std::partial_sort(order.begin(), order.begin() + cap, order.end(),
+                      [&](int a, int b) {
+                          const double da =
+                              distances[static_cast<std::size_t>(a)];
+                          const double db =
+                              distances[static_cast<std::size_t>(b)];
+                          if (da == db) return a < b;
+                          return da < db;
+                      });
+    order.resize(static_cast<std::size_t>(cap));
+    std::sort(order.begin(), order.end());
+    return order;
+}
+
+bool GaussianProcessRegression::buildHssvdDualLocalModel(
+    const Coord& R, HssvdDualLocalModel& model) const
+{
+    model = HssvdDualLocalModel{};
+    const std::vector<int> selected = selectHssvdLocalActiveSet(R);
+    if (selected.empty()) return false;
 
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     const Eigen::Index dof = R.cols();
-    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1))
+    const Eigen::Index repeat = dof + 1;
+    const Eigen::Index nlocal = static_cast<Eigen::Index>(selected.size());
+    if (nlocal <= 0 || repeat <= 1 || R_matrix.rows() != ntrain * repeat ||
+        R_indices.size() != R_matrix.rows() ||
+        energy_and_gradient.size() != R_matrix.rows() ||
+        static_cast<Eigen::Index>(hssvd_train_jtil_.size()) != ntrain)
+        return false;
+
+    EigenMatrix local_x(nlocal * repeat, R_matrix.cols());
+    Eigen::VectorXd local_ind(nlocal * repeat);
+    Eigen::VectorXd local_y(nlocal * repeat);
+    for (Eigen::Index block = 0; block < repeat; ++block) {
+        for (Eigen::Index j = 0; j < nlocal; ++j) {
+            const Eigen::Index src =
+                block * ntrain +
+                static_cast<Eigen::Index>(
+                    selected[static_cast<std::size_t>(j)]);
+            const Eigen::Index dst = block * nlocal + j;
+            local_x.row(dst) = R_matrix.row(src);
+            local_ind(dst) = R_indices(src);
+            local_y(dst) = energy_and_gradient(src);
+        }
+    }
+
+    EigenMatrix local_kernel;
+    evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr &&
+        local_kernel.rows() == local_kernel.cols()) {
+        local_kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    }
+
+    StableBasisND local_basis;
+    bool factorized = false;
+    if (hssvd_dual_lapack_rrr_) {
+        factorized = local_basis.factorizeKernelLapackRrr(
+            local_kernel, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0,
+            hssvd_dual_chop_tol_);
+    }
+    if (!factorized) {
+        local_basis.factorizeKernel(local_kernel, /*sv_rtol=*/1e-13,
+                                    /*sv_abs_tol=*/0.0,
+                                    hssvd_dual_chop_tol_);
+        factorized = local_basis.rank() > 0;
+    }
+    if (!factorized || local_basis.rank() <= 0 ||
+        local_basis.numObs() != local_y.size())
+        return false;
+
+    const double total_sigma2 =
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    const StableBasisPosteriorWeights weights =
+        local_basis.noisyPosteriorWeights(local_y, total_sigma2);
+    if (weights.alpha.size() != local_y.size()) return false;
+
+    model.train_qtil.resize(nlocal, dfeat);
+    model.train_jtil.clear();
+    model.train_jtil.reserve(static_cast<std::size_t>(nlocal));
+    for (Eigen::Index j = 0; j < nlocal; ++j) {
+        const int src = selected[static_cast<std::size_t>(j)];
+        model.train_qtil.row(j) = hssvd_train_qtil_.row(src);
+        model.train_jtil.push_back(
+            hssvd_train_jtil_[static_cast<std::size_t>(src)]);
+    }
+    model.predict_weights = weights.alpha;
+    model.force_jacobian_weights = Eigen::MatrixXd::Zero(nlocal, dfeat);
+    for (Eigen::Index i = 0; i < nlocal; ++i) {
+        const Eigen::MatrixXd& Ji =
+            model.train_jtil[static_cast<std::size_t>(i)];
+        if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
+        Eigen::RowVectorXd gi = Eigen::RowVectorXd::Zero(dfeat);
+        for (Eigen::Index c = 0; c < dof; ++c) {
+            const double wG = model.predict_weights(nlocal + c * nlocal + i);
+            gi.noalias() += wG * Ji.col(c).transpose();
+        }
+        model.force_jacobian_weights.row(i) = gi;
+    }
+    model.config_count = nlocal;
+    model.observation_count = local_y.size();
+    model.condition_number = local_basis.conditionNumber();
+    return true;
+}
+
+bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
+    const Coord& R, const Eigen::MatrixXd& train_qtil,
+    const std::vector<Eigen::MatrixXd>& train_jtil,
+    const Eigen::VectorXd& predict_weights,
+    const Eigen::MatrixXd& force_jacobian_weights,
+    PreparedHssvdHessianVector& prepared) const
+{
+    const Eigen::Index ntrain = train_qtil.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    const Eigen::Index dof = R.cols();
+    if (ntrain <= 0 || dfeat <= 0 ||
+        predict_weights.size() != ntrain * (dof + 1) ||
+        static_cast<Eigen::Index>(train_jtil.size()) != ntrain)
         return false;
 
     Coord xr = R.row(0);
@@ -611,6 +753,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     Eigen::RowVectorXd qtil(dfeat);
     Eigen::MatrixXd Jtil = J;
     for (Eigen::Index k = 0; k < dfeat; ++k) {
+        if (!(hssvd_l_feat_(k) > 0.0)) return false;
         qtil(k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
         Jtil.row(k) /= hssvd_l_feat_(k);
     }
@@ -619,7 +762,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     Eigen::RowVectorXd desc_grad = Eigen::RowVectorXd::Zero(dfeat);
     Eigen::MatrixXd residuals = Eigen::MatrixXd::Zero(ntrain, dfeat);
     Eigen::VectorXd energy_kernel_weights = Eigen::VectorXd::Zero(ntrain);
-    Eigen::MatrixXd force_jacobian_weights =
+    Eigen::MatrixXd prepared_force_jacobian_weights =
         Eigen::MatrixXd::Zero(ntrain, dfeat);
     Eigen::VectorXd force_kernel_weights = Eigen::VectorXd::Zero(ntrain);
     Eigen::VectorXd force_residual_dots = Eigen::VectorXd::Zero(ntrain);
@@ -630,33 +773,33 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     // (D_v J)^T grad_desc; tests/symbolic/test_hssvd_dual_hvp.py proves the
     // contraction identities.
     const bool have_force_weight_cache =
-        hssvd_dual_force_jacobian_weights_.rows() == ntrain &&
-        hssvd_dual_force_jacobian_weights_.cols() == dfeat;
+        force_jacobian_weights.rows() == ntrain &&
+        force_jacobian_weights.cols() == dfeat;
     for (Eigen::Index i = 0; i < ntrain; ++i) {
-        const Eigen::RowVectorXd r_row = qtil - hssvd_train_qtil_.row(i);
+        const Eigen::RowVectorXd r_row = qtil - train_qtil.row(i);
         const Eigen::VectorXd r = r_row.transpose();
         const double k = magn * std::exp(-r.squaredNorm());
-        const double wE = hssvd_dual_predict_weights_(i);
+        const double wE = predict_weights(i);
         residuals.row(i) = r_row;
         energy_kernel_weights(i) = wE * k;
         energy_kernel_weight_sum += energy_kernel_weights(i);
         desc_grad += wE * (-2.0 * r_row * k);
 
         const Eigen::MatrixXd& Ji =
-            hssvd_train_jtil_[static_cast<std::size_t>(i)];
+            train_jtil[static_cast<std::size_t>(i)];
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
         Eigen::VectorXd gi = Eigen::VectorXd::Zero(dfeat);
         if (have_force_weight_cache) {
-            gi = hssvd_dual_force_jacobian_weights_.row(i).transpose();
+            gi = force_jacobian_weights.row(i).transpose();
         } else {
             for (Eigen::Index c = 0; c < dof; ++c) {
                 const double wG =
-                    hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
+                    predict_weights(ntrain + c * ntrain + i);
                 gi.noalias() += wG * Ji.col(c);
             }
         }
         const double rg = r.dot(gi);
-        force_jacobian_weights.row(i) = gi.transpose();
+        prepared_force_jacobian_weights.row(i) = gi.transpose();
         force_kernel_weights(i) = k;
         force_residual_dots(i) = rg;
         force_kernel_residual_dot_sum += k * rg;
@@ -668,7 +811,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     prepared.desc_grad = std::move(desc_grad);
     prepared.residuals = std::move(residuals);
     prepared.energy_kernel_weights = std::move(energy_kernel_weights);
-    prepared.force_jacobian_weights = std::move(force_jacobian_weights);
+    prepared.force_jacobian_weights = std::move(prepared_force_jacobian_weights);
     prepared.force_kernel_weights = std::move(force_kernel_weights);
     prepared.force_residual_dots = std::move(force_residual_dots);
     prepared.length_scales = hssvd_l_feat_;
@@ -678,6 +821,51 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     prepared.y_scale = y_scale_;
     prepared.valid = true;
     return true;
+}
+
+bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
+    const Coord& R, PreparedHssvdHessianVector& prepared) const
+{
+    prepared = PreparedHssvdHessianVector{};
+    hssvd_last_local_active_set_config_count_for_testing_ = 0;
+    hssvd_last_local_active_set_observation_count_for_testing_ = 0;
+    hssvd_last_local_active_set_condition_for_testing_ = 0.0;
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ ||
+        !hssvd_dual_kernel_ || hssvd_dual_predict_weights_.size() == 0 ||
+        hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
+        sexpat_cov_func == nullptr)
+        return false;
+
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dof = R.cols();
+    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1))
+        return false;
+
+    HssvdDualLocalModel local_model;
+    if (buildHssvdDualLocalModel(R, local_model)) {
+        const bool ok = prepareMeanHessianVectorHssvdDualFromWeights(
+            R, local_model.train_qtil, local_model.train_jtil,
+            local_model.predict_weights, local_model.force_jacobian_weights,
+            prepared);
+        if (ok) {
+            hssvd_last_local_active_set_config_count_for_testing_ =
+                local_model.config_count;
+            hssvd_last_local_active_set_observation_count_for_testing_ =
+                local_model.observation_count;
+            hssvd_last_local_active_set_condition_for_testing_ =
+                local_model.condition_number;
+        }
+        return ok;
+    }
+
+    hssvd_last_local_active_set_config_count_for_testing_ = ntrain;
+    hssvd_last_local_active_set_observation_count_for_testing_ =
+        hssvd_dual_predict_weights_.size();
+    hssvd_last_local_active_set_condition_for_testing_ =
+        hssvd_basis_.conditionNumber();
+    return prepareMeanHessianVectorHssvdDualFromWeights(
+        R, hssvd_train_qtil_, hssvd_train_jtil_, hssvd_dual_predict_weights_,
+        hssvd_dual_force_jacobian_weights_, prepared);
 }
 
 bool GaussianProcessRegression::applyMeanHessianVectorHssvd(

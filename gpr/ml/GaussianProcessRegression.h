@@ -570,6 +570,14 @@ public:
     {
         return hssvd_dual_lapack_rrr_;
     }
+    void setHssvdLocalActiveSetSize(int size) noexcept
+    {
+        hssvd_local_active_set_size_ = size > 0 ? size : 0;
+    }
+    [[nodiscard]] int getHssvdLocalActiveSetSize() const noexcept
+    {
+        return hssvd_local_active_set_size_;
+    }
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
@@ -837,6 +845,21 @@ public:
         const noexcept
     {
         return hssvd_dual_force_jacobian_weights_.cols();
+    }
+    [[nodiscard]] Eigen::Index hssvdLastLocalActiveSetConfigCountForTesting()
+        const noexcept
+    {
+        return hssvd_last_local_active_set_config_count_for_testing_;
+    }
+    [[nodiscard]] Eigen::Index
+    hssvdLastLocalActiveSetObservationCountForTesting() const noexcept
+    {
+        return hssvd_last_local_active_set_observation_count_for_testing_;
+    }
+    [[nodiscard]] double hssvdLastLocalActiveSetConditionNumberForTesting()
+        const noexcept
+    {
+        return hssvd_last_local_active_set_condition_for_testing_;
     }
     void resetDistributedTrainingCovarianceAssemblyCallsForTesting()
         const noexcept
@@ -1725,6 +1748,12 @@ private:
     // descriptor coordinates for the HS-SVD dual Hessian-vector path.
     Eigen::MatrixXd hssvd_dual_force_jacobian_weights_;
     bool hssvd_dual_kernel_ = false;
+    int hssvd_local_active_set_size_ = 0;
+    mutable Eigen::Index
+        hssvd_last_local_active_set_config_count_for_testing_ = 0;
+    mutable Eigen::Index
+        hssvd_last_local_active_set_observation_count_for_testing_ = 0;
+    mutable double hssvd_last_local_active_set_condition_for_testing_ = 0.0;
     // Cancellation-free reduced posterior-mean coefficients p (length rank),
     // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
     // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha formed).
@@ -1743,6 +1772,25 @@ private:
     bool calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
+    struct HssvdDualLocalModel {
+        Eigen::MatrixXd train_qtil;
+        std::vector<Eigen::MatrixXd> train_jtil;
+        Eigen::VectorXd predict_weights;
+        Eigen::MatrixXd force_jacobian_weights;
+        Eigen::Index config_count = 0;
+        Eigen::Index observation_count = 0;
+        double condition_number = 0.0;
+    };
+    [[nodiscard]] std::vector<int> selectHssvdLocalActiveSet(
+        const Coord& R) const;
+    [[nodiscard]] bool buildHssvdDualLocalModel(
+        const Coord& R, HssvdDualLocalModel& model) const;
+    [[nodiscard]] bool prepareMeanHessianVectorHssvdDualFromWeights(
+        const Coord& R, const Eigen::MatrixXd& train_qtil,
+        const std::vector<Eigen::MatrixXd>& train_jtil,
+        const Eigen::VectorXd& predict_weights,
+        const Eigen::MatrixXd& force_jacobian_weights,
+        PreparedHssvdHessianVector& prepared) const;
     // Build hssvd_basis_ from the training configs in x (R_matrix): extract the
     // unique positions (every (D+1)-th row, D = x.cols() Cartesian comps),
     // compute inverse-distance descriptors q + Jacobian dq/dx per config, map

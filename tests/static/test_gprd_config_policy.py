@@ -81,3 +81,11 @@ def test_hssvd_dual_lapack_rrr_flag_is_wired_to_gprd_and_gprn():
     assert "setHssvdDualLapackRrr" in gp_h
     assert "hssvd_dual_lapack_rrr" in gpneb_h
     assert "setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr)" in gpneb_cpp
+    assert "--gp-hssvd-local-active-set-size" in main_cpp
+    assert "--gp-hssvd-local-active-set-size" in main_neb_cpp
+    assert "setHssvdLocalActiveSetSize" in gp_h
+    assert "hssvd_local_active_set_size" in gpneb_h
+    assert (
+        "setHssvdLocalActiveSetSize(config.hssvd_local_active_set_size)"
+        in gpneb_cpp
+    )
