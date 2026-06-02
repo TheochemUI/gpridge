@@ -8,6 +8,8 @@
 
 #include "StableBasis.h"
 
+#include <dlfcn.h>
+
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <Eigen/SVD>
@@ -50,6 +52,96 @@ Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
     if (chopped <= 0) return rank;
     return std::min(rank, chopped);
 }
+
+class LapackRrrLib {
+public:
+    using dsyevr_t = void (*)(const char*, const char*, const char*, const int*,
+                              double*, const int*, const double*,
+                              const double*, const int*, const int*,
+                              const double*, int*, double*, double*,
+                              const int*, int*, double*, const int*, int*,
+                              const int*, int*);
+
+    static LapackRrrLib& instance()
+    {
+        static LapackRrrLib lib;
+        return lib;
+    }
+
+    bool available() const noexcept { return dsyevr_ != nullptr; }
+
+    bool allEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                       Eigen::MatrixXd& evecs) const
+    {
+        if (!available()) return false;
+        if (sym.rows() != sym.cols()) return false;
+        if (sym.rows() >
+            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+            return false;
+
+        const int n = static_cast<int>(sym.rows());
+        evals.resize(n);
+        evecs.resize(n, n);
+        if (n == 0) return true;
+
+        Eigen::MatrixXd a = sym;
+        const char jobz = 'V';
+        const char range = 'A';
+        const char uplo = 'L';
+        const int lda = std::max(1, n);
+        const double vl = 0.0;
+        const double vu = 0.0;
+        const int il = 1;
+        const int iu = n;
+        const double abstol = 0.0;
+        int m = 0;
+        const int ldz = std::max(1, n);
+        std::vector<int> isuppz(static_cast<std::size_t>(std::max(1, 2 * n)));
+
+        int lwork = -1;
+        int liwork = -1;
+        int info = 0;
+        double work_query = 0.0;
+        int iwork_query = 0;
+        dsyevr_(&jobz, &range, &uplo, &n, a.data(), &lda, &vl, &vu, &il, &iu,
+                &abstol, &m, evals.data(), evecs.data(), &ldz, isuppz.data(),
+                &work_query, &lwork, &iwork_query, &liwork, &info);
+        if (info != 0) return false;
+
+        lwork = std::max(1, static_cast<int>(std::ceil(work_query)));
+        liwork = std::max(1, iwork_query);
+        std::vector<double> work(static_cast<std::size_t>(lwork));
+        std::vector<int> iwork(static_cast<std::size_t>(liwork));
+        a = sym;
+        info = 0;
+        m = 0;
+        dsyevr_(&jobz, &range, &uplo, &n, a.data(), &lda, &vl, &vu, &il, &iu,
+                &abstol, &m, evals.data(), evecs.data(), &ldz, isuppz.data(),
+                work.data(), &lwork, iwork.data(), &liwork, &info);
+        return info == 0 && m == n;
+    }
+
+private:
+    void* handle_ = nullptr;
+    dsyevr_t dsyevr_ = nullptr;
+
+    LapackRrrLib()
+    {
+        const char* libs[] = {"liblapack.so", "liblapack.so.3",
+                              "libopenblas.so", "libopenblas.so.0", nullptr};
+        for (int i = 0; libs[i] != nullptr; ++i) {
+            handle_ = dlopen(libs[i], RTLD_NOW | RTLD_LOCAL);
+            if (handle_ != nullptr) break;
+        }
+        if (handle_ == nullptr) return;
+
+        const char* symbols[] = {"dsyevr_", "dsyevr", nullptr};
+        for (int i = 0; symbols[i] != nullptr; ++i) {
+            dsyevr_ = reinterpret_cast<dsyevr_t>(dlsym(handle_, symbols[i]));
+            if (dsyevr_ != nullptr) break;
+        }
+    }
+};
 
 }  // namespace
 
@@ -374,6 +466,54 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
         S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_ = U.leftCols(rank_);
+}
+
+bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
+                                             double sv_rtol, double sv_abs_tol,
+                                             double sv_chop_tol)
+{
+    dim_ = 0;
+    M_ = static_cast<int>(kernel.rows());
+    max_degree_ = 0;
+    gradient_enhanced_ = true;
+    affine_full_dim_ = 0;
+    midx_.resize(0, 0);
+    sqrt_lam_.resize(0);
+    W_.resize(0, 0);
+    A_train_.resize(0, 0);
+
+    if (kernel.rows() == 0 || kernel.rows() != kernel.cols()) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return kernel.rows() == kernel.cols();
+    }
+
+    const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
+    Eigen::VectorXd evals_asc;
+    Eigen::MatrixXd evecs_asc;
+    if (!LapackRrrLib::instance().allEigenpairs(sym, evals_asc, evecs_asc) ||
+        evals_asc.size() == 0) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return false;
+    }
+
+    const Eigen::Index n = evals_asc.size();
+    Eigen::VectorXd S(n);
+    Eigen::MatrixXd U(kernel.rows(), n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const Eigen::Index src = n - 1 - i;
+        S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
+        U.col(i) = evecs_asc.col(src);
+    }
+
+    rank_ = static_cast<int>(keptSingularRankWithChop(
+        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+    Sr_ = S.head(rank_);
+    Psi_ = U.leftCols(rank_);
+    return true;
 }
 
 void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
