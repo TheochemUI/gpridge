@@ -324,6 +324,21 @@ def test_hssvd_minimum_mode_bypasses_only_when_dimer_equation_converged():
     )
 
 
+def test_hssvd_mode_install_predicts_image1_without_recomputing_midpoint():
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    body = dimer_cpp[
+        dimer_cpp.index("double AtomicDimer::performRotationAndTranslationPure"):
+        dimer_cpp.index("gpr::Coord AtomicDimer::lowestModeFromGradientJacobian")
+    ]
+    compact = "".join(body.split())
+
+    assert "reuse_existing_approx" not in compact
+    assert "stencil_tol" not in compact
+    assert "calculateApproximatePotential(image1_only);" in body
+    assert "approx_obs.G.row(1)=image1_only.G.row(0);" in compact
+    assert "approx_obs.E(0,1)=image1_only.E(0,0);" in compact
+
+
 def test_dimer_rotation_certificate_has_sympy_derivation():
     script = (ROOT / "scripts/derive_dimer_rotation_certificate.py").read_text()
 
