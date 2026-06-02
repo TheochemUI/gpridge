@@ -170,6 +170,41 @@ struct NonFiniteProbeEnergyHolder {
     }
 };
 
+struct LineSearchEnergyOnlyHolder {
+    int energy_only_calls = 0;
+    int energy_gradient_calls = 0;
+
+    static double objective(const Eigen::VectorXd& w)
+    {
+        const double x = w(0);
+        return (x - 0.25) * (x - 0.25);
+    }
+
+    static double gradientValue(const Eigen::VectorXd& w)
+    {
+        return 2.0 * (w(0) - 0.25);
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                          const Eigen::VectorXd&, const Eigen::VectorXd&)
+    {
+        ++energy_only_calls;
+        return objective(w);
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++energy_gradient_calls;
+        eg.energy = objective(w);
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+        eg.gradient(0) = gradientValue(w);
+    }
+};
+
 }  // namespace
 
 SCGTest::SCGTest()
@@ -370,6 +405,33 @@ TEST_F(SCGTest, mapLbfgsOptimizerReusesMapObjectiveAndReducesFixtureEnergy)
     EXPECT_TRUE(std::isfinite(final_energy));
     EXPECT_LT(final_energy, initial_energy);
     EXPECT_LT(final_grad.norm(), initial_grad.norm());
+}
+
+TEST_F(SCGTest, mapLbfgsLineSearchUsesEnergyOnlyTrials)
+{
+    LineSearchEnergyOnlyHolder holder;
+    Eigen::VectorXd w(1);
+    w << 0.0;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 2;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &LineSearchEnergyOnlyHolder::evaluateEnergyAndGradient,
+                       holder, /*current barrier strength*/ 0.0);
+
+    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_GT(holder.energy_only_calls, 0);
+    EXPECT_LE(holder.energy_gradient_calls, 2);
+    EXPECT_NEAR(w(0), 0.25, 1.0e-12);
 }
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
