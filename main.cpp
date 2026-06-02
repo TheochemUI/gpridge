@@ -289,6 +289,7 @@ struct CliArgs {
     bool use_hssvd = false;             // --gp-hssvd: stable-basis GP solver
     double hssvd_dual_chop_tol = 0.0;   // --gp-hssvd-dual-chop-tol <tol>
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
+    bool hssvd_dual_lapack_rrr = false; // --gp-hssvd-dual-lapack-rrr
     bool disable_output_norm = false;   // --gp-no-output-norm
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
@@ -402,6 +403,12 @@ CliArgs parseCli(int argc, char** argv)
                                "--gp-hssvd-dual-randomized-sketch") == 0 &&
                    i + 1 < argc) {
             args.hssvd_dual_randomized_sketch = std::atoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "--gp-hssvd-dual-lapack-rrr") == 0) {
+            args.hssvd_dual_lapack_rrr = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.hssvd_dual_lapack_rrr = (++i, false);
         } else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0) {
             args.disable_output_norm = true;
             if (i + 1 < argc &&
@@ -483,6 +490,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gp->setHssvdDualChopTolerance(cli.hssvd_dual_chop_tol);
     if (cli.hssvd_dual_randomized_sketch > 0)
         gp->setHssvdDualRandomizedSketch(cli.hssvd_dual_randomized_sketch);
+    gp->setHssvdDualLapackRrr(cli.hssvd_dual_lapack_rrr);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
