@@ -1,0 +1,46 @@
+# PET-MAD d016 dimer HS-SVD dual-kernel variant sweep.
+---
+configs:
+  map_scg_hssvd_nonorm:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: [--gp-hssvd, "true", --gp-no-output-norm, "true"]
+    notes: "Exact dual-kernel HS-SVD, raw target scale."
+
+  map_scg_hssvd_chop1e6:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-chop-tol, "1e-6"]
+    notes: "Exact dual-kernel HS-SVD with standardChop-inspired spectrum policy."
+
+  map_scg_hssvd_rand64:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-randomized-sketch, "64"]
+    notes: "Randomized Rayleigh-Ritz dual-kernel HS-SVD, sketch=64."
+
+  map_scg_hssvd_rand64_chop1e6:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-randomized-sketch, "64",
+       --gp-hssvd-dual-chop-tol, "1e-6"]
+    notes: "Randomized Rayleigh-Ritz dual-kernel HS-SVD plus spectrum chop."
+
+paths:
+  results: results/d016_hssvd_dual_variants
+
+ranks: [1]
+trials: 1
+
+restrict_configs:
+  - map_scg_hssvd_nonorm
+  - map_scg_hssvd_chop1e6
+  - map_scg_hssvd_rand64
+  - map_scg_hssvd_rand64_chop1e6
+restrict_systems: [d016]
