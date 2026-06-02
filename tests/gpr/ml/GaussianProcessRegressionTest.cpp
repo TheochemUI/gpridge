@@ -695,7 +695,7 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       HssvdFullDataRefreshServesPosteriorWithoutTrainingCholesky)
+       HssvdFullDataRefreshAvoidsTrainingCholeskyAssembly)
 {
     gpr::InputParameters params;
     gpr::EigenMatrix R2 = x1.topRows(2);
@@ -743,10 +743,12 @@ TEST_F(GaussianProcessRegressionTest,
     observation_all.G(1, 4) = 20.8628464314946e-003;
     observation_all.G(1, 5) = -38.3251019392285e-003;
 
+    this->resetDistributedTrainingCovarianceAssemblyCallsForTesting();
     this->updateModelWithFullData(observation_all);
 
     EXPECT_EQ(this->getL().rows(), 0);
     EXPECT_EQ(this->getL().cols(), 0);
+    EXPECT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(), 0U);
     EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), 14);
     EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
 
