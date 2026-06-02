@@ -27,6 +27,7 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
         "map_scg_hssvd_rrr",
         "map_lbfgs_hssvd_rrr",
         "map_lbfgs_hssvd_rrr_no_imspe_probe",
+        "map_lbfgs_hssvd_rrr_preemd",
         "map_lbfgs_hssvd_rrr_struct_imspe",
     ]:
         section_match = re.search(
@@ -55,12 +56,22 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     assert '"0"' in no_imspe_section
     assert "--dimer-imspe-soft-threshold" not in no_imspe_section
 
+    preemd_section = re.search(
+        r"  map_lbfgs_hssvd_rrr_preemd:\n(?P<section>(?:    .*\n)+)",
+        config,
+    ).group("section")
+    assert "--dimer-imspe-history-size" in preemd_section
+    assert '"0"' in preemd_section
+    assert "--dimer-pre-oracle-emd-near-skip" in preemd_section
+    assert "--dimer-imspe-soft-threshold" not in preemd_section
+
     assert "--theta-shift-skip-tol" not in config
 
     restrict_block = config.split("restrict_configs:", 1)[1]
     assert "  - map_scg_hssvd_rrr" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr_no_imspe_probe" in restrict_block
+    assert "  - map_lbfgs_hssvd_rrr_preemd" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr_struct_imspe" in restrict_block
     assert "tshift" not in restrict_block
 
