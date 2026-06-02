@@ -25,9 +25,14 @@ if not records:
     raise SystemExit(0)
 
 df = pl.DataFrame(records)
+for optional_col in ("accurate_calls", "accurate_wall_s"):
+    if optional_col not in df.columns:
+        df = df.with_columns(pl.lit(None).alias(optional_col))
 df = df.with_columns(
     pl.col("wall_internal_s").cast(pl.Float64, strict=False),
     pl.col("evals").cast(pl.Int64, strict=False),
+    pl.col("accurate_calls").cast(pl.Int64, strict=False),
+    pl.col("accurate_wall_s").cast(pl.Float64, strict=False),
     pl.col("endpoint_eV").cast(pl.Float64, strict=False),
     pl.col("ranks").cast(pl.Int64, strict=False),
     pl.col("trial").cast(pl.Int64, strict=False),
@@ -42,6 +47,8 @@ agg = (
         pl.col("wall_internal_s").mean().alias("wall_mean_s"),
         pl.col("wall_internal_s").std().alias("wall_std_s"),
         pl.col("evals").mean().alias("evals_mean"),
+        pl.col("accurate_calls").mean().alias("accurate_calls_mean"),
+        pl.col("accurate_wall_s").mean().alias("accurate_wall_mean_s"),
         pl.col("endpoint_eV").mean().alias("endpoint_eV"),
         pl.len().alias("n_trials"),
     )
@@ -65,8 +72,8 @@ for system in agg["system"].unique(maintain_order=True):
     sub = agg.filter(pl.col("system") == system)
     lines.append(f"## {system}")
     lines.append("")
-    lines.append("| ranks | config | wall (s) | trials | evals | endpoint (eV) | vs baseline |")
-    lines.append("|-------|--------|---------:|-------:|------:|--------------:|------------:|")
+    lines.append("| ranks | config | wall (s) | trials | evals | accurate calls | endpoint (eV) | vs baseline |")
+    lines.append("|-------|--------|---------:|-------:|------:|---------------:|--------------:|------------:|")
     for r in sub.iter_rows(named=True):
         wmean = f"{r['wall_mean_s']:.3f}" if r["wall_mean_s"] is not None else "NA"
         wstd = (
@@ -75,6 +82,11 @@ for system in agg["system"].unique(maintain_order=True):
             else ""
         )
         ev = f"{r['evals_mean']:.1f}" if r["evals_mean"] is not None else "NA"
+        accurate = (
+            f"{r['accurate_calls_mean']:.1f}"
+            if r["accurate_calls_mean"] is not None
+            else "NA"
+        )
         ep = f"{r['endpoint_eV']:.5f}" if r["endpoint_eV"] is not None else "NA"
         ratio = (
             f"{r['ratio_vs_baseline']:.2f}x"
@@ -83,7 +95,7 @@ for system in agg["system"].unique(maintain_order=True):
         )
         lines.append(
             f"| {r['ranks']} | `{r['config']}` | {wmean}{wstd} | "
-            f"{r['n_trials']} | {ev} | {ep} | {ratio} |"
+            f"{r['n_trials']} | {ev} | {accurate} | {ep} | {ratio} |"
         )
     lines.append("")
 

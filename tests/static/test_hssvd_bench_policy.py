@@ -37,6 +37,8 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
         assert "--gp-hssvd" in section
         assert "--gp-no-output-norm" in section
         assert "--gp-hssvd-dual-lapack-rrr" in section
+        assert "--profile-dimer-times" in section
+        assert '"true"' in section
 
     struct_section = re.search(
         r"  map_lbfgs_hssvd_rrr_struct_imspe:\n(?P<section>(?:    .*\n)+)",

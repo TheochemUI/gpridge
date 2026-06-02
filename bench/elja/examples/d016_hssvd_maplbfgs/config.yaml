@@ -6,7 +6,8 @@ configs:
     hyperparameter_mode: scg
     flags:
       [--gp-hssvd, "true", --gp-no-output-norm, "true",
-       --gp-hssvd-dual-lapack-rrr, "true"]
+       --gp-hssvd-dual-lapack-rrr, "true",
+       --profile-dimer-times, "true"]
     notes: "Exact dual-kernel HS-SVD with SCG MAP optimizer and LAPACK RRR."
 
   map_lbfgs_hssvd_rrr:
@@ -14,7 +15,8 @@ configs:
     hyperparameter_mode: map_lbfgs
     flags:
       [--gp-hssvd, "true", --gp-no-output-norm, "true",
-       --gp-hssvd-dual-lapack-rrr, "true"]
+       --gp-hssvd-dual-lapack-rrr, "true",
+       --profile-dimer-times, "true"]
     notes: "Exact dual-kernel HS-SVD with BB-seeded MAP L-BFGS and LAPACK RRR."
 
   map_lbfgs_hssvd_rrr_no_imspe_probe:
@@ -23,7 +25,8 @@ configs:
     flags:
       [--gp-hssvd, "true", --gp-no-output-norm, "true",
        --gp-hssvd-dual-lapack-rrr, "true",
-       --dimer-imspe-history-size, "0"]
+       --dimer-imspe-history-size, "0",
+       --profile-dimer-times, "true"]
     notes: "Exact dual-kernel HS-SVD MAP L-BFGS probe with IMSPE admission history disabled."
 
   map_lbfgs_hssvd_rrr_struct_imspe:
@@ -32,7 +35,8 @@ configs:
     flags:
       [--gp-hssvd, "true", --gp-no-output-norm, "true",
        --gp-hssvd-dual-lapack-rrr, "true",
-       --dimer-imspe-soft-threshold, "1e-7"]
+       --dimer-imspe-soft-threshold, "1e-7",
+       --profile-dimer-times, "true"]
     notes: "Exact dual-kernel HS-SVD with structural image-1 IMSPE skips at the likelihood-noise floor."
 
 paths:
