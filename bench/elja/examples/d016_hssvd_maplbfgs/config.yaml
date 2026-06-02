@@ -17,6 +17,33 @@ configs:
        --gp-hssvd-dual-lapack-rrr, "true"]
     notes: "Exact dual-kernel HS-SVD with BB-seeded MAP L-BFGS and LAPACK RRR."
 
+  map_lbfgs_hssvd_rrr_tshift_1em3:
+    uncertainty_mode: map
+    hyperparameter_mode: map_lbfgs
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-lapack-rrr, "true",
+       --theta-shift-skip-tol, "1e-3"]
+    notes: "Exact HS-SVD RRR MAP L-BFGS with objective-stationarity skip at 1e-3."
+
+  map_lbfgs_hssvd_rrr_tshift_1em2:
+    uncertainty_mode: map
+    hyperparameter_mode: map_lbfgs
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-lapack-rrr, "true",
+       --theta-shift-skip-tol, "1e-2"]
+    notes: "Exact HS-SVD RRR MAP L-BFGS with objective-stationarity skip at 1e-2."
+
+  map_lbfgs_hssvd_rrr_tshift_5em2:
+    uncertainty_mode: map
+    hyperparameter_mode: map_lbfgs
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-lapack-rrr, "true",
+       --theta-shift-skip-tol, "5e-2"]
+    notes: "Exact HS-SVD RRR MAP L-BFGS with objective-stationarity skip at 5e-2."
+
 paths:
   repo: /home/goswami/Git/Github/TheochemUI/gpr_optim
   build_dir: build-scalapack-real
@@ -29,4 +56,7 @@ trials: 3
 restrict_configs:
   - map_scg_hssvd_rrr
   - map_lbfgs_hssvd_rrr
+  - map_lbfgs_hssvd_rrr_tshift_1em3
+  - map_lbfgs_hssvd_rrr_tshift_1em2
+  - map_lbfgs_hssvd_rrr_tshift_5em2
 restrict_systems: [d016]
