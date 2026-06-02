@@ -278,10 +278,22 @@ bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvdLocal(
 
     const double total_sigma2 =
         (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    // Cross-covariance columns are range vectors of the active-set kernel.
+    // Applying the arbitrary-target noisy solve would amplify nullspace
+    // assembly residue by 1/sigma2 and can break the Schur-complement PSD
+    // identity. The covariance path therefore applies only the Psi-range
+    // inverse; posterior means still use solveNoisy(y, sigma2).
+    const Eigen::MatrixXd& psi = local_model.basis.leftSingularVectors();
+    const Eigen::VectorXd& singular_values = local_model.basis.singularValues();
+    if (psi.rows() != Kstar.rows() || psi.cols() != singular_values.size())
+        return false;
+    const Eigen::ArrayXd inv_projected =
+        (singular_values.array().square() + total_sigma2).inverse();
     K_post = K_qq;
     for (Eigen::Index j = 0; j < n_chain; ++j) {
+        const Eigen::VectorXd projected = psi.transpose() * Kstar.col(j);
         const Eigen::VectorXd sol =
-            local_model.basis.solveNoisy(Kstar.col(j), total_sigma2);
+            psi * (inv_projected.matrix().asDiagonal() * projected);
         if (sol.size() != Kstar.rows()) return false;
         K_post.col(j).noalias() -= Kstar.transpose() * sol;
     }
