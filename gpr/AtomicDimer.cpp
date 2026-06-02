@@ -2004,47 +2004,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
         }
-        // AtomicGPDimer interleave. A GP-surrogate rotation that ends
-        // with a non-negative (or non-finite) curvature carries no
-        // usable rotational information: the rotation force is a finite
-        // difference of the GP gradient across the dimer separation and
-        // vanishes on a flat / over-smoothed surrogate, so the rotation
-        // "converges" (omega < T_anglerot) onto its starting axis
-        // without ever rotating. Spend one true evaluation at image 1 so
-        // the next phase's rotation has a real curvature sample; the
-        // image-1 companion is structural (never EMD-deduped) and so
-        // always enriches the GP, and the new off-axis gradient
-        // observation steers SCG away from the degenerate
-        // hyperparameters that produced the flat surrogate. Confined to
-        // the OCI-NEB burst context (alignment_abort_tol_ > 0) so the
-        // standalone dimer path is bit-identical.
+
         const bool rotation_uninformative =
             alignment_abort_tol_ > 0.0 &&
             (!std::isfinite(curvature) ||
              curvature >= -kRotationCurvatureEps);
         const bool degenerate_midpoint_probe =
             shouldProbeImage1ForDegenerateMidpoint();
-        if (evaluate_image1_each_phase_ || rotation_uninformative ||
-            degenerate_midpoint_probe) {
-            if (degenerate_midpoint_probe) {
-                log_man << "Degenerate-midpoint recovery: acquiring "
-                           "structural image-1 probe.\n";
-            }
-            updateLocation(orient, middle_point.R, image1.R);
-            const bool must_oracle_structural_image1 = !midpoint_appended;
-            if (must_oracle_structural_image1 ||
-                !maybeSkipAccurateViaVariance(
-                    image1, DimerOracleProbeRole::StructuralImage1)) {
-                // Structural image-1 companion: never EMD-deduped.
-                evaluateAccurateEnergyAndForce(image1, potential,
-                                               /*apply_emd_dedup=*/false);
-            }
-        }
-        if (rotation_uninformative) {
-            ++consecutive_uninformative_rotations_;
-        } else {
-            consecutive_uninformative_rotations_ = 0;
-        }
 
         bool final_force_converged =
             isFinalConvergenceReached(middle_point, stop_citeria_dimer.force);
@@ -2082,6 +2048,42 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                     << " relaxation phases (total number of image evaluations: "
                     << getNumEvaluations() << ").\n";
             break;
+        }
+
+        // AtomicGPDimer interleave. A GP-surrogate rotation that ends
+        // with a non-negative (or non-finite) curvature carries no
+        // usable rotational information: the rotation force is a finite
+        // difference of the GP gradient across the dimer separation and
+        // vanishes on a flat / over-smoothed surrogate, so the rotation
+        // "converges" (omega < T_anglerot) onto its starting axis
+        // without ever rotating. Spend one true evaluation at image 1 so
+        // the next phase's rotation has a real curvature sample; the
+        // image-1 companion is structural (never EMD-deduped) and so
+        // always enriches the GP, and the new off-axis gradient
+        // observation steers SCG away from the degenerate
+        // hyperparameters that produced the flat surrogate. Confined to
+        // the OCI-NEB burst context (alignment_abort_tol_ > 0) so the
+        // standalone dimer path is bit-identical.
+        if (evaluate_image1_each_phase_ || rotation_uninformative ||
+            degenerate_midpoint_probe) {
+            if (degenerate_midpoint_probe) {
+                log_man << "Degenerate-midpoint recovery: acquiring "
+                           "structural image-1 probe.\n";
+            }
+            updateLocation(orient, middle_point.R, image1.R);
+            const bool must_oracle_structural_image1 = !midpoint_appended;
+            if (must_oracle_structural_image1 ||
+                !maybeSkipAccurateViaVariance(
+                    image1, DimerOracleProbeRole::StructuralImage1)) {
+                // Structural image-1 companion: never EMD-deduped.
+                evaluateAccurateEnergyAndForce(image1, potential,
+                                               /*apply_emd_dedup=*/false);
+            }
+        }
+        if (rotation_uninformative) {
+            ++consecutive_uninformative_rotations_;
+        } else {
+            consecutive_uninformative_rotations_ = 0;
         }
 
         // OCI-NEB degenerate-probe handback. When successive burst
