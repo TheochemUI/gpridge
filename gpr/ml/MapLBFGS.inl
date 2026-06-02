@@ -5,6 +5,7 @@
 #ifndef GPR_ML_MAP_LBFGS_INL_
 #define GPR_ML_MAP_LBFGS_INL_
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <deque>
@@ -253,6 +254,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     bool accepted_any = false;
     Eigen::VectorXd best_w = w;
     double best_f = f;
+    std::deque<double> f_ref_hist;
+    f_ref_hist.push_back(f);
 
     for (gpr::Index_t iter = 0; iter < settings.common.max_iter; ++iter) {
         if (settings.common.report_level >= 1) {
@@ -299,6 +302,16 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             return;
         }
 
+        // GLL/Zhang-Hager nonmonotone Armijo (doi:10.1137/0723046,
+        // doi:10.1137/S1052623403428208) uses the maximum finite objective
+        // over the active L-BFGS window. A one-value window is ordinary Armijo.
+        double line_search_reference = f;
+        for (const double value : f_ref_hist) {
+            if (std::isfinite(value)) {
+                line_search_reference = std::max(line_search_reference, value);
+            }
+        }
+
         Eigen::VectorXd accepted_w = w;
         Eigen::VectorXd accepted_grad = grad;
         double accepted_f = f;
@@ -312,7 +325,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                 if (ls == 0) {
                     evaluate_penalized(candidate, trial_f, trial_grad);
                     if (!invalid_state(trial_f, trial_grad) &&
-                        trial_f <= f + armijo * alpha * slope) {
+                        trial_f <=
+                            line_search_reference + armijo * alpha * slope) {
                         accepted_w = std::move(candidate);
                         accepted_grad = std::move(trial_grad);
                         accepted_f = trial_f;
@@ -322,10 +336,12 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                 } else {
                     evaluate_penalized_energy(candidate, trial_f);
                     if (std::isfinite(trial_f) &&
-                        trial_f <= f + armijo * alpha * slope) {
+                        trial_f <=
+                            line_search_reference + armijo * alpha * slope) {
                         evaluate_penalized(candidate, trial_f, trial_grad);
                         if (!invalid_state(trial_f, trial_grad) &&
-                            trial_f <= f + armijo * alpha * slope) {
+                            trial_f <= line_search_reference +
+                                           armijo * alpha * slope) {
                             accepted_w = std::move(candidate);
                             accepted_grad = std::move(trial_grad);
                             accepted_f = trial_f;
@@ -337,7 +353,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             } else {
                 evaluate_penalized(candidate, trial_f, trial_grad);
                 if (!invalid_state(trial_f, trial_grad) &&
-                    trial_f <= f + armijo * alpha * slope) {
+                    trial_f <= line_search_reference + armijo * alpha * slope) {
                     accepted_w = std::move(candidate);
                     accepted_grad = std::move(trial_grad);
                     accepted_f = trial_f;
@@ -384,6 +400,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         w = accepted_w;
         grad = accepted_grad;
         f = accepted_f;
+        f_ref_hist.push_back(f);
+        while (f_ref_hist.size() > max_history) {
+            f_ref_hist.pop_front();
+        }
         if (f < best_f) {
             best_f = f;
             best_w = w;
