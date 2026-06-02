@@ -173,6 +173,15 @@ public:
 
     void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
                          double sv_abs_tol = 0.0);
+    // Rank-block update of a dual-kernel HS-SVD factorization. The appended
+    // kernel is K_+ = [[K_old, cross_old_new], [cross_old_new^T, new_kernel]],
+    // where K_old is represented by old_basis. The update diagonalizes only the
+    // small projected block while preserving an orthonormal observation basis.
+    bool factorizeKernelAppend(const StableBasisND& old_basis,
+                               const Eigen::MatrixXd& cross_old_new,
+                               const Eigen::MatrixXd& new_kernel,
+                               double sv_rtol = 1e-13,
+                               double sv_abs_tol = 0.0);
 
 #ifdef GPR_LINALG_SCALAPACK
     // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
