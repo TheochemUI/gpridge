@@ -71,7 +71,7 @@ pixi run summary
 #+begin_example
 results/
   {system}/{config}/np{ranks}/trial{t}/run.log    raw gprd output
-  {system}/{config}/np{ranks}/trial{t}/run.json   parsed: wall, evals, endpoint
+  {system}/{config}/np{ranks}/trial{t}/run.json   parsed: wall, evals, accurate calls, endpoint
   summary.csv                                     all records
   summary.md                                      per-system markdown table
 #+end_example
@@ -108,3 +108,9 @@ The wrapper prefers gprd's own =Elapsed time:= line over the external
 =date= timer (=wall_internal_s= vs =wall_external_s= in the JSON).
 =wall_internal_s= excludes pixi/torch warmup; use it for paper / vault
 tables.
+
+For dimer runs, =evals= is parsed from the legacy "image evaluations"
+line and counts appended observations. When =--profile-dimer-times true=
+is present, =accurate_calls= is parsed from the phase-timing summary and
+counts accurate potential calls, including oracle rows rejected by the
+EMD/IMSPE admission filter.

@@ -27,6 +27,8 @@ mkdir -p "$REPO/build"
     printf '    printf "LD_LIBRARY_PATH:%%s\\n" "$LD_LIBRARY_PATH"\n'
     printf '    : > gpr_optim_out.h5\n'
     printf '    printf "Elapsed time: 1.25s\\n"\n'
+    printf '    printf "Phase timing summary:\\n"\n'
+    printf '    printf " Accurate potential: 0.77s across 19 calls\\n"\n'
     printf '    printf "Oracle calls: 17 (neb=17, dimer=0)\\n"\n'
     printf '    printf "Outer relaxation iteration: 16\\n"\n'
     printf '    printf "Barrier energy (eV): 2.26\\n"\n'
@@ -85,6 +87,8 @@ SUCCESS_JSON="$TMP/success/run.json"
 run_wrapper success "$SUCCESS_LOG" "$SUCCESS_JSON"
 grep -q '"rc":0' "$SUCCESS_JSON"
 grep -q '"evals":17' "$SUCCESS_JSON"
+grep -q '"accurate_calls":19' "$SUCCESS_JSON"
+grep -q '"accurate_wall_s":0.77' "$SUCCESS_JSON"
 grep -q '"endpoint_eV":2.26' "$SUCCESS_JSON"
 grep -q '"converged":"yes"' "$SUCCESS_JSON"
 grep -q '"outer_iters":16' "$SUCCESS_JSON"

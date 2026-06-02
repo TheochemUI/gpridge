@@ -130,7 +130,7 @@ START_NS=""
 emit_json() {
     local rc=$1
     local end_ns=${2:-$(date +%s%N)}
-    local wall_s internal_wall evals endpoint converged outer_iters
+    local wall_s internal_wall evals accurate_calls accurate_wall endpoint converged outer_iters
 
     [[ -z "${START_NS:-}" ]] && START_NS="$end_ns"
     wall_s=$(awk -v s="$START_NS" -v e="$end_ns" \
@@ -155,6 +155,14 @@ emit_json() {
     fi
     [[ -z "${evals:-}" ]] && evals="null"
 
+    accurate_calls=$(grep -aoE 'Accurate potential:[[:space:]]*[0-9.]+s across [0-9]+ calls' "$LOG" \
+                     | tail -1 | grep -aoE 'across [0-9]+ calls' \
+                     | grep -aoE '[0-9]+' || true)
+    [[ -z "${accurate_calls:-}" ]] && accurate_calls="null"
+    accurate_wall=$(grep -aoE 'Accurate potential:[[:space:]]*[0-9.]+s' "$LOG" \
+                    | tail -1 | grep -aoE '[0-9.]+' || true)
+    [[ -z "${accurate_wall:-}" ]] && accurate_wall="null"
+
     endpoint=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
     if [[ -z "${endpoint:-}" ]]; then
         endpoint=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
@@ -178,6 +186,8 @@ emit_json() {
         printf '"wall_external_s":%s,' "$wall_s"
         printf '"wall_internal_s":%s,' "$internal_wall"
         printf '"evals":%s,' "${evals:-null}"
+        printf '"accurate_calls":%s,' "${accurate_calls:-null}"
+        printf '"accurate_wall_s":%s,' "${accurate_wall:-null}"
         printf '"endpoint_eV":%s,' "${endpoint:-null}"
         if [[ -n "${converged:-}" ]]; then
             printf '"converged":"%s",' "$converged"
