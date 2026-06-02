@@ -680,22 +680,18 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         const Eigen::VectorXd dr = objective.difference(positions, r_prev_);
         const Eigen::VectorXd df = f_prev_ - force;
         const double denom = dr.dot(df);
-        const double C =
-            (std::abs(denom) < 1e-300) ? -1.0 : df.dot(df) / denom;
-        // eOn LBFGS.cpp:12-24: on negative/invalid curvature -- which the
-        // non-conservative NEB force (spring + tangent projection) produces
-        // routinely -- the quasi-Newton model is unreliable. Discard the
-        // history and take a steepest-descent step capped at max_move,
-        // rather than proceeding through the two-loop with a stale H0.
-        // Proceeding (the old behavior) left the band wandering: curvature
-        // pairs skipped, kappa stuck at 0, force bouncing 4->42, exit=drift
-        // every outer, never reaching inner_conv_tol.
-        if (!(C > 0.0) || !std::isfinite(C)) {
+        const double df_norm2 = df.squaredNorm();
+        // Non-conservative NEB forces can yield non-positive curvature
+        // pairs. Such pairs invalidate the quasi-Newton model, so the
+        // optimizer resets and uses a capped force step instead of feeding
+        // an indefinite BB scale into the two-loop recursion.
+        if (!(denom > 0.0) || !std::isfinite(denom) ||
+            !(df_norm2 > 0.0) || !std::isfinite(df_norm2)) {
             reset();
             return objective.limitMotion(1000.0 * force, max_move);
         }
         if (options_.auto_scale) {
-            H0 = 1.0 / C;
+            H0 = gpr::optim::barzilaiBorweinInverseScale(dr, df, H0);
         }
     }
 

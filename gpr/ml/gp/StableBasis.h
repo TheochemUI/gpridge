@@ -282,8 +282,8 @@ public:
     // adaptively from the eigenvalue decay (autoMaxDegree).
     static Eigen::Index standardChop(const Eigen::VectorXd& coeffs, double tol);
     // Smallest graded total degree whose per-degree Mercer envelope
-    // (max sqrt(lambda) at that degree) resolves the kernel to target_tol,
-    // via standardChop. Replaces a fixed max_degree with an eps-adaptive one.
+    // E_D = prod_k sqrt(lambda_0k) * (max_k sqrt(r_k))^D resolves the kernel
+    // to target_tol, then applies standardChop (doi:10.1145/2998442).
     static int autoMaxDegree(const Eigen::VectorXd& eps, double alpha, int dim,
                              double target_tol, int max_degree_cap = 40);
     // True when the graded total-degree tensor set

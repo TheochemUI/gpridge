@@ -12,10 +12,27 @@
 
 #include "LBFGS.h"
 
+#include <cmath>
+#include <utility>
 #include <vector>
 
 namespace gpr {
 namespace optim {
+
+double barzilaiBorweinInverseScale(const Eigen::VectorXd& s,
+                                   const Eigen::VectorXd& y,
+                                   double fallback)
+{
+    const double sy = s.dot(y);
+    const double yy = y.squaredNorm();
+    const double scale =
+        (yy > 0.0 && std::isfinite(yy)) ? sy / yy : fallback;
+    if (sy > 0.0 && std::isfinite(sy) && scale > 0.0 &&
+        std::isfinite(scale)) {
+        return scale;
+    }
+    return fallback;
+}
 
 Eigen::VectorXd twoLoopRecursion(const std::deque<Eigen::VectorXd>& s_hist,
                                  const std::deque<Eigen::VectorXd>& y_hist,
@@ -69,19 +86,16 @@ void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
     std::deque<Eigen::VectorXd> s_hist;
     std::deque<Eigen::VectorXd> y_hist;
     std::deque<double> rho_hist;
-    for (Index_t i = 0; i < m; ++i) {
-        s_hist.emplace_back(info.deltaOrient.row(i));
-        y_hist.emplace_back(-info.deltaF.row(i));
-        rho_hist.push_back(1.0 / y_hist.back().dot(s_hist.back()));
-    }
-    // Initial inverse-Hessian scaling: Nocedal & Wright eq. 7.20
-    // gamma = s_{m-1}.y_{m-1} / y_{m-1}.y_{m-1}, falling back to
-    // default_scaling when no curvature pair is available yet.
     double H0 = default_scaling;
-    if (m > 0) {
-        const Eigen::VectorXd& s_last = s_hist.back();
-        const Eigen::VectorXd& y_last = y_hist.back();
-        H0 = s_last.dot(y_last) / y_last.dot(y_last);
+    for (Index_t i = 0; i < m; ++i) {
+        Eigen::VectorXd s = info.deltaOrient.row(i);
+        Eigen::VectorXd y = -info.deltaF.row(i);
+        const double sy = s.dot(y);
+        if (!(sy > 0.0) || !std::isfinite(sy)) continue;
+        H0 = barzilaiBorweinInverseScale(s, y, default_scaling);
+        s_hist.push_back(std::move(s));
+        y_hist.push_back(std::move(y));
+        rho_hist.push_back(1.0 / sy);
     }
     const Eigen::VectorXd force =
         Eigen::Map<const Eigen::VectorXd>(F.data(), F.size());
