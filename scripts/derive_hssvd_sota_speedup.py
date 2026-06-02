@@ -30,6 +30,12 @@ def check_zero(name: str, expr: sp.Expr) -> None:
         raise AssertionError(f"{name} did not simplify to zero: {reduced}")
 
 
+def check_zero_matrix(name: str, expr: sp.MatrixBase) -> None:
+    for i in range(expr.rows):
+        for j in range(expr.cols):
+            check_zero(f"{name}[{i},{j}]", sp.trigsimp(expr[i, j]))
+
+
 def check_nonnegative(name: str, expr: sp.Expr) -> None:
     reduced = sp.factor(sp.simplify(expr))
     if not bool(reduced.is_nonnegative):
@@ -85,6 +91,61 @@ def imspe_admission_is_scale_free() -> None:
     check_zero("imspe_relative_scale_free", relative_scaled - relative_gain)
 
 
+def rank_block_append_update_preserves_hssvd_basis() -> None:
+    """A rank-block append diagonalizes a small block in an orthogonal basis."""
+    theta = sp.symbols("theta", real=True)
+    lam, a, b, d = sp.symbols("lambda a b d", positive=True)
+    c = sp.cos(theta)
+    s = sp.sin(theta)
+    U = sp.Matrix([c, s])
+    Q = sp.Matrix([-s, c])
+    P = sp.Matrix([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+    projected = sp.Matrix([[lam, 0, a], [0, 0, b], [a, b, d]])
+    cross = U * a + Q * b
+    k_old = U * sp.Matrix([[lam]]) * U.T
+    k_append = sp.Matrix.vstack(
+        sp.Matrix.hstack(k_old, cross),
+        sp.Matrix.hstack(cross.T, sp.Matrix([[d]])),
+    )
+
+    # P = [U, Q, e_new] is orthogonal. The updated HS-SVD basis is P times the
+    # orthogonal eigenspace of the small symmetric projected block, so its Gram
+    # matrix stays the identity.
+    check_zero_matrix("append_projector_orthogonal", P.T * P - sp.eye(3))
+    check_zero_matrix("append_block_reconstructs_kernel", P * projected * P.T - k_append)
+
+    phi = sp.symbols("phi", real=True)
+    Z = sp.Matrix(
+        [
+            [sp.cos(phi), -sp.sin(phi), 0],
+            [sp.sin(phi), sp.cos(phi), 0],
+            [0, 0, 1],
+        ]
+    )
+    psi_gram = (P * Z).T * (P * Z)
+    check_zero_matrix(
+        "orthogonal_small_eigenspace_keeps_identity",
+        psi_gram - sp.eye(3),
+    )
+
+
+def rank_block_append_reduces_rebuild_work() -> None:
+    """The append path removes the old-old covariance and full eigensolve."""
+    n, k, r, q, h = sp.symbols("n k r q h", positive=True, integer=True)
+    # Full rebuild assembles the whole (n+k)^2 kernel. Append assembly needs
+    # only old-new and new-new blocks.
+    full_assembly = (n + k) ** 2
+    append_assembly = 2 * n * k + k**2
+    check_nonnegative("append_assembly_saves_old_old_block", full_assembly - append_assembly)
+
+    # Let h be the old observation directions not present in the retained +
+    # residual append subspace. The eigensolve shrinks from (r+q+h+k) to
+    # (r+q+k); strict savings follow when h > 0.
+    full_eig = (r + q + h + k) ** 3
+    append_eig = (r + q + k) ** 3
+    check_nonnegative("append_projected_eigensolve_no_larger", full_eig - append_eig)
+
+
 def fixed_theta_refresh_keeps_hssvd_conditioning() -> None:
     """Changing y or appending rows changes posterior weights, not cond(Psi)."""
     s1, s2, sig2, y1, y2, alpha = sp.symbols(
@@ -127,6 +188,8 @@ def davidson_residual_matches_hvp_substrate() -> None:
 def main() -> None:
     stationarity_skip_is_not_imspe()
     imspe_admission_is_scale_free()
+    rank_block_append_update_preserves_hssvd_basis()
+    rank_block_append_reduces_rebuild_work()
     fixed_theta_refresh_keeps_hssvd_conditioning()
     davidson_residual_matches_hvp_substrate()
     print("HSSVD_SOTA_SPEEDUP_DERIVATION_PASS=True")
