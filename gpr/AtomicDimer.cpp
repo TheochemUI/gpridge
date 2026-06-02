@@ -517,6 +517,15 @@ bool AtomicDimer::isRotationCurvatureInformative(
     return std::isfinite(curvature) && curvature < 0.0;
 }
 
+double AtomicDimer::exactEmdDuplicateThreshold(
+    const gpr::Coord& query) const noexcept
+{
+    if (query.size() == 0 || !query.allFinite())
+        return std::sqrt(std::numeric_limits<double>::epsilon());
+    return std::sqrt(std::numeric_limits<double>::epsilon()) *
+           std::max(1.0, query.norm());
+}
+
 void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  const gpr::Coord& orient,
                                  const gpr::Observation& approx_obs,
@@ -1561,7 +1570,7 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     if (dist.size() == 0) return false;
     const double min_emd = dist.minCoeff();
     if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_ ||
-        min_emd <= kEmdDedupFloor)
+        min_emd <= exactEmdDuplicateThreshold(R_query))
         return false;
 
     double score = 0.0;
@@ -1754,7 +1763,8 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     const double sigma_n2 =
         gpr_model ? gpr_model->getLikGaussian().getSigma2()
                   : std::numeric_limits<double>::infinity();
-    const bool exact_degenerate = min_emd <= kEmdDedupFloor;
+    const bool exact_degenerate =
+        min_emd <= exactEmdDuplicateThreshold(obs.R);
     const bool imspe_informative =
         !exact_degenerate &&
         computeImspeAdmissionScore(obs.R, score, relative_gain, true) &&
@@ -1814,7 +1824,8 @@ void AtomicDimer::appendConvergenceCertificateObservation(
         if (dist.size() > 0) {
             const double min_emd = dist.minCoeff();
             exact_duplicate =
-                std::isfinite(min_emd) && min_emd <= kEmdDedupFloor;
+                std::isfinite(min_emd) &&
+                min_emd <= exactEmdDuplicateThreshold(obs.R);
         }
     }
     if (exact_duplicate) {

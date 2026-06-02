@@ -272,6 +272,26 @@ def test_dimer_uninformative_rotation_uses_curvature_sign_not_epsilon():
     )
 
 
+def test_dimer_emd_dedup_uses_stencil_scale_not_literal_fraction():
+    dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    dimer_init_cpp = (ROOT / "gpr/AtomicDimerInit.cpp").read_text()
+    compact_h = "".join(dimer_h.split())
+    compact_cpp = "".join(dimer_cpp.split())
+    compact_init = "".join(dimer_init_cpp.split())
+
+    assert "kEmdDedupFraction" not in compact_h
+    assert "kEmdDedupFloor" not in compact_h
+    assert "exactEmdDuplicateThreshold" in compact_h
+    assert (
+        "emd_dedup_threshold_=std::isfinite(dimer_sep)&&dimer_sep>0.0"
+        "?dimer_sep:std::sqrt(std::numeric_limits<double>::epsilon());"
+        in compact_init
+    )
+    assert "min_emd<=exactEmdDuplicateThreshold(R_query)" in compact_cpp
+    assert "min_emd<=exactEmdDuplicateThreshold(obs.R)" in compact_cpp
+
+
 def test_hssvd_minimum_mode_bypasses_only_when_dimer_equation_converged():
     dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
