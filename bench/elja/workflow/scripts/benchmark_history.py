@@ -356,7 +356,15 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
             writer.writerow({col: row.get(col, "") for col in columns})
 
 
-def write_org(path: Path, rows: list[dict[str, Any]]) -> None:
+def load_profile_rows(bench_dir: Path) -> list[dict[str, str]]:
+    profile_path = bench_dir / "profile_history.csv"
+    if not profile_path.exists():
+        return []
+    with profile_path.open(newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def write_org(path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[str, str]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
         "#+TITLE: Elja Benchmark History",
@@ -401,6 +409,31 @@ def write_org(path: Path, rows: list[dict[str, Any]]) -> None:
             configs = ", ".join(sorted(c for c in doi_map[doi] if c))
             lines.append(f"- doi:{doi} :: {configs}")
 
+    if profile_rows:
+        lines.extend(
+            [
+                "",
+                "* Profile Table",
+                "| profile | mode | n_configs | reps | Ir | D1mr | DLmr | decision | reason |",
+                "|-",
+            ]
+        )
+        for row in profile_rows:
+            lines.append(
+                "| {profile} | ={mode}= | {n_configs} | {reps} | {ir} | "
+                "{d1mr} | {dlmr} | {decision} | {reason} |".format(
+                    profile=row.get("profile", ""),
+                    mode=row.get("mode", ""),
+                    n_configs=row.get("n_configs", ""),
+                    reps=row.get("reps", ""),
+                    ir=row.get("Ir", ""),
+                    d1mr=row.get("D1mr", ""),
+                    dlmr=row.get("DLmr", ""),
+                    decision=row.get("decision", ""),
+                    reason=(row.get("reason", "") or "").replace("|", "/"),
+                )
+            )
+
     lines.extend(
         [
             "",
@@ -428,8 +461,9 @@ def main() -> None:
     args = parser.parse_args()
 
     rows = collect_rows(args.bench_dir)
+    profile_rows = load_profile_rows(args.bench_dir)
     write_csv(args.csv, rows)
-    write_org(args.output, rows)
+    write_org(args.output, rows, profile_rows)
 
 
 if __name__ == "__main__":
