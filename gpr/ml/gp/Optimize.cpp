@@ -811,10 +811,10 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
         return std::numeric_limits<double>::infinity();
     }
 
-    // The predicate consumes the Mahalanobis shift norm
-    //   sqrt(g_new^T H^{-1} g_new) = ||L^T g_new||_2
-    // where L L^T = H^{-1}. Laplace stores L directly; slice/PSIS and
-    // MAP/SCG store U with H = U^T U and solve U^T v = g_new.
+    // The predicate consumes the Euclidean predicted-shift norm
+    //   ||H^{-1} g_new||_2.
+    // Laplace stores L with H^{-1} = L L^T. Slice/PSIS and MAP/SCG store U
+    // with H = U^T U.
     const Eigen::MatrixXd* L_posterior = nullptr;
     const Eigen::MatrixXd* U_hessian = nullptr;
     if (laplace_posterior_ && laplace_posterior_->valid) {
@@ -851,11 +851,13 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
 
     Eigen::VectorXd v;
     if (L_posterior != nullptr) {
-        v = L_posterior->transpose() * grad_buf;
+        v = (*L_posterior) * (L_posterior->transpose() * grad_buf);
     } else {
-        v = U_hessian->transpose()
+        const Eigen::VectorXd rhs =
+            U_hessian->transpose()
                 .template triangularView<Eigen::Lower>()
                 .solve(grad_buf);
+        v = U_hessian->template triangularView<Eigen::Upper>().solve(rhs);
     }
     return v.norm();
 }
