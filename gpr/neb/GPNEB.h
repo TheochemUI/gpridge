@@ -350,8 +350,8 @@ struct GPNEBConfig {
 
     // ---- Warm-start + pruning (mirror AtomicDimer.cpp:1218-1233) ----
     // num_bigiter_initparam: number of outer iters where the GP
-    // hyperparameter seeds are re-derived from data statistics
-    // (mean_y, range_y, range_x). After this, setHyperparameters is
+    // hyperparameter seeds are re-derived from target and descriptor
+    // statistics. After this, setHyperparameters is
     // called with update_*_param=false so SCG warm-starts from the
     // previous fit instead of re-seeding. Without warm-start, every
     // outer iter blows away the previous fit and SCG lands in a

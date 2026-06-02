@@ -387,7 +387,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             vg.accept_tau_relative = cfg_.dimer_variance_tau_rel;
             vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
             vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
-            vg.imspe_emd_novelty_threshold = cfg_.dimer_imspe_emd_novelty;
             dimer.setVarianceGateConfig(vg);
         }
         pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
