@@ -511,6 +511,12 @@ bool AtomicDimer::checkRotationalConvergence(const gpr::Coord& orient,
     return false;
 }
 
+bool AtomicDimer::isRotationCurvatureInformative(
+    const double curvature) const noexcept
+{
+    return std::isfinite(curvature) && curvature < 0.0;
+}
+
 void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
                                  const gpr::Coord& orient,
                                  const gpr::Observation& approx_obs,
@@ -2068,8 +2074,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
         const bool rotation_uninformative =
             alignment_abort_tol_ > 0.0 &&
-            (!std::isfinite(curvature) ||
-             curvature >= -kRotationCurvatureEps);
+            !isRotationCurvatureInformative(curvature);
         const bool degenerate_midpoint_probe =
             shouldProbeImage1ForDegenerateMidpoint();
 
