@@ -24,9 +24,9 @@ def test_d016_maplbfgs_stationarity_skip_arms_keep_exact_hssvd_rrr():
     assert "repo: /home/goswami/gpr_optim" in config
 
     for name, tol in {
-        "map_lbfgs_hssvd_rrr_tshift_1em3": "1e-3",
-        "map_lbfgs_hssvd_rrr_tshift_1em2": "1e-2",
-        "map_lbfgs_hssvd_rrr_tshift_5em2": "5e-2",
+        "map_lbfgs_hssvd_rrr_tshift_5em1": "5e-1",
+        "map_lbfgs_hssvd_rrr_tshift_1e0": "1.0",
+        "map_lbfgs_hssvd_rrr_tshift_2e0": "2.0",
     }.items():
         section_match = re.search(
             rf"  {name}:\n(?P<section>(?:    .*\n)+)", config
@@ -42,8 +42,8 @@ def test_d016_maplbfgs_stationarity_skip_arms_keep_exact_hssvd_rrr():
 
     restrict_block = config.split("restrict_configs:", 1)[1]
     for name in [
-        "map_lbfgs_hssvd_rrr_tshift_1em3",
-        "map_lbfgs_hssvd_rrr_tshift_1em2",
-        "map_lbfgs_hssvd_rrr_tshift_5em2",
+        "map_lbfgs_hssvd_rrr_tshift_5em1",
+        "map_lbfgs_hssvd_rrr_tshift_1e0",
+        "map_lbfgs_hssvd_rrr_tshift_2e0",
     ]:
         assert f"  - {name}" in restrict_block
