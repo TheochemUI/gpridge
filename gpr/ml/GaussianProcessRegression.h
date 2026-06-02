@@ -864,6 +864,21 @@ public:
     {
         return hssvd_last_local_active_set_condition_for_testing_;
     }
+    [[nodiscard]] Eigen::Index hssvdLastLocalPosteriorConfigCountForTesting()
+        const noexcept
+    {
+        return hssvd_last_local_posterior_config_count_for_testing_;
+    }
+    [[nodiscard]] Eigen::Index
+    hssvdLastLocalPosteriorObservationCountForTesting() const noexcept
+    {
+        return hssvd_last_local_posterior_observation_count_for_testing_;
+    }
+    [[nodiscard]] double hssvdLastLocalPosteriorConditionNumberForTesting()
+        const noexcept
+    {
+        return hssvd_last_local_posterior_condition_for_testing_;
+    }
     void resetDistributedTrainingCovarianceAssemblyCallsForTesting()
         const noexcept
     {
@@ -1757,6 +1772,11 @@ private:
     mutable Eigen::Index
         hssvd_last_local_active_set_observation_count_for_testing_ = 0;
     mutable double hssvd_last_local_active_set_condition_for_testing_ = 0.0;
+    mutable Eigen::Index
+        hssvd_last_local_posterior_config_count_for_testing_ = 0;
+    mutable Eigen::Index
+        hssvd_last_local_posterior_observation_count_for_testing_ = 0;
+    mutable double hssvd_last_local_posterior_condition_for_testing_ = 0.0;
     // Cancellation-free reduced posterior-mean coefficients p (length rank),
     // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
     // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha formed).
@@ -1776,6 +1796,9 @@ private:
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
     struct HssvdDualLocalModel {
+        EigenMatrix train_x;
+        Eigen::VectorXd train_indices;
+        StableBasisND basis;
         Eigen::MatrixXd train_qtil;
         std::vector<Eigen::MatrixXd> train_jtil;
         Eigen::VectorXd predict_weights;
@@ -1786,8 +1809,14 @@ private:
     };
     [[nodiscard]] std::vector<int> selectHssvdLocalActiveSet(
         const Coord& R) const;
+    [[nodiscard]] std::vector<int> selectHssvdLocalActiveSetForPositions(
+        const EigenMatrix& positions) const;
+    [[nodiscard]] bool buildHssvdDualLocalModelFromSelection(
+        const std::vector<int>& selected, HssvdDualLocalModel& model) const;
     [[nodiscard]] bool buildHssvdDualLocalModel(
         const Coord& R, HssvdDualLocalModel& model) const;
+    [[nodiscard]] bool calculateChainPosteriorCovarianceHssvdLocal(
+        const EigenMatrix& positions, EigenMatrix& K_post);
     [[nodiscard]] bool prepareMeanHessianVectorHssvdDualFromWeights(
         const Coord& R, const Eigen::MatrixXd& train_qtil,
         const std::vector<Eigen::MatrixXd>& train_jtil,
