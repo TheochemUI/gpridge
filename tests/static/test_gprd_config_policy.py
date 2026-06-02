@@ -125,6 +125,28 @@ def test_gprd_hssvd_does_not_force_image1_every_phase():
     assert "if (cli.use_hssvd) dimer.setEvaluateImage1EachPhase(true)" not in main_cpp
 
 
+def test_dimer_degenerate_midpoints_trigger_structural_image1_probe():
+    dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    compact_h = "".join(dimer_h.split())
+    compact_cpp = "".join(dimer_cpp.split())
+
+    assert "shouldProbeImage1ForDegenerateMidpoint" in compact_h
+    assert (
+        "consecutive_degenerate_probes_>=kMaxConsecutiveDegenerateProbes"
+        in compact_h
+    )
+    assert (
+        "constbooldegenerate_midpoint_probe="
+        "shouldProbeImage1ForDegenerateMidpoint();" in compact_cpp
+    )
+    assert (
+        "evaluate_image1_each_phase_||rotation_uninformative||"
+        "degenerate_midpoint_probe" in compact_cpp
+    )
+    assert "consecutive_degenerate_probes_=0;returntrue;" in compact_cpp
+
+
 def test_hssvd_dual_lapack_rrr_flag_is_wired_to_gprd_and_gprn():
     main_cpp = (ROOT / "main.cpp").read_text()
     main_neb_cpp = (ROOT / "main_neb.cpp").read_text()

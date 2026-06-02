@@ -1790,6 +1790,7 @@ bool AtomicDimer::evaluateAccurateEnergyAndForce(
         all_obs.append(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
+        consecutive_degenerate_probes_ = 0;
         return true;
     }
     // EMD dedup at the all_obs entry point: a near-duplicate row makes
@@ -2014,7 +2015,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             alignment_abort_tol_ > 0.0 &&
             (!std::isfinite(curvature) ||
              curvature >= -kRotationCurvatureEps);
-        if (evaluate_image1_each_phase_ || rotation_uninformative) {
+        const bool degenerate_midpoint_probe =
+            shouldProbeImage1ForDegenerateMidpoint();
+        if (evaluate_image1_each_phase_ || rotation_uninformative ||
+            degenerate_midpoint_probe) {
+            if (degenerate_midpoint_probe) {
+                log_man << "Degenerate-midpoint recovery: acquiring "
+                           "structural image-1 probe.\n";
+            }
             updateLocation(orient, middle_point.R, image1.R);
             if (!maybeSkipAccurateViaVariance(image1)) {
                 // Structural image-1 companion: never EMD-deduped.
