@@ -16,34 +16,26 @@ def test_hssvd_solve_benchmark_profiles_combined_posterior_weights():
     assert "noisyPosteriorWeights(y, SIGMA2)" in bench
 
 
-def test_d016_maplbfgs_stationarity_skip_arms_keep_exact_hssvd_rrr():
+def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     config = (
         ROOT / "bench/elja/examples/d016_hssvd_maplbfgs/config.yaml"
     ).read_text()
 
     assert "repo: /home/goswami/gpr_optim" in config
 
-    for name, tol in {
-        "map_lbfgs_hssvd_rrr_tshift_5em1": "5e-1",
-        "map_lbfgs_hssvd_rrr_tshift_1e0": "1.0",
-        "map_lbfgs_hssvd_rrr_tshift_2e0": "2.0",
-    }.items():
+    for name in ["map_scg_hssvd_rrr", "map_lbfgs_hssvd_rrr"]:
         section_match = re.search(
             rf"  {name}:\n(?P<section>(?:    .*\n)+)", config
         )
         assert section_match is not None
         section = section_match.group("section")
-        assert "hyperparameter_mode: map_lbfgs" in section
         assert "--gp-hssvd" in section
         assert "--gp-no-output-norm" in section
         assert "--gp-hssvd-dual-lapack-rrr" in section
-        assert "--theta-shift-skip-tol" in section
-        assert f'"{tol}"' in section
+
+    assert "--theta-shift-skip-tol" not in config
 
     restrict_block = config.split("restrict_configs:", 1)[1]
-    for name in [
-        "map_lbfgs_hssvd_rrr_tshift_5em1",
-        "map_lbfgs_hssvd_rrr_tshift_1e0",
-        "map_lbfgs_hssvd_rrr_tshift_2e0",
-    ]:
-        assert f"  - {name}" in restrict_block
+    assert "  - map_scg_hssvd_rrr" in restrict_block
+    assert "  - map_lbfgs_hssvd_rrr" in restrict_block
+    assert "tshift" not in restrict_block

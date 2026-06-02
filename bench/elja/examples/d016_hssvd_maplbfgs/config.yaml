@@ -17,33 +17,6 @@ configs:
        --gp-hssvd-dual-lapack-rrr, "true"]
     notes: "Exact dual-kernel HS-SVD with BB-seeded MAP L-BFGS and LAPACK RRR."
 
-  map_lbfgs_hssvd_rrr_tshift_5em1:
-    uncertainty_mode: map
-    hyperparameter_mode: map_lbfgs
-    flags:
-      [--gp-hssvd, "true", --gp-no-output-norm, "true",
-       --gp-hssvd-dual-lapack-rrr, "true",
-       --theta-shift-skip-tol, "5e-1"]
-    notes: "Exact HS-SVD RRR MAP L-BFGS with objective-stationarity skip at 0.5."
-
-  map_lbfgs_hssvd_rrr_tshift_1e0:
-    uncertainty_mode: map
-    hyperparameter_mode: map_lbfgs
-    flags:
-      [--gp-hssvd, "true", --gp-no-output-norm, "true",
-       --gp-hssvd-dual-lapack-rrr, "true",
-       --theta-shift-skip-tol, "1.0"]
-    notes: "Exact HS-SVD RRR MAP L-BFGS with objective-stationarity skip at 1.0."
-
-  map_lbfgs_hssvd_rrr_tshift_2e0:
-    uncertainty_mode: map
-    hyperparameter_mode: map_lbfgs
-    flags:
-      [--gp-hssvd, "true", --gp-no-output-norm, "true",
-       --gp-hssvd-dual-lapack-rrr, "true",
-       --theta-shift-skip-tol, "2.0"]
-    notes: "Exact HS-SVD RRR MAP L-BFGS with objective-stationarity skip at 2.0."
-
 paths:
   repo: /home/goswami/gpr_optim
   build_dir: build-scalapack-real
@@ -56,7 +29,4 @@ trials: 3
 restrict_configs:
   - map_scg_hssvd_rrr
   - map_lbfgs_hssvd_rrr
-  - map_lbfgs_hssvd_rrr_tshift_5em1
-  - map_lbfgs_hssvd_rrr_tshift_1e0
-  - map_lbfgs_hssvd_rrr_tshift_2e0
 restrict_systems: [d016]
