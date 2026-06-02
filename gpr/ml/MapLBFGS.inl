@@ -187,7 +187,11 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     std::deque<Eigen::VectorXd> y_hist;
     std::deque<double> rho_hist;
     constexpr std::size_t max_history = 8;
-    double H0 = 1.0;
+    double H0 = inverse_scale_seed_;
+    if (!(H0 > 0.0) || !std::isfinite(H0)) {
+        H0 = 1.0;
+        inverse_scale_seed_ = H0;
+    }
     constexpr double armijo = 1.0e-4;
     constexpr int max_line_search = 24;
     constexpr double max_step_norm = 3.0;
@@ -326,12 +330,18 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         if (step.norm() <= step_tol || std::fabs(f_old - f) <= func_tol ||
             grad.lpNorm<Eigen::Infinity>() <=
                 std::sqrt(DBL_EPSILON) * (1.0 + std::fabs(f))) {
+            if (accepted_any && H0 > 0.0 && std::isfinite(H0)) {
+                inverse_scale_seed_ = H0;
+            }
             this->failedOptim = false;
             return;
         }
     }
 
     w = best_w;
+    if (accepted_any && H0 > 0.0 && std::isfinite(H0)) {
+        inverse_scale_seed_ = H0;
+    }
     this->failedOptim = !accepted_any;
     if (settings.common.report_level >= 1 && this->failedOptim) {
         log_man << " MAP-LBFGS stopped without an accepted step.\n";
