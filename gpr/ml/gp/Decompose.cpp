@@ -734,17 +734,21 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
         local_kernel.diagonal().array() -= lik_gaussian->getSigma2();
     }
 
+    // Local active-set Schur complements subtract full Kstar/Kqq blocks.
+    // The active-set eigensystem therefore keeps every positive local
+    // eigenmode; truncating only Ktrain makes the posterior covariance
+    // algebra inconsistent. Psi remains orthonormal, so cond(Psi)=1.
     StableBasisND local_basis;
     bool factorized = false;
     if (hssvd_dual_lapack_rrr_) {
         factorized = local_basis.factorizeKernelLapackRrr(
-            local_kernel, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0,
-            hssvd_dual_chop_tol_);
+            local_kernel, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+            /*sv_chop_tol=*/0.0);
     }
     if (!factorized) {
-        local_basis.factorizeKernel(local_kernel, /*sv_rtol=*/1e-13,
+        local_basis.factorizeKernel(local_kernel, /*sv_rtol=*/0.0,
                                     /*sv_abs_tol=*/0.0,
-                                    hssvd_dual_chop_tol_);
+                                    /*sv_chop_tol=*/0.0);
         factorized = local_basis.rank() > 0;
     }
     if (!factorized || local_basis.rank() <= 0 ||
