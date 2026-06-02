@@ -291,6 +291,8 @@ struct CliArgs {
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
     bool hssvd_dual_lapack_rrr = false; // --gp-hssvd-dual-lapack-rrr
     int hssvd_local_active_set_size = 0; // --gp-hssvd-local-active-set-size
+    int hssvd_local_posterior_active_set_size =
+        0; // --gp-hssvd-local-posterior-active-set-size
     bool disable_output_norm = false;   // --gp-no-output-norm
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
@@ -414,6 +416,12 @@ CliArgs parseCli(int argc, char** argv)
                        0 &&
                    i + 1 < argc) {
             args.hssvd_local_active_set_size = std::atoi(argv[++i]);
+        } else if (std::strcmp(
+                       argv[i],
+                       "--gp-hssvd-local-posterior-active-set-size") == 0 &&
+                   i + 1 < argc) {
+            args.hssvd_local_posterior_active_set_size =
+                std::atoi(argv[++i]);
         } else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0) {
             args.disable_output_norm = true;
             if (i + 1 < argc &&
@@ -498,6 +506,9 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     gp->setHssvdDualLapackRrr(cli.hssvd_dual_lapack_rrr);
     if (cli.hssvd_local_active_set_size > 0)
         gp->setHssvdLocalActiveSetSize(cli.hssvd_local_active_set_size);
+    if (cli.hssvd_local_posterior_active_set_size > 0)
+        gp->setHssvdLocalPosteriorActiveSetSize(
+            cli.hssvd_local_posterior_active_set_size);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
