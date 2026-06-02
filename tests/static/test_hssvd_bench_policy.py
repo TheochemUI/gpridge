@@ -23,7 +23,11 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
 
     assert "repo: /home/goswami/gpr_optim" in config
 
-    for name in ["map_scg_hssvd_rrr", "map_lbfgs_hssvd_rrr"]:
+    for name in [
+        "map_scg_hssvd_rrr",
+        "map_lbfgs_hssvd_rrr",
+        "map_lbfgs_hssvd_rrr_struct_imspe",
+    ]:
         section_match = re.search(
             rf"  {name}:\n(?P<section>(?:    .*\n)+)", config
         )
@@ -33,9 +37,17 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
         assert "--gp-no-output-norm" in section
         assert "--gp-hssvd-dual-lapack-rrr" in section
 
+    struct_section = re.search(
+        r"  map_lbfgs_hssvd_rrr_struct_imspe:\n(?P<section>(?:    .*\n)+)",
+        config,
+    ).group("section")
+    assert "--dimer-imspe-soft-threshold" in struct_section
+    assert '"1e-7"' in struct_section
+
     assert "--theta-shift-skip-tol" not in config
 
     restrict_block = config.split("restrict_configs:", 1)[1]
     assert "  - map_scg_hssvd_rrr" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr" in restrict_block
+    assert "  - map_lbfgs_hssvd_rrr_struct_imspe" in restrict_block
     assert "tshift" not in restrict_block
