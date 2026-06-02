@@ -907,6 +907,8 @@ NB_MODULE(_core, m) {
       .def_rw("scalapack_block_size",
               &gpr::neb::GPNEBConfig::scalapack_block_size)
       .def_rw("scalapack_nprow", &gpr::neb::GPNEBConfig::scalapack_nprow)
+      .def_rw("theta_shift_skip_tol",
+              &gpr::neb::GPNEBConfig::theta_shift_skip_tol)
       .def_rw("hyperparameter_mode",
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
