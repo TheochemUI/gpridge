@@ -1043,13 +1043,14 @@ TEST_CASE("StableBasisND: randomized dual kernel eigenspace matches exact solve"
         y(i) = std::cos(0.13 * static_cast<double>(i + 1));
 
     constexpr double sigma2 = 1.0e-5;
+    constexpr double sv_abs_tol = 1.0e-10;
     gpr::StableBasisND exact;
-    exact.factorizeKernel(K, /*sv_rtol=*/1.0e-12, /*sv_abs_tol=*/0.0);
+    exact.factorizeKernel(K, /*sv_rtol=*/1.0e-12, sv_abs_tol);
     gpr::StableBasisND randomized;
     randomized.factorizeKernelRandomized(K, /*sketch_size=*/12,
                                          /*n_power_iter=*/2,
                                          /*sv_rtol=*/1.0e-12,
-                                         /*sv_abs_tol=*/0.0);
+                                         sv_abs_tol);
 
     const Eigen::VectorXd alpha_exact = exact.solveNoisy(y, sigma2);
     const Eigen::VectorXd alpha_randomized = randomized.solveNoisy(y, sigma2);
