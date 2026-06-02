@@ -1053,24 +1053,44 @@ double AtomicDimer::performRotationAndTranslationPure(
 
         orient = aligned_hssvd_mode;
         gpr::Coord temp;
-        approx_obs.R = middle_point.R;
         updateLocation(orient, middle_point.R, temp);
+        const bool have_image1_prediction =
+            have_midpoint_prediction && approx_obs.R.rows() >= 2 &&
+            approx_obs.G.rows() >= 2 && approx_obs.E.rows() >= 1 &&
+            approx_obs.E.cols() >= 2 &&
+            approx_obs.R.row(1).isApprox(temp.row(0));
+        Eigen::RowVectorXd image1_gradient;
+        double image1_energy = 0.0;
+        if (have_image1_prediction) {
+            image1_gradient = approx_obs.G.row(1);
+            image1_energy = approx_obs.E(0, 1);
+        }
+        approx_obs.R = middle_point.R;
         gpr::field::appendRows(approx_obs.R, temp);
         if (have_midpoint_prediction) {
-            gpr::Observation image1_only;
-            image1_only.R = temp;
-            calculateApproximatePotential(image1_only);
-            if (image1_only.G.rows() == 1 &&
-                image1_only.G.cols() == middle_point.R.cols() &&
-                image1_only.E.rows() >= 1 && image1_only.E.cols() >= 1) {
+            if (have_image1_prediction) {
                 approx_obs.G.resize(2, middle_point.R.cols());
                 approx_obs.G.row(0) = midpoint_gradient;
-                approx_obs.G.row(1) = image1_only.G.row(0);
+                approx_obs.G.row(1) = image1_gradient;
                 approx_obs.E.resize(1, 2);
                 approx_obs.E(0, 0) = midpoint_energy;
-                approx_obs.E(0, 1) = image1_only.E(0, 0);
+                approx_obs.E(0, 1) = image1_energy;
             } else {
-                calculateApproximatePotential(approx_obs);
+                gpr::Observation image1_only;
+                image1_only.R = temp;
+                calculateApproximatePotential(image1_only);
+                if (image1_only.G.rows() == 1 &&
+                    image1_only.G.cols() == middle_point.R.cols() &&
+                    image1_only.E.rows() >= 1 && image1_only.E.cols() >= 1) {
+                    approx_obs.G.resize(2, middle_point.R.cols());
+                    approx_obs.G.row(0) = midpoint_gradient;
+                    approx_obs.G.row(1) = image1_only.G.row(0);
+                    approx_obs.E.resize(1, 2);
+                    approx_obs.E(0, 0) = midpoint_energy;
+                    approx_obs.E(0, 1) = image1_only.E(0, 0);
+                } else {
+                    calculateApproximatePotential(approx_obs);
+                }
             }
         } else {
             calculateApproximatePotential(approx_obs);
