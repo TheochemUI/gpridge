@@ -21,6 +21,8 @@ def test_d016_maplbfgs_stationarity_skip_arms_keep_exact_hssvd_rrr():
         ROOT / "bench/elja/examples/d016_hssvd_maplbfgs/config.yaml"
     ).read_text()
 
+    assert "repo: /home/goswami/gpr_optim" in config
+
     for name, tol in {
         "map_lbfgs_hssvd_rrr_tshift_1em3": "1e-3",
         "map_lbfgs_hssvd_rrr_tshift_1em2": "1e-2",
