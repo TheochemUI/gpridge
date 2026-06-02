@@ -365,6 +365,111 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     Psi_ = U.leftCols(rank_);
 }
 
+bool StableBasisND::factorizeKernelAppend(
+    const StableBasisND& old_basis, const Eigen::MatrixXd& cross_old_new,
+    const Eigen::MatrixXd& new_kernel, double sv_rtol, double sv_abs_tol)
+{
+    dim_ = 0;
+    M_ = static_cast<int>(old_basis.numObs() + new_kernel.rows());
+    max_degree_ = 0;
+    gradient_enhanced_ = true;
+    affine_full_dim_ = 0;
+    overall_scale_ = 1.0;
+    eps_.resize(0);
+    beta_.resize(0);
+    delta2_.resize(0);
+    midx_.resize(0, 0);
+    sqrt_lam_.resize(0);
+    W_.resize(0, 0);
+    A_train_.resize(0, 0);
+
+    const Eigen::Index n_old = old_basis.numObs();
+    const Eigen::Index n_new = new_kernel.rows();
+    const Eigen::Index r_old = old_basis.rank();
+    if (n_old <= 0 || n_new <= 0 || new_kernel.cols() != n_new ||
+        cross_old_new.rows() != n_old || cross_old_new.cols() != n_new ||
+        old_basis.leftSingularVectors().rows() != n_old ||
+        old_basis.leftSingularVectors().cols() != r_old ||
+        old_basis.singularValues().size() != r_old || r_old <= 0) {
+        rank_ = 0;
+        Psi_.resize(std::max<Eigen::Index>(0, n_old + n_new), 0);
+        Sr_.resize(0);
+        return false;
+    }
+
+    const Eigen::MatrixXd& U = old_basis.leftSingularVectors();
+    const Eigen::VectorXd& S = old_basis.singularValues();
+    const Eigen::MatrixXd C = cross_old_new;
+    const Eigen::MatrixXd D = 0.5 * (new_kernel + new_kernel.transpose());
+
+    const Eigen::MatrixXd UtC = U.transpose() * C;
+    const Eigen::MatrixXd residual = C - U * UtC;
+
+    Eigen::MatrixXd Q(n_old, 0);
+    if (residual.size() > 0) {
+        Eigen::BDCSVD<Eigen::MatrixXd> rsvd(residual, Eigen::ComputeThinU);
+        const Eigen::VectorXd& Rsv = rsvd.singularValues();
+        Eigen::Index q_rank = 0;
+        if (Rsv.size() > 0 && Rsv(0) > 0.0) {
+            const double tol =
+                std::numeric_limits<double>::epsilon() *
+                static_cast<double>(std::max(residual.rows(), residual.cols())) *
+                Rsv(0);
+            while (q_rank < Rsv.size() && Rsv(q_rank) > tol) ++q_rank;
+        }
+        if (q_rank > 0) {
+            Q = rsvd.matrixU().leftCols(q_rank);
+            Q -= U * (U.transpose() * Q);
+            Q = Eigen::HouseholderQR<Eigen::MatrixXd>(Q).householderQ() *
+                Eigen::MatrixXd::Identity(n_old, q_rank);
+        }
+    }
+
+    const Eigen::Index q = Q.cols();
+    const Eigen::Index m_small = r_old + q + n_new;
+    Eigen::MatrixXd projected = Eigen::MatrixXd::Zero(m_small, m_small);
+    projected.topLeftCorner(r_old, r_old).diagonal() =
+        S.array().square().matrix();
+    projected.block(0, r_old + q, r_old, n_new) = UtC;
+    projected.block(r_old + q, 0, n_new, r_old) = UtC.transpose();
+    if (q > 0) {
+        const Eigen::MatrixXd QtC = Q.transpose() * C;
+        projected.block(r_old, r_old + q, q, n_new) = QtC;
+        projected.block(r_old + q, r_old, n_new, q) = QtC.transpose();
+    }
+    projected.bottomRightCorner(n_new, n_new) = D;
+    projected = 0.5 * (projected + projected.transpose()).eval();
+
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(projected);
+    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
+        rank_ = 0;
+        Psi_.resize(n_old + n_new, 0);
+        Sr_.resize(0);
+        return false;
+    }
+
+    const Eigen::VectorXd evals_asc = es.eigenvalues();
+    const Eigen::MatrixXd evecs_asc = es.eigenvectors();
+    Eigen::VectorXd Snew(m_small);
+    Eigen::MatrixXd Z(m_small, m_small);
+    for (Eigen::Index i = 0; i < m_small; ++i) {
+        const Eigen::Index src = m_small - 1 - i;
+        Snew(i) = std::sqrt(std::max(0.0, evals_asc(src)));
+        Z.col(i) = evecs_asc.col(src);
+    }
+
+    rank_ = static_cast<int>(keptSingularRank(
+        Snew, singularCutoff(Snew, sv_rtol, sv_abs_tol)));
+    Sr_ = Snew.head(rank_);
+
+    Eigen::MatrixXd P = Eigen::MatrixXd::Zero(n_old + n_new, m_small);
+    P.block(0, 0, n_old, r_old) = U;
+    if (q > 0) P.block(0, r_old, n_old, q) = Q;
+    P.block(n_old, r_old + q, n_new, n_new).setIdentity();
+    Psi_ = P * Z.leftCols(rank_);
+    return rank_ > 0;
+}
+
 Eigen::MatrixXd StableBasisND::affineSpanBasis(
     const Eigen::MatrixXd& centered_X)
 {
