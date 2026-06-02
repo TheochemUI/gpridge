@@ -206,10 +206,6 @@ struct OCINEBConfig {
 
     /// EMD-filtered ring-buffer size for the dimer IMSPE soft-skip.
     int dimer_imspe_history_size = 16;
-
-    /// EMD-distance novelty threshold for admitting a probe into the
-    /// dimer IMSPE history.
-    double dimer_imspe_emd_novelty = 1e-3;
 };
 
 /// Stateful controller. Persistent state (current_threshold,

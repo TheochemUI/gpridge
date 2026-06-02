@@ -7,8 +7,8 @@
 // Maps each pairtype k in [0, n_pt) to a length-scale value derived from
 // the sum of Cordero 2008 covalent radii of the two atomic species the
 // pairtype represents. Used to seed the GP length scale at cold start
-// when there are too few observations for the data-driven `range_x/3`
-// initialiser to produce a non-degenerate value (n_obs <= 3 typically).
+// when the inverse-distance descriptor sample variance is degenerate
+// (n_obs <= 3 typically).
 //
 // Cordero, Gomez, Platero-Prats, Reves, Echeverria, Cremades, Barragan,
 // Alvarez (2008) "Covalent radii revisited", Dalton Trans. 2832-2838,

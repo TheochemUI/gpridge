@@ -58,7 +58,6 @@
 
 #include "../../backend/DistributionFunctions.h"
 #include "../../managers/io/ErrorManager.h"
-#include "../auxiliary/Distance.h"
 #include "../auxiliary/InverseDistanceDescriptor.h"
 
 namespace gpr {
@@ -330,31 +329,18 @@ void GaussianProcessRegression::setHyperparameters(
         invalidateObjectiveStationarityHessian();
     }
 
-    aux::Distance distance;
-    FieldMatrixd dist;
-    FieldMatrixd dummy(1, 1);
-    double mean_y;
-    double range_x;
-    double range_y;
     PriorBase prior_parameters;
-
-    math::DistributionFunctions distr_func;
-    aux::AuxiliaryFunctionality aux_func;
-    FieldMatrixd R_all2;
 
     const bool has_energy = all_obs.E.size() > 0;
     const bool has_positions = all_obs.R.rows() > 0 && all_obs.R.cols() > 0;
-
-    mean_y = has_energy ? all_obs.E.mean() : 0.0;
-    range_y = has_energy ? all_obs.E.maxCoeff() - all_obs.E.minCoeff() : 0.0;
-
-    // range_x = max(max(dist_at(R_all,R_all,conf_info,1)));
-    dummy.setConstant(1);
-    if (has_positions) {
-        distance.dist_at(all_obs.R, all_obs.R, conf_info, dummy, dist);
-        range_x = dist.size() > 0 ? dist.maxCoeff() : 0.0;
-    } else {
-        range_x = 0.0;
+    const bool needs_output_statistics =
+        !disable_output_normalization_ || update_sqrt_prior_param;
+    const bool needs_bayesian_prior_scales =
+        uncertainty_mode_ != UncertaintyMode::MAP || optimization_alg == INLA_opt;
+    if (!needs_output_statistics && !needs_bayesian_prior_scales &&
+        !update_sexpat_cf_param && !update_const_cf_param &&
+        !update_sqrt_prior_param) {
+        return;
     }
 
 #ifndef NDEBUG
@@ -368,13 +354,20 @@ void GaussianProcessRegression::setHyperparameters(
     // standardized targets E~=(E-mean_E)/sigma_E and the Cartesian gradient
     // G~=G/sigma_E (= grad_R of the standardized energy; derived in
     // scripts/derive_gp_normalization.py). y_mean_/y_scale_ un-normalize
-    // predictions. Removes the range_y/3 magnSigma2 seed and the mean_y^2
-    // constSigma2.
+    // predictions. The signal scale is the unbiased target variance when a
+    // Bayesian hyperparameter bracketing path needs it.
+    double mean_y = 0.0;
+    double target_variance = 0.0;
     double sigma_E = 0.0;
-    if (has_energy && all_obs.E.size() > 1) {
+    if (needs_output_statistics && has_energy) {
+        mean_y = all_obs.E.mean();
+    }
+    if (needs_output_statistics && has_energy && all_obs.E.size() > 1) {
         const double me = all_obs.E.mean();
-        sigma_E = std::sqrt((all_obs.E.array() - me).square().sum() /
-                            static_cast<double>(all_obs.E.size() - 1));
+        target_variance = (all_obs.E.array() - me).square().sum() /
+                          static_cast<double>(all_obs.E.size() - 1);
+        if (std::isfinite(target_variance) && target_variance > 0.0)
+            sigma_E = std::sqrt(target_variance);
     }
     const bool have_scale = std::isfinite(sigma_E) && sigma_E > 0.0;
     // Config-gated: the HS-SVD stable basis solves at cond=1 regardless of
@@ -409,8 +402,7 @@ void GaussianProcessRegression::setHyperparameters(
         // length scale (a Cartesian scale like sigma_E/sigma_G is the wrong
         // units for a descriptor-space kernel). The descriptor spread depends
         // on the sampled geometries, NOT the NEB image count, so l_k is
-        // image-count-free and carries no magic constant (the old
-        // 0.2248*range_x seed and the range_x/(n_im-1) floor are gone).
+        // image-count-free and carries no Cartesian range divisor.
         Eigen::VectorXd ls_k(conf_info.n_pt);
         bool have_descriptor_scale = false;
         if (has_positions && all_obs.R.rows() > 0) {
@@ -464,21 +456,19 @@ void GaussianProcessRegression::setHyperparameters(
         }
     }
 
-    // Prior-scale floor shared by the INLA/Laplace hyperparameter priors
-    // below (these paths are off the NEB MAP+SCG route; their range-scaled
-    // S2 is left for the magic-number cleanup pass).
-    constexpr double kVarFloor = 1e-6;
-    if (update_sqrt_prior_param) {
+    if (needs_bayesian_prior_scales && update_sqrt_prior_param &&
+        std::isfinite(target_variance) && target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
-        prior_parameters.setS2(
-            std::max(kVarFloor, (range_y / 3.) * (range_y / 3.)));
+        prior_parameters.setS2(target_variance);
         sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     }
 
-    prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
-    prior_parameters.setS2(
-        std::max(kVarFloor, (range_x / 3.) * (range_x / 3.)));
-    sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+    if (needs_bayesian_prior_scales && update_sexpat_cf_param &&
+        std::isfinite(seed_length_scale_) && seed_length_scale_ > 0.0) {
+        prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
+        prior_parameters.setS2(seed_length_scale_ * seed_length_scale_);
+        sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+    }
 
     ++laplace_model_revision_;
     laplace_posterior_.reset();

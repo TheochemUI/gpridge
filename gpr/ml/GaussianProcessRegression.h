@@ -996,9 +996,8 @@ public:
      */
     inline void setJitterSigma2(const Index_t value);
 
-    /// Set the NEB chain image count so optimize() can floor the SCG
-    /// length scale at the chain spacing (range_x/(n_im-1)) rather than the
-    /// endpoint-range seed. Image-count-adaptive; see chain_image_count_.
+    /// Set the NEB chain image count so optimize() can apply
+    /// image-count-adaptive length-scale controls where configured.
     inline void setChainImageCount(int n) { chain_image_count_ = n; }
 
     /**
@@ -1909,13 +1908,10 @@ private:
 
     double sigma2;
     double jitter_sigma2;
-    // Data-driven length-scale seed (0.2248 * range_x) recorded by
-    // setHyperparameters when it seeds the SExp length scale. optimize()
-    // uses it as the SCG log-lengthscale lower barrier so MAP cannot
-    // collapse the length scale below the descriptor scale implied by the
-    // data geometry. A collapsed length scale (observed ~1e-4) leaves the
-    // posterior variance pinned at the prior between chain images, so the
-    // OIE uncertainty gate never trips. 0 disables the floor.
+    // Data-driven descriptor-space length-scale seed recorded by
+    // setHyperparameters when it seeds the SExp length scale. The value is
+    // the mean per-pairtype standard deviation of the inverse-distance
+    // descriptors, with a covalent-radius fallback for degenerate samples.
     double seed_length_scale_ = 0.0;
     // Output-normalization transform (transform-at-the-GP-boundary; see
     // scripts/derive_gp_normalization.py). The GP trains on standardized
@@ -1939,14 +1935,8 @@ private:
         if (n > 0) y.head(n).array() -= y_mean_;
         if (y_scale_ > 0.0 && y_scale_ != 1.0) y /= y_scale_;
     }
-    // Number of NEB chain images, set by the driver. optimize() floors the
-    // SCG length scale at the chain SPACING = range_x/(n_im-1) rather than
-    // at the endpoint-range seed (0.2248*range_x), which is ~ (n_im-1)*0.225
-    // too large and over-smooths the saddle. Spacing-based flooring is
-    // image-count-adaptive: more images -> smaller spacing -> sharper
-    // length scale allowed, while still keeping l >= spacing so neighbour
-    // interpolation (and thus a posterior variance that drops with data)
-    // is preserved. 0 falls back to the seed-based floor.
+    // Number of NEB chain images, set by the driver. Some GP-NEB controls use
+    // it to scale path-local criteria by the image count.
     int chain_image_count_ = 0;
     uint8_t optimization_alg;
     uint8_t report_level;

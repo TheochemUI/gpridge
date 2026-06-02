@@ -143,6 +143,17 @@ def test_gprd_cli_can_disable_dimer_imspe_history():
     assert "vg.imspe_history_size = std::max(0, cli.dimer_imspe_history_size)" in main_cpp
 
 
+def test_dimer_imspe_history_has_no_unused_emd_novelty_constant():
+    dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
+    ocineb_h = (ROOT / "gpr/neb/OCINEBController.h").read_text()
+    ocineb_cpp = (ROOT / "gpr/neb/OCINEBController.cpp").read_text()
+
+    assert "imspe_emd_novelty_threshold" not in dimer_h
+    assert "dimer_imspe_emd_novelty" not in ocineb_h
+    assert "dimer_imspe_emd_novelty" not in ocineb_cpp
+    assert "emd_dedup_threshold_" in dimer_h
+
+
 def test_gprd_cli_wires_dimer_pre_oracle_emd_skip():
     main_cpp = (ROOT / "main.cpp").read_text()
 
@@ -337,6 +348,34 @@ def test_hssvd_mode_install_predicts_image1_without_recomputing_midpoint():
     assert "calculateApproximatePotential(image1_only);" in body
     assert "approx_obs.G.row(1)=image1_only.G.row(0);" in compact
     assert "approx_obs.E(0,1)=image1_only.E(0,0);" in compact
+
+
+def test_gp_hyperparameter_setup_uses_descriptor_scales_not_range_divisors():
+    gp_cpp = (ROOT / "gpr/ml/GaussianProcessRegression.cpp").read_text()
+    body = gp_cpp[
+        gp_cpp.index("void GaussianProcessRegression::setHyperparameters"):
+        gp_cpp.index("GaussianProcessRegression::LaplacePosteriorStamp")
+    ]
+    compact = "".join(body.split())
+
+    assert "range_x/3." not in compact
+    assert "range_y/3." not in compact
+    assert "distance.dist_at(all_obs.R,all_obs.R" not in compact
+    assert "constboolneeds_output_statistics=" in compact
+    assert "constboolneeds_bayesian_prior_scales=" in compact
+    assert "if(!needs_output_statistics&&!needs_bayesian_prior_scales&&" in compact
+    assert "target_variance" in body
+    assert "seed_length_scale_*seed_length_scale_" in compact
+
+
+def test_descriptor_prior_scale_has_sympy_derivation():
+    script = (ROOT / "scripts/derive_gp_descriptor_prior_scale.py").read_text()
+
+    assert 'dependencies = ["sympy>=1.13"]' in script
+    assert "phi_i, phi_j, mu_phi, s_phi, ell, lam" in script
+    assert "raw_exponent = ((phi_i - phi_j) / ell) ** 2" in script
+    assert "scaled_exponent = ((z_i - z_j) / lam) ** 2" in script
+    assert "ell: s_phi * lam" in script
 
 
 def test_dimer_rotation_certificate_has_sympy_derivation():
