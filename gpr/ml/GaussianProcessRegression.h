@@ -273,20 +273,19 @@ public:
         return training_geometry_apply_calls_for_testing_;
     }
 
-    /// Compute the cached objective-stationarity skip-SCG predicate:
-    /// sqrt(g_new^T H^{-1} g_new), where H is an observed-information
-    /// Hessian at the reference theta and g_new is the augmented-set
-    /// NLML gradient evaluated at that same theta. Laplace, slice/PSIS,
-    /// and MAP/SCG Hessian caches can supply H. Returns +infinity when no
-    /// usable Hessian cache is available.
+    /// Compute the cached objective-stationarity skip predicate:
+    /// ||H^{-1} g_new||, where H is an observed-information Hessian at
+    /// the reference theta and g_new is the augmented-set NLML gradient
+    /// evaluated at that same theta. Laplace, slice/PSIS, and MAP/SCG
+    /// Hessian caches can supply H. Returns +infinity when no usable
+    /// Hessian cache is available.
     [[nodiscard]] double computeObjectiveStationarityShiftNorm(
         const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
         const Eigen::VectorXd& opt_y,
         const Eigen::VectorXd& theta_reference);
 
-    /// Compatibility wrapper for callers that use the previous Laplace
-    /// name. Uses the current covariance-function parameter vector as the
-    /// reference point.
+    /// Compatibility wrapper for the Laplace skip-SCG API. Uses the current
+    /// covariance-function parameter vector as the reference point.
     [[nodiscard]] double computeLaplaceSkipScgShiftNorm(
         const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
         const Eigen::VectorXd& opt_y);
