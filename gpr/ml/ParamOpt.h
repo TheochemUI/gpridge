@@ -7,18 +7,19 @@
 
 #include <variant>
 
+#include "MapLBFGS.h"
 #include "SCG.h"
 #ifdef USE_CERES
 #include "Ceres.h"
 
 namespace funcmin {
-using ParamOptimizer = std::variant<SCG, Ceres>;
+using ParamOptimizer = std::variant<SCG, MapLBFGS, Ceres>;
 }
 
 #else
 
 namespace funcmin {
-using ParamOptimizer = std::variant<SCG>;
+using ParamOptimizer = std::variant<SCG, MapLBFGS>;
 }
 
 #endif  // USE_CERES

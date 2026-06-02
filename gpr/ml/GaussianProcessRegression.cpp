@@ -259,6 +259,11 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
             HyperparameterOptimizationMode::INLA;
         optimization_alg = INLA_opt;
         popt.emplace<funcmin::SCG>();
+    } else if (parameters.optimization_alg.value == "MAP_LBFGS_opt") {
+        hyperparameter_optimization_mode_ =
+            HyperparameterOptimizationMode::MAP_LBFGS;
+        optimization_alg = SCG_opt;
+        popt.emplace<funcmin::MapLBFGS>();
     } else if (parameters.optimization_alg.value == "SCG_opt") {
         hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
         optimization_alg = SCG_opt;

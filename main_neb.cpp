@@ -547,11 +547,11 @@ gpr::UncertaintyMode parseUncertaintyMode(const char* s)
 
 gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
 {
-    // Default + every input that is not the literal "scg" maps to INLA;
-    // INLA is the project default per the bench in
-    // INLA_Mode_Bench_Win_2026_05_10.org (4-12x faster than SCG with
-    // rank-count-deterministic trajectory). SCG remains available for
-    // backwards comparison.
+    if (s != nullptr &&
+        (std::strcmp(s, "map_lbfgs") == 0 || std::strcmp(s, "lbfgs") == 0 ||
+         std::strcmp(s, "bb") == 0)) {
+        return gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    }
     if (s != nullptr && std::strcmp(s, "scg") == 0) {
         return gpr::HyperparameterOptimizationMode::SCG;
     }

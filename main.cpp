@@ -458,10 +458,12 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     if (!cli.hyperparameter_mode || !dimer.getGPRModel()) return;
 
-    // Explicit --hyperparameter-mode overrides the constructor default
-    // (INLA per INLA_Mode_Bench_Win_2026_05_10.org). Only "scg" maps
-    // to the slower SCG path; every other string keeps INLA.
-    if (std::strcmp(cli.hyperparameter_mode, "scg") == 0) {
+    if (std::strcmp(cli.hyperparameter_mode, "map_lbfgs") == 0 ||
+        std::strcmp(cli.hyperparameter_mode, "lbfgs") == 0 ||
+        std::strcmp(cli.hyperparameter_mode, "bb") == 0) {
+        dimer.getGPRModel()->setHyperparameterOptimizationMode(
+            gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    } else if (std::strcmp(cli.hyperparameter_mode, "scg") == 0) {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::SCG);
     } else {
