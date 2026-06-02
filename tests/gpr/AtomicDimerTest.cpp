@@ -356,6 +356,11 @@ std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
     return calls_after - calls_before;
 }
 
+void AtomicDimerTest::setGPRRotationToleranceForTest(double angle)
+{
+    dimer.stop_citeria_gpr.angle_rotation = angle;
+}
+
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     gpr::Index_t consecutive_probes, double alignment_abort_tol)
 {
@@ -1173,6 +1178,60 @@ TEST_F(AtomicDimerTest, PureStepReusesApproximationForAlignedHssvdMode)
         performPureWithInitialApproxPredictDeltaForTest(reference, orient);
 
     EXPECT_EQ(extra_predict_calls, 0u);
+}
+
+TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.01);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    const gpr::Coord mode = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+
+    Eigen::VectorXd tangent = Eigen::VectorXd::Zero(reference.cols());
+    tangent(1) = 1.0;
+    const Eigen::VectorXd mode_vec = mode.transpose();
+    tangent -= mode_vec.dot(tangent) * mode_vec;
+    tangent.normalize();
+    constexpr double theta = 0.005;
+    Eigen::VectorXd perturbed =
+        std::cos(theta) * mode_vec + std::sin(theta) * tangent;
+    gpr::Coord orient(1, reference.cols());
+    orient.row(0) = perturbed.transpose();
+
+    const std::size_t extra_predict_calls =
+        performPureWithInitialApproxPredictDeltaForTest(reference, orient);
+
+    EXPECT_EQ(extra_predict_calls, 1u);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
