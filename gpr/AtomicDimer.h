@@ -358,11 +358,7 @@ private:
         gpr::Observation& obs, pot::PotentialWrapper& general_potential,
         bool apply_emd_dedup = true);
 
-    enum class DimerOracleProbeRole {
-        Midpoint,
-        RelaxationMidpoint,
-        StructuralImage1
-    };
+    enum class DimerOracleProbeRole { Midpoint, StructuralImage1 };
 
     /// Variance-gated acquisition helper: checks whether the GPR
     /// posterior energy variance at obs.R is below variance_accept_tau_
