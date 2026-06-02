@@ -29,6 +29,7 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | retained | 0/3/0/3 |  |  |  |  | Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | 0/3/0/3 |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 15.874 | 25.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_preemd= | probe | planned 3 |  |  |  |  | Cachegrind shows the default dual eigensolver is cheaper than LAPACK RRR at n=25 while preserving HS-SVD conditioning. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_struct_imspe= | screened | 0/3/0/3 |  |  |  |  | Valid IMSPE admission probe; rejected by parity guard on np=1 d016. |
 | examples:d016_hssvd_mapscg | d016 | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:d016_hssvd_mapscg_scaling | d016 | 1,2,4 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
