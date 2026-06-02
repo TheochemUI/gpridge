@@ -41,6 +41,25 @@ def test_dimer_imspe_admission_is_separate_from_retrain_skip():
     assert "next_phase_fixed_theta_refresh_" not in dimer_h
 
 
+def test_dimer_pre_oracle_imspe_skip_is_opt_in():
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    body = dimer_cpp[
+        dimer_cpp.index("bool AtomicDimer::maybeSkipAccurateViaVariance"):
+        dimer_cpp.index("bool AtomicDimer::appendObservationIfInformative")
+    ]
+    compact = "".join(body.split())
+
+    assert "constboolimspe_soft_skip_enabled=" in compact
+    assert (
+        "if(imspe_soft_skip_enabled&&shouldSkipOracleByImspeAdmission(obs.R))"
+        in compact
+    )
+    assert (
+        compact.index("constboolimspe_soft_skip_enabled=")
+        < compact.index("shouldSkipOracleByImspeAdmission(obs.R)")
+    )
+
+
 def test_dimer_final_convergence_after_surrogate_skip_requires_true_force():
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
     compact = "".join(dimer_cpp.split())
