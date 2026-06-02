@@ -1167,6 +1167,68 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
     EXPECT_NEAR((hv2 - hv2_prepared).norm(), 0.0, 1e-10);
 }
 
+TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord direction(1, 9);
+    direction << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    direction.normalize();
+
+    Eigen::VectorXd full_hv;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
+        reference, direction.transpose(), full_hv));
+
+    gp->setHssvdLocalActiveSetSize(
+        static_cast<int>(observed_data.R.rows()));
+    Eigen::VectorXd full_cap_hv;
+    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
+        reference, direction.transpose(), full_cap_hv));
+    ASSERT_EQ(full_hv.size(), full_cap_hv.size());
+    EXPECT_NEAR((full_hv - full_cap_hv).norm(), 0.0, 1e-10);
+
+    gp->setHssvdLocalActiveSetSize(4);
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    ASSERT_TRUE(gp->prepareMeanHessianVectorHssvd(reference, prepared));
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(), 4);
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetObservationCountForTesting(),
+              4 * (reference.cols() + 1));
+    EXPECT_NEAR(gp->hssvdLastLocalActiveSetConditionNumberForTesting(), 1.0,
+                1e-12);
+
+    Eigen::VectorXd local_hv;
+    EXPECT_TRUE(gp->applyMeanHessianVectorHssvd(
+        prepared, direction.transpose(), local_hv));
+    EXPECT_EQ(local_hv.size(), reference.cols());
+    EXPECT_TRUE(local_hv.allFinite());
+}
+
 TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
 {
     gpr::Coord reference(1, 9);
