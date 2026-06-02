@@ -255,7 +255,7 @@ def test_dimer_degenerate_midpoints_trigger_structural_image1_probe():
     assert "consecutive_degenerate_probes_=0;returntrue;" in compact_cpp
 
 
-def test_hssvd_minimum_mode_bypasses_iterative_dimer_rotation():
+def test_hssvd_minimum_mode_bypasses_only_when_angle_converged():
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
     body = dimer_cpp[
         dimer_cpp.index("double AtomicDimer::performRotationAndTranslationPure"):
@@ -263,16 +263,23 @@ def test_hssvd_minimum_mode_bypasses_iterative_dimer_rotation():
     ]
     compact = "".join(body.split())
 
+    assert "constgpr::Coordorient_before_hssvd=orient;" in compact
     assert "boolhssvd_minimum_mode_ready=false;" in compact
+    assert "boolhssvd_rotation_converged=false;" in compact
     assert "hssvd_minimum_mode_ready=true;" in compact
-    assert "if(!hssvd_minimum_mode_ready){" in compact
+    assert (
+        "hssvd_rotation_converged=checkRotationalConvergence("
+        "aligned_hssvd_mode,orient_before_hssvd,"
+        "stop_citeria_gpr.angle_rotation);" in compact
+    )
+    assert "if(!(hssvd_minimum_mode_ready&&hssvd_rotation_converged)){" in compact
     assert (
         compact.index("hssvd_minimum_mode_ready=true;")
-        < compact.index("if(!hssvd_minimum_mode_ready){")
+        < compact.index("if(!(hssvd_minimum_mode_ready&&hssvd_rotation_converged)){")
     )
     assert (
-        '"SkippediterativedimerrotationafterHS-SVDminimummode"'
-        '"solve.\\n";' in compact
+        '"SkippediterativedimerrotationbecauseHS-SVDminimum"'
+        '"modesatisfiesangletolerance.\\n";' in compact
     )
 
 
