@@ -9,11 +9,28 @@
 #include <cmath>
 #include <deque>
 #include <limits>
+#include <type_traits>
 #include <utility>
 
 #include "../optimization/LBFGS.h"
 
 namespace funcmin {
+
+namespace detail {
+
+template <typename ClassName, typename = void>
+struct HasMapEnergyOnly : std::false_type { };
+
+template <typename ClassName>
+struct HasMapEnergyOnly<
+    ClassName,
+    std::void_t<decltype(std::declval<ClassName&>().evaluateEnergy(
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<const gpr::EigenMatrix&>(),
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<const Eigen::VectorXd&>()))>> : std::true_type { };
+
+}  // namespace detail
 
 inline MapLBFGS::MapLBFGS() : failedOptim(false) { }
 
@@ -51,6 +68,75 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     constexpr double student_t_sigma_sq = 1.0;
     constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);
 
+    auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
+                                 double& energy,
+                                 Eigen::VectorXd* gradient) {
+        if (!std::isfinite(energy)) {
+            if (gradient != nullptr) gradient->setZero();
+            return;
+        }
+
+        const double sigma_m_sq = std::exp(w_current(0));
+        const double denom = half_cauchy_A_sq + sigma_m_sq;
+        if (denom > 0.0) {
+            energy += bayes_prior_weight *
+                      (std::log1p(sigma_m_sq / half_cauchy_A_sq) -
+                       0.5 * w_current(0));
+            if (gradient != nullptr) {
+                (*gradient)(0) += bayes_prior_weight *
+                                  (sigma_m_sq / denom - 0.5);
+            }
+        }
+
+        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+            const double ell_sq = std::exp(2.0 * w_current(i));
+            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
+            if (denom_ls > 0.0) {
+                energy += bayes_prior_weight *
+                          (student_t_norm *
+                               std::log1p(
+                                   ell_sq /
+                                   (student_t_nu * student_t_sigma_sq)) -
+                           w_current(i));
+                if (gradient != nullptr) {
+                    (*gradient)(i) +=
+                        bayes_prior_weight *
+                        ((2.0 * student_t_norm) * ell_sq / denom_ls - 1.0);
+                }
+            }
+        }
+
+        if (use_magn_ceiling) {
+            const double boundary_gap = max_log_magnSigma2 - w_current(0);
+            if (boundary_gap <= 1e-9) {
+                energy = std::numeric_limits<double>::infinity();
+            } else {
+                energy -= barrier_strength * std::log(boundary_gap);
+                if (gradient != nullptr) {
+                    (*gradient)(0) += barrier_strength / boundary_gap;
+                }
+            }
+        }
+
+        if (!std::isfinite(energy)) return;
+
+        if (settings.use_tail_lower_barrier && w_current.size() > 1) {
+            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+                const double gap =
+                    w_current(i) - settings.tail_lower_barrier;
+                if (gap <= 1e-9) {
+                    energy = std::numeric_limits<double>::infinity();
+                    if (gradient != nullptr) gradient->setZero();
+                    return;
+                }
+                energy -= barrier_strength * std::log(gap);
+                if (gradient != nullptr) {
+                    (*gradient)(i) -= barrier_strength / gap;
+                }
+            }
+        }
+    };
+
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy,
                                   Eigen::VectorXd& gradient) {
@@ -67,56 +153,20 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             return;
         }
 
-        const double sigma_m_sq = std::exp(w_current(0));
-        const double denom = half_cauchy_A_sq + sigma_m_sq;
-        if (denom > 0.0) {
-            energy += bayes_prior_weight *
-                      (std::log1p(sigma_m_sq / half_cauchy_A_sq) -
-                       0.5 * w_current(0));
-            gradient(0) += bayes_prior_weight *
-                           (sigma_m_sq / denom - 0.5);
-        }
+        apply_map_penalty(w_current, energy, &gradient);
+    };
 
-        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-            const double ell_sq = std::exp(2.0 * w_current(i));
-            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
-            if (denom_ls > 0.0) {
-                energy += bayes_prior_weight *
-                          (student_t_norm *
-                               std::log1p(
-                                   ell_sq /
-                                   (student_t_nu * student_t_sigma_sq)) -
-                           w_current(i));
-                gradient(i) += bayes_prior_weight *
-                               ((2.0 * student_t_norm) * ell_sq / denom_ls -
-                                1.0);
+    auto evaluate_penalized_energy = [&](const Eigen::VectorXd& w_current,
+                                         double& energy) {
+        if constexpr (detail::HasMapEnergyOnly<ClassName>::value) {
+            energy = holder.evaluateEnergy(w_current, x, x_ind, y);
+            if (!std::isfinite(energy)) {
+                return;
             }
-        }
-
-        if (use_magn_ceiling) {
-            const double boundary_gap = max_log_magnSigma2 - w_current(0);
-            if (boundary_gap <= 1e-9) {
-                energy = std::numeric_limits<double>::infinity();
-            } else {
-                energy -= barrier_strength * std::log(boundary_gap);
-                gradient(0) += barrier_strength / boundary_gap;
-            }
-        }
-
-        if (!std::isfinite(energy)) return;
-
-        if (settings.use_tail_lower_barrier && w_current.size() > 1) {
-            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-                const double gap =
-                    w_current(i) - settings.tail_lower_barrier;
-                if (gap <= 1e-9) {
-                    energy = std::numeric_limits<double>::infinity();
-                    gradient.setZero();
-                    return;
-                }
-                energy -= barrier_strength * std::log(gap);
-                gradient(i) -= barrier_strength / gap;
-            }
+            apply_map_penalty(w_current, energy, nullptr);
+        } else {
+            Eigen::VectorXd gradient(w_current.size());
+            evaluate_penalized(w_current, energy, gradient);
         }
     };
 
@@ -192,14 +242,30 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             Eigen::VectorXd candidate = w + alpha * direction;
             double trial_f = 0.0;
             Eigen::VectorXd trial_grad(nparams);
-            evaluate_penalized(candidate, trial_f, trial_grad);
-            if (!invalid_state(trial_f, trial_grad) &&
-                trial_f <= f + armijo * alpha * slope) {
-                accepted_w = std::move(candidate);
-                accepted_grad = std::move(trial_grad);
-                accepted_f = trial_f;
-                accepted = true;
-                break;
+            if constexpr (detail::HasMapEnergyOnly<ClassName>::value) {
+                evaluate_penalized_energy(candidate, trial_f);
+                if (std::isfinite(trial_f) &&
+                    trial_f <= f + armijo * alpha * slope) {
+                    evaluate_penalized(candidate, trial_f, trial_grad);
+                    if (!invalid_state(trial_f, trial_grad) &&
+                        trial_f <= f + armijo * alpha * slope) {
+                        accepted_w = std::move(candidate);
+                        accepted_grad = std::move(trial_grad);
+                        accepted_f = trial_f;
+                        accepted = true;
+                        break;
+                    }
+                }
+            } else {
+                evaluate_penalized(candidate, trial_f, trial_grad);
+                if (!invalid_state(trial_f, trial_grad) &&
+                    trial_f <= f + armijo * alpha * slope) {
+                    accepted_w = std::move(candidate);
+                    accepted_grad = std::move(trial_grad);
+                    accepted_f = trial_f;
+                    accepted = true;
+                    break;
+                }
             }
             alpha *= 0.5;
         }

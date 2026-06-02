@@ -258,6 +258,16 @@ public:
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
 
+    double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y);
+
+    double evaluateEnergyFromGeometry(const Eigen::VectorXd& w,
+                                      const TrainingKernelGeometry& geom,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& x_ind,
+                                      const Eigen::VectorXd& y);
+
     [[nodiscard]] std::size_t trainingGeometryApplyCallsForTesting() const
     {
         return training_geometry_apply_calls_for_testing_;
