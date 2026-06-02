@@ -204,6 +204,7 @@ struct GPNEBConfig {
     int hssvd_dual_randomized_sketch = 0;
     bool hssvd_dual_lapack_rrr = false;
     int hssvd_local_active_set_size = 0;
+    int hssvd_local_posterior_active_set_size = 0;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =

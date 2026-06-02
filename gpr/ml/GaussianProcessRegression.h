@@ -581,6 +581,17 @@ public:
     {
         return hssvd_local_active_set_size_;
     }
+    // laGP-style local active-set posterior for chain covariance and IMSPE
+    // admission. This is separate from the analytic HVP local model so
+    // acquisition scoring can be localized without changing dimer rotation.
+    void setHssvdLocalPosteriorActiveSetSize(int size) noexcept
+    {
+        hssvd_local_posterior_active_set_size_ = size > 0 ? size : 0;
+    }
+    [[nodiscard]] int getHssvdLocalPosteriorActiveSetSize() const noexcept
+    {
+        return hssvd_local_posterior_active_set_size_;
+    }
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
@@ -1767,6 +1778,7 @@ private:
     Eigen::MatrixXd hssvd_dual_force_jacobian_weights_;
     bool hssvd_dual_kernel_ = false;
     int hssvd_local_active_set_size_ = 0;
+    int hssvd_local_posterior_active_set_size_ = 0;
     mutable Eigen::Index
         hssvd_last_local_active_set_config_count_for_testing_ = 0;
     mutable Eigen::Index
@@ -1808,9 +1820,9 @@ private:
         double condition_number = 0.0;
     };
     [[nodiscard]] std::vector<int> selectHssvdLocalActiveSet(
-        const Coord& R) const;
+        const Coord& R, int active_set_size) const;
     [[nodiscard]] std::vector<int> selectHssvdLocalActiveSetForPositions(
-        const EigenMatrix& positions) const;
+        const EigenMatrix& positions, int active_set_size) const;
     [[nodiscard]] bool buildHssvdDualLocalModelFromSelection(
         const std::vector<int>& selected, HssvdDualLocalModel& model) const;
     [[nodiscard]] bool buildHssvdDualLocalModel(

@@ -1003,6 +1003,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdDualRandomizedSketch(config.hssvd_dual_randomized_sketch);
     gp.setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr);
     gp.setHssvdLocalActiveSetSize(config.hssvd_local_active_set_size);
+    gp.setHssvdLocalPosteriorActiveSetSize(config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);

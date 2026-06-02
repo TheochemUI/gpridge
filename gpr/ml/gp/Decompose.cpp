@@ -587,13 +587,13 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
 }
 
 std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
-    const Coord& R) const
+    const Coord& R, const int active_set_size) const
 {
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     const Eigen::Index dof = R.cols();
-    if (hssvd_local_active_set_size_ <= 0 || ntrain <= 0 ||
-        hssvd_local_active_set_size_ >= ntrain || R.rows() != 1 ||
+    if (active_set_size <= 0 || ntrain <= 0 ||
+        active_set_size >= ntrain || R.rows() != 1 ||
         dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
         return {};
 
@@ -619,8 +619,7 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
             (hssvd_train_qtil_.row(i) - qtil).squaredNorm();
     }
 
-    const int cap = std::min<int>(hssvd_local_active_set_size_,
-                                  static_cast<int>(ntrain));
+    const int cap = std::min<int>(active_set_size, static_cast<int>(ntrain));
     std::partial_sort(order.begin(), order.begin() + cap, order.end(),
                       [&](int a, int b) {
                           const double da =
@@ -636,13 +635,13 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
 }
 
 std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
-    const EigenMatrix& positions) const
+    const EigenMatrix& positions, const int active_set_size) const
 {
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     const Eigen::Index dof = positions.cols();
-    if (hssvd_local_active_set_size_ <= 0 || ntrain <= 0 ||
-        hssvd_local_active_set_size_ >= ntrain || positions.rows() <= 0 ||
+    if (active_set_size <= 0 || ntrain <= 0 ||
+        active_set_size >= ntrain || positions.rows() <= 0 ||
         dof <= 0 || dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
         return {};
 
@@ -674,8 +673,7 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSetForPosition
         distances[static_cast<std::size_t>(i)] = best;
     }
 
-    const int cap = std::min<int>(hssvd_local_active_set_size_,
-                                  static_cast<int>(ntrain));
+    const int cap = std::min<int>(active_set_size, static_cast<int>(ntrain));
     std::partial_sort(order.begin(), order.begin() + cap, order.end(),
                       [&](int a, int b) {
                           const double da =
@@ -795,8 +793,8 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
 bool GaussianProcessRegression::buildHssvdDualLocalModel(
     const Coord& R, HssvdDualLocalModel& model) const
 {
-    return buildHssvdDualLocalModelFromSelection(selectHssvdLocalActiveSet(R),
-                                                 model);
+    return buildHssvdDualLocalModelFromSelection(
+        selectHssvdLocalActiveSet(R, hssvd_local_active_set_size_), model);
 }
 
 bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
