@@ -177,6 +177,14 @@ public:
     // remain the exact-path truncation controls.
     void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
                          double sv_abs_tol = 0.0, double sv_chop_tol = 0.0);
+    // Exact dual-kernel factorization via LAPACK DSYEVR's relatively robust
+    // representation eigensolver (doi:10.1016/j.laa.2003.12.028). Returns
+    // false when the runtime LAPACK symbol is unavailable or the driver fails;
+    // callers keep the deterministic Eigen path as the portable fallback.
+    bool factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
+                                  double sv_rtol = 1e-13,
+                                  double sv_abs_tol = 0.0,
+                                  double sv_chop_tol = 0.0);
     // Randomized Rayleigh-Ritz dual-kernel factorization for PSD K
     // (Halko-Martinsson-Tropp randomized range finding, doi:10.1137/090771806):
     // draw an observation-space range Q, diagonalize T=Q^T K Q, and lift the

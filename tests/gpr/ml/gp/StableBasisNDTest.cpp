@@ -1066,6 +1066,49 @@ TEST_CASE("StableBasisND: randomized dual kernel eigenspace matches exact solve"
     CHECK(alpha_rel < 1e-8);
 }
 
+TEST_CASE("StableBasisND: LAPACK RRR dual kernel eigenspace matches exact solve",
+          "[hssvd][dual][lapack]")
+{
+    constexpr Eigen::Index n = 42;
+    constexpr Eigen::Index r = 18;
+    std::mt19937 rng(29);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, r);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < r; ++j) Z(i, j) = nd(rng);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd U =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, r);
+    Eigen::VectorXd s(r);
+    for (Eigen::Index i = 0; i < r; ++i)
+        s(i) = std::pow(0.78, static_cast<double>(i));
+    const Eigen::MatrixXd K =
+        U * s.array().square().matrix().asDiagonal() * U.transpose();
+    Eigen::VectorXd y(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::sin(0.19 * static_cast<double>(i + 1));
+
+    constexpr double sigma2 = 1.0e-5;
+    constexpr double sv_abs_tol = 1.0e-7;
+    gpr::StableBasisND exact;
+    exact.factorizeKernel(K, /*sv_rtol=*/1.0e-12, sv_abs_tol);
+    gpr::StableBasisND rrr;
+    REQUIRE(rrr.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-12,
+                                         sv_abs_tol));
+
+    const Eigen::VectorXd alpha_exact = exact.solveNoisy(y, sigma2);
+    const Eigen::VectorXd alpha_rrr = rrr.solveNoisy(y, sigma2);
+    const double alpha_rel =
+        (alpha_rrr - alpha_exact).norm() / (alpha_exact.norm() + 1e-300);
+
+    INFO("exact rank=" << exact.rank() << " rrr rank=" << rrr.rank()
+                       << " alpha_rel=" << alpha_rel
+                       << " cond(Psi)=" << rrr.conditionNumber());
+    CHECK(rrr.rank() == exact.rank());
+    CHECK(rrr.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK(alpha_rel < 1e-8);
+}
+
 TEST_CASE("StableBasisND: rank-block kernel append matches full eigensolve",
           "[hssvd][dual][append]")
 {
