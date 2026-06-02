@@ -335,13 +335,7 @@ void GaussianProcessRegression::setHyperparameters(
     const bool has_positions = all_obs.R.rows() > 0 && all_obs.R.cols() > 0;
     const bool needs_output_statistics =
         !disable_output_normalization_ || update_sqrt_prior_param;
-    const bool needs_bayesian_prior_scales =
-        uncertainty_mode_ != UncertaintyMode::MAP || optimization_alg == INLA_opt;
-    if (!needs_output_statistics && !needs_bayesian_prior_scales &&
-        !update_sexpat_cf_param && !update_const_cf_param &&
-        !update_sqrt_prior_param) {
-        return;
-    }
+    const bool needs_prior_scale_update = sexpat_cov_func != nullptr;
 
 #ifndef NDEBUG
     gpr::assertMsg(const_cov_fun != nullptr,
@@ -456,14 +450,14 @@ void GaussianProcessRegression::setHyperparameters(
         }
     }
 
-    if (needs_bayesian_prior_scales && update_sqrt_prior_param &&
+    if (update_sqrt_prior_param &&
         std::isfinite(target_variance) && target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
         prior_parameters.setS2(target_variance);
         sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     }
 
-    if (needs_bayesian_prior_scales && update_sexpat_cf_param &&
+    if (needs_prior_scale_update &&
         std::isfinite(seed_length_scale_) && seed_length_scale_ > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
         prior_parameters.setS2(seed_length_scale_ * seed_length_scale_);
