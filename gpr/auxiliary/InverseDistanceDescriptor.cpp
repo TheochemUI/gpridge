@@ -232,4 +232,74 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     }
 }
 
+void InverseDistanceDescriptor::computeDirectionalHessian(
+    const Coord& x, const AtomsConfiguration& conf_info,
+    const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction) {
+    Eigen::Index N_mov =
+        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
+    Eigen::Index N_fro =
+        static_cast<Eigen::Index>(
+            conf_info.atoms_froz_active.positions.size()) /
+        3;
+    Eigen::Index D = 3 * N_mov;
+    int d_feat = static_cast<int>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro);
+
+    H_phi_direction.resize(d_feat, D);
+    H_phi_direction.setZero();
+
+    auto direction_at = [&](Eigen::Index atom) {
+        return Eigen::Vector3d(direction(3 * atom + 0),
+                               direction(3 * atom + 1),
+                               direction(3 * atom + 2));
+    };
+
+    int f = 0;
+
+    for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
+        Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
+        Eigen::Vector3d vj = direction_at(j);
+        for (Eigen::Index i = j + 1; i < N_mov; ++i) {
+            Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
+            Eigen::Vector3d vi = direction_at(i);
+            Eigen::Vector3d delta = xj - xi;
+            Eigen::Vector3d delta_v = vj - vi;
+            double r = delta.norm();
+            double inv_r = 1.0 / r;
+            double inv_r3 = inv_r * inv_r * inv_r;
+            double inv_r5 = inv_r3 * inv_r * inv_r;
+
+            const Eigen::Vector3d dgrad =
+                delta_v * inv_r3 -
+                3.0 * delta * delta.dot(delta_v) * inv_r5;
+            for (int d = 0; d < 3; ++d) {
+                H_phi_direction(f, 3 * j + d) = -dgrad(d);
+                H_phi_direction(f, 3 * i + d) = dgrad(d);
+            }
+            ++f;
+        }
+    }
+
+    for (Eigen::Index j = 0; j < N_mov; ++j) {
+        Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
+        Eigen::Vector3d vj = direction_at(j);
+        for (Eigen::Index i = 0; i < N_fro; ++i) {
+            Eigen::Vector3d fi = coord::at(
+                conf_info.atoms_froz_active.positions, 0,
+                static_cast<Index_t>(i));
+            Eigen::Vector3d delta = xj - fi;
+            double r = delta.norm();
+            double inv_r = 1.0 / r;
+            double inv_r3 = inv_r * inv_r * inv_r;
+            double inv_r5 = inv_r3 * inv_r * inv_r;
+
+            const Eigen::Vector3d dgrad =
+                vj * inv_r3 - 3.0 * delta * delta.dot(vj) * inv_r5;
+            for (int d = 0; d < 3; ++d) {
+                H_phi_direction(f, 3 * j + d) = -dgrad(d);
+            }
+            ++f;
+        }
+    }
+}
+
 }  // namespace gpr
