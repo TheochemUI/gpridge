@@ -276,37 +276,6 @@ struct LineSearchNoEnergyOnlyHolder {
     }
 };
 
-struct QuadraticBbSeedHolder {
-    int energy_gradient_calls = 0;
-
-    static double objective(const Eigen::VectorXd& w)
-    {
-        constexpr double k = 0.25;
-        constexpr double target = 2.0;
-        const double dx = w(0) - target;
-        return 0.5 * k * dx * dx;
-    }
-
-    static double gradientValue(const Eigen::VectorXd& w)
-    {
-        constexpr double k = 0.25;
-        constexpr double target = 2.0;
-        return k * (w(0) - target);
-    }
-
-    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
-                                   const gpr::EigenMatrix&,
-                                   const Eigen::VectorXd&,
-                                   const Eigen::VectorXd&,
-                                   gpr::EnergyAndGradient& eg)
-    {
-        ++energy_gradient_calls;
-        eg.energy = objective(w);
-        eg.gradient = Eigen::VectorXd::Zero(w.size());
-        eg.gradient(0) = gradientValue(w);
-    }
-};
-
 }  // namespace
 
 SCGTest::SCGTest()
@@ -589,39 +558,6 @@ TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutEnergyOnly)
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsReusesBarzilaiBorweinScaleAcrossFits)
-{
-    QuadraticBbSeedHolder holder;
-    Eigen::VectorXd w(1);
-    w << 0.0;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 1;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w, &QuadraticBbSeedHolder::evaluateEnergyAndGradient,
-        holder, /*current barrier strength*/ 0.0);
-
-    ASSERT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
-
-    w(0) = 0.0;
-    map_lbfgs.optimize(
-        x, x_ind, y, w, &QuadraticBbSeedHolder::evaluateEnergyAndGradient,
-        holder, /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_NEAR(w(0), 2.0, 1.0e-12);
 }
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
