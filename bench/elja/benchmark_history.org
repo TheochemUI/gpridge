@@ -29,10 +29,11 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | retained | 0/3/0/3 |  |  |  |  | Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | 0/3/0/3 |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 15.874 | 25.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_nm= | dominated | 3/0/0/3 | 16.006 | 25.0 | 26.0 | -7.18349 | Reaches the np=1 d016 parity envelope with the same force-call count and endpoint as the pre-EMD record, but does not reduce wall time. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_preemd= | screened | 0/3/0/3 |  |  |  |  | Default dual eigensolver preserves HS-SVD conditioning but misses the np=1 d016 parity envelope under the MAP-LBFGS fixture. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_struct_imspe= | screened | 0/3/0/3 |  |  |  |  | Valid IMSPE admission probe; rejected by parity guard on np=1 d016. |
 | examples:d016_hssvd_maplbfgs_plus3 | d016 | 1 | =map_lbfgs_hssvd_preemd_plus3= | dominated | 1/0/0/1 | 20.507 | 27.0 | 28.0 | -7.18349 | Converges only under a three-step relaxed parity envelope and is slower with more force calls than the LAPACK-RRR pre-EMD HS-SVD record. |
-| examples:d016_hssvd_mapscg | d016 | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
+| examples:d016_hssvd_mapscg | d016 | 1 | =map_scg_hssvd_nonorm= | record | 1/0/0/1 | 20.564 | 26.0 |  | -7.18361 | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:d016_hssvd_mapscg_scaling | d016 | 1,2,4 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_nonorm= | baseline | planned 1 |  |  |  |  | Exact raw-target HS-SVD reference for the Hermes/Sella dual-kernel variants. |
 | examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_chop1e6= | probe | planned 1 |  |  |  |  | Adaptive spectrum probe anchored by noisy posterior shrinkage and Chebyshev-series chopping. |
@@ -46,7 +47,9 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 - doi:10.1016/j.laa.2003.12.028 :: map_scg_hssvd_rrr
 - doi:10.1080/10618600.2014.914442 :: map_lbfgs_hssvd_rrr_struct_imspe
 - doi:10.1093/imanum/8.1.141 :: map_lbfgs_hssvd_rrr
+- doi:10.1137/0723046 :: map_lbfgs_hssvd_rrr_preemd_nm
 - doi:10.1137/090771806 :: map_scg_hssvd_rand64, map_scg_hssvd_rand64_chop1e6
+- doi:10.1137/S1052623403428208 :: map_lbfgs_hssvd_rrr_preemd_nm
 - doi:10.1145/2998442 :: map_scg_hssvd_chop1e6, map_scg_hssvd_rand64_chop1e6
 
 * Profile Table
