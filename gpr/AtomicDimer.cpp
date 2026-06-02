@@ -1557,7 +1557,8 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     return true;
 }
 
-bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
+bool AtomicDimer::maybeSkipAccurateViaVariance(
+    gpr::Observation& obs, DimerOracleProbeRole role)
 {
     // Returns true iff the GPR posterior energy variance at obs.R is
     // below the configured acceptance threshold and the predictive
@@ -1576,7 +1577,10 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // outer iteration, so the effective cap tracks the current GP
     // signal variance without operator intervention.
     if (gpr_model == nullptr) return false;
+    const bool allow_imspe_soft_skip =
+        role == DimerOracleProbeRole::StructuralImage1;
     const bool imspe_soft_skip_enabled =
+        allow_imspe_soft_skip &&
         variance_gate_.imspe_soft_threshold > 0.0 &&
         std::isfinite(variance_gate_.imspe_soft_threshold);
     if (imspe_soft_skip_enabled && shouldSkipOracleByImspeAdmission(obs.R)) {
@@ -1587,13 +1591,13 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     if (tau <= 0.0) {
         const double tau_rel = variance_gate_.accept_tau_relative;
         if (tau_rel <= 0.0) {
-            (void)maybeSoftSkipViaImspe(obs.R);
+            if (allow_imspe_soft_skip) (void)maybeSoftSkipViaImspe(obs.R);
             return false;
         }
         const double magn_sigma2 =
             gpr_model->getSexpAtCovarianceFunction().getMagnSigma2();
         if (!(magn_sigma2 > 0.0)) {
-            (void)maybeSoftSkipViaImspe(obs.R);
+            if (allow_imspe_soft_skip) (void)maybeSoftSkipViaImspe(obs.R);
             return false;
         }
         tau = tau_rel * magn_sigma2;
@@ -1632,7 +1636,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
         // mean. Disabled by default (imspe_soft_threshold = 0);
         // identical behaviour to the absolute / relative gate alone
         // when disabled.
-        if (maybeSoftSkipViaImspe(obs.R)) {
+        if (allow_imspe_soft_skip && maybeSoftSkipViaImspe(obs.R)) {
             calculateApproximatePotential(obs);
             return true;
         }
@@ -1919,7 +1923,8 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
                 }
             }
             updateLocation(orient, middle_point.R, image1.R);
-            if (!maybeSkipAccurateViaVariance(image1)) {
+            if (!maybeSkipAccurateViaVariance(
+                    image1, DimerOracleProbeRole::StructuralImage1)) {
                 // Structural image-1 companion: never EMD-deduped.
                 evaluateAccurateEnergyAndForce(image1, potential,
                                                /*apply_emd_dedup=*/false);
@@ -2024,7 +2029,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            "structural image-1 probe.\n";
             }
             updateLocation(orient, middle_point.R, image1.R);
-            if (!maybeSkipAccurateViaVariance(image1)) {
+            if (!maybeSkipAccurateViaVariance(
+                    image1, DimerOracleProbeRole::StructuralImage1)) {
                 // Structural image-1 companion: never EMD-deduped.
                 evaluateAccurateEnergyAndForce(image1, potential,
                                                /*apply_emd_dedup=*/false);
