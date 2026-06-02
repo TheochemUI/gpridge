@@ -1089,6 +1089,7 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
 
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared_hssvd;
     const bool have_prepared_hssvd =
+        gpr_model->getHssvdLocalActiveSetSize() > 0 &&
         gpr_model->prepareMeanHessianVectorHssvd(R, prepared_hssvd);
     auto apply_hssvd_hessian =
         [&](const Eigen::VectorXd& q_cart, Eigen::VectorXd& hv_cart) -> bool {
