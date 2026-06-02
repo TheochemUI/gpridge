@@ -996,13 +996,18 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
 
+    const gpr::Coord orient_before_hssvd = orient;
     bool hssvd_minimum_mode_ready = false;
+    bool hssvd_rotation_converged = false;
     const gpr::Coord hssvd_mode =
         estimateLowestModeFromGP(middle_point.R, &orient);
     if (hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
                                                             : hssvd_mode;
+        hssvd_rotation_converged = checkRotationalConvergence(
+            aligned_hssvd_mode, orient_before_hssvd,
+            stop_citeria_gpr.angle_rotation);
         bool reuse_existing_approx = false;
         if (approx_obs.R.rows() >= 2 && approx_obs.G.rows() >= 2 &&
             approx_obs.R.cols() == middle_point.R.cols() &&
@@ -1021,6 +1026,7 @@ double AtomicDimer::performRotationAndTranslationPure(
             reuse_existing_approx = stencil_delta <= stencil_tol;
         }
         if (reuse_existing_approx) {
+            orient = aligned_hssvd_mode;
             log_man << "Reused aligned HS-SVD minimum mode for dimer "
                        "rotation.\n";
         } else {
@@ -1037,7 +1043,7 @@ double AtomicDimer::performRotationAndTranslationPure(
 
     // If necessary, rotate the dimer and re-calculate approximated
     // energy and gradient at image 1
-    if (!hssvd_minimum_mode_ready) {
+    if (!(hssvd_minimum_mode_ready && hssvd_rotation_converged)) {
         for (gpr::Index_t inner_iter_rot = 0;
              inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
             log_man << "  Inner rotational iteration: " << inner_iter_rot << "\n";
@@ -1050,8 +1056,8 @@ double AtomicDimer::performRotationAndTranslationPure(
             }
         }
     } else {
-        log_man << "Skipped iterative dimer rotation after HS-SVD minimum mode "
-                   "solve.\n";
+        log_man << "Skipped iterative dimer rotation because HS-SVD minimum "
+                   "mode satisfies angle tolerance.\n";
     }
 
     // Translate the dimer
