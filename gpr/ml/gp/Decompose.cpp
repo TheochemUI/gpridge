@@ -507,6 +507,39 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
 {
     const Eigen::Index N_im = image1.R.rows();
     const Eigen::Index D = image1.R.cols();
+
+    const double const_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+    const bool sexpat_only_kernel =
+        sexpat_cov_func != nullptr &&
+        std::abs(const_sigma2) <= std::numeric_limits<double>::epsilon();
+    const bool alpha_k_layout =
+        D >= 0 && R_matrix.rows() > 0 &&
+        R_matrix.rows() == hssvd_dual_predict_weights_.size() &&
+        (D + 1) > 0 && R_matrix.rows() % (D + 1) == 0;
+    if (use_alpha_k_predict_mean_ && sexpat_only_kernel && alpha_k_layout) {
+        const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
+        Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+            mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                     Eigen::RowMajor>::Zero(N_im, D);
+        sexpat_cov_func->predictMeanAlphaK(
+            R_matrix.topRows(num_train_pts), image1.R,
+            hssvd_dual_predict_weights_.head(num_train_pts),
+            hssvd_dual_predict_weights_, mu_E_out, mu_G_out);
+
+        image1.E.resize(1, N_im);
+        image1.E = mu_E_out.transpose();
+        image1.G.resize(N_im, D);
+        image1.G = mu_G_out;
+        if (y_scale_ != 1.0 || y_mean_ != 0.0) {
+            image1.E.array() = y_scale_ * image1.E.array() + y_mean_;
+            image1.G.array() *= y_scale_;
+        }
+        ++num_of_potential_calls;
+        return;
+    }
+
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;

@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,6 +31,22 @@ def test_laplace_alpha_k_has_separate_gate_and_predict_mean_route():
     assert "laplace::ScopedKernelState alpha_k_kernel_guard" in posterior
     assert "predictMeanAlphaK(" in posterior
     assert "alpha_k_factor_mean" in posterior
+
+
+def test_hssvd_dual_predict_uses_alpha_k_mean_route():
+    decompose = (ROOT / "gpr/ml/gp/Decompose.cpp").read_text()
+    match = re.search(
+        r"void GaussianProcessRegression::predictPotentialHssvdDual"
+        r"\(Observation& image1\)\n\{(?P<body>.*?)\n\}",
+        decompose,
+        flags=re.S,
+    )
+
+    assert match is not None
+    body = match.group("body")
+    assert "predictMeanAlphaK(" in body
+    assert "hssvd_dual_predict_weights_.head(num_train_pts)" in body
+    assert "hssvd_dual_predict_weights_" in body
 
 
 def test_alpha_k_gates_are_public_parameters():
