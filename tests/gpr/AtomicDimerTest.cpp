@@ -1103,6 +1103,49 @@ TEST_F(AtomicDimerTest, LowestModeFromGPUsesHssvdHessianVectorPath)
     EXPECT_GT(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 0u);
 }
 
+TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    EXPECT_EQ(dimer.getGPRModel()->hssvdDualForceWeightRowsForTesting(),
+              observed_data.R.rows());
+    EXPECT_GT(dimer.getGPRModel()->hssvdDualForceWeightColsForTesting(), 0);
+
+    gpr::Coord direction(1, 9);
+    direction << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    direction.normalize();
+    Eigen::VectorXd hv;
+    EXPECT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorHssvd(
+        reference, direction.transpose(), hv));
+    EXPECT_EQ(hv.size(), reference.cols());
+    EXPECT_TRUE(hv.allFinite());
+}
+
 TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
 {
     gpr::Coord reference(1, 9);
