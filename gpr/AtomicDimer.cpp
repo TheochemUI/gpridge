@@ -1727,6 +1727,36 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     return true;
 }
 
+void AtomicDimer::appendConvergenceCertificateObservation(
+    const gpr::Observation& obs)
+{
+    if (obs.R.rows() == 0) return;
+
+    bool exact_duplicate = false;
+    if (all_obs.R.rows() > 0) {
+        aux::Distance distance;
+        gpr::FieldMatrixd dist;
+        distance.dist_emd(obs.R, all_obs.R, atoms_config, dist);
+        if (dist.size() > 0) {
+            const double min_emd = dist.minCoeff();
+            exact_duplicate =
+                std::isfinite(min_emd) && min_emd <= kEmdDedupFloor;
+        }
+    }
+    if (exact_duplicate) {
+        log_man << "Final convergence certificate: true midpoint witness "
+                   "already present in training set.\n";
+        return;
+    }
+
+    all_obs.append(obs);
+    markObservedDataChanged();
+    recordImspeQueryHistory(obs.R);
+    consecutive_degenerate_probes_ = 0;
+    log_man << "Final convergence certificate: appended true midpoint "
+               "witness.\n";
+}
+
 bool AtomicDimer::evaluateAccurateEnergyAndForce(
     gpr::Observation& obs, pot::PotentialWrapper& general_potential,
     bool apply_emd_dedup)
@@ -2000,9 +2030,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         if (midpoint_from_surrogate && final_force_converged) {
             log_man << "Final convergence certificate: confirming GP-filled "
                        "midpoint with accurate force.\n";
-            evaluateAccurateEnergyAndForce(middle_point, potential);
+            const bool certificate_appended =
+                evaluateAccurateEnergyAndForce(middle_point, potential);
             final_force_converged = isFinalConvergenceReached(
                 middle_point, stop_citeria_dimer.force);
+            if (!final_force_converged && !certificate_appended) {
+                appendConvergenceCertificateObservation(middle_point);
+            }
         }
 
         // Record this phase in the dimer trajectory history. The
