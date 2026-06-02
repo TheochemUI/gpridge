@@ -5,7 +5,8 @@
 # ///
 """Symbolic shape checks for SKI with derivative observations.
 
-Structured kernel interpolation approximates a base kernel by
+Structured kernel interpolation (Wilson-Nickisch, PMLR v37:1775-1784,
+arXiv:1503.01057) approximates a base kernel by
 
     K_xx ~= W K_uu W^T
 
