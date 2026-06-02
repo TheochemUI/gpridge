@@ -769,9 +769,8 @@ public:
         /// dimer additionally computes an IMSPE score
         ///   S(x*)  =  sum_h K_post(x*, h)^2
         ///                  / (K_post(x*, x*) + sigma_n^2)
-        /// over the EMD-filtered recent-query ring buffer (see
-        /// imspe_history_size + imspe_emd_novelty_threshold). The
-        /// oracle is suppressed (GP-mean used in place) when S(x*) <
+        /// over the EMD-filtered recent-query ring buffer. The oracle
+        /// is suppressed (GP-mean used in place) when S(x*) <
         /// imspe_soft_threshold: oracling at x* would not collapse
         /// summed posterior variance over the dimer's recent novel
         /// exploration neighborhood. The EMD dedup primary gate still
@@ -788,12 +787,6 @@ public:
         /// where the dimer rarely probes more than a few dozen
         /// distinct geometries inside one burst.
         int imspe_history_size = 16;
-
-        /// EMD-distance threshold for admitting a new probe into the
-        /// IMSPE history. Candidates closer than this to any current
-        /// training-set point are omitted from the trajectory history
-        /// because the GP already pins their posterior variance.
-        double imspe_emd_novelty_threshold = 1e-3;
 
         /// Use the GP mean for midpoint candidates inside the EMD
         /// admission reject band instead of paying an accurate oracle
