@@ -326,6 +326,12 @@ double AtomicDimerTest::performRotationAndTranslationWithGPR(
 std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
     const gpr::Coord& R, gpr::Coord& orient)
 {
+    return performPureWithApproxOrientPredictDeltaForTest(R, orient, orient);
+}
+
+std::size_t AtomicDimerTest::performPureWithApproxOrientPredictDeltaForTest(
+    const gpr::Coord& R, const gpr::Coord& approx_orient, gpr::Coord& orient)
+{
     dimer.setProfilePhaseTiming(true);
     gpr::Observation middle_point;
     middle_point.R = R;
@@ -333,7 +339,7 @@ std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
     gpr::Observation approx_obs;
     approx_obs.R = R;
     gpr::Coord image1;
-    dimer.updateLocation(orient, R, image1);
+    dimer.updateLocation(approx_orient, R, image1);
     gpr::field::appendRows(approx_obs.R, image1);
     dimer.calculateApproximatePotential(approx_obs);
 
@@ -1225,11 +1231,13 @@ TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
     constexpr double theta = 0.005;
     Eigen::VectorXd perturbed =
         std::cos(theta) * mode_vec + std::sin(theta) * tangent;
-    gpr::Coord orient(1, reference.cols());
-    orient.row(0) = perturbed.transpose();
+    gpr::Coord approx_orient(1, reference.cols());
+    approx_orient.row(0) = perturbed.transpose();
+    gpr::Coord orient = mode;
 
     const std::size_t extra_predict_calls =
-        performPureWithInitialApproxPredictDeltaForTest(reference, orient);
+        performPureWithApproxOrientPredictDeltaForTest(reference, approx_orient,
+                                                       orient);
 
     EXPECT_EQ(extra_predict_calls, 1u);
 }
