@@ -647,7 +647,10 @@ TEST_F(GaussianProcessRegressionTest,
        HssvdRankBlockAppendRefreshesObservationBasis)
 {
     gpr::InputParameters params;
-    this->initialize(params, conf_info);
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
     this->setHssvdBackend(true);
     this->setDisableOutputNormalization(true);
 #ifdef GPR_LINALG_SCALAPACK
@@ -666,10 +669,9 @@ TEST_F(GaussianProcessRegressionTest,
     this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
         31.8205633854612e-003;
     this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
-    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
 
     aux::AuxiliaryFunctionality aux_func;
-    gpr::EigenMatrix R2 = x1.topRows(2);
     gpr::EigenMatrix R3(3, x1.cols());
     R3.topRows(2) = R2;
     R3.row(2) = R2.row(1);
