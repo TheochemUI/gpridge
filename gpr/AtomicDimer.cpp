@@ -1141,35 +1141,6 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         if (!append_basis(q0)) return full_subspace_solve();
     }
 
-    Eigen::VectorXd diag =
-        Eigen::VectorXd::Constant(sub_dim,
-                                  std::numeric_limits<double>::quiet_NaN());
-    auto update_preconditioner_diagonal =
-        [&](const Eigen::VectorXd& residual) {
-        std::vector<std::pair<double, Eigen::Index>> candidates;
-        candidates.reserve(static_cast<std::size_t>(sub_dim));
-        for (Eigen::Index i = 0; i < sub_dim; ++i) {
-            if (!std::isfinite(diag(i)))
-                candidates.emplace_back(std::abs(residual(i)), i);
-        }
-        std::sort(candidates.begin(), candidates.end(),
-                  [](const auto& a, const auto& b) {
-                      return a.first > b.first;
-                  });
-        const Eigen::Index n_probe = std::min<Eigen::Index>(
-            static_cast<Eigen::Index>(candidates.size()),
-            std::max<Eigen::Index>(
-                1, static_cast<Eigen::Index>(
-                       std::ceil(std::sqrt(static_cast<double>(sub_dim))))));
-        for (Eigen::Index k = 0; k < n_probe; ++k) {
-            const Eigen::Index idx = candidates[static_cast<std::size_t>(k)].second;
-            Eigen::VectorXd e = Eigen::VectorXd::Zero(sub_dim);
-            e(idx) = 1.0;
-            Eigen::VectorXd Ae;
-            if (apply_projected_hessian(e, Ae)) diag(idx) = Ae(idx);
-        }
-    };
-
     gpr::Coord converged;
     for (Eigen::Index iter = 0; iter < davidson_cap; ++iter) {
         while (AV.size() < V.size()) {
@@ -1210,18 +1181,7 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
             converged = rowModeFromVector(Q * mode_sub);
             break;
         }
-        update_preconditioner_diagonal(residual_vec);
-
-        Eigen::VectorXd correction = Eigen::VectorXd::Zero(sub_dim);
-        for (Eigen::Index i = 0; i < sub_dim; ++i) {
-            const double denom =
-                std::isfinite(diag(i)) ? (diag(i) - lambda) : -lambda;
-            correction(i) =
-                (std::abs(denom) > residual_tol) ? -residual_vec(i) / denom
-                                                 : -residual_vec(i);
-        }
-        if (!append_basis(correction) && !append_basis(residual_vec))
-            return full_subspace_solve();
+        if (!append_basis(residual_vec)) return full_subspace_solve();
     }
 
     if (converged.size() == dof) return converged;
