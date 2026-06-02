@@ -1026,7 +1026,15 @@ void GaussianProcessRegression::updateModelWithFullData(
         log_man << "Full-data rebuild: covariance decompose start hssvd="
                 << (use_hssvd_backend_ ? 1 : 0) << ".\n";
     }
-    is_decomposed_succesfully = decomposeCovarianceMatrix(R_matrix, R_indices);
+    bool posterior_refreshed = false;
+    if (use_hssvd_backend_) {
+        posterior_refreshed = refreshFullDataPosteriorHssvd();
+        is_decomposed_succesfully = posterior_refreshed;
+    }
+    if (!posterior_refreshed) {
+        is_decomposed_succesfully =
+            decomposeCovarianceMatrix(R_matrix, R_indices);
+    }
     if (this->report_level >= 2) {
         log_man << "Full-data rebuild: covariance decompose status="
                 << (is_decomposed_succesfully ? 1 : 0)
@@ -1039,7 +1047,7 @@ void GaussianProcessRegression::updateModelWithFullData(
             log_man << "Warning! Matrix L is not positive definite after "
                        "re-evaluation with full dataset.\n";
         }
-    } else {
+    } else if (!posterior_refreshed) {
         if (this->report_level >= 2) {
             log_man << "Full-data rebuild: posterior refresh start.\n";
         }
