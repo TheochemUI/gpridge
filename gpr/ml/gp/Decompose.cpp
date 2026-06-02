@@ -30,6 +30,129 @@
 
 namespace gpr {
 
+void GaussianProcessRegression::clearHssvdBasisState()
+{
+    hssvd_basis_valid_ = false;
+    hssvd_dual_kernel_ = false;
+    hssvd_mean_feat_.resize(0);
+    hssvd_l_feat_.resize(0);
+    hssvd_feature_basis_.resize(0, 0);
+    hssvd_train_qtil_.resize(0, 0);
+    hssvd_train_jtil_.clear();
+    hssvd_dual_predict_weights_.resize(0);
+    hssvd_p_.resize(0);
+    hssvd_append_x_.resize(0, 0);
+    hssvd_append_x_ind_.resize(0);
+    hssvd_append_signature_.resize(0);
+    hssvd_append_state_valid_ = false;
+}
+
+void GaussianProcessRegression::updateStableBasisAppendState(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& signature)
+{
+    hssvd_append_x_ = x;
+    hssvd_append_x_ind_ = x_ind;
+    hssvd_append_signature_ = signature;
+    hssvd_append_state_valid_ = true;
+}
+
+bool GaussianProcessRegression::tryUpdateStableBasisAppend(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& signature, double sv_abs_tol)
+{
+    if (!hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
+        !hssvd_append_state_valid_ || x.rows() <= hssvd_append_x_.rows() ||
+        x.rows() != x_ind.rows() || x.cols() != hssvd_append_x_.cols() ||
+        hssvd_append_x_.rows() != hssvd_append_x_ind_.rows())
+        return false;
+
+    if (signature.size() != hssvd_append_signature_.size()) return false;
+    if (signature.size() > 0 &&
+        (signature - hssvd_append_signature_).cwiseAbs().maxCoeff() > 0.0)
+        return false;
+
+    const Eigen::Index D_cart = x.cols() - 1;
+    if (D_cart <= 0) return false;
+    const Eigen::Index repeat = D_cart + 1;
+    if (x.rows() % repeat != 0 || hssvd_append_x_.rows() % repeat != 0)
+        return false;
+    const Eigen::Index old_images = hssvd_append_x_.rows() / repeat;
+    const Eigen::Index new_images = x.rows() / repeat;
+    const Eigen::Index delta_images = new_images - old_images;
+    if (old_images <= 0 || delta_images <= 0) return false;
+
+    for (Eigen::Index block = 0; block < repeat; ++block) {
+        const Eigen::Index old_start = block * old_images;
+        const Eigen::Index new_start = block * new_images;
+        if ((x.block(new_start, 0, old_images, x.cols()) -
+             hssvd_append_x_.block(old_start, 0, old_images,
+                                   hssvd_append_x_.cols()))
+                .cwiseAbs()
+                .maxCoeff() > 0.0)
+            return false;
+        if ((x_ind.segment(new_start, old_images) -
+             hssvd_append_x_ind_.segment(old_start, old_images))
+                .cwiseAbs()
+                .maxCoeff() > 0.0)
+            return false;
+    }
+
+    EigenMatrix x_app(delta_images * repeat, x.cols());
+    Eigen::VectorXd x_app_ind(delta_images * repeat);
+    for (Eigen::Index block = 0; block < repeat; ++block) {
+        const Eigen::Index src = block * new_images + old_images;
+        const Eigen::Index dst = block * delta_images;
+        x_app.block(dst, 0, delta_images, x.cols()) =
+            x.block(src, 0, delta_images, x.cols());
+        x_app_ind.segment(dst, delta_images) =
+            x_ind.segment(src, delta_images);
+    }
+
+    EigenMatrix cross;
+    evaluateCovarianceMatrix(hssvd_append_x_, x_app, hssvd_append_x_ind_,
+                             x_app_ind, cross, /*serial_per_rank=*/true);
+    EigenMatrix new_kernel;
+    evaluateTrainingCovarianceMatrix(x_app, x_app_ind, new_kernel,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr && new_kernel.rows() == new_kernel.cols())
+        new_kernel.diagonal().array() -= lik_gaussian->getSigma2();
+
+    StableBasisND appended_basis;
+    if (!appended_basis.factorizeKernelAppend(
+            hssvd_basis_, cross, new_kernel, /*sv_rtol=*/1e-13, sv_abs_tol))
+        return false;
+
+    Eigen::VectorXi source_for_target(x.rows());
+    const Eigen::Index old_nobs = hssvd_append_x_.rows();
+    for (Eigen::Index block = 0; block < repeat; ++block) {
+        for (Eigen::Index i = 0; i < old_images; ++i) {
+            source_for_target(block * new_images + i) =
+                static_cast<int>(block * old_images + i);
+        }
+        for (Eigen::Index i = 0; i < delta_images; ++i) {
+            source_for_target(block * new_images + old_images + i) =
+                static_cast<int>(old_nobs + block * delta_images + i);
+        }
+    }
+    if (!appended_basis.permuteObservationRows(source_for_target)) return false;
+
+    hssvd_basis_ = std::move(appended_basis);
+    hssvd_basis_valid_ = true;
+    hssvd_dual_kernel_ = true;
+    hssvd_dual_predict_weights_.resize(0);
+    hssvd_p_.resize(0);
+    updateStableBasisAppendState(x, x_ind, signature);
+    ++hssvd_append_updates_for_testing_;
+    if (report_level >= 2) {
+        log_man << "HS-SVD stable basis: rank-block append old_images="
+                << old_images << " new_images=" << new_images
+                << " rank=" << hssvd_basis_.rank()
+                << " cond=" << hssvd_basis_.conditionNumber() << ".\n";
+    }
+    return true;
+}
+
 /**
  * @brief Build the HS-SVD stable basis (#87) from the real training set.
  *
@@ -59,21 +182,21 @@ namespace gpr {
 bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    hssvd_basis_valid_ = false;
-    hssvd_dual_kernel_ = false;
-    hssvd_feature_basis_.resize(0, 0);
-    hssvd_train_qtil_.resize(0, 0);
-    hssvd_train_jtil_.clear();
     hssvd_dual_predict_weights_.resize(0);
-    if (sexpat_cov_func == nullptr) return false;
+    hssvd_p_.resize(0);
+    auto fail = [&]() {
+        clearHssvdBasisState();
+        return false;
+    };
+    if (sexpat_cov_func == nullptr) return fail();
     // x has D_cart+1 columns (position + derivative-index column); the last
     // column is the index, so the Cartesian DOF per config is one fewer.
     const Eigen::Index D_cart = x.cols() - 1;
-    if (D_cart <= 0) return false;
+    if (D_cart <= 0) return fail();
     const Eigen::Index repeat = D_cart + 1;  // energy block + D_cart grad blocks
-    if (x.rows() % repeat != 0) return false;
+    if (x.rows() % repeat != 0) return fail();
     const Eigen::Index N_im = x.rows() / repeat;  // unique training configs
-    if (N_im <= 0) return false;
+    if (N_im <= 0) return fail();
 
     // Per-feature length scale l_k = the pairtype length scale (= per-pairtype
     // descriptor std; setHyperparameters sets the SexpatCF length scale to the
@@ -82,13 +205,13 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         InverseDistanceDescriptor::featurePairtypes(atoms_config);
     const auto& ls = sexpat_cov_func->getLengthScaleRef();  // 1 x n_pt
     const Eigen::Index dfeat = static_cast<Eigen::Index>(feat_pt.size());
-    if (dfeat <= 0) return false;
+    if (dfeat <= 0) return fail();
     Eigen::VectorXd l_feat(dfeat);
     for (Eigen::Index k = 0; k < dfeat; ++k) {
         const int pt = feat_pt[static_cast<std::size_t>(k)];
-        if (pt < 0 || pt >= ls.size()) return false;
+        if (pt < 0 || pt >= ls.size()) return fail();
         const double l = *(ls.data() + pt);
-        if (!(l > 0.0)) return false;
+        if (!(l > 0.0)) return fail();
         l_feat(k) = l;
     }
     if (report_level >= 2) {
@@ -107,7 +230,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         EigenMatrix J;
         InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
         if (q.size() != dfeat || J.rows() != dfeat || J.cols() != D_cart)
-            return false;
+            return fail();
         Q.row(i) = q.transpose();
         jac[static_cast<std::size_t>(i)] = J;
     }
@@ -153,6 +276,18 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                         (1.0 - posterior_shrinkage_tol))
             : 0.0;
 
+    const Eigen::VectorXd hssvd_signature = incrementalCholeskySignature();
+    if (tryUpdateStableBasisAppend(x, x_ind, hssvd_signature,
+                                   hssvd_sv_abs_tol)) {
+        hssvd_mean_feat_ = mean_feat;
+        hssvd_l_feat_ = l_feat;
+        hssvd_feature_basis_.resize(0, 0);
+        hssvd_train_qtil_ = Q;
+        hssvd_train_jtil_ = jac;
+        return true;
+    }
+
+    clearHssvdBasisState();
     EigenMatrix kernel;
     evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
                                      /*serial_per_rank=*/true);
@@ -166,6 +301,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_train_jtil_ = jac;
         hssvd_dual_kernel_ = true;
         hssvd_basis_valid_ = true;
+        updateStableBasisAppendState(x, x_ind, hssvd_signature);
         if (report_level >= 2) {
             log_man << "HS-SVD stable basis: dual kernel factorize done rank="
                     << hssvd_basis_.rank()
@@ -182,7 +318,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
             log_man << "HS-SVD stable basis: skipped because the standardized "
                        "descriptor affine span has zero numerical rank.\n";
         }
-        return false;
+        return fail();
     }
     Eigen::MatrixXd U;
     Eigen::MatrixXd train_residuals;
@@ -220,7 +356,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << " because the span rank exceeds the matrix "
                        "index limit.\n";
         }
-        return false;
+        return fail();
     }
     const int affine_rank_int = static_cast<int>(feature_basis.cols());
     const int requested_hssvd_max_degree = StableBasisND::autoMaxDegree(
@@ -244,7 +380,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << " because the augmented affine design has no "
                        "representable Mercer modes under the column budget.\n";
         }
-        return false;
+        return fail();
     }
     if (StableBasisND::gradedModeCountExceedsLimit(
             affine_rank_int, hssvd_max_degree, mode_entry_limit)) {
@@ -255,7 +391,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << " because the augmented affine design exceeds the "
                        "matrix index limit.\n";
         }
-        return false;
+        return fail();
     }
 
     const int hssvd_initial_sketch =
@@ -1191,7 +1327,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 {
 #ifdef GPR_LINALG_SCALAPACK
     prepareTrainingPermutation(x_ind);
-    if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
+    if (tryIncrementalCholeskyAppend(x, x_ind)) {
+        maybeDiagnoseHssvd(x, x_ind);
+        return true;
+    }
 
     if (linalg::ScalapackState::instance().is_root() &&
         log_rank_block_cholesky_) {
@@ -1207,7 +1346,10 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     return false;
 #else
     prepareTrainingPermutation(x_ind);
-    if (tryIncrementalCholeskyAppend(x, x_ind)) return true;
+    if (tryIncrementalCholeskyAppend(x, x_ind)) {
+        maybeDiagnoseHssvd(x, x_ind);
+        return true;
+    }
 
     const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
     evaluateTrainingCovarianceMatrix(x, x_ind, C);

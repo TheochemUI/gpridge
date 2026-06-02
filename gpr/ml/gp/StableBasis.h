@@ -314,6 +314,9 @@ public:
     Eigen::Index numObs() const { return Psi_.rows(); }
     const Eigen::MatrixXd& leftSingularVectors() const { return Psi_; }
     const Eigen::VectorXd& singularValues() const { return Sr_; }
+    // Reorder observation rows after an algebraic update. source_for_target[i]
+    // gives the source row copied into target row i.
+    bool permuteObservationRows(const Eigen::VectorXi& source_for_target);
 
     // Reconstruct the training kernel K_obs (nobs x nobs) for diagnostics.
     // truncated=false: the full design Gram A_full A_full^T -- the Mercer kernel
