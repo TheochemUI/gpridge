@@ -766,6 +766,14 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(variance.G.rows(), 1);
     EXPECT_TRUE(variance.E.allFinite());
     EXPECT_TRUE(variance.G.allFinite());
+
+    gpr::EigenMatrix chain_covariance;
+    this->calculateChainPosteriorCovariance(R2, chain_covariance);
+    ASSERT_EQ(chain_covariance.rows(), R2.rows());
+    ASSERT_EQ(chain_covariance.cols(), R2.rows());
+    EXPECT_TRUE(chain_covariance.allFinite());
+    EXPECT_NEAR((chain_covariance - chain_covariance.transpose()).norm(), 0.0,
+                1.0e-12);
 }
 
 #ifdef GPR_LINALG_SCALAPACK
