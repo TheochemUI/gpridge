@@ -135,28 +135,23 @@ def test_gprd_cli_wires_dimer_imspe_soft_threshold():
     assert "dimer.setVarianceGateConfig(vg)" in main_cpp
 
 
-def test_dimer_imspe_soft_skip_is_role_gated():
+def test_dimer_imspe_soft_skip_is_structural_only():
     dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
     compact_h = "".join(dimer_h.split())
     compact_cpp = "".join(dimer_cpp.split())
 
     assert "enumclassDimerOracleProbeRole" in compact_h
-    assert "RelaxationMidpoint" in compact_h
     assert "StructuralImage1" in compact_h
     assert (
         "constboolallow_imspe_soft_skip="
-        "role==DimerOracleProbeRole::RelaxationMidpoint||"
         "role==DimerOracleProbeRole::StructuralImage1;" in compact_cpp
     )
     assert (
         "maybeSkipAccurateViaVariance(image1,DimerOracleProbeRole::"
         "StructuralImage1)" in compact_cpp
     )
-    assert (
-        "maybeSkipAccurateViaVariance(middle_point,DimerOracleProbeRole::"
-        "RelaxationMidpoint);" in compact_cpp
-    )
+    assert "maybeSkipAccurateViaVariance(middle_point);" in compact_cpp
 
 
 def test_dimer_structural_image1_oracles_after_unappended_midpoint():
@@ -166,15 +161,14 @@ def test_dimer_structural_image1_oracles_after_unappended_midpoint():
     assert (
         "boolmidpoint_appended=false;"
         "constboolmidpoint_from_surrogate=maybeSkipAccurateViaVariance"
-        "(middle_point,DimerOracleProbeRole::RelaxationMidpoint);" in compact_cpp
+        "(middle_point);" in compact_cpp
     )
     assert (
         "midpoint_appended=evaluateAccurateEnergyAndForce"
         "(middle_point,potential);" in compact_cpp
     )
     assert (
-        "constboolmust_oracle_structural_image1=midpoint_from_surrogate||"
-        "!midpoint_appended;" in compact_cpp
+        "constboolmust_oracle_structural_image1=!midpoint_appended;" in compact_cpp
     )
     assert (
         "if(must_oracle_structural_image1||!maybeSkipAccurateViaVariance"

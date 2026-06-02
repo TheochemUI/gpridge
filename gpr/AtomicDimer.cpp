@@ -1578,7 +1578,6 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(
     // signal variance without operator intervention.
     if (gpr_model == nullptr) return false;
     const bool allow_imspe_soft_skip =
-        role == DimerOracleProbeRole::RelaxationMidpoint ||
         role == DimerOracleProbeRole::StructuralImage1;
     const bool imspe_soft_skip_enabled =
         allow_imspe_soft_skip &&
@@ -1999,8 +1998,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
         bool midpoint_appended = false;
-        const bool midpoint_from_surrogate = maybeSkipAccurateViaVariance(
-            middle_point, DimerOracleProbeRole::RelaxationMidpoint);
+        const bool midpoint_from_surrogate =
+            maybeSkipAccurateViaVariance(middle_point);
         if (!midpoint_from_surrogate) {
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
@@ -2032,8 +2031,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            "structural image-1 probe.\n";
             }
             updateLocation(orient, middle_point.R, image1.R);
-            const bool must_oracle_structural_image1 =
-                midpoint_from_surrogate || !midpoint_appended;
+            const bool must_oracle_structural_image1 = !midpoint_appended;
             if (must_oracle_structural_image1 ||
                 !maybeSkipAccurateViaVariance(
                     image1, DimerOracleProbeRole::StructuralImage1)) {
