@@ -1115,8 +1115,9 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
     // minimum-eigenpair idea without diagonal probing; each accepted basis
     // vector costs one HS-SVD Hessian-vector product and keeps Psi orthogonal
     // in the HS-SVD solve. The residual/gap angular stop follows the
-    // Davis-Kahan sin(theta) bound, so the dimer does not solve the mode more
-    // accurately than its rotation tolerance requires (Davidson
+    // Davis-Kahan sin(theta) bound, using a conservative fraction of the
+    // dimer tolerance so mode error does not become the active rotation
+    // tolerance (Davidson
     // doi:10.1016/0021-9991(75)90065-0; LOBPCG
     // doi:10.1137/S1064827500366124; Davis-Kahan doi:10.1137/0707001).
     auto apply_projected_hessian =
@@ -1211,8 +1212,8 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
             std::max(1.0, std::abs(lambda));
         if (stop_citeria_gpr.angle_rotation > 0.0 && k_dim > 1) {
             const double ritz_gap = es.eigenvalues()(1) - lambda;
-            const double angle_tol =
-                std::sin(std::min(stop_citeria_gpr.angle_rotation, 0.25));
+            const double angle_tol = std::sin(
+                std::min(0.2 * stop_citeria_gpr.angle_rotation, 0.05));
             if (std::isfinite(ritz_gap) && ritz_gap > 0.0 &&
                 std::isfinite(angle_tol) && angle_tol > 0.0) {
                 residual_tol =
