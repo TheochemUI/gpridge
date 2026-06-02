@@ -1958,7 +1958,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not a degenerate probe (no oracle call was made), so it does
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
-        if (!maybeSkipAccurateViaVariance(middle_point)) {
+        const bool midpoint_from_surrogate =
+            maybeSkipAccurateViaVariance(middle_point);
+        if (!midpoint_from_surrogate) {
             evaluateAccurateEnergyAndForce(middle_point, potential);
         }
         // AtomicGPDimer interleave. A GP-surrogate rotation that ends
@@ -1993,6 +1995,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             consecutive_uninformative_rotations_ = 0;
         }
 
+        bool final_force_converged =
+            isFinalConvergenceReached(middle_point, stop_citeria_dimer.force);
+        if (midpoint_from_surrogate && final_force_converged) {
+            log_man << "Final convergence certificate: confirming GP-filled "
+                       "midpoint with accurate force.\n";
+            evaluateAccurateEnergyAndForce(middle_point, potential);
+            final_force_converged = isFinalConvergenceReached(
+                middle_point, stop_citeria_dimer.force);
+        }
+
         // Record this phase in the dimer trajectory history. The
         // OCI-NEB recovery mechanism scans this history for the
         // most-negative-curvature configuration when a burst ends
@@ -2007,7 +2019,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             phase_history_.push_back(rec);
         }
 
-        if (isFinalConvergenceReached(middle_point, stop_citeria_dimer.force)) {
+        if (final_force_converged) {
             R_latest_conv = middle_point.R;
             orient_latest_conv = orient;
             final_converged_ = true;

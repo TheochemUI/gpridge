@@ -41,6 +41,15 @@ def test_dimer_imspe_admission_is_separate_from_retrain_skip():
     assert "next_phase_fixed_theta_refresh_" not in dimer_h
 
 
+def test_dimer_final_convergence_after_surrogate_skip_requires_true_force():
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    compact = "".join(dimer_cpp.split())
+
+    assert "constboolmidpoint_from_surrogate=maybeSkipAccurateViaVariance" in compact
+    assert "if(midpoint_from_surrogate&&final_force_converged)" in compact
+    assert "Finalconvergencecertificate:confirmingGP-filled" in compact
+
+
 def test_gprd_cli_replays_gp_options_after_dimer_initialization():
     main_cpp = (ROOT / "main.cpp").read_text()
 
