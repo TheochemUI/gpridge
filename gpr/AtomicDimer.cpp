@@ -1997,10 +1997,12 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not a degenerate probe (no oracle call was made), so it does
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
+        bool midpoint_appended = false;
         const bool midpoint_from_surrogate =
             maybeSkipAccurateViaVariance(middle_point);
         if (!midpoint_from_surrogate) {
-            evaluateAccurateEnergyAndForce(middle_point, potential);
+            midpoint_appended =
+                evaluateAccurateEnergyAndForce(middle_point, potential);
         }
         // AtomicGPDimer interleave. A GP-surrogate rotation that ends
         // with a non-negative (or non-finite) curvature carries no
@@ -2029,7 +2031,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                            "structural image-1 probe.\n";
             }
             updateLocation(orient, middle_point.R, image1.R);
-            if (!maybeSkipAccurateViaVariance(
+            const bool must_oracle_structural_image1 = !midpoint_appended;
+            if (must_oracle_structural_image1 ||
+                !maybeSkipAccurateViaVariance(
                     image1, DimerOracleProbeRole::StructuralImage1)) {
                 // Structural image-1 companion: never EMD-deduped.
                 evaluateAccurateEnergyAndForce(image1, potential,
