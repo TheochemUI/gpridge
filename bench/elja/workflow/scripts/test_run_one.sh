@@ -13,11 +13,11 @@ mkdir -p "$REPO/build"
 : > "$REPO/build/gprn"
 chmod +x "$REPO/build/gprn"
 
-FAKE_PIXI="$TMP/pixi"
+FAKE_MPI="$TMP/mpirun"
 {
     printf '#!/usr/bin/env bash\n'
     printf 'set -euo pipefail\n'
-    printf 'case "${FAKE_PIXI_MODE:-success}" in\n'
+    printf 'case "${FAKE_MPI_MODE:-success}" in\n'
     printf '  success)\n'
     printf '    printf "PWD:%%s\\n" "$PWD"\n'
     printf '    : > gpr_optim_out.h5\n'
@@ -44,14 +44,14 @@ FAKE_PIXI="$TMP/pixi"
     printf '    exit 7\n'
     printf '    ;;\n'
     printf 'esac\n'
-} > "$FAKE_PIXI"
-chmod +x "$FAKE_PIXI"
+} > "$FAKE_MPI"
+chmod +x "$FAKE_MPI"
 
 run_wrapper() {
     local mode=$1
     local log=$2
     local json=$3
-    FAKE_PIXI_MODE="$mode" PIXI="$FAKE_PIXI" "$WRAPPER" \
+    FAKE_MPI_MODE="$mode" MPI_RUN="$FAKE_MPI" "$WRAPPER" \
         --repo "$REPO" \
         --build-dir build \
         --pixi-env scalapack \
@@ -101,7 +101,7 @@ grep -q '"endpoint_eV":null' "$FAIL_JSON"
 TIMEOUT_LOG="$TMP/timeout.log"
 TIMEOUT_JSON="$TMP/timeout.json"
 set +e
-FAKE_PIXI_MODE=sleep PIXI="$FAKE_PIXI" timeout 2s "$WRAPPER" \
+FAKE_MPI_MODE=sleep MPI_RUN="$FAKE_MPI" timeout 2s "$WRAPPER" \
     --repo "$REPO" \
     --build-dir build \
     --pixi-env scalapack \
