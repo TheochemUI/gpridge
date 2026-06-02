@@ -674,9 +674,30 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
 
     if (!failedOptimizer && skip_scg_threshold > 0.0) {
-        (void)cacheObjectiveStationarityHessian(
-            opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
-            parameters_cf);
+        bool stationarity_cache_ready = false;
+        bool map_lbfgs_optimizer = false;
+        std::visit(
+            [&](auto& _popt) {
+                using OptType = std::decay_t<decltype(_popt)>;
+                if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
+                    map_lbfgs_optimizer = true;
+                    if (_popt.hasInverseHessianApproximation()) {
+                        stationarity_cache_ready =
+                            cacheObjectiveStationarityInverseHessian(
+                                _popt.inverseHessianApproximation(),
+                                parameters_cf);
+                    }
+                }
+            },
+            popt);
+        if (!stationarity_cache_ready && !map_lbfgs_optimizer) {
+            stationarity_cache_ready = cacheObjectiveStationarityHessian(
+                opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
+                parameters_cf);
+        }
+        if (!stationarity_cache_ready) {
+            invalidateObjectiveStationarityHessian();
+        }
     } else if (failedOptimizer) {
         invalidateObjectiveStationarityHessian();
     }
@@ -817,6 +838,7 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     // with H = U^T U.
     const Eigen::MatrixXd* L_posterior = nullptr;
     const Eigen::MatrixXd* U_hessian = nullptr;
+    const Eigen::MatrixXd* H_inverse = nullptr;
     if (laplace_posterior_ && laplace_posterior_->valid) {
         const Eigen::MatrixXd& L_p = laplace_posterior_->laplace.lScale();
         if (L_p.size() > 0) {
@@ -833,7 +855,14 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
         objective_stationarity_hessian_chol_U_.rows() == theta_reference.size()) {
         U_hessian = &objective_stationarity_hessian_chol_U_;
     }
-    if (L_posterior == nullptr && U_hessian == nullptr) {
+    if (L_posterior == nullptr && U_hessian == nullptr &&
+        objective_stationarity_inverse_hessian_valid_ &&
+        objective_stationarity_inverse_hessian_.rows() ==
+            theta_reference.size()) {
+        H_inverse = &objective_stationarity_inverse_hessian_;
+    }
+    if (L_posterior == nullptr && U_hessian == nullptr &&
+        H_inverse == nullptr) {
         return std::numeric_limits<double>::infinity();
     }
 
@@ -843,7 +872,9 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
                               opt_y, eg);
     const Eigen::Index hdim =
-        L_posterior != nullptr ? L_posterior->rows() : U_hessian->rows();
+        L_posterior != nullptr
+            ? L_posterior->rows()
+            : (U_hessian != nullptr ? U_hessian->rows() : H_inverse->rows());
     if (!std::isfinite(energy_buf) || grad_buf.size() != hdim ||
         !grad_buf.allFinite()) {
         return std::numeric_limits<double>::infinity();
@@ -858,6 +889,8 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
                 .template triangularView<Eigen::Lower>()
                 .solve(grad_buf);
         v = U_hessian->template triangularView<Eigen::Upper>().solve(rhs);
+    } else {
+        v = (*H_inverse) * grad_buf;
     }
     return v.norm();
 }
@@ -931,6 +964,28 @@ bool GaussianProcessRegression::cacheObjectiveStationarityHessian(
     objective_stationarity_hessian_valid_ =
         objective_stationarity_hessian_chol_U_.rows() == theta_reference.size();
     return objective_stationarity_hessian_valid_;
+}
+
+bool GaussianProcessRegression::cacheObjectiveStationarityInverseHessian(
+    const Eigen::MatrixXd& H_inverse, const Eigen::VectorXd& theta_reference)
+{
+    invalidateObjectiveStationarityHessian();
+    if (theta_reference.size() == 0) return false;
+    if (H_inverse.rows() != theta_reference.size() ||
+        H_inverse.cols() != theta_reference.size() || !H_inverse.allFinite()) {
+        return false;
+    }
+
+    Eigen::MatrixXd H_inverse_sym =
+        0.5 * (H_inverse + H_inverse.transpose().eval());
+    Eigen::LLT<Eigen::MatrixXd> llt(H_inverse_sym);
+    if (llt.info() != Eigen::Success) return false;
+
+    objective_stationarity_inverse_hessian_ = std::move(H_inverse_sym);
+    objective_stationarity_inverse_hessian_valid_ =
+        objective_stationarity_inverse_hessian_.rows() ==
+        theta_reference.size();
+    return objective_stationarity_inverse_hessian_valid_;
 }
 
 void GaussianProcessRegression::updateModelWithFullData(

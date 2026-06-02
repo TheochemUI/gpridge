@@ -36,6 +36,63 @@ inline MapLBFGS::MapLBFGS() : failedOptim(false) { }
 
 inline MapLBFGS::~MapLBFGS() { }
 
+inline bool MapLBFGS::hasInverseHessianApproximation() const noexcept
+{
+    return inverse_hessian_approximation_valid_;
+}
+
+inline const Eigen::MatrixXd&
+MapLBFGS::inverseHessianApproximation() const noexcept
+{
+    return inverse_hessian_approximation_;
+}
+
+inline Eigen::VectorXd MapLBFGS::applyInverseHessianApproximation(
+    const Eigen::VectorXd& gradient) const
+{
+    if (!inverse_hessian_approximation_valid_ ||
+        inverse_hessian_approximation_.cols() != gradient.size()) {
+        return Eigen::VectorXd{};
+    }
+    return inverse_hessian_approximation_ * gradient;
+}
+
+inline void MapLBFGS::clearInverseHessianApproximation() noexcept
+{
+    inverse_hessian_approximation_.resize(0, 0);
+    inverse_hessian_approximation_valid_ = false;
+}
+
+inline void MapLBFGS::cacheInverseHessianApproximation(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist, double H0, Eigen::Index nparams)
+{
+    clearInverseHessianApproximation();
+    if (nparams <= 0 || s_hist.empty() || s_hist.size() != y_hist.size() ||
+        s_hist.size() != rho_hist.size() || !(H0 > 0.0) ||
+        !std::isfinite(H0)) {
+        return;
+    }
+
+    Eigen::MatrixXd H_inverse(nparams, nparams);
+    for (Eigen::Index col = 0; col < nparams; ++col) {
+        Eigen::VectorXd basis = Eigen::VectorXd::Zero(nparams);
+        basis(col) = 1.0;
+        H_inverse.col(col) =
+            -gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist, basis, H0);
+    }
+    if (!H_inverse.allFinite()) return;
+
+    H_inverse = 0.5 * (H_inverse + H_inverse.transpose().eval());
+    Eigen::LLT<Eigen::MatrixXd> llt(H_inverse);
+    if (llt.info() != Eigen::Success) return;
+
+    inverse_hessian_approximation_ = std::move(H_inverse);
+    inverse_hessian_approximation_valid_ =
+        inverse_hessian_approximation_.rows() == nparams;
+}
+
 template <typename ClassName, typename FuncName>
 void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                         const Eigen::VectorXd& x_ind,
@@ -44,6 +101,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                         double current_barrier_strength)
 {
     this->failedOptim = false;
+    clearInverseHessianApproximation();
     gpr::io::LogManager log_man;
     const Eigen::Index nparams = w.size();
     if (nparams == 0 || !w.allFinite()) {
@@ -220,6 +278,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         if (!(direction_norm > 0.0) || !std::isfinite(direction_norm)) {
             this->failedOptim = !accepted_any;
             w = best_w;
+            if (!this->failedOptim) {
+                cacheInverseHessianApproximation(
+                    s_hist, y_hist, rho_hist, H0, nparams);
+            }
             return;
         }
         if (direction_norm > max_step_norm) {
@@ -230,6 +292,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         if (!(slope < 0.0) || !std::isfinite(slope)) {
             this->failedOptim = !accepted_any;
             w = best_w;
+            if (!this->failedOptim) {
+                cacheInverseHessianApproximation(
+                    s_hist, y_hist, rho_hist, H0, nparams);
+            }
             return;
         }
 
@@ -285,6 +351,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         if (!accepted) {
             this->failedOptim = !accepted_any;
             w = best_w;
+            if (!this->failedOptim) {
+                cacheInverseHessianApproximation(
+                    s_hist, y_hist, rho_hist, H0, nparams);
+            }
             return;
         }
 
@@ -327,12 +397,18 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             grad.lpNorm<Eigen::Infinity>() <=
                 std::sqrt(DBL_EPSILON) * (1.0 + std::fabs(f))) {
             this->failedOptim = false;
+            cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
+                                             nparams);
             return;
         }
     }
 
     w = best_w;
     this->failedOptim = !accepted_any;
+    if (!this->failedOptim) {
+        cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
+                                         nparams);
+    }
     if (settings.common.report_level >= 1 && this->failedOptim) {
         log_man << " MAP-LBFGS stopped without an accepted step.\n";
     }
