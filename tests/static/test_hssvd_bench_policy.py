@@ -51,3 +51,23 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     assert "  - map_lbfgs_hssvd_rrr" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr_struct_imspe" in restrict_block
     assert "tshift" not in restrict_block
+
+
+def test_d016_mapscg_fixture_disables_imspe_for_plain_hssvd():
+    config = (
+        ROOT / "bench/elja/examples/d016_hssvd_mapscg/config.yaml"
+    ).read_text()
+
+    assert "repo: /home/goswami/gpr_optim" in config
+
+    section_match = re.search(
+        r"  map_scg_hssvd_nonorm:\n(?P<section>(?:    .*\n)+)",
+        config,
+    )
+    assert section_match is not None
+    section = section_match.group("section")
+    assert "--gp-hssvd" in section
+    assert "--gp-no-output-norm" in section
+    assert "--dimer-imspe-history-size" in section
+    assert '"0"' in section
+    assert "--dimer-imspe-soft-threshold" not in section
