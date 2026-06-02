@@ -305,6 +305,8 @@ struct CliArgs {
         0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
+    bool dimer_pre_oracle_emd_near_skip =
+        false;  // --dimer-pre-oracle-emd-near-skip [true|false]
     // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
     // ChemPhysChem, arxiv 2510.06030 -- the published method for this
     // repo). Default true: production runs cap n_obs at Msub <= 30 via
@@ -398,6 +400,14 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--dimer-imspe-history-size") == 0 &&
                  i + 1 < argc)
             args.dimer_imspe_history_size = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--dimer-pre-oracle-emd-near-skip") ==
+                 0) {
+            args.dimer_pre_oracle_emd_near_skip = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.dimer_pre_oracle_emd_near_skip = (++i, false);
+        }
         else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             args.use_prune =
@@ -570,6 +580,12 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         atmd::AtomicDimer::VarianceGateConfig vg =
             dimer.getVarianceGateConfig();
         vg.imspe_history_size = std::max(0, cli.dimer_imspe_history_size);
+        dimer.setVarianceGateConfig(vg);
+    }
+    if (cli.dimer_pre_oracle_emd_near_skip) {
+        atmd::AtomicDimer::VarianceGateConfig vg =
+            dimer.getVarianceGateConfig();
+        vg.pre_oracle_emd_near_skip = cli.dimer_pre_oracle_emd_near_skip;
         dimer.setVarianceGateConfig(vg);
     }
     if (cli.eval_image1_each_phase >= 0)
