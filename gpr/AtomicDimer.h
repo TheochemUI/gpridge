@@ -915,7 +915,8 @@ private:
     void recordImspeQueryHistory(const gpr::Coord& R_query);
     [[nodiscard]] bool computeImspeAdmissionScore(const gpr::Coord& R_query,
                                                   double& score,
-                                                  double& relative_gain);
+                                                  double& relative_gain,
+                                                  bool allow_hssvd_local);
     [[nodiscard]] bool shouldSkipOracleByImspeAdmission(
         const gpr::Coord& R_query);
     // Reusable scratch observation for the variance probe inside

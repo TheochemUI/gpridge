@@ -945,8 +945,9 @@ public:
     /// Sympy-verified that K_post matches the actual posterior variance
     /// reduction after rank-1 K augmentation (zero residual to numeric
     /// precision); see /tmp/imspe_check.py.
-    void calculateChainPosteriorCovariance(const EigenMatrix& positions,
-                                           EigenMatrix& K_post);
+    void calculateChainPosteriorCovariance(
+        const EigenMatrix& positions, EigenMatrix& K_post,
+        bool allow_hssvd_local = true);
 
     /// Has optimize() been called at least once in this lifetime?
     /// Some callers (tests, telemetry) gate on whether SCG has produced

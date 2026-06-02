@@ -146,7 +146,8 @@ void GaussianProcessRegression::calculateVariance(Observation& image1)
 }
 
 void GaussianProcessRegression::calculateChainPosteriorCovariance(
-    const EigenMatrix& positions, EigenMatrix& K_post)
+    const EigenMatrix& positions, EigenMatrix& K_post,
+    const bool allow_hssvd_local)
 {
     // Energy-channel-only posterior covariance between query rows:
     //   K_post(i, j) = k(q_i, q_j) - k(q_i, X)^T K^{-1} k(X, q_j)
@@ -179,7 +180,8 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
         K_post.resize(0, 0);
         return;
     }
-    if (calculateChainPosteriorCovarianceHssvdLocal(positions, K_post))
+    if (allow_hssvd_local &&
+        calculateChainPosteriorCovarianceHssvdLocal(positions, K_post))
         return;
 
 #ifdef GPR_LINALG_SCALAPACK

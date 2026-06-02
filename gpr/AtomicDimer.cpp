@@ -1411,7 +1411,8 @@ void AtomicDimer::recordImspeQueryHistory(const gpr::Coord& R_query)
 
 bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
                                              double& score,
-                                             double& relative_gain)
+                                             double& relative_gain,
+                                             const bool allow_hssvd_local)
 {
     score = std::numeric_limits<double>::quiet_NaN();
     relative_gain = std::numeric_limits<double>::quiet_NaN();
@@ -1464,7 +1465,8 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
 
     gpr::EigenMatrix K_post;
     try {
-        gpr_model->calculateChainPosteriorCovariance(chain_pos, K_post);
+        gpr_model->calculateChainPosteriorCovariance(
+            chain_pos, K_post, allow_hssvd_local);
     } catch (...) {
         return false;
     }
@@ -1502,7 +1504,7 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
     double score = 0.0;
     double relative_gain = 0.0;
     const bool scored =
-        computeImspeAdmissionScore(R_query, score, relative_gain);
+        computeImspeAdmissionScore(R_query, score, relative_gain, true);
     recordImspeQueryHistory(R_query);
 
     if (scored && score < variance_gate_.imspe_soft_threshold) {
@@ -1528,7 +1530,7 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
 
     double score = 0.0;
     double relative_gain = 0.0;
-    if (!computeImspeAdmissionScore(R_query, score, relative_gain))
+    if (!computeImspeAdmissionScore(R_query, score, relative_gain, true))
         return false;
 
     const double sigma_n2 = gpr_model->getLikGaussian().getSigma2();
@@ -1671,17 +1673,34 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     const bool exact_degenerate = min_emd <= kEmdDedupFloor;
     const bool imspe_informative =
         !exact_degenerate &&
-        computeImspeAdmissionScore(obs.R, score, relative_gain) &&
+        computeImspeAdmissionScore(obs.R, score, relative_gain, true) &&
         score > sigma_n2;
 
-    if (!imspe_informative) {
+    double exact_score = score;
+    double exact_relative_gain = relative_gain;
+    const bool needs_exact_confirmation =
+        gpr_model &&
+        gpr_model->getHssvdLocalPosteriorActiveSetSize() > 0;
+    // A local active-set posterior conditions on a training subset, so
+    // its IMSPE score is a screening value for EMD-gray candidates. The
+    // full posterior remains the admission certificate for appending a
+    // near-duplicate observation.
+    const bool exact_informative =
+        imspe_informative &&
+        (!needs_exact_confirmation ||
+         computeImspeAdmissionScore(obs.R, exact_score, exact_relative_gain,
+                                    false)) &&
+        exact_score > sigma_n2;
+
+    if (!exact_informative) {
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
         recordImspeQueryHistory(obs.R);
         log_man << "IMSPE admission: rejected EMD-near observation (min EMD "
                 << min_emd << " < " << emd_dedup_threshold_ << ", score "
-                << score << ", noise " << sigma_n2 << ", relative gain "
-                << relative_gain << "); consecutive degenerate probes "
+                << exact_score << ", noise " << sigma_n2
+                << ", relative gain " << exact_relative_gain
+                << "); consecutive degenerate probes "
                 << consecutive_degenerate_probes_ << ".\n";
         return false;
     }
@@ -1693,8 +1712,8 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     consecutive_degenerate_probes_ = 0;
     log_man << "IMSPE admission: accepted EMD-gray observation (min EMD "
             << min_emd << " < " << emd_dedup_threshold_ << ", score "
-            << score << " > noise " << sigma_n2 << ", relative gain "
-            << relative_gain << ").\n";
+            << exact_score << " > noise " << sigma_n2
+            << ", relative gain " << exact_relative_gain << ").\n";
     return true;
 }
 
