@@ -243,12 +243,14 @@ bool GaussianProcessRegression::calculateChainPosteriorCovarianceHssvdLocal(
     const Eigen::Index n_chain = positions.rows();
     const Eigen::Index D_q = positions.cols();
     if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
-        hssvd_local_active_set_size_ <= 0 || n_chain <= 0 || D_q <= 0 ||
-        hssvd_train_qtil_.rows() <= 0 || R_matrix.cols() != D_q + 1)
+        hssvd_local_posterior_active_set_size_ <= 0 || n_chain <= 0 ||
+        D_q <= 0 || hssvd_train_qtil_.rows() <= 0 ||
+        R_matrix.cols() != D_q + 1)
         return false;
 
     const std::vector<int> selected =
-        selectHssvdLocalActiveSetForPositions(positions);
+        selectHssvdLocalActiveSetForPositions(
+            positions, hssvd_local_posterior_active_set_size_);
     if (selected.empty()) return false;
 
     HssvdDualLocalModel local_model;
