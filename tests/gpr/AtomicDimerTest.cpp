@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
 
 #include "../../gpr/potentials/PotentialWrapper.h"
@@ -1143,6 +1144,55 @@ TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
     EXPECT_TRUE(mode.allFinite());
     EXPECT_NEAR(mode.norm(), 1.0, 1e-12);
     EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 3u);
+}
+
+TEST_F(AtomicDimerTest, LowestModeFromGPStopsAtDimerAngularTolerance)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+
+    setGPRRotationToleranceForTest(0.0);
+    const gpr::Coord tight_mode = estimateLowestModeFromGP(reference, seed);
+
+    setGPRRotationToleranceForTest(0.2);
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    const gpr::Coord angular_mode = estimateLowestModeFromGP(reference, seed);
+
+    ASSERT_EQ(tight_mode.rows(), 1);
+    ASSERT_EQ(angular_mode.rows(), 1);
+    ASSERT_EQ(angular_mode.cols(), reference.cols());
+    EXPECT_TRUE(angular_mode.allFinite());
+    EXPECT_GE(std::abs(gpr::field::flatDot(tight_mode, angular_mode)),
+              std::cos(0.2));
+    EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 2u);
 }
 
 TEST_F(AtomicDimerTest, PureStepReusesApproximationForAlignedHssvdMode)
