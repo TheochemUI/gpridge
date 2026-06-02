@@ -143,6 +143,35 @@ def test_gprd_cli_can_disable_dimer_imspe_history():
     assert "vg.imspe_history_size = std::max(0, cli.dimer_imspe_history_size)" in main_cpp
 
 
+def test_gprd_cli_wires_dimer_pre_oracle_emd_skip():
+    main_cpp = (ROOT / "main.cpp").read_text()
+
+    assert "--dimer-pre-oracle-emd-near-skip" in main_cpp
+    assert "dimer_pre_oracle_emd_near_skip" in main_cpp
+    assert "vg.pre_oracle_emd_near_skip = cli.dimer_pre_oracle_emd_near_skip" in main_cpp
+
+
+def test_dimer_pre_oracle_emd_skip_is_midpoint_only_and_certified():
+    dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    compact_h = "".join(dimer_h.split())
+    compact_cpp = "".join(dimer_cpp.split())
+
+    assert "pre_oracle_emd_near_skip=false;" in compact_h
+    assert "shouldSkipMidpointOracleByEmdNear" in compact_h
+    assert (
+        "constboolemd_near_midpoint_skip_enabled="
+        "role==DimerOracleProbeRole::Midpoint&&"
+        "variance_gate_.pre_oracle_emd_near_skip;" in compact_cpp
+    )
+    assert (
+        "if(emd_near_midpoint_skip_enabled&&"
+        "shouldSkipMidpointOracleByEmdNear(obs.R))"
+        "{calculateApproximatePotential(obs);returntrue;}" in compact_cpp
+    )
+    assert "if(midpoint_from_surrogate&&final_force_converged)" in compact_cpp
+
+
 def test_dimer_imspe_soft_skip_is_structural_only():
     dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()

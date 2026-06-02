@@ -1557,6 +1557,29 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     return true;
 }
 
+bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(const gpr::Coord& R_query)
+{
+    if (R_query.rows() != 1 || all_obs.R.rows() == 0) return false;
+
+    aux::Distance distance;
+    gpr::FieldMatrixd dist;
+    distance.dist_emd(R_query, all_obs.R, atoms_config, dist);
+    if (dist.size() == 0) return false;
+
+    const double min_emd = dist.minCoeff();
+    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_)
+        return false;
+
+    ++dedup_rejected_observations_;
+    ++consecutive_degenerate_probes_;
+    recordImspeQueryHistory(R_query);
+    log_man << "EMD admission: skipped midpoint oracle (min EMD " << min_emd
+            << " < " << emd_dedup_threshold_
+            << "); consecutive degenerate probes "
+            << consecutive_degenerate_probes_ << ".\n";
+    return true;
+}
+
 bool AtomicDimer::maybeSkipAccurateViaVariance(
     gpr::Observation& obs, DimerOracleProbeRole role)
 {
@@ -1577,6 +1600,14 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(
     // outer iteration, so the effective cap tracks the current GP
     // signal variance without operator intervention.
     if (gpr_model == nullptr) return false;
+    const bool emd_near_midpoint_skip_enabled =
+        role == DimerOracleProbeRole::Midpoint &&
+        variance_gate_.pre_oracle_emd_near_skip;
+    if (emd_near_midpoint_skip_enabled &&
+        shouldSkipMidpointOracleByEmdNear(obs.R)) {
+        calculateApproximatePotential(obs);
+        return true;
+    }
     const bool allow_imspe_soft_skip =
         role == DimerOracleProbeRole::StructuralImage1;
     const bool imspe_soft_skip_enabled =
