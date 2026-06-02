@@ -670,8 +670,10 @@ bool GaussianProcessRegression::buildHssvdDualLocalModel(
     }
 
     EigenMatrix local_kernel;
-    evaluateTrainingCovarianceMatrix(local_x, local_ind, local_kernel,
-                                     /*serial_per_rank=*/true);
+    auto* mutable_self = const_cast<GaussianProcessRegression*>(this);
+    mutable_self->evaluateTrainingCovarianceMatrix(local_x, local_ind,
+                                                   local_kernel,
+                                                   /*serial_per_rank=*/true);
     if (lik_gaussian != nullptr &&
         local_kernel.rows() == local_kernel.cols()) {
         local_kernel.diagonal().array() -= lik_gaussian->getSigma2();
