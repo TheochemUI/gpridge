@@ -135,6 +135,14 @@ def test_gprd_cli_wires_dimer_imspe_soft_threshold():
     assert "dimer.setVarianceGateConfig(vg)" in main_cpp
 
 
+def test_gprd_cli_can_disable_dimer_imspe_history():
+    main_cpp = (ROOT / "main.cpp").read_text()
+
+    assert "--dimer-imspe-history-size" in main_cpp
+    assert "dimer_imspe_history_size" in main_cpp
+    assert "vg.imspe_history_size = std::max(0, cli.dimer_imspe_history_size)" in main_cpp
+
+
 def test_dimer_imspe_soft_skip_is_structural_only():
     dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
