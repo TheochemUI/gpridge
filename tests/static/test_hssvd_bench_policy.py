@@ -53,7 +53,7 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     assert "tshift" not in restrict_block
 
 
-def test_d016_mapscg_fixture_disables_imspe_for_plain_hssvd():
+def test_d016_mapscg_fixture_keeps_no_imspe_probe_separate():
     config = (
         ROOT / "bench/elja/examples/d016_hssvd_mapscg/config.yaml"
     ).read_text()
@@ -68,6 +68,20 @@ def test_d016_mapscg_fixture_disables_imspe_for_plain_hssvd():
     section = section_match.group("section")
     assert "--gp-hssvd" in section
     assert "--gp-no-output-norm" in section
-    assert "--dimer-imspe-history-size" in section
-    assert '"0"' in section
+    assert "--dimer-imspe-history-size" not in section
     assert "--dimer-imspe-soft-threshold" not in section
+
+    no_imspe_match = re.search(
+        r"  map_scg_hssvd_no_imspe_probe:\n(?P<section>(?:    .*\n)+)",
+        config,
+    )
+    assert no_imspe_match is not None
+    no_imspe_section = no_imspe_match.group("section")
+    assert "--gp-hssvd" in no_imspe_section
+    assert "--gp-no-output-norm" in no_imspe_section
+    assert "--dimer-imspe-history-size" in no_imspe_section
+    assert '"0"' in no_imspe_section
+
+    restrict_block = config.split("restrict_configs:", 1)[1]
+    assert "map_scg_hssvd_nonorm" in restrict_block
+    assert "map_scg_hssvd_no_imspe_probe" not in restrict_block
