@@ -996,6 +996,7 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
 
+    bool hssvd_minimum_mode_ready = false;
     const gpr::Coord hssvd_mode =
         estimateLowestModeFromGP(middle_point.R, &orient);
     if (hssvd_mode.size() == orient.size()) {
@@ -1031,20 +1032,26 @@ double AtomicDimer::performRotationAndTranslationPure(
             calculateApproximatePotential(approx_obs);
             log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
         }
+        hssvd_minimum_mode_ready = true;
     }
 
     // If necessary, rotate the dimer and re-calculate approximated
     // energy and gradient at image 1
-    for (gpr::Index_t inner_iter_rot = 0;
-         inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
-        log_man << "  Inner rotational iteration: " << inner_iter_rot << "\n";
-        bool terminate_loop =
-            rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
-                        middle_point, approx_obs);
+    if (!hssvd_minimum_mode_ready) {
+        for (gpr::Index_t inner_iter_rot = 0;
+             inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
+            log_man << "  Inner rotational iteration: " << inner_iter_rot << "\n";
+            bool terminate_loop =
+                rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
+                            middle_point, approx_obs);
 
-        if (terminate_loop) {
-            break;
+            if (terminate_loop) {
+                break;
+            }
         }
+    } else {
+        log_man << "Skipped iterative dimer rotation after HS-SVD minimum mode "
+                   "solve.\n";
     }
 
     // Translate the dimer
