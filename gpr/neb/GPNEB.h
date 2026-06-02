@@ -207,6 +207,10 @@ struct GPNEBConfig {
     int hssvd_local_posterior_active_set_size = 0;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
+    // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
+    // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
+    // tolerance at the current MAP parameters. Zero disables the gate.
+    double theta_shift_skip_tol = 0.0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
     int max_inner_iter_gp = 10000;  // GP-OIE inner relaxation steps:
