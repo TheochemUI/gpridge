@@ -209,6 +209,7 @@ void initializeTriatomicDimerForHssvdTest(atmd::AtomicDimer& dimer,
                                           const gpr::Coord& positions)
 {
     gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
     params.num_iter.value = 2;
     params.num_bigiter.value = 1;
     params.num_iter_rot_gp.value = 0;
