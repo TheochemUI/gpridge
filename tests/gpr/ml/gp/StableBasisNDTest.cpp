@@ -988,6 +988,38 @@ TEST_CASE("StableBasisND: kernel eigenspace gives HS-SVD prediction weights",
     CHECK(mu_err < 1e-8);
 }
 
+TEST_CASE("StableBasisND: dual spectrum chop keeps posterior weights accurate",
+          "[hssvd][dual][chop]")
+{
+    constexpr Eigen::Index n = 40;
+    Eigen::VectorXd s(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        s(i) = std::pow(0.5, static_cast<double>(i));
+    Eigen::MatrixXd K = s.array().square().matrix().asDiagonal();
+    Eigen::VectorXd y(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::sin(0.17 * static_cast<double>(i + 1));
+
+    constexpr double sigma2 = 1.0e-3;
+    gpr::StableBasisND exact;
+    exact.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0);
+    gpr::StableBasisND chopped;
+    chopped.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                            /*sv_chop_tol=*/1.0e-6);
+
+    const Eigen::VectorXd alpha_exact = exact.solveNoisy(y, sigma2);
+    const Eigen::VectorXd alpha_chop = chopped.solveNoisy(y, sigma2);
+    const double alpha_rel =
+        (alpha_chop - alpha_exact).norm() / (alpha_exact.norm() + 1e-300);
+
+    INFO("exact rank=" << exact.rank() << " chopped rank=" << chopped.rank()
+                       << " alpha_rel=" << alpha_rel
+                       << " cond(Psi)=" << chopped.conditionNumber());
+    CHECK(chopped.rank() < exact.rank());
+    CHECK(chopped.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK(alpha_rel < 1e-6);
+}
+
 TEST_CASE("StableBasisND: rank-block kernel append matches full eigensolve",
           "[hssvd][dual][append]")
 {
