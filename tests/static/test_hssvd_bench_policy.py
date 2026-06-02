@@ -29,6 +29,7 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
         "map_lbfgs_hssvd_rrr",
         "map_lbfgs_hssvd_rrr_no_imspe_probe",
         "map_lbfgs_hssvd_rrr_preemd",
+        "map_lbfgs_hssvd_preemd",
         "map_lbfgs_hssvd_rrr_struct_imspe",
     ]:
         section_match = re.search(
@@ -38,9 +39,12 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
         section = section_match.group("section")
         assert "--gp-hssvd" in section
         assert "--gp-no-output-norm" in section
-        assert "--gp-hssvd-dual-lapack-rrr" in section
         assert "--profile-dimer-times" in section
         assert '"true"' in section
+        if name == "map_lbfgs_hssvd_preemd":
+            assert "--gp-hssvd-dual-lapack-rrr" not in section
+        else:
+            assert "--gp-hssvd-dual-lapack-rrr" in section
 
     struct_section = re.search(
         r"  map_lbfgs_hssvd_rrr_struct_imspe:\n(?P<section>(?:    .*\n)+)",
@@ -66,6 +70,16 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     assert "--dimer-pre-oracle-emd-near-skip" in preemd_section
     assert "--dimer-imspe-soft-threshold" not in preemd_section
 
+    default_dual_preemd_section = re.search(
+        r"  map_lbfgs_hssvd_preemd:\n(?P<section>(?:    .*\n)+)",
+        config,
+    ).group("section")
+    assert "--dimer-imspe-history-size" in default_dual_preemd_section
+    assert '"0"' in default_dual_preemd_section
+    assert "--dimer-pre-oracle-emd-near-skip" in default_dual_preemd_section
+    assert "--gp-hssvd-dual-lapack-rrr" not in default_dual_preemd_section
+    assert "--dimer-imspe-soft-threshold" not in default_dual_preemd_section
+
     assert "--theta-shift-skip-tol" not in config
     assert "parity:" in config
     assert "  max_evals: 25" in config
@@ -77,6 +91,7 @@ def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     assert "  - map_lbfgs_hssvd_rrr" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr_no_imspe_probe" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr_preemd" in restrict_block
+    assert "  - map_lbfgs_hssvd_preemd" in restrict_block
     assert "  - map_lbfgs_hssvd_rrr_struct_imspe" in restrict_block
     assert "tshift" not in restrict_block
 
