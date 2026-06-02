@@ -25,6 +25,17 @@ namespace gpr {
 namespace optim {
 
 /**
+ * @brief Scalar BB2 inverse-curvature seed for L-BFGS H0.
+ *
+ * Uses the Barzilai-Borwein two-point spectral scale
+ * gamma_k = (s_k^T y_k)/(y_k^T y_k) as the scalar inverse-Hessian seed
+ * for the two-loop recursion (doi:10.1093/imanum/8.1.141). Degenerate,
+ * non-finite, or non-positive curvature pairs return the caller's fallback.
+ */
+[[nodiscard]] double barzilaiBorweinInverseScale(
+    const Eigen::VectorXd& s, const Eigen::VectorXd& y, double fallback);
+
+/**
  * @brief Nocedal two-loop recursion (the LBFGS kernel).
  *
  * Computes z = H^{-1} (-force) where H is the inverse-Hessian
@@ -33,11 +44,9 @@ namespace optim {
  * applies the step as x <- x - z (force-convention: z points
  * downhill when force is the negative gradient).
  *
- * H0 is the initial-iter inverse-Hessian diagonal scaling. The
- * recommended choice is gamma = s_{m-1}.y_{m-1} / y_{m-1}.y_{m-1}
- * (Nocedal & Wright eq. 7.20). On empty history (m == 0) the caller
- * must pass a sentinel scaling (typical: 0.01) since no curvature is
- * available; the function uses H0 directly.
+ * H0 is the initial-iter inverse-Hessian diagonal scaling. The scalar
+ * BB2 seed is gamma = s_{m-1}^T y_{m-1} / y_{m-1}^T y_{m-1}; on empty
+ * history (m == 0) the caller supplies the fallback scale.
  *
  * No internal mutation of the history; the caller owns appending,
  * trimming, and resetting. Both gpr::optim::LBFGS::execute (dimer

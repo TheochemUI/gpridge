@@ -1087,6 +1087,13 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
     const Eigen::Index sub_dim = Q.cols();
     if (sub_dim <= 2) return full_subspace_solve();
 
+    // Rayleigh-Ritz on K_m = span(V) solves
+    // T y = lambda y, T = V^T (Q^T H Q) V, with residual
+    // r = A(Vy) - lambda(Vy). The residual expansion is the Davidson
+    // minimum-eigenpair idea without diagonal probing; each accepted basis
+    // vector costs one HS-SVD Hessian-vector product and keeps Psi orthogonal
+    // in the HS-SVD solve (Davidson doi:10.1016/0021-9991(75)90065-0;
+    // LOBPCG block generalization doi:10.1137/S1064827500366124).
     auto apply_projected_hessian =
         [&](const Eigen::VectorXd& q_sub, Eigen::VectorXd& out_sub) -> bool {
         const Eigen::VectorXd q_cart = Q * q_sub;
