@@ -8,7 +8,14 @@ configs:
       [--gp-hssvd, "true", --gp-no-output-norm, "true",
        --gp-hssvd-dual-lapack-rrr, "true",
        --profile-dimer-times, "true"]
-    notes: "Exact dual-kernel HS-SVD with SCG MAP optimizer and LAPACK RRR."
+    notes: >-
+      Exact dual-kernel HS-SVD with SCG MAP optimizer and LAPACK RRR.
+    history:
+      decision: "screened"
+      reason: >-
+        Does not reach the np=1 d016 parity envelope for the MAP-LBFGS
+        HS-SVD record.
+      supplement: true
 
   map_lbfgs_hssvd_rrr:
     uncertainty_mode: map
@@ -17,7 +24,15 @@ configs:
       [--gp-hssvd, "true", --gp-no-output-norm, "true",
        --gp-hssvd-dual-lapack-rrr, "true",
        --profile-dimer-times, "true"]
-    notes: "Exact dual-kernel HS-SVD with BB-seeded MAP L-BFGS and LAPACK RRR."
+    notes: >-
+      Exact dual-kernel HS-SVD with BB-seeded MAP L-BFGS and LAPACK RRR.
+    history:
+      decision: "retained"
+      reason: >-
+        Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons.
+      supplement: true
+      references:
+        - "doi:10.1093/imanum/8.1.141"
 
   map_lbfgs_hssvd_rrr_no_imspe_probe:
     uncertainty_mode: map
@@ -27,7 +42,15 @@ configs:
        --gp-hssvd-dual-lapack-rrr, "true",
        --dimer-imspe-history-size, "0",
        --profile-dimer-times, "true"]
-    notes: "Exact dual-kernel HS-SVD MAP L-BFGS probe with IMSPE admission history disabled."
+    notes: >-
+      Exact dual-kernel HS-SVD MAP L-BFGS probe with IMSPE admission
+      history disabled.
+    history:
+      decision: "screened"
+      reason: >-
+        Valid diagnostic arm; dominated by the pre-oracle EMD arm on
+        force-call count.
+      supplement: true
 
   map_lbfgs_hssvd_rrr_preemd:
     uncertainty_mode: map
@@ -38,7 +61,14 @@ configs:
        --dimer-imspe-history-size, "0",
        --dimer-pre-oracle-emd-near-skip, "true",
        --profile-dimer-times, "true"]
-    notes: "Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint oracle skip."
+    notes: >-
+      Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint
+      oracle skip.
+    history:
+      decision: "current-record"
+      reason: >-
+        Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture.
+      supplement: true
 
   map_lbfgs_hssvd_rrr_struct_imspe:
     uncertainty_mode: map
@@ -48,7 +78,16 @@ configs:
        --gp-hssvd-dual-lapack-rrr, "true",
        --dimer-imspe-soft-threshold, "1e-7",
        --profile-dimer-times, "true"]
-    notes: "Exact dual-kernel HS-SVD with structural image-1 IMSPE skips at the likelihood-noise floor."
+    notes: >-
+      Exact dual-kernel HS-SVD with structural image-1 IMSPE skips at the
+      likelihood-noise floor.
+    history:
+      decision: "screened"
+      reason: >-
+        Valid IMSPE admission probe; rejected by parity guard on np=1 d016.
+      supplement: true
+      references:
+        - "doi:10.1080/10618600.2014.914442"
 
 paths:
   repo: /home/goswami/gpr_optim

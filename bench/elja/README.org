@@ -66,9 +66,17 @@ Re-aggregate after a partial sweep (idempotent):
 pixi run summary
 #+end_src
 
+Build the cross-fixture benchmark history ledger:
+
+#+begin_src bash
+pixi run history
+#+end_src
+
 * Output layout
 
 #+begin_example
+benchmark_history.csv                            cross-fixture ledger
+benchmark_history.org                            supplement-ready ledger
 results/
   {system}/{config}/np{ranks}/trial{t}/run.log    raw gprd output
   {system}/{config}/np{ranks}/trial{t}/run.json   parsed: wall, evals, accurate calls, endpoint
@@ -114,3 +122,12 @@ line and counts appended observations. When =--profile-dimer-times true=
 is present, =accurate_calls= is parsed from the phase-timing summary and
 counts accurate potential calls, including oracle rows rejected by the
 EMD/IMSPE admission filter.
+
+* Benchmark history
+
+=benchmark_history.csv= and =benchmark_history.org= are generated from all
+=config/config.yaml= and =examples/*/config.yaml= fixtures plus any available
+=results/*/summary.csv= files. Fixture =history:= metadata records whether a
+variant is retained, dominated, screened by parity, or included as a
+literature-motivated probe. This keeps valid negative results and dropped arms
+visible for supplementary tables.

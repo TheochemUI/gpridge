@@ -1,0 +1,54 @@
+#+TITLE: Elja Benchmark History
+#+OPTIONS: toc:nil num:nil
+
+This ledger joins benchmark fixture metadata with any available =summary.csv= measurements. The =decision= column records whether an arm is retained, screened by the parity guard, dominated, or included as a literature-motivated probe.
+
+* Supplement Table
+| suite | system | np | config | decision | trials | wall_s | evals | accurate_calls | endpoint_eV | reason |
+|-
+| base | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =map_scg= | record | planned 1 |  |  |  |  | Baseline. MAP point estimate; SCG hyperparameter optimisation. |
+| base | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =map_scg_psis= | record | planned 1 |  |  |  |  | Sanity check. PSIS does not apply to MAP; should match map_scg. |
+| base | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_psis_auto= | record | planned 1 |  |  |  |  | Old default. Variance gate auto-enables at tau_rel=1e-5. |
+| base | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_psis_tau1e6= | record | planned 1 |  |  |  |  | Tighter gate. |
+| base | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_delta= | record | planned 1 |  |  |  |  | CCD-INLA + half-Cauchy/Student-t priors. |
+| examples:baker | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (24) | 8 | =lslice_delta= | record | planned 1 |  |  |  |  | CCD-INLA + half-Cauchy/Student-t priors + SIDPP initial path. |
+| examples:baker_hssvd_mapscg | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (24) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
+| examples:baker_mapscg | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (24) | 1 | =map_scg= | record | planned 1 |  |  |  |  | Conservative NEB default. |
+| examples:baker_per_image_smoke | baker_02_hcch | 8 | =lslice_delta_no_mmf= | record | planned 1 |  |  |  |  | LSLICE+DELTA with OCINEB MMF burst disabled (per-image GP smoke). |
+| examples:d016 | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =map_scg= | record | planned 1 |  |  |  |  | Baseline. MAP point estimate; SCG hyperparameter optimisation. |
+| examples:d016 | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =map_scg_psis= | record | planned 1 |  |  |  |  | Sanity check. PSIS does not apply to MAP; should match map_scg. |
+| examples:d016 | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_psis_auto= | record | planned 1 |  |  |  |  | Old default. Variance gate auto-enables at tau_rel=1e-5. |
+| examples:d016 | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_psis_tau1e6= | record | planned 1 |  |  |  |  | Tighter gate. |
+| examples:d016 | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_delta= | record | planned 1 |  |  |  |  | CCD-INLA + half-Cauchy/Student-t priors. |
+| examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_nonorm= | baseline | planned 1 |  |  |  |  | Exact raw-target HS-SVD reference for dual-kernel variants. |
+| examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_chop1e6= | probe | planned 1 |  |  |  |  | Adaptive spectrum probe anchored by noisy posterior shrinkage and Chebyshev-series chopping. |
+| examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_rrr= | probe | planned 1 |  |  |  |  | Dense symmetric eigensolver probe for the exact dual kernel. |
+| examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_rand64= | probe | planned 1 |  |  |  |  | Randomized Rayleigh-Ritz probe with exact HS-SVD conditioning preserved by orthogonal Ritz vectors. |
+| examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_rand64_chop1e6= | probe | planned 1 |  |  |  |  | Combined randomized range and adaptive spectrum probe; kept separate from exact RRR baseline. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_scg_hssvd_rrr= | screened | planned 3 |  |  |  |  | Does not reach the np=1 d016 parity envelope for the MAP-LBFGS HS-SVD record. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | retained | planned 3 |  |  |  |  | Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | planned 3 |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | planned 3 |  |  |  |  | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_struct_imspe= | screened | planned 3 |  |  |  |  | Valid IMSPE admission probe; rejected by parity guard on np=1 d016. |
+| examples:d016_hssvd_mapscg | d016 | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
+| examples:d016_hssvd_mapscg_scaling | d016 | 1,2,4 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
+| examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_nonorm= | baseline | planned 1 |  |  |  |  | Exact raw-target HS-SVD reference for the Hermes/Sella dual-kernel variants. |
+| examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_chop1e6= | probe | planned 1 |  |  |  |  | Adaptive spectrum probe anchored by noisy posterior shrinkage and Chebyshev-series chopping. |
+| examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_rrr= | probe | planned 1 |  |  |  |  | Dense symmetric eigensolver probe for the exact dual kernel. |
+| examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_rand64= | probe | planned 1 |  |  |  |  | Randomized Rayleigh-Ritz probe with exact HS-SVD conditioning preserved by orthogonal Ritz vectors. |
+| examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_rand64_chop1e6= | probe | planned 1 |  |  |  |  | Combined randomized range and adaptive spectrum probe; kept separate from exact RRR baseline. |
+| examples:hermes_hssvd_mapscg | hermes_singlet_000, hermes_singlet_001, hermes_singlet_002, ... (500) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
+| examples:hermes_smoke | hermes_singlet_000, hermes_singlet_001, hermes_singlet_002, ... (10) | 8 | =lslice_delta= | record | planned 1 |  |  |  |  | CCD-INLA + half-Cauchy/Student-t priors. |
+
+* DOI Anchors
+- doi:10.1016/j.laa.2003.12.028 :: map_scg_hssvd_rrr
+- doi:10.1080/10618600.2014.914442 :: map_lbfgs_hssvd_rrr_struct_imspe
+- doi:10.1093/imanum/8.1.141 :: map_lbfgs_hssvd_rrr
+- doi:10.1137/090771806 :: map_scg_hssvd_rand64, map_scg_hssvd_rand64_chop1e6
+- doi:10.1145/2998442 :: map_scg_hssvd_chop1e6, map_scg_hssvd_rand64_chop1e6
+
+* Rebuild
+#+begin_src bash
+cd bench/elja
+python workflow/scripts/benchmark_history.py --output benchmark_history.org --csv benchmark_history.csv
+#+end_src
