@@ -10,6 +10,8 @@
 //
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 #include "AtomicDimer.h"
 #include "Enums.h"
@@ -106,13 +108,13 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     early_params._dist_metric = parameters.es_dist_metric.value;
     early_params._threshold = parameters.es_threshold.value;
 
-    // EMD near-duplicate rejection threshold for the all_obs entry
-    // point. Derived from the early-stop trust-region scale
-    // es_threshold: a probe one decade (kEmdDedupFraction) smaller than
-    // a genuine refine step is re-sampling the same region. Floored so a
-    // zero or garbage es_threshold cannot silently disable the guard.
-    emd_dedup_threshold_ = std::max(
-        kEmdDedupFloor, early_params._threshold / kEmdDedupFraction);
+    // A midpoint inside the dimer finite-difference stencil is local
+    // re-sampling, not a distinct training geometry. If the configured
+    // stencil is unusable, fall back to machine coordinate resolution.
+    emd_dedup_threshold_ =
+        std::isfinite(dimer_sep) && dimer_sep > 0.0
+            ? dimer_sep
+            : std::sqrt(std::numeric_limits<double>::epsilon());
 
     early_params._use_adaptive_threshold =
         parameters.es_use_adaptive_threshold.value;

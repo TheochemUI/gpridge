@@ -443,6 +443,8 @@ private:
                                     const double stop_criteria);
     [[nodiscard]] bool isRotationCurvatureInformative(
         double curvature) const noexcept;
+    [[nodiscard]] double exactEmdDuplicateThreshold(
+        const gpr::Coord& query) const noexcept;
     /**
      * @brief Define the start path for the relaxation phase
      */
@@ -960,17 +962,11 @@ private:
     // toward rank deficiency, which is what makes per-burst SCG
     // hyperparameter optimisation diverge.
     //
-    // The threshold is derived from the OCINEB burst early-stop scale
-    // es_threshold (~early_params._threshold~, 0.3 for a localized
-    // refine). A genuine refine step moves on the order of es_threshold;
-    // a probe one decade smaller than that is re-sampling the same
-    // region rather than gathering distinct data. emd_dedup_threshold_
-    // is therefore es_threshold / kEmdDedupFraction, clamped to a small
-    // positive floor so a zero/garbage es_threshold cannot disable the
-    // guard.
-    static constexpr double kEmdDedupFraction = 10.0;
-    static constexpr double kEmdDedupFloor = 1e-4;
-    double emd_dedup_threshold_ = 0.03;
+    // The threshold is the dimer stencil length. A midpoint query inside
+    // the finite-difference stencil is a re-sampling of the local dimer
+    // region rather than a distinct training location; the structural
+    // image-1 companion bypasses this midpoint filter by construction.
+    double emd_dedup_threshold_ = 0.0;
     gpr::Index_t dedup_rejected_observations_ = 0;
     // Consecutive EMD-degenerate (deduped) burst probes. Reset to zero
     // whenever a probe contributes a distinct row. When it reaches
