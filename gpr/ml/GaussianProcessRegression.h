@@ -570,6 +570,9 @@ public:
     {
         return hssvd_dual_lapack_rrr_;
     }
+    // laGP-style local active-set posterior for analytic HS-SVD dual HVPs
+    // (Gramacy-Apley doi:10.1080/10618600.2014.914442; laGP software
+    // doi:10.18637/jss.v072.i01). 0 disables the local active-set path.
     void setHssvdLocalActiveSetSize(int size) noexcept
     {
         hssvd_local_active_set_size_ = size > 0 ? size : 0;
