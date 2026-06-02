@@ -999,16 +999,32 @@ double AtomicDimer::performRotationAndTranslationPure(
     const gpr::Coord hssvd_mode =
         estimateLowestModeFromGP(middle_point.R, &orient);
     if (hssvd_mode.size() == orient.size()) {
-        if (gpr::field::flatDot(orient, hssvd_mode) < 0.0)
-            orient = -hssvd_mode;
-        else
-            orient = hssvd_mode;
-        gpr::Coord temp;
-        approx_obs.R = middle_point.R;
-        updateLocation(orient, middle_point.R, temp);
-        gpr::field::appendRows(approx_obs.R, temp);
-        calculateApproximatePotential(approx_obs);
-        log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+        const gpr::Coord aligned_hssvd_mode =
+            (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
+                                                            : hssvd_mode;
+        const double orient_norm = orient.norm();
+        const double mode_norm = aligned_hssvd_mode.norm();
+        bool reuse_existing_approx = false;
+        if (orient_norm > 0.0 && mode_norm > 0.0) {
+            double cos_angle =
+                gpr::field::flatDot(orient, aligned_hssvd_mode) /
+                (orient_norm * mode_norm);
+            cos_angle = std::clamp(cos_angle, -1.0, 1.0);
+            reuse_existing_approx =
+                std::acos(cos_angle) <= stop_citeria_gpr.angle_rotation;
+        }
+        if (reuse_existing_approx) {
+            log_man << "Reused aligned HS-SVD minimum mode for dimer "
+                       "rotation.\n";
+        } else {
+            orient = aligned_hssvd_mode;
+            gpr::Coord temp;
+            approx_obs.R = middle_point.R;
+            updateLocation(orient, middle_point.R, temp);
+            gpr::field::appendRows(approx_obs.R, temp);
+            calculateApproximatePotential(approx_obs);
+            log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+        }
     }
 
     // If necessary, rotate the dimer and re-calculate approximated
