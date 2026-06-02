@@ -255,23 +255,27 @@ def test_dimer_degenerate_midpoints_trigger_structural_image1_probe():
     assert "consecutive_degenerate_probes_=0;returntrue;" in compact_cpp
 
 
-def test_hssvd_minimum_mode_bypasses_only_when_angle_converged():
+def test_hssvd_minimum_mode_bypasses_only_when_dimer_equation_converged():
+    dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
     body = dimer_cpp[
         dimer_cpp.index("double AtomicDimer::performRotationAndTranslationPure"):
         dimer_cpp.index("gpr::Coord AtomicDimer::lowestModeFromGradientJacobian")
     ]
     compact = "".join(body.split())
+    compact_h = "".join(dimer_h.split())
 
-    assert "constgpr::Coordorient_before_hssvd=orient;" in compact
+    assert "isApproximateRotationalConvergenceReached(" in compact_h
     assert "boolhssvd_minimum_mode_ready=false;" in compact
     assert "boolhssvd_rotation_converged=false;" in compact
     assert "hssvd_minimum_mode_ready=true;" in compact
     assert (
-        "hssvd_rotation_converged=checkRotationalConvergence("
-        "aligned_hssvd_mode,orient_before_hssvd,"
+        "hssvd_rotation_converged=isApproximateRotationalConvergenceReached("
+        "orient,approx_obs,"
         "stop_citeria_gpr.angle_rotation);" in compact
     )
+    assert "hssvd_angle_converged" not in compact
+    assert "orient_before_hssvd" not in compact
     assert "if(!(hssvd_minimum_mode_ready&&hssvd_rotation_converged)){" in compact
     assert (
         compact.index("hssvd_minimum_mode_ready=true;")
@@ -281,6 +285,15 @@ def test_hssvd_minimum_mode_bypasses_only_when_angle_converged():
         '"SkippediterativedimerrotationbecauseHS-SVDminimum"'
         '"modesatisfiesangletolerance.\\n";' in compact
     )
+
+
+def test_dimer_rotation_certificate_has_sympy_derivation():
+    script = (ROOT / "scripts/derive_dimer_rotation_certificate.py").read_text()
+
+    assert 'dependencies = ["sympy>=1.13"]' in script
+    assert "10.1063/1.480097" in script
+    assert "omega = sp.atan(ratio) / 2" in script
+    assert "threshold = sp.solve(sp.Eq(ratio, u), f_rot)[0]" in script
 
 
 def test_hssvd_dual_lapack_rrr_flag_is_wired_to_gprd_and_gprn():
