@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 
+#include "../../../gpr/ml/MapLBFGS.h"
 #include "../../gpr/ml/GaussianProcessRegressionTest.h"
 
 namespace gpr {
@@ -336,6 +337,39 @@ TEST_F(SCGTest, finiteDifferenceCurvatureRetriesNonFiniteProbeEnergy)
     EXPECT_TRUE(holder.saw_retried_probe)
         << "SCG accepted a finite-difference curvature probe whose objective "
            "energy was non-finite.";
+}
+
+TEST_F(SCGTest, mapLbfgsOptimizerReusesMapObjectiveAndReducesFixtureEnergy)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.settings.common.max_iter = 80;
+    data.settings.common.tolerance_func = 1.0e-8;
+    data.settings.common.tolerance_sol = 1.0e-8;
+
+    Eigen::VectorXd initial_grad(data.w.size());
+    double initial_energy = 0.0;
+    gpr::EnergyAndGradient initial_eg(initial_energy, initial_grad);
+    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
+                                         initial_eg);
+    ASSERT_TRUE(std::isfinite(initial_energy));
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(data.settings);
+    map_lbfgs.optimize(
+        data.x, data.x_ind, data.y, data.w,
+        &gpr::GaussianProcessRegression::evaluateEnergyAndGradient, data.model,
+        /*current barrier strength*/ 0.25);
+
+    Eigen::VectorXd final_grad(data.w.size());
+    double final_energy = 0.0;
+    gpr::EnergyAndGradient final_eg(final_energy, final_grad);
+    data.model.evaluateEnergyAndGradient(data.w, data.x, data.x_ind, data.y,
+                                         final_eg);
+    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_TRUE(std::isfinite(final_energy));
+    EXPECT_LT(final_energy, initial_energy);
+    EXPECT_LT(final_grad.norm(), initial_grad.norm());
 }
 
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
@@ -683,6 +717,42 @@ TEST_F(SCGTest, inlaOptimizerModeBuildsFiniteModelWithZeroScgIterations)
 
     EXPECT_EQ(data.model.getHyperparameterOptimizationMode(),
               gpr::HyperparameterOptimizationMode::INLA);
+    EXPECT_TRUE(data.model.hasBeenOptimized());
+    EXPECT_FALSE(data.model.failedOptim());
+
+    gpr::Observation query;
+    query.R = data.x.topRows(2);
+    data.model.calculatePotential(query);
+    ASSERT_EQ(query.E.cols(), 2);
+    for (Eigen::Index i = 0; i < query.E.size(); ++i) {
+        EXPECT_TRUE(std::isfinite(query.E(i)));
+    }
+}
+
+TEST_F(SCGTest, mapLbfgsOptimizerModeBuildsFiniteModel)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    data.model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+
+    gpr::Observation obs_train;
+    obs_train.R.resize(2, 6);
+    obs_train.E.resize(1, 2);
+    obs_train.G.resize(2, 6);
+    obs_train.R = data.x.topRows(2);
+    obs_train.E(0, 0) = data.y(0);
+    obs_train.E(0, 1) = data.y(1);
+    for (int dim = 0; dim < 6; ++dim) {
+        obs_train.G(0, dim) = data.y(2 + 2 * dim);
+        obs_train.G(1, dim) = data.y(3 + 2 * dim);
+    }
+
+    data.model.optimize(obs_train);
+
+    EXPECT_EQ(data.model.getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::MAP_LBFGS);
     EXPECT_TRUE(data.model.hasBeenOptimized());
     EXPECT_FALSE(data.model.failedOptim());
 
