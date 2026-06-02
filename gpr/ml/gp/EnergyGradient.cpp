@@ -220,6 +220,14 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     }
 }
 
+double GaussianProcessRegression::evaluateEnergy(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+{
+    setParameters(w);
+    return evaluateEnergy(x, x_ind, y);
+}
+
 double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
@@ -321,10 +329,10 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
     return energy;
 }
 
-void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
+double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
+    const Eigen::VectorXd& y)
 {
     setParameters(w);
 
@@ -335,10 +343,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     prepareTrainingPermutation(x_ind);
     if (!evaluateTrainingCovarianceMatrixFromGeometry(
             geom, x, x_ind, C, /*serial_per_rank=*/false)) {
-        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
-        energy_and_gradient.gradient.resize(w.size());
-        energy_and_gradient.gradient.setZero();
-        return;
+        return std::numeric_limits<double>::quiet_NaN();
     }
     if (hasTrainingPermutation())
         C = gpr::permuteSymmetricMatrix(C, training_permutation_);
@@ -371,10 +376,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
         training_cholesky_is_distributed_ = false;
 #endif
-        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
-        energy_and_gradient.gradient.resize(w.size());
-        energy_and_gradient.gradient.setZero();
-        return;
+        return std::numeric_limits<double>::quiet_NaN();
     }
     calculateMeanPrediction(y);
 
@@ -385,8 +387,17 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
-    energy_and_gradient.energy = edata + eprior;
+    is_training_cov_matrix_evaluated = true;
+    return edata + eprior;
+}
 
+void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
+    const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
+{
+    energy_and_gradient.energy =
+        evaluateEnergyFromGeometry(w, geom, x, x_ind, y);
     if (!std::isfinite(energy_and_gradient.energy)) {
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
@@ -395,7 +406,6 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
 
     // The geometry handle covers K(theta) assembly and the SExp dK/dtheta
     // block walk. Other covariance functions keep the live assembly path.
-    is_training_cov_matrix_evaluated = true;
     evaluateGradientWithGeometry(x, x_ind, y, energy_and_gradient.gradient,
                                  &geom);
 }

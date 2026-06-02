@@ -41,6 +41,13 @@ struct TrainingGeometryObjective {
                                                  energy_and_gradient);
     }
 
+    double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y)
+    {
+        return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+    }
+
     bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
                                       const EigenMatrix& x,
                                       const Eigen::VectorXd& y,
