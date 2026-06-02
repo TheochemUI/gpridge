@@ -12,13 +12,16 @@ usage() {
 Usage: $0 --repo PATH --build-dir DIR --pixi-env NAME \\
           --ranks N --system NAME --cfg NAME --trial T \\
           --log PATH --json PATH \\
-          --sys-args "<...>" --cfg-flags "<...>"
+          --sys-args "<...>" --cfg-flags "<...>" \\
+          [--max-evals N] [--max-accurate-calls N] [--max-outer-iters N]
 EOF
     exit 2
 }
 
 REPO="" BUILD_DIR="" PIXI_ENV="" BIN_NAME="gprd" RANKS="" SYSTEM="" CFG="" TRIAL=""
 LOG="" JSON="" SYS_ARGS="" CFG_FLAGS=""
+MAX_EVALS="" MAX_ACCURATE_CALLS="" MAX_OUTER_ITERS=""
+PARITY_RC=125
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -34,12 +37,21 @@ while [[ $# -gt 0 ]]; do
         --json)       JSON=$2; shift 2 ;;
         --sys-args)   SYS_ARGS=$2; shift 2 ;;
         --cfg-flags)  CFG_FLAGS=$2; shift 2 ;;
+        --max-evals)  MAX_EVALS=$2; shift 2 ;;
+        --max-accurate-calls) MAX_ACCURATE_CALLS=$2; shift 2 ;;
+        --max-outer-iters) MAX_OUTER_ITERS=$2; shift 2 ;;
         *) usage ;;
     esac
 done
 
 for v in REPO BUILD_DIR PIXI_ENV RANKS SYSTEM CFG TRIAL LOG JSON SYS_ARGS CFG_FLAGS; do
     [[ -z "${!v}" ]] && { echo "missing --$v" >&2; usage; }
+done
+for v in MAX_EVALS MAX_ACCURATE_CALLS MAX_OUTER_ITERS; do
+    [[ -z "${!v}" || "${!v}" =~ ^[0-9]+$ ]] || {
+        echo "--${v,,} must be a non-negative integer" >&2
+        usage
+    }
 done
 
 mkdir -p "$(dirname "$LOG")" "$(dirname "$JSON")"
@@ -127,6 +139,87 @@ DIAG_LOG="$DIAG_DIR/${SYSTEM}_${CFG}_np${RANKS}_trial${TRIAL}_job${SLURM_JOB_ID:
 : > "$DIAG_LOG"
 START_NS=""
 
+latest_internal_wall() {
+    grep -aoE 'Elapsed time:[[:space:]]*[0-9.]+' "$LOG" \
+        | tail -1 | awk '{print $NF}' || true
+}
+
+latest_evals() {
+    local value
+    value=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
+            | tail -1 | grep -aoE '[0-9]+' || true)
+    if [[ -z "${value:-}" ]]; then
+        value=$(grep -aoE 'Oracle calls:[[:space:]]*[0-9]+' "$LOG" \
+                | tail -1 | grep -aoE '[0-9]+' || true)
+    fi
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
+latest_accurate_calls() {
+    local value
+    value=$(grep -aoE 'Accurate potential:[[:space:]]*[0-9.]+s across [0-9]+ calls' "$LOG" \
+            | tail -1 | grep -aoE 'across [0-9]+ calls' \
+            | grep -aoE '[0-9]+' || true)
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
+latest_accurate_wall() {
+    local value
+    value=$(grep -aoE 'Accurate potential:[[:space:]]*[0-9.]+s' "$LOG" \
+            | tail -1 | grep -aoE '[0-9.]+' || true)
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
+latest_endpoint() {
+    local value
+    value=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
+    if [[ -z "${value:-}" ]]; then
+        value=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
+                | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
+    fi
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
+latest_converged() {
+    grep -aoE 'Converged: (yes|no)' "$LOG" \
+        | tail -1 | awk '{print $2}' || true
+}
+
+latest_outer_iters() {
+    local value
+    value=$(grep -aoE 'Outer relaxation iteration:[[:space:]]*[0-9]+' "$LOG" \
+            | tail -1 | grep -aoE '[0-9]+' || true)
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
+parity_violation_reason() {
+    local evals accurate_calls outer_iters
+    if [[ -n "$MAX_EVALS" ]]; then
+        evals=$(latest_evals)
+        if [[ "$evals" != "null" && "$evals" -gt "$MAX_EVALS" ]]; then
+            printf 'evals=%s exceeds max_evals=%s' "$evals" "$MAX_EVALS"
+            return 0
+        fi
+    fi
+    if [[ -n "$MAX_ACCURATE_CALLS" ]]; then
+        accurate_calls=$(latest_accurate_calls)
+        if [[ "$accurate_calls" != "null" && "$accurate_calls" -gt "$MAX_ACCURATE_CALLS" ]]; then
+            printf 'accurate_calls=%s exceeds max_accurate_calls=%s' \
+                "$accurate_calls" "$MAX_ACCURATE_CALLS"
+            return 0
+        fi
+    fi
+    if [[ -n "$MAX_OUTER_ITERS" ]]; then
+        outer_iters=$(latest_outer_iters)
+        if [[ "$outer_iters" != "null" && "$outer_iters" -gt "$MAX_OUTER_ITERS" ]]; then
+            printf 'outer_iters=%s exceeds max_outer_iters=%s' \
+                "$outer_iters" "$MAX_OUTER_ITERS"
+            return 0
+        fi
+    fi
+    return 1
+}
+
 emit_json() {
     local rc=$1
     local end_ns=${2:-$(date +%s%N)}
@@ -139,42 +232,21 @@ emit_json() {
     # Parsing. Prefer gprd's own "Elapsed time" line; fall back to the
     # wrapper wall timer. Partial logs from scheduler termination still
     # produce a record with null parsed fields.
-    internal_wall=$(grep -aoE 'Elapsed time:[[:space:]]*[0-9.]+' "$LOG" \
-                    | tail -1 | awk '{print $NF}' || true)
+    internal_wall=$(latest_internal_wall)
     [[ -z "${internal_wall:-}" ]] && internal_wall="$wall_s"
 
     # Parse oracle / endpoint from both gprd (dimer) and gprn (NEB) logs.
     # gprd writes 'total number of image evaluations: N' + an endpoint line
     # like '-7.18356'. gprn writes 'Oracle calls: N (neb=..., dimer=...)' +
     # 'Barrier energy (eV): X.YZ' + 'Converged: yes|no'.
-    evals=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
-            | tail -1 | grep -aoE '[0-9]+' || true)
-    if [[ -z "${evals:-}" ]]; then
-        evals=$(grep -aoE 'Oracle calls:[[:space:]]*[0-9]+' "$LOG" \
-                | tail -1 | grep -aoE '[0-9]+' || true)
-    fi
-    [[ -z "${evals:-}" ]] && evals="null"
-
-    accurate_calls=$(grep -aoE 'Accurate potential:[[:space:]]*[0-9.]+s across [0-9]+ calls' "$LOG" \
-                     | tail -1 | grep -aoE 'across [0-9]+ calls' \
-                     | grep -aoE '[0-9]+' || true)
-    [[ -z "${accurate_calls:-}" ]] && accurate_calls="null"
-    accurate_wall=$(grep -aoE 'Accurate potential:[[:space:]]*[0-9.]+s' "$LOG" \
-                    | tail -1 | grep -aoE '[0-9.]+' || true)
-    [[ -z "${accurate_wall:-}" ]] && accurate_wall="null"
-
-    endpoint=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
-    if [[ -z "${endpoint:-}" ]]; then
-        endpoint=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
-                   | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
-    fi
-    [[ -z "${endpoint:-}" ]] && endpoint="null"
+    evals=$(latest_evals)
+    accurate_calls=$(latest_accurate_calls)
+    accurate_wall=$(latest_accurate_wall)
+    endpoint=$(latest_endpoint)
 
     # NEB-only: capture convergence + outer iter count for the summary.
-    converged=$(grep -aoE 'Converged: (yes|no)' "$LOG" \
-                | tail -1 | awk '{print $2}' || true)
-    outer_iters=$(grep -aoE 'Outer relaxation iteration:[[:space:]]*[0-9]+' "$LOG" \
-                  | tail -1 | grep -aoE '[0-9]+' || true)
+    converged=$(latest_converged)
+    outer_iters=$(latest_outer_iters)
 
     # Emit JSON. Stick to plain printf to avoid pulling in python on every job.
     {
@@ -250,6 +322,21 @@ setsid bash -c '
     exit "${PIPESTATUS[0]}"
 ' &
 RUN_PID=$!
+while kill -0 "$RUN_PID" 2>/dev/null; do
+    if reason=$(parity_violation_reason); then
+        printf 'parity guard: %s\n' "$reason" | tee -a "$LOG" >> "$DIAG_LOG"
+        kill -TERM "-$RUN_PID" 2>/dev/null || kill -TERM "$RUN_PID" 2>/dev/null || true
+        sleep 1
+        kill -KILL "-$RUN_PID" 2>/dev/null || kill -KILL "$RUN_PID" 2>/dev/null || true
+        wait "$RUN_PID" 2>/dev/null || true
+        RUN_PID=""
+        set -e
+        END_NS=$(date +%s%N)
+        emit_json "$PARITY_RC" "$END_NS"
+        exit "$PARITY_RC"
+    fi
+    sleep "${PARITY_POLL_SECONDS:-1}"
+done
 wait "$RUN_PID"
 RC=$?
 RUN_PID=""
