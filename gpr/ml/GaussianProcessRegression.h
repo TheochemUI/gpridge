@@ -364,9 +364,25 @@ public:
      */
     void calculatePotential(Observation& image1);
 
+    struct PreparedHssvdHessianVector {
+        Coord R;
+        Eigen::MatrixXd Jtil;
+        Eigen::RowVectorXd desc_grad;
+        Eigen::MatrixXd desc_hessian;
+        Eigen::VectorXd length_scales;
+        double y_scale = 1.0;
+        bool valid = false;
+    };
+
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
+    [[nodiscard]] bool prepareMeanHessianVectorHssvd(
+        const Coord& R, PreparedHssvdHessianVector& prepared) const;
+    [[nodiscard]] bool applyMeanHessianVectorHssvd(
+        const PreparedHssvdHessianVector& prepared,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector)
+        const;
 
     /**
      * @brief Laplace-mixture-mean potential prediction (INLA, Rue et al. 2009).
