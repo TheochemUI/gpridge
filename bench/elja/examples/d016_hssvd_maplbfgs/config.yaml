@@ -29,6 +29,17 @@ configs:
        --profile-dimer-times, "true"]
     notes: "Exact dual-kernel HS-SVD MAP L-BFGS probe with IMSPE admission history disabled."
 
+  map_lbfgs_hssvd_rrr_preemd:
+    uncertainty_mode: map
+    hyperparameter_mode: map_lbfgs
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-lapack-rrr, "true",
+       --dimer-imspe-history-size, "0",
+       --dimer-pre-oracle-emd-near-skip, "true",
+       --profile-dimer-times, "true"]
+    notes: "Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint oracle skip."
+
   map_lbfgs_hssvd_rrr_struct_imspe:
     uncertainty_mode: map
     hyperparameter_mode: map_lbfgs
@@ -52,5 +63,6 @@ restrict_configs:
   - map_scg_hssvd_rrr
   - map_lbfgs_hssvd_rrr
   - map_lbfgs_hssvd_rrr_no_imspe_probe
+  - map_lbfgs_hssvd_rrr_preemd
   - map_lbfgs_hssvd_rrr_struct_imspe
 restrict_systems: [d016]
