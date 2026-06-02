@@ -782,6 +782,16 @@ public:
     {
         return hssvd_basis_valid_ ? hssvd_basis_.conditionNumber() : 0.0;
     }
+    [[nodiscard]] Eigen::Index hssvdDualForceWeightRowsForTesting()
+        const noexcept
+    {
+        return hssvd_dual_force_jacobian_weights_.rows();
+    }
+    [[nodiscard]] Eigen::Index hssvdDualForceWeightColsForTesting()
+        const noexcept
+    {
+        return hssvd_dual_force_jacobian_weights_.cols();
+    }
     void resetDistributedTrainingCovarianceAssemblyCallsForTesting()
         const noexcept
     {
@@ -1662,6 +1672,9 @@ private:
     Eigen::MatrixXd hssvd_train_qtil_;
     std::vector<Eigen::MatrixXd> hssvd_train_jtil_;
     Eigen::VectorXd hssvd_dual_predict_weights_;
+    // Per-training geometry contraction sum_c w_ic J_ic in standardized
+    // descriptor coordinates for the HS-SVD dual Hessian-vector path.
+    Eigen::MatrixXd hssvd_dual_force_jacobian_weights_;
     bool hssvd_dual_kernel_ = false;
     // Cancellation-free reduced posterior-mean coefficients p (length rank),
     // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
@@ -1676,6 +1689,7 @@ private:
     // query geometries in image1, using hssvd_basis_/hssvd_p_/standardization.
     void predictPotentialHssvd(Observation& image1);
     void predictPotentialHssvdDual(Observation& image1);
+    void refreshHssvdDualForceJacobianWeights();
     void calculateVarianceHssvdDual(Observation& image1);
     bool calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
