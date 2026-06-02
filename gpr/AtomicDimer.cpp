@@ -1002,16 +1002,19 @@ double AtomicDimer::performRotationAndTranslationPure(
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
                                                             : hssvd_mode;
-        const double orient_norm = orient.norm();
-        const double mode_norm = aligned_hssvd_mode.norm();
         bool reuse_existing_approx = false;
-        if (orient_norm > 0.0 && mode_norm > 0.0) {
-            double cos_angle =
-                gpr::field::flatDot(orient, aligned_hssvd_mode) /
-                (orient_norm * mode_norm);
-            cos_angle = std::clamp(cos_angle, -1.0, 1.0);
-            reuse_existing_approx =
-                std::acos(cos_angle) <= stop_citeria_gpr.angle_rotation;
+        if (approx_obs.R.rows() >= 2 && approx_obs.G.rows() >= 2 &&
+            approx_obs.E.cols() >= 2) {
+            // The image-1 row is a GP prediction at R + h v. Reuse with mode
+            // e is identity-preserving only when the Cartesian stencil
+            // displacement h(e-v) is roundoff scale; otherwise the gradient
+            // changes by H h(e-v) + O(||h(e-v)||^2).
+            const double stencil_delta =
+                dimer_sep * (aligned_hssvd_mode - orient).norm();
+            const double stencil_tol =
+                64.0 * std::numeric_limits<double>::epsilon() *
+                std::max(1.0, middle_point.R.norm());
+            reuse_existing_approx = stencil_delta <= stencil_tol;
         }
         if (reuse_existing_approx) {
             log_man << "Reused aligned HS-SVD minimum mode for dimer "
