@@ -635,19 +635,74 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     return order;
 }
 
-bool GaussianProcessRegression::buildHssvdDualLocalModel(
-    const Coord& R, HssvdDualLocalModel& model) const
+std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
+    const EigenMatrix& positions) const
+{
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    const Eigen::Index dof = positions.cols();
+    if (hssvd_local_active_set_size_ <= 0 || ntrain <= 0 ||
+        hssvd_local_active_set_size_ >= ntrain || positions.rows() <= 0 ||
+        dof <= 0 || dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
+        return {};
+
+    Eigen::MatrixXd query_qtil(positions.rows(), dfeat);
+    for (Eigen::Index r = 0; r < positions.rows(); ++r) {
+        Coord xr = positions.row(r);
+        Eigen::VectorXd q;
+        EigenMatrix J;
+        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+        if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
+            return {};
+        for (Eigen::Index k = 0; k < dfeat; ++k) {
+            if (!(hssvd_l_feat_(k) > 0.0)) return {};
+            query_qtil(r, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+        }
+    }
+
+    std::vector<double> distances(static_cast<std::size_t>(ntrain),
+                                  std::numeric_limits<double>::infinity());
+    std::vector<int> order(static_cast<std::size_t>(ntrain));
+    std::iota(order.begin(), order.end(), 0);
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        double best = std::numeric_limits<double>::infinity();
+        for (Eigen::Index r = 0; r < query_qtil.rows(); ++r) {
+            const double dist =
+                (hssvd_train_qtil_.row(i) - query_qtil.row(r)).squaredNorm();
+            if (dist < best) best = dist;
+        }
+        distances[static_cast<std::size_t>(i)] = best;
+    }
+
+    const int cap = std::min<int>(hssvd_local_active_set_size_,
+                                  static_cast<int>(ntrain));
+    std::partial_sort(order.begin(), order.begin() + cap, order.end(),
+                      [&](int a, int b) {
+                          const double da =
+                              distances[static_cast<std::size_t>(a)];
+                          const double db =
+                              distances[static_cast<std::size_t>(b)];
+                          if (da == db) return a < b;
+                          return da < db;
+                      });
+    order.resize(static_cast<std::size_t>(cap));
+    std::sort(order.begin(), order.end());
+    return order;
+}
+
+bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
+    const std::vector<int>& selected, HssvdDualLocalModel& model) const
 {
     model = HssvdDualLocalModel{};
-    const std::vector<int> selected = selectHssvdLocalActiveSet(R);
     if (selected.empty()) return false;
 
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
-    const Eigen::Index dof = R.cols();
+    const Eigen::Index dof = R_matrix.cols() - 1;
     const Eigen::Index repeat = dof + 1;
     const Eigen::Index nlocal = static_cast<Eigen::Index>(selected.size());
-    if (nlocal <= 0 || repeat <= 1 || R_matrix.rows() != ntrain * repeat ||
+    if (nlocal <= 0 || dof <= 0 || repeat <= 1 ||
+        R_matrix.rows() != ntrain * repeat ||
         R_indices.size() != R_matrix.rows() ||
         energy_and_gradient.size() != R_matrix.rows() ||
         static_cast<Eigen::Index>(hssvd_train_jtil_.size()) != ntrain)
@@ -658,10 +713,10 @@ bool GaussianProcessRegression::buildHssvdDualLocalModel(
     Eigen::VectorXd local_y(nlocal * repeat);
     for (Eigen::Index block = 0; block < repeat; ++block) {
         for (Eigen::Index j = 0; j < nlocal; ++j) {
+            const int selected_config = selected[static_cast<std::size_t>(j)];
+            if (selected_config < 0 || selected_config >= ntrain) return false;
             const Eigen::Index src =
-                block * ntrain +
-                static_cast<Eigen::Index>(
-                    selected[static_cast<std::size_t>(j)]);
+                block * ntrain + static_cast<Eigen::Index>(selected_config);
             const Eigen::Index dst = block * nlocal + j;
             local_x.row(dst) = R_matrix.row(src);
             local_ind(dst) = R_indices(src);
@@ -702,6 +757,9 @@ bool GaussianProcessRegression::buildHssvdDualLocalModel(
         local_basis.noisyPosteriorWeights(local_y, total_sigma2);
     if (weights.alpha.size() != local_y.size()) return false;
 
+    model.train_x = std::move(local_x);
+    model.train_indices = std::move(local_ind);
+    model.basis = std::move(local_basis);
     model.train_qtil.resize(nlocal, dfeat);
     model.train_jtil.clear();
     model.train_jtil.reserve(static_cast<std::size_t>(nlocal));
@@ -726,8 +784,15 @@ bool GaussianProcessRegression::buildHssvdDualLocalModel(
     }
     model.config_count = nlocal;
     model.observation_count = local_y.size();
-    model.condition_number = local_basis.conditionNumber();
+    model.condition_number = model.basis.conditionNumber();
     return true;
+}
+
+bool GaussianProcessRegression::buildHssvdDualLocalModel(
+    const Coord& R, HssvdDualLocalModel& model) const
+{
+    return buildHssvdDualLocalModelFromSelection(selectHssvdLocalActiveSet(R),
+                                                 model);
 }
 
 bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
