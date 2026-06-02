@@ -112,3 +112,15 @@ def test_d016_mapscg_fixture_keeps_no_imspe_probe_separate():
     restrict_block = config.split("restrict_configs:", 1)[1]
     assert "map_scg_hssvd_nonorm" in restrict_block
     assert "map_scg_hssvd_no_imspe_probe" not in restrict_block
+
+
+def test_elja_aggregate_surfaces_parity_screened_rows():
+    aggregate = (ROOT / "bench/elja/workflow/scripts/aggregate.py").read_text()
+
+    assert "accepted = pl.col(\"rc\").fill_null(0) == 0" in aggregate
+    assert "screened = pl.col(\"rc\").fill_null(0) == 125" in aggregate
+    assert ".filter(accepted).mean()" in aggregate
+    assert "accepted_trials" in aggregate
+    assert "screened_trials" in aggregate
+    assert "parity_reason" in aggregate
+    assert "| status |" in aggregate

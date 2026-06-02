@@ -25,7 +25,7 @@ if not records:
     raise SystemExit(0)
 
 df = pl.DataFrame(records)
-for optional_col in ("accurate_calls", "accurate_wall_s"):
+for optional_col in ("accurate_calls", "accurate_wall_s", "rc", "parity_reason"):
     if optional_col not in df.columns:
         df = df.with_columns(pl.lit(None).alias(optional_col))
 df = df.with_columns(
@@ -36,20 +36,26 @@ df = df.with_columns(
     pl.col("endpoint_eV").cast(pl.Float64, strict=False),
     pl.col("ranks").cast(pl.Int64, strict=False),
     pl.col("trial").cast(pl.Int64, strict=False),
+    pl.col("rc").cast(pl.Int64, strict=False),
 )
 
 df.write_csv(snakemake.output.csv)
 
-# Per-(system, config, ranks) aggregates over trials.
+# Per-(system, config, ranks) aggregates over accepted trials.
+accepted = pl.col("rc").fill_null(0) == 0
+screened = pl.col("rc").fill_null(0) == 125
 agg = (
     df.group_by(["system", "config", "ranks"])
     .agg(
-        pl.col("wall_internal_s").mean().alias("wall_mean_s"),
-        pl.col("wall_internal_s").std().alias("wall_std_s"),
-        pl.col("evals").mean().alias("evals_mean"),
-        pl.col("accurate_calls").mean().alias("accurate_calls_mean"),
-        pl.col("accurate_wall_s").mean().alias("accurate_wall_mean_s"),
-        pl.col("endpoint_eV").mean().alias("endpoint_eV"),
+        pl.col("wall_internal_s").filter(accepted).mean().alias("wall_mean_s"),
+        pl.col("wall_internal_s").filter(accepted).std().alias("wall_std_s"),
+        pl.col("evals").filter(accepted).mean().alias("evals_mean"),
+        pl.col("accurate_calls").filter(accepted).mean().alias("accurate_calls_mean"),
+        pl.col("accurate_wall_s").filter(accepted).mean().alias("accurate_wall_mean_s"),
+        pl.col("endpoint_eV").filter(accepted).mean().alias("endpoint_eV"),
+        accepted.sum().alias("accepted_trials"),
+        screened.sum().alias("screened_trials"),
+        pl.col("parity_reason").drop_nulls().first().alias("parity_reason"),
         pl.len().alias("n_trials"),
     )
     .sort(["system", "ranks", "config"])
@@ -72,13 +78,13 @@ for system in agg["system"].unique(maintain_order=True):
     sub = agg.filter(pl.col("system") == system)
     lines.append(f"## {system}")
     lines.append("")
-    lines.append("| ranks | config | wall (s) | trials | evals | accurate calls | endpoint (eV) | vs baseline |")
-    lines.append("|-------|--------|---------:|-------:|------:|---------------:|--------------:|------------:|")
+    lines.append("| ranks | config | status | wall (s) | trials | evals | accurate calls | endpoint (eV) | vs baseline |")
+    lines.append("|-------|--------|--------|---------:|-------:|------:|---------------:|--------------:|------------:|")
     for r in sub.iter_rows(named=True):
         wmean = f"{r['wall_mean_s']:.3f}" if r["wall_mean_s"] is not None else "NA"
         wstd = (
             f" ± {r['wall_std_s']:.3f}"
-            if r["wall_std_s"] is not None and r["n_trials"] > 1
+            if r["wall_std_s"] is not None and r["accepted_trials"] > 1
             else ""
         )
         ev = f"{r['evals_mean']:.1f}" if r["evals_mean"] is not None else "NA"
@@ -93,8 +99,13 @@ for system in agg["system"].unique(maintain_order=True):
             if r["ratio_vs_baseline"] is not None
             else "NA"
         )
+        status = f"{r['accepted_trials']}/{r['n_trials']} accepted"
+        if r["screened_trials"]:
+            status += f", {r['screened_trials']} screened"
+            if r["parity_reason"]:
+                status += f": {r['parity_reason']}"
         lines.append(
-            f"| {r['ranks']} | `{r['config']}` | {wmean}{wstd} | "
+            f"| {r['ranks']} | `{r['config']}` | {status} | {wmean}{wstd} | "
             f"{r['n_trials']} | {ev} | {accurate} | {ep} | {ratio} |"
         )
     lines.append("")
