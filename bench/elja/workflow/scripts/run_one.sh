@@ -22,6 +22,7 @@ REPO="" BUILD_DIR="" PIXI_ENV="" BIN_NAME="gprd" RANKS="" SYSTEM="" CFG="" TRIAL
 LOG="" JSON="" SYS_ARGS="" CFG_FLAGS=""
 MAX_EVALS="" MAX_ACCURATE_CALLS="" MAX_OUTER_ITERS=""
 PARITY_RC=125
+PARITY_REASON=""
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -268,6 +269,9 @@ emit_json() {
             printf '"outer_iters":%s,' "$outer_iters"
         fi
         printf '"rc":%s,' "$rc"
+        if [[ -n "${PARITY_REASON:-}" ]]; then
+            printf '"parity_reason":"%s",' "$PARITY_REASON"
+        fi
         printf '"hostname":"%s",' "$(hostname)"
         printf '"slurm_jobid":"%s"' "${SLURM_JOB_ID:-NA}"
         printf '}\n'
@@ -324,6 +328,7 @@ setsid bash -c '
 RUN_PID=$!
 while kill -0 "$RUN_PID" 2>/dev/null; do
     if reason=$(parity_violation_reason); then
+        PARITY_REASON=$reason
         printf 'parity guard: %s\n' "$reason" | tee -a "$LOG" >> "$DIAG_LOG"
         kill -TERM "-$RUN_PID" 2>/dev/null || kill -TERM "$RUN_PID" 2>/dev/null || true
         sleep 1
