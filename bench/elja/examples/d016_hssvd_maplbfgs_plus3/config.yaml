@@ -13,10 +13,10 @@ configs:
       One-trial diagnostic for the default dual eigensolver with the d016
       MAP-LBFGS pre-EMD HS-SVD path.
     history:
-      decision: "diagnostic"
+      decision: "dominated"
       reason: >-
-        Tests whether a three-step relaxed parity envelope converts the
-        default dual eigensolver into a useful HS-SVD d016 path.
+        Converges only under a three-step relaxed parity envelope and is slower
+        with more force calls than the LAPACK-RRR pre-EMD HS-SVD record.
       supplement: true
 
 paths:
