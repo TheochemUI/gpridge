@@ -421,6 +421,25 @@ bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
     return is_convergence_rached;
 }
 
+bool AtomicDimer::isApproximateRotationalConvergenceReached(
+    const gpr::Coord& orient, const gpr::Observation& approx_obs,
+    const double stop_criteria)
+{
+    if (stop_criteria <= 0.0 || !std::isfinite(stop_criteria)) return false;
+    if (orient.rows() != 1 || orient.cols() == 0) return false;
+    if (approx_obs.G.rows() < 2 || approx_obs.G.cols() != orient.cols())
+        return false;
+    if (!orient.allFinite() || !approx_obs.G.allFinite()) return false;
+
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    gpr::Coord F_rot;
+    dimer.rotateForce(approx_obs.G, orient, F_rot);
+    const double omega =
+        dimer.estimateRotationalAngle(orient, approx_obs.G, F_rot);
+
+    return std::isfinite(omega) && omega <= stop_criteria;
+}
+
 bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                               gpr::LBFGSInfo& rot_info,
                               gpr::Observation& middle_point,
@@ -996,7 +1015,6 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
 
-    const gpr::Coord orient_before_hssvd = orient;
     bool hssvd_minimum_mode_ready = false;
     bool hssvd_rotation_converged = false;
     const gpr::Coord hssvd_mode =
@@ -1005,9 +1023,6 @@ double AtomicDimer::performRotationAndTranslationPure(
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
                                                             : hssvd_mode;
-        hssvd_rotation_converged = checkRotationalConvergence(
-            aligned_hssvd_mode, orient_before_hssvd,
-            stop_citeria_gpr.angle_rotation);
         bool reuse_existing_approx = false;
         if (approx_obs.R.rows() >= 2 && approx_obs.G.rows() >= 2 &&
             approx_obs.R.cols() == middle_point.R.cols() &&
@@ -1038,6 +1053,8 @@ double AtomicDimer::performRotationAndTranslationPure(
             calculateApproximatePotential(approx_obs);
             log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
         }
+        hssvd_rotation_converged = isApproximateRotationalConvergenceReached(
+            orient, approx_obs, stop_citeria_gpr.angle_rotation);
         hssvd_minimum_mode_ready = true;
     }
 
