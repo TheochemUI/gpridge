@@ -411,10 +411,12 @@ bool StableBasisND::factorizeKernelAppend(
         const Eigen::VectorXd& Rsv = rsvd.singularValues();
         Eigen::Index q_rank = 0;
         if (Rsv.size() > 0 && Rsv(0) > 0.0) {
+            const double kernel_scale =
+                std::max(C.norm(), S.array().square().matrix().norm());
             const double tol =
                 std::numeric_limits<double>::epsilon() *
                 static_cast<double>(std::max(residual.rows(), residual.cols())) *
-                Rsv(0);
+                kernel_scale;
             while (q_rank < Rsv.size() && Rsv(q_rank) > tol) ++q_rank;
         }
         if (q_rank > 0) {
