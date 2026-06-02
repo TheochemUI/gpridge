@@ -472,6 +472,33 @@ bool StableBasisND::factorizeKernelAppend(
     return rank_ > 0;
 }
 
+bool StableBasisND::permuteObservationRows(
+    const Eigen::VectorXi& source_for_target)
+{
+    const Eigen::Index n = Psi_.rows();
+    if (source_for_target.size() != n) return false;
+    std::vector<unsigned char> seen(static_cast<std::size_t>(n), 0);
+    Eigen::MatrixXd Psi_next(Psi_.rows(), Psi_.cols());
+    Eigen::MatrixXd A_next;
+    const bool permute_design = A_train_.rows() == n;
+    if (A_train_.size() > 0 && !permute_design) return false;
+    if (permute_design) A_next.resize(A_train_.rows(), A_train_.cols());
+
+    for (Eigen::Index target = 0; target < n; ++target) {
+        const Eigen::Index src = source_for_target(target);
+        if (src < 0 || src >= n) return false;
+        auto& visited = seen[static_cast<std::size_t>(src)];
+        if (visited != 0) return false;
+        visited = 1;
+        Psi_next.row(target) = Psi_.row(src);
+        if (permute_design) A_next.row(target) = A_train_.row(src);
+    }
+
+    Psi_ = std::move(Psi_next);
+    if (permute_design) A_train_ = std::move(A_next);
+    return true;
+}
+
 Eigen::MatrixXd StableBasisND::affineSpanBasis(
     const Eigen::MatrixXd& centered_X)
 {
