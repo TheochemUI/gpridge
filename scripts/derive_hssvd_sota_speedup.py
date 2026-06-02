@@ -164,6 +164,23 @@ def fixed_theta_refresh_keeps_hssvd_conditioning() -> None:
     check_zero("hssvd_identity_conditioning", sp.det(sp.eye(2)) - 1)
 
 
+def spectral_chop_error_is_posterior_shrinkage() -> None:
+    """Dropped HS-SVD modes are controlled by their noisy posterior shrinkage."""
+    eta, sig2, y = sp.symbols("eta sig2 y", positive=True)
+    s2_at_bound = sig2 * eta / (1 - eta)
+    shrink = sp.simplify(s2_at_bound / (s2_at_bound + sig2))
+    check_zero("spectral_drop_shrinkage_bound", shrink - eta)
+
+    # In an omitted HS-SVD coordinate, the truncated solve uses the orthogonal
+    # noise solve y/sigma^2. The exact coordinate differs by the same shrinkage
+    # factor, so a posterior-shrinkage cutoff directly bounds the coordinatewise
+    # alpha error relative to the orthogonal solve.
+    alpha_exact = y / (s2_at_bound + sig2)
+    alpha_trunc = y / sig2
+    relative_alpha_error = sp.simplify((alpha_trunc - alpha_exact) / alpha_trunc)
+    check_zero("spectral_drop_alpha_relative_bound", relative_alpha_error - eta)
+
+
 def davidson_residual_matches_hvp_substrate() -> None:
     """Ritz residual is orthogonal, and zero residual is the eigen condition."""
     a, b, c, x, y = sp.symbols("a b c x y", real=True)
@@ -191,6 +208,7 @@ def main() -> None:
     rank_block_append_update_preserves_hssvd_basis()
     rank_block_append_reduces_rebuild_work()
     fixed_theta_refresh_keeps_hssvd_conditioning()
+    spectral_chop_error_is_posterior_shrinkage()
     davidson_residual_matches_hvp_substrate()
     print("HSSVD_SOTA_SPEEDUP_DERIVATION_PASS=True")
 
