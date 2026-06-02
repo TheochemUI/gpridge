@@ -46,6 +46,8 @@ public:
         gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
         gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
         const size_t& outer_iter_idx);
+    std::size_t performPureWithInitialApproxPredictDeltaForTest(
+        const gpr::Coord& R, gpr::Coord& orient);
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
     void setObservedDataForOptimizationTest(
