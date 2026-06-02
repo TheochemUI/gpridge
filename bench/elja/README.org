@@ -77,6 +77,7 @@ pixi run history
 #+begin_example
 benchmark_history.csv                            cross-fixture ledger
 benchmark_history.org                            supplement-ready ledger
+profile_history.csv                              cachegrind/mpip ledger
 results/
   {system}/{config}/np{ranks}/trial{t}/run.log    raw gprd output
   {system}/{config}/np{ranks}/trial{t}/run.json   parsed: wall, evals, accurate calls, endpoint
@@ -131,3 +132,7 @@ EMD/IMSPE admission filter.
 variant is retained, dominated, screened by parity, or included as a
 literature-motivated probe. This keeps valid negative results and dropped arms
 visible for supplementary tables.
+
+=profile_history.csv= records profiler rows such as cachegrind instruction and
+cache-miss counts. The history generator appends those rows to the org ledger's
+profile table.

@@ -177,6 +177,10 @@ trials: 2
         "d016,arm,1,1,0,2.5,20,21,-7.1,\n"
         "d016,arm,1,2,125,,26,27,,outer_iters=13 exceeds max_outer_iters=12\n"
     )
+    (bench_dir / "profile_history.csv").write_text(
+        "profile,mode,n_configs,reps,Ir,D1mr,DLmr,decision,reason\n"
+        "hssvd_cachegrind,hssvd_rand_dual,25,3,20,3,1,dominated,too expensive\n"
+    )
 
     out_org = tmp_path / "history.org"
     out_csv = tmp_path / "history.csv"
@@ -203,6 +207,8 @@ trials: 2
     assert "dominated" in org
     assert "2.500" in org
     assert "doi:10.1137/090771806" in org
+    assert "* Profile Table" in org
+    assert "=hssvd_rand_dual=" in org
     assert "accepted_trials" in csv_text
     assert "outer_iters=13 exceeds max_outer_iters=12" in csv_text
 
@@ -219,6 +225,8 @@ def test_elja_benchmark_history_is_wired_into_docs_and_pixi():
     assert "history      =" in pixi
     assert "pixi run history" in readme
     assert "Benchmark history" in readme
+    assert "profile_history.csv" in readme
+    assert "load_profile_rows" in script
     assert "current-record" in d016
     assert "screened" in d016
     assert "doi:10.1137/090771806" in dual

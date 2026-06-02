@@ -47,6 +47,14 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 - doi:10.1137/090771806 :: map_scg_hssvd_rand64, map_scg_hssvd_rand64_chop1e6
 - doi:10.1145/2998442 :: map_scg_hssvd_chop1e6, map_scg_hssvd_rand64_chop1e6
 
+* Profile Table
+| profile | mode | n_configs | reps | Ir | D1mr | DLmr | decision | reason |
+|-
+| hssvd_cachegrind | =hssvd_weights= | 25 | 3 | 60287128 | 809237 | 39441 | baseline | Combined posterior-weight path for the d016-sized HS-SVD solve microkernel. |
+| hssvd_cachegrind | =hssvd_lapack_rrr= | 25 | 3 | 73987914 | 1389869 | 63132 | dominated | LAPACK RRR costs more instructions and cache misses than the baseline at n=25. |
+| hssvd_cachegrind | =hssvd_chop= | 25 | 3 | 60341022 | 809617 | 39455 | neutral | The current spectrum chop threshold is instruction-neutral at n=25. |
+| hssvd_cachegrind | =hssvd_rand_dual= | 25 | 3 | 218509283 | 2321706 | 39679 | dominated | Randomized dual Rayleigh-Ritz is too expensive at the d016-sized dense-kernel regime. |
+
 * Rebuild
 #+begin_src bash
 cd bench/elja
