@@ -441,6 +441,8 @@ private:
     bool checkRotationalConvergence(const gpr::Coord& orient,
                                     const gpr::Coord& orient_old,
                                     const double stop_criteria);
+    [[nodiscard]] bool isRotationCurvatureInformative(
+        double curvature) const noexcept;
     /**
      * @brief Define the start path for the relaxation phase
      */
@@ -981,8 +983,8 @@ private:
     gpr::Index_t consecutive_degenerate_probes_ = 0;
 
     // Consecutive burst phases whose GP-surrogate rotation ended without
-    // a negative-curvature mode (curvature >= -kRotationCurvatureEps, or
-    // non-finite). The dimer rotation force is a finite difference of the
+    // a finite negative-curvature mode. The dimer rotation force is a finite
+    // difference of the
     // GP gradient across the dimer separation; it vanishes on a flat or
     // over-smoothed surrogate, so the rotation "converges"
     // (omega < T_anglerot) onto whatever axis it started with without
@@ -996,7 +998,6 @@ private:
     // expose a mode -- the dimer cannot resolve a saddle direction here;
     // the burst is handed back to the NEB alongside the degenerate-probe
     // and alignment criteria.
-    static constexpr double kRotationCurvatureEps = 1e-2;
     static constexpr gpr::Index_t kMaxUninformativeRotations = 3;
     gpr::Index_t consecutive_uninformative_rotations_ = 0;
 

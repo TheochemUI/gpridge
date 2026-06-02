@@ -255,6 +255,23 @@ def test_dimer_degenerate_midpoints_trigger_structural_image1_probe():
     assert "consecutive_degenerate_probes_=0;returntrue;" in compact_cpp
 
 
+def test_dimer_uninformative_rotation_uses_curvature_sign_not_epsilon():
+    dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    compact_h = "".join(dimer_h.split())
+    compact_cpp = "".join(dimer_cpp.split())
+
+    assert "kRotationCurvatureEps" not in compact_h
+    assert "isRotationCurvatureInformative" in compact_h
+    assert (
+        "returnstd::isfinite(curvature)&&curvature<0.0;" in compact_cpp
+    )
+    assert (
+        "constboolrotation_uninformative=alignment_abort_tol_>0.0&&"
+        "!isRotationCurvatureInformative(curvature);" in compact_cpp
+    )
+
+
 def test_hssvd_minimum_mode_bypasses_only_when_dimer_equation_converged():
     dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
