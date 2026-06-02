@@ -1020,6 +1020,51 @@ TEST_CASE("StableBasisND: dual spectrum chop keeps posterior weights accurate",
     CHECK(alpha_rel < 1e-6);
 }
 
+TEST_CASE("StableBasisND: randomized dual kernel eigenspace matches exact solve",
+          "[hssvd][dual][randomized]")
+{
+    constexpr Eigen::Index n = 44;
+    constexpr Eigen::Index r = 8;
+    std::mt19937 rng(23);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, r);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < r; ++j) Z(i, j) = nd(rng);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd U =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, r);
+    Eigen::VectorXd s(r);
+    for (Eigen::Index i = 0; i < r; ++i)
+        s(i) = std::pow(0.72, static_cast<double>(i));
+    const Eigen::MatrixXd K =
+        U * s.array().square().matrix().asDiagonal() * U.transpose();
+    Eigen::VectorXd y(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::cos(0.13 * static_cast<double>(i + 1));
+
+    constexpr double sigma2 = 1.0e-5;
+    gpr::StableBasisND exact;
+    exact.factorizeKernel(K, /*sv_rtol=*/1.0e-12, /*sv_abs_tol=*/0.0);
+    gpr::StableBasisND randomized;
+    randomized.factorizeKernelRandomized(K, /*sketch_size=*/12,
+                                         /*n_power_iter=*/2,
+                                         /*sv_rtol=*/1.0e-12,
+                                         /*sv_abs_tol=*/0.0);
+
+    const Eigen::VectorXd alpha_exact = exact.solveNoisy(y, sigma2);
+    const Eigen::VectorXd alpha_randomized = randomized.solveNoisy(y, sigma2);
+    const double alpha_rel = (alpha_randomized - alpha_exact).norm() /
+                             (alpha_exact.norm() + 1e-300);
+
+    INFO("exact rank=" << exact.rank()
+                       << " randomized rank=" << randomized.rank()
+                       << " alpha_rel=" << alpha_rel
+                       << " cond(Psi)=" << randomized.conditionNumber());
+    CHECK(randomized.rank() == exact.rank());
+    CHECK(randomized.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK(alpha_rel < 1e-8);
+}
+
 TEST_CASE("StableBasisND: rank-block kernel append matches full eigensolve",
           "[hssvd][dual][append]")
 {
