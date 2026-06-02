@@ -3,6 +3,7 @@
 # Variant anchors:
 # - randomized range/Rayleigh-Ritz: doi:10.1137/090771806
 # - standardChop-inspired spectrum policy: doi:10.1145/2998442
+# - LAPACK RRR eigensolver: doi:10.1016/j.laa.2003.12.028
 ---
 configs:
   map_scg_hssvd_nonorm:
@@ -18,6 +19,14 @@ configs:
       [--gp-hssvd, "true", --gp-no-output-norm, "true",
        --gp-hssvd-dual-chop-tol, "1e-6"]
     notes: "Exact dual-kernel HS-SVD with standardChop-inspired spectrum policy."
+
+  map_scg_hssvd_rrr:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-lapack-rrr, "true"]
+    notes: "LAPACK RRR dual-kernel HS-SVD eigensolver, doi:10.1016/j.laa.2003.12.028."
 
   map_scg_hssvd_rand64:
     uncertainty_mode: map
@@ -45,6 +54,7 @@ trials: 1
 restrict_configs:
   - map_scg_hssvd_nonorm
   - map_scg_hssvd_chop1e6
+  - map_scg_hssvd_rrr
   - map_scg_hssvd_rand64
   - map_scg_hssvd_rand64_chop1e6
 restrict_systems: [hermes_doublet_225]

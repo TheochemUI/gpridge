@@ -15,6 +15,14 @@ configs:
        --gp-hssvd-dual-chop-tol, "1e-6"]
     notes: "Exact dual-kernel HS-SVD with standardChop-inspired spectrum policy."
 
+  map_scg_hssvd_rrr:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags:
+      [--gp-hssvd, "true", --gp-no-output-norm, "true",
+       --gp-hssvd-dual-lapack-rrr, "true"]
+    notes: "LAPACK RRR dual-kernel HS-SVD eigensolver, doi:10.1016/j.laa.2003.12.028."
+
   map_scg_hssvd_rand64:
     uncertainty_mode: map
     hyperparameter_mode: scg
@@ -41,6 +49,7 @@ trials: 1
 restrict_configs:
   - map_scg_hssvd_nonorm
   - map_scg_hssvd_chop1e6
+  - map_scg_hssvd_rrr
   - map_scg_hssvd_rand64
   - map_scg_hssvd_rand64_chop1e6
 restrict_systems: [d016]
