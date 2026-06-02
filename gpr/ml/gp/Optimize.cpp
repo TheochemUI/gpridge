@@ -883,7 +883,7 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     Eigen::VectorXd v;
     if (L_posterior != nullptr) {
         v = (*L_posterior) * (L_posterior->transpose() * grad_buf);
-    } else {
+    } else if (U_hessian != nullptr) {
         const Eigen::VectorXd rhs =
             U_hessian->transpose()
                 .template triangularView<Eigen::Lower>()
