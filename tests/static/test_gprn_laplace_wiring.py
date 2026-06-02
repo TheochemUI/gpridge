@@ -39,6 +39,26 @@ def test_gprn_cli_accepts_layered_laplace_flags():
     assert "gpr::UncertaintyMode::LAPLACE_SLICE" in uncertainty_parser
 
 
+def test_gprd_and_gprn_cli_accept_map_lbfgs_hyperparameter_mode():
+    main_dimer = _read("main.cpp")
+    main_neb = _read("main_neb.cpp")
+
+    dimer_block = _between(
+        main_dimer,
+        "void applyHyperparameterMode",
+        "void applyGpCliOptions",
+    )
+    neb_block = _between(
+        main_neb,
+        "gpr::HyperparameterOptimizationMode parseHyperparameterMode",
+        "gpr::UncertaintyMode parseAcqUncertaintyMode",
+    )
+
+    for block in [dimer_block, neb_block]:
+        assert '"map_lbfgs"' in block
+        assert "gpr::HyperparameterOptimizationMode::MAP_LBFGS" in block
+
+
 def test_gprn_cli_forwards_laplace_flags_to_gpneb_config():
     main_neb = _read("main_neb.cpp")
     config_block = _between(
