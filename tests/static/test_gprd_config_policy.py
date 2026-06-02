@@ -255,6 +255,27 @@ def test_dimer_degenerate_midpoints_trigger_structural_image1_probe():
     assert "consecutive_degenerate_probes_=0;returntrue;" in compact_cpp
 
 
+def test_hssvd_minimum_mode_bypasses_iterative_dimer_rotation():
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    body = dimer_cpp[
+        dimer_cpp.index("double AtomicDimer::performRotationAndTranslationPure"):
+        dimer_cpp.index("gpr::Coord AtomicDimer::lowestModeFromGradientJacobian")
+    ]
+    compact = "".join(body.split())
+
+    assert "boolhssvd_minimum_mode_ready=false;" in compact
+    assert "hssvd_minimum_mode_ready=true;" in compact
+    assert "if(!hssvd_minimum_mode_ready){" in compact
+    assert (
+        compact.index("hssvd_minimum_mode_ready=true;")
+        < compact.index("if(!hssvd_minimum_mode_ready){")
+    )
+    assert (
+        '"SkippediterativedimerrotationafterHS-SVDminimummode"'
+        '"solve.\\n";' in compact
+    )
+
+
 def test_hssvd_dual_lapack_rrr_flag_is_wired_to_gprd_and_gprn():
     main_cpp = (ROOT / "main.cpp").read_text()
     main_neb_cpp = (ROOT / "main_neb.cpp").read_text()
