@@ -169,7 +169,7 @@ FAKE_RUN_MODE=overparity MPI_RUN="$FAKE_MPI" timeout 10s "$WRAPPER" \
     --max-outer-iters 12
 PARITY_STATUS=$?
 set -e
-[[ "$PARITY_STATUS" -eq 125 ]]
+[[ "$PARITY_STATUS" -eq 0 ]]
 grep -q '"rc":125' "$PARITY_JSON"
 grep -q '"evals":25' "$PARITY_JSON"
 grep -q '"accurate_calls":27' "$PARITY_JSON"

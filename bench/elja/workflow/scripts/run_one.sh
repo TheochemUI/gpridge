@@ -332,8 +332,9 @@ while kill -0 "$RUN_PID" 2>/dev/null; do
         RUN_PID=""
         set -e
         END_NS=$(date +%s%N)
+        # Parity-screened runs are benchmark records, not incomplete files.
         emit_json "$PARITY_RC" "$END_NS"
-        exit "$PARITY_RC"
+        exit 0
     fi
     sleep "${PARITY_POLL_SECONDS:-1}"
 done
