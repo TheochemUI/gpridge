@@ -596,12 +596,19 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     }
 
     const double magn = sexpat_cov_func->getMagnSigma2();
-    const Eigen::MatrixXd identity = Eigen::MatrixXd::Identity(dfeat, dfeat);
     Eigen::RowVectorXd desc_grad = Eigen::RowVectorXd::Zero(dfeat);
-    Eigen::MatrixXd desc_hessian = Eigen::MatrixXd::Zero(dfeat, dfeat);
+    Eigen::MatrixXd residuals = Eigen::MatrixXd::Zero(ntrain, dfeat);
+    Eigen::VectorXd energy_kernel_weights = Eigen::VectorXd::Zero(ntrain);
+    Eigen::MatrixXd force_jacobian_weights =
+        Eigen::MatrixXd::Zero(ntrain, dfeat);
+    Eigen::VectorXd force_kernel_weights = Eigen::VectorXd::Zero(ntrain);
+    Eigen::VectorXd force_residual_dots = Eigen::VectorXd::Zero(ntrain);
+    double energy_kernel_weight_sum = 0.0;
+    double force_kernel_residual_dot_sum = 0.0;
     // Descriptor-space gradient and Hessian of k(r)=magn*exp(-r^T r).
-    // The prepared HVP applies H_desc (J v) and adds (D_v J)^T grad_desc;
-    // tests/symbolic/test_hssvd_dual_hvp.py proves the contraction identities.
+    // The prepared HVP applies H_desc (J v) in matrix-free form and adds
+    // (D_v J)^T grad_desc; tests/symbolic/test_hssvd_dual_hvp.py proves the
+    // contraction identities.
     const bool have_force_weight_cache =
         hssvd_dual_force_jacobian_weights_.rows() == ntrain &&
         hssvd_dual_force_jacobian_weights_.cols() == dfeat;
@@ -610,45 +617,44 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
         const Eigen::VectorXd r = r_row.transpose();
         const double k = magn * std::exp(-r.squaredNorm());
         const double wE = hssvd_dual_predict_weights_(i);
-        const Eigen::MatrixXd rrT = r * r.transpose();
+        residuals.row(i) = r_row;
+        energy_kernel_weights(i) = wE * k;
+        energy_kernel_weight_sum += energy_kernel_weights(i);
         desc_grad += wE * (-2.0 * r_row * k);
-        desc_hessian.noalias() += wE * (-2.0 * identity + 4.0 * rrT) * k;
 
         const Eigen::MatrixXd& Ji =
             hssvd_train_jtil_[static_cast<std::size_t>(i)];
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
+        Eigen::VectorXd gi = Eigen::VectorXd::Zero(dfeat);
         if (have_force_weight_cache) {
-            const Eigen::VectorXd gi =
-                hssvd_dual_force_jacobian_weights_.row(i).transpose();
-            const double rg = r.dot(gi);
-            desc_grad += (2.0 * gi.transpose() - 4.0 * rg * r_row) * k;
-            desc_hessian.noalias() +=
-                (-4.0 * gi * r.transpose() - 4.0 * r * gi.transpose() -
-                 4.0 * rg * identity + 8.0 * rg * rrT) *
-                k;
+            gi = hssvd_dual_force_jacobian_weights_.row(i).transpose();
         } else {
             for (Eigen::Index c = 0; c < dof; ++c) {
                 const double wG =
                     hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
-                const Eigen::VectorXd jc = Ji.col(c);
-                const double a = r.dot(jc);
-                desc_grad +=
-                    wG * (2.0 * jc.transpose() * k - 4.0 * a * r_row * k);
-                desc_hessian.noalias() +=
-                    wG *
-                    (-4.0 * jc * r.transpose() -
-                     4.0 * r * jc.transpose() - 4.0 * a * identity +
-                     8.0 * a * rrT) *
-                    k;
+                gi.noalias() += wG * Ji.col(c);
             }
         }
+        const double rg = r.dot(gi);
+        force_jacobian_weights.row(i) = gi.transpose();
+        force_kernel_weights(i) = k;
+        force_residual_dots(i) = rg;
+        force_kernel_residual_dot_sum += k * rg;
+        desc_grad += (2.0 * gi.transpose() - 4.0 * rg * r_row) * k;
     }
 
     prepared.R = R;
     prepared.Jtil = std::move(Jtil);
     prepared.desc_grad = std::move(desc_grad);
-    prepared.desc_hessian = std::move(desc_hessian);
+    prepared.residuals = std::move(residuals);
+    prepared.energy_kernel_weights = std::move(energy_kernel_weights);
+    prepared.force_jacobian_weights = std::move(force_jacobian_weights);
+    prepared.force_kernel_weights = std::move(force_kernel_weights);
+    prepared.force_residual_dots = std::move(force_residual_dots);
     prepared.length_scales = hssvd_l_feat_;
+    prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
+    prepared.force_kernel_residual_dot_sum =
+        force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
     prepared.valid = true;
     return true;
@@ -663,8 +669,12 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
         direction.size() != prepared.R.cols() ||
         prepared.Jtil.cols() != direction.size() ||
         prepared.desc_grad.size() != prepared.Jtil.rows() ||
-        prepared.desc_hessian.rows() != prepared.Jtil.rows() ||
-        prepared.desc_hessian.cols() != prepared.Jtil.rows() ||
+        prepared.residuals.cols() != prepared.Jtil.rows() ||
+        prepared.energy_kernel_weights.size() != prepared.residuals.rows() ||
+        prepared.force_jacobian_weights.rows() != prepared.residuals.rows() ||
+        prepared.force_jacobian_weights.cols() != prepared.Jtil.rows() ||
+        prepared.force_kernel_weights.size() != prepared.residuals.rows() ||
+        prepared.force_residual_dots.size() != prepared.residuals.rows() ||
         prepared.length_scales.size() != prepared.Jtil.rows())
         return false;
 
@@ -678,7 +688,27 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
         HJ_direction.row(k) /= prepared.length_scales(k);
 
     const Eigen::VectorXd vq = prepared.Jtil * direction;
-    const Eigen::VectorXd desc_hv = prepared.desc_hessian * vq;
+    Eigen::VectorXd desc_hv =
+        -2.0 * prepared.energy_kernel_weight_sum * vq;
+    const Eigen::VectorXd rv = prepared.residuals * vq;
+    desc_hv.noalias() +=
+        4.0 * prepared.residuals.transpose() *
+        (prepared.energy_kernel_weights.array() * rv.array()).matrix();
+
+    const Eigen::VectorXd gv = prepared.force_jacobian_weights * vq;
+    const Eigen::VectorXd force_g_coeff =
+        (-4.0 * prepared.force_kernel_weights.array() * rv.array()).matrix();
+    const Eigen::VectorXd force_r_coeff =
+        (-4.0 * prepared.force_kernel_weights.array() * gv.array() +
+         8.0 * prepared.force_kernel_weights.array() *
+             prepared.force_residual_dots.array() * rv.array())
+            .matrix();
+    desc_hv.noalias() +=
+        prepared.force_jacobian_weights.transpose() * force_g_coeff;
+    desc_hv.noalias() += prepared.residuals.transpose() * force_r_coeff;
+    desc_hv.noalias() +=
+        -4.0 * prepared.force_kernel_residual_dot_sum * vq;
+
     hessian_vector =
         prepared.Jtil.transpose() * desc_hv +
         HJ_direction.transpose() * prepared.desc_grad.transpose();

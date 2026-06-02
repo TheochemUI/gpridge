@@ -368,8 +368,14 @@ public:
         Coord R;
         Eigen::MatrixXd Jtil;
         Eigen::RowVectorXd desc_grad;
-        Eigen::MatrixXd desc_hessian;
+        Eigen::MatrixXd residuals;
+        Eigen::VectorXd energy_kernel_weights;
+        Eigen::MatrixXd force_jacobian_weights;
+        Eigen::VectorXd force_kernel_weights;
+        Eigen::VectorXd force_residual_dots;
         Eigen::VectorXd length_scales;
+        double energy_kernel_weight_sum = 0.0;
+        double force_kernel_residual_dot_sum = 0.0;
         double y_scale = 1.0;
         bool valid = false;
     };
