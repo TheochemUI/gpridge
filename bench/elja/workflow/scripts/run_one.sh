@@ -78,14 +78,30 @@ if ! [[ -x "$MPI_RUN" ]]; then
 fi
 PYVER=$(/bin/ls -d "$ENV_DIR/lib/python"3.?? 2>/dev/null | head -1 | awk -F/ '{print $NF}')
 SP="$ENV_DIR/lib/$PYVER/site-packages"
+TORCH_ABI=""
+TORCH_VERSION_FILE="$SP/torch/version.py"
+if [[ -f "$TORCH_VERSION_FILE" ]]; then
+    TORCH_ABI=$(sed -n -E \
+        "s/^__version__[[:space:]]*=[[:space:]]*['\"]([0-9]+\\.[0-9]+).*/\\1/p" \
+        "$TORCH_VERSION_FILE" | head -1)
+fi
 LIB_PATHS=()
 for sub in torch/lib metatensor/lib vesin/lib; do
     [[ -d "$SP/$sub" ]] && LIB_PATHS+=("$SP/$sub")
 done
 for pkg in metatensor metatomic; do
-    for d in "$SP/$pkg/torch/torch-"*/lib; do
-        [[ -d "$d" ]] && LIB_PATHS+=("$d")
-    done
+    pkg_torch_root="$SP/$pkg/torch"
+    [[ -d "$pkg_torch_root" ]] || continue
+    if [[ -z "$TORCH_ABI" ]]; then
+        echo "torch ABI version not found in $TORCH_VERSION_FILE" >&2
+        exit 7
+    fi
+    pkg_torch_lib="$pkg_torch_root/torch-$TORCH_ABI/lib"
+    if [[ ! -d "$pkg_torch_lib" ]]; then
+        echo "$pkg native library for torch-$TORCH_ABI missing at $pkg_torch_lib" >&2
+        exit 7
+    fi
+    LIB_PATHS+=("$pkg_torch_lib")
 done
 # Conda env's own libstdc++ must precede /lib64 so torch's _C loads.
 LIB_PATHS=("$ENV_DIR/lib" "${LIB_PATHS[@]}")
