@@ -19,7 +19,9 @@ namespace funcmin {
  *
  * Uses the same weakly-informative MAP objective regularisation as SCG and the
  * shared gpr::optim L-BFGS kernel. The scalar initial inverse Hessian is the
- * Barzilai-Borwein BB2 scale (doi:10.1093/imanum/8.1.141).
+ * Barzilai-Borwein BB2 scale (doi:10.1093/imanum/8.1.141). The line search is
+ * GLL/Zhang-Hager nonmonotone Armijo (doi:10.1137/0723046;
+ * doi:10.1137/S1052623403428208).
  */
 class MapLBFGS {
 public:
