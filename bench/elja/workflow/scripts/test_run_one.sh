@@ -42,6 +42,12 @@ mkdir -p "$REPO/build"
     printf '    printf "Converged: no\\n"\n'
     printf '    exit 2\n'
     printf '    ;;\n'
+    printf '  overparity)\n'
+    printf '    printf "Accurate potential: 1.50s across 27 calls\\n"\n'
+    printf '    printf "Oracle calls: 25 (neb=25, dimer=0)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 13\\n"\n'
+    printf '    sleep 60\n'
+    printf '    ;;\n'
     printf '  sleep)\n'
     printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
     printf '    sleep 60\n'
@@ -142,3 +148,30 @@ set -e
 grep -q '"rc":124' "$TIMEOUT_JSON"
 grep -q '"evals":null' "$TIMEOUT_JSON"
 grep -q '"endpoint_eV":null' "$TIMEOUT_JSON"
+
+PARITY_LOG="$TMP/parity.log"
+PARITY_JSON="$TMP/parity.json"
+set +e
+FAKE_RUN_MODE=overparity MPI_RUN="$FAKE_MPI" timeout 10s "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_01_hcn \
+    --cfg map_lbfgs_hssvd_rrr_preemd \
+    --trial 1 \
+    --log "$PARITY_LOG" \
+    --json "$PARITY_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode map_lbfgs" \
+    --max-accurate-calls 26 \
+    --max-outer-iters 12
+PARITY_STATUS=$?
+set -e
+[[ "$PARITY_STATUS" -eq 125 ]]
+grep -q '"rc":125' "$PARITY_JSON"
+grep -q '"evals":25' "$PARITY_JSON"
+grep -q '"accurate_calls":27' "$PARITY_JSON"
+grep -q '"outer_iters":13' "$PARITY_JSON"
+grep -q 'parity guard:' "$PARITY_LOG"
