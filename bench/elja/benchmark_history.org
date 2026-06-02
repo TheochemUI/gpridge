@@ -25,11 +25,11 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_rrr= | probe | planned 1 |  |  |  |  | Dense symmetric eigensolver probe for the exact dual kernel. |
 | examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_rand64= | probe | planned 1 |  |  |  |  | Randomized Rayleigh-Ritz probe with exact HS-SVD conditioning preserved by orthogonal Ritz vectors. |
 | examples:d016_hssvd_dual_variants | d016 | 1 | =map_scg_hssvd_rand64_chop1e6= | probe | planned 1 |  |  |  |  | Combined randomized range and adaptive spectrum probe; kept separate from exact RRR baseline. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_scg_hssvd_rrr= | screened | planned 3 |  |  |  |  | Does not reach the np=1 d016 parity envelope for the MAP-LBFGS HS-SVD record. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | retained | planned 3 |  |  |  |  | Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | planned 3 |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | planned 3 |  |  |  |  | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_struct_imspe= | screened | planned 3 |  |  |  |  | Valid IMSPE admission probe; rejected by parity guard on np=1 d016. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_scg_hssvd_rrr= | screened | 0/3/0/3 |  |  |  |  | Does not reach the np=1 d016 parity envelope for the MAP-LBFGS HS-SVD record. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | retained | 0/3/0/3 |  |  |  |  | Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | 0/3/0/3 |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 15.874 | 25.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_struct_imspe= | screened | 0/3/0/3 |  |  |  |  | Valid IMSPE admission probe; rejected by parity guard on np=1 d016. |
 | examples:d016_hssvd_mapscg | d016 | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:d016_hssvd_mapscg_scaling | d016 | 1,2,4 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:hermes_hssvd_dual_variants | hermes_doublet_225 | 1 | =map_scg_hssvd_nonorm= | baseline | planned 1 |  |  |  |  | Exact raw-target HS-SVD reference for the Hermes/Sella dual-kernel variants. |
