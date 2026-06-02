@@ -2,6 +2,7 @@
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -302,6 +303,8 @@ struct CliArgs {
     double theta_shift_skip_tol = 0.0;  // --theta-shift-skip-tol
     double dimer_imspe_soft_threshold =
         0.0;  // --dimer-imspe-soft-threshold
+    int dimer_imspe_history_size =
+        -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
     // ChemPhysChem, arxiv 2510.06030 -- the published method for this
     // repo). Default true: production runs cap n_obs at Msub <= 30 via
@@ -392,6 +395,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--dimer-imspe-soft-threshold") == 0 &&
                  i + 1 < argc)
             args.dimer_imspe_soft_threshold = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--dimer-imspe-history-size") == 0 &&
+                 i + 1 < argc)
+            args.dimer_imspe_history_size = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             args.use_prune =
@@ -558,6 +564,12 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         atmd::AtomicDimer::VarianceGateConfig vg =
             dimer.getVarianceGateConfig();
         vg.imspe_soft_threshold = cli.dimer_imspe_soft_threshold;
+        dimer.setVarianceGateConfig(vg);
+    }
+    if (cli.dimer_imspe_history_size >= 0) {
+        atmd::AtomicDimer::VarianceGateConfig vg =
+            dimer.getVarianceGateConfig();
+        vg.imspe_history_size = std::max(0, cli.dimer_imspe_history_size);
         dimer.setVarianceGateConfig(vg);
     }
     if (cli.eval_image1_each_phase >= 0)
