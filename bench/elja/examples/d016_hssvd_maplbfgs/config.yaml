@@ -24,7 +24,7 @@ paths:
   results: results/d016_hssvd_maplbfgs
 
 ranks: [1]
-trials: 1
+trials: 3
 
 restrict_configs:
   - map_scg_hssvd_rrr
