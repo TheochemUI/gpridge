@@ -1296,6 +1296,14 @@ TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
             EXPECT_NEAR(local_cov(i, j), local_cov(j, i), 1e-12);
     }
 
+    gpr::EigenMatrix exact_cov_with_local_cap;
+    gp->calculateChainPosteriorCovariance(chain, exact_cov_with_local_cap,
+                                          false);
+    ASSERT_EQ(exact_cov_with_local_cap.rows(), full_cov.rows());
+    ASSERT_EQ(exact_cov_with_local_cap.cols(), full_cov.cols());
+    EXPECT_NEAR((exact_cov_with_local_cap - full_cov).norm(), 0.0, 1e-10);
+    EXPECT_EQ(gp->hssvdLastLocalPosteriorConfigCountForTesting(), 0);
+
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
     ASSERT_TRUE(gp->prepareMeanHessianVectorHssvd(reference, prepared));
     EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(),
