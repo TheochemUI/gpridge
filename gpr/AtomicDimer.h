@@ -993,6 +993,12 @@ private:
                consecutive_degenerate_probes_ >=
                    kMaxConsecutiveDegenerateProbes;
     }
+    [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
+    {
+        return !evaluate_image1_each_phase_ &&
+               consecutive_degenerate_probes_ >=
+                   kMaxConsecutiveDegenerateProbes;
+    }
 
     // Auxiliary counter
     gpr::Index_t file_counter = 0;
