@@ -247,6 +247,45 @@ struct FirstTrialAcceptedEnergyOnlyHolder {
     }
 };
 
+struct NonmonotoneLineSearchHolder {
+    int energy_only_calls = 0;
+    int energy_gradient_calls = 0;
+
+    static double objective(const Eigen::VectorXd& w)
+    {
+        const double x = w(0);
+        if (x < 0.5) return 10.0;
+        if (x < 1.5) return 1.0 + (x - 1.0) * (x - 1.0);
+        return 5.0 + (x - 2.0) * (x - 2.0);
+    }
+
+    static double gradientValue(const Eigen::VectorXd& w)
+    {
+        const double x = w(0);
+        if (x < 1.5) return -1.0;
+        return 2.0 * (x - 2.0);
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix&,
+                          const Eigen::VectorXd&, const Eigen::VectorXd&)
+    {
+        ++energy_only_calls;
+        return objective(w);
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++energy_gradient_calls;
+        eg.energy = objective(w);
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+        eg.gradient(0) = gradientValue(w);
+    }
+};
+
 struct LineSearchNoEnergyOnlyHolder {
     int energy_gradient_calls = 0;
 
@@ -553,6 +592,34 @@ TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
     EXPECT_EQ(holder.energy_only_calls, 0);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
+}
+
+TEST_F(SCGTest, mapLbfgsLineSearchAcceptsNonmonotoneRecentReference)
+{
+    NonmonotoneLineSearchHolder holder;
+    Eigen::VectorXd w(1);
+    w << 0.0;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 2;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(
+        x, x_ind, y, w,
+        &NonmonotoneLineSearchHolder::evaluateEnergyAndGradient, holder,
+        /*current barrier strength*/ 0.0);
+
+    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_EQ(holder.energy_only_calls, 0);
+    EXPECT_EQ(holder.energy_gradient_calls, 3);
+    EXPECT_NEAR(w(0), 2.0, 1.0e-12);
 }
 
 TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutEnergyOnly)
