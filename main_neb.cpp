@@ -155,6 +155,7 @@ struct CliArgs {
     bool use_delta_method = false;              // --use-delta-method
     int rff_features = 0;                       // --rff-features
     bool use_hssvd_solver = false;              // --gp-hssvd
+    double hssvd_dual_chop_tol = 0.0;           // --gp-hssvd-dual-chop-tol
     bool disable_output_norm = false;           // --gp-no-output-norm
     int scalapack_block_size = 0;               // --scalapack-block-size
     int scalapack_nprow = 0;                    // --scalapack-nprow
@@ -341,6 +342,9 @@ CliArgs parseCli(int argc, char** argv)
             a.rff_features = std::atoi(next("--rff-features"));
         else if (std::strcmp(argv[i], "--gp-hssvd") == 0)
             a.use_hssvd_solver = bopt(next("--gp-hssvd"));
+        else if (std::strcmp(argv[i], "--gp-hssvd-dual-chop-tol") == 0)
+            a.hssvd_dual_chop_tol =
+                std::atof(next("--gp-hssvd-dual-chop-tol"));
         else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0)
             a.disable_output_norm = bopt(next("--gp-no-output-norm"));
         else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
@@ -790,6 +794,7 @@ int main(int argc, char** argv)
     config.use_delta_method = cli.use_delta_method;
     config.rff_features = cli.rff_features;
     config.use_hssvd_solver = cli.use_hssvd_solver;
+    config.hssvd_dual_chop_tol = cli.hssvd_dual_chop_tol;
     config.disable_output_normalization = cli.disable_output_norm;
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;

@@ -171,8 +171,12 @@ public:
         int sketch_size = 0, int n_power_iter = 2,
         double mode_prune_rtol = 0.0, double sv_abs_tol = 0.0);
 
+    // Dual-kernel HS-SVD factorization. sv_chop_tol > 0 enables an
+    // Aurentz-Trefethen standardChop plateau cutoff (doi:10.1145/2998442) on
+    // the singular spectrum as an experimental rank policy; sv_rtol/sv_abs_tol
+    // remain the exact-path truncation controls.
     void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
-                         double sv_abs_tol = 0.0);
+                         double sv_abs_tol = 0.0, double sv_chop_tol = 0.0);
     // Rank-block update of a dual-kernel HS-SVD factorization. The appended
     // kernel is K_+ = [[K_old, cross_old_new], [cross_old_new^T, new_kernel]],
     // where K_old is represented by old_basis. The update diagonalizes only the
@@ -181,7 +185,8 @@ public:
                                const Eigen::MatrixXd& cross_old_new,
                                const Eigen::MatrixXd& new_kernel,
                                double sv_rtol = 1e-13,
-                               double sv_abs_tol = 0.0);
+                               double sv_abs_tol = 0.0,
+                               double sv_chop_tol = 0.0);
 
 #ifdef GPR_LINALG_SCALAPACK
     // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank

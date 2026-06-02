@@ -41,6 +41,16 @@ Eigen::Index keptSingularRank(const Eigen::VectorXd& S, double cutoff)
     return rank;
 }
 
+Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
+                                      double chop_tol)
+{
+    Eigen::Index rank = keptSingularRank(S, cutoff);
+    if (rank <= 0 || !(chop_tol > 0.0 && chop_tol < 1.0)) return rank;
+    const Eigen::Index chopped = StableBasisND::standardChop(S, chop_tol);
+    if (chopped <= 0) return rank;
+    return std::min(rank, chopped);
+}
+
 }  // namespace
 
 Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
@@ -320,7 +330,8 @@ int StableBasisND::capMaxDegreeByModeCount(int dim, int requested_degree,
 }
 
 void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
-                                    double sv_rtol, double sv_abs_tol)
+                                    double sv_rtol, double sv_abs_tol,
+                                    double sv_chop_tol)
 {
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
@@ -359,15 +370,16 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
         U.col(i) = evecs_asc.col(src);
     }
 
-    rank_ = static_cast<int>(keptSingularRank(S, singularCutoff(S, sv_rtol,
-                                                                sv_abs_tol)));
+    rank_ = static_cast<int>(keptSingularRankWithChop(
+        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_ = U.leftCols(rank_);
 }
 
 bool StableBasisND::factorizeKernelAppend(
     const StableBasisND& old_basis, const Eigen::MatrixXd& cross_old_new,
-    const Eigen::MatrixXd& new_kernel, double sv_rtol, double sv_abs_tol)
+    const Eigen::MatrixXd& new_kernel, double sv_rtol, double sv_abs_tol,
+    double sv_chop_tol)
 {
     dim_ = 0;
     M_ = static_cast<int>(old_basis.numObs() + new_kernel.rows());
@@ -460,8 +472,8 @@ bool StableBasisND::factorizeKernelAppend(
         Z.col(i) = evecs_asc.col(src);
     }
 
-    rank_ = static_cast<int>(keptSingularRank(
-        Snew, singularCutoff(Snew, sv_rtol, sv_abs_tol)));
+    rank_ = static_cast<int>(keptSingularRankWithChop(
+        Snew, singularCutoff(Snew, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = Snew.head(rank_);
 
     Eigen::MatrixXd P = Eigen::MatrixXd::Zero(n_old + n_new, m_small);

@@ -546,6 +546,14 @@ public:
     {
         return use_hssvd_backend_;
     }
+    void setHssvdDualChopTolerance(double tol) noexcept
+    {
+        hssvd_dual_chop_tol_ = (tol > 0.0 && tol < 1.0) ? tol : 0.0;
+    }
+    [[nodiscard]] double getHssvdDualChopTolerance() const noexcept
+    {
+        return hssvd_dual_chop_tol_;
+    }
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
@@ -1676,6 +1684,7 @@ private:
     // making the regularized GP linear algebra O(1)-conditioned regardless of
     // the nugget. Off by default (production path unchanged).
     bool use_hssvd_backend_ = false;
+    double hssvd_dual_chop_tol_ = 0.0;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
