@@ -1090,12 +1090,14 @@ TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
     seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
     seed.normalize();
 
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
     const gpr::Coord mode = estimateLowestModeFromGP(reference, seed);
 
     ASSERT_EQ(mode.rows(), 1);
     ASSERT_EQ(mode.cols(), reference.cols());
     EXPECT_TRUE(mode.allFinite());
     EXPECT_NEAR(mode.norm(), 1.0, 1e-12);
+    EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 3u);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
