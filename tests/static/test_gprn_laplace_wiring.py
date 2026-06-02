@@ -135,6 +135,7 @@ def test_gpneb_applies_laplace_config_to_internal_gp():
         "void applyConfigToGP",
         "// Global L-BFGS band step",
     )
+    apply_flat = " ".join(apply_block.split())
 
     assert "gp.setHyperparameterOptimizationMode" in apply_block
     assert "gp.setUncertaintyMode(config.uncertainty_mode)" in apply_block
@@ -149,8 +150,8 @@ def test_gpneb_applies_laplace_config_to_internal_gp():
     assert "gp.setScalapackBlockSize(config.scalapack_block_size)" in apply_block
     assert "gp.setScalapackNprow(config.scalapack_nprow)" in apply_block
     assert (
-        "gp.setObjectiveStationaritySkipThreshold("
-        "config.theta_shift_skip_tol)" in apply_block
+        "gp.setObjectiveStationaritySkipThreshold( "
+        "config.theta_shift_skip_tol)" in apply_flat
     )
 
 
