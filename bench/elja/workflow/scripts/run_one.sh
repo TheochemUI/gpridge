@@ -210,10 +210,17 @@ export MPI_RUN PIXI_MANIFEST PIXI_ENV RANKS BIN SYS_ARGS CFG_FLAGS LOG DIAG_LOG
 export RUN_WORK_DIR
 setsid bash -c '
     cd "$RUN_WORK_DIR"
-    OMPI_MCA_btl='\''^ofi'\'' "$MPI_RUN" -np "$RANKS" \
-        -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
-        -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
-        "$BIN" $SYS_ARGS $CFG_FLAGS 2>&1 | tee "$LOG" >"$DIAG_LOG"
+    {
+        if [[ "$RANKS" == "1" ]]; then
+            "$BIN" $SYS_ARGS $CFG_FLAGS
+        else
+            OMPI_MCA_btl='\''^ofi'\'' "$MPI_RUN" -np "$RANKS" \
+                -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
+                -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS \
+                -x HDF5_USE_FILE_LOCKING \
+                "$BIN" $SYS_ARGS $CFG_FLAGS
+        fi
+    } 2>&1 | tee "$LOG" >"$DIAG_LOG"
     exit "${PIPESTATUS[0]}"
 ' &
 RUN_PID=$!
