@@ -313,6 +313,25 @@ reference host:
   |     8 |                             10.7443 |                10.2430 | 0.953 |
   |    16 |                             10.7683 |                 8.3323 | 0.774 |
 
+- HS-SVD dimer minimum-mode solve: PET-MAD d016
+  =map_scg_hssvd_nonorm=, =np=1=, trial 1, is currently limited by repeated
+  minimum-mode work rather than SCG. Seeding the Davidson minimum-mode solve
+  from the live dimer orientation moved the Snakemake fixture from 26.3403 s to
+  22.7604 s internal wall with the same 23 oracle evaluations, 11 outer
+  iterations, endpoint -7.18364 eV, and 12 HS-SVD factorizations. The run still
+  reports 163 =Installed HS-SVD minimum mode= events and zero rank-block append
+  events, so the next speed target is fewer Hessian-vector products per
+  rotation, not an IMSPE-based SCG skip.
+
+- SLATE backend migration: SLATE is the right distributed dense-linear-algebra
+  replacement candidate for ScaLAPACK, but it is not an assumed speedup for the
+  current HS-SVD dimer fixture. The np=1 d016 HS-SVD path above is dominated by
+  minimum-mode/Hessian-vector work and repeated dual-kernel factorizations; the
+  distributed dense backend can only move wall time where distributed Cholesky,
+  triangular solves, SVD, or redistribution dominate. Add a =linalg_backend=slate=
+  path only behind a measured A/B against ScaLAPACK, and keep the HS-SVD
+  =cond(Psi)=1= representation unchanged.
+
 ** Determinism and the reduction-order trade-off
 :PROPERTIES:
 :CUSTOM_ID: determinism
