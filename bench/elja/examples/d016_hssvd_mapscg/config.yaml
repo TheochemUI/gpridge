@@ -4,9 +4,15 @@ configs:
   map_scg_hssvd_nonorm:
     uncertainty_mode: map
     hyperparameter_mode: scg
+    flags: [--gp-hssvd, "true", --gp-no-output-norm, "true"]
+    notes: "MAP+SCG on HS-SVD stable basis without output normalization."
+
+  map_scg_hssvd_no_imspe_probe:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
     flags: [--gp-hssvd, "true", --gp-no-output-norm, "true",
             --dimer-imspe-history-size, "0"]
-    notes: "MAP+SCG on HS-SVD stable basis without output normalization."
+    notes: "Diagnostic no-IMSPE HS-SVD probe; d016 currently stalls near the force threshold."
 
 paths:
   repo: /home/goswami/gpr_optim
