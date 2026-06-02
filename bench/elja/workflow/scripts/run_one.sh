@@ -52,20 +52,10 @@ JSON="$(readlink -f "$JSON")"
 RUN_WORK_DIR="$(dirname "$JSON")/work"
 mkdir -p "$RUN_WORK_DIR"
 
-# Resolve pixi: snakemake's slurm executor strips the parent shell PATH, so
-# pixi may not be on PATH inside the sbatch job. Fall back to the canonical
-# ~/.pixi/bin install.
-PIXI="${PIXI:-$(command -v pixi || echo "$HOME/.pixi/bin/pixi")}"
-if ! [[ -x "$PIXI" ]]; then
-    echo "pixi not found (tried PATH and $HOME/.pixi/bin/pixi); set PIXI=/path/to/pixi" >&2
-    exit 4
-fi
-
 cd "$REPO"
 
-# Bench/elja and the main repo each have their own pixi manifest; force
-# pixi to resolve the SCALAPACK env from the main repo regardless of the
-# wrapper's cwd or any inherited PIXI_PROJECT_MANIFEST.
+# The main repo manifest is a cheap guard that --repo points at the checkout
+# containing the built Pixi env and binaries.
 PIXI_MANIFEST="$REPO/pixi.toml"
 if [[ ! -f "$PIXI_MANIFEST" ]]; then
     echo "main repo pixi manifest missing at $PIXI_MANIFEST" >&2; exit 5
@@ -80,6 +70,11 @@ ENV_DIR="$REPO/.pixi/envs/$PIXI_ENV"
 if [[ ! -d "$ENV_DIR" ]]; then
     echo "pixi env dir missing at $ENV_DIR; run pixi install -e $PIXI_ENV" >&2
     exit 6
+fi
+MPI_RUN="${MPI_RUN:-$ENV_DIR/bin/mpirun}"
+if ! [[ -x "$MPI_RUN" ]]; then
+    echo "mpirun not found at $MPI_RUN; run pixi install -e $PIXI_ENV" >&2
+    exit 4
 fi
 PYVER=$(/bin/ls -d "$ENV_DIR/lib/python"3.?? 2>/dev/null | head -1 | awk -F/ '{print $NF}')
 SP="$ENV_DIR/lib/$PYVER/site-packages"
@@ -96,6 +91,7 @@ done
 LIB_PATHS=("$ENV_DIR/lib" "${LIB_PATHS[@]}")
 LIB_DIRS=$(IFS=:; echo "${LIB_PATHS[*]}")
 export LD_LIBRARY_PATH="${LIB_DIRS}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export PATH="$ENV_DIR/bin${PATH:+:$PATH}"
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export HDF5_USE_FILE_LOCKING=FALSE
 
@@ -206,21 +202,18 @@ export SLURM_TASKS_PER_NODE=$RANKS
 unset SLURM_STEP_NUM_TASKS SLURM_NPROCS
 
 START_NS=$(date +%s%N)
-# Run under pixi env so the binary's runtime deps (libtorch ABI, MPI libs)
-# match what was used at build time. setsid + a kill-after timer is what
-# the existing scripts/bench_psis_autoenable.sh does for hung jobs; let
-# slurm's wall-time kill us instead, this script is sbatch-wrapped.
+# Run with the resolved Pixi env on PATH/LD_LIBRARY_PATH so the binary's
+# runtime deps (libtorch ABI, MPI libs) match what was used at build time.
+# setsid keeps child MPI ranks in a killable process group.
 set +e
-export PIXI PIXI_MANIFEST PIXI_ENV RANKS BIN SYS_ARGS CFG_FLAGS LOG DIAG_LOG
+export MPI_RUN PIXI_MANIFEST PIXI_ENV RANKS BIN SYS_ARGS CFG_FLAGS LOG DIAG_LOG
 export RUN_WORK_DIR
 setsid bash -c '
     cd "$RUN_WORK_DIR"
-    "$PIXI" run --manifest-path "$PIXI_MANIFEST" -e "$PIXI_ENV" bash -c "
-        OMPI_MCA_btl='\''^ofi'\'' mpirun -np $RANKS \
-            -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
-            -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
-            '\''$BIN'\'' $SYS_ARGS $CFG_FLAGS
-    " 2>&1 | tee "$LOG" >"$DIAG_LOG"
+    OMPI_MCA_btl='\''^ofi'\'' "$MPI_RUN" -np "$RANKS" \
+        -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
+        -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS -x HDF5_USE_FILE_LOCKING \
+        "$BIN" $SYS_ARGS $CFG_FLAGS 2>&1 | tee "$LOG" >"$DIAG_LOG"
     exit "${PIPESTATUS[0]}"
 ' &
 RUN_PID=$!
