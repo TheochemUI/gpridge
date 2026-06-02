@@ -996,7 +996,8 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
 
-    const gpr::Coord hssvd_mode = estimateLowestModeFromGP(middle_point.R);
+    const gpr::Coord hssvd_mode =
+        estimateLowestModeFromGP(middle_point.R, &orient);
     if (hssvd_mode.size() == orient.size()) {
         if (gpr::field::flatDot(orient, hssvd_mode) < 0.0)
             orient = -hssvd_mode;
@@ -1055,7 +1056,8 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
     return rowModeFromVector(Q * es.eigenvectors().col(0));
 }
 
-gpr::Coord AtomicDimer::estimateLowestModeFromGP(const gpr::Coord& R)
+gpr::Coord AtomicDimer::estimateLowestModeFromGP(
+    const gpr::Coord& R, const gpr::Coord* seed_orient)
 {
     if (gpr_model == nullptr || R.rows() != 1 || R.cols() == 0) return {};
 
@@ -1120,10 +1122,22 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(const gpr::Coord& R)
         return true;
     };
 
-    Eigen::VectorXd q0 = Q.transpose() * orient_init.transpose();
+    auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
+        if (seed == nullptr || seed->rows() != 1 || seed->cols() != dof ||
+            !seed->allFinite())
+            return Eigen::VectorXd{};
+        Eigen::VectorXd q = Q.transpose() * seed->transpose();
+        if (!q.allFinite()) return Eigen::VectorXd{};
+        return q;
+    };
+
+    Eigen::VectorXd q0 = projected_seed(seed_orient);
     if (!append_basis(q0)) {
-        q0 = Eigen::VectorXd::Zero(sub_dim);
-        q0(0) = 1.0;
+        q0 = projected_seed(&orient_init);
+        if (q0.size() != sub_dim) {
+            q0 = Eigen::VectorXd::Zero(sub_dim);
+            q0(0) = 1.0;
+        }
         if (!append_basis(q0)) return full_subspace_solve();
     }
 
