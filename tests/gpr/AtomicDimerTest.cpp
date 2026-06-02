@@ -1265,13 +1265,13 @@ TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
     chain.row(2) = observed_data.R.row(4);
 
     gpr::EigenMatrix full_cov;
-    gp->setHssvdLocalActiveSetSize(0);
+    gp->setHssvdLocalPosteriorActiveSetSize(0);
     gp->calculateChainPosteriorCovariance(chain, full_cov);
     ASSERT_EQ(full_cov.rows(), chain.rows());
     ASSERT_EQ(full_cov.cols(), chain.rows());
 
     gpr::EigenMatrix full_cap_cov;
-    gp->setHssvdLocalActiveSetSize(
+    gp->setHssvdLocalPosteriorActiveSetSize(
         static_cast<int>(observed_data.R.rows()));
     gp->calculateChainPosteriorCovariance(chain, full_cap_cov);
     ASSERT_EQ(full_cap_cov.rows(), full_cov.rows());
@@ -1279,7 +1279,8 @@ TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
     EXPECT_NEAR((full_cap_cov - full_cov).norm(), 0.0, 1e-10);
 
     gpr::EigenMatrix local_cov;
-    gp->setHssvdLocalActiveSetSize(4);
+    gp->setHssvdLocalActiveSetSize(0);
+    gp->setHssvdLocalPosteriorActiveSetSize(4);
     gp->calculateChainPosteriorCovariance(chain, local_cov);
     ASSERT_EQ(local_cov.rows(), chain.rows());
     ASSERT_EQ(local_cov.cols(), chain.rows());
@@ -1294,6 +1295,15 @@ TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
         for (Eigen::Index j = i + 1; j < local_cov.cols(); ++j)
             EXPECT_NEAR(local_cov(i, j), local_cov(j, i), 1e-12);
     }
+
+    gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
+    ASSERT_TRUE(gp->prepareMeanHessianVectorHssvd(reference, prepared));
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(),
+              observed_data.R.rows());
+
+    gp->setHssvdLocalActiveSetSize(4);
+    ASSERT_TRUE(gp->prepareMeanHessianVectorHssvd(reference, prepared));
+    EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(), 4);
 }
 
 TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
