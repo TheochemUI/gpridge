@@ -1,5 +1,6 @@
 from pathlib import Path
 import re
+import subprocess
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -124,3 +125,101 @@ def test_elja_aggregate_surfaces_parity_screened_rows():
     assert "screened_trials" in aggregate
     assert "parity_reason" in aggregate
     assert "| status |" in aggregate
+
+
+def test_elja_benchmark_history_generator_reports_decisions_and_measurements(
+    tmp_path,
+):
+    bench_dir = tmp_path / "bench"
+    (bench_dir / "config").mkdir(parents=True)
+    (bench_dir / "examples" / "probe").mkdir(parents=True)
+    (bench_dir / "results" / "probe").mkdir(parents=True)
+
+    (bench_dir / "config" / "config.yaml").write_text(
+        """
+---
+paths:
+  results: results/base
+systems:
+  d016:
+    kind: dimer
+configs:
+  base_arm:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+ranks: [1]
+trials: 1
+"""
+    )
+    (bench_dir / "examples" / "probe" / "config.yaml").write_text(
+        """
+---
+paths:
+  results: results/probe
+configs:
+  arm:
+    uncertainty_mode: map
+    hyperparameter_mode: map_lbfgs
+    flags: [--gp-hssvd, "true"]
+    notes: "Randomized Rayleigh-Ritz probe doi:10.1137/090771806."
+    history:
+      decision: dominated
+      reason: "Higher wall time than exact HS-SVD baseline."
+      supplement: true
+restrict_configs: [arm]
+restrict_systems: [d016]
+ranks: [1]
+trials: 2
+"""
+    )
+    (bench_dir / "results" / "probe" / "summary.csv").write_text(
+        "system,config,ranks,trial,rc,wall_internal_s,evals,accurate_calls,endpoint_eV,parity_reason\n"
+        "d016,arm,1,1,0,2.5,20,21,-7.1,\n"
+        "d016,arm,1,2,125,,26,27,,outer_iters=13 exceeds max_outer_iters=12\n"
+    )
+
+    out_org = tmp_path / "history.org"
+    out_csv = tmp_path / "history.csv"
+    subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            str(ROOT / "bench/elja/workflow/scripts/benchmark_history.py"),
+            "--bench-dir",
+            str(bench_dir),
+            "--output",
+            str(out_org),
+            "--csv",
+            str(out_csv),
+        ],
+        check=True,
+    )
+
+    org = out_org.read_text()
+    csv_text = out_csv.read_text()
+    assert "Elja Benchmark History" in org
+    assert "=arm=" in org
+    assert "dominated" in org
+    assert "2.500" in org
+    assert "doi:10.1137/090771806" in org
+    assert "accepted_trials" in csv_text
+    assert "outer_iters=13 exceeds max_outer_iters=12" in csv_text
+
+
+def test_elja_benchmark_history_is_wired_into_docs_and_pixi():
+    script = (ROOT / "bench/elja/workflow/scripts/benchmark_history.py").read_text()
+    pixi = (ROOT / "bench/elja/pixi.toml").read_text()
+    readme = (ROOT / "bench/elja/README.org").read_text()
+    d016 = (ROOT / "bench/elja/examples/d016_hssvd_maplbfgs/config.yaml").read_text()
+    dual = (ROOT / "bench/elja/examples/d016_hssvd_dual_variants/config.yaml").read_text()
+
+    assert "dependencies = [\"pyyaml>=6\"]" in script
+    assert "def collect_rows" in script
+    assert "history      =" in pixi
+    assert "pixi run history" in readme
+    assert "Benchmark history" in readme
+    assert "current-record" in d016
+    assert "screened" in d016
+    assert "doi:10.1137/090771806" in dual
+    assert "doi:10.1145/2998442" in dual
