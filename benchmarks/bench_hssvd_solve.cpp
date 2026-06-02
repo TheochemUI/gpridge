@@ -7,8 +7,9 @@
 // representative size. No PET-MAD, no MPI -- so callgrind gives a reproducible
 // instruction count (Ir) and cachegrind a reproducible D1/LL miss profile for
 // the linear algebra alone. Pick the path with argv[1]:
-// (chol | hssvd | hssvd_chop | hssvd_rand_dual | hssvd_split | hssvd_weights |
-// hssvd_split_refresh | hssvd_weights_refresh | hssvd_tensor); argv[2] =
+// (chol | hssvd | hssvd_chop | hssvd_lapack_rrr | hssvd_rand_dual |
+// hssvd_split | hssvd_weights | hssvd_split_refresh |
+// hssvd_weights_refresh | hssvd_tensor); argv[2] =
 // repetitions. The Cholesky, hssvd, hssvd_chop, hssvd_split, hssvd_weights, and
 // refresh-only paths use the SAME dense gradient-enhanced kernel; hssvd_tensor
 // keeps the explicit Mercer feature path available for separate profiling.
@@ -102,7 +103,8 @@ int main(int argc, char** argv)
             checksum += alpha.norm();
         }
     } else if (mode == "hssvd_split" || mode == "hssvd_weights" ||
-               mode == "hssvd_chop" || mode == "hssvd_rand_dual") {
+               mode == "hssvd_chop" || mode == "hssvd_lapack_rrr" ||
+               mode == "hssvd_rand_dual") {
         for (int r = 0; r < reps; ++r) {
             const Eigen::MatrixXd K = kernelFull(X);
             gpr::StableBasisND sb;
@@ -111,6 +113,15 @@ int main(int argc, char** argv)
                 sb.factorizeKernelRandomized(
                     K, /*sketch_size=*/64, /*n_power_iter=*/2,
                     /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+            } else if (mode == "hssvd_lapack_rrr") {
+                if (!sb.factorizeKernelLapackRrr(
+                        K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0,
+                        chop_tol)) {
+                    std::fprintf(stderr,
+                                 "hssvd_lapack_rrr unavailable for this LAPACK"
+                                 " runtime\n");
+                    return 2;
+                }
             } else {
                 sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0,
                                    chop_tol);

@@ -48,6 +48,7 @@ def test_gprd_cli_replays_gp_options_after_dimer_initialization():
         main_cpp.index("// ---------------------------------------------------------------------------\n// main")
     ]
     assert "setHssvdBackend" in helper
+    assert "setHssvdDualLapackRrr" in helper
     assert "setDisableOutputNormalization" in helper
     assert "setObjectiveStationaritySkipThreshold" in helper
 
@@ -66,3 +67,17 @@ def test_gprd_cli_replays_gp_options_after_dimer_initialization():
                        main_cpp.index(legacy_setup))
         > main_cpp.index(legacy_setup)
     )
+
+
+def test_hssvd_dual_lapack_rrr_flag_is_wired_to_gprd_and_gprn():
+    main_cpp = (ROOT / "main.cpp").read_text()
+    main_neb_cpp = (ROOT / "main_neb.cpp").read_text()
+    gp_h = (ROOT / "gpr/ml/GaussianProcessRegression.h").read_text()
+    gpneb_h = (ROOT / "gpr/neb/GPNEB.h").read_text()
+    gpneb_cpp = (ROOT / "gpr/neb/GPNEB.cpp").read_text()
+
+    assert "--gp-hssvd-dual-lapack-rrr" in main_cpp
+    assert "--gp-hssvd-dual-lapack-rrr" in main_neb_cpp
+    assert "setHssvdDualLapackRrr" in gp_h
+    assert "hssvd_dual_lapack_rrr" in gpneb_h
+    assert "setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr)" in gpneb_cpp

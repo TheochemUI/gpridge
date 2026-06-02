@@ -562,6 +562,14 @@ public:
     {
         return hssvd_dual_randomized_sketch_;
     }
+    void setHssvdDualLapackRrr(bool enabled) noexcept
+    {
+        hssvd_dual_lapack_rrr_ = enabled;
+    }
+    [[nodiscard]] bool getHssvdDualLapackRrr() const noexcept
+    {
+        return hssvd_dual_lapack_rrr_;
+    }
     void resetHssvdHessianVectorCallsForTesting() const noexcept
     {
         hssvd_hessian_vector_calls_for_testing_ = 0;
@@ -1694,6 +1702,7 @@ private:
     bool use_hssvd_backend_ = false;
     double hssvd_dual_chop_tol_ = 0.0;
     int hssvd_dual_randomized_sketch_ = 0;
+    bool hssvd_dual_lapack_rrr_ = false;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).

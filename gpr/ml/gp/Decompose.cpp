@@ -296,10 +296,17 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                                      /*serial_per_rank=*/true);
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
         hssvd_basis_.factorizeKernelRandomized(
             kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
             /*sv_rtol=*/1e-13, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
+        hssvd_dual_driver = "randomized";
+    } else if (hssvd_dual_lapack_rrr_ &&
+               hssvd_basis_.factorizeKernelLapackRrr(
+                   kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                   hssvd_dual_chop_tol_)) {
+        hssvd_dual_driver = "lapack_rrr";
     } else {
         hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
                                      hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
@@ -320,6 +327,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << " sv_abs_tol=" << hssvd_sv_abs_tol
                     << " sv_chop_tol=" << hssvd_dual_chop_tol_
                     << " dual_sketch=" << hssvd_dual_randomized_sketch_
+                    << " dual_driver=" << hssvd_dual_driver
                     << ".\n";
         }
         return true;
