@@ -200,6 +200,7 @@ struct GPNEBConfig {
     int hutch_num_probes = 0;
     // HS-SVD eigen-form solver backend (#87): false = Cholesky-of-C path.
     bool use_hssvd_solver = false;
+    double hssvd_dual_chop_tol = 0.0;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =

@@ -287,6 +287,7 @@ struct CliArgs {
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
     bool use_hssvd = false;             // --gp-hssvd: stable-basis GP solver
+    double hssvd_dual_chop_tol = 0.0;   // --gp-hssvd-dual-chop-tol <tol>
     bool disable_output_norm = false;   // --gp-no-output-norm
     double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
@@ -393,6 +394,9 @@ CliArgs parseCli(int argc, char** argv)
                 (std::strcmp(argv[i + 1], "false") == 0 ||
                  std::strcmp(argv[i + 1], "0") == 0))
                 args.use_hssvd = (++i, false);
+        } else if (std::strcmp(argv[i], "--gp-hssvd-dual-chop-tol") == 0 &&
+                   i + 1 < argc) {
+            args.hssvd_dual_chop_tol = std::atof(argv[++i]);
         } else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0) {
             args.disable_output_norm = true;
             if (i + 1 < argc &&
@@ -470,6 +474,8 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
 
     if (cli.use_hssvd) gp->setHssvdBackend(true);
+    if (cli.hssvd_dual_chop_tol > 0.0)
+        gp->setHssvdDualChopTolerance(cli.hssvd_dual_chop_tol);
     if (cli.disable_output_norm) gp->setDisableOutputNormalization(true);
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);

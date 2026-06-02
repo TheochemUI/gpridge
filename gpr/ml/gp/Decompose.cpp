@@ -121,7 +121,8 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
 
     StableBasisND appended_basis;
     if (!appended_basis.factorizeKernelAppend(
-            hssvd_basis_, cross, new_kernel, /*sv_rtol=*/1e-13, sv_abs_tol))
+            hssvd_basis_, cross, new_kernel, /*sv_rtol=*/1e-13, sv_abs_tol,
+            hssvd_dual_chop_tol_))
         return false;
 
     Eigen::VectorXi source_for_target(x.rows());
@@ -294,7 +295,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                                      /*serial_per_rank=*/true);
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
-    hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol);
+    hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                                 hssvd_dual_chop_tol_);
     if (hssvd_basis_.rank() > 0) {
         hssvd_mean_feat_ = mean_feat;
         hssvd_l_feat_ = l_feat;
@@ -308,7 +310,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << hssvd_basis_.rank()
                     << " basis=" << hssvd_basis_.numBasis()
                     << " cond=" << hssvd_basis_.conditionNumber()
-                    << " sv_abs_tol=" << hssvd_sv_abs_tol << ".\n";
+                    << " sv_abs_tol=" << hssvd_sv_abs_tol
+                    << " sv_chop_tol=" << hssvd_dual_chop_tol_ << ".\n";
         }
         return true;
     }
