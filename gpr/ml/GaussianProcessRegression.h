@@ -765,6 +765,23 @@ public:
     {
         return incremental_cholesky_updates_for_testing_;
     }
+    void resetHssvdAppendCountersForTesting() const noexcept
+    {
+        hssvd_append_updates_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t hssvdAppendUpdatesForTesting() const noexcept
+    {
+        return hssvd_append_updates_for_testing_;
+    }
+    [[nodiscard]] Eigen::Index hssvdBasisObservationCountForTesting()
+        const noexcept
+    {
+        return hssvd_basis_valid_ ? hssvd_basis_.numObs() : 0;
+    }
+    [[nodiscard]] double hssvdBasisConditionNumberForTesting() const noexcept
+    {
+        return hssvd_basis_valid_ ? hssvd_basis_.conditionNumber() : 0.0;
+    }
     void resetDistributedTrainingCovarianceAssemblyCallsForTesting()
         const noexcept
     {
@@ -1650,6 +1667,11 @@ private:
     // p_i = S_i^2/(S_i^2+sigma2) (Psi^T y), cached at refreshPosteriorWeights.
     // The HS-SVD posterior mean is predictEnergy(x*, p) (no large alpha formed).
     Eigen::VectorXd hssvd_p_;
+    EigenMatrix hssvd_append_x_;
+    Eigen::VectorXd hssvd_append_x_ind_;
+    Eigen::VectorXd hssvd_append_signature_;
+    bool hssvd_append_state_valid_ = false;
+    mutable std::size_t hssvd_append_updates_for_testing_ = 0;
     // Cancellation-free HS-SVD prediction of energy + Cartesian forces at the
     // query geometries in image1, using hssvd_basis_/hssvd_p_/standardization.
     void predictPotentialHssvd(Observation& image1);
@@ -1667,6 +1689,14 @@ private:
     // is unavailable so the caller falls back to the Cholesky path.
     bool factorizeStableBasisFromTraining(const EigenMatrix& x,
                                           const Eigen::VectorXd& x_ind);
+    bool tryUpdateStableBasisAppend(const EigenMatrix& x,
+                                    const Eigen::VectorXd& x_ind,
+                                    const Eigen::VectorXd& signature,
+                                    double sv_abs_tol);
+    void updateStableBasisAppendState(const EigenMatrix& x,
+                                      const Eigen::VectorXd& x_ind,
+                                      const Eigen::VectorXd& signature);
+    void clearHssvdBasisState();
     // One-shot (per process) diagnostic: when use_hssvd_backend_, build the
     // stable basis from the real training descriptors and print cond(C) (dense,
     // local) vs cond(Psi). Validates the SexpatCF -> Mercer kernel mapping and

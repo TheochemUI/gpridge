@@ -291,8 +291,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
     // never forming the ill-conditioned alpha = K^{-1} y. This is what makes the
     // HS-SVD path numerically robust WITHOUT output normalization. Gated behind
     // the backend (off by default; production path unchanged).
-    if (use_hssvd_backend_ && hssvd_basis_valid_ && hssvd_p_.size() > 0 &&
-        hssvd_mean_feat_.size() > 0) {
+    if (use_hssvd_backend_ && hssvd_basis_valid_ &&
+        hssvd_basis_.numObs() == energy_and_gradient.size() &&
+        hssvd_p_.size() > 0 && hssvd_mean_feat_.size() > 0) {
         predictPotentialHssvd(image1);
         return;
     }
