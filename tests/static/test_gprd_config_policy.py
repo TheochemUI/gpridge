@@ -184,6 +184,26 @@ def test_dimer_structural_image1_oracles_after_unappended_midpoint():
     )
 
 
+def test_dimer_checks_final_midpoint_before_structural_image1():
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    body = dimer_cpp[
+        dimer_cpp.index("std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations"):
+        dimer_cpp.index("void AtomicDimer::execute")
+    ]
+    compact = "".join(body.split())
+
+    assert "boolfinal_force_converged=" in compact
+    assert "ifevaluate_image1_each_phase_" not in compact
+    assert (
+        compact.index("boolfinal_force_converged=")
+        < compact.index("if(evaluate_image1_each_phase_||")
+    )
+    assert (
+        compact.index("if(final_force_converged)")
+        < compact.index("constboolmust_oracle_structural_image1=")
+    )
+
+
 def test_dimer_degenerate_midpoints_trigger_structural_image1_probe():
     dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
