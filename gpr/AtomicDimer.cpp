@@ -1038,36 +1038,44 @@ double AtomicDimer::performRotationAndTranslationPure(
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
                                                             : hssvd_mode;
-        bool reuse_existing_approx = false;
-        if (approx_obs.R.rows() >= 2 && approx_obs.G.rows() >= 2 &&
+        const bool have_midpoint_prediction =
+            approx_obs.R.rows() >= 1 && approx_obs.G.rows() >= 1 &&
             approx_obs.R.cols() == middle_point.R.cols() &&
-            approx_obs.E.cols() >= 2) {
-            // The image-1 row is a GP prediction at its stored coordinate.
-            // Reuse with mode e is identity-preserving only when that
-            // coordinate equals R + h e at roundoff scale; otherwise the
-            // gradient changes by H delta + O(||delta||^2).
-            const gpr::Coord expected_image1 =
-                middle_point.R + aligned_hssvd_mode * dimer_sep;
-            const double stencil_delta =
-                (approx_obs.R.row(1) - expected_image1.row(0)).norm();
-            const double stencil_tol =
-                64.0 * std::numeric_limits<double>::epsilon() *
-                std::max(1.0, expected_image1.norm());
-            reuse_existing_approx = stencil_delta <= stencil_tol;
+            approx_obs.G.cols() == middle_point.R.cols() &&
+            approx_obs.E.rows() >= 1 && approx_obs.E.cols() >= 1 &&
+            approx_obs.R.row(0).isApprox(middle_point.R.row(0));
+        Eigen::RowVectorXd midpoint_gradient;
+        double midpoint_energy = 0.0;
+        if (have_midpoint_prediction) {
+            midpoint_gradient = approx_obs.G.row(0);
+            midpoint_energy = approx_obs.E(0, 0);
         }
-        if (reuse_existing_approx) {
-            orient = aligned_hssvd_mode;
-            log_man << "Reused aligned HS-SVD minimum mode for dimer "
-                       "rotation.\n";
+
+        orient = aligned_hssvd_mode;
+        gpr::Coord temp;
+        approx_obs.R = middle_point.R;
+        updateLocation(orient, middle_point.R, temp);
+        gpr::field::appendRows(approx_obs.R, temp);
+        if (have_midpoint_prediction) {
+            gpr::Observation image1_only;
+            image1_only.R = temp;
+            calculateApproximatePotential(image1_only);
+            if (image1_only.G.rows() == 1 &&
+                image1_only.G.cols() == middle_point.R.cols() &&
+                image1_only.E.rows() >= 1 && image1_only.E.cols() >= 1) {
+                approx_obs.G.resize(2, middle_point.R.cols());
+                approx_obs.G.row(0) = midpoint_gradient;
+                approx_obs.G.row(1) = image1_only.G.row(0);
+                approx_obs.E.resize(1, 2);
+                approx_obs.E(0, 0) = midpoint_energy;
+                approx_obs.E(0, 1) = image1_only.E(0, 0);
+            } else {
+                calculateApproximatePotential(approx_obs);
+            }
         } else {
-            orient = aligned_hssvd_mode;
-            gpr::Coord temp;
-            approx_obs.R = middle_point.R;
-            updateLocation(orient, middle_point.R, temp);
-            gpr::field::appendRows(approx_obs.R, temp);
             calculateApproximatePotential(approx_obs);
-            log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
         }
+        log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
         hssvd_rotation_converged = isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
         hssvd_minimum_mode_ready = true;
