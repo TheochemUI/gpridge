@@ -107,7 +107,7 @@ def test_d016_maplbfgs_plus3_fixture_is_diagnostic_only():
     assert "--gp-no-output-norm" in config
     assert "--dimer-pre-oracle-emd-near-skip" in config
     assert "--gp-hssvd-dual-lapack-rrr" not in config
-    assert "decision: \"diagnostic\"" in config
+    assert "decision: \"dominated\"" in config
     assert "results: results/d016_hssvd_maplbfgs_plus3" in config
     assert "  max_evals: 28" in config
     assert "  max_accurate_calls: 29" in config
