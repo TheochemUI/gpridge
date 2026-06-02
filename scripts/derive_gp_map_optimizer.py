@@ -13,6 +13,9 @@ checked here are the algebra that must stay invariant:
 * the objective-stationarity shift ``delta = -H^{-1} g``, and
 * the scalar Barzilai-Borwein inverse-Hessian seed
   ``H0 = s^T y / y^T y`` (doi:10.1093/imanum/8.1.141).
+* the nonmonotone Armijo reference used by the MAP L-BFGS line search
+  reduces to the monotone Armijo rule when the reference is ``f_k``
+  (doi:10.1137/0723046; doi:10.1137/S1052623403428208).
 
 Run with:
 
@@ -89,7 +92,33 @@ def check_bb_inverse_seed_identity() -> None:
     require_zero("bb_inverse_seed_first_order", first_order.subs(h0, h0_star))
 
 
+def check_nonmonotone_armijo_reduces_to_monotone() -> None:
+    """GLL/Zhang-Hager reference equals Armijo when M_k = f_k."""
+    f_k, m_k, alpha, c, slope = sp.symbols(
+        "f_k m_k alpha c slope", real=True
+    )
+    trial = sp.symbols("trial", real=True)
+
+    monotone_bound = f_k + c * alpha * slope
+    nonmonotone_bound = m_k + c * alpha * slope
+    require_zero(
+        "nonmonotone_armijo_monotone_limit",
+        nonmonotone_bound.subs(m_k, f_k) - monotone_bound,
+    )
+
+    slack = sp.simplify(nonmonotone_bound - monotone_bound)
+    require_zero("nonmonotone_armijo_extra_slack", slack - (m_k - f_k))
+
+    accepted_margin = sp.simplify(nonmonotone_bound - trial)
+    monotone_margin = sp.simplify(monotone_bound - trial)
+    require_zero(
+        "nonmonotone_acceptance_margin",
+        accepted_margin - monotone_margin - (m_k - f_k),
+    )
+
+
 if __name__ == "__main__":
     check_gp_nlml_gradient_identity()
     check_stationarity_shift_identity()
     check_bb_inverse_seed_identity()
+    check_nonmonotone_armijo_reduces_to_monotone()
