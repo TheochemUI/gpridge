@@ -1576,7 +1576,10 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     // outer iteration, so the effective cap tracks the current GP
     // signal variance without operator intervention.
     if (gpr_model == nullptr) return false;
-    if (shouldSkipOracleByImspeAdmission(obs.R)) {
+    const bool imspe_soft_skip_enabled =
+        variance_gate_.imspe_soft_threshold > 0.0 &&
+        std::isfinite(variance_gate_.imspe_soft_threshold);
+    if (imspe_soft_skip_enabled && shouldSkipOracleByImspeAdmission(obs.R)) {
         calculateApproximatePotential(obs);
         return true;
     }
