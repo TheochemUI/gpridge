@@ -276,6 +276,28 @@ struct LineSearchNoEnergyOnlyHolder {
     }
 };
 
+struct OneDimensionalQuadraticHolder {
+    int energy_gradient_calls = 0;
+
+    static double objective(const Eigen::VectorXd& w)
+    {
+        const double residual = w(0) - 1.0;
+        return 2.0 * residual * residual;
+    }
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++energy_gradient_calls;
+        eg.energy = objective(w);
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+        eg.gradient(0) = 4.0 * (w(0) - 1.0);
+    }
+};
+
 }  // namespace
 
 SCGTest::SCGTest()
@@ -560,6 +582,43 @@ TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutEnergyOnly)
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
 }
 
+TEST_F(SCGTest, mapLbfgsCachesBbInverseHessianApproximation)
+{
+    OneDimensionalQuadraticHolder holder;
+    Eigen::VectorXd w(1);
+    w << 3.0;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 4;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(
+        x, x_ind, y, w,
+        &OneDimensionalQuadraticHolder::evaluateEnergyAndGradient, holder,
+        /*current barrier strength*/ 0.0);
+
+    ASSERT_FALSE(map_lbfgs.failedOptim);
+    ASSERT_TRUE(map_lbfgs.hasInverseHessianApproximation());
+    ASSERT_EQ(map_lbfgs.inverseHessianApproximation().rows(), 1);
+    ASSERT_EQ(map_lbfgs.inverseHessianApproximation().cols(), 1);
+    EXPECT_NEAR(map_lbfgs.inverseHessianApproximation()(0, 0), 0.25,
+                1.0e-12);
+
+    Eigen::VectorXd gradient(1);
+    gradient << 4.0;
+    const Eigen::VectorXd predicted_shift =
+        map_lbfgs.applyInverseHessianApproximation(gradient);
+    ASSERT_EQ(predicted_shift.size(), 1);
+    EXPECT_NEAR(predicted_shift(0), 1.0, 1.0e-12);
+}
+
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
 {
     ScgFixtureData data;
@@ -809,6 +868,32 @@ TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesPredictedMapShiftNorm)
     const double slice_norm = data.model.computeObjectiveStationarityShiftNorm(
         data.x, data.x_ind, data.y, theta);
     EXPECT_NEAR(slice_norm, expected_norm, expected_norm * 1.0e-12);
+}
+
+TEST_F(SCGTest, ObjectiveStationarityUsesCachedInverseHessianApproximation)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta = data.w;
+    Eigen::VectorXd gradient(theta.size());
+    double energy = 0.0;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y, eg);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+    ASSERT_TRUE(gradient.allFinite());
+
+    Eigen::MatrixXd H_inverse(theta.size(), theta.size());
+    H_inverse << 0.8, 0.1, -0.05,
+        0.1, 0.6, 0.02,
+        -0.05, 0.02, 0.4;
+    const double expected_norm = (H_inverse * gradient).norm();
+
+    data.model.setObjectiveStationarityInverseHessianForTesting(H_inverse);
+    const double map_norm = data.model.computeObjectiveStationarityShiftNorm(
+        data.x, data.x_ind, data.y, theta);
+    EXPECT_NEAR(map_norm, expected_norm, expected_norm * 1.0e-12);
 }
 
 TEST_F(SCGTest,
