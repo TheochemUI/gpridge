@@ -358,6 +358,8 @@ private:
         gpr::Observation& obs, pot::PotentialWrapper& general_potential,
         bool apply_emd_dedup = true);
 
+    enum class DimerOracleProbeRole { Midpoint, StructuralImage1 };
+
     /// Variance-gated acquisition helper: checks whether the GPR
     /// posterior energy variance at obs.R is below variance_accept_tau_
     /// and the predictive force variance is below the dimer force
@@ -365,7 +367,9 @@ private:
     /// prediction into obs (skipping the accurate potential evaluation).
     /// Returns true on skip, false otherwise. The caller is responsible
     /// for invoking the accurate potential when this returns false.
-    bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
+    bool maybeSkipAccurateViaVariance(
+        gpr::Observation& obs,
+        DimerOracleProbeRole role = DimerOracleProbeRole::Midpoint);
 
     gpr::Coord lowestModeFromGradientJacobian(
         const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;

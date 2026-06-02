@@ -300,6 +300,8 @@ struct CliArgs {
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;  // --theta-shift-skip-tol
+    double dimer_imspe_soft_threshold =
+        0.0;  // --dimer-imspe-soft-threshold
     // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
     // ChemPhysChem, arxiv 2510.06030 -- the published method for this
     // repo). Default true: production runs cap n_obs at Msub <= 30 via
@@ -387,6 +389,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0 &&
                  i + 1 < argc)
             args.theta_shift_skip_tol = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--dimer-imspe-soft-threshold") == 0 &&
+                 i + 1 < argc)
+            args.dimer_imspe_soft_threshold = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
             args.use_prune =
@@ -549,8 +554,16 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
                 std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
         dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
+    if (cli.dimer_imspe_soft_threshold > 0.0) {
+        atmd::AtomicDimer::VarianceGateConfig vg =
+            dimer.getVarianceGateConfig();
+        vg.imspe_soft_threshold = cli.dimer_imspe_soft_threshold;
+        dimer.setVarianceGateConfig(vg);
+    }
     if (cli.eval_image1_each_phase >= 0)
         dimer.setEvaluateImage1EachPhase(cli.eval_image1_each_phase != 0);
+    else if (cli.use_hssvd)
+        dimer.setEvaluateImage1EachPhase(true);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 

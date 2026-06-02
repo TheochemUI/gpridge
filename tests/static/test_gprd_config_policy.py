@@ -116,13 +116,42 @@ def test_gprd_cli_wires_phase_timing_profile_flag():
     assert "dimer.setProfileDimerTimes(true)" in main_cpp
 
 
-def test_gprd_hssvd_does_not_force_image1_every_phase():
+def test_gprd_hssvd_auto_keeps_structural_image1_unless_explicit():
     main_cpp = (ROOT / "main.cpp").read_text()
 
     assert "--eval-image1-each-phase" in main_cpp
     assert "eval_image1_each_phase = -1" in main_cpp
     assert "setEvaluateImage1EachPhase(cli.eval_image1_each_phase != 0)" in main_cpp
-    assert "if (cli.use_hssvd) dimer.setEvaluateImage1EachPhase(true)" not in main_cpp
+    assert "else if (cli.use_hssvd)" in main_cpp
+    assert "dimer.setEvaluateImage1EachPhase(true)" in main_cpp
+
+
+def test_gprd_cli_wires_dimer_imspe_soft_threshold():
+    main_cpp = (ROOT / "main.cpp").read_text()
+
+    assert "--dimer-imspe-soft-threshold" in main_cpp
+    assert "dimer_imspe_soft_threshold" in main_cpp
+    assert "vg.imspe_soft_threshold = cli.dimer_imspe_soft_threshold" in main_cpp
+    assert "dimer.setVarianceGateConfig(vg)" in main_cpp
+
+
+def test_dimer_imspe_soft_skip_is_structural_only():
+    dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    compact_h = "".join(dimer_h.split())
+    compact_cpp = "".join(dimer_cpp.split())
+
+    assert "enumclassDimerOracleProbeRole" in compact_h
+    assert "StructuralImage1" in compact_h
+    assert (
+        "constboolallow_imspe_soft_skip="
+        "role==DimerOracleProbeRole::StructuralImage1;" in compact_cpp
+    )
+    assert (
+        "maybeSkipAccurateViaVariance(image1,DimerOracleProbeRole::"
+        "StructuralImage1)" in compact_cpp
+    )
+    assert "maybeSkipAccurateViaVariance(middle_point);" in compact_cpp
 
 
 def test_dimer_degenerate_midpoints_trigger_structural_image1_probe():
