@@ -362,10 +362,15 @@ def test_gp_hyperparameter_setup_uses_descriptor_scales_not_range_divisors():
     assert "range_y/3." not in compact
     assert "distance.dist_at(all_obs.R,all_obs.R" not in compact
     assert "constboolneeds_output_statistics=" in compact
-    assert "constboolneeds_bayesian_prior_scales=" in compact
-    assert "if(!needs_output_statistics&&!needs_bayesian_prior_scales&&" in compact
+    assert "constboolneeds_prior_scale_update=" in compact
+    assert "if(!needs_output_statistics&&!needs_prior_scale_update&&" not in compact
+    assert "return;" not in compact
     assert "target_variance" in body
-    assert "seed_length_scale_*seed_length_scale_" in compact
+    assert (
+        "if(needs_prior_scale_update&&std::isfinite(seed_length_scale_)&&"
+        "seed_length_scale_>0.0)" in compact
+    )
+    assert "prior_parameters.setS2(seed_length_scale_*seed_length_scale_)" in compact
 
 
 def test_descriptor_prior_scale_has_sympy_derivation():
