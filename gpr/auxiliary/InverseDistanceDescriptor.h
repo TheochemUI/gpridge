@@ -102,6 +102,22 @@ public:
         const Coord& x, const AtomsConfiguration& conf_info,
         const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
         EigenMatrix& J_phi, EigenMatrix& H_phi_direction);
+
+    /**
+     * @brief Compute D_direction d(phi)/d(x) for a fixed descriptor point.
+     *
+     * H_phi_direction has the same shape as J_phi from computeWithJacobian.
+     * This is the vector-dependent part of a Hessian-vector product when
+     * phi(x) and d(phi)/d(x) are already available.
+     *
+     * @param x (1 x 3*N_mov) coordinates.
+     * @param conf_info Atom configuration.
+     * @param direction (3*N_mov,) Cartesian direction.
+     * @param[out] H_phi_direction (d_feat x 3*N_mov) directional Hessian.
+     */
+    static void computeDirectionalHessian(
+        const Coord& x, const AtomsConfiguration& conf_info,
+        const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction);
 };
 
 }  // namespace gpr
