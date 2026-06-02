@@ -4,8 +4,6 @@ Invoked as a Snakemake `script:` -- expects snakemake.input (list of JSON
 paths), snakemake.output.csv, snakemake.output.md, snakemake.params.baseline.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from statistics import mean, stdev
