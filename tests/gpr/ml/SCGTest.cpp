@@ -775,7 +775,7 @@ TEST_F(SCGTest, assembleExactHessianMatchesFiniteDifferenceOfGradient)
     }
 }
 
-TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesMapShiftMetric)
+TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesPredictedMapShiftNorm)
 {
     ScgFixtureData data;
     setupScgFixture(data);
@@ -793,8 +793,10 @@ TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesMapShiftMetric)
     U << 2.0, 0.7, -0.2,
         0.0, 1.5, 0.4,
         0.0, 0.0, 1.1;
-    const Eigen::VectorXd expected_shift =
+    const Eigen::VectorXd decrement =
         U.transpose().triangularView<Eigen::Lower>().solve(gradient);
+    const Eigen::VectorXd expected_shift =
+        U.triangularView<Eigen::Upper>().solve(decrement);
     const double expected_norm = expected_shift.norm();
 
     data.model.setObjectiveStationarityHessianCholForTesting(U);
