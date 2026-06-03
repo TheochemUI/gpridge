@@ -449,7 +449,6 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
     bool serial_per_rank)
 {
-    ++training_covariance_assemblies_for_testing_;
     Index_t n = (Index_t)x.rows();
     Eigen::VectorXd uDdim;  // unique derivatives' dimensions
     EigenMatrix Ktemp;

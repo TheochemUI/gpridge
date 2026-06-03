@@ -272,15 +272,6 @@ public:
     {
         return training_geometry_apply_calls_for_testing_;
     }
-    void resetTrainingCovarianceAssemblyCallsForTesting() const noexcept
-    {
-        training_covariance_assemblies_for_testing_ = 0;
-    }
-    [[nodiscard]] std::size_t trainingCovarianceAssemblyCallsForTesting()
-        const noexcept
-    {
-        return training_covariance_assemblies_for_testing_;
-    }
 
     /// Compute the cached objective-stationarity skip predicate:
     /// ||H^{-1} g_new||, where H is an observed-information Hessian at
@@ -1777,7 +1768,6 @@ private:
         const Eigen::VectorXd& theta_reference);
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
-    mutable std::size_t training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
     // Warm-start cache for the INLA mode quasi-Newton loop. Saved at the
     // exit of a successful computeInlaPosteriorMode and reused as the
