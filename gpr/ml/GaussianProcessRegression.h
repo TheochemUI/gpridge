@@ -911,11 +911,11 @@ public:
     }
     [[nodiscard]] double hssvdObjectiveTraceInvNoiseForTesting() const noexcept
     {
-        return hssvd_trace_inv_noise_;
+        return hssvd_objective_trace_inv_noise_;
     }
     [[nodiscard]] bool hssvdObjectiveUsesDirectInverseForTesting() const noexcept
     {
-        return hssvd_trace_direct_inverse_;
+        return hssvd_objective_trace_direct_inverse_;
     }
     [[nodiscard]] Eigen::Index hssvdDualForceWeightRowsForTesting()
         const noexcept
@@ -1834,6 +1834,8 @@ private:
     Eigen::VectorXd hssvd_objective_alpha_;
     EigenMatrix hssvd_objective_trace_basis_;
     EigenMatrix hssvd_objective_trace_weighted_basis_;
+    double hssvd_objective_trace_inv_noise_ = 0.0;
+    bool hssvd_objective_trace_direct_inverse_ = false;
     bool hssvd_objective_basis_valid_ = false;
     const EigenMatrix* hssvd_trace_basis_ = nullptr;
     const EigenMatrix* hssvd_trace_weighted_basis_ = nullptr;

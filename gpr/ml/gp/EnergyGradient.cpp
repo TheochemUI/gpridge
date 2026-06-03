@@ -339,6 +339,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     setParameters(w);
     hssvd_objective_basis_valid_ = false;
     hssvd_objective_alpha_.resize(0);
+    hssvd_objective_trace_basis_.resize(0, 0);
+    hssvd_objective_trace_weighted_basis_.resize(0, 0);
+    hssvd_objective_trace_inv_noise_ = 0.0;
+    hssvd_objective_trace_direct_inverse_ = false;
     hssvd_trace_basis_ = nullptr;
     hssvd_trace_weighted_basis_ = nullptr;
     hssvd_trace_inv_noise_ = 0.0;
@@ -413,32 +417,55 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         !use_correction_ && C.rows() == C.cols() &&
         C.rows() == y.size()) {
-        if (lik_gaussian != nullptr && lik_gaussian->getSigma2() > 0.0) {
+        const double total_sigma2 =
+            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
+            jitter_sigma2;
+        if (total_sigma2 > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
-            EigenMatrix noisy_cov = C;
+            EigenMatrix kernel = C;
+            kernel.diagonal().array() -= total_sigma2;
+            kernel = 0.5 * (kernel + kernel.transpose().eval());
 
-            Eigen::SelfAdjointEigenSolver<EigenMatrix> es(
-                0.5 * (noisy_cov + noisy_cov.transpose().eval()));
-            if (es.info() == Eigen::Success && es.eigenvalues().size() > 0 &&
-                es.eigenvalues().minCoeff() > 0.0) {
-                const Eigen::ArrayXd evals = es.eigenvalues().array();
-                const EigenMatrix& Q = es.eigenvectors();
-                const EigenMatrix Qinv =
-                    Q * evals.inverse().matrix().asDiagonal();
+            StableBasisND objective_basis;
+            const char* hssvd_objective_driver = "eigen";
+            if (hssvd_dual_lapack_rrr_ &&
+                objective_basis.factorizeKernelLapackRrr(
+                    kernel, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0,
+                    hssvd_dual_chop_tol_)) {
+                hssvd_objective_driver =
+                    objective_basis.usedLapackRrrValueRange()
+                        ? "lapack_rrr_range"
+                        : "lapack_rrr";
+            } else {
+                objective_basis.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
+                                                /*sv_abs_tol=*/0.0,
+                                                hssvd_dual_chop_tol_);
+            }
+            if (objective_basis.rank() > 0 &&
+                objective_basis.numObs() == y.size()) {
+                const EigenMatrix& Q = objective_basis.leftSingularVectors();
+                const Eigen::ArrayXd s2 =
+                    objective_basis.singularValues().array().square();
+                const Eigen::VectorXd shrink =
+                    (s2 / (s2 + total_sigma2)).matrix();
+                const EigenMatrix Qshrink = Q * shrink.asDiagonal();
                 const bool permuted_factor_layout =
                     hasTrainingPermutation() &&
                     static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
                         y.size();
                 const Eigen::VectorXd y_factor =
                     permuted_factor_layout ? permuteTrainingVector(y) : y;
-                const Eigen::VectorXd alpha_factor =
-                    Qinv * (Q.transpose() * y_factor);
+                const StableBasisPosteriorWeights weights =
+                    objective_basis.noisyPosteriorWeights(y_factor,
+                                                          total_sigma2);
+                const Eigen::VectorXd& alpha_factor = weights.alpha;
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
                         ? gpr::unpermuteVector(alpha_factor,
                                                training_permutation_)
                         : alpha_factor;
-                const double logdet = evals.log().sum();
+                const double logdet =
+                    objective_basis.logDetNoisy(total_sigma2);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
                     hssvd_objective_trace_basis_ =
@@ -447,10 +474,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                             : Q;
                     hssvd_objective_trace_weighted_basis_ =
                         permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Qinv,
+                            ? gpr::unpermuteMatrixRows(Qshrink,
                                                        training_permutation_)
-                            : Qinv;
+                            : Qshrink;
                     hssvd_objective_alpha_ = alpha;
+                    hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
+                    hssvd_objective_trace_direct_inverse_ = false;
                     hssvd_objective_basis_valid_ = true;
                     C.resize(0, 0);
                     L.resize(0, 0);
@@ -488,7 +517,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                     << covariance_seconds << "s hssvd="
                                     << hssvd_seconds << "s posterior=0s"
                                     << " rank=" << Q.cols() << " cond=1"
-                                    << " dual_driver=noisy_eigen"
+                                    << " dual_driver="
+                                    << hssvd_objective_driver
                                     << "\n";
                         }
                     }
@@ -665,8 +695,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         hssvd_trace_basis_ = &hssvd_objective_trace_basis_;
         hssvd_trace_weighted_basis_ =
             &hssvd_objective_trace_weighted_basis_;
-        hssvd_trace_inv_noise_ = 0.0;
-        hssvd_trace_direct_inverse_ = true;
+        hssvd_trace_inv_noise_ = hssvd_objective_trace_inv_noise_;
+        hssvd_trace_direct_inverse_ =
+            hssvd_objective_trace_direct_inverse_;
     } else {
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
