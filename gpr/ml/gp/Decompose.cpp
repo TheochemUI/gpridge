@@ -481,7 +481,9 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     L.resize(0, 0);
     b.resize(0);
     incremental_cholesky_cache_valid_ = false;
+#ifdef GPR_LINALG_SCALAPACK
     training_cholesky_is_distributed_ = false;
+#endif
     is_training_cov_matrix_evaluated = false;
 
     refreshPosteriorWeights(energy_and_gradient);
