@@ -48,6 +48,19 @@ def test_hssvd_diagnostic_does_not_refactorize_cholesky_objective():
     assert "hssvd_basis_.numObs()" in diagnostic_body
 
 
+def test_hssvd_condition_number_uses_cached_orthogonal_invariant():
+    stable_basis = (ROOT / "gpr/ml/gp/StableBasis.cpp").read_text()
+
+    start = stable_basis.index("double StableBasisND::conditionNumber() const")
+    end = stable_basis.index(
+        "\n}\n\nEigen::MatrixXd StableBasisND::reconstructKernel", start
+    )
+    body = stable_basis[start:end]
+
+    assert "BDCSVD" not in body
+    assert "condition_number_" in body
+
+
 def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     config = (
         ROOT / "bench/elja/examples/d016_hssvd_maplbfgs/config.yaml"
