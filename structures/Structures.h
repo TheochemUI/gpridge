@@ -700,7 +700,7 @@ struct AtomsConfiguration {
         pairtype;  //!< Pairtype indices for pairs of  atomtypes (n_at x n_at).
                    //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1.
                    //!< Inactive pairtypes are given index -1.
-    Index_t n_pt;  //!< Number of active pairtypes
+    Index_t n_pt = 0;  //!< Number of active pairtypes
 
     /**
      * @brief Extract data from a 5-column \e field.
@@ -739,6 +739,8 @@ struct AtomsConfiguration {
         positions.resize(0, 0);
         is_frozen.resize(0, 0);
         id.resize(0, 0);
+        atomicNrs.resize(0, 0);
+        type.resize(0, 0);
         atoms_froz_active.clear();
         atoms_froz_inactive.clear();
         atoms_mov.clear();
@@ -760,6 +762,8 @@ struct AtomsConfiguration {
         positions = other.positions;
         is_frozen = other.is_frozen;
         id = other.id;
+        atomicNrs = other.atomicNrs;
+        type = other.type;
         atoms_froz_active = other.atoms_froz_active;
         atoms_froz_inactive = other.atoms_froz_inactive;
         atoms_mov = other.atoms_mov;
