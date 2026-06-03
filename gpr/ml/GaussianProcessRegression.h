@@ -653,6 +653,10 @@ public:
     {
         disable_output_normalization_ = d;
     }
+    [[nodiscard]] bool getDisableOutputNormalization() const noexcept
+    {
+        return disable_output_normalization_;
+    }
 
     void setLogTrainingGeometry(bool enabled) noexcept
     {
