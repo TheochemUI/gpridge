@@ -31,6 +31,17 @@
 
 namespace gpr {
 
+namespace {
+template <typename DerivedA, typename DerivedB>
+bool exactEigenArrayMatch(const Eigen::MatrixBase<DerivedA>& a,
+                          const Eigen::MatrixBase<DerivedB>& b)
+{
+    if (a.rows() != b.rows() || a.cols() != b.cols()) return false;
+    if (a.size() == 0) return true;
+    return (a - b).cwiseAbs().maxCoeff() == 0.0;
+}
+}  // namespace
+
 void GaussianProcessRegression::clearHssvdBasisState()
 {
     hssvd_basis_valid_ = false;
@@ -47,6 +58,11 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_append_x_ind_.resize(0);
     hssvd_append_signature_.resize(0);
     hssvd_append_state_valid_ = false;
+    hssvd_full_data_cache_x_.resize(0, 0);
+    hssvd_full_data_cache_x_ind_.resize(0);
+    hssvd_full_data_cache_y_.resize(0);
+    hssvd_full_data_cache_signature_.resize(0);
+    hssvd_full_data_cache_valid_ = false;
     hssvd_objective_basis_valid_ = false;
     hssvd_objective_alpha_.resize(0);
     hssvd_objective_trace_basis_.resize(0, 0);
@@ -67,6 +83,34 @@ void GaussianProcessRegression::updateStableBasisAppendState(
     hssvd_append_x_ind_ = x_ind;
     hssvd_append_signature_ = signature;
     hssvd_append_state_valid_ = true;
+}
+
+bool GaussianProcessRegression::hssvdFullDataCacheMatches(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& signature,
+    bool include_targets) const
+{
+    if (!hssvd_full_data_cache_valid_ || !hssvd_basis_valid_ ||
+        !hssvd_dual_kernel_)
+        return false;
+    if (!exactEigenArrayMatch(hssvd_full_data_cache_x_, x)) return false;
+    if (!exactEigenArrayMatch(hssvd_full_data_cache_x_ind_, x_ind))
+        return false;
+    if (!exactEigenArrayMatch(hssvd_full_data_cache_signature_, signature))
+        return false;
+    return !include_targets ||
+           exactEigenArrayMatch(hssvd_full_data_cache_y_, y);
+}
+
+void GaussianProcessRegression::updateHssvdFullDataCache(
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& signature)
+{
+    hssvd_full_data_cache_x_ = x;
+    hssvd_full_data_cache_x_ind_ = x_ind;
+    hssvd_full_data_cache_y_ = y;
+    hssvd_full_data_cache_signature_ = signature;
+    hssvd_full_data_cache_valid_ = true;
 }
 
 bool GaussianProcessRegression::tryUpdateStableBasisAppend(
@@ -309,6 +353,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
     const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
+        ++hssvd_full_factorizations_for_testing_;
         hssvd_basis_.factorizeKernelRandomized(
             kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
             /*sv_rtol=*/1e-13, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
@@ -317,10 +362,12 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                hssvd_basis_.factorizeKernelLapackRrr(
                    kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
                    hssvd_dual_chop_tol_)) {
+        ++hssvd_full_factorizations_for_testing_;
         hssvd_dual_driver =
             hssvd_basis_.usedLapackRrrValueRange() ? "lapack_rrr_range"
                                                    : "lapack_rrr";
     } else {
+        ++hssvd_full_factorizations_for_testing_;
         hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
                                      hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
     }
@@ -442,6 +489,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                 << " sv_abs_tol=" << hssvd_sv_abs_tol
                 << " sketch=" << hssvd_initial_sketch << ".\n";
     }
+    ++hssvd_full_factorizations_for_testing_;
     hssvd_basis_.factorizeGPCartesianAffine(
         U, eps, /*alpha=*/1.0, magn, hssvd_max_degree, jac_tangent, jac_normal,
         /*component_major=*/true, /*sv_rtol=*/1e-13,
@@ -468,6 +516,45 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
         return false;
 
     prepareTrainingPermutation(R_indices);
+    const Eigen::VectorXd hssvd_signature = incrementalCholeskySignature();
+    const bool basis_cache_matches = hssvdFullDataCacheMatches(
+        R_matrix, R_indices, energy_and_gradient, hssvd_signature,
+        /*include_targets=*/false);
+    const bool posterior_cache_matches = basis_cache_matches &&
+                                         hssvdFullDataCacheMatches(
+                                             R_matrix, R_indices,
+                                             energy_and_gradient,
+                                             hssvd_signature,
+                                             /*include_targets=*/true);
+    const bool posterior_weights_valid =
+        hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
+        hssvd_p_.size() == hssvd_basis_.rank() &&
+        (!hssvd_dual_kernel_ ||
+         hssvd_dual_predict_weights_.size() == hssvd_basis_.numObs());
+    if (posterior_cache_matches && posterior_weights_valid) return true;
+
+    if (basis_cache_matches) {
+#ifdef GPR_LINALG_SCALAPACK
+        auto& st = linalg::ScalapackState::instance();
+        st.invalidate_L();
+        st.invalidate_inv();
+#endif
+        C.resize(0, 0);
+        L.resize(0, 0);
+        b.resize(0);
+        incremental_cholesky_cache_valid_ = false;
+#ifdef GPR_LINALG_SCALAPACK
+        training_cholesky_is_distributed_ = false;
+#endif
+        is_training_cov_matrix_evaluated = false;
+
+        refreshPosteriorWeights(energy_and_gradient);
+        updateHssvdFullDataCache(R_matrix, R_indices, energy_and_gradient,
+                                 hssvd_signature);
+        return hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
+               hssvd_p_.size() == hssvd_basis_.rank();
+    }
+
     if (!factorizeStableBasisFromTraining(R_matrix, R_indices)) return false;
     if (!hssvd_dual_kernel_) return false;
     maybeDiagnoseHssvd();
@@ -487,6 +574,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     is_training_cov_matrix_evaluated = false;
 
     refreshPosteriorWeights(energy_and_gradient);
+    updateHssvdFullDataCache(R_matrix, R_indices, energy_and_gradient,
+                             hssvd_signature);
     return hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
            hssvd_p_.size() == hssvd_basis_.rank();
 }

@@ -895,6 +895,15 @@ public:
     {
         return hssvd_append_updates_for_testing_;
     }
+    void resetHssvdFactorizationCountersForTesting() const noexcept
+    {
+        hssvd_full_factorizations_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t hssvdFullFactorizationsForTesting()
+        const noexcept
+    {
+        return hssvd_full_factorizations_for_testing_;
+    }
     [[nodiscard]] Eigen::Index hssvdBasisObservationCountForTesting()
         const noexcept
     {
@@ -1887,6 +1896,12 @@ private:
     Eigen::VectorXd hssvd_append_signature_;
     bool hssvd_append_state_valid_ = false;
     mutable std::size_t hssvd_append_updates_for_testing_ = 0;
+    mutable std::size_t hssvd_full_factorizations_for_testing_ = 0;
+    EigenMatrix hssvd_full_data_cache_x_;
+    Eigen::VectorXd hssvd_full_data_cache_x_ind_;
+    Eigen::VectorXd hssvd_full_data_cache_y_;
+    Eigen::VectorXd hssvd_full_data_cache_signature_;
+    bool hssvd_full_data_cache_valid_ = false;
     // Cancellation-free HS-SVD prediction of energy + Cartesian forces at the
     // query geometries in image1, using hssvd_basis_/hssvd_p_/standardization.
     void predictPotentialHssvd(Observation& image1);
@@ -1943,6 +1958,14 @@ private:
     void updateStableBasisAppendState(const EigenMatrix& x,
                                       const Eigen::VectorXd& x_ind,
                                       const Eigen::VectorXd& signature);
+    [[nodiscard]] bool hssvdFullDataCacheMatches(
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, const Eigen::VectorXd& signature,
+        bool include_targets) const;
+    void updateHssvdFullDataCache(const EigenMatrix& x,
+                                  const Eigen::VectorXd& x_ind,
+                                  const Eigen::VectorXd& y,
+                                  const Eigen::VectorXd& signature);
     void clearHssvdBasisState();
     // One-shot (per process) diagnostic: when use_hssvd_backend_, print the
     // conditioning of the stable basis owned by the active HS-SVD posterior.
