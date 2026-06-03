@@ -530,6 +530,11 @@ selectRejectedProposalAcquisitionTarget(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const gpr::Observation& training_obs, int current_idx);
 
+[[nodiscard]] int findRestorableObservationRow(const gpr::Observation& obs,
+                                               const Image& image);
+
+bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
+
 struct GlobalLBFGSOptions {
     int memory = 20;
     double inverse_curvature = 0.01;

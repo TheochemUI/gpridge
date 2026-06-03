@@ -994,6 +994,53 @@ TEST(GPNEBTest,
     EXPECT_TRUE(target.positions.isApprox(expected));
 }
 
+TEST(GPNEBTest, RestoreObservedImageIfPresentInstallsExactEnergyAndGradient)
+{
+    gpr::Observation training;
+    Eigen::VectorXd positions(2);
+    Eigen::VectorXd gradient(2);
+    positions << 1.0, 2.0;
+    gradient << -0.25, 0.75;
+    gpr::neb::detail::appendObservationRow(training, positions, 4.5,
+                                           gradient);
+
+    gpr::neb::Image image;
+    image.positions = positions;
+    image.energy = -10.0;
+    image.gradient = Eigen::VectorXd::Zero(2);
+    image.evaluated = false;
+
+    EXPECT_TRUE(
+        gpr::neb::detail::restoreObservedImageIfPresent(training, image));
+    EXPECT_TRUE(image.evaluated);
+    EXPECT_DOUBLE_EQ(image.energy, 4.5);
+    EXPECT_TRUE(image.gradient.isApprox(gradient));
+}
+
+TEST(GPNEBTest, RestoreObservedImageIfPresentRejectsGradientShapeMismatch)
+{
+    gpr::Observation training;
+    training.R.resize(1, 2);
+    training.E.resize(1, 1);
+    training.G.resize(1, 1);
+    training.R << 1.0, 2.0;
+    training.E << 4.5;
+    training.G << -0.25;
+
+    gpr::neb::Image image;
+    image.positions = Eigen::VectorXd::Zero(2);
+    image.positions << 1.0, 2.0;
+    image.energy = -10.0;
+    image.gradient = Eigen::VectorXd::Zero(2);
+    image.evaluated = false;
+
+    EXPECT_FALSE(
+        gpr::neb::detail::restoreObservedImageIfPresent(training, image));
+    EXPECT_FALSE(image.evaluated);
+    EXPECT_DOUBLE_EQ(image.energy, -10.0);
+    EXPECT_TRUE(image.gradient.isApprox(Eigen::VectorXd::Zero(2)));
+}
+
 TEST(GPNEBTest, OieOracleTargetPrefersActiveClimbingImageBeforeVariance)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
