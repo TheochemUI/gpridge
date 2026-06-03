@@ -31,69 +31,6 @@
 
 namespace gpr {
 
-namespace {
-
-bool assembleHssvdDualKernelFromDescriptors(
-    const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jac,
-    const double magn, const bool component_major, EigenMatrix& kernel)
-{
-    const Eigen::Index n = qtil.rows();
-    const Eigen::Index dfeat = qtil.cols();
-    if (n <= 0 || dfeat <= 0 ||
-        jac.size() != static_cast<std::size_t>(n) || !std::isfinite(magn) ||
-        magn < 0.0) {
-        return false;
-    }
-    const Eigen::Index cdim = jac.front().cols();
-    if (cdim <= 0 ||
-        n > std::numeric_limits<Eigen::Index>::max() / (cdim + 1)) {
-        return false;
-    }
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const Eigen::MatrixXd& Ji = jac[static_cast<std::size_t>(i)];
-        if (Ji.rows() != dfeat || Ji.cols() != cdim || !Ji.allFinite()) {
-            return false;
-        }
-    }
-    if (!qtil.allFinite()) return false;
-
-    const Eigen::Index nobs = n * (cdim + 1);
-    kernel.resize(nobs, nobs);
-    kernel.setZero();
-    auto grad_row = [&](const Eigen::Index i, const Eigen::Index c) {
-        return component_major ? n + c * n + i : n + i * cdim + c;
-    };
-
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const Eigen::MatrixXd& Ji = jac[static_cast<std::size_t>(i)];
-        for (Eigen::Index j = 0; j < n; ++j) {
-            const Eigen::MatrixXd& Jj = jac[static_cast<std::size_t>(j)];
-            const Eigen::RowVectorXd dq = qtil.row(i) - qtil.row(j);
-            const double kij = magn * std::exp(-dq.squaredNorm());
-            const Eigen::RowVectorXd proj_i = dq * Ji;
-            const Eigen::RowVectorXd proj_j = dq * Jj;
-            const Eigen::MatrixXd gram = Ji.transpose() * Jj;
-
-            kernel(i, j) = kij;
-            for (Eigen::Index ci = 0; ci < cdim; ++ci) {
-                const Eigen::Index ri = grad_row(i, ci);
-                kernel(ri, j) = -2.0 * proj_i(ci) * kij;
-                for (Eigen::Index cj = 0; cj < cdim; ++cj) {
-                    const Eigen::Index rj = grad_row(j, cj);
-                    if (ci == 0) kernel(i, rj) = 2.0 * proj_j(cj) * kij;
-                    kernel(ri, rj) =
-                        (2.0 * gram(ci, cj) -
-                         4.0 * proj_i(ci) * proj_j(cj)) *
-                        kij;
-                }
-            }
-        }
-    }
-    return kernel.allFinite();
-}
-
-}  // namespace
-
 void GaussianProcessRegression::clearHssvdBasisState()
 {
     hssvd_basis_valid_ = false;
@@ -356,22 +293,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 
     clearHssvdBasisState();
     EigenMatrix kernel;
-    const bool direct_kernel_ready = assembleHssvdDualKernelFromDescriptors(
-        Q, jac, magn, /*component_major=*/true, kernel);
-    if (direct_kernel_ready) {
-        detail::addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
-                                           kernel);
-        if (report_level >= 2) {
-            log_man
-                << "HS-SVD stable basis: dual kernel assembled from "
-                   "standardized descriptors.\n";
-        }
-    } else {
-        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                         /*serial_per_rank=*/true);
-        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-            kernel.diagonal().array() -= lik_gaussian->getSigma2();
-    }
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+        kernel.diagonal().array() -= lik_gaussian->getSigma2();
     const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
         hssvd_basis_.factorizeKernelRandomized(
