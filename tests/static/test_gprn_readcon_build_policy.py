@@ -57,3 +57,13 @@ def test_gprn_integration_smoke_does_not_skip_no_readcon_binaries():
 
     assert "requires -Duse_readcon=true" not in smoke
     assert "built without readcon support" not in smoke
+
+
+def test_metatomic_vesin_fallback_exports_runtime_path():
+    rgpot_meson = (ROOT / "subprojects/rgpot/meson.build").read_text()
+    vesin_block = rgpot_meson.split(
+        "    # vesin neighbor list library", 1
+    )[1].split("    _args += ['-DRGPOT_HAS_METATOMIC=TRUE']", 1)[0]
+
+    assert "_vesin_libdir" in vesin_block
+    assert "'-Wl,-rpath,' + _vesin_libdir" in vesin_block
