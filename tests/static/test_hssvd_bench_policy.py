@@ -61,6 +61,23 @@ def test_hssvd_condition_number_uses_cached_orthogonal_invariant():
     assert "condition_number_" in body
 
 
+def test_hssvd_refresh_distributed_flag_is_scalapack_guarded():
+    decompose = (ROOT / "gpr/ml/gp/Decompose.cpp").read_text()
+    refresh_start = decompose.index(
+        "bool GaussianProcessRegression::refreshFullDataPosteriorHssvd"
+    )
+    refresh_end = decompose.index(
+        "void GaussianProcessRegression::predictPotentialHssvd"
+    )
+    refresh_body = decompose[refresh_start:refresh_end]
+
+    assert (
+        "#ifdef GPR_LINALG_SCALAPACK\n"
+        "    training_cholesky_is_distributed_ = false;\n"
+        "#endif"
+    ) in refresh_body
+
+
 def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     config = (
         ROOT / "bench/elja/examples/d016_hssvd_maplbfgs/config.yaml"

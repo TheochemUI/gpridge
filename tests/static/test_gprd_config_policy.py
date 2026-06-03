@@ -196,10 +196,12 @@ def test_dimer_imspe_history_has_no_unused_emd_novelty_constant():
     dimer_h = (ROOT / "gpr/AtomicDimer.h").read_text()
     ocineb_h = (ROOT / "gpr/neb/OCINEBController.h").read_text()
     ocineb_cpp = (ROOT / "gpr/neb/OCINEBController.cpp").read_text()
+    py_core = (ROOT / "python/gpr_optim/_core.cpp").read_text()
 
     assert "imspe_emd_novelty_threshold" not in dimer_h
     assert "dimer_imspe_emd_novelty" not in ocineb_h
     assert "dimer_imspe_emd_novelty" not in ocineb_cpp
+    assert "dimer_imspe_emd_novelty" not in py_core
     assert "emd_dedup_threshold_" in dimer_h
 
 
