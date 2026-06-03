@@ -253,6 +253,7 @@ void AtomicDimer::clear()
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;
     consecutive_uninformative_rotations_ = 0;
+    convergence_certificate_refresh_pending_ = false;
     fixed_theta_refresh_calls_ = 0;
     imspe_admitted_near_duplicate_observations_ = 0;
     all_obs_revision_ = 0;
@@ -277,6 +278,8 @@ void AtomicDimer::refreshGPRModelFixedTheta()
     if (gpr_model == nullptr || all_obs.R.rows() == 0) return;
     const auto start = std::chrono::steady_clock::now();
     gpr_model->updateModelWithFullData(all_obs);
+    markGPRModelOptimizedForObservedData();
+    convergence_certificate_refresh_pending_ = false;
     ++fixed_theta_refresh_calls_;
     if (!profile_phase_timing_) return;
 
@@ -306,6 +309,32 @@ bool AtomicDimer::refreshGPRModelFixedThetaIfObjectiveStationary()
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
             .count();
     return true;
+}
+
+void AtomicDimer::updateGPRModelForObservedData(
+    bool reinitialize_hyperparameters)
+{
+    if (hasOptimizedCurrentObservedData()) {
+        if (profile_phase_timing_)
+            log_man << "GP optimize skipped: observation data unchanged.\n";
+        return;
+    }
+
+    if (convergence_certificate_refresh_pending_ &&
+        !reinitialize_hyperparameters) {
+        log_man << "Certificate fixed-theta refresh: updating posterior "
+                   "without MAP refit.\n";
+        refreshGPRModelFixedTheta();
+        return;
+    }
+
+    convergence_certificate_refresh_pending_ = false;
+    gpr_model->setHyperparameters(all_obs, atoms_config,
+                                  reinitialize_hyperparameters,
+                                  reinitialize_hyperparameters,
+                                  reinitialize_hyperparameters);
+    if (!refreshGPRModelFixedThetaIfObjectiveStationary())
+        optimizeGPRModel();
 }
 
 void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
@@ -1887,6 +1916,7 @@ void AtomicDimer::appendConvergenceCertificateObservation(
 
     all_obs.append(obs);
     markObservedDataChanged();
+    convergence_certificate_refresh_pending_ = true;
     recordImspeQueryHistory(obs.R);
     consecutive_degenerate_probes_ = 0;
     log_man << "Final convergence certificate: appended true midpoint "
@@ -2094,15 +2124,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             atoms_config.n_pt > gpr_model->getSexpAtCovarianceFunction()
                                     .getLengthScaleRef()
                                     .cols();
-        if (!hasOptimizedCurrentObservedData()) {
-            gpr_model->setHyperparameters(
-                all_obs, atoms_config, reinitialize_hyperparameters,
-                reinitialize_hyperparameters, reinitialize_hyperparameters);
-            if (!refreshGPRModelFixedThetaIfObjectiveStationary())
-                optimizeGPRModel();
-        } else if (profile_phase_timing_) {
-            log_man << "GP optimize skipped: observation data unchanged.\n";
-        }
+        updateGPRModelForObservedData(reinitialize_hyperparameters);
 
         if (divisor_stop_criteria_gpr > 0) {
             stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /

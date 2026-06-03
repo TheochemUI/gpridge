@@ -397,9 +397,19 @@ void AtomicDimerTest::optimizeGPRModelForTest()
     dimer.optimizeGPRModel();
 }
 
+void AtomicDimerTest::updateGPRModelForObservedDataForTest(bool reinitialize)
+{
+    dimer.updateGPRModelForObservedData(reinitialize);
+}
+
 gpr::Index_t AtomicDimerTest::gpOptimizeCallsForTest() const
 {
     return dimer.gp_optimize_calls_;
+}
+
+gpr::Index_t AtomicDimerTest::fixedThetaRefreshCallsForTest() const
+{
+    return dimer.fixed_theta_refresh_calls_;
 }
 
 void AtomicDimerTest::appendConvergenceCertificateObservationForTest(
@@ -569,6 +579,13 @@ TEST_F(AtomicDimerTest,
     EXPECT_TRUE(convergenceCertificateRefreshPendingForTest())
         << "An EMD-near convergence certificate is a posterior correction at "
            "the current MAP theta, not a new hyperparameter-discovery point.";
+
+    updateGPRModelForObservedDataForTest(false);
+
+    EXPECT_TRUE(hasOptimizedCurrentObservedDataForTest());
+    EXPECT_FALSE(convergenceCertificateRefreshPendingForTest());
+    EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1));
+    EXPECT_EQ(fixedThetaRefreshCallsForTest(), static_cast<gpr::Index_t>(1));
 }
 
 TEST_F(AtomicDimerTest, MutableObservationAccessInvalidatesOptimizeGuard)
