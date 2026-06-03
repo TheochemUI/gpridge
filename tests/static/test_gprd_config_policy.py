@@ -114,6 +114,12 @@ def test_gprd_cli_wires_phase_timing_profile_flag():
     assert "--profile-dimer-times" in main_cpp
     assert "profile_dimer_times" in main_cpp
     assert "dimer.setProfileDimerTimes(true)" in main_cpp
+    assert "--profile-energy-split" in main_cpp
+    assert "--profile-gradient-split" in main_cpp
+    assert "profile_energy_split" in main_cpp
+    assert "profile_gradient_split" in main_cpp
+    assert "gp->setProfileEnergySplit(true)" in main_cpp
+    assert "gp->setProfileGradientSplit(true)" in main_cpp
 
 
 def test_gprd_hssvd_auto_keeps_structural_image1_unless_explicit():
