@@ -28,7 +28,7 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_scg_hssvd_rrr= | screened | 0/3/0/3 |  |  |  |  | Does not reach the np=1 d016 parity envelope for the MAP-LBFGS HS-SVD record. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | retained | 0/3/0/3 |  |  |  |  | Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | 0/3/0/3 |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 9.855 | 25.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 7.134 | 25.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_nm= | dominated | 3/0/0/3 | 16.006 | 25.0 | 26.0 | -7.18349 | Reaches the np=1 d016 parity envelope with the same force-call count and endpoint as the pre-EMD record, but does not reduce wall time. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_preemd= | screened | 0/3/0/3 |  |  |  |  | Default dual eigensolver preserves HS-SVD conditioning but misses the np=1 d016 parity envelope under the MAP-LBFGS fixture. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_struct_imspe= | screened | 0/3/0/3 |  |  |  |  | Valid IMSPE admission probe; rejected by parity guard on np=1 d016. |
