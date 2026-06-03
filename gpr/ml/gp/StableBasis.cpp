@@ -536,7 +536,8 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
 
 bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
                                              double sv_rtol, double sv_abs_tol,
-                                             double sv_chop_tol)
+                                             double sv_chop_tol,
+                                             bool allow_value_range)
 {
     lapack_rrr_value_range_used_ = false;
     dim_ = 0;
@@ -566,7 +567,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     // the active cutoff here, so vl=sv_abs_tol^2 removes exactly the same tail
     // as the full-spectrum path. standardChop needs the tail shape and keeps
     // the full-spectrum driver.
-    if (sv_chop_tol <= 0.0 && sv_abs_tol > 0.0) {
+    if (allow_value_range && sv_chop_tol <= 0.0 && sv_abs_tol > 0.0) {
         const double upper_eval = symmetricEigenUpperBound(sym);
         const double upper_singular =
             std::sqrt(std::max(0.0, upper_eval));

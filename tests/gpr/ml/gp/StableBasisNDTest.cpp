@@ -1120,9 +1120,15 @@ TEST_CASE("StableBasisND: LAPACK RRR uses value range for noise-damped tail",
     gpr::StableBasisND exact;
     exact.factorizeKernel(K, /*sv_rtol=*/1.0e-12, sv_abs_tol);
 
+    gpr::StableBasisND rrr_default;
+    REQUIRE(rrr_default.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-12,
+                                                 sv_abs_tol));
+    CHECK_FALSE(rrr_default.usedLapackRrrValueRangeForTesting());
+
     gpr::StableBasisND rrr;
     REQUIRE(rrr.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-12,
-                                         sv_abs_tol));
+                                         sv_abs_tol, /*sv_chop_tol=*/0.0,
+                                         /*allow_value_range=*/true));
 
     CHECK(rrr.usedLapackRrrValueRangeForTesting());
     CHECK(rrr.rank() == exact.rank());
