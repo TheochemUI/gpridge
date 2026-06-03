@@ -69,6 +69,43 @@ TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
     EXPECT_EQ(frozen_types[1], 8);
 }
 
+TEST(ReadConLoaderTest, AtomsConfigurationCopyAndClearOwnTopLevelTypeMetadata)
+{
+    gpr::AtomsConfiguration atoms_config;
+    atoms_config.positions.resize(1, 6);
+    atoms_config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
+    atoms_config.is_frozen.resize(1, 2);
+    atoms_config.is_frozen << MOVING_ATOM, MOVING_ATOM;
+    atoms_config.id.resize(1, 2);
+    atoms_config.id << 17, 18;
+    atoms_config.atomicNrs.resize(1, 2);
+    atoms_config.atomicNrs << 6, 1;
+    atoms_config.type.resize(1, 2);
+    atoms_config.type << 0, 1;
+    atoms_config.atoms_mov.resize(2);
+    atoms_config.pairtype.resize(2, 2);
+    atoms_config.pairtype << 0, 1, 1, 2;
+    atoms_config.n_pt = 3;
+
+    gpr::AtomsConfiguration copied;
+    copied.copy(atoms_config);
+
+    ASSERT_EQ(copied.atomicNrs.rows(), 1);
+    ASSERT_EQ(copied.atomicNrs.cols(), 2);
+    EXPECT_EQ(copied.atomicNrs(0, 0), 6);
+    EXPECT_EQ(copied.atomicNrs(0, 1), 1);
+    ASSERT_EQ(copied.type.rows(), 1);
+    ASSERT_EQ(copied.type.cols(), 2);
+    EXPECT_EQ(copied.type(0, 0), 0);
+    EXPECT_EQ(copied.type(0, 1), 1);
+
+    atoms_config.clear();
+
+    EXPECT_EQ(atoms_config.atomicNrs.size(), 0);
+    EXPECT_EQ(atoms_config.type.size(), 0);
+    EXPECT_EQ(atoms_config.n_pt, 0);
+}
+
 TEST(ReadConLoaderTest, CellLengthsAndAnglesExpandToFullMatrix)
 {
     gpr::InputParameters parameters;
