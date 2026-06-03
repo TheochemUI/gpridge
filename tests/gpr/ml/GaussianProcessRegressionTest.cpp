@@ -793,6 +793,80 @@ TEST_F(GaussianProcessRegressionTest,
                 1.0e-12);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       HssvdFullDataRefreshReusesIdenticalPosterior)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->resetHssvdFactorizationCountersForTesting();
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    const std::size_t first_factorizations =
+        this->hssvdFullFactorizationsForTesting();
+    ASSERT_EQ(first_factorizations, 1u);
+
+    gpr::Observation first_query;
+    first_query.R = R2;
+    this->calculatePotentialDispatched(first_query);
+    ASSERT_EQ(first_query.E.cols(), R2.rows());
+    ASSERT_EQ(first_query.G.rows(), R2.rows());
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(),
+              first_factorizations);
+
+    gpr::Observation second_query;
+    second_query.R = R2;
+    this->calculatePotentialDispatched(second_query);
+    EXPECT_NEAR((second_query.E - first_query.E).norm(), 0.0, 1.0e-14);
+    EXPECT_NEAR((second_query.G - first_query.G).norm(), 0.0, 1.0e-14);
+}
+
 TEST_F(GaussianProcessRegressionTest, HssvdDualPredictionMatchesDenseSexpat)
 {
     gpr::InputParameters params;
