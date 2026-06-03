@@ -250,7 +250,8 @@ trials: 2
     )
 
     org = out_org.read_text()
-    csv_text = out_csv.read_text()
+    csv_bytes = out_csv.read_bytes()
+    csv_text = csv_bytes.decode()
     assert "Elja Benchmark History" in org
     assert "=arm=" in org
     assert "dominated" in org
@@ -258,6 +259,7 @@ trials: 2
     assert "doi:10.1137/090771806" in org
     assert "* Profile Table" in org
     assert "=hssvd_rand_dual=" in org
+    assert b"\r\n" not in csv_bytes
     assert "accepted_trials" in csv_text
     assert "outer_iters=13 exceeds max_outer_iters=12" in csv_text
 
