@@ -410,3 +410,10 @@ def test_elja_benchmark_history_is_wired_into_docs_and_pixi():
     assert "--profile-gradient-split" in d016
     assert "doi:10.1137/090771806" in dual
     assert "doi:10.1145/2998442" in dual
+
+
+def test_elja_run_one_no_parity_flags_have_no_trailing_escape():
+    rule = (ROOT / "bench/elja/workflow/rules/run_bench.smk").read_text()
+
+    assert "--cfg-flags {params.cfg_flags:q} {params.parity_flags}" in rule
+    assert "--cfg-flags {params.cfg_flags:q} \\\n            {params.parity_flags}" not in rule
