@@ -252,9 +252,11 @@ trials: 2
 """
     )
     (bench_dir / "results" / "probe" / "summary.csv").write_text(
-        "system,config,ranks,trial,rc,wall_internal_s,evals,accurate_calls,endpoint_eV,parity_reason\n"
-        "d016,arm,1,1,0,2.5,20,21,-7.1,\n"
-        "d016,arm,1,2,125,,26,27,,outer_iters=13 exceeds max_outer_iters=12\n"
+        "system,config,ranks,trial,rc,wall_internal_s,evals,accurate_calls,"
+        "accurate_wall_s,gp_optimize_wall_s,gp_predict_wall_s,"
+        "other_control_wall_s,endpoint_eV,parity_reason\n"
+        "d016,arm,1,1,0,2.5,20,21,0.8,1.4,0.2,0.1,-7.1,\n"
+        "d016,arm,1,2,125,,26,27,,,,,,outer_iters=13 exceeds max_outer_iters=12\n"
     )
     (bench_dir / "profile_history.csv").write_text(
         "profile,mode,n_configs,reps,Ir,D1mr,DLmr,decision,reason\n"
@@ -286,11 +288,15 @@ trials: 2
     assert "=arm=" in org
     assert "dominated" in org
     assert "2.500" in org
+    assert "0.800" in org
+    assert "1.400" in org
     assert "doi:10.1137/090771806" in org
     assert "* Profile Table" in org
     assert "=hssvd_rand_dual=" in org
     assert b"\r\n" not in csv_bytes
     assert "accepted_trials" in csv_text
+    assert "gp_optimize_wall_mean_s" in csv_text
+    assert "other_control_wall_mean_s" in csv_text
     assert "outer_iters=13 exceeds max_outer_iters=12" in csv_text
 
 
