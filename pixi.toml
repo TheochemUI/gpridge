@@ -118,6 +118,7 @@ ase = ">=3.27.0,<4"
 nim = ">=2.2.6,<3"
 sympy = ">=1.13,<2"
 pytest-cov = ">=7.1.0,<8"
+polars = ">=1,<2"
 
 [feature.python.pypi-dependencies]
 pycapnp = "==2.1.0"
@@ -137,8 +138,8 @@ prepare-petmad-assets = { cmd = "python scripts/prepare_petmad_assets.py" }
 
 [feature.python.tasks]
 build = { cmd = "pip install --no-build-isolation -e ." }
-test = { cmd = "pytest python/tests/ tests/static/ -v", depends-on = ["build"] }
-test-coverage = { cmd = "pytest python/tests/ tests/static/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
+test = { cmd = "pytest python/tests/ tests/integration/ -v", depends-on = ["build"] }
+test-coverage = { cmd = "pytest python/tests/ tests/integration/ --cov=python/gpr_optim --cov-report=term-missing --cov-report=xml:coverage-python.xml --cov-fail-under=100 -v", depends-on = ["build"] }
 bench = { cmd = "nim r -d:release scripts/bench_compare.nim" }
 
 [feature.cutlass.dependencies]

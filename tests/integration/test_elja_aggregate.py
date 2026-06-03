@@ -1,0 +1,87 @@
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+
+ROOT = Path(__file__).resolve().parents[2]
+AGGREGATE = ROOT / "bench/elja/workflow/scripts/aggregate.py"
+
+
+def _load_aggregate() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("elja_aggregate", AGGREGATE)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write_record(path: Path, rc: int = 0) -> None:
+    path.write_text(
+        f"""
+{{
+  "system": "d016",
+  "config": "arm",
+  "ranks": 1,
+  "trial": 1,
+  "rc": {rc},
+  "wall_internal_s": 2.5,
+  "evals": 20,
+  "accurate_calls": 21,
+  "accurate_wall_s": 0.8,
+  "gp_optimize_wall_s": 1.4,
+  "gp_predict_wall_s": 0.2,
+  "endpoint_eV": -7.1
+}}
+"""
+    )
+
+
+def test_aggregate_keeps_parse_errors_as_failed_rows(tmp_path):
+    aggregate = _load_aggregate()
+    good = tmp_path / "good.json"
+    bad = tmp_path / "bad.json"
+    out_csv = tmp_path / "summary.csv"
+    out_md = tmp_path / "summary.md"
+    _write_record(good)
+    bad.write_text("{not-json")
+
+    aggregate.aggregate_json_records([good, bad], out_csv, out_md, "arm")
+
+    csv_text = out_csv.read_text()
+    md = out_md.read_text()
+    assert "PARSE_ERROR" in csv_text
+    assert "json parse error" in csv_text
+    assert "| 1 | `arm` | 1/1 accepted | 2.500" in md
+    assert "0/1 accepted, 1 failed: json parse error" in md
+
+
+def test_aggregate_runs_with_snakemake_script_prelude(tmp_path):
+    record = tmp_path / "run.json"
+    out_csv = tmp_path / "summary.csv"
+    out_md = tmp_path / "summary.md"
+    generated = tmp_path / "aggregate_snakemake.py"
+    _write_record(record)
+    generated.write_text(
+        "\n".join(
+            [
+                "from types import SimpleNamespace",
+                "snakemake = SimpleNamespace(",
+                f"    input=[r'{record}'],",
+                "    output=SimpleNamespace(",
+                f"        csv=r'{out_csv}',",
+                f"        md=r'{out_md}',",
+                "    ),",
+                "    params=SimpleNamespace(baseline='arm'),",
+                ")",
+                AGGREGATE.read_text(),
+            ]
+        )
+    )
+
+    subprocess.run([sys.executable, str(generated)], check=True)
+
+    assert "d016,arm,1,1" in out_csv.read_text()
+    assert "| 1 | `arm` | 1/1 accepted | 2.500" in out_md.read_text()
