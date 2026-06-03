@@ -246,12 +246,21 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         return !std::isfinite(energy) || gradient.size() == 0 ||
                !gradient.allFinite();
     };
+    auto gradient_stationary = [](double energy,
+                                  const Eigen::VectorXd& gradient) {
+        return gradient.lpNorm<Eigen::Infinity>() <=
+               std::sqrt(DBL_EPSILON) * (1.0 + std::fabs(energy));
+    };
 
     double f = 0.0;
     Eigen::VectorXd grad(nparams);
     evaluate_penalized(w, f, grad);
     if (invalid_state(f, grad)) {
         this->failedOptim = true;
+        return;
+    }
+    if (gradient_stationary(f, grad)) {
+        this->failedOptim = false;
         return;
     }
 
@@ -439,8 +448,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         const double func_tol =
             settings.common.tolerance_func * (1.0 + std::fabs(f_old));
         if (step.norm() <= step_tol || std::fabs(f_old - f) <= func_tol ||
-            grad.lpNorm<Eigen::Infinity>() <=
-                std::sqrt(DBL_EPSILON) * (1.0 + std::fabs(f))) {
+            gradient_stationary(f, grad)) {
             this->failedOptim = false;
             cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
                                              nparams);
