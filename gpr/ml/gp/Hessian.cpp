@@ -62,7 +62,8 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     if (first.size() == 0 || second.size() == 0) return false;
 
     const bool use_hssvd_curvature =
-        use_hssvd_backend_ && hssvd_objective_basis_valid_ &&
+        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hssvd_objective_basis_valid_ &&
         hssvd_objective_alpha_.size() == y.size() &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&

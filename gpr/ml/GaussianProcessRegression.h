@@ -580,6 +580,14 @@ public:
     {
         return use_hssvd_backend_;
     }
+    void setHssvdObjectiveContractions(bool enabled) noexcept
+    {
+        use_hssvd_objective_contractions_ = enabled;
+    }
+    [[nodiscard]] bool getHssvdObjectiveContractions() const noexcept
+    {
+        return use_hssvd_objective_contractions_;
+    }
     void setHssvdDualChopTolerance(double tol) noexcept
     {
         hssvd_dual_chop_tol_ = (tol > 0.0 && tol < 1.0) ? tol : 0.0;
@@ -1810,6 +1818,7 @@ private:
     // making the regularized GP linear algebra O(1)-conditioned regardless of
     // the nugget. Off by default (production path unchanged).
     bool use_hssvd_backend_ = false;
+    bool use_hssvd_objective_contractions_ = false;
     double hssvd_dual_chop_tol_ = 0.0;
     int hssvd_dual_randomized_sketch_ = 0;
     bool hssvd_dual_lapack_rrr_ = false;

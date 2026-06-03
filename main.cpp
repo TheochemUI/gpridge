@@ -288,6 +288,8 @@ struct CliArgs {
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
     bool use_hssvd = false;             // --gp-hssvd: stable-basis GP solver
+    bool use_hssvd_objective_contractions =
+        false;  // --gp-hssvd-objective-contractions
     double hssvd_dual_chop_tol = 0.0;   // --gp-hssvd-dual-chop-tol <tol>
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
     bool hssvd_dual_lapack_rrr = false; // --gp-hssvd-dual-lapack-rrr
@@ -437,6 +439,13 @@ CliArgs parseCli(int argc, char** argv)
                 (std::strcmp(argv[i + 1], "false") == 0 ||
                  std::strcmp(argv[i + 1], "0") == 0))
                 args.use_hssvd = (++i, false);
+        } else if (std::strcmp(argv[i],
+                               "--gp-hssvd-objective-contractions") == 0) {
+            args.use_hssvd_objective_contractions = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.use_hssvd_objective_contractions = (++i, false);
         } else if (std::strcmp(argv[i], "--gp-hssvd-dual-chop-tol") == 0 &&
                    i + 1 < argc) {
             args.hssvd_dual_chop_tol = std::atof(argv[++i]);
@@ -557,6 +566,8 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
 
     if (cli.use_hssvd) gp->setHssvdBackend(true);
+    gp->setHssvdObjectiveContractions(
+        cli.use_hssvd_objective_contractions);
     if (cli.hssvd_dual_chop_tol > 0.0)
         gp->setHssvdDualChopTolerance(cli.hssvd_dual_chop_tol);
     if (cli.hssvd_dual_randomized_sketch > 0)
