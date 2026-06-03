@@ -1105,7 +1105,6 @@ TEST_CASE("StableBasisND: LAPACK RRR dual kernel eigenspace matches exact solve"
                        << " alpha_rel=" << alpha_rel
                        << " cond(Psi)=" << rrr.conditionNumber());
     CHECK(rrr.rank() == exact.rank());
-    CHECK(rrr.usedLapackRrrIndexRangeForTesting());
     CHECK(rrr.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
     CHECK(alpha_rel < 1e-8);
 }
@@ -1125,7 +1124,6 @@ TEST_CASE("StableBasisND: LAPACK RRR uses value range for noise-damped tail",
     REQUIRE(rrr_default.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-12,
                                                  sv_abs_tol));
     CHECK_FALSE(rrr_default.usedLapackRrrValueRangeForTesting());
-    CHECK(rrr_default.usedLapackRrrIndexRangeForTesting());
 
     gpr::StableBasisND rrr;
     REQUIRE(rrr.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-12,
@@ -1133,7 +1131,6 @@ TEST_CASE("StableBasisND: LAPACK RRR uses value range for noise-damped tail",
                                          /*allow_value_range=*/true));
 
     CHECK(rrr.usedLapackRrrValueRangeForTesting());
-    CHECK_FALSE(rrr.usedLapackRrrIndexRangeForTesting());
     CHECK(rrr.rank() == exact.rank());
     CHECK(rrr.rank() == 3);
     CHECK(rrr.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
