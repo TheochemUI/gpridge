@@ -899,9 +899,7 @@ public:
     [[nodiscard]] double hssvdObjectiveConditionNumberForTesting()
         const noexcept
     {
-        return hssvd_objective_basis_valid_
-                   ? hssvd_objective_basis_.conditionNumber()
-                   : 0.0;
+        return hssvd_objective_basis_valid_ ? 1.0 : 0.0;
     }
     [[nodiscard]] Eigen::Index hssvdDualForceWeightRowsForTesting()
         const noexcept
@@ -1816,12 +1814,14 @@ private:
     int hssvd_dual_randomized_sketch_ = 0;
     bool hssvd_dual_lapack_rrr_ = false;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
-    StableBasisND hssvd_objective_basis_;
     Eigen::VectorXd hssvd_objective_alpha_;
+    EigenMatrix hssvd_objective_trace_basis_;
+    EigenMatrix hssvd_objective_trace_weighted_basis_;
     bool hssvd_objective_basis_valid_ = false;
     const EigenMatrix* hssvd_trace_basis_ = nullptr;
     const EigenMatrix* hssvd_trace_weighted_basis_ = nullptr;
     double hssvd_trace_inv_noise_ = 0.0;
+    bool hssvd_trace_direct_inverse_ = false;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
