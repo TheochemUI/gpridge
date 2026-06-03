@@ -111,6 +111,9 @@ def test_gprd_cli_replays_gp_options_after_dimer_initialization():
 def test_gprd_cli_wires_phase_timing_profile_flag():
     main_cpp = (ROOT / "main.cpp").read_text()
 
+    assert "--report-level" in main_cpp
+    assert "report_level" in main_cpp
+    assert "parameters.report_level.value = cli.report_level" in main_cpp
     assert "--profile-dimer-times" in main_cpp
     assert "profile_dimer_times" in main_cpp
     assert "dimer.setProfileDimerTimes(true)" in main_cpp
