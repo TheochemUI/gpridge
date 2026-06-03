@@ -893,7 +893,7 @@ TEST_F(GaussianProcessRegressionTest,
 
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
-       TrainingGeometryNp1ReusesFullGeometryWithoutRankSubsets)
+       TrainingGeometryNp1KeepsRankSubsetForAssemblyParity)
 {
     auto& st = gpr::linalg::ScalapackState::instance();
     st.configure(0, 0);
@@ -907,9 +907,13 @@ TEST_F(GaussianProcessRegressionTest,
                                                    geom));
 
     EXPECT_TRUE(geom.valid);
-    EXPECT_FALSE(geom.has_per_rank_subset);
-    EXPECT_FALSE(geom.rows_cols.valid);
-    EXPECT_FALSE(geom.cols_rows.valid);
+    EXPECT_TRUE(geom.has_per_rank_subset);
+    EXPECT_TRUE(geom.rows_cols.valid);
+    EXPECT_TRUE(geom.cols_rows.valid);
+    EXPECT_EQ(geom.rows_cols.n_rows, geom.num_repetitive_indices);
+    EXPECT_EQ(geom.rows_cols.n_cols, geom.num_repetitive_indices);
+    EXPECT_EQ(geom.cols_rows.n_rows, geom.num_repetitive_indices);
+    EXPECT_EQ(geom.cols_rows.n_cols, geom.num_repetitive_indices);
 }
 #endif
 
