@@ -424,12 +424,31 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 const EigenMatrix& Q = es.eigenvectors();
                 const EigenMatrix Qinv =
                     Q * evals.inverse().matrix().asDiagonal();
-                const Eigen::VectorXd alpha = Qinv * (Q.transpose() * y);
+                const bool permuted_factor_layout =
+                    hasTrainingPermutation() &&
+                    static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+                        y.size();
+                const Eigen::VectorXd y_factor =
+                    permuted_factor_layout ? permuteTrainingVector(y) : y;
+                const Eigen::VectorXd alpha_factor =
+                    Qinv * (Q.transpose() * y_factor);
+                const Eigen::VectorXd alpha =
+                    permuted_factor_layout
+                        ? gpr::unpermuteVector(alpha_factor,
+                                               training_permutation_)
+                        : alpha_factor;
                 const double logdet = evals.log().sum();
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
-                    hssvd_objective_trace_basis_ = Q;
-                    hssvd_objective_trace_weighted_basis_ = Qinv;
+                    hssvd_objective_trace_basis_ =
+                        permuted_factor_layout
+                            ? gpr::unpermuteMatrixRows(Q, training_permutation_)
+                            : Q;
+                    hssvd_objective_trace_weighted_basis_ =
+                        permuted_factor_layout
+                            ? gpr::unpermuteMatrixRows(Qinv,
+                                                       training_permutation_)
+                            : Qinv;
                     hssvd_objective_alpha_ = alpha;
                     hssvd_objective_basis_valid_ = true;
                     C.resize(0, 0);
@@ -446,7 +465,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     const double edata =
                         0.5 * static_cast<double>(n) *
                             std::log(2.0 * M_PI) +
-                        0.5 * logdet + 0.5 * y.dot(hssvd_objective_alpha_);
+                        0.5 * logdet + 0.5 * y_factor.dot(alpha_factor);
                     double eprior = 0.0;
                     if (const_cov_fun) {
                         eprior -= const_cov_fun->calculateLogPrior();
