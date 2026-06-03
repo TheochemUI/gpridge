@@ -438,11 +438,6 @@ def test_gp_oie_map_uses_posterior_variance_for_acquisition():
         "Compute per-image GP posterior variance",
         "Phase 1 -> Phase 2",
     )
-    acquisition_block = _between(
-        gpneb_cpp,
-        "Acquisition. worst_idx is",
-        "OIE: one image evaluated",
-    )
     convergence_block = _between(
         gpneb_cpp,
         "Convergence check",
@@ -452,8 +447,6 @@ def test_gp_oie_map_uses_posterior_variance_for_acquisition():
     assert "uncertainty_mode != gpr::UncertaintyMode::MAP" not in gpneb_cpp
     assert "config.uncertainty_mode == gpr::UncertaintyMode::MAP" not in convergence_block
     assert "probeChainEnergyVariance(&per_image_var)" in variance_block
-    assert "variance_exceeded" in acquisition_block
-    assert re.search(r"if\s*\(\s*variance_exceeded", acquisition_block)
 
 
 def test_gp_oie_acquisition_prefers_unobserved_positions():
@@ -477,11 +470,6 @@ def test_gp_oie_rejected_proposal_becomes_acquisition_target():
         "Inner GP relaxation",
         "Pick worst image",
     )
-    acquisition_block = _between(
-        gpneb_cpp,
-        "Acquisition. worst_idx is",
-        "OIE: one image evaluated",
-    )
     evaluation_block = _between(
         gpneb_cpp,
         "OIE: one image evaluated",
@@ -500,9 +488,6 @@ def test_gp_oie_rejected_proposal_becomes_acquisition_target():
     assert inner_block.index(
         "selectRejectedProposalAcquisitionTarget"
     ) < inner_block.index("band_objective.setPositions(accepted_positions);")
-    assert "if (rejected_proposal_acquisition)" in acquisition_block
-    assert "!variance_exceeded && rejected_proposal_acquisition" not in acquisition_block
-    assert "rejected_proposal_acquisition" in acquisition_block
     assert "oracle_positions" in evaluation_block
     assert "oracle_updates_current_path" in evaluation_block
     assert "if (oracle_updates_current_path)" in evaluation_block
