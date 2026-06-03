@@ -264,6 +264,80 @@ TEST(GPNEBTest, InitializePerImageReusesSessionSetup)
     EXPECT_EQ(setup_calls, 1);
 }
 
+TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+
+    EigenMatrix initial_path(14, 6);
+    const Eigen::RowVectorXd reactant =
+        makeTwoAtomGPConfig().positions.row(0);
+    Eigen::RowVectorXd product = reactant;
+    product(2) += 0.2;
+    product(5) -= 0.2;
+    for (Eigen::Index i = 0; i < initial_path.rows(); ++i) {
+        const double t = static_cast<double>(i) /
+                         static_cast<double>(initial_path.rows() - 1);
+        initial_path.row(i) = (1.0 - t) * reactant + t * product;
+    }
+
+    auto harmonic_oracle = [](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * x.squaredNorm(), x};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.has_initial_path = true;
+    cfg.initial_path = initial_path;
+    cfg.use_idpp = false;
+    cfg.max_outer_iter = 0;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.gp_setup = session.gp_setup;
+    cfg.hyperparameter_mode =
+        gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    cfg.uncertainty_mode = gpr::UncertaintyMode::MAP;
+    cfg.use_hssvd_solver = true;
+    cfg.hssvd_dual_lapack_rrr = true;
+    cfg.hssvd_dual_chop_tol = 1.0e-5;
+    cfg.hssvd_local_active_set_size = 7;
+    cfg.hssvd_local_posterior_active_set_size = 11;
+    cfg.disable_output_normalization = true;
+
+    const Eigen::VectorXd initial = initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state =
+        initial_path.row(initial_path.rows() - 1).transpose();
+    (void)gpr::neb::gpNEB(harmonic_oracle, initial, final_state,
+                          /*n_images=*/12, cfg, &session);
+
+    ASSERT_EQ(session.image_models.size(), 14U);
+    EXPECT_TRUE(session.gp.getHssvdBackend());
+    EXPECT_TRUE(session.gp.getHssvdDualLapackRrr());
+    EXPECT_DOUBLE_EQ(session.gp.getHssvdDualChopTolerance(), 1.0e-5);
+    EXPECT_EQ(session.gp.getHssvdLocalActiveSetSize(), 7);
+    EXPECT_EQ(session.gp.getHssvdLocalPosteriorActiveSetSize(), 11);
+    EXPECT_TRUE(session.gp.getDisableOutputNormalization());
+    EXPECT_EQ(session.gp.getHyperparameterOptimizationMode(),
+              gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+
+    for (const auto& model: session.image_models) {
+        ASSERT_NE(model.gp(), nullptr);
+        EXPECT_TRUE(model.gp()->getHssvdBackend());
+        EXPECT_TRUE(model.gp()->getHssvdDualLapackRrr());
+        EXPECT_DOUBLE_EQ(model.gp()->getHssvdDualChopTolerance(), 1.0e-5);
+        EXPECT_EQ(model.gp()->getHssvdLocalActiveSetSize(), 7);
+        EXPECT_EQ(model.gp()->getHssvdLocalPosteriorActiveSetSize(), 11);
+        EXPECT_TRUE(model.gp()->getDisableOutputNormalization());
+        EXPECT_EQ(model.gp()->getHyperparameterOptimizationMode(),
+                  gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    }
+}
+
 TEST(GPNEBTest, ActiveLearningSessionDropsDuplicateGlobalRows)
 {
     gpr::neb::ActiveLearningSession session;
