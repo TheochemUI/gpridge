@@ -48,6 +48,28 @@ def test_hssvd_diagnostic_does_not_refactorize_cholesky_objective():
     assert "hssvd_basis_.numObs()" in diagnostic_body
 
 
+def test_hssvd_dual_kernel_uses_direct_descriptor_assembly_before_fallback():
+    decompose = (ROOT / "gpr/ml/gp/Decompose.cpp").read_text()
+
+    assert "assembleHssvdDualKernelFromDescriptors" in decompose
+
+    factorize_start = decompose.index(
+        "bool GaussianProcessRegression::factorizeStableBasisFromTraining"
+    )
+    factorize_end = decompose.index(
+        "\n    const Eigen::MatrixXd feature_basis", factorize_start
+    )
+    factorize_body = decompose[factorize_start:factorize_end]
+
+    direct_pos = factorize_body.index(
+        "assembleHssvdDualKernelFromDescriptors"
+    )
+    fallback_pos = factorize_body.index("evaluateTrainingCovarianceMatrix")
+    assert direct_pos < fallback_pos
+    assert "direct_kernel_ready" in factorize_body
+    assert "addConstantCovarianceBlock" in factorize_body
+
+
 def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     config = (
         ROOT / "bench/elja/examples/d016_hssvd_maplbfgs/config.yaml"
