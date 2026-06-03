@@ -402,6 +402,17 @@ gpr::Index_t AtomicDimerTest::gpOptimizeCallsForTest() const
     return dimer.gp_optimize_calls_;
 }
 
+void AtomicDimerTest::appendConvergenceCertificateObservationForTest(
+    const gpr::Observation& obs)
+{
+    dimer.appendConvergenceCertificateObservation(obs);
+}
+
+bool AtomicDimerTest::convergenceCertificateRefreshPendingForTest() const
+{
+    return dimer.convergence_certificate_refresh_pending_;
+}
+
 void AtomicDimerTest::appendPhaseRecordForTest(double curvature)
 {
     atmd::AtomicDimer::DimerPhaseRecord record;
@@ -534,6 +545,30 @@ TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)
 
     EXPECT_EQ(gpOptimizeCallsForTest(), static_cast<gpr::Index_t>(1))
         << "Unchanged all_obs must not pay a second GP optimization.";
+}
+
+TEST_F(AtomicDimerTest,
+       ConvergenceCertificateWitnessRequestsFixedThetaRefresh)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    appendHarmonicBondObservation(observed_data, 3.0);
+    appendHarmonicBondObservation(observed_data, 3.2);
+    appendHarmonicBondObservation(observed_data, 3.4);
+    setObservedDataForOptimizationTest(observed_data);
+
+    optimizeGPRModelForTest();
+    ASSERT_TRUE(hasOptimizedCurrentObservedDataForTest());
+
+    gpr::Observation witness;
+    appendHarmonicBondObservation(witness, 3.0005);
+    appendConvergenceCertificateObservationForTest(witness);
+
+    EXPECT_FALSE(hasOptimizedCurrentObservedDataForTest());
+    EXPECT_TRUE(convergenceCertificateRefreshPendingForTest())
+        << "An EMD-near convergence certificate is a posterior correction at "
+           "the current MAP theta, not a new hyperparameter-discovery point.";
 }
 
 TEST_F(AtomicDimerTest, MutableObservationAccessInvalidatesOptimizeGuard)
