@@ -891,6 +891,28 @@ TEST_F(GaussianProcessRegressionTest,
     expectTrainingGeometryMatchesLivePath(*this, inputs);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryNp1ReusesFullGeometryWithoutRankSubsets)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.configure(0, 0);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    EXPECT_TRUE(geom.valid);
+    EXPECT_FALSE(geom.has_per_rank_subset);
+    EXPECT_FALSE(geom.rows_cols.valid);
+    EXPECT_FALSE(geom.cols_rows.valid);
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdObjectiveGradientMatchesCholeskyPath)
 {
