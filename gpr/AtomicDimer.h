@@ -388,6 +388,7 @@ private:
 
     void optimizeGPRModel();
     void refreshGPRModelFixedTheta();
+    bool refreshGPRModelFixedThetaIfObjectiveStationary();
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
     void logPhaseTimingSummary(double elapsed_seconds);

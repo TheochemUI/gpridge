@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <typeinfo>
 #include <unordered_set>
 #include <utility>
@@ -904,6 +905,46 @@ double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
                         : Eigen::VectorXd{};
     return computeObjectiveStationarityShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference);
+}
+
+bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
+    const Observation& full_observation, double* shift_norm_out)
+{
+    if (shift_norm_out != nullptr)
+        *shift_norm_out = std::numeric_limits<double>::infinity();
+    if (!(laplace_skip_scg_threshold_ > 0.0) ||
+        !std::isfinite(laplace_skip_scg_threshold_) ||
+        sexpat_cov_func == nullptr) {
+        return false;
+    }
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_y;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R,
+                                                   opt_R_matrix,
+                                                   opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(full_observation, opt_y);
+    standardizeTargets(opt_y, full_observation.E.size());
+
+    const Eigen::VectorXd theta_reference =
+        sexpat_cov_func->combineParameters();
+    const double shift_norm = computeObjectiveStationarityShiftNorm(
+        opt_R_matrix, opt_R_indices, opt_y, theta_reference);
+    if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
+    if (!std::isfinite(shift_norm) ||
+        !(shift_norm < laplace_skip_scg_threshold_)) {
+        return false;
+    }
+
+    if (report_level >= 1) {
+        log_man << "Objective fixed-theta refresh: ||H^-1 g_new||="
+                << shift_norm << " < " << laplace_skip_scg_threshold_
+                << ".\n";
+    }
+    updateModelWithFullData(full_observation);
+    return is_decomposed_succesfully;
 }
 
 void GaussianProcessRegression::setSliceLaplaceHessianCholForTesting(

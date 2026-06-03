@@ -24,7 +24,29 @@ def test_gprd_cli_wires_objective_stationarity_skip_not_imspe_refit():
     assert "imspe_refit_skip_relative_tol" not in dimer_h
     assert "vg.imspe_refit_skip_relative_tol" not in main_cpp
     assert "refreshGPRModelFixedTheta" in dimer_cpp
+    assert "refreshGPRModelFixedThetaIfObjectiveStationary" in dimer_cpp
     assert "getImspeFixedThetaRefreshCalls" in dimer_h
+
+
+def test_dimer_objective_stationarity_refresh_precedes_full_retrain():
+    dimer_cpp = (ROOT / "gpr/AtomicDimer.cpp").read_text()
+    start = dimer_cpp.index(
+        "std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations"
+    )
+    body = dimer_cpp[
+        start:
+        dimer_cpp.index("void AtomicDimer::execute", start)
+    ]
+    compact = "".join(body.split())
+
+    assert "setHyperparameters(all_obs,atoms_config" in compact
+    assert "refreshGPRModelFixedThetaIfObjectiveStationary()" in compact
+    assert "optimizeGPRModel()" in compact
+    assert (
+        compact.index("setHyperparameters(all_obs,atoms_config")
+        < compact.index("refreshGPRModelFixedThetaIfObjectiveStationary()")
+        < compact.index("optimizeGPRModel()")
+    )
 
 
 def test_dimer_imspe_admission_is_separate_from_retrain_skip():

@@ -285,6 +285,29 @@ void AtomicDimer::refreshGPRModelFixedTheta()
             .count();
 }
 
+bool AtomicDimer::refreshGPRModelFixedThetaIfObjectiveStationary()
+{
+    if (gpr_model == nullptr || all_obs.R.rows() == 0) return false;
+    if (!(gpr_model->getObjectiveStationaritySkipThreshold() > 0.0))
+        return false;
+
+    const auto start = std::chrono::steady_clock::now();
+    double shift_norm = std::numeric_limits<double>::infinity();
+    const bool refreshed =
+        gpr_model->refreshFullDataPosteriorIfObjectiveStationary(all_obs,
+                                                                 &shift_norm);
+    if (!refreshed) return false;
+
+    markGPRModelOptimizedForObservedData();
+    ++fixed_theta_refresh_calls_;
+    if (!profile_phase_timing_) return true;
+
+    gp_fixed_theta_refresh_seconds_ +=
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
+            .count();
+    return true;
+}
+
 void AtomicDimer::calculateApproximatePotential(gpr::Observation& obs)
 {
     const auto start = std::chrono::steady_clock::now();
@@ -1965,7 +1988,8 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
         // not from skipping per-iter hyperparameter optimisation.
         if (!hasOptimizedCurrentObservedData()) {
             gpr_model->setHyperparameters(all_obs, atoms_config);
-            optimizeGPRModel();
+            if (!refreshGPRModelFixedThetaIfObjectiveStationary())
+                optimizeGPRModel();
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
@@ -2074,7 +2098,8 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             gpr_model->setHyperparameters(
                 all_obs, atoms_config, reinitialize_hyperparameters,
                 reinitialize_hyperparameters, reinitialize_hyperparameters);
-            optimizeGPRModel();
+            if (!refreshGPRModelFixedThetaIfObjectiveStationary())
+                optimizeGPRModel();
         } else if (profile_phase_timing_) {
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
