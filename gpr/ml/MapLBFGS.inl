@@ -31,6 +31,19 @@ struct HasMapEnergyOnly<
         std::declval<const Eigen::VectorXd&>(),
         std::declval<const Eigen::VectorXd&>()))>> : std::true_type { };
 
+template <typename ClassName, typename = void>
+struct HasDirectionalCurvature : std::false_type { };
+
+template <typename ClassName>
+struct HasDirectionalCurvature<
+    ClassName,
+    std::void_t<decltype(std::declval<ClassName&>().evaluateDirectionalCurvature(
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<const gpr::EigenMatrix&>(),
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<double&>()))>> : std::true_type { };
+
 }  // namespace detail
 
 inline MapLBFGS::MapLBFGS() : failedOptim(false) { }
@@ -317,6 +330,18 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         double accepted_f = f;
         bool accepted = false;
         double alpha = 1.0;
+        if constexpr (detail::HasDirectionalCurvature<ClassName>::value) {
+            double directional_curvature = 0.0;
+            if (holder.evaluateDirectionalCurvature(
+                    x_ind, x, y, direction, directional_curvature) &&
+                directional_curvature > 0.0 &&
+                std::isfinite(directional_curvature)) {
+                const double rayleigh_alpha = -slope / directional_curvature;
+                if (rayleigh_alpha > 0.0 && std::isfinite(rayleigh_alpha)) {
+                    alpha = std::min(alpha, rayleigh_alpha);
+                }
+            }
+        }
         for (int ls = 0; ls < max_line_search; ++ls) {
             Eigen::VectorXd candidate = w + alpha * direction;
             double trial_f = 0.0;
