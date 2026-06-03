@@ -486,61 +486,6 @@ int StableBasisND::capMaxDegreeByModeCount(int dim, int requested_degree,
     return degree;
 }
 
-Eigen::MatrixXd StableBasisND::cartesianDualKernel(
-    const Eigen::MatrixXd& X, const std::vector<Eigen::MatrixXd>& jacobians,
-    double overall_scale, double const_sigma2, bool component_major)
-{
-    const Eigen::Index n = X.rows();
-    const Eigen::Index d = X.cols();
-    if (d <= 0 || static_cast<Eigen::Index>(jacobians.size()) != n) return {};
-    const Eigen::Index cdim = n > 0 ? jacobians[0].cols() : 0;
-    if (cdim <= 0) return {};
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const Eigen::MatrixXd& J = jacobians[static_cast<std::size_t>(i)];
-        if (J.rows() != d || J.cols() != cdim) return {};
-    }
-
-    const Eigen::Index nobs = n * (cdim + 1);
-    Eigen::MatrixXd K = Eigen::MatrixXd::Zero(nobs, nobs);
-    if (const_sigma2 != 0.0) {
-        K.topLeftCorner(n, n).array() += const_sigma2;
-    }
-    const auto grad_row = [=](Eigen::Index i, Eigen::Index c) {
-        return component_major ? n + c * n + i : n + i * cdim + c;
-    };
-
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const Eigen::MatrixXd& Ji = jacobians[static_cast<std::size_t>(i)];
-        for (Eigen::Index j = 0; j < n; ++j) {
-            const Eigen::MatrixXd& Jj =
-                jacobians[static_cast<std::size_t>(j)];
-            const Eigen::RowVectorXd dq = X.row(i) - X.row(j);
-            const Eigen::VectorXd dq_col = dq.transpose();
-            const double kij = overall_scale * std::exp(-dq.squaredNorm());
-            K(i, j) += kij;
-
-            for (Eigen::Index ci = 0; ci < cdim; ++ci) {
-                const Eigen::VectorXd Ji_ci = Ji.col(ci);
-                const Eigen::Index ri = grad_row(i, ci);
-                const double ji_dq = Ji_ci.dot(dq_col);
-                K(ri, j) = -2.0 * ji_dq * kij;
-                for (Eigen::Index cj = 0; cj < cdim; ++cj) {
-                    const Eigen::VectorXd Jj_cj = Jj.col(cj);
-                    const Eigen::Index rj = grad_row(j, cj);
-                    const double dq_jj = dq.dot(Jj_cj);
-                    if (ci == 0) {
-                        K(i, rj) = 2.0 * dq_jj * kij;
-                    }
-                    K(ri, rj) =
-                        (2.0 * Ji_ci.dot(Jj_cj) - 4.0 * ji_dq * dq_jj) *
-                        kij;
-                }
-            }
-        }
-    }
-    return K;
-}
-
 void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_rtol, double sv_abs_tol,
                                     double sv_chop_tol)

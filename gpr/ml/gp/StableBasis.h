@@ -319,18 +319,6 @@ public:
                                             Eigen::Index limit);
     static int capMaxDegreeByModeCount(int dim, int requested_degree,
                                        Eigen::Index mode_limit);
-    // Closed-form production dual kernel over standardized descriptors. X is
-    // M x d and jacobians[i] is d x C, where C is the Cartesian coordinate
-    // count. The returned observation order is [E ; G] with the same
-    // component-major option as factorizeGPCartesian. The Sexpat part is
-    // magn * exp(-||q_i-q_j||^2), and const_sigma2 contributes only to the
-    // energy-energy block, matching ConstantCF's zero derivative blocks.
-    // The descriptor-chain-rule identity is derived in
-    // scripts/derive_hssvd_sexpat_equiv.py.
-    static Eigen::MatrixXd cartesianDualKernel(
-        const Eigen::MatrixXd& X,
-        const std::vector<Eigen::MatrixXd>& jacobians, double overall_scale,
-        double const_sigma2, bool component_major);
     // Orthonormal basis for the column span of already-centred descriptor rows.
     // The numerical-rank tolerance follows the SVD backward-error scale.
     static Eigen::MatrixXd affineSpanBasis(const Eigen::MatrixXd& centered_X);
