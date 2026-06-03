@@ -292,13 +292,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     }
 
     clearHssvdBasisState();
-    const double const_sigma2 =
-        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
-    EigenMatrix kernel = StableBasisND::cartesianDualKernel(
-        Q, jac, magn, const_sigma2, /*component_major=*/true);
-    if (kernel.rows() == 0 || kernel.rows() != x.rows() ||
-        kernel.cols() != x.rows())
-        return fail();
+    EigenMatrix kernel;
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+        kernel.diagonal().array() -= lik_gaussian->getSigma2();
     const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
         hssvd_basis_.factorizeKernelRandomized(
