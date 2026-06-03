@@ -518,8 +518,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     FieldMatrixd grad_geom_shared_kernel;
     [[maybe_unused]] const TrainingKernelGeometry* grad_geom_handle = nullptr;
     if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-        if (!serial_per_rank && training_geom != nullptr &&
-            training_geom->valid && training_geom->n == x.rows()) {
+        const bool serial_hssvd_trace =
+            serial_per_rank && hssvd_trace_basis_ != nullptr;
+        if ((!serial_per_rank || serial_hssvd_trace) &&
+            training_geom != nullptr && training_geom->valid &&
+            training_geom->n == x.rows()) {
             grad_geom_handle = training_geom;
             const Eigen::VectorXd theta = cov_func.combineParameters();
             if (cov_func.buildSharedKernel(
