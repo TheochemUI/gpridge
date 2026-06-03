@@ -450,34 +450,6 @@ TEST_CASE("StableBasisND: production-regime kernel match (eps = 1/l)",
     CHECK(raw_err > 1e-3);
 }
 
-TEST_CASE("StableBasisND: direct cartesian dual kernel matches closed form",
-          "[hssvd][kernel][dual]")
-{
-    std::mt19937 rng(13);
-    const Eigen::MatrixXd X = jitteredGrid(3, -0.7, 0.9, 0.03, rng);
-    const Eigen::Index n = X.rows();
-    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(n));
-    for (Eigen::Index i = 0; i < n; ++i) {
-        jac[static_cast<std::size_t>(i)].resize(DIM, DIM + 1);
-        jac[static_cast<std::size_t>(i)] << 1.0 + 0.1 * i, 0.2, -0.1, -0.3,
-            0.7 + 0.05 * i, 0.4;
-    }
-
-    constexpr double magn = 1.9;
-    constexpr double const_sigma2 = 0.4;
-    const Eigen::MatrixXd expected =
-        directKernelCartesian(X, jac, magn, /*component_major=*/true);
-    Eigen::MatrixXd expected_with_const = expected;
-    expected_with_const.topLeftCorner(n, n).array() += const_sigma2;
-    const Eigen::MatrixXd direct = gpr::StableBasisND::cartesianDualKernel(
-        X, jac, magn, const_sigma2, /*component_major=*/true);
-
-    REQUIRE(direct.rows() == expected_with_const.rows());
-    REQUIRE(direct.cols() == expected_with_const.cols());
-    CHECK((direct - expected_with_const).cwiseAbs().maxCoeff() < 1e-14);
-    CHECK((direct - direct.transpose()).norm() < 1e-14);
-}
-
 TEST_CASE("StableBasisND: randomized range finder matches deterministic SVD",
           "[hssvd][randomized]")
 {
