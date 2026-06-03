@@ -410,7 +410,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             ? reduce_max_seconds(elapsed_seconds(covariance_start))
             : 0.0;
 
-    if (use_hssvd_backend_ && !use_correction_ && C.rows() == C.cols() &&
+    if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        !use_correction_ && C.rows() == C.cols() &&
         C.rows() == y.size()) {
         if (lik_gaussian != nullptr && lik_gaussian->getSigma2() > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
@@ -645,7 +646,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const double hssvd_total_sigma2 =
         hssvd_likelihood_sigma2 + jitter_sigma2;
     const bool use_hssvd_gradient =
-        use_hssvd_backend_ && hssvd_objective_basis_valid_ &&
+        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hssvd_objective_basis_valid_ &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
         hssvd_objective_trace_basis_.cols() ==
