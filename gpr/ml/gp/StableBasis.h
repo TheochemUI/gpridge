@@ -31,7 +31,6 @@
 #define GPR_ML_GP_STABLE_BASIS_H_
 
 #include <Eigen/Core>
-
 #include <vector>
 
 namespace gpr {
@@ -66,7 +65,10 @@ public:
                             const Eigen::VectorXd& b) const;
 
     double conditionNumber() const;  // cond(Psi_X); ~1 when stable
-    int rank() const { return rank_; }
+    int rank() const
+    {
+        return rank_;
+    }
 
 private:
     // Hermite-Gaussian eigenfunctions phi_n(x), n=0..N-1, at the points x.
@@ -81,8 +83,8 @@ private:
     int M_ = 0;
     int rank_ = 0;
     Eigen::VectorXd sqrt_lam_;  // sqrt(lambda_n), length N
-    Eigen::MatrixXd W_;             // V S^{-1}, N x rank
-    Eigen::MatrixXd Psi_X_;         // A(X) W, M x rank (= U[:, kept])
+    Eigen::MatrixXd W_;         // V S^{-1}, N x rank
+    Eigen::MatrixXd Psi_X_;     // A(X) W, M x rank (= U[:, kept])
 };
 
 // d-dimensional, GRADIENT-ENHANCED HS-SVD stable basis for the separable SE
@@ -113,8 +115,8 @@ public:
     // over the inverse-distance descriptors q matches SexpatCF exactly
     // (eps_k = 1/l_pairtype(k), overall_scale = magnSigma2; proven in
     // scripts/derive_hssvd_sexpat_equiv.py). The energy design row is
-    // Phi(q_i) diag(sqrt(lambda)); a Cartesian-force row (config i, component c)
-    // is the descriptor-gradient feature contracted with the descriptor
+    // Phi(q_i) diag(sqrt(lambda)); a Cartesian-force row (config i, component
+    // c) is the descriptor-gradient feature contracted with the descriptor
     // Jacobian column:
     //   sum_k (d/dq_k Phi(q_i)) sqrt(lambda) * J_i(k, c),   J_i = dq/dx.
     // X = descriptor matrix (M x d); jacobians[i] = (d x C_i).
@@ -134,16 +136,17 @@ public:
     // the truncation tolerance WITHOUT forming the Gram A A^T (conditioning
     // preserved). Cheaper when the numerical rank << min(nobs, N); the sketched
     // GEMMs (A*Omega, Q^T A) are the distribution surface for the ScaLAPACK
-    // path. sketch_size auto-expands (doubling, capped at nobs) if the recovered
-    // rank saturates the sketch. sketch_size <= 0 keeps the deterministic SVD.
-    // mode_prune_rtol > 0 applies the Mercer / Karhunen-Loeve truncation up
-    // front: graded multi-indices whose sqrt(lambda) falls below
-    // mode_prune_rtol * max_k sqrt(lambda_k) are dropped before the
-    // eigenfunction-tensor build, since their design columns (scaled by
-    // sqrt(lambda)) sit below the SVD tail and cannot yield a retained
-    // singular vector. This cuts the build (the dominant decompose cost) and
-    // the SVD from N modes to the numerically significant few (e.g. 79/2925 on
-    // 01_hcn) without changing the retained rank / singular values. 0 disables.
+    // path. sketch_size auto-expands (doubling, capped at nobs) if the
+    // recovered rank saturates the sketch. sketch_size <= 0 keeps the
+    // deterministic SVD. mode_prune_rtol > 0 applies the Mercer /
+    // Karhunen-Loeve truncation up front: graded multi-indices whose
+    // sqrt(lambda) falls below mode_prune_rtol * max_k sqrt(lambda_k) are
+    // dropped before the eigenfunction-tensor build, since their design columns
+    // (scaled by sqrt(lambda)) sit below the SVD tail and cannot yield a
+    // retained singular vector. This cuts the build (the dominant decompose
+    // cost) and the SVD from N modes to the numerically significant few (e.g.
+    // 79/2925 on 01_hcn) without changing the retained rank / singular values.
+    // 0 disables.
     void factorizeGPCartesian(const Eigen::MatrixXd& X,
                               const Eigen::VectorXd& eps, double alpha,
                               double overall_scale, int max_degree,
@@ -168,8 +171,8 @@ public:
         const std::vector<Eigen::MatrixXd>& jac_tangent,
         const std::vector<Eigen::MatrixXd>& jac_normal,
         bool component_major = false, double sv_rtol = 1e-13,
-        int sketch_size = 0, int n_power_iter = 2,
-        double mode_prune_rtol = 0.0, double sv_abs_tol = 0.0);
+        int sketch_size = 0, int n_power_iter = 2, double mode_prune_rtol = 0.0,
+        double sv_abs_tol = 0.0);
 
     // Dual-kernel HS-SVD factorization. sv_chop_tol > 0 enables an
     // Aurentz-Trefethen standardChop plateau cutoff (doi:10.1145/2998442) on
@@ -204,8 +207,7 @@ public:
     bool factorizeKernelAppend(const StableBasisND& old_basis,
                                const Eigen::MatrixXd& cross_old_new,
                                const Eigen::MatrixXd& new_kernel,
-                               double sv_rtol = 1e-13,
-                               double sv_abs_tol = 0.0,
+                               double sv_rtol = 1e-13, double sv_abs_tol = 0.0,
                                double sv_chop_tol = 0.0);
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -253,23 +255,24 @@ public:
     // Posterior weights alpha = (K + sigma2 I)^{-1} y (length nobs).
     Eigen::VectorXd solveNoisy(const Eigen::VectorXd& y, double sigma2) const;
 
-    // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha sums
-    // ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries reach
-    // ~1e5-1e7 for the ill-conditioned gradient-enhanced kernel -> ~6 digit
-    // cancellation, the source of the 1-ULP force fragility. Collapsing
+    // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha
+    // sums ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries
+    // reach ~1e5-1e7 for the ill-conditioned gradient-enhanced kernel -> ~6
+    // digit cancellation, the source of the 1-ULP force fragility. Collapsing
     //   A_train^T (K+sigma2 I)^{-1} y = V diag(S/(S^2+sigma2)) (Psi^T y)
     // analytically (A_train = U S V^T, Psi=U) removes alpha entirely: the
     // reduced rank-r coefficient
     //   p_i = S_i^2/(S_i^2+sigma2) * (Psi^T y)_i        (O(1), no cancellation)
     // feeds the EXISTING predictEnergy(x*, p) = A_E(x*) W p = A_E(x*) A_train^T
-    // (K+sigma2 I)^{-1} y and predictGradient(x*, p) (descriptor-space gradient).
-    // Verified vs the direct alpha-form to ~1e-10 (scripts/derive math). This is
-    // what lets the HS-SVD path run with NO output normalization (cond=1 solve +
-    // cancellation-free predict). y in natural [E ; G] order; length numObs().
+    // (K+sigma2 I)^{-1} y and predictGradient(x*, p) (descriptor-space
+    // gradient). Verified vs the direct alpha-form to ~1e-10 (scripts/derive
+    // math). This is what lets the HS-SVD path run with NO output normalization
+    // (cond=1 solve + cancellation-free predict). y in natural [E ; G] order;
+    // length numObs().
     Eigen::VectorXd posteriorMeanReducedCoeffs(const Eigen::VectorXd& y,
                                                double sigma2) const;
-    StableBasisPosteriorWeights noisyPosteriorWeights(
-        const Eigen::VectorXd& y, double sigma2) const;
+    StableBasisPosteriorWeights noisyPosteriorWeights(const Eigen::VectorXd& y,
+                                                      double sigma2) const;
     // log det(K + sigma2 I) for the marginal likelihood.
     double logDetNoisy(double sigma2) const;
     // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
@@ -290,8 +293,7 @@ public:
                                           const Eigen::VectorXd& b) const;
     Eigen::MatrixXd predictGradientHessianVectorAffine(
         const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
-        const Eigen::MatrixXd& basis,
-        const Eigen::MatrixXd& tangent_directions,
+        const Eigen::MatrixXd& basis, const Eigen::MatrixXd& tangent_directions,
         const Eigen::MatrixXd& residual_directions,
         const Eigen::VectorXd& b) const;
     Eigen::VectorXd posteriorVarianceEnergyAffine(
@@ -328,7 +330,10 @@ public:
                                     Eigen::MatrixXd& residuals);
 
     double conditionNumber() const;  // cond(Psi); ~1 when stable
-    int rank() const { return rank_; }
+    int rank() const
+    {
+        return rank_;
+    }
     bool usedLapackRrrValueRange() const noexcept
     {
         return lapack_rrr_value_range_used_;
@@ -340,23 +345,39 @@ public:
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
-    bool hasCrossCovariance() const { return A_train_.size() > 0; }
-    int numBasis() const { return static_cast<int>(midx_.rows()); }
+    bool hasCrossCovariance() const
+    {
+        return A_train_.size() > 0;
+    }
+    int numBasis() const
+    {
+        return static_cast<int>(midx_.rows());
+    }
     // Number of observations the basis was factorized for (energy + gradient
     // rows). The caller must pass solveNoisy a y of exactly this length.
-    Eigen::Index numObs() const { return Psi_.rows(); }
-    const Eigen::MatrixXd& leftSingularVectors() const { return Psi_; }
-    const Eigen::VectorXd& singularValues() const { return Sr_; }
+    Eigen::Index numObs() const
+    {
+        return Psi_.rows();
+    }
+    const Eigen::MatrixXd& leftSingularVectors() const
+    {
+        return Psi_;
+    }
+    const Eigen::VectorXd& singularValues() const
+    {
+        return Sr_;
+    }
     // Reorder observation rows after an algebraic update. source_for_target[i]
     // gives the source row copied into target row i.
     bool permuteObservationRows(const Eigen::VectorXi& source_for_target);
 
     // Reconstruct the training kernel K_obs (nobs x nobs) for diagnostics.
-    // truncated=false: the full design Gram A_full A_full^T -- the Mercer kernel
-    // at this max_degree, which must match the assembled SexpatCF block.
-    // truncated=true: the rank-kept Psi diag(S^2) Psi^T -- the kernel solveNoisy
-    // actually inverts. Comparing K_exact vs the production kernel isolates a
-    // kernel-form error; K_trunc vs K_exact isolates SVD-truncation loss.
+    // truncated=false: the full design Gram A_full A_full^T -- the Mercer
+    // kernel at this max_degree, which must match the assembled SexpatCF block.
+    // truncated=true: the rank-kept Psi diag(S^2) Psi^T -- the kernel
+    // solveNoisy actually inverts. Comparing K_exact vs the production kernel
+    // isolates a kernel-form error; K_trunc vs K_exact isolates SVD-truncation
+    // loss.
     Eigen::MatrixXd reconstructKernel(bool truncated) const;
 
 private:
@@ -366,8 +387,7 @@ private:
     void eigen1d(double xk, int dim, Eigen::VectorXd& val,
                  Eigen::VectorXd& deriv) const;
     void eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
-                       Eigen::VectorXd& deriv,
-                       Eigen::VectorXd& second) const;
+                       Eigen::VectorXd& deriv, Eigen::VectorXd& second) const;
     // Tensor eigenfunctions Phi (m x N) and, if want_grad, per-dimension
     // gradients dPhi[j] (m x N) for all points X over the multi-index set.
     void eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
@@ -408,18 +428,19 @@ private:
     int rank_ = 0;
     bool gradient_enhanced_ = false;
     double alpha_ = 1.0;
-    Eigen::VectorXd eps_;     // per-dim shape, length d
-    Eigen::VectorXd beta_;    // per-dim beta_k
-    Eigen::VectorXd delta2_;  // per-dim delta_k^2
-    Eigen::MatrixXi midx_;    // N x d graded multi-indices
+    Eigen::VectorXd eps_;       // per-dim shape, length d
+    Eigen::VectorXd beta_;      // per-dim beta_k
+    Eigen::VectorXd delta2_;    // per-dim delta_k^2
+    Eigen::MatrixXi midx_;      // N x d graded multi-indices
     Eigen::VectorXd sqrt_lam_;  // sqrt(lambda_alpha), length N
-    Eigen::MatrixXd W_;       // V S^{-1}, N x rank
-    Eigen::MatrixXd Psi_;     // A_full W, nobs x rank (= U[:, kept])
-    Eigen::VectorXd Sr_;      // retained singular values of A_full, length rank
+    Eigen::MatrixXd W_;         // V S^{-1}, N x rank
+    Eigen::MatrixXd Psi_;       // A_full W, nobs x rank (= U[:, kept])
+    Eigen::VectorXd Sr_;  // retained singular values of A_full, length rank
     Eigen::MatrixXd A_train_;  // training design A_full, nobs x N (for k*)
     Eigen::Index affine_full_dim_ = 0;
     double overall_scale_ = 1.0;
     bool lapack_rrr_value_range_used_ = false;
+    double condition_number_ = 0.0;
 };
 
 }  // namespace gpr

@@ -13,7 +13,6 @@
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <Eigen/SVD>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -39,7 +38,8 @@ double singularCutoff(const Eigen::VectorXd& S, double sv_rtol,
 Eigen::Index keptSingularRank(const Eigen::VectorXd& S, double cutoff)
 {
     Eigen::Index rank = 0;
-    while (rank < S.size() && S(rank) > cutoff) ++rank;
+    while (rank < S.size() && S(rank) > cutoff)
+        ++rank;
     return rank;
 }
 
@@ -55,7 +55,8 @@ Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
 
 double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 {
-    if (sym.rows() != sym.cols()) return std::numeric_limits<double>::quiet_NaN();
+    if (sym.rows() != sym.cols())
+        return std::numeric_limits<double>::quiet_NaN();
     if (sym.rows() == 0) return 0.0;
 
     double upper = -std::numeric_limits<double>::infinity();
@@ -75,11 +76,10 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 class LapackRrrLib {
 public:
     using dsyevr_t = void (*)(const char*, const char*, const char*, const int*,
-                              double*, const int*, const double*,
-                              const double*, const int*, const int*,
-                              const double*, int*, double*, double*,
-                              const int*, int*, double*, const int*, int*,
-                              const int*, int*);
+                              double*, const int*, const double*, const double*,
+                              const int*, const int*, const double*, int*,
+                              double*, double*, const int*, int*, double*,
+                              const int*, int*, const int*, int*);
 
     static LapackRrrLib& instance()
     {
@@ -87,7 +87,10 @@ public:
         return lib;
     }
 
-    bool available() const noexcept { return dsyevr_ != nullptr; }
+    bool available() const noexcept
+    {
+        return dsyevr_ != nullptr;
+    }
 
     bool allEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
                        Eigen::MatrixXd& evecs) const
@@ -108,8 +111,7 @@ public:
         const int il = 1;
         const int iu = n;
         int m = 0;
-        if (!run(sym, 'A', 0.0, 0.0, il, iu, evals, evecs, m))
-            return false;
+        if (!run(sym, 'A', 0.0, 0.0, il, iu, evals, evecs, m)) return false;
         return m == n;
     }
 
@@ -212,8 +214,9 @@ private:
 
 Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
 {
-    // phi_n(x) = sqrt(beta/(2^n n!)) exp(-delta2 x^2) H_n(alpha beta x), H_n the
-    // physicists' Hermite polynomial. Evaluated via the NORMALIZED recurrence
+    // phi_n(x) = sqrt(beta/(2^n n!)) exp(-delta2 x^2) H_n(alpha beta x), H_n
+    // the physicists' Hermite polynomial. Evaluated via the NORMALIZED
+    // recurrence
     //   psi_n(u) = sqrt(beta/(2^n n!)) H_n(u),
     //   psi_0 = sqrt(beta),  psi_1 = sqrt(2 beta) u,
     //   psi_{n+1} = sqrt(2/(n+1)) u psi_n - sqrt(n/(n+1)) psi_{n-1},
@@ -229,7 +232,7 @@ Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
     Eigen::ArrayXd psi_prev = Eigen::ArrayXd::Constant(m, sb);  // psi_0
     Phi.col(0) = (env * psi_prev).matrix();
     if (N_ >= 2) {
-        Eigen::ArrayXd psi_cur = std::sqrt(2.0) * sb * u;       // psi_1
+        Eigen::ArrayXd psi_cur = std::sqrt(2.0) * sb * u;  // psi_1
         Phi.col(1) = (env * psi_cur).matrix();
         for (int n = 1; n + 1 < N_; ++n) {
             const double a = std::sqrt(2.0 / (n + 1));
@@ -243,8 +246,8 @@ Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
     return Phi;
 }
 
-void StableBasis1D::factorize(const Eigen::VectorXd& x, double eps, double alpha,
-                              int n_extra, double sv_rtol)
+void StableBasis1D::factorize(const Eigen::VectorXd& x, double eps,
+                              double alpha, int n_extra, double sv_rtol)
 {
     eps_ = eps;
     alpha_ = alpha;
@@ -255,7 +258,7 @@ void StableBasis1D::factorize(const Eigen::VectorXd& x, double eps, double alpha
     beta_ = std::pow(1.0 + std::pow(2.0 * eps / alpha, 2), 0.25);
     delta2_ = alpha * alpha / 2.0 * (beta_ * beta_ - 1.0);
     const double denom = alpha * alpha + delta2_ + eps * eps;
-    const double r = eps * eps / denom;             // eigenvalue ratio < 1
+    const double r = eps * eps / denom;  // eigenvalue ratio < 1
     const double lam0 = std::sqrt(alpha * alpha / denom);
     // sqrt(lambda_n) = sqrt(lam0) * r^{n/2}
     sqrt_lam_.resize(N_);
@@ -280,12 +283,13 @@ void StableBasis1D::factorize(const Eigen::VectorXd& x, double eps, double alpha
     const Eigen::VectorXd& S = svd.singularValues();
     const double thresh = sv_rtol * S(0);
     rank_ = 0;
-    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    while (rank_ < S.size() && S(rank_) > thresh)
+        ++rank_;
 
-    const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);   // N x rank
+    const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);  // N x rank
     const Eigen::VectorXd Sr = S.head(rank_);
-    W_ = Vr.array().rowwise() / Sr.transpose().array();         // N x rank
-    Psi_X_ = A * W_;                                            // M x rank (= U[:,kept])
+    W_ = Vr.array().rowwise() / Sr.transpose().array();  // N x rank
+    Psi_X_ = A * W_;  // M x rank (= U[:,kept])
 }
 
 Eigen::VectorXd StableBasis1D::solve(const Eigen::VectorXd& y) const
@@ -342,7 +346,8 @@ Eigen::MatrixXi gradedMultiIndices(int dim, int max_degree)
     // odometer over {0..max_degree}^dim, keep sum <= max_degree
     while (true) {
         int s = 0;
-        for (int k = 0; k < dim; ++k) s += a[k];
+        for (int k = 0; k < dim; ++k)
+            s += a[k];
         if (s <= max_degree) idx.push_back(a);
         int k = dim - 1;
         while (k >= 0) {
@@ -352,17 +357,20 @@ Eigen::MatrixXi gradedMultiIndices(int dim, int max_degree)
         }
         if (k < 0) break;
     }
-    std::sort(idx.begin(), idx.end(), [](const std::vector<int>& p,
-                                         const std::vector<int>& q) {
-        int sp = 0, sq = 0;
-        for (int v : p) sp += v;
-        for (int v : q) sq += v;
-        if (sp != sq) return sp < sq;
-        return p < q;
-    });
+    std::sort(idx.begin(), idx.end(),
+              [](const std::vector<int>& p, const std::vector<int>& q) {
+                  int sp = 0, sq = 0;
+                  for (int v: p)
+                      sp += v;
+                  for (int v: q)
+                      sq += v;
+                  if (sp != sq) return sp < sq;
+                  return p < q;
+              });
     Eigen::MatrixXi M(static_cast<Eigen::Index>(idx.size()), dim);
     for (Eigen::Index i = 0; i < M.rows(); ++i)
-        for (int k = 0; k < dim; ++k) M(i, k) = idx[i][k];
+        for (int k = 0; k < dim; ++k)
+            M(i, k) = idx[i][k];
     return M;
 }
 
@@ -385,7 +393,8 @@ Eigen::Index StableBasisND::standardChop(const Eigen::VectorXd& coeffs,
         m[j] = std::max(std::abs(coeffs(j - 1)), m[j + 1]);
     if (m[1] == 0.0) return 1;
     std::vector<double> env(n + 1, 0.0);
-    for (int j = 1; j <= n; ++j) env[j] = m[j] / m[1];
+    for (int j = 1; j <= n; ++j)
+        env[j] = m[j] / m[1];
     // Step 2: scan for a plateau point.
     int plateauPoint = 0, j2 = 0;
     bool found = false;
@@ -480,8 +489,7 @@ int StableBasisND::capMaxDegreeByModeCount(int dim, int requested_degree,
     if (requested_degree <= 0) return 0;
     if (mode_limit <= 0) return 0;
     int degree = requested_degree;
-    while (degree > 0 &&
-           gradedModeCountExceedsLimit(dim, degree, mode_limit))
+    while (degree > 0 && gradedModeCountExceedsLimit(dim, degree, mode_limit))
         --degree;
     return degree;
 }
@@ -491,6 +499,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
     max_degree_ = 0;
@@ -532,6 +541,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
         S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_ = U.leftCols(rank_);
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
 }
 
 bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
@@ -540,6 +550,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
                                              bool allow_value_range)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
     max_degree_ = 0;
@@ -569,8 +580,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     // the full-spectrum driver.
     if (allow_value_range && sv_chop_tol <= 0.0 && sv_abs_tol > 0.0) {
         const double upper_eval = symmetricEigenUpperBound(sym);
-        const double upper_singular =
-            std::sqrt(std::max(0.0, upper_eval));
+        const double upper_singular = std::sqrt(std::max(0.0, upper_eval));
         if (std::isfinite(upper_singular) &&
             sv_abs_tol >= sv_rtol * upper_singular &&
             LapackRrrLib::instance().eigenpairsAbove(
@@ -607,17 +617,17 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     Sr_ = S.head(rank_);
     Psi_ = U.leftCols(rank_);
     lapack_rrr_value_range_used_ = used_value_range;
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
     return true;
 }
 
 void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
-                                              int sketch_size,
-                                              int n_power_iter,
-                                              double sv_rtol,
-                                              double sv_abs_tol,
+                                              int sketch_size, int n_power_iter,
+                                              double sv_rtol, double sv_abs_tol,
                                               double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     if (sketch_size <= 0) {
         factorizeKernel(kernel, sv_rtol, sv_abs_tol, sv_chop_tol);
         return;
@@ -651,7 +661,8 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
         std::normal_distribution<double> nd(0.0, 1.0);
         Eigen::MatrixXd Omega(n, l);
         for (Eigen::Index j = 0; j < l; ++j)
-            for (Eigen::Index i = 0; i < n; ++i) Omega(i, j) = nd(gen);
+            for (Eigen::Index i = 0; i < n; ++i)
+                Omega(i, j) = nd(gen);
 
         Eigen::MatrixXd Y = sym * Omega;
         for (int p = 0; p < n_power; ++p) {
@@ -694,16 +705,19 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
         rank_ = static_cast<int>(rk);
         Sr_ = S.head(rk);
         Psi_ = Q * Z.leftCols(rk);
+        condition_number_ = rank_ > 0 ? 1.0 : 0.0;
         return;
     }
 }
 
-bool StableBasisND::factorizeKernelAppend(
-    const StableBasisND& old_basis, const Eigen::MatrixXd& cross_old_new,
-    const Eigen::MatrixXd& new_kernel, double sv_rtol, double sv_abs_tol,
-    double sv_chop_tol)
+bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
+                                          const Eigen::MatrixXd& cross_old_new,
+                                          const Eigen::MatrixXd& new_kernel,
+                                          double sv_rtol, double sv_abs_tol,
+                                          double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     dim_ = 0;
     M_ = static_cast<int>(old_basis.numObs() + new_kernel.rows());
     max_degree_ = 0;
@@ -748,11 +762,12 @@ bool StableBasisND::factorizeKernelAppend(
         if (Rsv.size() > 0 && Rsv(0) > 0.0) {
             const double kernel_scale =
                 std::max(C.norm(), S.array().square().matrix().norm());
-            const double tol =
-                std::numeric_limits<double>::epsilon() *
-                static_cast<double>(std::max(residual.rows(), residual.cols())) *
-                kernel_scale;
-            while (q_rank < Rsv.size() && Rsv(q_rank) > tol) ++q_rank;
+            const double tol = std::numeric_limits<double>::epsilon() *
+                               static_cast<double>(
+                                   std::max(residual.rows(), residual.cols())) *
+                               kernel_scale;
+            while (q_rank < Rsv.size() && Rsv(q_rank) > tol)
+                ++q_rank;
         }
         if (q_rank > 0) {
             Q = rsvd.matrixU().leftCols(q_rank);
@@ -804,6 +819,7 @@ bool StableBasisND::factorizeKernelAppend(
     if (q > 0) P.block(0, r_old, n_old, q) = Q;
     P.block(n_old, r_old + q, n_new, n_new).setIdentity();
     Psi_ = P * Z.leftCols(rank_);
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
     return rank_ > 0;
 }
 
@@ -848,7 +864,8 @@ Eigen::MatrixXd StableBasisND::affineSpanBasis(
                        static_cast<double>(std::max(centered_X.rows(), d)) *
                        S(0);
     Eigen::Index rank = 0;
-    while (rank < S.size() && S(rank) > tol) ++rank;
+    while (rank < S.size() && S(rank) > tol)
+        ++rank;
     return svd.matrixV().leftCols(rank);
 }
 
@@ -874,7 +891,8 @@ void StableBasisND::eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
 {
     // Normalized Hermite recurrence (see StableBasis1D::eigenfunctions):
     //   psi_0 = sqrt(beta), psi_1 = sqrt(2 beta) u,
-    //   psi_{n+1} = sqrt(2/(n+1)) u psi_n - sqrt(n/(n+1)) psi_{n-1}, u=alpha*beta*x.
+    //   psi_{n+1} = sqrt(2/(n+1)) u psi_n - sqrt(n/(n+1)) psi_{n-1},
+    //   u=alpha*beta*x.
     // phi_n(x) = exp(-delta2 x^2) psi_n. The derivative uses dpsi_n/du =
     // sqrt(2n) psi_{n-1}, so phi_n'(x) = exp(-delta2 x^2)[ alpha*beta*sqrt(2n)
     // psi_{n-1} - 2 delta2 x psi_n ].
@@ -894,9 +912,8 @@ void StableBasisND::eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
                      std::sqrt(static_cast<double>(n) / (n + 1)) * psi(n - 1);
     for (int n = 0; n <= P; ++n) {
         val(n) = env * psi(n);
-        const double dpsi = (n > 0)
-                                ? alpha_ * beta * std::sqrt(2.0 * n) * psi(n - 1)
-                                : 0.0;
+        const double dpsi =
+            (n > 0) ? alpha_ * beta * std::sqrt(2.0 * n) * psi(n - 1) : 0.0;
         const double ddpsi =
             (n > 1)
                 ? alpha_ * alpha_ * beta * beta * 2.0 *
@@ -904,9 +921,8 @@ void StableBasisND::eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
                 : 0.0;
         deriv(n) = env * (dpsi - 2.0 * delta2 * xk * psi(n));
         second(n) =
-            env *
-            (ddpsi - 4.0 * delta2 * xk * dpsi +
-             (4.0 * delta2 * delta2 * xk * xk - 2.0 * delta2) * psi(n));
+            env * (ddpsi - 4.0 * delta2 * xk * dpsi +
+                   (4.0 * delta2 * delta2 * xk * xk - 2.0 * delta2) * psi(n));
     }
 }
 
@@ -921,13 +937,15 @@ void StableBasisND::eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
     for (Eigen::Index i = 0; i < m; ++i) {
         V[i].resize(dim_);
         D[i].resize(dim_);
-        for (int k = 0; k < dim_; ++k) eigen1d(X(i, k), k, V[i][k], D[i][k]);
+        for (int k = 0; k < dim_; ++k)
+            eigen1d(X(i, k), k, V[i][k], D[i][k]);
     }
     Phi.setOnes(m, N);
     for (Eigen::Index c = 0; c < N; ++c)
         for (Eigen::Index i = 0; i < m; ++i) {
             double p = 1.0;
-            for (int k = 0; k < dim_; ++k) p *= V[i][k](midx_(c, k));
+            for (int k = 0; k < dim_; ++k)
+                p *= V[i][k](midx_(c, k));
             Phi(i, c) = p;
         }
     if (!want_grad) return;
@@ -990,14 +1008,16 @@ void StableBasisND::eigenTensorCols(const Eigen::MatrixXd& X, bool want_grad,
     for (Eigen::Index i = 0; i < m; ++i) {
         V[i].resize(dim_);
         D[i].resize(dim_);
-        for (int k = 0; k < dim_; ++k) eigen1d(X(i, k), k, V[i][k], D[i][k]);
+        for (int k = 0; k < dim_; ++k)
+            eigen1d(X(i, k), k, V[i][k], D[i][k]);
     }
     Phi.setOnes(m, count);
     for (Eigen::Index cc = 0; cc < count; ++cc) {
         const Eigen::Index c = c0 + cc;
         for (Eigen::Index i = 0; i < m; ++i) {
             double p = 1.0;
-            for (int k = 0; k < dim_; ++k) p *= V[i][k](midx_(c, k));
+            for (int k = 0; k < dim_; ++k)
+                p *= V[i][k](midx_(c, k));
             Phi(i, cc) = p;
         }
     }
@@ -1021,6 +1041,7 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
                               double sv_rtol)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
     alpha_ = alpha;
@@ -1056,8 +1077,7 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     Eigen::MatrixXd Phi;
     std::vector<Eigen::MatrixXd> dPhi;
     eigenTensor(X, gradient_enhanced_, Phi, dPhi);
-    const Eigen::Index nobs =
-        gradient_enhanced_ ? M_ * (1 + dim_) : M_;
+    const Eigen::Index nobs = gradient_enhanced_ ? M_ * (1 + dim_) : M_;
     Eigen::MatrixXd A(nobs, N);
     A.topRows(M_) = Phi;
     if (gradient_enhanced_)
@@ -1072,18 +1092,22 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
     const Eigen::VectorXd& S = svd.singularValues();
     const double thresh = sv_rtol * S(0);
     rank_ = 0;
-    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    while (rank_ < S.size() && S(rank_) > thresh)
+        ++rank_;
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
-    // Psi = U[:,kept] taken DIRECTLY from the SVD: A W = A (V/S) = U exactly, so
-    // svd.matrixU() avoids the A*W GEMM (~37% of the decompose, the largest
+    // Psi = U[:,kept] taken DIRECTLY from the SVD: A W = A (V/S) = U exactly,
+    // so svd.matrixU() avoids the A*W GEMM (~37% of the decompose, the largest
     // single cost) AND is strictly more orthonormal -- A*W divides by the
-    // ~1e-13 threshold singular value, drifting Psi^T Psi from I by ~3e-6, which
-    // the solveNoisy projector (1/sigma2)(y - Psi Psi^T y) then amplifies. W_ is
-    // still kept for the prediction path (predictEnergy = A_E W b).
+    // ~1e-13 threshold singular value, drifting Psi^T Psi from I by ~3e-6,
+    // which the solveNoisy projector (1/sigma2)(y - Psi Psi^T y) then
+    // amplifies. W_ is still kept for the prediction path (predictEnergy = A_E
+    // W b).
     Psi_ = svd.matrixU().leftCols(rank_);
-    A_train_ = A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
+    A_train_ =
+        A;  // retained for the noisy-GP cross-covariance k*(x*) = A(x*) A^T
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
 }
 
 void StableBasisND::factorizeGPCartesian(
@@ -1094,6 +1118,7 @@ void StableBasisND::factorizeGPCartesian(
     double sv_abs_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
     alpha_ = alpha;
@@ -1126,7 +1151,8 @@ void StableBasisND::factorizeGPCartesian(
     eigenTensor(X, /*want_grad=*/true, Phi, dPhi);
 
     Eigen::Index ngrad = 0;
-    for (const auto& J : jacobians) ngrad += J.cols();
+    for (const auto& J: jacobians)
+        ngrad += J.cols();
     const Eigen::Index nobs = static_cast<Eigen::Index>(M_) + ngrad;
     Eigen::MatrixXd A(nobs, N);
     A.topRows(M_) = Phi;  // energy rows (sqrt_lam applied below)
@@ -1137,19 +1163,21 @@ void StableBasisND::factorizeGPCartesian(
     // configs, ...] to match the GP's G-column-major target; else config-major.
     // Cartesian-force row (config i, component c): contract the descriptor-
     // gradient features with the descriptor Jacobian column. The per-(i,c) AXPY
-    // here beats a per-config GEMM because the contraction dim (dim_, ~3) is too
-    // small for BLAS GEMM to amortize its overhead + the dPhi gather (cachegrind:
-    // GEMM 330M vs AXPY 326M/solve, measured at 47c88ac7).
+    // here beats a per-config GEMM because the contraction dim (dim_, ~3) is
+    // too small for BLAS GEMM to amortize its overhead + the dPhi gather
+    // (cachegrind: GEMM 330M vs AXPY 326M/solve, measured at 47c88ac7).
     auto force_row = [&](int i, Eigen::Index c) {
         Eigen::RowVectorXd g = Eigen::RowVectorXd::Zero(N);
-        for (int k = 0; k < dim_; ++k) g += jacobians[i](k, c) * dPhi[k].row(i);
+        for (int k = 0; k < dim_; ++k)
+            g += jacobians[i](k, c) * dPhi[k].row(i);
         return g;
     };
     Eigen::Index row = M_;
     if (component_major) {
         const Eigen::Index C = jacobians.empty() ? 0 : jacobians[0].cols();
         for (Eigen::Index c = 0; c < C; ++c)
-            for (int i = 0; i < M_; ++i) A.row(row++) = force_row(i, c);
+            for (int i = 0; i < M_; ++i)
+                A.row(row++) = force_row(i, c);
     } else {
         for (int i = 0; i < M_; ++i)
             for (Eigen::Index c = 0; c < jacobians[i].cols(); ++c)
@@ -1166,19 +1194,21 @@ void StableBasisND::factorizeGPCartesian(
     Eigen::BDCSVD<Eigen::MatrixXd> svd(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
     const Eigen::VectorXd& S = svd.singularValues();
-    rank_ = static_cast<int>(keptSingularRank(S, singularCutoff(S, sv_rtol,
-                                                                sv_abs_tol)));
+    rank_ = static_cast<int>(
+        keptSingularRank(S, singularCutoff(S, sv_rtol, sv_abs_tol)));
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
-    // Psi = U[:,kept] taken DIRECTLY from the SVD: A W = A (V/S) = U exactly, so
-    // svd.matrixU() avoids the A*W GEMM (~37% of the decompose, the largest
+    // Psi = U[:,kept] taken DIRECTLY from the SVD: A W = A (V/S) = U exactly,
+    // so svd.matrixU() avoids the A*W GEMM (~37% of the decompose, the largest
     // single cost) AND is strictly more orthonormal -- A*W divides by the
-    // ~1e-13 threshold singular value, drifting Psi^T Psi from I by ~3e-6, which
-    // the solveNoisy projector (1/sigma2)(y - Psi Psi^T y) then amplifies. W_ is
-    // still kept for the prediction path (predictEnergy = A_E W b).
+    // ~1e-13 threshold singular value, drifting Psi^T Psi from I by ~3e-6,
+    // which the solveNoisy projector (1/sigma2)(y - Psi Psi^T y) then
+    // amplifies. W_ is still kept for the prediction path (predictEnergy = A_E
+    // W b).
     Psi_ = svd.matrixU().leftCols(rank_);
     A_train_ = A;
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
 }
 
 void StableBasisND::factorizeGPCartesianAffine(
@@ -1190,6 +1220,7 @@ void StableBasisND::factorizeGPCartesianAffine(
     double sv_abs_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     dim_ = static_cast<int>(U.cols());
     M_ = static_cast<int>(U.rows());
     alpha_ = alpha;
@@ -1225,7 +1256,8 @@ void StableBasisND::factorizeGPCartesianAffine(
         dPhi_s[k] = dPhi[k].array().rowwise() * sqrt_lam_.transpose().array();
 
     Eigen::Index ngrad = 0;
-    for (const auto& J : jac_tangent) ngrad += J.cols();
+    for (const auto& J: jac_tangent)
+        ngrad += J.cols();
     const Eigen::Index nobs = static_cast<Eigen::Index>(M_) + ngrad;
     Eigen::MatrixXd A = Eigen::MatrixXd::Zero(nobs, ncols);
     A.block(0, 0, M_, N) = Phi_s;
@@ -1246,7 +1278,8 @@ void StableBasisND::factorizeGPCartesianAffine(
     if (component_major) {
         const Eigen::Index C = jac_tangent.empty() ? 0 : jac_tangent[0].cols();
         for (Eigen::Index comp = 0; comp < C; ++comp)
-            for (int i = 0; i < M_; ++i) fill_force_row(row++, i, comp);
+            for (int i = 0; i < M_; ++i)
+                fill_force_row(row++, i, comp);
     } else {
         for (int i = 0; i < M_; ++i)
             for (Eigen::Index comp = 0; comp < jac_tangent[i].cols(); ++comp)
@@ -1262,13 +1295,14 @@ void StableBasisND::factorizeGPCartesianAffine(
     Eigen::BDCSVD<Eigen::MatrixXd> svd(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
     const Eigen::VectorXd& S = svd.singularValues();
-    rank_ = static_cast<int>(keptSingularRank(S, singularCutoff(S, sv_rtol,
-                                                                sv_abs_tol)));
+    rank_ = static_cast<int>(
+        keptSingularRank(S, singularCutoff(S, sv_rtol, sv_abs_tol)));
     const Eigen::MatrixXd Vr = svd.matrixV().leftCols(rank_);
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
     Psi_ = svd.matrixU().leftCols(rank_);
     A_train_ = A;
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -1279,6 +1313,7 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     double sv_rtol, double mode_prune_rtol)
 {
     lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
     // Mercer/eigen setup is identical to factorizeGPCartesian (cheap, O(N));
     // every rank computes it so midx_/sqrt_lam_ are replicated for prediction.
     dim_ = static_cast<int>(X.cols());
@@ -1317,7 +1352,8 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     eigenTensorCols(X, /*want_grad=*/true, c0, count, Phi, dPhi);
 
     Eigen::Index ngrad = 0;
-    for (const auto& J : jacobians) ngrad += J.cols();
+    for (const auto& J: jacobians)
+        ngrad += J.cols();
     const Eigen::Index nobs = static_cast<Eigen::Index>(M_) + ngrad;
     Eigen::MatrixXd Aloc(nobs, count);
     if (count > 0) {
@@ -1334,7 +1370,8 @@ bool StableBasisND::factorizeGPCartesianDistributed(
         if (component_major) {
             const Eigen::Index C = jacobians.empty() ? 0 : jacobians[0].cols();
             for (Eigen::Index comp = 0; comp < C; ++comp)
-                for (int i = 0; i < M_; ++i) Aloc.row(row++) = force_row(i, comp);
+                for (int i = 0; i < M_; ++i)
+                    Aloc.row(row++) = force_row(i, comp);
         } else {
             for (int i = 0; i < M_; ++i)
                 for (Eigen::Index comp = 0; comp < jacobians[i].cols(); ++comp)
@@ -1350,13 +1387,14 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     // preserved. U/S/V are gathered to replicated (nobs x k, k, N x k).
     Eigen::MatrixXd U, V;
     Eigen::VectorXd S;
-    if (!gpr::linalg::distributed_thin_svd_tsqr(
-            Aloc, static_cast<int>(nobs), static_cast<int>(N), U, S, V))
+    if (!gpr::linalg::distributed_thin_svd_tsqr(Aloc, static_cast<int>(nobs),
+                                                static_cast<int>(N), U, S, V))
         return false;
 
     const double thresh = sv_rtol * S(0);
     rank_ = 0;
-    while (rank_ < S.size() && S(rank_) > thresh) ++rank_;
+    while (rank_ < S.size() && S(rank_) > thresh)
+        ++rank_;
     const Eigen::MatrixXd Vr = V.leftCols(rank_);  // N x rank
     Sr_ = S.head(rank_);
     W_ = Vr.array().rowwise() / Sr_.transpose().array();
@@ -1365,6 +1403,7 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     // full nobs x N design is never assembled on one rank, so A_train_ (the
     // explicit alpha-K cross-covariance and reconstructKernel) stays empty.
     A_train_.resize(0, 0);
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
     return true;
 }
 #endif  // GPR_LINALG_SCALAPACK
@@ -1381,6 +1420,7 @@ void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
                                                   double sv_rtol,
                                                   double sv_abs_tol)
 {
+    condition_number_ = 0.0;
     const Eigen::Index nobs = A.rows();
     const Eigen::Index N = A.cols();
     std::mt19937_64 gen(0xC0FFEEULL);  // fixed seed -> reproducible
@@ -1390,7 +1430,8 @@ void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
     for (;;) {
         Eigen::MatrixXd Omega(N, l);
         for (Eigen::Index j = 0; j < l; ++j)
-            for (Eigen::Index i = 0; i < N; ++i) Omega(i, j) = nd(gen);
+            for (Eigen::Index i = 0; i < N; ++i)
+                Omega(i, j) = nd(gen);
 
         // Y = A Omega, then n_power subspace iterations Y <- A (A^T Y) with a
         // QR reorthonormalization each half-step to fight round-off (HMT 4.4).
@@ -1431,6 +1472,7 @@ void StableBasisND::factorizeFromDesignRandomized(const Eigen::MatrixXd& A,
         const Eigen::MatrixXd Vr = svdB.matrixV().leftCols(rk);  // N x rank
         W_ = Vr.array().rowwise() / Sr_.transpose().array();
         A_train_ = A;
+        condition_number_ = rank_ > 0 ? 1.0 : 0.0;
         return;
     }
 }
@@ -1491,7 +1533,8 @@ Eigen::MatrixXd StableBasisND::predictGradient(const Eigen::MatrixXd& Xstar,
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
     Eigen::MatrixXd G(Xstar.rows(), dim_);
-    for (int j = 0; j < dim_; ++j) G.col(j) = (A_g[j] * W_) * b;
+    for (int j = 0; j < dim_; ++j)
+        G.col(j) = (A_g[j] * W_) * b;
     return G;
 }
 
@@ -1533,8 +1576,7 @@ Eigen::MatrixXd StableBasisND::predictGradientAffine(
         const double base_value = Phi_s.row(i).dot(base_coeff);
         Eigen::VectorXd normal_values(affine_full_dim_);
         for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
-            normal_values(p) =
-                Phi_s.row(i).dot(coeff.segment((p + 1) * N, N));
+            normal_values(p) = Phi_s.row(i).dot(coeff.segment((p + 1) * N, N));
         }
         const double normal_dot = ri.dot(normal_values);
 
@@ -1549,9 +1591,9 @@ Eigen::MatrixXd StableBasisND::predictGradientAffine(
 
         Eigen::RowVectorXd gr(affine_full_dim_);
         for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
-            gr(p) = scale *
-                    (-2.0 * ri(p) * base_value +
-                     sqrt2 * (normal_values(p) - 2.0 * ri(p) * normal_dot));
+            gr(p) =
+                scale * (-2.0 * ri(p) * base_value +
+                         sqrt2 * (normal_values(p) - 2.0 * ri(p) * normal_dot));
         }
         G.row(i) = gu * basis.transpose() + gr * projector;
     }
@@ -1560,10 +1602,8 @@ Eigen::MatrixXd StableBasisND::predictGradientAffine(
 
 Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
     const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
-    const Eigen::MatrixXd& basis,
-    const Eigen::MatrixXd& tangent_directions,
-    const Eigen::MatrixXd& residual_directions,
-    const Eigen::VectorXd& b) const
+    const Eigen::MatrixXd& basis, const Eigen::MatrixXd& tangent_directions,
+    const Eigen::MatrixXd& residual_directions, const Eigen::VectorXd& b) const
 {
     const Eigen::Index m = Ustar.rows();
     const Eigen::Index N = midx_.rows();
@@ -1578,22 +1618,22 @@ Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
     }
 
     Eigen::MatrixXd Phi(m, N);
-    std::vector<Eigen::MatrixXd> dPhi(
-        dim_, Eigen::MatrixXd::Zero(m, N));
-    std::vector<Eigen::MatrixXd> d2PhiDirection(
-        dim_, Eigen::MatrixXd::Zero(m, N));
+    std::vector<Eigen::MatrixXd> dPhi(dim_, Eigen::MatrixXd::Zero(m, N));
+    std::vector<Eigen::MatrixXd> d2PhiDirection(dim_,
+                                                Eigen::MatrixXd::Zero(m, N));
 
     for (Eigen::Index c = 0; c < N; ++c) {
         for (Eigen::Index i = 0; i < m; ++i) {
             double p = 1.0;
-            for (int k = 0; k < dim_; ++k) p *= V[i][k](midx_(c, k));
+            for (int k = 0; k < dim_; ++k)
+                p *= V[i][k](midx_(c, k));
             Phi(i, c) = p;
 
             for (int j = 0; j < dim_; ++j) {
                 double gp = 1.0;
                 for (int k = 0; k < dim_; ++k)
-                    gp *= (k == j) ? D[i][k](midx_(c, k))
-                                   : V[i][k](midx_(c, k));
+                    gp *=
+                        (k == j) ? D[i][k](midx_(c, k)) : V[i][k](midx_(c, k));
                 dPhi[j](i, c) = gp;
 
                 double hp = 0.0;
@@ -1618,11 +1658,9 @@ Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
         Phi.array().rowwise() * sqrt_lam_.transpose().array();
     std::vector<Eigen::MatrixXd> dPhi_s(dim_), d2PhiDirection_s(dim_);
     for (int k = 0; k < dim_; ++k) {
-        dPhi_s[k] =
-            dPhi[k].array().rowwise() * sqrt_lam_.transpose().array();
+        dPhi_s[k] = dPhi[k].array().rowwise() * sqrt_lam_.transpose().array();
         d2PhiDirection_s[k] =
-            d2PhiDirection[k].array().rowwise() *
-            sqrt_lam_.transpose().array();
+            d2PhiDirection[k].array().rowwise() * sqrt_lam_.transpose().array();
     }
 
     const Eigen::VectorXd coeff = W_ * b;
@@ -1655,13 +1693,11 @@ Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
         Eigen::MatrixXd normal_hv =
             Eigen::MatrixXd::Zero(affine_full_dim_, dim_);
         for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
-            const Eigen::VectorXd normal_coeff =
-                coeff.segment((p + 1) * N, N);
+            const Eigen::VectorXd normal_coeff = coeff.segment((p + 1) * N, N);
             normal_values(p) = Phi_s.row(i).dot(normal_coeff);
             for (int k = 0; k < dim_; ++k) {
                 normal_grad(p, k) = dPhi_s[k].row(i).dot(normal_coeff);
-                normal_hv(p, k) =
-                    d2PhiDirection_s[k].row(i).dot(normal_coeff);
+                normal_hv(p, k) = d2PhiDirection_s[k].row(i).dot(normal_coeff);
             }
             dnormal_values(p) =
                 normal_grad.row(p).dot(tangent_directions.row(i));
@@ -1671,8 +1707,8 @@ Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
         Eigen::RowVectorXd dgu_arg = base_hv;
         for (Eigen::Index p = 0; p < affine_full_dim_; ++p) {
             gu_arg += sqrt2 * ri(p) * normal_grad.row(p);
-            dgu_arg += sqrt2 * (dri(p) * normal_grad.row(p) +
-                                ri(p) * normal_hv.row(p));
+            dgu_arg += sqrt2 *
+                       (dri(p) * normal_grad.row(p) + ri(p) * normal_hv.row(p));
         }
         const Eigen::RowVectorXd dgu = dscale * gu_arg + scale * dgu_arg;
 
@@ -1698,8 +1734,9 @@ Eigen::MatrixXd StableBasisND::predictGradientHessianVectorAffine(
 Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
     const Eigen::VectorXd& y, double sigma2) const
 {
-    // p_i = S_i^2/(S_i^2+sigma2) * (Psi^T y)_i. predictEnergy(x*, p) then yields
-    // A_E(x*) W p = A_E(x*) A_train^T (K+sigma2 I)^{-1} y without forming alpha.
+    // p_i = S_i^2/(S_i^2+sigma2) * (Psi^T y)_i. predictEnergy(x*, p) then
+    // yields A_E(x*) W p = A_E(x*) A_train^T (K+sigma2 I)^{-1} y without
+    // forming alpha.
     const Eigen::ArrayXd s2 = Sr_.array().square();
     return ((s2 / (s2 + sigma2)) * (Psi_.transpose() * y).array()).matrix();
 }
@@ -1725,7 +1762,7 @@ Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
 {
     // (K + sigma2 I)^{-1} y with K = Psi diag(S^2) Psi^T (Psi orthonormal):
     //   = Psi diag(1/(S^2+sigma2)) (Psi^T y) + (1/sigma2)(y - Psi (Psi^T y)).
-    const Eigen::VectorXd p = Psi_.transpose() * y;            // rank
+    const Eigen::VectorXd p = Psi_.transpose() * y;  // rank
     const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
     return Psi_ * (d.matrix().asDiagonal() * p) +
            (1.0 / sigma2) * (y - Psi_ * p);
@@ -1748,7 +1785,7 @@ Eigen::VectorXd StableBasisND::posteriorMeanEnergy(
     Eigen::MatrixXd A_E;
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
-    const Eigen::VectorXd v = A_train_.transpose() * alpha;    // N
+    const Eigen::VectorXd v = A_train_.transpose() * alpha;  // N
     return A_E * v;
 }
 
@@ -1758,9 +1795,10 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
     Eigen::MatrixXd A_E;
     std::vector<Eigen::MatrixXd> A_g;
     designAt(Xstar, A_E, A_g);
-    const Eigen::VectorXd v = A_train_.transpose() * alpha;    // N
+    const Eigen::VectorXd v = A_train_.transpose() * alpha;  // N
     Eigen::MatrixXd G(Xstar.rows(), dim_);
-    for (int j = 0; j < dim_; ++j) G.col(j) = A_g[j] * v;
+    for (int j = 0; j < dim_; ++j)
+        G.col(j) = A_g[j] * v;
     return G;
 }
 
@@ -1782,9 +1820,8 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
         const Eigen::VectorXd ks = Kstar.row(i).transpose();  // nobs
         const Eigen::VectorXd p = Psi_.transpose() * ks;      // rank
         // (K+sigma2 I)^{-1} ks
-        const Eigen::VectorXd sol =
-            Psi_ * (d.matrix().asDiagonal() * p) +
-            (1.0 / sigma2) * (ks - Psi_ * p);
+        const Eigen::VectorXd sol = Psi_ * (d.matrix().asDiagonal() * p) +
+                                    (1.0 / sigma2) * (ks - Psi_ * p);
         const double kself = A_E.row(i).squaredNorm();
         var(i) = kself - ks.dot(sol);
     }
@@ -1804,9 +1841,8 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     for (Eigen::Index i = 0; i < m; ++i) {
         const Eigen::VectorXd ks = Kstar.row(i).transpose();
         const Eigen::VectorXd p = Psi_.transpose() * ks;
-        const Eigen::VectorXd sol =
-            Psi_ * (d.matrix().asDiagonal() * p) +
-            (1.0 / sigma2) * (ks - Psi_ * p);
+        const Eigen::VectorXd sol = Psi_ * (d.matrix().asDiagonal() * p) +
+                                    (1.0 / sigma2) * (ks - Psi_ * p);
         var(i) = overall_scale_ - ks.dot(sol);
     }
     return var;
@@ -1814,11 +1850,7 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
 
 double StableBasisND::conditionNumber() const
 {
-    if (Psi_.size() == 0) return 0.0;
-    Eigen::BDCSVD<Eigen::MatrixXd> svd(Psi_);
-    const Eigen::VectorXd& S = svd.singularValues();
-    if (S.size() == 0 || S(S.size() - 1) == 0.0) return 0.0;
-    return S(0) / S(S.size() - 1);
+    return condition_number_;
 }
 
 Eigen::MatrixXd StableBasisND::reconstructKernel(bool truncated) const
