@@ -294,6 +294,64 @@ def test_elja_aggregate_uv_script_keeps_parse_errors_as_failed_rows(tmp_path):
     assert "0/1 accepted, 1 failed: json parse error" in md
 
 
+def test_elja_aggregate_runs_with_snakemake_script_prelude(tmp_path):
+    record = tmp_path / "run.json"
+    out_csv = tmp_path / "summary.csv"
+    out_md = tmp_path / "summary.md"
+    generated = tmp_path / "aggregate_snakemake.py"
+    record.write_text(
+        """
+{
+  "system": "d016",
+  "config": "arm",
+  "ranks": 1,
+  "trial": 1,
+  "rc": 0,
+  "wall_internal_s": 2.5,
+  "evals": 20,
+  "accurate_calls": 21,
+  "accurate_wall_s": 0.8,
+  "gp_optimize_wall_s": 1.4,
+  "gp_predict_wall_s": 0.2,
+  "endpoint_eV": -7.1
+}
+"""
+    )
+    aggregate = ROOT / "bench/elja/workflow/scripts/aggregate.py"
+    generated.write_text(
+        "\n".join(
+            [
+                "from types import SimpleNamespace",
+                "snakemake = SimpleNamespace(",
+                f"    input=[r'{record}'],",
+                "    output=SimpleNamespace(",
+                f"        csv=r'{out_csv}',",
+                f"        md=r'{out_md}',",
+                "    ),",
+                "    params=SimpleNamespace(baseline='arm'),",
+                ")",
+                aggregate.read_text(),
+            ]
+        )
+    )
+
+    subprocess.run(
+        [
+            "uv",
+            "run",
+            "--no-project",
+            "--with",
+            "polars>=1",
+            str(generated),
+        ],
+        check=True,
+        env={**os.environ, "UV_CACHE_DIR": str(tmp_path / "uv-cache")},
+    )
+
+    assert "d016,arm,1,1" in out_csv.read_text()
+    assert "| 1 | `arm` | 1/1 accepted | 2.500" in out_md.read_text()
+
+
 def test_elja_benchmark_history_generator_reports_decisions_and_measurements(
     tmp_path,
 ):
