@@ -67,7 +67,9 @@ configs:
     history:
       decision: "current-record"
       reason: >-
-        Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture.
+        Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture;
+        HS-SVD condition diagnostics use the orthogonal-basis invariant and
+        preserve cond(Psi)=1 without a diagnostic dense SVD.
       supplement: true
 
   map_lbfgs_hssvd_rrr_preemd_profile:
