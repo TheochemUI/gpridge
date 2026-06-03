@@ -793,6 +793,75 @@ TEST_F(GaussianProcessRegressionTest,
                 1.0e-12);
 }
 
+TEST_F(GaussianProcessRegressionTest, HssvdDualPredictionMatchesDenseSexpat)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    auto configure = [&](gpr::GaussianProcessRegression& model) {
+        model.initialize(params, hssvd_conf);
+        model.setDisableOutputNormalization(true);
+        gpr::GPRSetup gpr_parameters;
+        gpr_parameters.jitter_sigma2 = 0.0;
+        model.setParameters(gpr_parameters);
+        model.getLikGaussian().setSigma2(1.0e-8);
+        model.getConstantCovarianceFunction().setConstSigma2(1.0);
+        model.getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+        model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+            1.01550784341955e+000;
+        model.getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+            31.8205633854612e-003;
+        model.getSexpAtCovarianceFunction().setMagnSigma2(
+            8.17015647431529e-006);
+        model.getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+    };
+
+    gpr::GaussianProcessRegression dense_model;
+    configure(dense_model);
+    dense_model.updateModelWithFullData(observation_all);
+
+    gpr::GaussianProcessRegression hssvd_model;
+    configure(hssvd_model);
+    hssvd_model.setHssvdBackend(true);
+    hssvd_model.setHssvdDualLapackRrr(true);
+    hssvd_model.updateModelWithFullData(observation_all);
+
+    gpr::Observation dense_query;
+    dense_query.R = R2;
+    gpr::Observation hssvd_query = dense_query;
+    dense_model.calculatePotentialDispatched(dense_query);
+    hssvd_model.calculatePotentialDispatched(hssvd_query);
+
+    ASSERT_EQ(dense_query.E.rows(), hssvd_query.E.rows());
+    ASSERT_EQ(dense_query.E.cols(), hssvd_query.E.cols());
+    ASSERT_EQ(dense_query.G.rows(), hssvd_query.G.rows());
+    ASSERT_EQ(dense_query.G.cols(), hssvd_query.G.cols());
+    EXPECT_NEAR((dense_query.E - hssvd_query.E).norm(), 0.0, 1.0e-10);
+    EXPECT_NEAR((dense_query.G - hssvd_query.G).norm(), 0.0, 1.0e-10);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        ScalapackSettersConfigureDistributedState)
