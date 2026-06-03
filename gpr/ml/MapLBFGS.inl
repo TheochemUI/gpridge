@@ -102,16 +102,6 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                         double current_barrier_strength)
 {
     this->failedOptim = false;
-    // A same-dimension MAP solve can seed the first quasi-Newton direction with
-    // the cached inverse Hessian. The descent check and Armijo line search below
-    // keep stale curvature from bypassing objective validation.
-    const bool have_warm_start_inverse =
-        inverse_hessian_approximation_valid_ &&
-        inverse_hessian_approximation_.rows() == w.size() &&
-        inverse_hessian_approximation_.cols() == w.size();
-    const Eigen::MatrixXd warm_start_inverse =
-        have_warm_start_inverse ? inverse_hessian_approximation_
-                                : Eigen::MatrixXd{};
     clearInverseHessianApproximation();
     gpr::io::LogManager log_man;
     const Eigen::Index nparams = w.size();
@@ -266,7 +256,6 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     double best_f = f;
     std::deque<double> f_ref_hist;
     f_ref_hist.push_back(f);
-    bool use_warm_start_inverse = have_warm_start_inverse;
 
     for (gpr::Index_t iter = 0; iter < settings.common.max_iter; ++iter) {
         if (settings.common.report_level >= 1) {
@@ -274,14 +263,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         }
 
         Eigen::VectorXd direction;
-        bool direction_from_warm_start = false;
         if (s_hist.empty()) {
-            if (use_warm_start_inverse) {
-                direction = -warm_start_inverse * grad;
-                direction_from_warm_start = true;
-            } else {
-                direction = -H0 * grad;
-            }
+            direction = -H0 * grad;
         } else {
             direction =
                 gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist, grad, H0);
@@ -291,8 +274,6 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             s_hist.clear();
             y_hist.clear();
             rho_hist.clear();
-            use_warm_start_inverse = false;
-            direction_from_warm_start = false;
             direction = -H0 * grad;
         }
 
@@ -394,9 +375,6 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         }
 
         accepted_any = true;
-        if (direction_from_warm_start) {
-            use_warm_start_inverse = false;
-        }
         const Eigen::VectorXd step = accepted_w - w;
         const Eigen::VectorXd y_update = accepted_grad - grad;
         const double sy = step.dot(y_update);
