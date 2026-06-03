@@ -997,13 +997,15 @@ TEST(GPNEBTest,
 TEST(GPNEBTest, OieOracleTargetPrefersActiveClimbingImageBeforeVariance)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
     const gpr::neb::detail::ProposalAcquisitionTarget rejected;
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   /*n_images=*/5, /*frozen_sweep=*/false,
-                  /*ci_active=*/true, /*ci_idx=*/2, evaluated, variances,
-                  rejected, /*variance_exceeded=*/true,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
                   /*max_var_idx=*/3),
               2);
 }
@@ -1011,6 +1013,7 @@ TEST(GPNEBTest, OieOracleTargetPrefersActiveClimbingImageBeforeVariance)
 TEST(GPNEBTest, OieOracleTargetKeepsRejectedProposalBeforeClimbingImage)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
     gpr::neb::detail::ProposalAcquisitionTarget rejected;
     rejected.image_index = 1;
@@ -1018,8 +1021,9 @@ TEST(GPNEBTest, OieOracleTargetKeepsRejectedProposalBeforeClimbingImage)
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   /*n_images=*/5, /*frozen_sweep=*/false,
-                  /*ci_active=*/true, /*ci_idx=*/2, evaluated, variances,
-                  rejected, /*variance_exceeded=*/true,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
                   /*max_var_idx=*/3),
               1);
 }
@@ -1027,13 +1031,15 @@ TEST(GPNEBTest, OieOracleTargetKeepsRejectedProposalBeforeClimbingImage)
 TEST(GPNEBTest, OieOracleTargetFallsBackToVarianceWhenClimbingImageEvaluated)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
     const gpr::neb::detail::ProposalAcquisitionTarget rejected;
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   /*n_images=*/5, /*frozen_sweep=*/false,
-                  /*ci_active=*/true, /*ci_idx=*/2, evaluated, variances,
-                  rejected, /*variance_exceeded=*/true,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
                   /*max_var_idx=*/3),
               3);
 }
@@ -1054,16 +1060,53 @@ TEST(GPNEBTest,
               3);
 }
 
-TEST(GPNEBTest, OieOracleTargetUsesVarianceWhenNoClimbingImageIsActive)
+TEST(GPNEBTest, OieOracleTargetReturnsNoTargetWhenCurrentChainAlreadyObserved)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 1, 1, 1, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
     const gpr::neb::detail::ProposalAcquisitionTarget rejected;
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   /*n_images=*/5, /*frozen_sweep=*/false,
-                  /*ci_active=*/false, /*ci_idx=*/2, evaluated, variances,
-                  rejected, /*variance_exceeded=*/true,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true, /*max_var_idx=*/3),
+              -1);
+}
+
+TEST(GPNEBTest, OieOracleTargetUsesFirstUnobservedWhenVarianceIsUnavailable)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 1, 0, 0, 1};
+    std::vector<double> variances = {
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity(),
+        -std::numeric_limits<double>::infinity()};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/true,
+                  /*ci_active=*/true, /*ci_idx=*/1, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/false, /*max_var_idx=*/1),
+              2);
+}
+
+TEST(GPNEBTest, OieOracleTargetUsesVarianceWhenNoClimbingImageIsActive)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/false, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
                   /*max_var_idx=*/3),
               3);
 }
@@ -1071,13 +1114,15 @@ TEST(GPNEBTest, OieOracleTargetUsesVarianceWhenNoClimbingImageIsActive)
 TEST(GPNEBTest, OieOracleTargetSweepConfirmsClimbingImageFirst)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
     const gpr::neb::detail::ProposalAcquisitionTarget rejected;
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   /*n_images=*/5, /*frozen_sweep=*/true,
-                  /*ci_active=*/true, /*ci_idx=*/2, evaluated, variances,
-                  rejected, /*variance_exceeded=*/true,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
                   /*max_var_idx=*/3),
               2);
 }
