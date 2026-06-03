@@ -61,6 +61,37 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (first.size() == 0 || second.size() == 0) return false;
 
+    const bool use_hssvd_curvature =
+        use_hssvd_backend_ && hssvd_objective_basis_valid_ &&
+        hssvd_objective_alpha_.size() == y.size() &&
+        hssvd_objective_trace_basis_.rows() == y.size() &&
+        hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
+        hssvd_objective_trace_basis_.cols() ==
+            hssvd_objective_trace_weighted_basis_.cols();
+
+    if (use_hssvd_curvature) {
+        const EigenMatrix& Q = hssvd_objective_trace_basis_;
+        const EigenMatrix& Qinv = hssvd_objective_trace_weighted_basis_;
+        const Eigen::VectorXd& alpha = hssvd_objective_alpha_;
+
+        const double prior_curvature =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+        const EigenMatrix solve_first = Qinv * (Q.transpose() * first);
+        const double trace_adad =
+            linalg::trace_product(solve_first, solve_first.transpose());
+        const Eigen::VectorXd v = first * alpha;
+        const Eigen::VectorXd z = Qinv * (Q.transpose() * v);
+        const double trace_ae =
+            (Q.array() * (second * Qinv).array()).sum();
+        const double quad = v.dot(z);
+        const double alpha_e_alpha = alpha.dot(second * alpha);
+
+        curvature =
+            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            prior_curvature;
+        return std::isfinite(curvature);
+    }
+
     if (hasTrainingPermutation()) {
         first = gpr::permuteSymmetricMatrix(first, training_permutation_);
         second = gpr::permuteSymmetricMatrix(second, training_permutation_);
