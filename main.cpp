@@ -359,6 +359,9 @@ struct CliArgs {
     // bit-identical to main).
     int rff_features = 0;  // --rff-features <D_rff>
     bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
+    bool profile_energy_split = false;  // --profile-energy-split [true|false]
+    bool profile_gradient_split =
+        false;  // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
 };
 
@@ -486,6 +489,18 @@ CliArgs parseCli(int argc, char** argv)
                 (std::strcmp(argv[i + 1], "false") == 0 ||
                  std::strcmp(argv[i + 1], "0") == 0))
                 args.profile_dimer_times = (++i, false);
+        } else if (std::strcmp(argv[i], "--profile-energy-split") == 0) {
+            args.profile_energy_split = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.profile_energy_split = (++i, false);
+        } else if (std::strcmp(argv[i], "--profile-gradient-split") == 0) {
+            args.profile_gradient_split = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.profile_gradient_split = (++i, false);
         }
     }
     return args;
@@ -552,6 +567,8 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
     }
+    if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
+    if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
 
     applyHyperparameterMode(cli, dimer);
 }
