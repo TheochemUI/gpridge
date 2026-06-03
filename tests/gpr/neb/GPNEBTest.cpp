@@ -273,7 +273,7 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
         atoms_config = makeTwoAtomGPConfig();
     };
 
-    EigenMatrix initial_path(14, 6);
+    gpr::EigenMatrix initial_path(14, 6);
     const Eigen::RowVectorXd reactant =
         makeTwoAtomGPConfig().positions.row(0);
     Eigen::RowVectorXd product = reactant;
