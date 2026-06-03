@@ -252,6 +252,40 @@ struct CurvatureSeededLineSearchHolder {
     }
 };
 
+struct StationaryInitialMapHolder {
+    int energy_only_calls = 0;
+    int energy_gradient_calls = 0;
+    int curvature_calls = 0;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd&,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++energy_gradient_calls;
+        eg.energy = 1.0;
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd&, const gpr::EigenMatrix&,
+                          const Eigen::VectorXd&, const Eigen::VectorXd&)
+    {
+        ++energy_only_calls;
+        return 1.0;
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd&,
+                                      const gpr::EigenMatrix&,
+                                      const Eigen::VectorXd&,
+                                      const Eigen::VectorXd&, double& curvature)
+    {
+        ++curvature_calls;
+        curvature = 1.0;
+        return true;
+    }
+};
+
 struct FirstTrialAcceptedEnergyOnlyHolder {
     int energy_only_calls = 0;
     int energy_gradient_calls = 0;
@@ -635,6 +669,35 @@ TEST_F(SCGTest, mapLbfgsSeedsLineSearchFromDirectionalCurvature)
     EXPECT_EQ(holder.energy_only_calls, 0);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
     EXPECT_NEAR(w(0), 1.0, 1.0e-12);
+}
+
+TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
+{
+    StationaryInitialMapHolder holder;
+    Eigen::VectorXd w(1);
+    w << 0.5;
+    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 4;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(
+        x, x_ind, y, w,
+        &StationaryInitialMapHolder::evaluateEnergyAndGradient, holder,
+        /*current barrier strength*/ 0.0);
+
+    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_EQ(holder.energy_gradient_calls, 1);
+    EXPECT_EQ(holder.energy_only_calls, 0);
+    EXPECT_EQ(holder.curvature_calls, 0);
+    EXPECT_NEAR(w(0), 0.5, 1.0e-12);
 }
 
 TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
