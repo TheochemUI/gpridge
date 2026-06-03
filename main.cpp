@@ -301,6 +301,7 @@ struct CliArgs {
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;  // --theta-shift-skip-tol
+    int report_level = 2;               // --report-level <N>
     double dimer_imspe_soft_threshold =
         0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
@@ -397,6 +398,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0 &&
                  i + 1 < argc)
             args.theta_shift_skip_tol = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--report-level") == 0 &&
+                 i + 1 < argc)
+            args.report_level = std::max(0, std::atoi(argv[++i]));
         else if (std::strcmp(argv[i], "--dimer-imspe-soft-threshold") == 0 &&
                  i + 1 < argc)
             args.dimer_imspe_soft_threshold = std::atof(argv[++i]);
@@ -650,7 +654,7 @@ int main(int argc, char** argv)
         parameters.load_file.value = "none";
         parameters.save_file.value = "none";
         parameters.debug_level.value = 0;
-        parameters.report_level.value = 2;
+        parameters.report_level.value = cli.report_level;
         parameters.debug_output_dir.value = "output";
         parameters.debug_output_file_R.value = "position";
         parameters.debug_output_file_E.value = "energy";
