@@ -171,6 +171,23 @@ latest_accurate_wall() {
     [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
 }
 
+latest_phase_wall() {
+    local label=$1
+    local value
+    value=$(grep -aoE "${label}:[[:space:]]*[0-9.]+s" "$LOG" \
+            | tail -1 | grep -aoE '[0-9.]+' || true)
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
+latest_phase_calls() {
+    local label=$1
+    local value
+    value=$(grep -aoE "${label}:[[:space:]]*[0-9.]+s across [0-9]+ calls" "$LOG" \
+            | tail -1 | grep -aoE 'across [0-9]+ calls' \
+            | grep -aoE '[0-9]+' || true)
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
 latest_endpoint() {
     local value
     value=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
@@ -225,6 +242,10 @@ emit_json() {
     local rc=$1
     local end_ns=${2:-$(date +%s%N)}
     local wall_s internal_wall evals accurate_calls accurate_wall endpoint converged outer_iters
+    local gp_optimize_wall gp_optimize_calls
+    local gp_fixed_theta_refresh_wall gp_fixed_theta_refresh_calls
+    local gp_predict_wall gp_predict_calls gp_mean_wall gp_mean_calls
+    local gp_variance_wall gp_variance_calls other_control_wall
 
     [[ -z "${START_NS:-}" ]] && START_NS="$end_ns"
     wall_s=$(awk -v s="$START_NS" -v e="$end_ns" \
@@ -243,6 +264,17 @@ emit_json() {
     evals=$(latest_evals)
     accurate_calls=$(latest_accurate_calls)
     accurate_wall=$(latest_accurate_wall)
+    gp_optimize_wall=$(latest_phase_wall "GP optimize")
+    gp_optimize_calls=$(latest_phase_calls "GP optimize")
+    gp_fixed_theta_refresh_wall=$(latest_phase_wall "GP fixed-theta refresh")
+    gp_fixed_theta_refresh_calls=$(latest_phase_calls "GP fixed-theta refresh")
+    gp_predict_wall=$(latest_phase_wall "GP predict")
+    gp_predict_calls=$(latest_phase_calls "GP predict")
+    gp_mean_wall=$(latest_phase_wall "mean")
+    gp_mean_calls=$(latest_phase_calls "mean")
+    gp_variance_wall=$(latest_phase_wall "variance")
+    gp_variance_calls=$(latest_phase_calls "variance")
+    other_control_wall=$(latest_phase_wall "Other/control")
     endpoint=$(latest_endpoint)
 
     # NEB-only: capture convergence + outer iter count for the summary.
@@ -261,6 +293,17 @@ emit_json() {
         printf '"evals":%s,' "${evals:-null}"
         printf '"accurate_calls":%s,' "${accurate_calls:-null}"
         printf '"accurate_wall_s":%s,' "${accurate_wall:-null}"
+        printf '"gp_optimize_wall_s":%s,' "${gp_optimize_wall:-null}"
+        printf '"gp_optimize_calls":%s,' "${gp_optimize_calls:-null}"
+        printf '"gp_fixed_theta_refresh_wall_s":%s,' "${gp_fixed_theta_refresh_wall:-null}"
+        printf '"gp_fixed_theta_refresh_calls":%s,' "${gp_fixed_theta_refresh_calls:-null}"
+        printf '"gp_predict_wall_s":%s,' "${gp_predict_wall:-null}"
+        printf '"gp_predict_calls":%s,' "${gp_predict_calls:-null}"
+        printf '"gp_mean_wall_s":%s,' "${gp_mean_wall:-null}"
+        printf '"gp_mean_calls":%s,' "${gp_mean_calls:-null}"
+        printf '"gp_variance_wall_s":%s,' "${gp_variance_wall:-null}"
+        printf '"gp_variance_calls":%s,' "${gp_variance_calls:-null}"
+        printf '"other_control_wall_s":%s,' "${other_control_wall:-null}"
         printf '"endpoint_eV":%s,' "${endpoint:-null}"
         if [[ -n "${converged:-}" ]]; then
             printf '"converged":"%s",' "$converged"

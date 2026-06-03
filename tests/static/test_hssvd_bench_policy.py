@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import re
 import subprocess
 
@@ -279,6 +280,7 @@ trials: 2
             str(out_csv),
         ],
         check=True,
+        env={**os.environ, "UV_CACHE_DIR": str(tmp_path / "uv-cache")},
     )
 
     org = out_org.read_text()

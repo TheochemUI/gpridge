@@ -26,6 +26,23 @@ import yaml
 
 
 DOI_RE = re.compile(r"10\.\d{4,9}/[-._;()/:A-Z0-9]+", re.IGNORECASE)
+PHASE_WALL_COLS = (
+    "accurate_wall_s",
+    "gp_optimize_wall_s",
+    "gp_fixed_theta_refresh_wall_s",
+    "gp_predict_wall_s",
+    "gp_mean_wall_s",
+    "gp_variance_wall_s",
+    "other_control_wall_s",
+)
+PHASE_CALL_COLS = (
+    "accurate_calls",
+    "gp_optimize_calls",
+    "gp_fixed_theta_refresh_calls",
+    "gp_predict_calls",
+    "gp_mean_calls",
+    "gp_variance_calls",
+)
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -166,7 +183,7 @@ def load_summary(summary_path: Path) -> dict[tuple[str, str, int], dict[str, Any
                 parity_reason = r["parity_reason"]
                 break
 
-        out[key] = {
+        measured = {
             "n_trials": len(rows),
             "accepted_trials": len(accepted_rows),
             "screened_trials": len(screened_rows),
@@ -174,9 +191,14 @@ def load_summary(summary_path: Path) -> dict[tuple[str, str, int], dict[str, Any
             "wall_mean_s": avg("wall_internal_s", accepted_rows),
             "evals_mean": avg("evals", accepted_rows),
             "accurate_calls_mean": avg("accurate_calls", accepted_rows),
-            "endpoint_eV": avg("endpoint_eV", accepted_rows),
-            "parity_reason": parity_reason,
         }
+        for col in PHASE_WALL_COLS:
+            measured[f"{col.removesuffix('_s')}_mean_s"] = avg(col, accepted_rows)
+        for col in PHASE_CALL_COLS:
+            measured[f"{col}_mean"] = avg(col, accepted_rows)
+        measured["endpoint_eV"] = avg("endpoint_eV", accepted_rows)
+        measured["parity_reason"] = parity_reason
+        out[key] = measured
     return out
 
 
@@ -313,6 +335,18 @@ def collect_rows(bench_dir: Path) -> list[dict[str, Any]]:
                         "wall_mean_s": "",
                         "evals_mean": "",
                         "accurate_calls_mean": "",
+                        "accurate_wall_mean_s": "",
+                        "gp_optimize_wall_mean_s": "",
+                        "gp_fixed_theta_refresh_wall_mean_s": "",
+                        "gp_predict_wall_mean_s": "",
+                        "gp_mean_wall_mean_s": "",
+                        "gp_variance_wall_mean_s": "",
+                        "other_control_wall_mean_s": "",
+                        "gp_optimize_calls_mean": "",
+                        "gp_fixed_theta_refresh_calls_mean": "",
+                        "gp_predict_calls_mean": "",
+                        "gp_mean_calls_mean": "",
+                        "gp_variance_calls_mean": "",
                         "endpoint_eV": "",
                         "parity_reason": "",
                     }
@@ -341,6 +375,18 @@ def write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         "wall_mean_s",
         "evals_mean",
         "accurate_calls_mean",
+        "accurate_wall_mean_s",
+        "gp_optimize_wall_mean_s",
+        "gp_fixed_theta_refresh_wall_mean_s",
+        "gp_predict_wall_mean_s",
+        "gp_mean_wall_mean_s",
+        "gp_variance_wall_mean_s",
+        "other_control_wall_mean_s",
+        "gp_optimize_calls_mean",
+        "gp_fixed_theta_refresh_calls_mean",
+        "gp_predict_calls_mean",
+        "gp_mean_calls_mean",
+        "gp_variance_calls_mean",
         "endpoint_eV",
         "parity_reason",
         "dois",
@@ -376,7 +422,7 @@ def write_org(path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[st
         "as a literature-motivated probe.",
         "",
         "* Supplement Table",
-        "| suite | system | np | config | decision | trials | wall_s | evals | accurate_calls | endpoint_eV | reason |",
+        "| suite | system | np | config | decision | trials | wall_s | petmad_s | gp_opt_s | gp_pred_s | other_s | evals | accurate_calls | endpoint_eV | reason |",
         "|-",
     ]
     for row in rows:
@@ -384,7 +430,8 @@ def write_org(path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[st
         reason = str(row.get("decision_reason") or row.get("parity_reason") or row.get("notes") or "")
         lines.append(
             "| {suite} | {system} | {ranks} | ={config}= | {decision} | "
-            "{trials} | {wall} | {evals} | {accurate} | {endpoint} | {reason} |".format(
+            "{trials} | {wall} | {petmad} | {gp_opt} | {gp_pred} | {other} | "
+            "{evals} | {accurate} | {endpoint} | {reason} |".format(
                 suite=row.get("suite", ""),
                 system=summarize_list_cell(system),
                 ranks=summarize_list_cell(row.get("ranks", "")),
@@ -392,6 +439,10 @@ def write_org(path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[st
                 decision=row.get("decision", ""),
                 trials=trial_cell(row),
                 wall=fmt(row.get("wall_mean_s")),
+                petmad=fmt(row.get("accurate_wall_mean_s")),
+                gp_opt=fmt(row.get("gp_optimize_wall_mean_s")),
+                gp_pred=fmt(row.get("gp_predict_wall_mean_s")),
+                other=fmt(row.get("other_control_wall_mean_s")),
                 evals=fmt(row.get("evals_mean"), 1),
                 accurate=fmt(row.get("accurate_calls_mean"), 1),
                 endpoint=fmt(row.get("endpoint_eV"), 5),
@@ -440,7 +491,7 @@ def write_org(path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[st
             "* Rebuild",
             "#+begin_src bash",
             "cd bench/elja",
-            "python workflow/scripts/benchmark_history.py --output benchmark_history.org --csv benchmark_history.csv",
+            "uv run --script workflow/scripts/benchmark_history.py --output benchmark_history.org --csv benchmark_history.csv",
             "#+end_src",
             "",
         ]
