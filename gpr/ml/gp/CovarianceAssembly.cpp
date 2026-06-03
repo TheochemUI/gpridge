@@ -759,7 +759,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const bool hutchinson = trace_probe_W != nullptr && trace_probe_Z != nullptr;
     const bool hssvd_trace =
         hssvd_trace_basis != nullptr && hssvd_trace_weighted_basis != nullptr &&
-        hssvd_trace_inv_noise_ > 0.0 &&
+        (hssvd_trace_inv_noise_ > 0.0 || hssvd_trace_direct_inverse_) &&
         hssvd_trace_basis->rows() >= i_start + block_rows &&
         hssvd_trace_weighted_basis->rows() >= j_start + block_cols &&
         hssvd_trace_basis->cols() == hssvd_trace_weighted_basis->cols();
@@ -790,6 +790,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
             hssvd_trace_weighted_basis->block(j_start, 0, block_cols, rank);
         const double projected_trace =
             (U_block.array() * (field_block * Urho_block).array()).sum();
+        if (hssvd_trace_direct_inverse_) return projected_trace;
         return hssvd_trace_inv_noise_ * (diagonal_trace - projected_trace);
     };
 

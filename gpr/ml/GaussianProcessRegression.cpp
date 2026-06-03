@@ -171,7 +171,7 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
 
     double trace_inv = std::numeric_limits<double>::quiet_NaN();
     if (hssvd_trace_basis_ != nullptr && hssvd_trace_weighted_basis_ != nullptr &&
-        hssvd_trace_inv_noise_ > 0.0 &&
+        (hssvd_trace_inv_noise_ > 0.0 || hssvd_trace_direct_inverse_) &&
         hssvd_trace_basis_->rows() == alpha.size() &&
         hssvd_trace_weighted_basis_->rows() == alpha.size() &&
         hssvd_trace_basis_->cols() == hssvd_trace_weighted_basis_->cols()) {
@@ -179,9 +179,10 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
             (hssvd_trace_basis_->array() *
              hssvd_trace_weighted_basis_->array())
                 .sum();
-        trace_inv =
-            hssvd_trace_inv_noise_ * (static_cast<double>(alpha.size()) -
-                                      shrink_sum);
+        trace_inv = hssvd_trace_direct_inverse_
+                        ? shrink_sum
+                        : hssvd_trace_inv_noise_ *
+                              (static_cast<double>(alpha.size()) - shrink_sum);
     } else if (use_solve_based_trace) {
 #ifdef GPR_LINALG_SCALAPACK
         const Eigen::Index n = alpha.size();
