@@ -108,8 +108,33 @@ public:
         const int il = 1;
         const int iu = n;
         int m = 0;
-        if (!run(sym, 'A', 0.0, 0.0, il, iu, evals, evecs, m))
+        if (!run(sym, 'V', 'A', 0.0, 0.0, il, iu, evals, evecs, m))
             return false;
+        return m == n;
+    }
+
+    bool allEigenvalues(const Eigen::MatrixXd& sym,
+                        Eigen::VectorXd& evals) const
+    {
+        if (!available()) return false;
+        if (sym.rows() != sym.cols()) return false;
+        if (sym.rows() >
+            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+            return false;
+
+        const int n = static_cast<int>(sym.rows());
+        Eigen::MatrixXd evecs;
+        if (n == 0) {
+            evals.resize(0);
+            return true;
+        }
+
+        const int il = 1;
+        const int iu = n;
+        int m = 0;
+        if (!run(sym, 'N', 'A', 0.0, 0.0, il, iu, evals, evecs, m))
+            return false;
+        evals.conservativeResize(m);
         return m == n;
     }
 
@@ -136,17 +161,43 @@ public:
         const int il = 1;
         const int iu = n;
         int m = 0;
-        if (!run(sym, 'V', min_eval, upper, il, iu, evals, evecs, m))
+        if (!run(sym, 'V', 'V', min_eval, upper, il, iu, evals, evecs, m))
             return false;
         evals.conservativeResize(m);
         evecs.conservativeResize(Eigen::NoChange, m);
         return true;
     }
 
+    bool eigenpairsByIndex(const Eigen::MatrixXd& sym, int il, int iu,
+                           Eigen::VectorXd& evals,
+                           Eigen::MatrixXd& evecs) const
+    {
+        if (!available()) return false;
+        if (sym.rows() != sym.cols()) return false;
+        if (sym.rows() >
+            static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+            return false;
+
+        const int n = static_cast<int>(sym.rows());
+        if (n == 0) {
+            evals.resize(0);
+            evecs.resize(0, 0);
+            return il == 1 && iu == 0;
+        }
+        if (il < 1 || iu < il || iu > n) return false;
+
+        int m = 0;
+        if (!run(sym, 'V', 'I', 0.0, 0.0, il, iu, evals, evecs, m))
+            return false;
+        evals.conservativeResize(m);
+        evecs.conservativeResize(Eigen::NoChange, m);
+        return m == (iu - il + 1);
+    }
+
 private:
-    bool run(const Eigen::MatrixXd& sym, char range, double vl, double vu,
-             int il, int iu, Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
-             int& m) const
+    bool run(const Eigen::MatrixXd& sym, char jobz, char range, double vl,
+             double vu, int il, int iu, Eigen::VectorXd& evals,
+             Eigen::MatrixXd& evecs, int& m) const
     {
         if (!available()) return false;
         if (sym.rows() != sym.cols()) return false;
@@ -154,14 +205,18 @@ private:
             static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
             return false;
         Eigen::MatrixXd a = sym;
-        const char jobz = 'V';
         const char uplo = 'L';
         const int n = static_cast<int>(sym.rows());
         const int lda = std::max(1, n);
         const double abstol = 0.0;
-        const int ldz = std::max(1, n);
+        const int ldz = jobz == 'V' ? std::max(1, n) : 1;
         evals.resize(n);
-        evecs.resize(n, n);
+        if (jobz == 'V') {
+            evecs.resize(n, n);
+        } else {
+            evecs.resize(1, 1);
+            evecs.setZero();
+        }
         std::vector<int> isuppz(static_cast<std::size_t>(std::max(1, 2 * n)));
 
         int lwork = -1;
@@ -491,6 +546,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
                                     double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
     max_degree_ = 0;
@@ -540,6 +596,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
                                              bool allow_value_range)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     dim_ = 0;
     M_ = static_cast<int>(kernel.rows());
     max_degree_ = 0;
@@ -561,6 +618,8 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
     bool used_value_range = false;
+    bool used_index_range = false;
+    Eigen::Index rank_from_full_spectrum = -1;
     // DSYEVR range='V' returns eigenpairs with lambda in (vl, vu]. The HS-SVD
     // cutoff keeps singular values S > max(sv_rtol*S0, sv_abs_tol). A
     // Gershgorin upper bound S0 <= sqrt(upper_eval) proves that sv_abs_tol is
@@ -578,7 +637,39 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
             used_value_range = true;
         }
     }
-    if (!used_value_range &&
+    if (!used_value_range) {
+        Eigen::VectorXd evals_full_asc;
+        if (LapackRrrLib::instance().allEigenvalues(sym, evals_full_asc) &&
+            evals_full_asc.size() > 0) {
+            const Eigen::Index n_full = evals_full_asc.size();
+            Eigen::VectorXd S_full(n_full);
+            for (Eigen::Index i = 0; i < n_full; ++i) {
+                const Eigen::Index src = n_full - 1 - i;
+                S_full(i) =
+                    std::sqrt(std::max(0.0, evals_full_asc(src)));
+            }
+            rank_from_full_spectrum = keptSingularRankWithChop(
+                S_full, singularCutoff(S_full, sv_rtol, sv_abs_tol),
+                sv_chop_tol);
+            if (rank_from_full_spectrum == 0) {
+                rank_ = 0;
+                Psi_.resize(kernel.rows(), 0);
+                Sr_.resize(0);
+                return true;
+            }
+            if (rank_from_full_spectrum < n_full &&
+                n_full <=
+                    static_cast<Eigen::Index>(
+                        std::numeric_limits<int>::max())) {
+                const int il =
+                    static_cast<int>(n_full - rank_from_full_spectrum + 1);
+                const int iu = static_cast<int>(n_full);
+                used_index_range = LapackRrrLib::instance().eigenpairsByIndex(
+                    sym, il, iu, evals_asc, evecs_asc);
+            }
+        }
+    }
+    if (!used_value_range && !used_index_range &&
         !LapackRrrLib::instance().allEigenpairs(sym, evals_asc, evecs_asc)) {
         rank_ = 0;
         Psi_.resize(kernel.rows(), 0);
@@ -590,6 +681,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         Psi_.resize(kernel.rows(), 0);
         Sr_.resize(0);
         lapack_rrr_value_range_used_ = used_value_range;
+        lapack_rrr_index_range_used_ = used_index_range;
         return true;
     }
 
@@ -602,11 +694,16 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         U.col(i) = evecs_asc.col(src);
     }
 
-    rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+    const Eigen::Index kept_rank =
+        used_index_range && rank_from_full_spectrum >= 0
+            ? rank_from_full_spectrum
+            : keptSingularRankWithChop(
+                  S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol);
+    rank_ = static_cast<int>(std::min<Eigen::Index>(kept_rank, n));
     Sr_ = S.head(rank_);
     Psi_ = U.leftCols(rank_);
     lapack_rrr_value_range_used_ = used_value_range;
+    lapack_rrr_index_range_used_ = used_index_range;
     return true;
 }
 
@@ -618,6 +715,7 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
                                               double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     if (sketch_size <= 0) {
         factorizeKernel(kernel, sv_rtol, sv_abs_tol, sv_chop_tol);
         return;
@@ -704,6 +802,7 @@ bool StableBasisND::factorizeKernelAppend(
     double sv_chop_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     dim_ = 0;
     M_ = static_cast<int>(old_basis.numObs() + new_kernel.rows());
     max_degree_ = 0;
@@ -1021,6 +1120,7 @@ void StableBasisND::factorize(const Eigen::MatrixXd& X,
                               double sv_rtol)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
     alpha_ = alpha;
@@ -1094,6 +1194,7 @@ void StableBasisND::factorizeGPCartesian(
     double sv_abs_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     dim_ = static_cast<int>(X.cols());
     M_ = static_cast<int>(X.rows());
     alpha_ = alpha;
@@ -1190,6 +1291,7 @@ void StableBasisND::factorizeGPCartesianAffine(
     double sv_abs_tol)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     dim_ = static_cast<int>(U.cols());
     M_ = static_cast<int>(U.rows());
     alpha_ = alpha;
@@ -1279,6 +1381,7 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     double sv_rtol, double mode_prune_rtol)
 {
     lapack_rrr_value_range_used_ = false;
+    lapack_rrr_index_range_used_ = false;
     // Mercer/eigen setup is identical to factorizeGPCartesian (cheap, O(N));
     // every rank computes it so midx_/sqrt_lam_ are replicated for prediction.
     dim_ = static_cast<int>(X.cols());
