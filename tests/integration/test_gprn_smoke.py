@@ -1,9 +1,10 @@
 """Smoke test for the gprn NEB chain driver.
 
 Verifies the binary that ships with the build (build-scalapack-real/
-gprn or build/gprn) parses two .con files and writes an HDF5 path
-without dying. Uses a tiny LJ 3-atom fixture so the run finishes in
-seconds even on a single rank.
+gprn or build/gprn) parses two .con files and completes without dying.
+HDF5-enabled builds must write the requested path; no-HDF5 builds must
+report the disabled output path explicitly. Uses a tiny LJ 3-atom
+fixture so the run finishes in seconds even on a single rank.
 
 Skipped when the gprn binary or .con fixtures are missing (e.g. on a
 build that omitted -Dwith_tests=true or pre Stream A merge).
@@ -114,7 +115,10 @@ def _assert_clean_exit(proc: subprocess.CompletedProcess, out_h5: Path) -> None:
     )
     assert "Elapsed time" in proc.stdout
     assert "Barrier energy" in proc.stdout
-    assert out_h5.exists() and out_h5.stat().st_size > 0
+    if "(WITH_HDF5 not set; no .h5 output)" in proc.stdout:
+        assert not out_h5.exists()
+    else:
+        assert out_h5.exists() and out_h5.stat().st_size > 0
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
