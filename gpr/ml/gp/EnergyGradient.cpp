@@ -415,7 +415,6 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (lik_gaussian != nullptr && lik_gaussian->getSigma2() > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
             EigenMatrix noisy_cov = C;
-            if (jitter_sigma2 > 0.0) noisy_cov.diagonal().array() += jitter_sigma2;
 
             Eigen::SelfAdjointEigenSolver<EigenMatrix> es(
                 0.5 * (noisy_cov + noisy_cov.transpose().eval()));
