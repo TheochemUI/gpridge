@@ -284,6 +284,14 @@ public:
         const Eigen::VectorXd& opt_y,
         const Eigen::VectorXd& theta_reference);
 
+    /// Refresh the full-data posterior at fixed theta when the cached
+    /// objective-stationarity predictor says the MAP shift is smaller than
+    /// the configured threshold. Returns false when the threshold is disabled,
+    /// no Hessian cache is available, or the predicted shift is too large.
+    [[nodiscard]] bool refreshFullDataPosteriorIfObjectiveStationary(
+        const Observation& full_observation,
+        double* shift_norm_out = nullptr);
+
     /// Compatibility wrapper for the Laplace skip-SCG API. Uses the current
     /// covariance-function parameter vector as the reference point.
     [[nodiscard]] double computeLaplaceSkipScgShiftNorm(
