@@ -58,7 +58,9 @@ public:
         const gpr::Observation& observed_data);
     bool hasOptimizedCurrentObservedDataForTest() const;
     void optimizeGPRModelForTest();
+    void updateGPRModelForObservedDataForTest(bool reinitialize);
     gpr::Index_t gpOptimizeCallsForTest() const;
+    gpr::Index_t fixedThetaRefreshCallsForTest() const;
     void appendConvergenceCertificateObservationForTest(
         const gpr::Observation& obs);
     bool convergenceCertificateRefreshPendingForTest() const;

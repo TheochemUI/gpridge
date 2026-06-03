@@ -389,6 +389,7 @@ private:
     void optimizeGPRModel();
     void refreshGPRModelFixedTheta();
     bool refreshGPRModelFixedThetaIfObjectiveStationary();
+    void updateGPRModelForObservedData(bool reinitialize_hyperparameters);
     void calculateApproximatePotential(gpr::Observation& obs);
     void calculateApproximateVariance(gpr::Observation& obs);
     void logPhaseTimingSummary(double elapsed_seconds);
@@ -513,6 +514,7 @@ private:
     void pruneObservedData();
     void markObservedDataChanged() noexcept
     {
+        convergence_certificate_refresh_pending_ = false;
         ++all_obs_revision_;
         optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
     }
@@ -971,6 +973,7 @@ private:
     // curvature handback criteria.
     static constexpr gpr::Index_t kMaxConsecutiveDegenerateProbes = 3;
     gpr::Index_t consecutive_degenerate_probes_ = 0;
+    bool convergence_certificate_refresh_pending_ = false;
 
     // Consecutive burst phases whose GP-surrogate rotation ended without
     // a finite negative-curvature mode. The dimer rotation force is a finite
