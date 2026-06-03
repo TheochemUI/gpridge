@@ -328,6 +328,14 @@ public:
 
     double conditionNumber() const;  // cond(Psi); ~1 when stable
     int rank() const { return rank_; }
+    bool usedLapackRrrValueRange() const noexcept
+    {
+        return lapack_rrr_value_range_used_;
+    }
+    bool usedLapackRrrValueRangeForTesting() const noexcept
+    {
+        return usedLapackRrrValueRange();
+    }
     // True when the training cross-covariance A_train is retained (serial
     // factorize). The distributed path leaves it empty, so posteriorVariance*
     // and reconstructKernel are unavailable there; callers must check this.
@@ -410,6 +418,7 @@ private:
     Eigen::MatrixXd A_train_;  // training design A_full, nobs x N (for k*)
     Eigen::Index affine_full_dim_ = 0;
     double overall_scale_ = 1.0;
+    bool lapack_rrr_value_range_used_ = false;
 };
 
 }  // namespace gpr

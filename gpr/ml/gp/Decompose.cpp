@@ -307,7 +307,9 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                hssvd_basis_.factorizeKernelLapackRrr(
                    kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
                    hssvd_dual_chop_tol_)) {
-        hssvd_dual_driver = "lapack_rrr";
+        hssvd_dual_driver =
+            hssvd_basis_.usedLapackRrrValueRange() ? "lapack_rrr_range"
+                                                   : "lapack_rrr";
     } else {
         hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
                                      hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
