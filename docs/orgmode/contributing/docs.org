@@ -61,10 +61,12 @@ tutorials that explicitly teach the compatibility layer.
 
 * Regression checks
 
-Documentation examples should track the public API. The static tests in
-=tests/static/= pin the highest-risk contracts:
+Documentation examples should track the public API. Executable C++ and
+Python tests pin the highest-risk contracts:
 
 - orgmode remains the source for generated RST.
 - ASE tutorials use a calculator instance for =GPDimer= and =GPNEB=.
 - =gprn= Laplace CLI flags remain wired into =GPNEBConfig= and the
   internal GP dispatch path.
+- Snakemake benchmark scripts run under their injected =script:=
+  prelude and produce parse-safe aggregate reports.

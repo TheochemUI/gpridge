@@ -37,7 +37,7 @@ Repository = "https://github.com/TheochemUI/gpr_optim.git"
 Issues = "https://github.com/TheochemUI/gpr_optim/issues"
 
 [tool.pytest.ini_options]
-testpaths = ["python/tests", "tests/static"]
+testpaths = ["python/tests", "tests/integration"]
 markers = [
     "laplace_inner: Inner-Laplace (non-Gaussian observation likelihood) tests; opt-in, skipped by default",
 ]

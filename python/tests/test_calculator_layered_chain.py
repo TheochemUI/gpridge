@@ -92,6 +92,103 @@ def test_gp_setters_callable_after_initialize():
     gp.set_hyperparameter_optimization_mode(HyperparameterOptimizationMode.SCG)
 
 
+def test_gpneb_config_layered_knobs_roundtrip():
+    from gpr_optim import (
+        GPNEBConfig,
+        HyperparameterOptimizationMode,
+        UncertaintyMode,
+    )
+
+    cfg = GPNEBConfig()
+    cfg.uncertainty_mode = UncertaintyMode.LAPLACE_SLICE
+    cfg.use_psis_laplace = True
+    cfg.use_psis_deterministic = False
+    cfg.use_delta_method = True
+    cfg.rff_features = 512
+    cfg.disable_output_normalization = True
+    cfg.use_hssvd_solver = True
+    cfg.scalapack_block_size = 32
+    cfg.scalapack_nprow = 2
+    cfg.theta_shift_skip_tol = 0.05
+    cfg.hyperparameter_mode = HyperparameterOptimizationMode.SCG
+    cfg.max_inner_iter_gp = 123
+    cfg.lbfgs_max_move = 0.07
+    cfg.lbfgs_memory = 9
+    cfg.reparam_period = 4
+    cfg.reparam_tol = 0.3
+
+    assert cfg.uncertainty_mode == UncertaintyMode.LAPLACE_SLICE
+    assert cfg.use_psis_laplace is True
+    assert cfg.use_psis_deterministic is False
+    assert cfg.use_delta_method is True
+    assert cfg.rff_features == 512
+    assert cfg.disable_output_normalization is True
+    assert cfg.use_hssvd_solver is True
+    assert cfg.scalapack_block_size == 32
+    assert cfg.scalapack_nprow == 2
+    assert cfg.theta_shift_skip_tol == 0.05
+    assert cfg.hyperparameter_mode == HyperparameterOptimizationMode.SCG
+    assert cfg.max_inner_iter_gp == 123
+    assert cfg.lbfgs_max_move == 0.07
+    assert cfg.lbfgs_memory == 9
+    assert cfg.reparam_period == 4
+    assert cfg.reparam_tol == 0.3
+
+
+def test_surrogate_hssvd_projects_to_gpneb_config():
+    from gpr_optim import (
+        GPNEBConfig,
+        HyperparameterOptimizationMode,
+        UncertaintyMode,
+    )
+    from gpr_optim.surrogate import Surrogate
+
+    cfg = GPNEBConfig()
+    Surrogate.map().hssvd().with_hyperparameter_mode("scg")._apply_to_neb_config(
+        cfg
+    )
+
+    assert cfg.uncertainty_mode == UncertaintyMode.MAP
+    assert cfg.use_hssvd_solver is True
+    assert cfg.disable_output_normalization is True
+    assert cfg.hyperparameter_mode == HyperparameterOptimizationMode.SCG
+
+
+def test_ocineb_config_dimer_knobs_roundtrip():
+    from gpr_optim import OCINEBConfig
+
+    cfg = OCINEBConfig()
+    cfg.use_mmf = True
+    cfg.max_steps = 321
+    cfg.ci_stability_count = 7
+    cfg.angle_tol = 0.9
+    cfg.dimer_max_phases = 123
+    cfg.dimer_max_inner_iter = 17
+    cfg.dimer_max_rot_iter = 8
+    cfg.dimer_eval_image1 = False
+    cfg.keep_force_improving_burst = False
+    cfg.perturb_along_tangent = 0.02
+    cfg.dimer_variance_tau_rel = 0.4
+    cfg.dimer_variance_tau_abs = 0.01
+    cfg.dimer_imspe_soft_threshold = 0.05
+    cfg.dimer_imspe_history_size = 5
+
+    assert cfg.use_mmf is True
+    assert cfg.max_steps == 321
+    assert cfg.ci_stability_count == 7
+    assert cfg.angle_tol == 0.9
+    assert cfg.dimer_max_phases == 123
+    assert cfg.dimer_max_inner_iter == 17
+    assert cfg.dimer_max_rot_iter == 8
+    assert cfg.dimer_eval_image1 is False
+    assert cfg.keep_force_improving_burst is False
+    assert cfg.perturb_along_tangent == 0.02
+    assert cfg.dimer_variance_tau_rel == 0.4
+    assert cfg.dimer_variance_tau_abs == 0.01
+    assert cfg.dimer_imspe_soft_threshold == 0.05
+    assert cfg.dimer_imspe_history_size == 5
+
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_calculator_accepts_layered_chain_kwargs():
     """GPRCalculator __init__ accepts the layered-chain kwargs and stores them."""
