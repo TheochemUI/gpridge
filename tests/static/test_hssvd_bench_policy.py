@@ -318,5 +318,8 @@ def test_elja_benchmark_history_is_wired_into_docs_and_pixi():
     assert "load_profile_rows" in script
     assert "current-record" in d016
     assert "screened" in d016
+    assert "map_lbfgs_hssvd_rrr_preemd_profile" in d016
+    assert "--profile-energy-split" in d016
+    assert "--profile-gradient-split" in d016
     assert "doi:10.1137/090771806" in dual
     assert "doi:10.1145/2998442" in dual
