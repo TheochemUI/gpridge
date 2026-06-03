@@ -683,11 +683,28 @@ TEST_F(GaussianProcessRegressionTest,
     aux_func.assembleMatrixOfRepetitiveCoordinates(R2, X2, ind2);
     aux_func.assembleMatrixOfRepetitiveCoordinates(R3, X3, ind3);
 
-    ASSERT_TRUE(this->decomposeCovarianceMatrix(X2, ind2));
+    auto make_observation = [](const gpr::EigenMatrix& R) {
+        gpr::Observation obs;
+        obs.R = R;
+        obs.E.resize(1, R.rows());
+        obs.G.resize(R.rows(), R.cols());
+        for (Eigen::Index i = 0; i < R.rows(); ++i) {
+            obs.E(0, i) = 0.01 * static_cast<double>(i + 1);
+            for (Eigen::Index j = 0; j < R.cols(); ++j) {
+                obs.G(i, j) =
+                    0.001 * static_cast<double>((i + 1) * (j + 2));
+            }
+        }
+        return obs;
+    };
+
+    this->updateModelWithFullData(make_observation(R2));
+    EXPECT_TRUE(this->is_decomposed_succesfully);
     EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X2.rows());
 
     this->resetHssvdAppendCountersForTesting();
-    ASSERT_TRUE(this->decomposeCovarianceMatrix(X3, ind3));
+    this->updateModelWithFullData(make_observation(R3));
+    EXPECT_TRUE(this->is_decomposed_succesfully);
 
     EXPECT_EQ(this->hssvdAppendUpdatesForTesting(), 1u);
     EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), X3.rows());
