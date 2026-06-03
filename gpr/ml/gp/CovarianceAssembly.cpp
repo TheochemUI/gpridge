@@ -147,10 +147,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             std::chrono::steady_clock::now();
         ~GeomTimer()
         {
-            g_geom_build_seconds +=
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - t0)
-                    .count();
+            g_geom_build_seconds += std::chrono::duration<double>(
+                                        std::chrono::steady_clock::now() - t0)
+                                        .count();
         }
     } geom_timer;
 
@@ -272,173 +271,176 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     // Per-rank owned-subset geometry. At np>1 each rank's owned observation
     // subset is distinct (determined by the BLACS grid below), so the full
     // geometry's blocks don't directly apply to the permuted gradient walk.
-    // Build a per-rank rows_cols subset sized to (owned_obs_rows.size(),
-    // owned_obs_cols.size()) and a cols_rows subset for the transpose-shape
-    // calls. At np=1 owned_obs_rows == owned_obs_cols == [0, num_rep), so
-    // both subsets collapse to the full geometry shape.
+    // The np=1 owned subset is identical to the full geometry above, so the
+    // full handle remains the sole geometry representation in that case.
 #ifdef GPR_LINALG_SCALAPACK
     auto& _mpi_st_subset = linalg::ScalapackState::instance();
     _mpi_st_subset.initialize();
-    const Index_t proc_rows = static_cast<Index_t>(_mpi_st_subset.nprow());
-    const Index_t proc_cols = static_cast<Index_t>(_mpi_st_subset.npcol());
-    const Index_t my_row = static_cast<Index_t>(_mpi_st_subset.myrow());
-    const Index_t my_col = static_cast<Index_t>(_mpi_st_subset.mycol());
-    std::vector<Index_t> owned_obs_rows;
-    std::vector<Index_t> owned_obs_cols;
-    for (Index_t obs = 0; obs < out.num_repetitive_indices; ++obs) {
-        if (obs % proc_rows == my_row) owned_obs_rows.push_back(obs);
-        if (obs % proc_cols == my_col) owned_obs_cols.push_back(obs);
-    }
-    const auto build_obs_subset = [&](Index_t dim_ind,
-                                      const std::vector<Index_t>& obs_inds,
-                                      FieldMatrixd& x_loc_subset) {
-        x_loc_subset.resize(static_cast<Index_t>(obs_inds.size()),
-                            x.cols() + 1);
-        x_loc_subset.setZero();
-        for (std::size_t local_idx = 0; local_idx < obs_inds.size();
-             ++local_idx) {
-            x_loc_subset.block(static_cast<Index_t>(local_idx), 0, 1,
-                               x.cols()) =
-                x.block(
-                    dim_ind * out.num_repetitive_indices + obs_inds[local_idx],
-                    0, 1, x.cols());
+    if (_mpi_st_subset.nprocs() > 1) {
+        const Index_t proc_rows = static_cast<Index_t>(_mpi_st_subset.nprow());
+        const Index_t proc_cols = static_cast<Index_t>(_mpi_st_subset.npcol());
+        const Index_t my_row = static_cast<Index_t>(_mpi_st_subset.myrow());
+        const Index_t my_col = static_cast<Index_t>(_mpi_st_subset.mycol());
+        std::vector<Index_t> owned_obs_rows;
+        std::vector<Index_t> owned_obs_cols;
+        for (Index_t obs = 0; obs < out.num_repetitive_indices; ++obs) {
+            if (obs % proc_rows == my_row) owned_obs_rows.push_back(obs);
+            if (obs % proc_cols == my_col) owned_obs_cols.push_back(obs);
         }
-    };
-    const auto fill_subset = [&](TrainingKernelGeometrySubset& subset,
-                                 const std::vector<Index_t>& obs_rows,
-                                 const std::vector<Index_t>& obs_cols) -> bool {
-        subset.clear();
-        if (obs_rows.empty() || obs_cols.empty()) {
-            subset.valid = true;
-            return true;
-        }
-        FieldMatrixd x_loc_0_rows, x_loc_0_cols;
-        build_obs_subset(0, obs_rows, x_loc_0_rows);
-        build_obs_subset(0, obs_cols, x_loc_0_cols);
-
-        // Shared distance for this rank's (rows × cols) shape.
-        {
-            FieldMatrixd unit_length_scale(1,
-                                           sexpat_cov_func->getConfInfo().n_pt);
-            unit_length_scale.setOnes();
-            aux::Distance distance_calc;
-            std::vector<FieldMatrixd> dist_pt;
-            distance_calc.dist_at_vec(x_loc_0_rows, x_loc_0_cols,
-                                      sexpat_cov_func->getConfInfo(),
-                                      unit_length_scale, dist_pt);
-            if (dist_pt.size() !=
-                static_cast<std::size_t>(sexpat_cov_func->getConfInfo().n_pt)) {
-                return false;
+        const auto build_obs_subset = [&](Index_t dim_ind,
+                                          const std::vector<Index_t>& obs_inds,
+                                          FieldMatrixd& x_loc_subset) {
+            x_loc_subset.resize(static_cast<Index_t>(obs_inds.size()),
+                                x.cols() + 1);
+            x_loc_subset.setZero();
+            for (std::size_t local_idx = 0; local_idx < obs_inds.size();
+                 ++local_idx) {
+                x_loc_subset.block(static_cast<Index_t>(local_idx), 0, 1,
+                                   x.cols()) =
+                    x.block(dim_ind * out.num_repetitive_indices +
+                                obs_inds[local_idx],
+                            0, 1, x.cols());
             }
-            subset.shared_distance_neg_per_pt.resize(dist_pt.size());
-            for (std::size_t pt = 0; pt < dist_pt.size(); ++pt) {
-                subset.shared_distance_neg_per_pt[pt] = -dist_pt[pt];
+        };
+        const auto fill_subset =
+            [&](TrainingKernelGeometrySubset& subset,
+                const std::vector<Index_t>& obs_rows,
+                const std::vector<Index_t>& obs_cols) -> bool {
+            subset.clear();
+            if (obs_rows.empty() || obs_cols.empty()) {
+                subset.valid = true;
+                return true;
             }
-        }
-        subset.n_rows = static_cast<Index_t>(obs_rows.size());
-        subset.n_cols = static_cast<Index_t>(obs_cols.size());
+            FieldMatrixd x_loc_0_rows, x_loc_0_cols;
+            build_obs_subset(0, obs_rows, x_loc_0_rows);
+            build_obs_subset(0, obs_cols, x_loc_0_cols);
 
-        FieldMatrixIdx ds1(1, 1), ds2(1, 1);
-        // Kff at (0, 0) -- block value uses shared kernel directly; we
-        // store an empty-derivatives placeholder block so find((0, 0))
-        // returns a valid entry.
-        {
-            TrainingKernelGeometryBlock b;
-            b.block_n = 0;
-            b.block_m = 0;
-            b.derivative_options = 0;
-            if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
-                    x_loc_0_rows, x_loc_0_cols, /*derivative_options=*/0, ds1,
-                    ds2, b.geometry)) {
-                return false;
+            // Shared distance for this rank's (rows × cols) shape.
+            {
+                FieldMatrixd unit_length_scale(
+                    1, sexpat_cov_func->getConfInfo().n_pt);
+                unit_length_scale.setOnes();
+                aux::Distance distance_calc;
+                std::vector<FieldMatrixd> dist_pt;
+                distance_calc.dist_at_vec(x_loc_0_rows, x_loc_0_cols,
+                                          sexpat_cov_func->getConfInfo(),
+                                          unit_length_scale, dist_pt);
+                if (dist_pt.size() !=
+                    static_cast<std::size_t>(
+                        sexpat_cov_func->getConfInfo().n_pt)) {
+                    return false;
+                }
+                subset.shared_distance_neg_per_pt.resize(dist_pt.size());
+                for (std::size_t pt = 0; pt < dist_pt.size(); ++pt) {
+                    subset.shared_distance_neg_per_pt[pt] = -dist_pt[pt];
+                }
             }
-            subset.blocks.push_back(std::move(b));
-        }
-        FieldMatrixd x_loc_1_rows, x_loc_1_cols, x_loc_2_rows, x_loc_2_cols;
-        for (Index_t n = 0; n < out.uDdim.size(); ++n) {
-            ds1(0, 0) = static_cast<Index_t>(out.uDdim[n]);
-            build_obs_subset(ds1(0, 0), obs_rows, x_loc_1_rows);
-            build_obs_subset(ds1(0, 0), obs_cols, x_loc_1_cols);
+            subset.n_rows = static_cast<Index_t>(obs_rows.size());
+            subset.n_cols = static_cast<Index_t>(obs_cols.size());
 
-            // Kdf at (block_n, 0)
+            FieldMatrixIdx ds1(1, 1), ds2(1, 1);
+            // Kff at (0, 0) -- block value uses shared kernel directly; we
+            // store an empty-derivatives placeholder block so find((0, 0))
+            // returns a valid entry.
             {
                 TrainingKernelGeometryBlock b;
-                b.block_n = ds1(0, 0);
+                b.block_n = 0;
                 b.block_m = 0;
-                b.derivative_options = OptionsForGradCalculation::D1;
+                b.derivative_options = 0;
                 if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
-                        x_loc_1_rows, x_loc_0_cols,
-                        OptionsForGradCalculation::D1, ds1, ds2, b.geometry)) {
+                        x_loc_0_rows, x_loc_0_cols, /*derivative_options=*/0,
+                        ds1, ds2, b.geometry)) {
                     return false;
                 }
                 subset.blocks.push_back(std::move(b));
             }
-            // D at (block_n, block_n)
-            {
-                TrainingKernelGeometryBlock b;
-                b.block_n = ds1(0, 0);
-                b.block_m = ds1(0, 0);
-                b.derivative_options = OptionsForGradCalculation::D1 |
-                                       OptionsForGradCalculation::D2 |
-                                       OptionsForGradCalculation::D12;
-                if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
-                        x_loc_1_rows, x_loc_1_cols, b.derivative_options, ds1,
-                        ds1, b.geometry)) {
-                    return false;
-                }
-                subset.blocks.push_back(std::move(b));
-            }
-            // Kdf2 at (n, m) and (m, n) for m > n. The permuted gradient
-            // walk hits both shapes: (df_rows, dg_cols) for (n, m) and
-            // (dg_rows, df_cols) for (m, n). Build both so dispatch covers
-            // every block.
-            for (Index_t m = n + 1; m < out.uDdim.size(); ++m) {
-                ds2(0, 0) = static_cast<Index_t>(out.uDdim[m]);
-                build_obs_subset(ds2(0, 0), obs_rows, x_loc_2_rows);
-                build_obs_subset(ds2(0, 0), obs_cols, x_loc_2_cols);
+            FieldMatrixd x_loc_1_rows, x_loc_1_cols, x_loc_2_rows, x_loc_2_cols;
+            for (Index_t n = 0; n < out.uDdim.size(); ++n) {
+                ds1(0, 0) = static_cast<Index_t>(out.uDdim[n]);
+                build_obs_subset(ds1(0, 0), obs_rows, x_loc_1_rows);
+                build_obs_subset(ds1(0, 0), obs_cols, x_loc_1_cols);
+
+                // Kdf at (block_n, 0)
                 {
                     TrainingKernelGeometryBlock b;
                     b.block_n = ds1(0, 0);
-                    b.block_m = ds2(0, 0);
-                    b.derivative_options = OptionsForGradCalculation::D1 |
-                                           OptionsForGradCalculation::D2 |
-                                           OptionsForGradCalculation::D12;
+                    b.block_m = 0;
+                    b.derivative_options = OptionsForGradCalculation::D1;
                     if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
-                            x_loc_1_rows, x_loc_2_cols, b.derivative_options,
-                            ds1, ds2, b.geometry)) {
+                            x_loc_1_rows, x_loc_0_cols,
+                            OptionsForGradCalculation::D1, ds1, ds2,
+                            b.geometry)) {
                         return false;
                     }
                     subset.blocks.push_back(std::move(b));
                 }
+                // D at (block_n, block_n)
                 {
                     TrainingKernelGeometryBlock b;
-                    b.block_n = ds2(0, 0);
+                    b.block_n = ds1(0, 0);
                     b.block_m = ds1(0, 0);
                     b.derivative_options = OptionsForGradCalculation::D1 |
                                            OptionsForGradCalculation::D2 |
                                            OptionsForGradCalculation::D12;
                     if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
-                            x_loc_2_rows, x_loc_1_cols, b.derivative_options,
-                            ds2, ds1, b.geometry)) {
+                            x_loc_1_rows, x_loc_1_cols, b.derivative_options,
+                            ds1, ds1, b.geometry)) {
                         return false;
                     }
                     subset.blocks.push_back(std::move(b));
                 }
+                // Kdf2 at (n, m) and (m, n) for m > n. The permuted gradient
+                // walk hits both shapes: (df_rows, dg_cols) for (n, m) and
+                // (dg_rows, df_cols) for (m, n). Build both so dispatch covers
+                // every block.
+                for (Index_t m = n + 1; m < out.uDdim.size(); ++m) {
+                    ds2(0, 0) = static_cast<Index_t>(out.uDdim[m]);
+                    build_obs_subset(ds2(0, 0), obs_rows, x_loc_2_rows);
+                    build_obs_subset(ds2(0, 0), obs_cols, x_loc_2_cols);
+                    {
+                        TrainingKernelGeometryBlock b;
+                        b.block_n = ds1(0, 0);
+                        b.block_m = ds2(0, 0);
+                        b.derivative_options = OptionsForGradCalculation::D1 |
+                                               OptionsForGradCalculation::D2 |
+                                               OptionsForGradCalculation::D12;
+                        if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+                                x_loc_1_rows, x_loc_2_cols,
+                                b.derivative_options, ds1, ds2, b.geometry)) {
+                            return false;
+                        }
+                        subset.blocks.push_back(std::move(b));
+                    }
+                    {
+                        TrainingKernelGeometryBlock b;
+                        b.block_n = ds2(0, 0);
+                        b.block_m = ds1(0, 0);
+                        b.derivative_options = OptionsForGradCalculation::D1 |
+                                               OptionsForGradCalculation::D2 |
+                                               OptionsForGradCalculation::D12;
+                        if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+                                x_loc_2_rows, x_loc_1_cols,
+                                b.derivative_options, ds2, ds1, b.geometry)) {
+                            return false;
+                        }
+                        subset.blocks.push_back(std::move(b));
+                    }
+                }
             }
+            subset.block_index_by_nm.clear();
+            for (std::size_t i = 0; i < subset.blocks.size(); ++i) {
+                const auto& blk = subset.blocks[i];
+                subset.block_index_by_nm[{blk.block_n, blk.block_m}] = i;
+            }
+            subset.valid = true;
+            return true;
+        };
+        if (!fill_subset(out.rows_cols, owned_obs_rows, owned_obs_cols) ||
+            !fill_subset(out.cols_rows, owned_obs_cols, owned_obs_rows)) {
+            return false;
         }
-        subset.block_index_by_nm.clear();
-        for (std::size_t i = 0; i < subset.blocks.size(); ++i) {
-            const auto& blk = subset.blocks[i];
-            subset.block_index_by_nm[{blk.block_n, blk.block_m}] = i;
-        }
-        subset.valid = true;
-        return true;
-    };
-    if (!fill_subset(out.rows_cols, owned_obs_rows, owned_obs_cols) ||
-        !fill_subset(out.cols_rows, owned_obs_cols, owned_obs_rows)) {
-        return false;
+        out.has_per_rank_subset = true;
     }
-    out.has_per_rank_subset = true;
 #endif
 
     out.valid = true;
@@ -528,8 +530,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
 
 bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     const TrainingKernelGeometry& geom, const EigenMatrix& x,
-    const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix,
-    bool serial_per_rank)
+    const Eigen::VectorXd& x_ind, EigenMatrix& cov_matrix, bool serial_per_rank)
 {
     if (!geom.valid || geom.n != x.rows() || sexpat_cov_func == nullptr) {
         return false;
@@ -625,17 +626,15 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     }
 
     auto& st = linalg::ScalapackState::instance();
-    const Index_t obs_tile_size1 =
-        static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
-    const Index_t obs_tile_size2 =
-        static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
+    const Index_t obs_tile_size1 = static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
+    const Index_t obs_tile_size2 = static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
     st.initialize(static_cast<int>(obs_tile_size1));
 
     const int m = static_cast<int>(x1.rows());
     const int n = static_cast<int>(x2.rows());
     gpr::assertMsg(
-        obs_tile_size1 > 0 && obs_tile_size2 > 0 &&
-            m % obs_tile_size1 == 0 && n % obs_tile_size2 == 0,
+        obs_tile_size1 > 0 && obs_tile_size2 > 0 && m % obs_tile_size1 == 0 &&
+            n % obs_tile_size2 == 0,
         "ScaLAPACK cross-covariance assembly requires observation blocks");
 
     st.make_desc(m, n, desc);
@@ -666,8 +665,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
     EigenMatrix tile_temp;
     for (Index_t obs_i = 0; obs_i < n_obs1; ++obs_i) {
         const int row_start = static_cast<int>(obs_i * obs_tile_size1);
-        const EigenMatrix x_tile_i =
-            x1.middleRows(row_start, obs_tile_size1);
+        const EigenMatrix x_tile_i = x1.middleRows(row_start, obs_tile_size1);
 
         for (Index_t obs_j = 0; obs_j < n_obs2; ++obs_j) {
             const int col_start = static_cast<int>(obs_j * obs_tile_size2);
@@ -689,8 +687,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
 
             for (Index_t local_j = 0; local_j < obs_tile_size2; ++local_j) {
                 const int global_j = col_start + static_cast<int>(local_j);
-                for (Index_t local_i = 0; local_i < obs_tile_size1;
-                     ++local_i) {
+                for (Index_t local_i = 0; local_i < obs_tile_size1; ++local_i) {
                     const int global_i = row_start + static_cast<int>(local_i);
                     if (!st.owns_global_entry(global_i, global_j)) continue;
 
@@ -741,8 +738,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const EigenMatrix* trace_probe_W = hutch_trace_W_;
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
     const EigenMatrix* hssvd_trace_basis = hssvd_trace_basis_;
-    const EigenMatrix* hssvd_trace_weighted_basis =
-        hssvd_trace_weighted_basis_;
+    const EigenMatrix* hssvd_trace_weighted_basis = hssvd_trace_weighted_basis_;
     Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
     Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
     Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
@@ -756,7 +752,8 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const auto b_row = b.segment(i_start, block_rows);
     const auto b_col = b.segment(j_start, block_cols);
 
-    const bool hutchinson = trace_probe_W != nullptr && trace_probe_Z != nullptr;
+    const bool hutchinson =
+        trace_probe_W != nullptr && trace_probe_Z != nullptr;
     const bool hssvd_trace =
         hssvd_trace_basis != nullptr && hssvd_trace_weighted_basis != nullptr &&
         (hssvd_trace_inv_noise_ > 0.0 || hssvd_trace_direct_inverse_) &&
@@ -771,10 +768,8 @@ void GaussianProcessRegression::accumulateBlockContribution(
     // path -- only the trace contribution is swapped.
     auto trace_probe_contrib = [&](const EigenMatrix& field_block) -> double {
         const Eigen::Index m = trace_probe_W->cols();
-        const auto W_block =
-            trace_probe_W->block(i_start, 0, block_rows, m);
-        const auto Z_block =
-            trace_probe_Z->block(j_start, 0, block_cols, m);
+        const auto W_block = trace_probe_W->block(i_start, 0, block_rows, m);
+        const auto Z_block = trace_probe_Z->block(j_start, 0, block_cols, m);
         return (W_block.array() * (field_block * Z_block).array()).sum();
     };
 
