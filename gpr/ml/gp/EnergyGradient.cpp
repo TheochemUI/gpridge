@@ -335,14 +335,53 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const Eigen::VectorXd& y)
 {
     setParameters(w);
+    const bool profile_energy_split = profile_energy_split_;
+    auto reduce_max_seconds = [&](const double local_seconds) {
+#ifdef GPR_LINALG_SCALAPACK
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (!mpi_up) return local_seconds;
+
+        int nprocs = 1;
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        if (nprocs == 1) return local_seconds;
+
+        const double send_seconds = local_seconds;
+        double global_seconds = 0.0;
+        MPI_Allreduce(&send_seconds, &global_seconds, 1, MPI_DOUBLE, MPI_MAX,
+                      MPI_COMM_WORLD);
+        return global_seconds;
+#else
+        return local_seconds;
+#endif
+    };
+    auto elapsed_seconds =
+        [&](const std::chrono::steady_clock::time_point& start) {
+            return std::chrono::duration<double>(
+                       std::chrono::steady_clock::now() - start)
+                .count();
+        };
 
     // Geometry-driven training-cov assembly. Same algebraic K(theta) as
     // evaluateTrainingCovarianceMatrix, but the per-block geometric work
     // (dist_at + per-pair derivatives) was paid once in
     // prepareTrainingKernelGeometry and is just elementwise-applied here.
+    const auto covariance_start = std::chrono::steady_clock::now();
     prepareTrainingPermutation(x_ind);
     if (!evaluateTrainingCovarianceMatrixFromGeometry(
             geom, x, x_ind, C, /*serial_per_rank=*/false)) {
+        if (profile_energy_split) {
+            const double covariance_seconds =
+                reduce_max_seconds(elapsed_seconds(covariance_start));
+#ifdef GPR_LINALG_SCALAPACK
+            if (linalg::ScalapackState::instance().is_root())
+#endif
+            {
+                log_man << "Geometry energy phase split: covariance_assembly="
+                        << covariance_seconds
+                        << "s cholesky=skipped posterior=skipped\n";
+            }
+        }
         return std::numeric_limits<double>::quiet_NaN();
     }
     if (hasTrainingPermutation())
@@ -358,7 +397,12 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             C.diagonal().array() += corr;
         }
     }
+    const double covariance_seconds =
+        profile_energy_split
+            ? reduce_max_seconds(elapsed_seconds(covariance_start))
+            : 0.0;
 
+    const auto cholesky_start = std::chrono::steady_clock::now();
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = linalg::ScalapackState::instance();
     st.invalidate_L();
@@ -376,8 +420,26 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
         training_cholesky_is_distributed_ = false;
 #endif
+        if (profile_energy_split) {
+            const double cholesky_seconds =
+                reduce_max_seconds(elapsed_seconds(cholesky_start));
+#ifdef GPR_LINALG_SCALAPACK
+            if (linalg::ScalapackState::instance().is_root())
+#endif
+            {
+                log_man << "Geometry energy phase split: covariance_assembly="
+                        << covariance_seconds << "s cholesky="
+                        << cholesky_seconds << "s posterior=skipped\n";
+            }
+        }
         return std::numeric_limits<double>::quiet_NaN();
     }
+    const double cholesky_seconds =
+        profile_energy_split
+            ? reduce_max_seconds(elapsed_seconds(cholesky_start))
+            : 0.0;
+
+    const auto posterior_start = std::chrono::steady_clock::now();
     calculateMeanPrediction(y);
 
     const Index_t n = static_cast<Index_t>(x.rows());
@@ -388,6 +450,19 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
     if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
     is_training_cov_matrix_evaluated = true;
+    if (profile_energy_split) {
+        const double posterior_seconds =
+            reduce_max_seconds(elapsed_seconds(posterior_start));
+#ifdef GPR_LINALG_SCALAPACK
+        if (linalg::ScalapackState::instance().is_root())
+#endif
+        {
+            log_man << "Geometry energy phase split: covariance_assembly="
+                    << covariance_seconds << "s cholesky="
+                    << cholesky_seconds << "s posterior=" << posterior_seconds
+                    << "s\n";
+        }
+    }
     return edata + eprior;
 }
 
