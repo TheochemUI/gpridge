@@ -17,6 +17,34 @@ def test_hssvd_solve_benchmark_profiles_combined_posterior_weights():
     assert "noisyPosteriorWeights(y, SIGMA2)" in bench
 
 
+def test_hssvd_diagnostic_does_not_refactorize_cholesky_objective():
+    decompose = (ROOT / "gpr/ml/gp/Decompose.cpp").read_text()
+
+    decompose_start = decompose.index(
+        "bool GaussianProcessRegression::decomposeCovarianceMatrix"
+    )
+    decompose_end = decompose.index(
+        "\n}\n\n}  // namespace gpr", decompose_start
+    )
+    decompose_body = decompose[decompose_start:decompose_end]
+    refresh_start = decompose.index(
+        "bool GaussianProcessRegression::refreshFullDataPosteriorHssvd"
+    )
+    refresh_end = decompose.index(
+        "void GaussianProcessRegression::predictPotentialHssvd"
+    )
+    refresh_body = decompose[refresh_start:refresh_end]
+    diagnostic_start = decompose.index(
+        "void GaussianProcessRegression::maybeDiagnoseHssvd"
+    )
+    diagnostic_end = decompose.index("#ifdef GPR_LINALG_SCALAPACK", diagnostic_start)
+    diagnostic_body = decompose[diagnostic_start:diagnostic_end]
+
+    assert "maybeDiagnoseHssvd" not in decompose_body
+    assert "maybeDiagnoseHssvd();" in refresh_body
+    assert "factorizeStableBasisFromTraining" not in diagnostic_body
+
+
 def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
     config = (
         ROOT / "bench/elja/examples/d016_hssvd_maplbfgs/config.yaml"
