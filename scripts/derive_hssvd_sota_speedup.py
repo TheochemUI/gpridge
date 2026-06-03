@@ -164,6 +164,57 @@ def fixed_theta_refresh_keeps_hssvd_conditioning() -> None:
     check_zero("hssvd_identity_conditioning", sp.det(sp.eye(2)) - 1)
 
 
+def hssvd_matrix_free_trace_alpha_k_gradient() -> None:
+    """HS-SVD inverse trace reduces to alpha-k-style bilinear contractions."""
+    s1, s2, sig2 = sp.symbols("s1 s2 sig2", positive=True)
+    a, b, c = sp.symbols("a b c", real=True)
+    u00, u01, u10, u11 = sp.symbols("u00 u01 u10 u11", real=True)
+
+    U = sp.Matrix([[u00, u01], [u10, u11]])
+    S2 = sp.diag(s1**2, s2**2)
+    dK = sp.Matrix([[a, b], [b, c]])
+    noise = sig2 * sp.eye(2)
+    A = U * S2 * U.T + noise
+    A_inv = A.inv()
+
+    # Substitute a concrete symbolic orthogonal basis. The identity is basis
+    # invariant, while this keeps SymPy's inverse expansion tractable.
+    theta = sp.symbols("theta", real=True)
+    Q = sp.Matrix(
+        [[sp.cos(theta), -sp.sin(theta)], [sp.sin(theta), sp.cos(theta)]]
+    )
+    shrink = sp.diag(s1**2 / (s1**2 + sig2), s2**2 / (s2**2 + sig2))
+    inverse_formula = (1 / sig2) * (sp.eye(2) - Q * shrink * Q.T)
+    dense_inverse = A_inv.subs(
+        {u00: Q[0, 0], u01: Q[0, 1], u10: Q[1, 0], u11: Q[1, 1]}
+    )
+    check_zero_matrix(
+        "hssvd_noisy_inverse_formula", dense_inverse - inverse_formula
+    )
+
+    trace_formula = sp.trace(inverse_formula * dK)
+    low_rank_contract = sp.trace((Q.T * dK * Q) * shrink)
+    matrix_free_trace = (sp.trace(dK) - low_rank_contract) / sig2
+    check_zero("hssvd_trace_alpha_k_contract", trace_formula - matrix_free_trace)
+
+    y0, y1 = sp.symbols("y0 y1", real=True)
+    y = sp.Matrix([y0, y1])
+    alpha = inverse_formula * y
+    residual_projector = sp.eye(2) - Q * Q.T
+    noisy_alpha_formula = Q * sp.diag(1 / (s1**2 + sig2), 1 / (s2**2 + sig2)) * (
+        Q.T * y
+    ) + residual_projector * y / sig2
+    check_zero_matrix(
+        "hssvd_alpha_includes_residual_solve", alpha - noisy_alpha_formula
+    )
+
+    quadratic_formula = (alpha.T * dK * alpha)[0, 0]
+    alpha_k_contract = sp.simplify(
+        sum(alpha[i] * dK[i, j] * alpha[j] for i in range(2) for j in range(2))
+    )
+    check_zero("hssvd_quadratic_alpha_k_contract", quadratic_formula - alpha_k_contract)
+
+
 def spectral_chop_error_is_posterior_shrinkage() -> None:
     """Dropped HS-SVD modes are controlled by their noisy posterior shrinkage."""
     eta, sig2, y = sp.symbols("eta sig2 y", positive=True)
@@ -232,6 +283,7 @@ def main() -> None:
     rank_block_append_update_preserves_hssvd_basis()
     rank_block_append_reduces_rebuild_work()
     fixed_theta_refresh_keeps_hssvd_conditioning()
+    hssvd_matrix_free_trace_alpha_k_gradient()
     spectral_chop_error_is_posterior_shrinkage()
     randomized_rayleigh_ritz_preserves_dual_hssvd()
     davidson_residual_matches_hvp_substrate()
