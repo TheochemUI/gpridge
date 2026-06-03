@@ -29,6 +29,12 @@ mkdir -p "$REPO/build"
     printf '    printf "Elapsed time: 1.25s\\n"\n'
     printf '    printf "Phase timing summary:\\n"\n'
     printf '    printf " Accurate potential: 0.77s across 19 calls\\n"\n'
+    printf '    printf " GP optimize: 0.31s across 5 calls\\n"\n'
+    printf '    printf " GP fixed-theta refresh: 0.04s across 2 calls\\n"\n'
+    printf '    printf " GP predict: 0.08s across 11 calls\\n"\n'
+    printf '    printf " mean: 0.07s across 11 calls\\n"\n'
+    printf '    printf " variance: 0.01s across 11 calls\\n"\n'
+    printf '    printf " Other/control: 0.05s\\n"\n'
     printf '    printf "Oracle calls: 17 (neb=17, dimer=0)\\n"\n'
     printf '    printf "Outer relaxation iteration: 16\\n"\n'
     printf '    printf "Barrier energy (eV): 2.26\\n"\n'
@@ -95,6 +101,17 @@ grep -q '"rc":0' "$SUCCESS_JSON"
 grep -q '"evals":17' "$SUCCESS_JSON"
 grep -q '"accurate_calls":19' "$SUCCESS_JSON"
 grep -q '"accurate_wall_s":0.77' "$SUCCESS_JSON"
+grep -q '"gp_optimize_wall_s":0.31' "$SUCCESS_JSON"
+grep -q '"gp_optimize_calls":5' "$SUCCESS_JSON"
+grep -q '"gp_fixed_theta_refresh_wall_s":0.04' "$SUCCESS_JSON"
+grep -q '"gp_fixed_theta_refresh_calls":2' "$SUCCESS_JSON"
+grep -q '"gp_predict_wall_s":0.08' "$SUCCESS_JSON"
+grep -q '"gp_predict_calls":11' "$SUCCESS_JSON"
+grep -q '"gp_mean_wall_s":0.07' "$SUCCESS_JSON"
+grep -q '"gp_mean_calls":11' "$SUCCESS_JSON"
+grep -q '"gp_variance_wall_s":0.01' "$SUCCESS_JSON"
+grep -q '"gp_variance_calls":11' "$SUCCESS_JSON"
+grep -q '"other_control_wall_s":0.05' "$SUCCESS_JSON"
 grep -q '"endpoint_eV":2.26' "$SUCCESS_JSON"
 grep -q '"converged":"yes"' "$SUCCESS_JSON"
 grep -q '"outer_iters":16' "$SUCCESS_JSON"
