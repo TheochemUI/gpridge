@@ -1109,6 +1109,27 @@ TEST_CASE("StableBasisND: LAPACK RRR dual kernel eigenspace matches exact solve"
     CHECK(alpha_rel < 1e-8);
 }
 
+TEST_CASE("StableBasisND: LAPACK RRR uses value range for noise-damped tail",
+          "[hssvd][dual][lapack]")
+{
+    Eigen::VectorXd evals(7);
+    evals << 9.0, 4.0, 1.0, 1.0e-10, 1.0e-12, 1.0e-14, 1.0e-16;
+    const Eigen::MatrixXd K = evals.asDiagonal();
+
+    constexpr double sv_abs_tol = 1.0e-4;
+    gpr::StableBasisND exact;
+    exact.factorizeKernel(K, /*sv_rtol=*/1.0e-12, sv_abs_tol);
+
+    gpr::StableBasisND rrr;
+    REQUIRE(rrr.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-12,
+                                         sv_abs_tol));
+
+    CHECK(rrr.usedLapackRrrValueRangeForTesting());
+    CHECK(rrr.rank() == exact.rank());
+    CHECK(rrr.rank() == 3);
+    CHECK(rrr.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+}
+
 TEST_CASE("StableBasisND: rank-block kernel append matches full eigensolve",
           "[hssvd][dual][append]")
 {
