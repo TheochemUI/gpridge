@@ -198,13 +198,70 @@ def test_d016_mapscg_fixture_keeps_no_imspe_probe_separate():
 def test_elja_aggregate_surfaces_parity_screened_rows():
     aggregate = (ROOT / "bench/elja/workflow/scripts/aggregate.py").read_text()
 
-    assert "accepted = pl.col(\"rc\").fill_null(0) == 0" in aggregate
-    assert "screened = pl.col(\"rc\").fill_null(0) == 125" in aggregate
+    assert "dependencies = [\"polars>=1\"]" in aggregate
+    assert "accepted = (pl.col(\"rc\") == 0).fill_null(False)" in aggregate
+    assert "screened = (pl.col(\"rc\") == 125).fill_null(False)" in aggregate
+    assert "failed = (~accepted) & (~screened)" in aggregate
     assert ".filter(accepted).mean()" in aggregate
     assert "accepted_trials" in aggregate
     assert "screened_trials" in aggregate
+    assert "failed_trials" in aggregate
     assert "parity_reason" in aggregate
+    assert "failure_reason" in aggregate
     assert "| status |" in aggregate
+
+
+def test_elja_aggregate_uv_script_keeps_parse_errors_as_failed_rows(tmp_path):
+    good = tmp_path / "good.json"
+    bad = tmp_path / "bad.json"
+    out_csv = tmp_path / "summary.csv"
+    out_md = tmp_path / "summary.md"
+    good.write_text(
+        """
+{
+  "system": "d016",
+  "config": "arm",
+  "ranks": 1,
+  "trial": 1,
+  "rc": 0,
+  "wall_internal_s": 2.5,
+  "evals": 20,
+  "accurate_calls": 21,
+  "accurate_wall_s": 0.8,
+  "gp_optimize_wall_s": 1.4,
+  "gp_predict_wall_s": 0.2,
+  "endpoint_eV": -7.1
+}
+"""
+    )
+    bad.write_text("{not-json")
+
+    subprocess.run(
+        [
+            "uv",
+            "run",
+            "--script",
+            str(ROOT / "bench/elja/workflow/scripts/aggregate.py"),
+            "--input",
+            str(good),
+            str(bad),
+            "--csv",
+            str(out_csv),
+            "--md",
+            str(out_md),
+            "--baseline",
+            "arm",
+        ],
+        check=True,
+        env={**os.environ, "UV_CACHE_DIR": str(tmp_path / "uv-cache")},
+    )
+
+    csv_text = out_csv.read_text()
+    md = out_md.read_text()
+    assert "PARSE_ERROR" in csv_text
+    assert "json parse error" in csv_text
+    assert "| 1 | `arm` | 1/1 accepted | 2.500" in md
+    assert "0/1 accepted, 1 failed: json parse error" in md
 
 
 def test_elja_benchmark_history_generator_reports_decisions_and_measurements(
