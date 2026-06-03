@@ -122,6 +122,24 @@ def test_gprd_cli_wires_phase_timing_profile_flag():
     assert "gp->setProfileGradientSplit(true)" in main_cpp
 
 
+def test_geometry_objective_wires_energy_phase_split():
+    energy_cpp = (ROOT / "gpr/ml/gp/EnergyGradient.cpp").read_text()
+    body = energy_cpp[
+        energy_cpp.index(
+            "double GaussianProcessRegression::evaluateEnergyFromGeometry"
+        ):
+        energy_cpp.index(
+            "void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry"
+        )
+    ]
+
+    assert "profile_energy_split_" in body
+    assert "Geometry energy phase split" in body
+    assert "covariance_assembly=" in body
+    assert "cholesky=" in body
+    assert "posterior=" in body
+
+
 def test_gprd_hssvd_auto_keeps_structural_image1_unless_explicit():
     main_cpp = (ROOT / "main.cpp").read_text()
 
