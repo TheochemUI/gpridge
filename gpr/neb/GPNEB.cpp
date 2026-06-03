@@ -461,6 +461,31 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     return target;
 }
 
+int findRestorableObservationRow(const gpr::Observation& obs,
+                                 const Image& image)
+{
+    const int observed_row =
+        detail::findPositionIndex(obs, image.positions);
+    if (observed_row < 0 ||
+        observed_row >= obs.E.rows() ||
+        observed_row >= obs.G.rows() ||
+        obs.E.cols() <= 0 ||
+        obs.G.cols() != image.positions.size()) {
+        return -1;
+    }
+    return observed_row;
+}
+
+bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image)
+{
+    const int observed_row = findRestorableObservationRow(obs, image);
+    if (observed_row < 0) return false;
+    image.energy = obs.E(observed_row, 0);
+    image.gradient = obs.G.row(observed_row).transpose();
+    image.evaluated = true;
+    return true;
+}
+
 int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
@@ -1757,8 +1782,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 std::vector<char> local_required(n_im, 0);
                 std::vector<char> global_required(n_im, 0);
                 for (int i = 1; i < n_im - 1; ++i) {
+                    const bool observed_current =
+                        detail::findRestorableObservationRow(
+                            training_obs, path.image(i)) >= 0;
                     const bool needs_prediction =
-                        !(preserve_evaluated && path.image(i).evaluated);
+                        !(preserve_evaluated && path.image(i).evaluated) &&
+                        !observed_current;
                     local_required[i] =
                         needs_prediction && localEligible(i) ? 1 : 0;
                     global_required[i] =
@@ -1768,6 +1797,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 computeGlobalPotentials(global_required, global_potential);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     if (preserve_evaluated && path.image(i).evaluated) {
+                        continue;
+                    }
+                    if (detail::restoreObservedImageIfPresent(
+                            training_obs, path.image(i))) {
                         continue;
                     }
                     if (local_required[i]) {
@@ -2478,20 +2511,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
             for (int i = 0; i < path.numImages(); ++i) {
-                const int observed_row =
-                    detail::findPositionIndex(training_obs,
-                                              path.image(i).positions);
-                if (observed_row >= 0 &&
-                    observed_row < training_obs.E.rows() &&
-                    observed_row < training_obs.G.rows() &&
-                    training_obs.E.cols() > 0 &&
-                    training_obs.G.cols() ==
-                        path.image(i).positions.size()) {
+                if (detail::restoreObservedImageIfPresent(
+                        training_obs, path.image(i))) {
                     image_observed_current[i] = 1;
-                    path.image(i).energy = training_obs.E(observed_row, 0);
-                    path.image(i).gradient =
-                        training_obs.G.row(observed_row).transpose();
-                    path.image(i).evaluated = true;
                 }
                 image_evaluated[i] = path.image(i).evaluated ? 1 : 0;
             }
