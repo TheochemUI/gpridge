@@ -460,6 +460,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     prepareTrainingPermutation(R_indices);
     if (!factorizeStableBasisFromTraining(R_matrix, R_indices)) return false;
     if (!hssvd_dual_kernel_) return false;
+    maybeDiagnoseHssvd();
 
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = linalg::ScalapackState::instance();
@@ -1223,25 +1224,18 @@ void GaussianProcessRegression::calculateVarianceHssvdDual(Observation& image1)
 }
 
 /**
- * @brief Refresh the HS-SVD stable-basis backend each decompose (#87) and emit
- *        a one-shot cond(Psi) validation line.
+ * @brief Emit a one-shot cond(Psi) validation line for the active HS-SVD basis.
  *
- * MUST run on every decompose: the gp_oie training set grows each outer
- * iteration, so the stable basis (consumed by refreshPosteriorWeights ->
- * solveNoisy) has to be rebuilt to the current size; a one-shot build would
- * leave a stale, wrong-sized basis. Only the validation print is one-shot.
- * No-op unless use_hssvd_backend_.
+ * The stable basis is owned by refreshFullDataPosteriorHssvd(); this diagnostic
+ * only reports the conditioning of that active posterior state.
  */
-void GaussianProcessRegression::maybeDiagnoseHssvd(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind)
+void GaussianProcessRegression::maybeDiagnoseHssvd()
 {
     if (!use_hssvd_backend_) return;
-    // Rebuild the stable basis for the CURRENT training set every decompose.
-    const bool ok = factorizeStableBasisFromTraining(x, x_ind);
     static bool printed = false;
     if (printed) return;  // the validation line is one-shot only
     printed = true;
-    if (!ok) {
+    if (!hssvd_basis_valid_) {
         std::fprintf(stderr,
                      "[hssvd] stable-basis mapping unavailable; Cholesky\n");
         return;
@@ -1824,7 +1818,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 #ifdef GPR_LINALG_SCALAPACK
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) {
-        maybeDiagnoseHssvd(x, x_ind);
         return true;
     }
 
@@ -1835,7 +1828,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
     const Eigen::VectorXd cholesky_signature = incrementalCholeskySignature();
     if (decomposeCovarianceMatrixScalapack(x, x_ind)) {
-        maybeDiagnoseHssvd(x, x_ind);  // HS-SVD backend (#87) one-shot validation
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
@@ -1843,7 +1835,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
 #else
     prepareTrainingPermutation(x_ind);
     if (tryIncrementalCholeskyAppend(x, x_ind)) {
-        maybeDiagnoseHssvd(x, x_ind);
         return true;
     }
 
@@ -1867,7 +1858,6 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     }
 
     if (linalg::cholesky(C, L)) {
-        maybeDiagnoseHssvd(x, x_ind);  // HS-SVD backend (#87) one-shot validation
         updateIncrementalCholeskyCache(x, x_ind, cholesky_signature);
         return true;
     }
