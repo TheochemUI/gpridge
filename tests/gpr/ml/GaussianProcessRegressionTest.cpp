@@ -929,6 +929,52 @@ TEST_F(GaussianProcessRegressionTest,
               1.0e-6 * gradient_scale);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryHssvdDirectionalCurvatureMatchesCholeskyPath)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->setHssvdBackend(false);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+    if (direction.size() > 0) direction(0) = 1.0;
+    if (direction.size() > 1) direction(1) = -0.25;
+    if (direction.size() > 2) direction(2) = 0.125;
+
+    double reference_curvature =
+        std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction, reference_curvature));
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    double hssvd_curvature = std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction, hssvd_curvature));
+
+    const double curvature_scale =
+        std::max(1.0, std::fabs(reference_curvature));
+    EXPECT_LE(std::fabs(hssvd_curvature - reference_curvature),
+              1.0e-6 * curvature_scale);
+}
+
 // The Hutchinson stochastic-trace estimator (GPR_HUTCH_PROBES=m) must
 // converge to the exact dense-inverse gradient as m grows, and the
 // energy must be untouched (only the trace term of the gradient changes).
