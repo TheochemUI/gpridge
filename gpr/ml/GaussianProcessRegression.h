@@ -909,6 +909,14 @@ public:
     {
         return hssvd_objective_basis_valid_ ? 1.0 : 0.0;
     }
+    [[nodiscard]] double hssvdObjectiveTraceInvNoiseForTesting() const noexcept
+    {
+        return hssvd_trace_inv_noise_;
+    }
+    [[nodiscard]] bool hssvdObjectiveUsesDirectInverseForTesting() const noexcept
+    {
+        return hssvd_trace_direct_inverse_;
+    }
     [[nodiscard]] Eigen::Index hssvdDualForceWeightRowsForTesting()
         const noexcept
     {
