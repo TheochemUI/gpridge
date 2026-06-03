@@ -115,15 +115,6 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                         double current_barrier_strength)
 {
     this->failedOptim = false;
-    Eigen::MatrixXd warm_inverse_hessian;
-    bool warm_inverse_hessian_available =
-        inverse_hessian_approximation_valid_ &&
-        inverse_hessian_approximation_.rows() == w.size() &&
-        inverse_hessian_approximation_.cols() == w.size() &&
-        inverse_hessian_approximation_.allFinite();
-    if (warm_inverse_hessian_available) {
-        warm_inverse_hessian = inverse_hessian_approximation_;
-    }
     clearInverseHessianApproximation();
     gpr::io::LogManager log_man;
     const Eigen::Index nparams = w.size();
@@ -287,7 +278,6 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     double best_f = f;
     std::deque<double> f_ref_hist;
     f_ref_hist.push_back(f);
-    bool warm_inverse_hessian_unused = warm_inverse_hessian_available;
 
     for (gpr::Index_t iter = 0; iter < settings.common.max_iter; ++iter) {
         if (settings.common.report_level >= 1) {
@@ -296,12 +286,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
 
         Eigen::VectorXd direction;
         if (s_hist.empty()) {
-            if (warm_inverse_hessian_unused) {
-                direction = -(warm_inverse_hessian * grad);
-                warm_inverse_hessian_unused = false;
-            } else {
-                direction = -H0 * grad;
-            }
+            direction = -H0 * grad;
         } else {
             direction =
                 gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist, grad, H0);
