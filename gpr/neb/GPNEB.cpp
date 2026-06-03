@@ -461,6 +461,55 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     return target;
 }
 
+int selectOieOracleTarget(
+    int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
+    const std::vector<char>& image_evaluated,
+    const std::vector<double>& per_image_var,
+    const ProposalAcquisitionTarget& rejected_proposal_acquisition,
+    bool variance_exceeded, int max_var_idx)
+{
+    const auto isInterior = [n_images](int idx) {
+        return idx > 0 && idx < n_images - 1;
+    };
+    const auto isEvaluated = [&image_evaluated](int idx) {
+        return idx >= 0 &&
+               idx < static_cast<int>(image_evaluated.size()) &&
+               image_evaluated[idx] != 0;
+    };
+    const int fallback = isInterior(ci_idx) ? ci_idx : (n_images > 2 ? 1 : -1);
+
+    if (frozen_sweep) {
+        if (ci_active && isInterior(ci_idx) && !isEvaluated(ci_idx)) {
+            return ci_idx;
+        }
+        double best = -std::numeric_limits<double>::infinity();
+        int best_idx = -1;
+        for (int i = 1; i < n_images - 1; ++i) {
+            if (isEvaluated(i)) continue;
+            const double variance =
+                i < static_cast<int>(per_image_var.size())
+                    ? per_image_var[i]
+                    : -std::numeric_limits<double>::infinity();
+            if (std::isfinite(variance) && variance > best) {
+                best = variance;
+                best_idx = i;
+            }
+        }
+        return isInterior(best_idx) ? best_idx : fallback;
+    }
+
+    if (rejected_proposal_acquisition &&
+        isInterior(rejected_proposal_acquisition.image_index)) {
+        return rejected_proposal_acquisition.image_index;
+    }
+    if (ci_active && isInterior(ci_idx) && !isEvaluated(ci_idx)) {
+        return ci_idx;
+    }
+    if (variance_exceeded && isInterior(max_var_idx)) return max_var_idx;
+    if (isInterior(max_var_idx)) return max_var_idx;
+    return fallback;
+}
+
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
 {
     if (step.size() == 0) return 0.0;
@@ -2388,41 +2437,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // does not strand un-oracled neighbours whose tangent the
             // climbing-image NEB force depends on.
             int secondary_idx = -1;  // canonical OIE: one oracle per round
-            int worst_idx = -1;
             const int ci_idx = path.highestEnergyImageIndex();
-            if (frozen_sweep) {
-                if (ci_active && ci_idx > 0 && ci_idx < path.numImages() - 1 &&
-                    !path.image(ci_idx).evaluated) {
-                    worst_idx = ci_idx;
-                } else {
-                    double best = -std::numeric_limits<double>::infinity();
-                    for (int i = 1; i < path.numImages() - 1; ++i) {
-                        if (path.image(i).evaluated) continue;
-                        if (per_image_var[i] > best) {
-                            best = per_image_var[i];
-                            worst_idx = i;
-                        }
-                    }
-                }
-            } else if (rejected_proposal_acquisition) {
-                // Trust-region violation (Koistinen eval_next_i): the
-                // inner relaxation drove an image past the training-set
-                // trust radius and recorded a bisected target. Oracle that
-                // geometry so the GP gains evidence in the region the band
-                // wants to enter. oracle_positions below reads the bisected
-                // coordinates from rejected_proposal_acquisition.positions.
-                worst_idx = rejected_proposal_acquisition.image_index;
-            } else if (variance_exceeded && max_var_idx > 0 &&
-                       max_var_idx < path.numImages() - 1) {
-                worst_idx = max_var_idx;
-            } else if (max_var_idx > 0 && max_var_idx < path.numImages() - 1) {
-                worst_idx = max_var_idx;
+            std::vector<char> image_evaluated(path.numImages(), 0);
+            for (int i = 0; i < path.numImages(); ++i) {
+                image_evaluated[i] = path.image(i).evaluated ? 1 : 0;
             }
-            if (worst_idx <= 0 || worst_idx >= path.numImages() - 1) {
-                worst_idx = (ci_idx > 0 && ci_idx < path.numImages() - 1)
-                                ? ci_idx
-                                : 1;
-            }
+            const int worst_idx = detail::selectOieOracleTarget(
+                path.numImages(), frozen_sweep, ci_active, ci_idx,
+                image_evaluated, per_image_var,
+                rejected_proposal_acquisition, variance_exceeded, max_var_idx);
             if (config.verbose) {
                 int log_rank_dbg = 0;
 #ifdef GPR_HAVE_MPI
@@ -2449,8 +2472,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // The energy-weighted variable-spring chain propagates
             // the new oracle data to neighbours over subsequent
             // inner relaxations.
+            const bool oracle_uses_rejected_proposal =
+                rejected_proposal_acquisition &&
+                worst_idx == rejected_proposal_acquisition.image_index;
             const Eigen::VectorXd oracle_positions =
-                rejected_proposal_acquisition
+                oracle_uses_rejected_proposal
                     ? rejected_proposal_acquisition.positions
                     : path.image(worst_idx).positions;
             const bool oracle_updates_current_path =
@@ -2511,8 +2537,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldUseFixedThetaRefreshFromImspe(
                     config, config.acquisition, selected_imspe_score,
                     imspe_chain_trace, reinit_hyperparams, frozen_sweep,
-                    static_cast<bool>(rejected_proposal_acquisition),
-                    oracle_updates_current_path);
+                    oracle_uses_rejected_proposal, oracle_updates_current_path);
             if (fixed_theta_refresh) {
                 if (session) {
                     session->refreshCovarianceCache();
