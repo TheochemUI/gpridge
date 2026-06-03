@@ -200,6 +200,7 @@ struct GPNEBConfig {
     int hutch_num_probes = 0;
     // HS-SVD eigen-form solver backend (#87): false = Cholesky-of-C path.
     bool use_hssvd_solver = false;
+    bool use_hssvd_objective_contractions = false;
     double hssvd_dual_chop_tol = 0.0;
     int hssvd_dual_randomized_sketch = 0;
     bool hssvd_dual_lapack_rrr = false;

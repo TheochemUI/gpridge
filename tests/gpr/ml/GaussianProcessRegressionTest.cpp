@@ -912,6 +912,7 @@ TEST_F(GaussianProcessRegressionTest,
     Eigen::VectorXd hssvd_gradient;
     gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
     this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
     this->setHssvdDualLapackRrr(true);
     this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
                                                 this->x1_ind, inputs.y, hssvd);
@@ -960,6 +961,7 @@ TEST_F(GaussianProcessRegressionTest,
     Eigen::VectorXd hssvd_gradient;
     gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
     this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
     this->setHssvdDualLapackRrr(true);
     this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
                                                 this->x1_ind, inputs.y, hssvd);

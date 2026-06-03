@@ -999,6 +999,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setUncertaintyMode(config.uncertainty_mode);
     gp.setHutchinsonProbes(config.hutch_num_probes);
     gp.setHssvdBackend(config.use_hssvd_solver);
+    gp.setHssvdObjectiveContractions(
+        config.use_hssvd_objective_contractions);
     gp.setHssvdDualChopTolerance(config.hssvd_dual_chop_tol);
     gp.setHssvdDualRandomizedSketch(config.hssvd_dual_randomized_sketch);
     gp.setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr);
