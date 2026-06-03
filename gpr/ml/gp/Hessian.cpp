@@ -72,18 +72,37 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (use_hssvd_curvature) {
         const EigenMatrix& Q = hssvd_objective_trace_basis_;
-        const EigenMatrix& Qinv = hssvd_objective_trace_weighted_basis_;
+        const EigenMatrix& Qshrink = hssvd_objective_trace_weighted_basis_;
         const Eigen::VectorXd& alpha = hssvd_objective_alpha_;
+        const double inv_noise = hssvd_objective_trace_inv_noise_;
 
         const double prior_curvature =
             -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
-        const EigenMatrix solve_first = Qinv * (Q.transpose() * first);
+        EigenMatrix solve_first;
+        Eigen::VectorXd z;
+        double trace_ae = 0.0;
+        if (hssvd_objective_trace_direct_inverse_) {
+            solve_first = Qshrink * (Q.transpose() * first);
+            const Eigen::VectorXd v_direct = first * alpha;
+            z = Qshrink * (Q.transpose() * v_direct);
+            trace_ae = (Q.array() * (second * Qshrink).array()).sum();
+        } else if (inv_noise > 0.0) {
+            solve_first =
+                inv_noise *
+                (first - Qshrink * (Q.transpose() * first));
+            const double projected_trace =
+                (Q.array() * (second * Qshrink).array()).sum();
+            trace_ae =
+                inv_noise * (second.trace() - projected_trace);
+        } else {
+            return false;
+        }
         const double trace_adad =
             linalg::trace_product(solve_first, solve_first.transpose());
         const Eigen::VectorXd v = first * alpha;
-        const Eigen::VectorXd z = Qinv * (Q.transpose() * v);
-        const double trace_ae =
-            (Q.array() * (second * Qinv).array()).sum();
+        if (!hssvd_objective_trace_direct_inverse_) {
+            z = inv_noise * (v - Qshrink * (Q.transpose() * v));
+        }
         const double quad = v.dot(z);
         const double alpha_e_alpha = alpha.dot(second * alpha);
 
