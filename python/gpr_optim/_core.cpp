@@ -1134,9 +1134,7 @@ NB_MODULE(_core, m) {
       .def_rw("dimer_imspe_soft_threshold",
               &gpr::neb::OCINEBConfig::dimer_imspe_soft_threshold)
       .def_rw("dimer_imspe_history_size",
-              &gpr::neb::OCINEBConfig::dimer_imspe_history_size)
-      .def_rw("dimer_imspe_emd_novelty",
-              &gpr::neb::OCINEBConfig::dimer_imspe_emd_novelty);
+              &gpr::neb::OCINEBConfig::dimer_imspe_history_size);
 
   nb::class_<gpr::neb::OCINEBResult>(
       m, "OCINEBResult",
