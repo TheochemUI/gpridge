@@ -1243,7 +1243,8 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
     std::fprintf(
         stderr, "[hssvd] cond(Psi)=%.6f rank=%d/%d nobs=%lld\n",
         hssvd_basis_.conditionNumber(), hssvd_basis_.rank(),
-        hssvd_basis_.numBasis(), static_cast<long long>(x.rows()));
+        hssvd_basis_.numBasis(),
+        static_cast<long long>(hssvd_basis_.numObs()));
 }
 
 #ifdef GPR_LINALG_SCALAPACK

@@ -43,6 +43,8 @@ def test_hssvd_diagnostic_does_not_refactorize_cholesky_objective():
     assert "maybeDiagnoseHssvd" not in decompose_body
     assert "maybeDiagnoseHssvd();" in refresh_body
     assert "factorizeStableBasisFromTraining" not in diagnostic_body
+    assert "x.rows()" not in diagnostic_body
+    assert "hssvd_basis_.numObs()" in diagnostic_body
 
 
 def test_d016_maplbfgs_fixture_keeps_force_call_baseline_only():
