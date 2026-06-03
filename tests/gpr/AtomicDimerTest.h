@@ -59,6 +59,9 @@ public:
     bool hasOptimizedCurrentObservedDataForTest() const;
     void optimizeGPRModelForTest();
     gpr::Index_t gpOptimizeCallsForTest() const;
+    void appendConvergenceCertificateObservationForTest(
+        const gpr::Observation& obs);
+    bool convergenceCertificateRefreshPendingForTest() const;
     void appendPhaseRecordForTest(double curvature);
     void clearDimerForTest();
 
