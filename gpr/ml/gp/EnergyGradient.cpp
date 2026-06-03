@@ -423,22 +423,22 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             const double hssvd_sv_abs_tol = 0.0;
 
             StableBasisND objective_basis;
+            const double hssvd_sv_rtol = 0.0;
             const char* hssvd_dual_driver = "eigen";
             if (hssvd_dual_randomized_sketch_ > 0) {
                 objective_basis.factorizeKernelRandomized(
                     kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
-                    /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
-                    hssvd_dual_chop_tol_);
+                    hssvd_sv_rtol, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
                 hssvd_dual_driver = "randomized";
             } else if (hssvd_dual_lapack_rrr_ &&
                        objective_basis.factorizeKernelLapackRrr(
-                           kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                           kernel, hssvd_sv_rtol, hssvd_sv_abs_tol,
                            hssvd_dual_chop_tol_)) {
                 hssvd_dual_driver = objective_basis.usedLapackRrrValueRange()
                                         ? "lapack_rrr_range"
                                         : "lapack_rrr";
             } else {
-                objective_basis.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
+                objective_basis.factorizeKernel(kernel, hssvd_sv_rtol,
                                                 hssvd_sv_abs_tol,
                                                 hssvd_dual_chop_tol_);
             }
