@@ -33,7 +33,9 @@ def _make_fake_torch_env(site_packages: Path) -> None:
     )
 
 
-def test_native_file_uses_torch_abi_and_exact_extension_tag(tmp_path: Path) -> None:
+def test_native_file_uses_torch_abi_and_exact_extension_tag(
+    tmp_path: Path,
+) -> None:
     site_packages = tmp_path / "site-packages"
     native_file = tmp_path / "native.ini"
     _make_fake_torch_env(site_packages)
@@ -70,7 +72,9 @@ def test_native_file_uses_torch_abi_and_exact_extension_tag(tmp_path: Path) -> N
     assert str(site_packages / "vesin" / "lib") in library_paths
 
 
-def test_native_file_fails_fast_when_required_paths_are_missing(tmp_path: Path) -> None:
+def test_native_file_fails_fast_when_required_paths_are_missing(
+    tmp_path: Path,
+) -> None:
     native_file = tmp_path / "native.ini"
     proc = subprocess.run(
         [
