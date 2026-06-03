@@ -420,15 +420,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 kernel.diagonal().array() -= likelihood_sigma2;
             }
 
-            constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
-            const double posterior_shrinkage_tol =
-                hssvd_kernel_target_rel_tol;
-            const double hssvd_sv_abs_tol =
-                (posterior_shrinkage_tol > 0.0 &&
-                 posterior_shrinkage_tol < 1.0)
-                    ? std::sqrt(total_sigma2 * posterior_shrinkage_tol /
-                                (1.0 - posterior_shrinkage_tol))
-                    : 0.0;
+            const double hssvd_sv_abs_tol = 0.0;
 
             StableBasisND objective_basis;
             const char* hssvd_dual_driver = "eigen";
