@@ -26,6 +26,7 @@
 #include <limits>
 #include <memory>
 #include <random>
+#include <utility>
 
 namespace gpr {
 
@@ -335,6 +336,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const Eigen::VectorXd& y)
 {
     setParameters(w);
+    hssvd_objective_basis_valid_ = false;
+    hssvd_objective_alpha_.resize(0);
+    hssvd_trace_basis_ = nullptr;
+    hssvd_trace_weighted_basis_ = nullptr;
+    hssvd_trace_inv_noise_ = 0.0;
     const bool profile_energy_split = profile_energy_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
@@ -401,6 +407,108 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         profile_energy_split
             ? reduce_max_seconds(elapsed_seconds(covariance_start))
             : 0.0;
+
+    if (use_hssvd_backend_ && !use_correction_ && C.rows() == C.cols() &&
+        C.rows() == y.size()) {
+        const double likelihood_sigma2 =
+            lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+        const double total_sigma2 = likelihood_sigma2 + jitter_sigma2;
+        if (total_sigma2 > 0.0) {
+            const auto hssvd_start = std::chrono::steady_clock::now();
+            EigenMatrix kernel = C;
+            if (likelihood_sigma2 > 0.0) {
+                kernel.diagonal().array() -= likelihood_sigma2;
+            }
+
+            constexpr double hssvd_kernel_target_rel_tol = 1.0e-6;
+            const double posterior_shrinkage_tol =
+                hssvd_kernel_target_rel_tol;
+            const double hssvd_sv_abs_tol =
+                (posterior_shrinkage_tol > 0.0 &&
+                 posterior_shrinkage_tol < 1.0)
+                    ? std::sqrt(total_sigma2 * posterior_shrinkage_tol /
+                                (1.0 - posterior_shrinkage_tol))
+                    : 0.0;
+
+            StableBasisND objective_basis;
+            const char* hssvd_dual_driver = "eigen";
+            if (hssvd_dual_randomized_sketch_ > 0) {
+                objective_basis.factorizeKernelRandomized(
+                    kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
+                    /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                    hssvd_dual_chop_tol_);
+                hssvd_dual_driver = "randomized";
+            } else if (hssvd_dual_lapack_rrr_ &&
+                       objective_basis.factorizeKernelLapackRrr(
+                           kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                           hssvd_dual_chop_tol_)) {
+                hssvd_dual_driver = objective_basis.usedLapackRrrValueRange()
+                                        ? "lapack_rrr_range"
+                                        : "lapack_rrr";
+            } else {
+                objective_basis.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
+                                                hssvd_sv_abs_tol,
+                                                hssvd_dual_chop_tol_);
+            }
+
+            if (objective_basis.rank() > 0 &&
+                objective_basis.numObs() == y.size()) {
+                const StableBasisPosteriorWeights weights =
+                    objective_basis.noisyPosteriorWeights(y, total_sigma2);
+                const double logdet = objective_basis.logDetNoisy(total_sigma2);
+                if (weights.alpha.size() == y.size() &&
+                    std::isfinite(logdet) && weights.alpha.allFinite()) {
+                    hssvd_objective_basis_ = std::move(objective_basis);
+                    hssvd_objective_alpha_ = weights.alpha;
+                    hssvd_objective_basis_valid_ = true;
+                    C.resize(0, 0);
+                    L.resize(0, 0);
+                    b.resize(0);
+#ifdef GPR_LINALG_SCALAPACK
+                    training_cholesky_is_distributed_ = false;
+                    linalg::ScalapackState::instance().invalidate_L();
+                    linalg::ScalapackState::instance().invalidate_inv();
+#endif
+                    is_decomposed_succesfully = true;
+
+                    const Index_t n = static_cast<Index_t>(x.rows());
+                    const double edata =
+                        0.5 * static_cast<double>(n) *
+                            std::log(2.0 * M_PI) +
+                        0.5 * logdet + 0.5 * y.dot(hssvd_objective_alpha_);
+                    double eprior = 0.0;
+                    if (const_cov_fun) {
+                        eprior -= const_cov_fun->calculateLogPrior();
+                    }
+                    if (sexpat_cov_func)
+                        eprior -= sexpat_cov_func->calculateLogPrior();
+                    if (lik_gaussian) {
+                        eprior -= lik_gaussian->evaluateLogPrior();
+                    }
+                    if (profile_energy_split) {
+                        const double hssvd_seconds =
+                            reduce_max_seconds(elapsed_seconds(hssvd_start));
+#ifdef GPR_LINALG_SCALAPACK
+                        if (linalg::ScalapackState::instance().is_root())
+#endif
+                        {
+                            log_man << "Geometry energy phase split: "
+                                       "covariance_assembly="
+                                    << covariance_seconds << "s hssvd="
+                                    << hssvd_seconds << "s posterior=0s"
+                                    << " rank="
+                                    << hssvd_objective_basis_.rank()
+                                    << " cond="
+                                    << hssvd_objective_basis_.conditionNumber()
+                                    << " dual_driver=" << hssvd_dual_driver
+                                    << "\n";
+                        }
+                    }
+                    return edata + eprior;
+                }
+            }
+        }
+    }
 
     const auto cholesky_start = std::chrono::steady_clock::now();
 #ifdef GPR_LINALG_SCALAPACK
@@ -545,14 +653,39 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             C = gpr::permuteSymmetricMatrix(C, training_permutation_);
     }
 
-    if (b.rows() != y.rows()) {
+    const double hssvd_likelihood_sigma2 =
+        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+    const double hssvd_total_sigma2 =
+        hssvd_likelihood_sigma2 + jitter_sigma2;
+    const bool use_hssvd_gradient =
+        use_hssvd_backend_ && hssvd_objective_basis_valid_ &&
+        hssvd_objective_basis_.numObs() == y.size() &&
+        hssvd_objective_alpha_.size() == y.size() &&
+        hssvd_total_sigma2 > 0.0;
+
+    if (!use_hssvd_gradient && b.rows() != y.rows()) {
         calculateMeanPrediction(y);
     }
 
-    // Keep the SCG algebra in terms of the Cholesky factor and solves:
-    // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
     const auto alpha_start = std::chrono::steady_clock::now();
-    alpha = linalg::back_solve(L, b);
+    EigenMatrix hssvd_trace_weighted_basis;
+    if (use_hssvd_gradient) {
+        alpha = hssvd_objective_alpha_;
+        const Eigen::ArrayXd shrink =
+            hssvd_objective_basis_.singularValues().array().square() /
+            (hssvd_objective_basis_.singularValues().array().square() +
+             hssvd_total_sigma2);
+        hssvd_trace_weighted_basis =
+            hssvd_objective_basis_.leftSingularVectors() *
+            shrink.matrix().asDiagonal();
+        hssvd_trace_basis_ = &hssvd_objective_basis_.leftSingularVectors();
+        hssvd_trace_weighted_basis_ = &hssvd_trace_weighted_basis;
+        hssvd_trace_inv_noise_ = 1.0 / hssvd_total_sigma2;
+    } else {
+        // Keep the SCG algebra in terms of the Cholesky factor and solves:
+        // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
+        alpha = linalg::back_solve(L, b);
+    }
     const double alpha_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(alpha_start))
@@ -560,17 +693,19 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = linalg::ScalapackState::instance();
-    gpr::assertMsg(st.has_cached_L() &&
-                       st.cached_n() == static_cast<int>(x.rows()),
-                   "ScaLAPACK gradient path requires the active distributed "
-                   "Cholesky factor");
+    if (!use_hssvd_gradient) {
+        gpr::assertMsg(
+            st.has_cached_L() && st.cached_n() == static_cast<int>(x.rows()),
+            "ScaLAPACK gradient path requires the active distributed "
+            "Cholesky factor");
+    }
     const double inverse_seconds = 0.0;
 #else
-    invC = linalg::cholesky_inverse(L);
+    if (!use_hssvd_gradient) invC = linalg::cholesky_inverse(L);
     const double inverse_seconds = 0.0;
 #endif
 
-    if (hasTrainingPermutation()) {
+    if (!use_hssvd_gradient && hasTrainingPermutation()) {
 #ifndef GPR_LINALG_SCALAPACK
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
         invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
@@ -595,7 +730,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     EigenMatrix hutch_Z, hutch_W;
     {
         const int hutch_m = hutch_num_probes_;
-        if (hutch_m > 0 && invC.size() > 0) {
+        if (!use_hssvd_gradient && hutch_m > 0 && invC.size() > 0) {
             const Eigen::Index N = invC.rows();
             std::mt19937 rng(0x9E3779B9u);
             hutch_Z.resize(N, hutch_m);
@@ -611,7 +746,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior,
-                                 /*serial_per_rank=*/false, training_geom);
+                                 /*serial_per_rank=*/use_hssvd_gradient,
+                                 training_geom);
     const double const_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(const_start))
@@ -620,7 +756,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const auto sexpat_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
                                  gdata, gprior,
-                                 /*serial_per_rank=*/false, training_geom);
+                                 /*serial_per_rank=*/use_hssvd_gradient,
+                                 training_geom);
     hutch_trace_W_ = nullptr;
     hutch_trace_Z_ = nullptr;
     const double sexpat_seconds =
@@ -650,6 +787,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 #endif
     appendLikelihoodNoiseGradient(alpha, invC, L, use_solve_based_trace, gdata,
                                   gprior);
+    hssvd_trace_basis_ = nullptr;
+    hssvd_trace_weighted_basis_ = nullptr;
+    hssvd_trace_inv_noise_ = 0.0;
 
     if (gprior.size() != 0) {
         if (gradient.rows() != gprior.size()) gradient.resize(gprior.size());

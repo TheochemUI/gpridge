@@ -47,6 +47,11 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_append_x_ind_.resize(0);
     hssvd_append_signature_.resize(0);
     hssvd_append_state_valid_ = false;
+    hssvd_objective_basis_valid_ = false;
+    hssvd_objective_alpha_.resize(0);
+    hssvd_trace_basis_ = nullptr;
+    hssvd_trace_weighted_basis_ = nullptr;
+    hssvd_trace_inv_noise_ = 0.0;
 }
 
 void GaussianProcessRegression::updateStableBasisAppendState(

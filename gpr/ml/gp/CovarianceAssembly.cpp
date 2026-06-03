@@ -740,6 +740,9 @@ void GaussianProcessRegression::accumulateBlockContribution(
 {
     const EigenMatrix* trace_probe_W = hutch_trace_W_;
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
+    const EigenMatrix* hssvd_trace_basis = hssvd_trace_basis_;
+    const EigenMatrix* hssvd_trace_weighted_basis =
+        hssvd_trace_weighted_basis_;
     Index_t Ddim1_rows = (Index_t)ind_Ddim1.rows();
     Index_t Ddim2_rows = (Index_t)ind_Ddim2.rows();
     Index_t num_rep_Ddim1 = Ddim1_rows / (ind_Ddim1(Ddim1_rows - 1) + 1);
@@ -754,6 +757,12 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const auto b_col = b.segment(j_start, block_cols);
 
     const bool hutchinson = trace_probe_W != nullptr && trace_probe_Z != nullptr;
+    const bool hssvd_trace =
+        hssvd_trace_basis != nullptr && hssvd_trace_weighted_basis != nullptr &&
+        hssvd_trace_inv_noise_ > 0.0 &&
+        hssvd_trace_basis->rows() >= i_start + block_rows &&
+        hssvd_trace_weighted_basis->rows() >= j_start + block_cols &&
+        hssvd_trace_basis->cols() == hssvd_trace_weighted_basis->cols();
 
     // Stochastic trace term: sum_j (W_block.col(j))^T field_block
     // (Z_block.col(j)) accumulated over blocks. With M = field_block *
@@ -769,9 +778,26 @@ void GaussianProcessRegression::accumulateBlockContribution(
         return (W_block.array() * (field_block * Z_block).array()).sum();
     };
 
+    auto hssvd_trace_contrib = [&](const EigenMatrix& field_block) -> double {
+        double diagonal_trace = 0.0;
+        if (i_start == j_start && block_rows == block_cols) {
+            diagonal_trace = field_block.trace();
+        }
+        const Eigen::Index rank = hssvd_trace_basis->cols();
+        const auto U_block =
+            hssvd_trace_basis->block(i_start, 0, block_rows, rank);
+        const auto Urho_block =
+            hssvd_trace_weighted_basis->block(j_start, 0, block_cols, rank);
+        const double projected_trace =
+            (U_block.array() * (field_block * Urho_block).array()).sum();
+        return hssvd_trace_inv_noise_ * (diagonal_trace - projected_trace);
+    };
+
     if (!transpose_field) {
         const auto field_block = field.block(0, 0, block_rows, block_cols);
-        if (hutchinson) {
+        if (hssvd_trace) {
+            trace_accum += hssvd_trace_contrib(field_block);
+        } else if (hutchinson) {
             trace_accum += trace_probe_contrib(field_block);
         } else {
             const auto inv_block =
@@ -782,7 +808,9 @@ void GaussianProcessRegression::accumulateBlockContribution(
     } else {
         const EigenMatrix field_block =
             field.block(0, 0, block_cols, block_rows).transpose();
-        if (hutchinson) {
+        if (hssvd_trace) {
+            trace_accum += hssvd_trace_contrib(field_block);
+        } else if (hutchinson) {
             trace_accum += trace_probe_contrib(field_block);
         } else {
             const auto inv_block =
