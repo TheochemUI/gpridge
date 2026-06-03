@@ -293,8 +293,15 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 
     clearHssvdBasisState();
     EigenMatrix kernel;
-    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                     /*serial_per_rank=*/true);
+    TrainingKernelGeometry training_geom;
+    const bool geometry_ready =
+        prepareTrainingKernelGeometry(x, x_ind, training_geom) &&
+        evaluateTrainingCovarianceMatrixFromGeometry(
+            training_geom, x, x_ind, kernel, /*serial_per_rank=*/true);
+    if (!geometry_ready) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                         /*serial_per_rank=*/true);
+    }
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
     const char* hssvd_dual_driver = "eigen";
