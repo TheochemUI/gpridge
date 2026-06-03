@@ -132,6 +132,5 @@ rule run_one_trial:
             --log {output.log} \
             --json {output.json} \
             --sys-args {params.sys_args:q} \
-            --cfg-flags {params.cfg_flags:q} \
-            {params.parity_flags}
+            --cfg-flags {params.cfg_flags:q} {params.parity_flags}
         """
