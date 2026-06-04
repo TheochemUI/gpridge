@@ -1503,7 +1503,7 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
     this->setHssvdBackend(true);
     this->setHssvdObjectiveContractions(true);
-    this->setHssvdDualLapackRrr(true);
+    this->setHssvdDualLapackRrr(false);
     this->evaluateLeaveOneOutEnergyAndGradientFromGeometry(
         inputs.w, geom, this->x1, this->x1_ind, inputs.y, hssvd);
 
