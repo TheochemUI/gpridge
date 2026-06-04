@@ -1515,13 +1515,18 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
         geom, this->x1, this->x1_ind, noisy_cov));
     noisy_cov = 0.5 * (noisy_cov + noisy_cov.transpose().eval());
+    noisy_cov = this->symmetricMatrixInTrainingFactorLayout(noisy_cov);
+    const Eigen::VectorXd y_factor =
+        this->hasTrainingPermutation()
+            ? this->permuteTrainingVector(inputs.y)
+            : inputs.y;
 
     const Eigen::LLT<gpr::EigenMatrix> llt(noisy_cov);
     ASSERT_EQ(llt.info(), Eigen::Success);
     const gpr::EigenMatrix inverse_noisy =
         llt.solve(gpr::EigenMatrix::Identity(noisy_cov.rows(),
                                              noisy_cov.cols()));
-    const Eigen::VectorXd alpha = inverse_noisy * inputs.y;
+    const Eigen::VectorXd alpha = inverse_noisy * y_factor;
     const Eigen::VectorXd inverse_diag = inverse_noisy.diagonal();
 
     const double eprior =
@@ -1544,6 +1549,7 @@ TEST_F(GaussianProcessRegressionTest,
             geom, this->x1, this->x1_ind, uDdim, direction, dK, d2K,
             /*serial_per_rank=*/true));
         dK = 0.5 * (dK + dK.transpose().eval());
+        dK = this->symmetricMatrixInTrainingFactorLayout(dK);
         reference_gradient(j) =
             denseLooDirectionalDerivative(inverse_noisy, alpha, inverse_diag,
                                           dK);
