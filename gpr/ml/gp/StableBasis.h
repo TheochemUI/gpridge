@@ -262,6 +262,18 @@ public:
     // avoiding one dense solve per query while preserving cond(Psi)=1.
     Eigen::VectorXd noisySelfQuadratic(const Eigen::MatrixXd& rhs,
                                        double sigma2) const;
+    // Diagonal of (K + sigma2 I)^-1 in the HS-SVD observation basis:
+    //   inv_diag_i = sigma2^-1 * (1 - sum_j Psi_ij^2 S_j^2/(S_j^2+sigma2)).
+    // This is the exact inverse diagonal for the retained eigenspace plus
+    // orthogonal noise solve, and is the primitive needed for Gaussian LOO
+    // predictive scoring without a dense inverse.
+    Eigen::VectorXd noisyInverseDiagonal(double sigma2) const;
+    // Exact Gaussian leave-one-out negative log predictive density for the
+    // joint observation model. With alpha=(K+sigma2 I)^-1 y and
+    // q_i=((K+sigma2 I)^-1)_ii,
+    //   -log p(y_i|y_-i)=0.5*(log(2*pi)-log(q_i)+alpha_i^2/q_i).
+    double leaveOneOutNegativeLogPredictiveDensity(const Eigen::VectorXd& y,
+                                                   double sigma2) const;
 
     // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha
     // sums ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries
