@@ -1521,11 +1521,11 @@ TEST_F(GaussianProcessRegressionTest,
             ? this->permuteTrainingVector(inputs.y)
             : inputs.y;
 
-    const Eigen::LLT<gpr::EigenMatrix> llt(noisy_cov);
-    ASSERT_EQ(llt.info(), Eigen::Success);
+    const Eigen::LDLT<gpr::EigenMatrix> ldlt(noisy_cov);
+    ASSERT_EQ(ldlt.info(), Eigen::Success);
     const gpr::EigenMatrix inverse_noisy =
-        llt.solve(gpr::EigenMatrix::Identity(noisy_cov.rows(),
-                                             noisy_cov.cols()));
+        ldlt.solve(gpr::EigenMatrix::Identity(noisy_cov.rows(),
+                                              noisy_cov.cols()));
     const Eigen::VectorXd alpha = inverse_noisy * y_factor;
     const Eigen::VectorXd inverse_diag = inverse_noisy.diagonal();
 
