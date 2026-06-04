@@ -79,6 +79,9 @@ void setupScgFixture(ScgFixtureData& data)
     conf_info.pairtype(1, 1) = EMPTY;
     conf_info.n_pt = 2;
 
+    gpr::InputParameters input_parameters;
+    data.model.initialize(input_parameters, conf_info);
+
     data.model.getLikGaussian().setSigma2(10.0000000000000e-009);
 
     parameters.setMu(0.);
