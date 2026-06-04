@@ -954,6 +954,12 @@ public:
     {
         return assembleHssvdDualEnergyCrossCovariance(positions, Kstar);
     }
+    [[nodiscard]] bool assembleHssvdDualTrainingKernelForTesting(
+        EigenMatrix& kernel) const
+    {
+        return assembleHssvdDualTrainingKernel(hssvd_train_qtil_,
+                                               hssvd_train_jtil_, kernel);
+    }
     [[nodiscard]] Eigen::Index hssvdLastLocalActiveSetConfigCountForTesting()
         const noexcept
     {
@@ -1999,6 +2005,9 @@ private:
                                   const Eigen::VectorXd& y,
                                   const Eigen::VectorXd& signature);
     void clearHssvdBasisState();
+    [[nodiscard]] bool assembleHssvdDualTrainingKernel(
+        const Eigen::MatrixXd& qtil,
+        const std::vector<Eigen::MatrixXd>& jtil, EigenMatrix& kernel) const;
     // One-shot (per process) diagnostic: when use_hssvd_backend_, print the
     // conditioning of the stable basis owned by the active HS-SVD posterior.
     void maybeDiagnoseHssvd();

@@ -345,12 +345,14 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return true;
     }
 
-    clearHssvdBasisState();
     EigenMatrix kernel;
-    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                     /*serial_per_rank=*/true);
-    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-        kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    if (!assembleHssvdDualTrainingKernel(Q, jac, kernel)) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                         /*serial_per_rank=*/true);
+        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+            kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    }
+    clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
         ++hssvd_full_factorizations_for_testing_;
@@ -506,6 +508,72 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     hssvd_feature_basis_ = feature_basis;
     hssvd_basis_valid_ = true;
     return true;
+}
+
+bool GaussianProcessRegression::assembleHssvdDualTrainingKernel(
+    const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
+    EigenMatrix& kernel) const
+{
+    kernel.resize(0, 0);
+    if (sexpat_cov_func == nullptr || qtil.rows() <= 0 || qtil.cols() <= 0 ||
+        static_cast<Eigen::Index>(jtil.size()) != qtil.rows())
+        return false;
+
+    const Eigen::Index ntrain = qtil.rows();
+    const Eigen::Index dfeat = qtil.cols();
+    const Eigen::Index dof = jtil.empty() ? 0 : jtil.front().cols();
+    if (dof <= 0) return false;
+    for (const auto& J: jtil)
+        if (J.rows() != dfeat || J.cols() != dof) return false;
+
+    const Eigen::Index repeat = dof + 1;
+    const Eigen::Index nobs = ntrain * repeat;
+    kernel = EigenMatrix::Zero(nobs, nobs);
+
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    const double const_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::MatrixXd& Ji = jtil[static_cast<std::size_t>(i)];
+        for (Eigen::Index j = i; j < ntrain; ++j) {
+            const Eigen::MatrixXd& Jj = jtil[static_cast<std::size_t>(j)];
+            const Eigen::RowVectorXd r = qtil.row(i) - qtil.row(j);
+            const double k = magn * std::exp(-r.squaredNorm());
+            const double kee = const_sigma2 + k;
+            kernel(i, j) = kee;
+            kernel(j, i) = kee;
+
+            Eigen::VectorXd ri_dot(dof);
+            Eigen::VectorXd rj_dot(dof);
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                ri_dot(c) = r.dot(Ji.col(c));
+                rj_dot(c) = r.dot(Jj.col(c));
+
+                const Eigen::Index row_ic = ntrain + c * ntrain + i;
+                const Eigen::Index row_jc = ntrain + c * ntrain + j;
+                const double force_i_energy_j = -2.0 * k * ri_dot(c);
+                const double energy_i_force_j = 2.0 * k * rj_dot(c);
+                kernel(row_ic, j) = force_i_energy_j;
+                kernel(j, row_ic) = force_i_energy_j;
+                kernel(i, row_jc) = energy_i_force_j;
+                kernel(row_jc, i) = energy_i_force_j;
+            }
+
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                const Eigen::Index row_ic = ntrain + c * ntrain + i;
+                for (Eigen::Index d = 0; d < dof; ++d) {
+                    const Eigen::Index row_jd = ntrain + d * ntrain + j;
+                    const double force_force =
+                        2.0 * k * Ji.col(c).dot(Jj.col(d)) -
+                        4.0 * k * ri_dot(c) * rj_dot(d);
+                    kernel(row_ic, row_jd) = force_force;
+                    kernel(row_jd, row_ic) = force_force;
+                }
+            }
+        }
+    }
+    return kernel.allFinite();
 }
 
 bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
