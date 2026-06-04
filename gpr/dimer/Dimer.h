@@ -14,6 +14,7 @@
 #define GPR_DIMER_H_
 
 #include <Eigen/Dense>
+#include <functional>
 
 #include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
@@ -46,6 +47,14 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
  */
 class Dimer {
 public:
+    using Image1Evaluator = std::function<bool(gpr::Observation&)>;
+
+    enum class RotationStepResult {
+        Converged,
+        Updated,
+        EvaluationFailed,
+    };
+
     /**
      * @brief Default constructor.
      *
@@ -112,6 +121,12 @@ public:
                 gpr::GaussianProcessRegression* gpr_model,
                 gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new, double& Curv,
                 gpr::Observation& image1);
+
+    RotationStepResult rotateWithImage1Evaluator(
+        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+        const double T_anglerot, const bool estim_Curv,
+        const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
+        gpr::Coord& orient_new, double& Curv, gpr::Observation& image1);
 
     /**
      * @brief Calculate rotational force acting on image 1 of the dimer.
@@ -229,7 +244,6 @@ private:
      * rotation).
      * @param G01 Gradient at the middle point and image 1 of the dimer (before
      * rotation). Each point occupies one row in the field.
-     * @param potential Potential and gradient function.
      * @param T_anglerot Convergence threshold for the rotation angle.
      * @param estim_Curv If \e true, an estimate for the curvature along the
      * direction of the dimer after the rotation is calculated
@@ -237,7 +251,7 @@ private:
      * the rotation is calculated
      * @param r New unit vector along the direction of the dimer.
      * @param F_rot Rotational force acting on image 1 of the dimer.
-     * @param gpr_model Pointer to the GPR model.
+     * @param image1_evaluator Energy/gradient evaluator for the trial image.
      * @param orient_new Unit vector along the direction of the dimer after
      * optimal rotation.
      * @param Curv Estimate for the curvature along the direction of the dimer
@@ -245,14 +259,12 @@ private:
      * @param image1 Observation of image 1 of the dimer after a small test
      * rotation
      */
-    void optimizeRotationAngle(const gpr::Coord& R, const gpr::Coord& orient,
-                               const gpr::Coord& G01, const uint8_t potential,
-                               const double T_anglerot, const bool estim_Curv,
-                               const bool estim_G1, const Eigen::VectorXd& r,
-                               const gpr::Coord& F_rot,
-                               gpr::GaussianProcessRegression* gpr_model,
-                               gpr::Coord& orient_new, double& Curv,
-                               gpr::Observation& image1);
+    RotationStepResult optimizeRotationAngle(
+        const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+        const double T_anglerot, const bool estim_Curv, const bool estim_G1,
+        const Eigen::VectorXd& r, const gpr::Coord& F_rot,
+        const Image1Evaluator& image1_evaluator, gpr::Coord& orient_new,
+        double& Curv, gpr::Observation& image1);
 
     /**
      * @brief Calculate potential.
