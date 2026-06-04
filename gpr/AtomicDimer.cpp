@@ -394,31 +394,52 @@ void AtomicDimer::updateLocation(const gpr::Coord orient,
 bool AtomicDimer::isFinalConvergenceReached(
     const gpr::Observation& middle_point, const double stop_criteria)
 {
-    double max_value = 0.0;
-
-    switch (convergence_force_norm) {
-        case ConvergenceNormType::LINF_NORM:
-            max_value = middle_point.G.cwiseAbs().maxCoeff();
-            break;
-        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
-            // Reshape G (1 x D) into (num_atoms x 3) and take max row-wise norm
-            Eigen::Index num_atoms = middle_point.G.size() / 3;
-            Eigen::Map<
-                const Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>>
-                forces(middle_point.G.data(), num_atoms, 3);
-            max_value = forces.rowwise().norm().maxCoeff();
-            break;
-        }
-        case ConvergenceNormType::L2_NORM:
-        default:
-            max_value = middle_point.G.norm();
-            break;
-    }
+    const double max_value = forceNormForConvergence(middle_point);
 
     if (max_value < stop_criteria) return true;
     log_man << "Current Max is " << max_value << "\n";
 
     return false;
+}
+
+double AtomicDimer::forceNormForConvergence(
+    const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const
+{
+    if (gradient.size() == 0 || !gradient.allFinite())
+        return std::numeric_limits<double>::infinity();
+
+    switch (convergence_force_norm) {
+        case ConvergenceNormType::LINF_NORM:
+            return gradient.cwiseAbs().maxCoeff();
+        case ConvergenceNormType::MAX_FORCE_ON_ATOM: {
+            if (gradient.size() % 3 != 0)
+                return std::numeric_limits<double>::infinity();
+            const Eigen::Index num_atoms = gradient.size() / 3;
+            Eigen::Map<
+                const Eigen::Matrix<double, Eigen::Dynamic, 3, Eigen::RowMajor>>
+                forces(gradient.data(), num_atoms, 3);
+            return forces.rowwise().norm().maxCoeff();
+        }
+        case ConvergenceNormType::L2_NORM:
+        default:
+            return gradient.norm();
+    }
+}
+
+double AtomicDimer::forceNormForConvergence(
+    const gpr::Observation& obs) const
+{
+    if (obs.G.rows() < 1) return std::numeric_limits<double>::infinity();
+    return forceNormForConvergence(obs.G.row(0));
+}
+
+double AtomicDimer::bestObservedForceNorm() const
+{
+    double best = std::numeric_limits<double>::infinity();
+    for (Eigen::Index row = 0; row < all_obs.G.rows(); ++row) {
+        best = std::min(best, forceNormForConvergence(all_obs.G.row(row)));
+    }
+    return best;
 }
 
 bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
@@ -1763,8 +1784,10 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     return true;
 }
 
-bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(const gpr::Coord& R_query)
+bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
+    const gpr::Observation& obs)
 {
+    const gpr::Coord& R_query = obs.R;
     if (R_query.rows() != 1 || all_obs.R.rows() == 0) return false;
 
     aux::Distance distance;
@@ -1775,6 +1798,16 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(const gpr::Coord& R_query)
     const double min_emd = dist.minCoeff();
     if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_)
         return false;
+
+    const double candidate_force = forceNormForConvergence(obs);
+    const double best_force = bestObservedForceNorm();
+    if (std::isfinite(candidate_force) && candidate_force < best_force) {
+        log_man << "EMD admission: keeping midpoint oracle for new best "
+                   "force candidate (force "
+                << candidate_force << " < " << best_force << ", min EMD "
+                << min_emd << " < " << emd_dedup_threshold_ << ").\n";
+        return false;
+    }
 
     ++dedup_rejected_observations_;
     ++consecutive_degenerate_probes_;
@@ -1810,7 +1843,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(
         role == DimerOracleProbeRole::Midpoint &&
         variance_gate_.pre_oracle_emd_near_skip;
     if (emd_near_midpoint_skip_enabled &&
-        shouldSkipMidpointOracleByEmdNear(obs.R)) {
+        shouldSkipMidpointOracleByEmdNear(obs)) {
         calculateApproximatePotential(obs);
         return true;
     }
