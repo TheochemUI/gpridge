@@ -70,6 +70,23 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
     return threshold;
 }
 
+bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
+                      bool ci_active, long climbingImage, long numImages,
+                      long ciStabilityCounter, double current_threshold,
+                      bool trap_detected, bool trap_backoff_active)
+{
+    if (!cfg.use_mmf || !ci_active) return false;
+    if (climbingImage <= 0 || climbingImage > numImages) return false;
+    if (!std::isfinite(convForce)) return false;
+    if (convForce <= cfg.force_tolerance) return false;
+    if (ciStabilityCounter < cfg.ci_stability_count) return false;
+
+    const bool threshold_trigger =
+        convForce < current_threshold || convForce < cfg.trigger_force;
+    if (trap_detected && !trap_backoff_active) return true;
+    return threshold_trigger;
+}
+
 class ScopedImageState {
 public:
     ScopedImageState(NEBPath& path, int image_idx)
@@ -258,18 +275,10 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      long climbingImage, long numImages,
                                      bool trap_detected) const
 {
-    if (!cfg_.use_mmf || !ci_active) return false;
-    if (climbingImage <= 0 || climbingImage > numImages) return false;
-    if (!std::isfinite(convForce)) return false;
-    if (convForce <= cfg_.force_tolerance) return false;
-    if (ciStabilityCounter_ < cfg_.ci_stability_count) return false;
-    // GP fixed-point trap: the inner GP relaxation has converged but
-    // the true oracle force at the climbing image is still above
-    // conv_tol. The chain cannot relax further on the surrogate, so
-    // convForce never falls below the relative threshold and the
-    // standard trigger never fires -- the dimer is the only escape.
-    if (trap_detected) return true;
-    return (convForce < current_threshold_ || convForce < cfg_.trigger_force);
+    return detail::shouldTriggerMmf(
+        cfg_, convForce, ci_active, climbingImage, numImages,
+        ciStabilityCounter_, current_threshold_, trap_detected,
+        trap_backoff_active_);
 }
 
 void OCINEBController::updateStability(long climbingImage)
@@ -280,6 +289,7 @@ void OCINEBController::updateStability(long climbingImage)
         ciStabilityCounter_ = 0;
         previousClimbingImage_ = climbingImage;
         has_cached_mode_ = false;
+        trap_backoff_active_ = false;
     }
 }
 
@@ -288,6 +298,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
     current_threshold_ =
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
+    trap_backoff_active_ = false;
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
@@ -295,6 +306,7 @@ void OCINEBController::updateThresholdBackoff(double convForce)
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
     current_threshold_ = detail::rejectedMmfBackoffThreshold(
         convForce, cfg_.force_tolerance, max_threshold);
+    trap_backoff_active_ = true;
 }
 
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
