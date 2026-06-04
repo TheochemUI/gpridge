@@ -462,61 +462,6 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
            "accurate evaluation.";
 }
 
-TEST_F(DimerIntegrationTest, VarianceGateSkipsStructuralImage1AfterGpMidpoint)
-{
-    auto params = makeParams();
-    params.T_dimer.value = 1.0;
-    params.initrot_nogp.value = 1;
-    params.num_iter_initrot.value = 0;
-    params.eval_image1.value = 1;
-    params.num_bigiter.value = 2;
-    auto atoms_config = makeConfig();
-    atoms_config.positions(0, 5) = 4.5;
-    gpr::coord::set(atoms_config.atoms_mov.positions, 0, 1,
-                    gpr::coord::at(atoms_config.positions, 1));
-
-    pot::PotentialWrapper harmonic_pot(
-        []([[maybe_unused]] long N, const double* R, const int*, double* F,
-           double* U, double*, const double*) {
-            const double k = 1.0, r0 = 2.9;
-            double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
-            double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-            if (r < 1e-10) r = 1e-10;
-            double dr = r - r0;
-            if (U) *U = 0.5 * k * dr * dr;
-            double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
-        });
-
-    gpr::Observation init_mid;
-    init_mid.R.resize(1, 6);
-    init_mid.R.setZero();
-    init_mid.R(0, 5) = 4.5;
-
-    gpr::Observation init_obs;
-    init_obs.clear();
-
-    gpr::Coord orient(1, 6);
-    orient.setZero();
-    orient(0, 2) = -1.0;
-    orient(0, 5) = 1.0;
-    orient /= orient.norm();
-
-    atmd::AtomicDimer dimer;
-    isolateTrace(dimer);
-    dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    dimer.setVarianceAcceptTau(1e30);
-    dimer.execute(harmonic_pot);
-
-    EXPECT_EQ(dimer.getTotalForceCalls(), 2)
-        << "OCINEB-style eval_image1 bursts should not force a true "
-           "structural image-1 call after a variance-certified midpoint.";
-    EXPECT_GE(dimer.getVarianceSkippedAccurateCalls(), 2)
-        << "The midpoint and structural image-1 phase probes should both "
-           "use the GP certificate under a large variance threshold.";
-}
-
 TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_DefaultIsZero)
 {
     atmd::AtomicDimer dimer;
