@@ -278,6 +278,11 @@ public:
                                       const Eigen::VectorXd& x_ind,
                                       const Eigen::VectorXd& y);
 
+    [[nodiscard]] bool evaluateGradientAfterEnergyFromGeometry(
+        const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, Eigen::VectorXd& gradient);
+
     [[nodiscard]] std::size_t trainingGeometryApplyCallsForTesting() const
     {
         return training_geometry_apply_calls_for_testing_;

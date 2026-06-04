@@ -611,6 +611,20 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
                                  &geom);
 }
 
+bool GaussianProcessRegression::evaluateGradientAfterEnergyFromGeometry(
+    const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, Eigen::VectorXd& gradient)
+{
+    if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO) {
+        return false;
+    }
+    setParameters(w);
+    gradient.resize(w.size());
+    evaluateGradientWithGeometry(x, x_ind, y, gradient, &geom);
+    return gradient.size() == w.size() && gradient.allFinite();
+}
+
 void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry(
     const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
