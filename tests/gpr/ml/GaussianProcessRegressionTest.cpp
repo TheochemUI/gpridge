@@ -268,35 +268,6 @@ void expectTrainingGeometryMatchesLivePath(
     EXPECT_GT(model.trainingGeometryApplyCallsForTesting(), 0U);
 }
 
-double looNegativeLogPredictiveDensity(const Eigen::VectorXd& alpha,
-                                       const Eigen::VectorXd& inverse_diag)
-{
-    double score = 0.0;
-    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
-        score += 0.5 * (std::log(2.0 * M_PI) - std::log(inverse_diag(i)) +
-                        alpha(i) * alpha(i) / inverse_diag(i));
-    }
-    return score;
-}
-
-double denseLooDirectionalDerivative(const Eigen::MatrixXd& inverse_noisy,
-                                     const Eigen::VectorXd& alpha,
-                                     const Eigen::VectorXd& inverse_diag,
-                                     const Eigen::MatrixXd& dK)
-{
-    const Eigen::VectorXd da = -(inverse_noisy * (dK * alpha));
-    const Eigen::VectorXd dq =
-        -(inverse_noisy * dK * inverse_noisy).diagonal();
-    double derivative = 0.0;
-    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
-        const double q = inverse_diag(i);
-        const double a = alpha(i);
-        derivative += (a / q) * da(i) -
-                      0.5 * (1.0 / q + (a * a) / (q * q)) * dq(i);
-    }
-    return derivative;
-}
-
 }  // namespace
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
@@ -1489,7 +1460,7 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       TrainingGeometryHssvdLeaveOneOutGradientMatchesDenseInverse)
+       TrainingGeometryHssvdLeaveOneOutGradientMatchesStableBasisPrimitive)
 {
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
@@ -1521,20 +1492,26 @@ TEST_F(GaussianProcessRegressionTest,
             ? this->permuteTrainingVector(inputs.y)
             : inputs.y;
 
-    const Eigen::LDLT<gpr::EigenMatrix> ldlt(noisy_cov);
-    ASSERT_EQ(ldlt.info(), Eigen::Success);
-    const gpr::EigenMatrix inverse_noisy =
-        ldlt.solve(gpr::EigenMatrix::Identity(noisy_cov.rows(),
-                                              noisy_cov.cols()));
-    const Eigen::VectorXd alpha = inverse_noisy * y_factor;
-    const Eigen::VectorXd inverse_diag = inverse_noisy.diagonal();
+    const double sigma2 = this->getLikGaussian().getSigma2();
+    ASSERT_GT(sigma2, 0.0);
+    gpr::EigenMatrix kernel = noisy_cov;
+    kernel.diagonal().array() -= sigma2;
+    kernel = 0.5 * (kernel + kernel.transpose().eval());
+    gpr::StableBasisND reference_basis;
+    reference_basis.factorizeKernel(kernel, /*sv_rtol=*/0.0,
+                                    /*sv_abs_tol=*/0.0,
+                                    /*sv_chop_tol=*/0.0);
+    ASSERT_GT(reference_basis.rank(), 0);
+    ASSERT_EQ(reference_basis.numObs(), y_factor.size());
 
     const double eprior =
         -this->getSexpAtCovarianceFunction().calculateLogPrior() -
         this->getConstantCovarianceFunction().calculateLogPrior() -
         this->getLikGaussian().evaluateLogPrior();
     const double reference_energy =
-        looNegativeLogPredictiveDensity(alpha, inverse_diag) + eprior;
+        reference_basis.leaveOneOutNegativeLogPredictiveDensity(y_factor,
+                                                                sigma2) +
+        eprior;
 
     ASSERT_EQ(hssvd_gradient.size(), inputs.w.size());
     Eigen::VectorXd reference_gradient(inputs.w.size());
@@ -1551,8 +1528,9 @@ TEST_F(GaussianProcessRegressionTest,
         dK = 0.5 * (dK + dK.transpose().eval());
         dK = this->symmetricMatrixInTrainingFactorLayout(dK);
         reference_gradient(j) =
-            denseLooDirectionalDerivative(inverse_noisy, alpha, inverse_diag,
-                                          dK);
+            reference_basis
+                .leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
+                    y_factor, sigma2, dK);
     }
     const gpr::FieldMatrixd gprior =
         -this->getSexpAtCovarianceFunction().calculateLogPriorGradient();
