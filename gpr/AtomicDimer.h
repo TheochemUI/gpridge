@@ -939,7 +939,12 @@ private:
     [[nodiscard]] bool shouldSkipOracleByImspeAdmission(
         const gpr::Coord& R_query);
     [[nodiscard]] bool shouldSkipMidpointOracleByEmdNear(
-        const gpr::Coord& R_query);
+        const gpr::Observation& obs);
+    [[nodiscard]] double forceNormForConvergence(
+        const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
+    [[nodiscard]] double forceNormForConvergence(
+        const gpr::Observation& obs) const;
+    [[nodiscard]] double bestObservedForceNorm() const;
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
     // per-call heap allocations for the probe's R / E / G buffers on
