@@ -523,6 +523,20 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image)
     return true;
 }
 
+bool posteriorCertifiesCurrentImage(bool ci_active, int ci_idx, int image_idx,
+                                    double neb_force, double variance,
+                                    double variance_threshold,
+                                    double conv_tol)
+{
+    if (ci_active && image_idx == ci_idx) return false;
+    if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
+    if (!(std::isfinite(neb_force) && neb_force < conv_tol)) return false;
+    if (!(variance_threshold > 0.0 && std::isfinite(variance_threshold))) {
+        return false;
+    }
+    return posteriorVarianceConverged(variance, variance_threshold);
+}
+
 bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
                               double uncertainty_threshold,
                               bool has_true_force_eval,
@@ -550,6 +564,24 @@ int selectOieOracleTarget(
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx)
 {
+    const std::vector<char> no_posterior_certificate;
+    return selectOieOracleTarget(
+        n_images, frozen_sweep, ci_active, ci_idx, image_evaluated,
+        image_observed_current, no_posterior_certificate, per_image_var,
+        rejected_proposal_acquisition, variance_exceeded, max_var_idx,
+        current_chain_priority_idx);
+}
+
+int selectOieOracleTarget(
+    int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current,
+    const std::vector<char>& image_posterior_certified_current,
+    const std::vector<double>& per_image_var,
+    const ProposalAcquisitionTarget& rejected_proposal_acquisition,
+    bool variance_exceeded, int max_var_idx,
+    int current_chain_priority_idx)
+{
     const auto isInterior = [n_images](int idx) {
         return idx > 0 && idx < n_images - 1;
     };
@@ -563,8 +595,18 @@ int selectOieOracleTarget(
                idx < static_cast<int>(image_observed_current.size()) &&
                image_observed_current[idx] != 0;
     };
-    const auto hasCurrentOracleData = [&](int idx) {
+    const auto isPosteriorCertified = [&](int idx) {
+        return idx >= 0 &&
+               idx < static_cast<int>(
+                         image_posterior_certified_current.size()) &&
+               image_posterior_certified_current[idx] != 0 &&
+               !(ci_active && idx == ci_idx);
+    };
+    const auto hasTrueCurrentOracleData = [&](int idx) {
         return isEvaluated(idx) || isObservedCurrent(idx);
+    };
+    const auto hasCurrentOracleData = [&](int idx) {
+        return hasTrueCurrentOracleData(idx) || isPosteriorCertified(idx);
     };
     const auto firstUnobservedInterior = [&]() {
         for (int i = 1; i < n_images - 1; ++i) {
@@ -593,12 +635,12 @@ int selectOieOracleTarget(
     };
 
     if (isInterior(current_chain_priority_idx) &&
-        !hasCurrentOracleData(current_chain_priority_idx)) {
+        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
         return current_chain_priority_idx;
     }
     if (frozen_sweep) {
         if (ci_active && isInterior(ci_idx) &&
-            !hasCurrentOracleData(ci_idx)) {
+            !hasTrueCurrentOracleData(ci_idx)) {
             return ci_idx;
         }
         double best = -std::numeric_limits<double>::infinity();
@@ -621,7 +663,8 @@ int selectOieOracleTarget(
         isInterior(rejected_proposal_acquisition.image_index)) {
         return rejected_proposal_acquisition.image_index;
     }
-    if (ci_active && isInterior(ci_idx) && !hasCurrentOracleData(ci_idx)) {
+    if (ci_active && isInterior(ci_idx) &&
+        !hasTrueCurrentOracleData(ci_idx)) {
         return ci_idx;
     }
     const int variance_target = bestVarianceTarget();
@@ -2567,22 +2610,37 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //   then descending posterior energy variance over images that
             //   still lack a true evaluation at their current geometry.
             //
-            // The un-evaluated mask (!path.image(i).evaluated) spreads the
-            // oracle across the chain and is what removes the image-count
-            // dependence: with N images every one is confirmed on the true
-            // PES before convergence, so a dense chain near the saddle
-            // does not strand un-oracled neighbours whose tangent the
-            // climbing-image NEB force depends on.
+            // The oracle-data mask spreads the oracle across the chain and
+            // is what removes the image-count dependence: with N images every
+            // CI image is confirmed on the true PES, while ordinary images
+            // must either carry a true gradient or satisfy the same
+            // scale-free force/variance certificate used by the terminal
+            // sweep.
             int secondary_idx = -1;  // canonical OIE: one oracle per round
             const int ci_idx = path.highestEnergyImageIndex();
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
+            std::vector<char> image_posterior_certified_current(
+                path.numImages(), 0);
             for (int i = 0; i < path.numImages(); ++i) {
                 if (detail::restoreObservedImageIfPresent(
                         training_obs, path.image(i))) {
                     image_observed_current[i] = 1;
                 }
                 image_evaluated[i] = path.image(i).evaluated ? 1 : 0;
+                const double variance =
+                    i < static_cast<int>(per_image_var.size())
+                        ? per_image_var[i]
+                        : std::numeric_limits<double>::infinity();
+                const double force =
+                    (i > 0 && i < path.numImages() - 1)
+                        ? path.nebForce(i).norm()
+                        : std::numeric_limits<double>::infinity();
+                if (detail::posteriorCertifiesCurrentImage(
+                        ci_active, ci_idx, i, force, variance,
+                        uncertainty_threshold, config.conv_tol)) {
+                    image_posterior_certified_current[i] = 1;
+                }
             }
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
@@ -2593,7 +2651,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_candidate_idx);
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
-                image_evaluated, image_observed_current, per_image_var,
+                image_evaluated, image_observed_current,
+                image_posterior_certified_current, per_image_var,
                 rejected_proposal_acquisition, variance_exceeded, max_var_idx,
                 current_chain_priority_idx);
             const bool oracle_performed = worst_idx >= 0;
@@ -2780,23 +2839,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             // Canonical OIE convergence + sweep control (Koistinen 2017 /
             // 2019 atomic_GP_NEB_OIE.m N_uneval==0 gate). Count the
-            // intermediate images that still lack a true oracle evaluation
-            // at their current geometry. The terminal force test fires only
-            // when every image is confirmed on the true PES, so the
-            // saddle's neighbours -- whose tangent the climbing-image NEB
-            // force depends on -- are always confirmed before convergence.
+            // intermediate images that still lack oracle-grade data at their
+            // current geometry. The CI image requires a true oracle
+            // evaluation; ordinary images may use a posterior certificate
+            // only when their GP force is already below conv_tol and their
+            // variance is below the configured uncertainty threshold.
             int n_uneval = 0;
             double max_true_force_eval = 0.0;
             bool has_true_force_eval = false;
             for (int i = 1; i < n_imgs - 1; ++i) {
-                if (!path.image(i).evaluated) {
+                const bool posterior_certified_current =
+                    i < static_cast<int>(
+                            image_posterior_certified_current.size()) &&
+                    image_posterior_certified_current[i] != 0;
+                if (!path.image(i).evaluated &&
+                    !posterior_certified_current) {
                     ++n_uneval;
                 } else {
                     const double fi = path.nebForce(i).norm();
                     if (std::isfinite(fi) && fi > max_true_force_eval) {
                         max_true_force_eval = fi;
                     }
-                    if (std::isfinite(fi)) {
+                    if (path.image(i).evaluated && std::isfinite(fi)) {
                         has_true_force_eval = true;
                     }
                 }
@@ -2841,11 +2905,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 break;
             }
             if (n_uneval == 0) {
-                // Every intermediate image carries a true oracle gradient
-                // at its current geometry, so max_oracle_force is a true-PES
-                // quantity. Accept when the MEP force is below conv_tol
-                // everywhere and (for CI-NEB) the climbing image is also
-                // below conv_tol.
+                // Every intermediate image carries oracle-grade data at its
+                // current geometry. Accept when the band force is below
+                // conv_tol everywhere and (for CI-NEB) the climbing image is
+                // also below conv_tol on the true PES.
                 const bool mep_ok = max_oracle_force < config.conv_tol;
                 const bool ci_ok =
                     !ci_active || ci_force_now < config.conv_tol;
