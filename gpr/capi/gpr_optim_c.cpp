@@ -405,6 +405,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.scalapack_block_size = 0;
     c.scalapack_nprow = 0;
     c.hyperparameter_mode = GPR_HOPT_SCG;
+    c.hyperparameter_objective = GPR_HOBJ_NLML;
     c.max_inner_iter_gp = 50;
     c.inner_conv_tol = 1e-3;
     c.trust_metric = GPR_DIST_EMD;
@@ -1194,6 +1195,9 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.hyperparameter_mode =
         static_cast<gpr::HyperparameterOptimizationMode>(
             config->hyperparameter_mode);
+    neb_cfg.hyperparameter_objective =
+        static_cast<gpr::HyperparameterObjectiveMode>(
+            config->hyperparameter_objective);
     neb_cfg.max_inner_iter_gp = config->max_inner_iter_gp;
     neb_cfg.inner_conv_tol = config->inner_conv_tol;
     neb_cfg.trust_metric =

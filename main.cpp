@@ -287,6 +287,8 @@ struct CliArgs {
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
+    const char* hyperparameter_objective =
+        nullptr;  // --hyperparameter-objective nlml|loo
     bool use_hssvd = false;             // --gp-hssvd: stable-basis GP solver
     bool use_hssvd_objective_contractions =
         false;  // --gp-hssvd-objective-contractions
@@ -391,6 +393,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0 &&
                  i + 1 < argc)
             args.hyperparameter_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--hyperparameter-objective") == 0 &&
+                 i + 1 < argc)
+            args.hyperparameter_objective = argv[++i];
         else if (std::strcmp(argv[i], "--variance-accept-tau") == 0 &&
                  i + 1 < argc)
             args.variance_accept_tau = std::atof(argv[++i]);
@@ -537,6 +542,18 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     }
 }
 
+gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
+    const char* objective)
+{
+    if (objective != nullptr &&
+        (std::strcmp(objective, "loo") == 0 ||
+         std::strcmp(objective, "loocv") == 0 ||
+         std::strcmp(objective, "loo_cv") == 0)) {
+        return gpr::HyperparameterObjectiveMode::LOO;
+    }
+    return gpr::HyperparameterObjectiveMode::NLML;
+}
+
 void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     auto* gp = dimer.getGPRModel();
@@ -565,9 +582,16 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         }
     }
 
-    if (cli.use_hssvd) gp->setHssvdBackend(true);
+    const gpr::HyperparameterObjectiveMode hyperparameter_objective =
+        parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
+    const bool objective_requires_hssvd =
+        hyperparameter_objective == gpr::HyperparameterObjectiveMode::LOO;
+    if (cli.hyperparameter_objective) {
+        gp->setHyperparameterObjectiveMode(hyperparameter_objective);
+    }
+    if (cli.use_hssvd || objective_requires_hssvd) gp->setHssvdBackend(true);
     gp->setHssvdObjectiveContractions(
-        cli.use_hssvd_objective_contractions);
+        cli.use_hssvd_objective_contractions || objective_requires_hssvd);
     if (cli.hssvd_dual_chop_tol > 0.0)
         gp->setHssvdDualChopTolerance(cli.hssvd_dual_chop_tol);
     if (cli.hssvd_dual_randomized_sketch > 0)
