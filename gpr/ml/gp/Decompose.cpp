@@ -347,18 +347,12 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     }
 
     EigenMatrix kernel;
-    const bool assembled_dual_kernel =
-        assembleHssvdDualTrainingKernel(Q, jac, kernel);
-    if (!assembled_dual_kernel) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                         /*serial_per_rank=*/true);
-        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-            kernel.diagonal().array() -= lik_gaussian->getSigma2();
-    }
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+        kernel.diagonal().array() -= lik_gaussian->getSigma2();
     clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
-    const char* hssvd_dual_kernel_source =
-        assembled_dual_kernel ? "analytic" : "generic";
     if (hssvd_dual_randomized_sketch_ > 0) {
         ++hssvd_full_factorizations_for_testing_;
         hssvd_basis_.factorizeKernelRandomized(
@@ -394,7 +388,6 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << " sv_abs_tol=" << hssvd_sv_abs_tol
                     << " sv_chop_tol=" << hssvd_dual_chop_tol_
                     << " dual_sketch=" << hssvd_dual_randomized_sketch_
-                    << " dual_kernel=" << hssvd_dual_kernel_source
                     << " dual_driver=" << hssvd_dual_driver
                     << ".\n";
         }
