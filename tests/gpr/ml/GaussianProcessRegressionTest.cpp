@@ -1017,9 +1017,22 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        HssvdDualTrainingKernelMatchesDenseAssembly)
 {
-    configureNonTileScalapackBlock(*this, hssvd_conf);
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+    this->initialize(params, hssvd_conf);
     this->setHssvdBackend(true);
-    this->setNoOutputNormalization(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(7);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
     this->getLikGaussian().setSigma2(1.0e-8);
     this->getConstantCovarianceFunction().setConstSigma2(0.25);
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
