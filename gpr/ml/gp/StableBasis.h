@@ -254,6 +254,14 @@ public:
 
     // Posterior weights alpha = (K + sigma2 I)^{-1} y (length nobs).
     Eigen::VectorXd solveNoisy(const Eigen::VectorXd& y, double sigma2) const;
+    // Diagonal quadratic forms for many right-hand sides:
+    //   q_j = y_j^T (Psi diag(S^2) Psi^T + sigma2 I)^-1 y_j.
+    // With z = Psi^T Y and orthonormal Psi, the HS-SVD decomposition gives
+    //   q_j = sum_i z_ij^2/(S_i^2+sigma2)
+    //       + (||y_j||^2 - ||z_j||^2)/sigma2,
+    // avoiding one dense solve per query while preserving cond(Psi)=1.
+    Eigen::VectorXd noisySelfQuadratic(const Eigen::MatrixXd& rhs,
+                                       double sigma2) const;
 
     // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha
     // sums ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries
