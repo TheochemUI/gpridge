@@ -145,6 +145,18 @@ latest_internal_wall() {
         | tail -1 | awk '{print $NF}' || true
 }
 
+latest_gp_oie_outer_iters() {
+    local value
+    value=$(grep -aoE '\[gp_oie\][^\n]*outer=[0-9]+' "$LOG" \
+            | tail -1 | grep -aoE 'outer=[0-9]+' \
+            | grep -aoE '[0-9]+' || true)
+    if [[ -n "${value:-}" ]]; then
+        awk -v outer="$value" 'BEGIN { printf "%d\n", outer + 1 }'
+    else
+        printf 'null\n'
+    fi
+}
+
 latest_evals() {
     local value
     value=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
@@ -205,6 +217,13 @@ latest_converged() {
 
 latest_outer_iters() {
     local value
+    if [[ "$BIN_NAME" == "gprn" && -z "$(latest_converged)" ]]; then
+        value=$(latest_gp_oie_outer_iters)
+        if [[ "$value" != "null" ]]; then
+            printf '%s\n' "$value"
+            return
+        fi
+    fi
     value=$(grep -aoE 'Outer relaxation iteration:[[:space:]]*[0-9]+' "$LOG" \
             | tail -1 | grep -aoE '[0-9]+' || true)
     [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
@@ -246,15 +265,23 @@ emit_json() {
     local gp_fixed_theta_refresh_wall gp_fixed_theta_refresh_calls
     local gp_predict_wall gp_predict_calls gp_mean_wall gp_mean_calls
     local gp_variance_wall gp_variance_calls other_control_wall
+    local gprn_partial_log=0
 
     [[ -z "${START_NS:-}" ]] && START_NS="$end_ns"
     wall_s=$(awk -v s="$START_NS" -v e="$end_ns" \
              'BEGIN{printf "%.3f", (e-s)/1e9}')
+    if [[ "$BIN_NAME" == "gprn" && -z "$(latest_converged)" ]]; then
+        gprn_partial_log=1
+    fi
 
     # Parsing. Prefer gprd's own "Elapsed time" line; fall back to the
     # wrapper wall timer. Partial logs from scheduler termination still
     # produce a record with null parsed fields.
-    internal_wall=$(latest_internal_wall)
+    if [[ "$gprn_partial_log" -eq 1 ]]; then
+        internal_wall=""
+    else
+        internal_wall=$(latest_internal_wall)
+    fi
     [[ -z "${internal_wall:-}" ]] && internal_wall="$wall_s"
 
     # Parse oracle / endpoint from both gprd (dimer) and gprn (NEB) logs.
