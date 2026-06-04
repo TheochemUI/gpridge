@@ -72,6 +72,7 @@ void setupScgFixture(ScgFixtureData& data)
         conf_info.atoms_froz_active.positions);
 
     conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_mov.positions = data.x.topRows(1);
     conf_info.atoms_froz_active.type.setConstant(1);
     conf_info.pairtype(0, 0) = 0;
     conf_info.pairtype(0, 1) = 1;
