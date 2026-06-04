@@ -1952,6 +1952,61 @@ TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
     EXPECT_GT(hvp_delta, 0u);
 }
 
+TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.1);
+    setGPRRotationIterationsForTest(1);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+    ASSERT_TRUE(orient.allFinite());
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    (void)estimateLowestModeFromGP(reference, orient);
+    const std::size_t certificate_hvp =
+        gp->getHssvdHessianVectorCallsForTesting();
+    ASSERT_GT(certificate_hvp, 0u);
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    const auto [potential_delta, hvp_delta] =
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
+            reference, orient);
+
+    EXPECT_GT(potential_delta, 0u);
+    EXPECT_GT(hvp_delta, certificate_hvp);
+}
+
 TEST_F(AtomicDimerTest, PureStepAcceptsExternalHssvdModeCertificate)
 {
     gpr::GaussianProcessRegression external_gp;
