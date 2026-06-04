@@ -1151,6 +1151,8 @@ double AtomicDimer::performRotationAndTranslationPure(
 
     bool rotation_state_ready = false;
     bool rotation_converged = false;
+    const bool attached_session_gp =
+        owned_gpr_model_ == nullptr && gpr_model != nullptr;
     auto approx_matches_orientation = [&]() {
         if (orient.rows() != 1 || middle_point.R.rows() != 1 ||
             approx_obs.R.rows() < 2 ||
@@ -1164,7 +1166,7 @@ double AtomicDimer::performRotationAndTranslationPure(
     };
 
     rotation_converged =
-        approx_matches_orientation() &&
+        attached_session_gp && approx_matches_orientation() &&
         isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
     rotation_state_ready = rotation_converged;
@@ -1244,13 +1246,8 @@ double AtomicDimer::performRotationAndTranslationPure(
                 approx_obs.G.cols() == middle_point.R.cols() &&
                 approx_obs.R.allFinite() && approx_obs.G.allFinite() &&
                 approx_obs.E.allFinite();
-            const bool attached_session_gp =
-                owned_gpr_model_ == nullptr && gpr_model != nullptr;
             rotation_converged =
-                have_hssvd_rotation_stencil &&
-                (attached_session_gp ||
-                 isApproximateRotationalConvergenceReached(
-                     orient, approx_obs, stop_citeria_gpr.angle_rotation));
+                attached_session_gp && have_hssvd_rotation_stencil;
             rotation_state_ready = true;
         }
     }
