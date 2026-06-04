@@ -46,12 +46,16 @@ private:
     gpr::ScgOptimizationSettings settings;
     Eigen::MatrixXd inverse_hessian_approximation_;
     bool inverse_hessian_approximation_valid_ = false;
+    Eigen::MatrixXd warm_start_inverse_hessian_;
+    bool warm_start_inverse_hessian_valid_ = false;
     inline void clearInverseHessianApproximation() noexcept;
     inline void cacheInverseHessianApproximation(
         const std::deque<Eigen::VectorXd>& s_hist,
         const std::deque<Eigen::VectorXd>& y_hist,
         const std::deque<double>& rho_hist, double H0,
         Eigen::Index nparams);
+    [[nodiscard]] inline Eigen::VectorXd warmStartDirection(
+        const Eigen::VectorXd& gradient) const;
 };
 
 }  // namespace funcmin
