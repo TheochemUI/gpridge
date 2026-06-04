@@ -163,6 +163,7 @@ AtomicDimer::AtomicDimer()
     // that never attach see the same behaviour as before.
     owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
     gpr_model = owned_gpr_model_.get();
+    uses_external_gp_ = false;
 
     num_of_gen_potential_calls = 0;
     profile_phase_timing_ = false;
@@ -193,11 +194,13 @@ void AtomicDimer::attachExternalGP(
         // initialisation call when ~owned_gpr_model_~ is empty.
         owned_gpr_model_.reset();
         gpr_model = external_gp;
+        uses_external_gp_ = true;
     } else {
         // Restore the legacy self-owned path. ~initialize~ will allocate
         // and configure a fresh GP.
         owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
         gpr_model = owned_gpr_model_.get();
+        uses_external_gp_ = false;
     }
 }
 
@@ -239,6 +242,7 @@ void AtomicDimer::clear()
     // ~initialize~ is called.
     owned_gpr_model_.reset();
     gpr_model = nullptr;
+    uses_external_gp_ = false;
     accurate_potential_seconds_ = 0.0;
     gp_optimize_seconds_ = 0.0;
     gp_predict_seconds_ = 0.0;
@@ -1152,7 +1156,7 @@ double AtomicDimer::performRotationAndTranslationPure(
     bool rotation_state_ready = false;
     bool rotation_converged = false;
     const bool attached_session_gp =
-        owned_gpr_model_ == nullptr && gpr_model != nullptr;
+        uses_external_gp_ && gpr_model != nullptr;
     auto approx_matches_orientation = [&]() {
         if (orient.rows() != 1 || middle_point.R.rows() != 1 ||
             approx_obs.R.rows() < 2 ||

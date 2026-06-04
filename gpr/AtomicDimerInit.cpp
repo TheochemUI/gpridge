@@ -91,7 +91,12 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     // ~initialize~ here would reset SCG/Cholesky scratch and the
     // hyperparameter state the caller has been accumulating across
     // outer iterations. Skip in that case.
-    if (owned_gpr_model_ != nullptr) {
+    if (!uses_external_gp_) {
+        if (gpr_model == nullptr) {
+            owned_gpr_model_ =
+                std::make_unique<gpr::GaussianProcessRegression>();
+            gpr_model = owned_gpr_model_.get();
+        }
         gpr_model->initialize(parameters, atoms_config);
     }
 
