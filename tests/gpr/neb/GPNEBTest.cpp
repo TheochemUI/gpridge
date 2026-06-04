@@ -790,6 +790,25 @@ TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
         /*f0=*/5.0));
 }
 
+TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
+{
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/false, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/true,
+                  /*ci_candidate_idx=*/4),
+              4);
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4),
+              7);
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/false, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4),
+              -1);
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
