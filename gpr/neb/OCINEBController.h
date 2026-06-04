@@ -205,9 +205,8 @@ struct OCINEBConfig {
     /// probes the posterior variance at the candidate; if it is below
     /// ~dimer_variance_tau_rel * magnSigma2(now)~ the GP mean replaces
     /// the oracle call. A finite value is authoritative, including 0
-    /// to disable the relative gate. The NaN sentinel derives the gate
-    /// from the NEB uncertainty-convergence threshold on the HS-SVD
-    /// path and disables it on non-HS-SVD paths.
+    /// to disable the relative gate. The NaN sentinel leaves the gate
+    /// disabled unless the caller supplies an explicit threshold.
     double dimer_variance_tau_rel =
         std::numeric_limits<double>::quiet_NaN();
 
