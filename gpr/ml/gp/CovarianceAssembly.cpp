@@ -208,6 +208,18 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     const uint8_t full_grad = OptionsForGradCalculation::D1 |
                               OptionsForGradCalculation::D2 |
                               OptionsForGradCalculation::D12;
+    auto build_derivative_geometry =
+        [&](const FieldMatrixd& x1_block, const FieldMatrixd& x2_block,
+            const uint8_t derivative_options, const FieldMatrixIdx& block_dims1,
+            const FieldMatrixIdx& block_dims2,
+            SexpatCF::CrossBlockGeometry& geometry) -> bool {
+        if (derivative_options != 0) {
+            ++out.derivative_geometry_build_calls_for_testing;
+        }
+        return sexpat_cov_func->buildCrossBlockDerivativesOnly(
+            x1_block, x2_block, derivative_options, block_dims1, block_dims2,
+            geometry);
+    };
 
     for (Index_t n = 0; n < out.uDdim.size(); ++n) {
         dims1(0, 0) = static_cast<Index_t>(out.uDdim[n]);
@@ -220,7 +232,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.block_n = dims1(0, 0);
             b.block_m = 0;
             b.derivative_options = OptionsForGradCalculation::D1;
-            if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+            if (!build_derivative_geometry(
                     x_loc_1, x_loc_0, OptionsForGradCalculation::D1, dims1,
                     dims2, b.geometry)) {
                 return false;
@@ -234,7 +246,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.block_n = dims1(0, 0);
             b.block_m = dims1(0, 0);
             b.derivative_options = full_grad;
-            if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+            if (!build_derivative_geometry(
                     x_loc_1, x_loc_1, full_grad, dims1, dims1, b.geometry)) {
                 return false;
             }
@@ -250,7 +262,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             b.block_n = dims1(0, 0);
             b.block_m = dims2(0, 0);
             b.derivative_options = full_grad;
-            if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+            if (!build_derivative_geometry(
                     x_loc_1, x_loc_2, full_grad, dims1, dims2, b.geometry)) {
                 return false;
             }
@@ -365,7 +377,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     b.block_n = ds1(0, 0);
                     b.block_m = 0;
                     b.derivative_options = OptionsForGradCalculation::D1;
-                    if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+                    if (!build_derivative_geometry(
                             x_loc_1_rows, x_loc_0_cols,
                             OptionsForGradCalculation::D1, ds1, ds2,
                             b.geometry)) {
@@ -381,7 +393,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     b.derivative_options = OptionsForGradCalculation::D1 |
                                            OptionsForGradCalculation::D2 |
                                            OptionsForGradCalculation::D12;
-                    if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+                    if (!build_derivative_geometry(
                             x_loc_1_rows, x_loc_1_cols, b.derivative_options,
                             ds1, ds1, b.geometry)) {
                         return false;
@@ -403,7 +415,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                         b.derivative_options = OptionsForGradCalculation::D1 |
                                                OptionsForGradCalculation::D2 |
                                                OptionsForGradCalculation::D12;
-                        if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+                        if (!build_derivative_geometry(
                                 x_loc_1_rows, x_loc_2_cols,
                                 b.derivative_options, ds1, ds2, b.geometry)) {
                             return false;
@@ -417,7 +429,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                         b.derivative_options = OptionsForGradCalculation::D1 |
                                                OptionsForGradCalculation::D2 |
                                                OptionsForGradCalculation::D12;
-                        if (!sexpat_cov_func->buildCrossBlockDerivativesOnly(
+                        if (!build_derivative_geometry(
                                 x_loc_2_rows, x_loc_1_cols,
                                 b.derivative_options, ds2, ds1, b.geometry)) {
                             return false;
