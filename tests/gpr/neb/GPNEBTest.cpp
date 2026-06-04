@@ -1454,6 +1454,21 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/13.9597));
 }
 
+TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
+{
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
+                         /*handoff_force=*/0.264721,
+                         /*mmf_force=*/0.141864,
+                         /*baseline_threshold=*/2.636255),
+                     0.264721);
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
+                         /*handoff_force=*/4.0,
+                         /*mmf_force=*/1.0,
+                         /*baseline_threshold=*/2.0),
+                     2.0);
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
