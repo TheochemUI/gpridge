@@ -983,6 +983,12 @@ public:
     {
         return hssvd_objective_basis_valid_ ? 1.0 : 0.0;
     }
+    [[nodiscard]] Eigen::Index hssvdObjectiveRankForTesting() const noexcept
+    {
+        return hssvd_objective_basis_valid_
+                   ? hssvd_objective_trace_basis_.cols()
+                   : 0;
+    }
     [[nodiscard]] double hssvdObjectiveTraceInvNoiseForTesting() const noexcept
     {
         return hssvd_objective_trace_inv_noise_;
