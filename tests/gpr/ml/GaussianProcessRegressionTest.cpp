@@ -1014,6 +1014,61 @@ TEST_F(GaussianProcessRegressionTest,
               1.0e4 * DBL_EPSILON * scale);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       HssvdDualTrainingKernelMatchesDenseAssembly)
+{
+    configureNonTileScalapackBlock(*this, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setNoOutputNormalization(true);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(0.25);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::EigenMatrix fast;
+    ASSERT_TRUE(this->assembleHssvdDualTrainingKernelForTesting(fast));
+
+    gpr::EigenMatrix dense;
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           dense,
+                                           /*serial_per_rank=*/true);
+    dense.diagonal().array() -= this->getLikGaussian().getSigma2();
+
+    ASSERT_EQ(fast.rows(), dense.rows());
+    ASSERT_EQ(fast.cols(), dense.cols());
+    const double scale = std::max(1.0, dense.cwiseAbs().maxCoeff());
+    EXPECT_LE((fast - dense).cwiseAbs().maxCoeff(),
+              1.0e4 * DBL_EPSILON * scale);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        ScalapackSettersConfigureDistributedState)
