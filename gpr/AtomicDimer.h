@@ -588,6 +588,7 @@ private:
      */
     std::unique_ptr<gpr::GaussianProcessRegression> owned_gpr_model_;
     gpr::GaussianProcessRegression* gpr_model = nullptr;
+    bool uses_external_gp_ = false;
 
     gpr::StopCriteriaForDimer stop_citeria_dimer;
     gpr::StopCriteriaForDimer stop_citeria_gpr;
