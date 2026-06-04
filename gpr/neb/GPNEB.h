@@ -540,6 +540,15 @@ struct ProposalAcquisitionTarget {
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1);
 
+[[nodiscard]] std::vector<int> selectOieOracleTargets(
+    int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current,
+    const std::vector<double>& scores,
+    const ProposalAcquisitionTarget& rejected_proposal_acquisition,
+    bool variance_exceeded, int max_var_idx,
+    int current_chain_priority_idx, int max_targets);
+
 [[nodiscard]] ProposalAcquisitionTarget
 selectRejectedProposalAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
