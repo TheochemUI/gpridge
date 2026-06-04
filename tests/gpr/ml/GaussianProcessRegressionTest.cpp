@@ -268,6 +268,35 @@ void expectTrainingGeometryMatchesLivePath(
     EXPECT_GT(model.trainingGeometryApplyCallsForTesting(), 0U);
 }
 
+double looNegativeLogPredictiveDensity(const Eigen::VectorXd& alpha,
+                                       const Eigen::VectorXd& inverse_diag)
+{
+    double score = 0.0;
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        score += 0.5 * (std::log(2.0 * M_PI) - std::log(inverse_diag(i)) +
+                        alpha(i) * alpha(i) / inverse_diag(i));
+    }
+    return score;
+}
+
+double denseLooDirectionalDerivative(const Eigen::MatrixXd& inverse_noisy,
+                                     const Eigen::VectorXd& alpha,
+                                     const Eigen::VectorXd& inverse_diag,
+                                     const Eigen::MatrixXd& dK)
+{
+    const Eigen::VectorXd da = -(inverse_noisy * (dK * alpha));
+    const Eigen::VectorXd dq =
+        -(inverse_noisy * dK * inverse_noisy).diagonal();
+    double derivative = 0.0;
+    for (Eigen::Index i = 0; i < alpha.size(); ++i) {
+        const double q = inverse_diag(i);
+        const double a = alpha(i);
+        derivative += (a / q) * da(i) -
+                      0.5 * (1.0 / q + (a * a) / (q * q)) * dq(i);
+    }
+    return derivative;
+}
+
 }  // namespace
 
 GaussianProcessRegressionTest::GaussianProcessRegressionTest()
@@ -1457,6 +1486,81 @@ TEST_F(GaussianProcessRegressionTest,
         std::max(1.0, std::fabs(reference_curvature));
     EXPECT_LE(std::fabs(hssvd_curvature - reference_curvature),
               1.0e-6 * curvature_scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryHssvdLeaveOneOutGradientMatchesDenseInverse)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
+
+    this->setParameters(inputs.w);
+    gpr::EigenMatrix noisy_cov;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, this->x1, this->x1_ind, noisy_cov));
+    if (this->jitter_sigma2 > 0.0)
+        noisy_cov.diagonal().array() += this->jitter_sigma2;
+
+    const Eigen::LLT<gpr::EigenMatrix> llt(noisy_cov);
+    ASSERT_EQ(llt.info(), Eigen::Success);
+    const gpr::EigenMatrix inverse_noisy =
+        llt.solve(gpr::EigenMatrix::Identity(noisy_cov.rows(),
+                                             noisy_cov.cols()));
+    const Eigen::VectorXd alpha = inverse_noisy * inputs.y;
+    const Eigen::VectorXd inverse_diag = inverse_noisy.diagonal();
+
+    const double eprior =
+        -this->getSexpAtCovarianceFunction().calculateLogPrior() -
+        this->getConstantCovarianceFunction().calculateLogPrior() -
+        this->getLikGaussian().evaluateLogPrior();
+    const double reference_energy =
+        looNegativeLogPredictiveDensity(alpha, inverse_diag) + eprior;
+
+    ASSERT_EQ(hssvd_gradient.size(), inputs.w.size());
+    Eigen::VectorXd reference_gradient(inputs.w.size());
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(this->x1_ind, uDdim);
+    for (Eigen::Index j = 0; j < inputs.w.size(); ++j) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+        direction(j) = 1.0;
+        gpr::EigenMatrix dK;
+        gpr::EigenMatrix d2K;
+        ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+            geom, this->x1, this->x1_ind, uDdim, direction, dK, d2K,
+            /*serial_per_rank=*/true));
+        reference_gradient(j) =
+            denseLooDirectionalDerivative(inverse_noisy, alpha, inverse_diag,
+                                          dK);
+    }
+    const gpr::FieldMatrixd gprior =
+        -this->getSexpAtCovarianceFunction().calculateLogPriorGradient();
+    ASSERT_EQ(gprior.size(), reference_gradient.size());
+    reference_gradient +=
+        Eigen::Map<const Eigen::VectorXd>(gprior.data(), gprior.size());
+
+    const double energy_scale = std::max(1.0, std::fabs(reference_energy));
+    const double gradient_scale =
+        std::max(1.0, reference_gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE(std::fabs(hssvd.energy - reference_energy),
+              1.0e-6 * energy_scale);
+    EXPECT_LE((hssvd.gradient - reference_gradient).cwiseAbs().maxCoeff(),
+              1.0e-6 * gradient_scale);
 }
 
 // The Hutchinson stochastic-trace estimator (GPR_HUTCH_PROBES=m) must
