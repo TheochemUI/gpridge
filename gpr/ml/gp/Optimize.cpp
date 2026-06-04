@@ -74,9 +74,8 @@ struct TrainingGeometryObjective {
             HyperparameterObjectiveMode::LOO) {
             return false;
         }
-        gradient.resize(w.size());
-        gp.evaluateGradientWithGeometry(x, x_ind, y, gradient, &geometry);
-        return gradient.size() == w.size() && gradient.allFinite();
+        return gp.evaluateGradientAfterEnergyFromGeometry(
+            w, geometry, x, x_ind, y, gradient);
     }
 
     bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
