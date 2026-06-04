@@ -623,20 +623,95 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
         energy_and_gradient.gradient.setZero();
     };
 
-    (void)evaluateEnergyFromGeometry(w, geom, x, x_ind, y);
-    const bool hssvd_ready =
-        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hssvd_objective_basis_valid_ && !hssvd_objective_trace_direct_inverse_ &&
-        hssvd_objective_alpha_.size() == y.size() &&
-        hssvd_objective_trace_basis_.rows() == y.size() &&
-        hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
-        hssvd_objective_trace_basis_.cols() ==
-            hssvd_objective_trace_weighted_basis_.cols() &&
-        hssvd_objective_trace_inv_noise_ > 0.0;
-    if (!hssvd_ready) {
+    setParameters(w);
+    hssvd_objective_basis_valid_ = false;
+    hssvd_objective_alpha_.resize(0);
+    hssvd_objective_trace_basis_.resize(0, 0);
+    hssvd_objective_trace_weighted_basis_.resize(0, 0);
+    hssvd_objective_trace_inv_noise_ = 0.0;
+    hssvd_objective_trace_direct_inverse_ = false;
+
+    if (!use_hssvd_backend_ || !use_hssvd_objective_contractions_) {
         fail();
         return;
     }
+
+    prepareTrainingPermutation(x_ind);
+    EigenMatrix noisy_cov;
+    if (!evaluateTrainingCovarianceMatrixFromGeometry(
+            geom, x, x_ind, noisy_cov, /*serial_per_rank=*/false)) {
+        fail();
+        return;
+    }
+    if (hasTrainingPermutation())
+        noisy_cov = gpr::permuteSymmetricMatrix(noisy_cov,
+                                                training_permutation_);
+    if (jitter_sigma2 > 0.0) noisy_cov.diagonal().array() += jitter_sigma2;
+    if (use_correction_) {
+        const double K_sum = noisy_cov.diagonal().sum();
+        const Eigen::Index n_ind = noisy_cov.rows();
+        const double denom =
+            1.0 / correction_eps_ - static_cast<double>(n_ind * n_ind);
+        if (std::abs(denom) > 1e-30) {
+            const double corr = K_sum * K_sum / denom;
+            noisy_cov.diagonal().array() += corr;
+        }
+    }
+
+    const double total_sigma2 =
+        (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    if (!(total_sigma2 > 0.0) || noisy_cov.rows() != noisy_cov.cols() ||
+        noisy_cov.rows() != y.size()) {
+        fail();
+        return;
+    }
+
+    EigenMatrix kernel = noisy_cov;
+    kernel.diagonal().array() -= total_sigma2;
+    kernel = 0.5 * (kernel + kernel.transpose().eval());
+
+    StableBasisND loo_basis;
+    loo_basis.factorizeKernel(kernel, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                              /*sv_chop_tol=*/0.0);
+    if (loo_basis.rank() <= 0 || loo_basis.numObs() != y.size()) {
+        fail();
+        return;
+    }
+
+    const bool permuted_factor_layout =
+        hasTrainingPermutation() &&
+        static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+            y.size();
+    const Eigen::VectorXd y_factor =
+        permuted_factor_layout ? permuteTrainingVector(y) : y;
+    const StableBasisPosteriorWeights weights =
+        loo_basis.noisyPosteriorWeights(y_factor, total_sigma2);
+    if (weights.alpha.size() != y.size() || !weights.alpha.allFinite()) {
+        fail();
+        return;
+    }
+
+    const EigenMatrix& Q_factor = loo_basis.leftSingularVectors();
+    const Eigen::ArrayXd s2 = loo_basis.singularValues().array().square();
+    const Eigen::VectorXd shrink =
+        (s2 / (s2 + total_sigma2)).matrix();
+    const EigenMatrix Qshrink_factor = Q_factor * shrink.asDiagonal();
+
+    hssvd_objective_trace_basis_ =
+        permuted_factor_layout
+            ? gpr::unpermuteMatrixRows(Q_factor, training_permutation_)
+            : Q_factor;
+    hssvd_objective_trace_weighted_basis_ =
+        permuted_factor_layout
+            ? gpr::unpermuteMatrixRows(Qshrink_factor, training_permutation_)
+            : Qshrink_factor;
+    hssvd_objective_alpha_ =
+        permuted_factor_layout
+            ? gpr::unpermuteVector(weights.alpha, training_permutation_)
+            : weights.alpha;
+    hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
+    hssvd_objective_trace_direct_inverse_ = false;
+    hssvd_objective_basis_valid_ = true;
 
     const EigenMatrix& Q = hssvd_objective_trace_basis_;
     const EigenMatrix& Qshrink = hssvd_objective_trace_weighted_basis_;
