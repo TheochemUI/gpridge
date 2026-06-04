@@ -94,6 +94,20 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     return threshold_trigger;
 }
 
+double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
+                                       const OCINEBConfig& oci_config)
+{
+    if (std::isfinite(oci_config.dimer_variance_tau_rel)) {
+        return std::max(0.0, oci_config.dimer_variance_tau_rel);
+    }
+    if (!neb_config.use_hssvd_solver) return 0.0;
+    if (!(neb_config.unc_convergence > 0.0) ||
+        !std::isfinite(neb_config.unc_convergence)) {
+        return 0.0;
+    }
+    return neb_config.unc_convergence;
+}
+
 class ScopedImageState {
 public:
     ScopedImageState(NEBPath& path, int image_idx)
@@ -447,7 +461,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             atmd::AtomicDimer::VarianceGateConfig vg =
                 dimer.getVarianceGateConfig();
             vg.accept_tau = cfg_.dimer_variance_tau_abs;
-            vg.accept_tau_relative = cfg_.dimer_variance_tau_rel;
+            vg.accept_tau_relative =
+                detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
             vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
             vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
             dimer.setVarianceGateConfig(vg);
