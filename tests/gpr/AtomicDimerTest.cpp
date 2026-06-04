@@ -2001,10 +2001,12 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
 
     gp->resetHssvdHessianVectorCallsForTesting();
     testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
     const auto [potential_delta, hvp_delta] =
         performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
             reference, orient);
-    const std::string output = testing::internal::GetCapturedStdout();
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
 
     (void)potential_delta;
     (void)hvp_delta;
