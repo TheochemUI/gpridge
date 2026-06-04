@@ -529,6 +529,9 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
 void GaussianProcessRegression::calculatePotentialDispatched(
     Observation& image1)
 {
+    ++potential_prediction_dispatch_calls_for_testing_;
+    potential_prediction_dispatch_rows_for_testing_ +=
+        static_cast<std::size_t>(std::max<Eigen::Index>(0, image1.R.rows()));
     // The trained model is in standardized output coordinates (targets
     // E~=(E-y_mean_)/y_scale_, G~=G/y_scale_), so the inner predicts below
     // return E~ and its raw-descriptor gradient. Un-normalize once after

@@ -439,6 +439,66 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     }
 }
 
+TEST(GPNEBTest, GpOieBatchesGlobalHssvdChainQueries)
+{
+    gpr::neb::ActiveLearningSession session;
+    session.min_per_image_n_train = 100;
+    session.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms_config) {
+        params = makeTwoAtomGPParams();
+        atoms_config = makeTwoAtomGPConfig();
+    };
+
+    gpr::EigenMatrix initial_path(6, 6);
+    const Eigen::RowVectorXd reactant =
+        makeTwoAtomGPConfig().positions.row(0);
+    Eigen::RowVectorXd product = reactant;
+    product(2) += 0.3;
+    product(5) -= 0.2;
+    for (Eigen::Index i = 0; i < initial_path.rows(); ++i) {
+        const double t = static_cast<double>(i) /
+                         static_cast<double>(initial_path.rows() - 1);
+        initial_path.row(i) = (1.0 - t) * reactant + t * product;
+    }
+
+    auto harmonic_oracle = [](const Eigen::VectorXd& x)
+        -> std::pair<double, Eigen::VectorXd> {
+        return {0.5 * x.squaredNorm(), x};
+    };
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    cfg.has_initial_path = true;
+    cfg.initial_path = initial_path;
+    cfg.use_idpp = false;
+    cfg.seed_full_chain = false;
+    cfg.max_outer_iter = 1;
+    cfg.max_inner_iter_gp = 1;
+    cfg.climbing_image = false;
+    cfg.verbose = false;
+    cfg.gp_setup = session.gp_setup;
+    cfg.hyperparameter_mode =
+        gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    cfg.uncertainty_mode = gpr::UncertaintyMode::MAP;
+    cfg.use_hssvd_solver = true;
+    cfg.hssvd_dual_lapack_rrr = true;
+    cfg.disable_output_normalization = true;
+
+    const Eigen::VectorXd initial = initial_path.row(0).transpose();
+    const Eigen::VectorXd final_state =
+        initial_path.row(initial_path.rows() - 1).transpose();
+    (void)gpr::neb::gpNEB(harmonic_oracle, initial, final_state,
+                          /*n_images=*/4, cfg, &session);
+
+    EXPECT_TRUE(session.gp.getHssvdBackend());
+    EXPECT_NEAR(session.gp.hssvdBasisConditionNumberForTesting(), 1.0,
+                1.0e-8);
+    EXPECT_GT(session.gp.potentialPredictionDispatchRowsForTesting(),
+              session.gp.potentialPredictionDispatchCallsForTesting());
+    EXPECT_GT(session.gp.variancePredictionDispatchRowsForTesting(),
+              session.gp.variancePredictionDispatchCallsForTesting());
+}
+
 TEST(GPNEBTest, ActiveLearningSessionInitializesBaker02PerImageGPs)
 {
 #ifndef USE_READCON

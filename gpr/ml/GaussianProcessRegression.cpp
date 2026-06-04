@@ -568,6 +568,9 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
+    ++variance_prediction_dispatch_calls_for_testing_;
+    variance_prediction_dispatch_rows_for_testing_ +=
+        static_cast<std::size_t>(std::max<Eigen::Index>(0, image1.R.rows()));
     // When the HS-SVD stable basis supplies the mean, take the variance from
     // the SAME factorization so it stays consistent and well-conditioned.
     // Routing the mean through the stable basis while the variance came from
