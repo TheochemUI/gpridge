@@ -527,6 +527,7 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
 TEST_F(SexpAtTest, DirectionalBlocksMatchPackedThetaFiniteDifference)
 {
     sexpat.setConfInfo(conf_info);
+    sexpat.getLengthScaleRef().resize(1, 2);
     sexpat.setParameters(logTheta(1.7, {0.8, 1.3}));
 
     const Eigen::VectorXd theta0 = sexpat.combineParameters();
