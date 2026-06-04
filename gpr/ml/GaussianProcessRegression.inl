@@ -1167,11 +1167,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if (serial_per_rank)
 #endif
         {
+            const bool accumulate_quad_blocks = alpha_k_quadratic.empty();
             // Diagonal n=0 contribution: single-shot, no useful parallelism.
             for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                 accumulateBlockContribution(ind_Ddim, ind_Ddim, 0, 0,
                                             DKffa[elt], invC, b, Cdl[elt],
-                                            Bdl[elt]);
+                                            Bdl[elt],
+                                            /*transpose_field=*/false,
+                                            accumulate_quad_blocks);
             }
 
             // OpenMP carve-out for the serial_per_rank=true gradient path.
@@ -1253,13 +1256,18 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     for (Index_t elt = 0; elt < DKffa.size(); ++elt) {
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, uDdim[n], 0, Kdf[elt], invC, b,
-                            Cdl_thread[elt], Bdl_thread[elt]);
+                            Cdl_thread[elt], Bdl_thread[elt],
+                            /*transpose_field=*/false,
+                            accumulate_quad_blocks);
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, 0, uDdim[n], Kdf[elt], invC, b,
-                            Cdl_thread[elt], Bdl_thread[elt], true);
+                            Cdl_thread[elt], Bdl_thread[elt],
+                            /*transpose_field=*/true, accumulate_quad_blocks);
                         accumulateBlockContribution(
                             ind_Ddim, ind_Ddim, uDdim[n], uDdim[n], D[elt],
-                            invC, b, Cdl_thread[elt], Bdl_thread[elt]);
+                            invC, b, Cdl_thread[elt], Bdl_thread[elt],
+                            /*transpose_field=*/false,
+                            accumulate_quad_blocks);
                     }
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
@@ -1296,11 +1304,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             accumulateBlockContribution(
                                 ind_Ddim, ind_Ddim, uDdim[n], uDdim[m],
                                 Kdf2[elt], invC, b, Cdl_thread[elt],
-                                Bdl_thread[elt]);
+                                Bdl_thread[elt], /*transpose_field=*/false,
+                                accumulate_quad_blocks);
                             accumulateBlockContribution(
                                 ind_Ddim, ind_Ddim, uDdim[m], uDdim[n],
                                 Kdf2[elt], invC, b, Cdl_thread[elt],
-                                Bdl_thread[elt], true);
+                                Bdl_thread[elt], /*transpose_field=*/true,
+                                accumulate_quad_blocks);
                         }
                     }
                 }
