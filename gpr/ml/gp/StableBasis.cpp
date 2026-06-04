@@ -1795,6 +1795,48 @@ Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
     return quad;
 }
 
+Eigen::VectorXd StableBasisND::noisyInverseDiagonal(double sigma2) const
+{
+    if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0)) {
+        return Eigen::VectorXd();
+    }
+
+    const Eigen::ArrayXd shrink =
+        Sr_.array().square() / (Sr_.array().square() + sigma2);
+    Eigen::VectorXd diag =
+        Eigen::VectorXd::Constant(Psi_.rows(), 1.0 / sigma2);
+    for (Eigen::Index j = 0; j < Psi_.cols(); ++j) {
+        diag.array() -=
+            (shrink(j) / sigma2) * Psi_.col(j).array().square();
+    }
+    return diag;
+}
+
+double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
+    const Eigen::VectorXd& y, double sigma2) const
+{
+    if (y.size() != Psi_.rows() || !(sigma2 > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
+    const Eigen::VectorXd inv_diag = noisyInverseDiagonal(sigma2);
+    if (alpha.size() != y.size() || inv_diag.size() != y.size()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    double nlp = 0.0;
+    const double log_two_pi = std::log(2.0 * std::acos(-1.0));
+    for (Eigen::Index i = 0; i < y.size(); ++i) {
+        const double q = inv_diag(i);
+        if (!(q > 0.0) || !std::isfinite(q) || !std::isfinite(alpha(i))) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        nlp += 0.5 * (log_two_pi - std::log(q) + alpha(i) * alpha(i) / q);
+    }
+    return nlp;
+}
+
 double StableBasisND::logDetNoisy(double sigma2) const
 {
     // eigenvalues of K+sigma2 I: S_i^2+sigma2 (i<rank), sigma2 (the rest).
