@@ -258,6 +258,16 @@ public:
         const EigenMatrix& x, const Eigen::VectorXd& x_ind,
         const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
 
+    // Exact Gaussian leave-one-out negative log predictive density in the
+    // HS-SVD objective basis, with an analytic gradient through dK(theta).
+    // This is a strictly proper predictive-score objective
+    // (doi:10.1198/016214506000001437) and matches the LOO model-checking
+    // algebra used by Vehtari et al. (doi:10.1007/s11222-016-9696-4).
+    void evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+        const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient);
+
     double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y);
