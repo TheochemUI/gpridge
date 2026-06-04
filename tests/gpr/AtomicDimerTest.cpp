@@ -971,6 +971,43 @@ TEST_F(AtomicDimerTest, VarianceGateSkipsWhenEnergyAndForceAreCertified)
     EXPECT_GT(probe.G.size(), 0);
 }
 
+TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsNewBestForceCandidate)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.pre_oracle_emd_near_skip = true;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E.setZero();
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.01;
+    probe.G(0, 5) = -0.01;
+
+    EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
+
+    gpr::Observation stale_probe = probe;
+    stale_probe.G.setZero();
+    stale_probe.G(0, 2) = 1.0;
+    stale_probe.G(0, 5) = -1.0;
+
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(stale_probe));
+}
+
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
 {
     gpr::InputParameters params;
