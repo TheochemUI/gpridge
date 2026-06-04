@@ -167,6 +167,7 @@ struct CliArgs {
     int scalapack_block_size = 0;               // --scalapack-block-size
     int scalapack_nprow = 0;                    // --scalapack-nprow
     double theta_shift_skip_tol = 0.0;          // --theta-shift-skip-tol
+    int gp_warm_start_max_iter = 3;             // --gp-warm-start-max-iter
     std::string trust_metric = "emd";           // --trust-metric
     bool use_adaptive_trust = true;             // --use-adaptive-trust
     double trust_radius = 0.5;                  // --trust-radius
@@ -382,6 +383,9 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0)
             a.theta_shift_skip_tol =
                 std::atof(next("--theta-shift-skip-tol"));
+        else if (std::strcmp(argv[i], "--gp-warm-start-max-iter") == 0)
+            a.gp_warm_start_max_iter =
+                std::atoi(next("--gp-warm-start-max-iter"));
         else if (std::strcmp(argv[i], "--trust-metric") == 0)
             a.trust_metric = next("--trust-metric");
         else if (std::strcmp(argv[i], "--use-adaptive-trust") == 0)
@@ -836,6 +840,7 @@ int main(int argc, char** argv)
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;
+    config.gp_warm_start_max_iter = cli.gp_warm_start_max_iter;
     config.hyperparameter_mode =
         parseHyperparameterMode(cli.hyperparameter_mode);
     config.trust_metric = parseTrustMetric(cli.trust_metric);
