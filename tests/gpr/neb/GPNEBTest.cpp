@@ -1469,6 +1469,23 @@ TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
                      2.0);
 }
 
+TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
+{
+    const double current_force = 0.105088;
+    const double force_tolerance = 0.0514221;
+    const double baseline_threshold = 0.688422;
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::rejectedMmfBackoffThreshold(
+            current_force, force_tolerance, baseline_threshold),
+        std::sqrt(current_force * force_tolerance));
+
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::rejectedMmfBackoffThreshold(
+            /*current_force=*/4.0, /*force_tolerance=*/0.05,
+            /*baseline_threshold=*/0.2),
+        0.2);
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
