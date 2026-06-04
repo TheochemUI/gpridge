@@ -861,6 +861,15 @@ public:
         return hyperparameter_optimization_mode_;
     }
 
+    void setWarmStartMaxIterations(int max_iter) noexcept
+    {
+        warm_start_max_iter_ = max_iter > 0 ? max_iter : 0;
+    }
+    [[nodiscard]] int getWarmStartMaxIterations() const noexcept
+    {
+        return warm_start_max_iter_;
+    }
+
     void setScgMaxIterationsForTesting(Index_t max_iter) noexcept
     {
         scg_opt_settings.common.max_iter = max_iter;
