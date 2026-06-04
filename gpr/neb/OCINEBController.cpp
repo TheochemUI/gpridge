@@ -270,6 +270,23 @@ bool isRank0()
 
 }  // namespace
 
+namespace detail {
+
+bool shouldRetainMmfObservation(const Eigen::VectorXd& positions,
+                                const Eigen::VectorXd& anchor,
+                                const gpr::AtomsConfiguration& atoms_config,
+                                double max_displacement)
+{
+    if (positions.size() != anchor.size() || positions.size() == 0) {
+        return false;
+    }
+    if (!(max_displacement > 0.0)) return true;
+    const double displacement = emdDistance(positions, anchor, atoms_config);
+    return std::isfinite(displacement) && displacement <= max_displacement;
+}
+
+}  // namespace detail
+
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
 
 void OCINEBController::initBaseline(double baseline_force)
@@ -636,12 +653,26 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
     }
 
+    const Eigen::Index observation_count_before = session.training_obs.R.rows();
     if (commit_burst_observations) {
         for (const StagedDimerObservation& staged:
              staged_dimer_observations) {
             session.appendObservation(ci_image_idx, staged.positions,
                                       staged.energy, staged.gradient);
         }
+    } else {
+        for (const StagedDimerObservation& staged:
+             staged_dimer_observations) {
+            if (!detail::shouldRetainMmfObservation(
+                    staged.positions, savedPositions, session.atoms_config,
+                    cfg_.max_burst_displacement)) {
+                continue;
+            }
+            session.appendObservation(ci_image_idx, staged.positions,
+                                      staged.energy, staged.gradient);
+        }
+    }
+    if (session.training_obs.R.rows() > observation_count_before) {
         session.refreshCovarianceCache();
     }
 
