@@ -95,18 +95,36 @@ bool shouldUseFixedThetaRefreshFromImspe(
 
 double observationEnergyVariance(const gpr::Observation& variance)
 {
+    return observationEnergyVarianceAt(variance, 0);
+}
+
+double observationEnergyVarianceAt(const gpr::Observation& variance,
+                                   Eigen::Index row)
+{
     if (variance.E.rows() > 0 && variance.E.cols() > 0) {
-        return sanitizePosteriorVariance(variance.E(0, 0));
+        if (variance.E.rows() == 1 && row >= 0 && row < variance.E.cols()) {
+            return sanitizePosteriorVariance(variance.E(0, row));
+        }
+        if (variance.E.cols() == 1 && row >= 0 && row < variance.E.rows()) {
+            return sanitizePosteriorVariance(variance.E(row, 0));
+        }
     }
     return 0.0;
 }
 
 double observationGradientVarianceTrace(const gpr::Observation& variance)
 {
+    return observationGradientVarianceTraceAt(variance, 0);
+}
+
+double observationGradientVarianceTraceAt(const gpr::Observation& variance,
+                                          Eigen::Index row)
+{
     double trace = 0.0;
     if (variance.G.rows() == 0 || variance.G.cols() == 0) return trace;
+    if (row < 0 || row >= variance.G.rows()) return trace;
     for (Eigen::Index j = 0; j < variance.G.cols(); ++j) {
-        trace += sanitizePosteriorVariance(variance.G(0, j));
+        trace += sanitizePosteriorVariance(variance.G(row, j));
     }
     return (trace > 0.0 && std::isfinite(trace)) ? trace : 0.0;
 }
@@ -1509,11 +1527,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 if (!any_required) return;
                 auto compute_with = [&](gpr::GaussianProcessRegression& model) {
-                    for (int i = 1; i < n_im - 1; ++i) {
-                        if (!required[i]) continue;
-                        gpr::Observation probe = makeProbe(i);
-                        model.calculateVarianceDispatched(probe);
-                        const double score = scoreVariance(probe);
+                    std::vector<int> required_indices;
+                    required_indices.reserve(static_cast<std::size_t>(n_im));
+                    for (int i = 1; i < n_im - 1; ++i)
+                        if (required[i]) required_indices.push_back(i);
+                    if (required_indices.empty()) return;
+
+                    gpr::Observation probe;
+                    const Eigen::Index dim =
+                        path.image(required_indices.front()).positions.size();
+                    probe.R.resize(
+                        static_cast<Eigen::Index>(required_indices.size()),
+                        dim);
+                    for (Eigen::Index row = 0;
+                         row < static_cast<Eigen::Index>(
+                                   required_indices.size());
+                         ++row) {
+                        const int image_idx =
+                            required_indices[static_cast<std::size_t>(row)];
+                        probe.R.row(row) =
+                            path.image(image_idx).positions.transpose();
+                    }
+                    model.calculateVarianceDispatched(probe);
+                    for (Eigen::Index row = 0;
+                         row < static_cast<Eigen::Index>(
+                                   required_indices.size());
+                         ++row) {
+                        const int i =
+                            required_indices[static_cast<std::size_t>(row)];
+                        const double score = scoreVariance(probe, row);
                         global_variance[i] = score > 0.0 ? score : nan;
                     }
                 };
@@ -1949,7 +1991,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 local_variance);
                         }
                         const double local_variance_score =
-                            scoreVariance(local_variance);
+                            scoreVariance(local_variance, 0);
                         const double local_var =
                             local_variance_score > 0.0
                                 ? local_variance_score
@@ -1972,17 +2014,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 [&](std::vector<double>* per_image_var,
                     bool force_global_only = false) {
                     return probeChainVariance(
-                        per_image_var, [](const gpr::Observation& variance) {
-                            return detail::observationEnergyVariance(variance);
+                        per_image_var,
+                        [](const gpr::Observation& variance,
+                           Eigen::Index row) {
+                            return detail::observationEnergyVarianceAt(
+                                variance, row);
                         }, force_global_only);
                 };
             auto probeChainGradientVariance =
                 [&](std::vector<double>* per_image_var,
                     bool force_global_only = false) {
                     return probeChainVariance(
-                        per_image_var, [](const gpr::Observation& variance) {
-                            return detail::observationGradientVarianceTrace(
-                                variance);
+                        per_image_var,
+                        [](const gpr::Observation& variance,
+                           Eigen::Index row) {
+                            return detail::observationGradientVarianceTraceAt(
+                                variance, row);
                         }, force_global_only);
             };
             detail::NEBBandObjective band_objective(path, refreshAllGpPath);
