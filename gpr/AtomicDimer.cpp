@@ -1156,6 +1156,7 @@ double AtomicDimer::performRotationAndTranslationPure(
     gpr::LBFGSInfo hssvd_rot_info;
 
     const bool finite_stencil_rotated =
+        max_iter_relax_rot.inner <= 0 &&
         isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
 
