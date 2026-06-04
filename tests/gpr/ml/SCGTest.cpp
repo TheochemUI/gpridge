@@ -1364,7 +1364,7 @@ TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
     EXPECT_EQ(data.model.getHyperparameterObjectiveMode(),
               gpr::HyperparameterObjectiveMode::LOO);
     EXPECT_GT(data.model.leaveOneOutObjectiveEvaluationsForTesting(), 0U);
-    EXPECT_TRUE(data.model.hssvdObjectiveBasisValidForTesting());
+    EXPECT_TRUE(data.model.hasReusableHssvdPosterior());
     EXPECT_FALSE(data.model.failedOptim());
 }
 
