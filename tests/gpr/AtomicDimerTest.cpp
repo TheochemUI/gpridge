@@ -225,8 +225,9 @@ void appendTriatomicQuadraticObservation(gpr::Observation& observed_data,
     observed_data.append(obs);
 }
 
-void initializeTriatomicDimerForHssvdTest(atmd::AtomicDimer& dimer,
-                                          const gpr::Coord& positions)
+void initializeTriatomicDimerForHssvdTest(
+    atmd::AtomicDimer& dimer, const gpr::Coord& positions,
+    gpr::GaussianProcessRegression* external_gp = nullptr)
 {
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -264,8 +265,12 @@ void initializeTriatomicDimerForHssvdTest(atmd::AtomicDimer& dimer,
     gpr::Observation init_obs;
     gpr::Observation init_mid;
     init_mid.R = positions;
-    dimer.initialize(params, init_obs, init_mid, orient,
-                     makeTriatomicConfig(positions));
+    gpr::AtomsConfiguration config = makeTriatomicConfig(positions);
+    if (external_gp != nullptr) {
+        external_gp->initialize(params, config);
+        dimer.attachExternalGP(external_gp);
+    }
+    dimer.initialize(params, init_obs, init_mid, orient, config);
 }
 
 }  // namespace
@@ -1913,11 +1918,10 @@ TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
 TEST_F(AtomicDimerTest, PureStepAcceptsExternalHssvdModeCertificate)
 {
     gpr::GaussianProcessRegression external_gp;
-    dimer.attachExternalGP(&external_gp);
 
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
-    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    initializeTriatomicDimerForHssvdTest(dimer, reference, &external_gp);
 
     gpr::Observation observed_data;
     observed_data.clear();
