@@ -1116,6 +1116,7 @@ void GaussianProcessRegression::cacheObjectiveStationarityBbSecant(
 void GaussianProcessRegression::updateModelWithFullData(
     const Observation& full_observation)
 {
+    ++full_data_rebuilds_for_testing_;
     aux::AuxiliaryFunctionality aux_func;
 
     if (this->report_level >= 2) {
