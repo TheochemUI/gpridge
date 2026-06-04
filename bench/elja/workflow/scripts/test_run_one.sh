@@ -58,6 +58,12 @@ mkdir -p "$REPO/build"
     printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
     printf '    sleep 60\n'
     printf '    ;;\n'
+    printf '  nestedtimeout)\n'
+    printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
+    printf '    printf "Elapsed time: 0.27s\\n"\n'
+    printf '    printf "Outer relaxation iteration: 0\\n"\n'
+    printf '    sleep 60\n'
+    printf '    ;;\n'
     printf '  fail)\n'
     printf '    printf "boom\\n"\n'
     printf '    exit 7\n'
@@ -165,6 +171,29 @@ set -e
 grep -q '"rc":124' "$TIMEOUT_JSON"
 grep -q '"evals":null' "$TIMEOUT_JSON"
 grep -q '"endpoint_eV":null' "$TIMEOUT_JSON"
+
+NESTED_TIMEOUT_LOG="$TMP/nested-timeout.log"
+NESTED_TIMEOUT_JSON="$TMP/nested-timeout.json"
+set +e
+FAKE_RUN_MODE=nestedtimeout MPI_RUN="$FAKE_MPI" timeout 2s "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_02_hcch \
+    --cfg map_scg \
+    --trial 1 \
+    --log "$NESTED_TIMEOUT_LOG" \
+    --json "$NESTED_TIMEOUT_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg"
+NESTED_TIMEOUT_STATUS=$?
+set -e
+[[ "$NESTED_TIMEOUT_STATUS" -eq 124 ]]
+grep -q '"rc":124' "$NESTED_TIMEOUT_JSON"
+grep -q '"outer_iters":4' "$NESTED_TIMEOUT_JSON"
+! grep -q '"wall_internal_s":0.27' "$NESTED_TIMEOUT_JSON"
 
 PARITY_LOG="$TMP/parity.log"
 PARITY_JSON="$TMP/parity.json"
