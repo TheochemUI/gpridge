@@ -1376,6 +1376,57 @@ TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
     EXPECT_GT(variance_probe.G.cwiseAbs().maxCoeff(), 0.0);
 }
 
+TEST_F(AtomicDimerTest, HssvdEnergyVarianceDispatcherExcludesGradientChannel)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation full_variance;
+    full_variance.R = reference;
+    full_variance.R(0, 4) += 0.07;
+    full_variance.R(0, 8) -= 0.05;
+    gp->calculateVarianceDispatched(full_variance);
+
+    gpr::Observation energy_variance;
+    energy_variance.R = full_variance.R;
+    gp->calculateEnergyVarianceDispatched(energy_variance);
+
+    ASSERT_EQ(energy_variance.E.rows(), full_variance.E.rows());
+    ASSERT_EQ(energy_variance.E.cols(), full_variance.E.cols());
+    ASSERT_EQ(energy_variance.G.rows(), full_variance.G.rows());
+    ASSERT_EQ(energy_variance.G.cols(), full_variance.G.cols());
+    EXPECT_TRUE(energy_variance.E.allFinite());
+    EXPECT_TRUE(energy_variance.G.allFinite());
+    EXPECT_NEAR((energy_variance.E - full_variance.E).norm(), 0.0, 1.0e-14);
+    EXPECT_GT(full_variance.G.cwiseAbs().maxCoeff(), 0.0);
+    EXPECT_EQ(energy_variance.G.cwiseAbs().maxCoeff(), 0.0);
+}
+
 TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
 {
     gpr::Coord reference(1, 9);
