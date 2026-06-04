@@ -1628,15 +1628,13 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
 {
     score = std::numeric_limits<double>::quiet_NaN();
     relative_gain = std::numeric_limits<double>::quiet_NaN();
-    if (gpr_model == nullptr || R_query.rows() != 1 || R_query.cols() == 0)
+    if (gpr_model == nullptr || variance_gate_.imspe_history_size <= 0 ||
+        R_query.rows() != 1 || R_query.cols() == 0)
         return false;
 
     const Eigen::Index D = R_query.cols();
     std::vector<Eigen::VectorXd> rows;
-    const bool use_history = variance_gate_.imspe_history_size > 0;
-    rows.reserve(
-        static_cast<std::size_t>((use_history ? imspe_query_history_count_ : 0) +
-                                 5));
+    rows.reserve(static_cast<std::size_t>(imspe_query_history_count_ + 5));
     const double duplicate_tol =
         std::sqrt(std::numeric_limits<double>::epsilon()) *
         std::sqrt(static_cast<double>(std::max<Eigen::Index>(D, 1)));
@@ -1653,12 +1651,10 @@ bool AtomicDimer::computeImspeAdmissionScore(const gpr::Coord& R_query,
         rows.push_back(std::move(row));
     };
 
-    if (use_history) {
-        for (int i = 0; i < imspe_query_history_count_; ++i) {
-            gpr::Coord hist(1, D);
-            hist.row(0) = imspe_query_history_.row(i);
-            push_row(hist);
-        }
+    for (int i = 0; i < imspe_query_history_count_; ++i) {
+        gpr::Coord hist(1, D);
+        hist.row(0) = imspe_query_history_.row(i);
+        push_row(hist);
     }
     push_row(middle_point_init.R);
     push_row(image1.R);
@@ -1791,40 +1787,6 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
     const double candidate_force = forceNormForConvergence(obs);
     const double best_force = bestObservedForceNorm();
     if (std::isfinite(candidate_force) && candidate_force < best_force) {
-        const double sigma_n2 =
-            gpr_model ? gpr_model->getLikGaussian().getSigma2()
-                      : std::numeric_limits<double>::infinity();
-        double score = 0.0;
-        double relative_gain = 0.0;
-        const bool imspe_low_information =
-            gpr_model &&
-            computeImspeAdmissionScore(R_query, score, relative_gain, true) &&
-            score <= sigma_n2;
-        double exact_score = score;
-        double exact_relative_gain = relative_gain;
-        const bool needs_exact_confirmation =
-            imspe_low_information &&
-            gpr_model->getHssvdLocalPosteriorActiveSetSize() > 0;
-        const bool exact_low_information =
-            imspe_low_information &&
-            (!needs_exact_confirmation ||
-             (computeImspeAdmissionScore(R_query, exact_score,
-                                         exact_relative_gain, false) &&
-              exact_score <= sigma_n2));
-        if (exact_low_information) {
-            ++dedup_rejected_observations_;
-            ++consecutive_degenerate_probes_;
-            recordImspeQueryHistory(R_query);
-            log_man << "IMSPE admission: skipped new-best EMD-gray midpoint "
-                       "oracle (force "
-                    << candidate_force << " < " << best_force << ", min EMD "
-                    << min_emd << " < " << emd_dedup_threshold_ << ", score "
-                    << exact_score << " <= noise " << sigma_n2
-                    << ", relative gain " << exact_relative_gain
-                    << "); consecutive degenerate probes "
-                    << consecutive_degenerate_probes_ << ".\n";
-            return true;
-        }
         log_man << "EMD admission: keeping midpoint oracle for new best "
                    "force candidate (force "
                 << candidate_force << " < " << best_force << ", min EMD "
