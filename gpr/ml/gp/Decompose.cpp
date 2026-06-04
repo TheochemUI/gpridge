@@ -53,6 +53,7 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_train_jtil_.clear();
     hssvd_dual_predict_weights_.resize(0);
     hssvd_dual_force_jacobian_weights_.resize(0, 0);
+    hssvd_dual_alpha_k_prepared_ = SexpatCF::PreparedAlphaK{};
     hssvd_p_.resize(0);
     hssvd_append_x_.resize(0, 0);
     hssvd_append_x_ind_.resize(0);
@@ -721,10 +722,17 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
             mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                      Eigen::RowMajor>::Zero(N_im, D);
-        sexpat_cov_func->predictMeanAlphaK(
-            R_matrix.topRows(num_train_pts), image1.R,
-            hssvd_dual_predict_weights_.head(num_train_pts),
-            hssvd_dual_predict_weights_, mu_E_out, mu_G_out);
+        if (hssvd_dual_alpha_k_prepared_.valid &&
+            hssvd_dual_alpha_k_prepared_.num_train == num_train_pts &&
+            hssvd_dual_alpha_k_prepared_.dof == D) {
+            sexpat_cov_func->predictMeanAlphaKPrepared(
+                hssvd_dual_alpha_k_prepared_, image1.R, mu_E_out, mu_G_out);
+        } else {
+            sexpat_cov_func->predictMeanAlphaK(
+                R_matrix.topRows(num_train_pts), image1.R,
+                hssvd_dual_predict_weights_.head(num_train_pts),
+                hssvd_dual_predict_weights_, mu_E_out, mu_G_out);
+        }
 
         image1.E.resize(1, N_im);
         image1.E = mu_E_out.transpose();

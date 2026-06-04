@@ -949,6 +949,10 @@ public:
     {
         return hssvd_dual_force_jacobian_weights_.cols();
     }
+    [[nodiscard]] bool hssvdDualAlphaKPreparedForTesting() const noexcept
+    {
+        return hssvd_dual_alpha_k_prepared_.valid;
+    }
     [[nodiscard]] bool assembleHssvdDualEnergyCrossCovarianceForTesting(
         const EigenMatrix& positions, EigenMatrix& Kstar) const
     {
@@ -1910,6 +1914,7 @@ private:
     // Per-training geometry contraction sum_c w_ic J_ic in standardized
     // descriptor coordinates for the HS-SVD dual Hessian-vector path.
     Eigen::MatrixXd hssvd_dual_force_jacobian_weights_;
+    SexpatCF::PreparedAlphaK hssvd_dual_alpha_k_prepared_;
     bool hssvd_dual_kernel_ = false;
     int hssvd_local_active_set_size_ = 0;
     int hssvd_local_posterior_active_set_size_ = 0;

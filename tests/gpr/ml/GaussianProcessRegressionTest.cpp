@@ -921,6 +921,7 @@ TEST_F(GaussianProcessRegressionTest, HssvdDualPredictionMatchesDenseSexpat)
     hssvd_model.setHssvdBackend(true);
     hssvd_model.setHssvdDualLapackRrr(true);
     hssvd_model.updateModelWithFullData(observation_all);
+    ASSERT_TRUE(hssvd_model.hssvdDualAlphaKPreparedForTesting());
 
     gpr::Observation dense_query;
     dense_query.R = R2;
