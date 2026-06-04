@@ -1932,6 +1932,8 @@ private:
     void predictPotentialHssvd(Observation& image1);
     void predictPotentialHssvdDual(Observation& image1);
     void refreshHssvdDualForceJacobianWeights();
+    [[nodiscard]] bool assembleHssvdDualEnergyCrossCovariance(
+        const EigenMatrix& positions, EigenMatrix& Kstar) const;
     void calculateVarianceHssvdDual(Observation& image1);
     bool refreshFullDataPosteriorHssvd();
     bool calculateChainPosteriorCovarianceHssvd(const EigenMatrix& positions,
