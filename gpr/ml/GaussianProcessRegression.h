@@ -76,10 +76,9 @@ struct TrainingKernelGeometryBlock {
     SexpatCF::CrossBlockGeometry geometry;
 };
 
-// Per-rank owned-subset slice of the training-kernel geometry. At np=1 this
-// is the full geometry (owned_obs_rows == owned_obs_cols == all observations);
-// at np>1 the per-rank slice is sized to the rank's BLACS-grid-assigned
-// observation subset. The permuted distributed gradient walk in
+// Per-rank owned-subset slice of the training-kernel geometry. At np>1 the
+// per-rank slice is sized to the rank's BLACS-grid-assigned observation
+// subset. The permuted distributed gradient walk in
 // calculateGradientWithCovFunc consumes one of these per rank instead of
 // the full geometry, so the dK-from-geometry dispatch fires at every
 // process count.
@@ -133,8 +132,8 @@ struct TrainingKernelGeometry {
     // tensors but receive only the shared distance + kernel.
     Index_t n_pairtypes = 0;
     // Per-rank owned-subset slices for the permuted distributed gradient
-    // walk. At np=1 owned == full so .rows_cols == this->blocks; at np>1
-    // each rank's subset is distinct. The transpose-shape slice
+    // walk. The np=1 path uses .blocks directly; at np>1 each rank's subset is
+    // distinct. The transpose-shape slice
     // (.cols_rows) covers the calls in the permuted walk that swap row /
     // col arguments (e.g. (df_cols, ff_rows) for the (0, uDdim[n]) block).
     TrainingKernelGeometrySubset rows_cols;  // shape (owned_rows, owned_cols)
