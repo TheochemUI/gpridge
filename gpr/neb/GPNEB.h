@@ -438,6 +438,10 @@ namespace detail {
     double f0, double ci_candidate_variance,
     std::optional<double> signal_variance);
 
+[[nodiscard]] bool shouldSampleCurrentChainForCiActivation(
+    const GPNEBConfig& config, bool ci_active, int outer, double true_force,
+    double f0);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
