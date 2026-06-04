@@ -1078,6 +1078,71 @@ TEST_CASE("StableBasisND: LOO predictive score matches dense inverse",
     CHECK(loo == Catch::Approx(loo_ref).epsilon(1e-10));
 }
 
+TEST_CASE("StableBasisND: LOO predictive score derivative matches dense inverse",
+          "[hssvd][dual][loo]")
+{
+    std::mt19937 rng(17);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    const Eigen::MatrixXd X = jitteredGrid(3, -0.9, 1.3, 0.03, rng);
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    const Eigen::MatrixXd K = directKernelFull(X);
+    Eigen::MatrixXd dK(K.rows(), K.cols());
+    for (Eigen::Index i = 0; i < dK.rows(); ++i)
+        for (Eigen::Index j = i; j < dK.cols(); ++j) {
+            const double value =
+                0.05 * std::sin(0.13 * static_cast<double>((i + 1) * (j + 2))) +
+                0.01 * nd(rng);
+            dK(i, j) = value;
+            dK(j, i) = value;
+        }
+
+    constexpr double sigma2 = 2.0e-4;
+    Eigen::MatrixXd Kreg = K;
+    Kreg.diagonal().array() += sigma2;
+    const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+    const Eigen::MatrixXd A =
+        ldlt.solve(Eigen::MatrixXd::Identity(K.rows(), K.cols()));
+    const Eigen::VectorXd alpha = A * y;
+    const Eigen::VectorXd q = A.diagonal();
+    const Eigen::VectorXd dense_sandwich = (A * dK * A).diagonal();
+    const Eigen::VectorXd dalpha = -A * dK * alpha;
+    const Eigen::VectorXd dq = -dense_sandwich;
+    double derivative_ref = 0.0;
+    for (Eigen::Index i = 0; i < y.size(); ++i) {
+        REQUIRE(q(i) > 0.0);
+        derivative_ref +=
+            0.5 * ((-1.0 / q(i) - alpha(i) * alpha(i) / (q(i) * q(i))) *
+                       dq(i) +
+                   2.0 * alpha(i) * dalpha(i) / q(i));
+    }
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    const Eigen::VectorXd sandwich =
+        sb.noisyInverseSandwichDiagonal(dK, sigma2);
+    const double derivative =
+        sb.leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
+            y, sigma2, dK);
+
+    const double sandwich_scale =
+        std::max(1.0, dense_sandwich.cwiseAbs().maxCoeff());
+    INFO("rank=" << sb.rank() << " cond(Psi)=" << sb.conditionNumber()
+                 << " derivative=" << derivative
+                 << " reference=" << derivative_ref);
+    CHECK(sb.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK((sandwich - dense_sandwich).cwiseAbs().maxCoeff() <
+          1e-9 * sandwich_scale);
+    CHECK(derivative == Catch::Approx(derivative_ref).epsilon(1e-9));
+}
+
 TEST_CASE("StableBasisND: dual spectrum chop keeps posterior weights accurate",
           "[hssvd][dual][chop]")
 {
