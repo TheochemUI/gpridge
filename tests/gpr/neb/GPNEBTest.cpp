@@ -1486,6 +1486,35 @@ TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
         0.2);
 }
 
+TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    cfg.trigger_force = 0.0;
+    cfg.ci_stability_count = 5;
+
+    const double retry_threshold = std::sqrt(0.105088 * cfg.force_tolerance);
+
+    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/0.105088, /*ci_active=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
+        retry_threshold, /*trap_detected=*/true,
+        /*trap_backoff_active=*/false));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/0.105088, /*ci_active=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
+        retry_threshold, /*trap_detected=*/true,
+        /*trap_backoff_active=*/true));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/0.073, /*ci_active=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
+        retry_threshold, /*trap_detected=*/true,
+        /*trap_backoff_active=*/true));
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
