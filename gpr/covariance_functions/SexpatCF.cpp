@@ -1979,8 +1979,9 @@ bool SexpatCF::prepareAlphaK(
 {
     prepared = PreparedAlphaK{};
     const Eigen::Index num_train = x_train.rows();
-    const Eigen::Index dof = x_train.cols();
-    if (num_train == 0 || dof <= 0) return false;
+    if (num_train == 0 || alpha_G_flat.size() % num_train != 0) return false;
+    const Eigen::Index dof = alpha_G_flat.size() / num_train - 1;
+    if (dof <= 0 || x_train.cols() < dof) return false;
     if (alpha_E.size() < num_train ||
         alpha_G_flat.size() < num_train * (dof + 1))
         return false;
