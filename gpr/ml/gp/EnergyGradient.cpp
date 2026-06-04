@@ -18,7 +18,6 @@
 #include "../../linalg/ScalapackState.h"
 #endif
 
-#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -532,26 +531,13 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     const auto cholesky_start = std::chrono::steady_clock::now();
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = linalg::ScalapackState::instance();
-    st.initialize();
-    const bool use_local_objective_cholesky = st.nprocs() == 1;
     st.invalidate_L();
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
-#else
-    constexpr bool use_local_objective_cholesky = false;
 #endif
-    if (use_local_objective_cholesky) {
-        Eigen::LLT<EigenMatrix> llt(C);
-        is_decomposed_succesfully = llt.info() == Eigen::Success;
-        if (is_decomposed_succesfully) {
-            L = llt.matrixL();
-            b = L.triangularView<Eigen::Lower>().solve(permuteTrainingVector(y));
-        }
-    } else {
-        is_decomposed_succesfully = linalg::cholesky(C, L);
-    }
+    is_decomposed_succesfully = linalg::cholesky(C, L);
 #ifdef GPR_LINALG_SCALAPACK
-    if (is_decomposed_succesfully && !use_local_objective_cholesky) {
+    if (is_decomposed_succesfully) {
         C.resize(0, 0);
         training_cholesky_is_distributed_ = true;
     }
@@ -580,9 +566,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             : 0.0;
 
     const auto posterior_start = std::chrono::steady_clock::now();
-    if (!use_local_objective_cholesky) {
-        calculateMeanPrediction(y);
-    }
+    calculateMeanPrediction(y);
 
     const Index_t n = static_cast<Index_t>(x.rows());
     const double zc = linalg::log_det_cholesky(L);
@@ -897,16 +881,6 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
 
     const auto alpha_start = std::chrono::steady_clock::now();
-    bool use_singleton_local_gradient = false;
-#ifdef GPR_LINALG_SCALAPACK
-    {
-        auto& st_for_local_gradient = linalg::ScalapackState::instance();
-        st_for_local_gradient.initialize();
-        use_singleton_local_gradient =
-            !use_hssvd_gradient && st_for_local_gradient.nprocs() == 1 &&
-            L.rows() == y.rows() && L.cols() == y.rows();
-    }
-#endif
     if (use_hssvd_gradient) {
         alpha = hssvd_objective_alpha_;
         hssvd_trace_basis_ = &hssvd_objective_trace_basis_;
@@ -918,11 +892,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     } else {
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
-        if (use_singleton_local_gradient) {
-            alpha = L.transpose().triangularView<Eigen::Upper>().solve(b);
-        } else {
-            alpha = linalg::back_solve(L, b);
-        }
+        alpha = linalg::back_solve(L, b);
     }
     const double alpha_seconds =
         profile_gradient_split
@@ -931,16 +901,11 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     auto& st = linalg::ScalapackState::instance();
-    if (!use_hssvd_gradient && !use_singleton_local_gradient) {
+    if (!use_hssvd_gradient) {
         gpr::assertMsg(
             st.has_cached_L() && st.cached_n() == static_cast<int>(x.rows()),
             "ScaLAPACK gradient path requires the active distributed "
             "Cholesky factor");
-    }
-    if (use_singleton_local_gradient) {
-        const EigenMatrix L_inv = L.triangularView<Eigen::Lower>().solve(
-            EigenMatrix::Identity(L.rows(), L.cols()));
-        invC.noalias() = L_inv.transpose() * L_inv;
     }
     const double inverse_seconds = 0.0;
 #else
@@ -949,14 +914,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 #endif
 
     if (!use_hssvd_gradient && hasTrainingPermutation()) {
-#if !defined(GPR_LINALG_SCALAPACK)
+#ifndef GPR_LINALG_SCALAPACK
         alpha = gpr::unpermuteVector(alpha, training_permutation_);
         invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
-#else
-        if (use_singleton_local_gradient) {
-            alpha = gpr::unpermuteVector(alpha, training_permutation_);
-            invC = gpr::unpermuteSymmetricMatrix(invC, training_permutation_);
-        }
 #endif
     }
 
@@ -994,9 +954,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const auto const_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
                                  gdata, gprior,
-                                 /*serial_per_rank=*/
-                                 use_hssvd_gradient ||
-                                     use_singleton_local_gradient,
+                                 /*serial_per_rank=*/use_hssvd_gradient,
                                  training_geom);
     const double const_seconds =
         profile_gradient_split
@@ -1006,9 +964,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     const auto sexpat_start = std::chrono::steady_clock::now();
     calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
                                  gdata, gprior,
-                                 /*serial_per_rank=*/
-                                 use_hssvd_gradient ||
-                                     use_singleton_local_gradient,
+                                 /*serial_per_rank=*/use_hssvd_gradient,
                                  training_geom);
     hutch_trace_W_ = nullptr;
     hutch_trace_Z_ = nullptr;
@@ -1033,7 +989,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    const bool use_solve_based_trace = !use_singleton_local_gradient;
+    const bool use_solve_based_trace = true;
 #else
     constexpr bool use_solve_based_trace = false;
 #endif
