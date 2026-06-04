@@ -442,6 +442,10 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, double true_force,
     double f0);
 
+[[nodiscard]] int selectCurrentChainPriorityForOieOracle(
+    bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
+    int ci_candidate_idx);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 

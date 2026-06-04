@@ -180,6 +180,15 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
     return true_force >= config.ci_activation_factor * f0;
 }
 
+int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
+                                           bool ci_activation_needs_oracle,
+                                           int ci_candidate_idx)
+{
+    if (ci_activation_needs_oracle) return ci_candidate_idx;
+    if (ci_active) return ci_idx;
+    return -1;
+}
+
 double updateInitialForceBaseline(double current_baseline,
                                   double oracle_force, bool ci_active)
 {
@@ -2558,7 +2567,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldSampleCurrentChainForCiActivation(
                     config, ci_active, outer, last_true_force, f0_baseline);
             const int current_chain_priority_idx =
-                ci_activation_needs_oracle ? ci_candidate_idx : -1;
+                detail::selectCurrentChainPriorityForOieOracle(
+                    ci_active, ci_idx, ci_activation_needs_oracle,
+                    ci_candidate_idx);
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current, per_image_var,
