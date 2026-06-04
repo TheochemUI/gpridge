@@ -2570,6 +2570,61 @@ TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
         << err_G << ", tol = " << tol_G;
 }
 
+TEST_F(GaussianProcessRegressionTest, PreparedPredictMeanAlphaKMatchesDirectPath)
+{
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    this->setParameters(gpr_parameters);
+
+    auto& sexpat = this->getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(8.17015647431529e-006);
+    sexpat.getLengthScaleRef()(0, 0) = 1.01550784341955e+000;
+    sexpat.getLengthScaleRef()(0, 1) = 31.8205633854612e-003;
+    sexpat.setConfInfo(conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index num_train_pts = x1.rows() / (D + 1);
+    const Eigen::Index num_test_pts = x2.rows() / (D + 1);
+    ASSERT_EQ(num_train_pts * (D + 1), x1.rows());
+    ASSERT_EQ(num_test_pts * (D + 1), x2.rows());
+
+    Eigen::VectorXd alpha(x1.rows());
+    for (Eigen::Index i = 0; i < alpha.size(); ++i)
+        alpha(i) = 0.11 - 0.03 * static_cast<double>(i) +
+                   0.004 * static_cast<double>(i * i);
+
+    gpr::Coord x_train_pts = x1.topRows(num_train_pts);
+    gpr::Coord x_test_pts = x2.topRows(num_test_pts);
+    const Eigen::VectorXd alpha_E = alpha.head(num_train_pts);
+
+    Eigen::VectorXd direct_E = Eigen::VectorXd::Zero(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        direct_G = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>::Zero(num_test_pts, D);
+    sexpat.predictMeanAlphaK(x_train_pts, x_test_pts, alpha_E, alpha, direct_E,
+                             direct_G);
+
+    gpr::SexpatCF::PreparedAlphaK prepared;
+    ASSERT_TRUE(sexpat.prepareAlphaK(x_train_pts, alpha_E, alpha, prepared));
+    ASSERT_TRUE(prepared.valid);
+    ASSERT_EQ(prepared.num_train, num_train_pts);
+
+    Eigen::VectorXd prepared_E = Eigen::VectorXd::Zero(num_test_pts);
+    Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
+        prepared_G = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                   Eigen::RowMajor>::Zero(num_test_pts, D);
+    sexpat.predictMeanAlphaKPrepared(prepared, x_test_pts, prepared_E,
+                                     prepared_G);
+
+    const double scale_E = std::max(1.0, direct_E.cwiseAbs().maxCoeff());
+    const double scale_G = std::max(1.0, direct_G.cwiseAbs().maxCoeff());
+    EXPECT_LE((prepared_E - direct_E).cwiseAbs().maxCoeff(),
+              16.0 * DBL_EPSILON * scale_E);
+    EXPECT_LE((prepared_G - direct_G).array().abs().maxCoeff(),
+              16.0 * DBL_EPSILON * scale_G);
+}
+
 TEST_F(GaussianProcessRegressionTest, TrainingGradientAlphaKMatchesDenseRef)
 {
     gpr::GPRSetup gpr_parameters;

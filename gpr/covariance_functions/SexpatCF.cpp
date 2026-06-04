@@ -1965,37 +1965,25 @@ void SexpatCF::predictMeanAlphaK(
     Eigen::Ref<Eigen::VectorXd> mu_E_out,
     Eigen::Ref<
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
-        mu_G_out)
+            mu_G_out)
 {
-    // Per-pair alpha-K predict (Schmitz/Chmiela JPCL 2022 eq.6).
-    // See SexpatCF.h docstring +
-    // Software/GPOptim/Alpha_K_Design_2026_05_16.org.
-    //
-    // For each test point m, accumulate:
-    //   mu_E[m]     += Sum_i k_i_m * scalar_i_m
-    //   mu_G[m, b]  += 2 * Sum_p touching b of (1/l_p^2) *
-    //                  (dv_p/dx_m^b) * A_p_m
-    //
-    // where, per (training point i, test point m, pair p):
-    //   u_p_i  = 1 / ||x_train[i, atom_a] - x_train[i, atom_b]||
-    //              (or 1 / ||x_train[i, atom] - frozen_pos|| for moving-frozen)
-    //   v_p_m  = 1 / ||x_test[m, atom_a] - x_test[m, atom_b]||
-    //   k_i_m  = magn * exp(-0.5 * Sum_p two_inv_l2_p * (u_p_i - v_p_m)^2)
-    //          (matches the dist_at_cached_sq convention -- two_inv_l2 = 2/l^2)
-    //   du_p/dx_i^slot  is nonzero only for the 6 atomic coord slots of pair p
-    //                   on the x_train side; similarly dv_p/dx_m^slot on
-    //                   x_test.
-    //   c_i_p  = Sum over 6 slots of alpha_G_flat[d_global * num_train + i] *
-    //            (du_p/dx_i)_slot, where d_global is the 1-based atomic
-    //            coord index for slot.
-    //   scalar_i_m = alpha_E[i] - 2 * Sum_p (1/l_p^2) * (u_p_i - v_p_m) * c_i_p
-    //   A_p_m = Sum_i k_i_m * [scalar_i_m * (u_p_i - v_p_m) + c_i_p]
-    //
-    // Outputs are ACCUMULATED in place.
+    PreparedAlphaK prepared;
+    if (!prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared)) return;
+    predictMeanAlphaKPrepared(prepared, x_test, mu_E_out, mu_G_out);
+}
 
+bool SexpatCF::prepareAlphaK(
+    const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+    const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+    PreparedAlphaK& prepared) const
+{
+    prepared = PreparedAlphaK{};
     const Eigen::Index num_train = x_train.rows();
-    const Eigen::Index num_test = x_test.rows();
-    if (num_train == 0 || num_test == 0) return;
+    const Eigen::Index dof = x_train.cols();
+    if (num_train == 0 || dof <= 0) return false;
+    if (alpha_E.size() < num_train ||
+        alpha_G_flat.size() < num_train * (dof + 1))
+        return false;
 
     const Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.type.cols());
@@ -2005,13 +1993,7 @@ void SexpatCF::predictMeanAlphaK(
     // Enumerate pairs (moving-moving + moving-frozen) and their pairtype +
     // atomic indices. Layout matches Distance::cacheInverseDistances:
     // triangular j<i over moving-moving, then moving x frozen.
-    struct PairInfo {
-        Eigen::Index atom_a;  // moving-side atom index in [0, N_mov)
-        Eigen::Index atom_b;  // moving (if !is_frozen) or frozen atom
-        bool is_frozen;       // atom_b is in atoms_froz_active
-        double inv_l2;        // 1 / l_p^2 (per-pairtype length scale)
-    };
-    std::vector<PairInfo> pairs;
+    std::vector<AlphaKPairInfo> pairs;
     pairs.reserve(
         static_cast<size_t>((N_mov * (N_mov - 1)) / 2 + N_mov * N_fro));
 
@@ -2028,7 +2010,8 @@ void SexpatCF::predictMeanAlphaK(
                 const Index_t pt =
                     conf_info.pairtype(conf_info.atoms_mov.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                pairs.push_back(PairInfo{i, j, false, inv_l2_for_pairtype(pt)});
+                pairs.push_back(
+                    AlphaKPairInfo{i, j, false, inv_l2_for_pairtype(pt)});
             }
         }
     }
@@ -2038,19 +2021,18 @@ void SexpatCF::predictMeanAlphaK(
                 const Index_t pt =
                     conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
                                        conf_info.atoms_mov.type(0, j));
-                pairs.push_back(PairInfo{j, i, true, inv_l2_for_pairtype(pt)});
+                pairs.push_back(
+                    AlphaKPairInfo{j, i, true, inv_l2_for_pairtype(pt)});
             }
         }
     }
 
     const Eigen::Index n_pairs = static_cast<Eigen::Index>(pairs.size());
-    if (n_pairs == 0) return;
+    if (n_pairs == 0) return false;
 
     // Storage layout: row-major-of-packed-3D, mirrors aux::Distance.
     const double* const x_train_data = x_train.data();
     const Eigen::Index x_train_cols = x_train.cols();
-    const double* const x_test_data = x_test.data();
-    const Eigen::Index x_test_cols = x_test.cols();
     const double* const froz_data =
         conf_info.atoms_froz_active.positions.data();
 
@@ -2070,32 +2052,20 @@ void SexpatCF::predictMeanAlphaK(
         return alpha_G_flat(idx);
     };
 
-    // Per-pair x_train side scratch (computed once outside the m loop
-    // since it depends only on x_train and the pair's atom positions):
+    // Per-pair x_train side scratch:
     //   inv_r_train[p][i] = 1 / ||x_train[i, a] - x_train[i, b] (or frozen)||
-    //   du_x_train[p][i][3+3 slots] = (du_p/dx_train_i) at atom_a / atom_b
     //   c_p_train[p][i] = Sum over 6 slots of alpha_G_at(...) * du
-    // For moving-frozen, the atom_b derivative is omitted (frozen atom
-    // has no gradient on this side).
-    std::vector<std::vector<double>> inv_r_train(n_pairs);
-    // du_p/dx_train_i for atom_a (3) and atom_b (3 if !is_frozen)
-    // stored as 6 doubles per (p, i): [0..2] = atom_a xyz, [3..5] = atom_b xyz.
-    std::vector<std::vector<double>> du_train(n_pairs);
-    std::vector<std::vector<double>> c_p_train(n_pairs);
+    prepared.inv_r_train.assign(static_cast<size_t>(n_pairs * num_train), 0.0);
+    prepared.c_p_train.assign(static_cast<size_t>(n_pairs * num_train), 0.0);
 
     for (Eigen::Index p = 0; p < n_pairs; ++p) {
-        inv_r_train[static_cast<size_t>(p)].resize(num_train);
-        du_train[static_cast<size_t>(p)].assign(num_train * 6, 0.0);
-        c_p_train[static_cast<size_t>(p)].resize(num_train, 0.0);
-    }
-
-    for (Eigen::Index p = 0; p < n_pairs; ++p) {
-        const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+        const AlphaKPairInfo& pinfo = pairs[static_cast<size_t>(p)];
         const Eigen::Index off_a = 3 * pinfo.atom_a;
         const Eigen::Index off_b = 3 * pinfo.atom_b;
-        double* dup = du_train[static_cast<size_t>(p)].data();
-        double* invrp = inv_r_train[static_cast<size_t>(p)].data();
-        double* cp = c_p_train[static_cast<size_t>(p)].data();
+        double* invrp =
+            prepared.inv_r_train.data() + static_cast<size_t>(p * num_train);
+        double* cp =
+            prepared.c_p_train.data() + static_cast<size_t>(p * num_train);
 
         for (Eigen::Index i = 0; i < num_train; ++i) {
             const double* pa = x_train_data + i * x_train_cols + off_a;
@@ -2121,30 +2091,59 @@ void SexpatCF::predictMeanAlphaK(
             const double inv_r3 = inv_r * inv_r * inv_r;
             // du/dx_a = -(x_a - x_b) * inv_r3
             const double da[3] = {-dx * inv_r3, -dy * inv_r3, -dz * inv_r3};
-            // du/dx_b = +(x_a - x_b) * inv_r3 = -da (only for moving-moving)
-            const Eigen::Index row6 = i * 6;
-            dup[row6 + 0] = da[0];
-            dup[row6 + 1] = da[1];
-            dup[row6 + 2] = da[2];
-            if (!pinfo.is_frozen) {
-                dup[row6 + 3] = -da[0];
-                dup[row6 + 4] = -da[1];
-                dup[row6 + 5] = -da[2];
-            }
             // c_p_train[p][i] = Sum_{slot in 0..5} alpha_G_at * du_train[i,
             // slot]
             double c = 0.0;
-            c += alpha_G_at(pinfo.atom_a, 0, i) * dup[row6 + 0];
-            c += alpha_G_at(pinfo.atom_a, 1, i) * dup[row6 + 1];
-            c += alpha_G_at(pinfo.atom_a, 2, i) * dup[row6 + 2];
+            c += alpha_G_at(pinfo.atom_a, 0, i) * da[0];
+            c += alpha_G_at(pinfo.atom_a, 1, i) * da[1];
+            c += alpha_G_at(pinfo.atom_a, 2, i) * da[2];
             if (!pinfo.is_frozen) {
-                c += alpha_G_at(pinfo.atom_b, 0, i) * dup[row6 + 3];
-                c += alpha_G_at(pinfo.atom_b, 1, i) * dup[row6 + 4];
-                c += alpha_G_at(pinfo.atom_b, 2, i) * dup[row6 + 5];
+                c -= alpha_G_at(pinfo.atom_b, 0, i) * da[0];
+                c -= alpha_G_at(pinfo.atom_b, 1, i) * da[1];
+                c -= alpha_G_at(pinfo.atom_b, 2, i) * da[2];
             }
             cp[i] = c;
         }
     }
+
+    prepared.num_train = num_train;
+    prepared.dof = dof;
+    prepared.pairs = std::move(pairs);
+    prepared.alpha_E.assign(alpha_E.data(), alpha_E.data() + num_train);
+    prepared.valid = true;
+    return true;
+}
+
+void SexpatCF::predictMeanAlphaKPrepared(
+    const PreparedAlphaK& prepared, const Coord& x_test,
+    Eigen::Ref<Eigen::VectorXd> mu_E_out,
+    Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                             Eigen::RowMajor>>
+        mu_G_out) const
+{
+    // Per-pair alpha-K predict (Schmitz/Chmiela JPCL 2022 eq.6).
+    // For each test point m, accumulate:
+    //   mu_E[m]     += Sum_i k_i_m * scalar_i_m
+    //   mu_G[m, b]  += 2 * Sum_p touching b of (1/l_p^2) *
+    //                  (dv_p/dx_m^b) * A_p_m
+    if (!prepared.valid || prepared.num_train <= 0 || prepared.dof <= 0 ||
+        x_test.cols() != prepared.dof ||
+        static_cast<Eigen::Index>(prepared.alpha_E.size()) <
+            prepared.num_train)
+        return;
+
+    const Eigen::Index num_train = prepared.num_train;
+    const Eigen::Index num_test = x_test.rows();
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(prepared.pairs.size());
+    if (num_test == 0 || n_pairs == 0 || mu_E_out.size() < num_test ||
+        mu_G_out.rows() < num_test)
+        return;
+
+    const double* const x_test_data = x_test.data();
+    const Eigen::Index x_test_cols = x_test.cols();
+    const double* const froz_data =
+        conf_info.atoms_froz_active.positions.data();
 
     // Per-test-point loop.
     std::vector<double> inv_r_test(static_cast<size_t>(n_pairs));
@@ -2158,7 +2157,8 @@ void SexpatCF::predictMeanAlphaK(
     for (Eigen::Index m = 0; m < num_test; ++m) {
         // Per-pair v_p_m and dv_p/dx_test_m.
         for (Eigen::Index p = 0; p < n_pairs; ++p) {
-            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+            const AlphaKPairInfo& pinfo =
+                prepared.pairs[static_cast<size_t>(p)];
             const Eigen::Index off_a = 3 * pinfo.atom_a;
             const Eigen::Index off_b = 3 * pinfo.atom_b;
             const double* pa = x_test_data + m * x_test_cols + off_a;
@@ -2205,14 +2205,18 @@ void SexpatCF::predictMeanAlphaK(
             // alpha against the kernel-weighted gradient term; accumulate with
             // compensation so the cancelled low-order bits survive.
             CompSum scalar_acc;
-            scalar_acc.add(alpha_E(i));
+            scalar_acc.add(prepared.alpha_E[static_cast<size_t>(i)]);
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
-                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
+                const AlphaKPairInfo& pinfo =
+                    prepared.pairs[static_cast<size_t>(p)];
+                const double uv =
+                    prepared.inv_r_train[static_cast<size_t>(p * num_train +
+                                                             i)] -
                                   inv_r_test[static_cast<size_t>(p)];
                 dist_sq += 2.0 * pinfo.inv_l2 * uv * uv;
                 scalar_acc.add(-(2.0 * pinfo.inv_l2 * uv *
-                                 c_p_train[static_cast<size_t>(p)][i]));
+                                 prepared.c_p_train[static_cast<size_t>(
+                                     p * num_train + i)]));
             }
             const double scalar_i = scalar_acc.value();
             const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
@@ -2220,11 +2224,14 @@ void SexpatCF::predictMeanAlphaK(
 
             // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[p][i]]
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
-                const double uv = inv_r_train[static_cast<size_t>(p)][i] -
+                const double uv =
+                    prepared.inv_r_train[static_cast<size_t>(p * num_train +
+                                                             i)] -
                                   inv_r_test[static_cast<size_t>(p)];
                 A_p[static_cast<size_t>(p)].add(
                     k_i_m * (scalar_i * uv +
-                             c_p_train[static_cast<size_t>(p)][i]));
+                             prepared.c_p_train[static_cast<size_t>(
+                                 p * num_train + i)]));
             }
         }
         mu_E_out(m) += mu_E_acc.value();
@@ -2239,7 +2246,8 @@ void SexpatCF::predictMeanAlphaK(
         // mapping.
         const Eigen::Index n_g_cols = mu_G_out.cols();
         for (Eigen::Index p = 0; p < n_pairs; ++p) {
-            const PairInfo& pinfo = pairs[static_cast<size_t>(p)];
+            const AlphaKPairInfo& pinfo =
+                prepared.pairs[static_cast<size_t>(p)];
             const Eigen::Index row6 = p * 6;
             const double prefac =
                 2.0 * pinfo.inv_l2 * A_p[static_cast<size_t>(p)].value();
