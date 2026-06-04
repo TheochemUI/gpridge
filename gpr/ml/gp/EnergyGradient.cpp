@@ -18,6 +18,7 @@
 #include "../../linalg/ScalapackState.h"
 #endif
 
+#include <Eigen/Cholesky>
 #include <Eigen/Core>
 #include <Eigen/Eigenvalues>
 #include <algorithm>
@@ -540,13 +541,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     constexpr bool use_local_objective_cholesky = false;
 #endif
     if (use_local_objective_cholesky) {
-        is_decomposed_succesfully = linalg::cholesky(C, L);
+        Eigen::LLT<EigenMatrix> llt(C);
+        is_decomposed_succesfully = llt.info() == Eigen::Success;
         if (is_decomposed_succesfully) {
+            L = llt.matrixL();
             b = L.triangularView<Eigen::Lower>().solve(permuteTrainingVector(y));
-#ifdef GPR_LINALG_SCALAPACK
-            st.invalidate_L();
-            st.invalidate_inv();
-#endif
         }
     } else {
         is_decomposed_succesfully = linalg::cholesky(C, L);
