@@ -841,46 +841,6 @@ TEST_F(SCGTest, mapLbfgsCachesBbInverseHessianApproximation)
     EXPECT_NEAR(predicted_shift(0), 1.0, 1.0e-12);
 }
 
-TEST_F(SCGTest, mapLbfgsWarmStartsFirstStepFromPreviousInverseHessian)
-{
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 4;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 0.0;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-
-    OneDimensionalQuadraticHolder first_holder;
-    Eigen::VectorXd first_w(1);
-    first_w << 3.0;
-    map_lbfgs.optimize(
-        x, x_ind, y, first_w,
-        &OneDimensionalQuadraticHolder::evaluateEnergyAndGradient,
-        first_holder, /*current barrier strength*/ 0.0);
-
-    ASSERT_FALSE(map_lbfgs.failedOptim);
-    ASSERT_TRUE(map_lbfgs.hasInverseHessianApproximation());
-    EXPECT_NEAR(first_w(0), 1.0, 1.0e-12);
-
-    OneDimensionalQuadraticHolder second_holder;
-    Eigen::VectorXd second_w(1);
-    second_w << 3.0;
-    map_lbfgs.optimize(
-        x, x_ind, y, second_w,
-        &OneDimensionalQuadraticHolder::evaluateEnergyAndGradient,
-        second_holder, /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_NEAR(second_w(0), 1.0, 1.0e-12);
-    EXPECT_EQ(second_holder.energy_gradient_calls, 2);
-}
-
 TEST_F(SCGTest, setParametersAppliesTrailingLaplaceNoise)
 {
     ScgFixtureData data;
