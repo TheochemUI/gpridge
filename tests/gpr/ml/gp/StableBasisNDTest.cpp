@@ -1035,6 +1035,49 @@ TEST_CASE("StableBasisND: batched noisy quadratic matches column solves",
     CHECK(err < 1e-10 * scale);
 }
 
+TEST_CASE("StableBasisND: LOO predictive score matches dense inverse",
+          "[hssvd][dual][loo]")
+{
+    std::mt19937 rng(13);
+    const Eigen::MatrixXd X = jitteredGrid(3, -1.0, 1.2, 0.04, rng);
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    const Eigen::MatrixXd K = directKernelFull(X);
+    constexpr double sigma2 = 1.0e-4;
+    Eigen::MatrixXd Kreg = K;
+    Kreg.diagonal().array() += sigma2;
+    const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+    const Eigen::MatrixXd Kinv =
+        ldlt.solve(Eigen::MatrixXd::Identity(K.rows(), K.cols()));
+    const Eigen::VectorXd alpha_ref = Kinv * y;
+    const Eigen::VectorXd diag_ref = Kinv.diagonal();
+    double loo_ref = 0.0;
+    for (Eigen::Index i = 0; i < y.size(); ++i) {
+        REQUIRE(diag_ref(i) > 0.0);
+        loo_ref += 0.5 * (std::log(2.0 * M_PI) - std::log(diag_ref(i)) +
+                          alpha_ref(i) * alpha_ref(i) / diag_ref(i));
+    }
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
+    const Eigen::VectorXd diag = sb.noisyInverseDiagonal(sigma2);
+    const double loo = sb.leaveOneOutNegativeLogPredictiveDensity(y, sigma2);
+
+    const double diag_scale = std::max(1.0, diag_ref.cwiseAbs().maxCoeff());
+    INFO("rank=" << sb.rank() << " cond(Psi)=" << sb.conditionNumber()
+                 << " loo=" << loo << " loo_ref=" << loo_ref);
+    CHECK(sb.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK((diag - diag_ref).cwiseAbs().maxCoeff() < 1e-9 * diag_scale);
+    CHECK(loo == Catch::Approx(loo_ref).epsilon(1e-10));
+}
+
 TEST_CASE("StableBasisND: dual spectrum chop keeps posterior weights accurate",
           "[hssvd][dual][chop]")
 {
