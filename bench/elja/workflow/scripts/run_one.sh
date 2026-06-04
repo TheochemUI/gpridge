@@ -418,6 +418,12 @@ RC=$?
 RUN_PID=""
 set -e
 END_NS=$(date +%s%N)
+if reason=$(parity_violation_reason); then
+    PARITY_REASON=$reason
+    printf 'parity guard: %s\n' "$reason" | tee -a "$LOG" >> "$DIAG_LOG"
+    emit_json "$PARITY_RC" "$END_NS"
+    exit 0
+fi
 emit_json "$RC" "$END_NS"
 
 # Non-zero rc propagates so Snakemake marks the job failed. Parity-screened
