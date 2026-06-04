@@ -1486,6 +1486,23 @@ TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
         0.2);
 }
 
+TEST(OCINEBControllerTest, MmfThresholdUpdateUsesBandForceScale)
+{
+    const double raw_force = 0.119855;
+    const double neb_force = 1.72278;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::mmfThresholdForce(
+                         neb_force, raw_force),
+                     neb_force);
+
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::rejectedMmfBackoffThreshold(
+            gpr::neb::detail::mmfThresholdForce(neb_force, raw_force),
+            /*force_tolerance=*/0.0514221,
+            /*baseline_threshold=*/0.688422),
+        std::sqrt(neb_force * 0.0514221));
+}
+
 TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
 {
     gpr::neb::OCINEBConfig cfg;
