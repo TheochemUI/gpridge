@@ -61,6 +61,8 @@ struct MMFRunResult {
     double alignment = 0.0;
 };
 
+struct OCINEBConfig;
+
 namespace detail {
 
 [[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
@@ -76,6 +78,13 @@ namespace detail {
 [[nodiscard]] double rejectedMmfBackoffThreshold(double current_force,
                                                  double force_tolerance,
                                                  double baseline_threshold);
+
+[[nodiscard]] bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
+                                    bool ci_active, long climbingImage,
+                                    long numImages, long ciStabilityCounter,
+                                    double current_threshold,
+                                    bool trap_detected,
+                                    bool trap_backoff_active);
 
 }  // namespace detail
 
@@ -277,6 +286,7 @@ private:
     long ciStabilityCounter_ = 0;
     long mmf_iterations_used_ = 0;
     long mmf_bursts_fired_ = 0;
+    bool trap_backoff_active_ = false;
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI
