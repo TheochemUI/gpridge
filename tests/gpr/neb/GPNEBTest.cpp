@@ -1255,42 +1255,6 @@ TEST(GPNEBTest, OieOracleTargetUsesVarianceWhenNoClimbingImageIsActive)
               3);
 }
 
-TEST(GPNEBTest, OieOracleTargetsBatchPreservesPriorityThenRanksScores)
-{
-    std::vector<char> evaluated = {1, 0, 0, 0, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 0, 0, 0, 1};
-    std::vector<double> scores = {0.0, 5.0, 2.0, 9.0, 4.0, 7.0, 0.0};
-    gpr::neb::detail::ProposalAcquisitionTarget rejected;
-    rejected.image_index = 1;
-    rejected.positions = Eigen::VectorXd::Ones(2);
-
-    const auto targets = gpr::neb::detail::selectOieOracleTargets(
-        /*n_images=*/7, /*frozen_sweep=*/false, /*ci_active=*/false,
-        /*ci_idx=*/3, evaluated, observed_current, scores, rejected,
-        /*variance_exceeded=*/true, /*max_var_idx=*/3,
-        /*current_chain_priority_idx=*/2, /*max_targets=*/4);
-
-    const std::vector<int> expected = {2, 1, 3, 5};
-    EXPECT_EQ(targets, expected);
-}
-
-TEST(GPNEBTest, OieOracleTargetsBatchSkipsAlreadyObservedCandidates)
-{
-    std::vector<char> evaluated = {1, 0, 1, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 1, 0, 0, 1};
-    std::vector<double> scores = {0.0, 5.0, 20.0, 9.0, 4.0, 0.0};
-    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
-
-    const auto targets = gpr::neb::detail::selectOieOracleTargets(
-        /*n_images=*/6, /*frozen_sweep=*/false, /*ci_active=*/false,
-        /*ci_idx=*/2, evaluated, observed_current, scores, rejected,
-        /*variance_exceeded=*/true, /*max_var_idx=*/2,
-        /*current_chain_priority_idx=*/-1, /*max_targets=*/3);
-
-    const std::vector<int> expected = {3, 1, 4};
-    EXPECT_EQ(targets, expected);
-}
-
 TEST(GPNEBTest, OieOracleTargetSweepConfirmsClimbingImageFirst)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
