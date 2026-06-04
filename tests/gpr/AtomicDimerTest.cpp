@@ -328,10 +328,27 @@ double AtomicDimerTest::performRotationAndTranslationWithGPR(
 std::size_t AtomicDimerTest::performPureWithInitialApproxPredictDeltaForTest(
     const gpr::Coord& R, gpr::Coord& orient)
 {
-    return performPureWithApproxOrientPredictDeltaForTest(R, orient, orient);
+    return performPureWithApproxOrientCallDeltasForTest(R, orient, orient)
+        .first;
 }
 
 std::size_t AtomicDimerTest::performPureWithApproxOrientPredictDeltaForTest(
+    const gpr::Coord& R, const gpr::Coord& approx_orient, gpr::Coord& orient)
+{
+    return performPureWithApproxOrientCallDeltasForTest(R, approx_orient,
+                                                        orient)
+        .first;
+}
+
+std::size_t AtomicDimerTest::performPureWithInitialApproxHssvdHvpDeltaForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    return performPureWithApproxOrientCallDeltasForTest(R, orient, orient)
+        .second;
+}
+
+std::pair<std::size_t, std::size_t>
+AtomicDimerTest::performPureWithApproxOrientCallDeltasForTest(
     const gpr::Coord& R, const gpr::Coord& approx_orient, gpr::Coord& orient)
 {
     dimer.setProfilePhaseTiming(true);
@@ -356,12 +373,16 @@ std::size_t AtomicDimerTest::performPureWithApproxOrientPredictDeltaForTest(
 
     const auto calls_before =
         static_cast<std::size_t>(dimer.gp_predict_mean_calls_);
+    const auto hvp_before =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
     gpr::Coord R_new;
     (void)dimer.performRotationAndTranslationPure(
         middle_point, approx_obs, orient, R_new, rot_info, trans_info);
     const auto calls_after =
         static_cast<std::size_t>(dimer.gp_predict_mean_calls_);
-    return calls_after - calls_before;
+    const auto hvp_after =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+    return {calls_after - calls_before, hvp_after - hvp_before};
 }
 
 void AtomicDimerTest::setGPRRotationToleranceForTest(double angle)
@@ -1446,6 +1467,49 @@ TEST_F(AtomicDimerTest, PureStepReusesApproximationForAlignedHssvdMode)
         performPureWithInitialApproxPredictDeltaForTest(reference, orient);
 
     EXPECT_EQ(extra_predict_calls, 0u);
+}
+
+TEST_F(AtomicDimerTest, PureStepSkipsHssvdModeWhenFiniteDimerIsAligned)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+
+    dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
+    const std::size_t hvp_calls =
+        performPureWithInitialApproxHssvdHvpDeltaForTest(reference, orient);
+
+    EXPECT_EQ(hvp_calls, 0u);
 }
 
 TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
