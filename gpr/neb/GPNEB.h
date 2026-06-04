@@ -522,7 +522,8 @@ struct ProposalAcquisitionTarget {
     const std::vector<char>& image_observed_current,
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
-    bool variance_exceeded, int max_var_idx);
+    bool variance_exceeded, int max_var_idx,
+    int current_chain_priority_idx = -1);
 
 [[nodiscard]] ProposalAcquisitionTarget
 selectRejectedProposalAcquisitionTarget(
