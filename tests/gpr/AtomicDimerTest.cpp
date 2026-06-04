@@ -1806,7 +1806,7 @@ TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
     EXPECT_EQ(extra_predict_calls, 1u);
 }
 
-TEST_F(AtomicDimerTest, PureStepUsesHssvdHvpForTrialRotationImage)
+TEST_F(AtomicDimerTest, PureStepSkipsTrialRotationForCertifiedHssvdMode)
 {
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
@@ -1851,7 +1851,7 @@ TEST_F(AtomicDimerTest, PureStepUsesHssvdHvpForTrialRotationImage)
         performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
             reference, orient);
 
-    EXPECT_EQ(potential_delta, 1u);
+    EXPECT_EQ(potential_delta, 0u);
     EXPECT_GT(hvp_delta, 0u);
 }
 
