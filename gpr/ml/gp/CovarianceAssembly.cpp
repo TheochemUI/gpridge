@@ -276,10 +276,6 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
 #ifdef GPR_LINALG_SCALAPACK
     auto& _mpi_st_subset = linalg::ScalapackState::instance();
     _mpi_st_subset.initialize();
-    const bool hssvd_single_rank_objective =
-        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        _mpi_st_subset.nprocs() <= 1;
-    if (!hssvd_single_rank_objective) {
         const Index_t proc_rows = static_cast<Index_t>(_mpi_st_subset.nprow());
         const Index_t proc_cols = static_cast<Index_t>(_mpi_st_subset.npcol());
         const Index_t my_row = static_cast<Index_t>(_mpi_st_subset.myrow());
@@ -443,7 +439,6 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             return false;
         }
         out.has_per_rank_subset = true;
-    }
 #endif
 
     out.valid = true;
