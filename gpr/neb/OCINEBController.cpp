@@ -55,6 +55,21 @@ double successThresholdAfterMmf(double handoff_force, double mmf_force,
     return threshold;
 }
 
+double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
+                                   double baseline_threshold)
+{
+    if (!std::isfinite(current_force) || current_force <= 0.0)
+        return baseline_threshold;
+    if (!std::isfinite(force_tolerance) || force_tolerance <= 0.0 ||
+        current_force <= force_tolerance)
+        return baseline_threshold;
+
+    double threshold = std::sqrt(current_force * force_tolerance);
+    if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
+        threshold = std::min(threshold, baseline_threshold);
+    return threshold;
+}
+
 class ScopedImageState {
 public:
     ScopedImageState(NEBPath& path, int image_idx)
@@ -275,14 +290,11 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
 }
 
-void OCINEBController::updateThresholdBackoff(double alignment)
+void OCINEBController::updateThresholdBackoff(double convForce)
 {
-    double alpha = std::max(0.0, std::min(1.0, alignment));
-    double penalty_factor = 0.5 + 0.5 * alpha;
-    current_threshold_ = baseline_force_ * cfg_.trigger_factor * penalty_factor;
-    const double min_threshold = std::min(
-        cfg_.force_tolerance * 2.0, baseline_force_ * cfg_.trigger_factor);
-    current_threshold_ = std::max(current_threshold_, min_threshold);
+    const double max_threshold = baseline_force_ * cfg_.trigger_factor;
+    current_threshold_ = detail::rejectedMmfBackoffThreshold(
+        convForce, cfg_.force_tolerance, max_threshold);
 }
 
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
@@ -629,7 +641,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (mmfHelped) {
         updateThresholdSuccess(pre_force, result.newForce);
     } else {
-        updateThresholdBackoff(result.alignment);
+        updateThresholdBackoff(pre_force);
     }
 
     // ---- Final convergence + reset-optimizer decision ----
