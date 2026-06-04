@@ -346,13 +346,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     }
 
     EigenMatrix kernel;
-    TrainingKernelGeometry geom;
-    if (!prepareTrainingKernelGeometry(x, x_ind, geom) ||
-        !evaluateTrainingCovarianceMatrixFromGeometry(
-            geom, x, x_ind, kernel, /*serial_per_rank=*/true)) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                         /*serial_per_rank=*/true);
-    }
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/true);
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
     clearHssvdBasisState();
