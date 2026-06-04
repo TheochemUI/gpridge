@@ -616,6 +616,8 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
+    ++leave_one_out_objective_evaluations_for_testing_;
+
     auto fail = [&]() {
         energy_and_gradient.energy =
             std::numeric_limits<double>::quiet_NaN();

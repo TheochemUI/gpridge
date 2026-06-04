@@ -38,6 +38,12 @@ struct TrainingGeometryObjective {
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient)
     {
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, energy_and_gradient);
+            return;
+        }
         gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
                                                  energy_and_gradient);
     }
@@ -46,6 +52,15 @@ struct TrainingGeometryObjective {
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y)
     {
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            EnergyAndGradient energy_and_gradient(energy, gradient);
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, energy_and_gradient);
+            return energy_and_gradient.energy;
+        }
         return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
     }
 
@@ -638,12 +653,23 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         canUseTrainingGeometryObjective() && use_training_geometry_handle_ &&
         prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
                                       training_geom);
+    const bool using_loo_objective =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
+    if (using_loo_objective && !training_geom_ready) {
+        if (report_level >= 1) {
+            log_man << "LOO hyperparameter objective requires the training "
+                       "geometry handle.\n";
+        }
+        failedOptimizer = true;
+        leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
+        return old_parameters_cf;
+    }
 
     // Objective-stationarity skip-SCG. A cached Hessian H at theta_MAP predicts
     // the shift under the augmented observation set as delta = -H^{-1} g_new.
     // The predicate and optimizer use the same target-amplitude frame.
     const double skip_scg_threshold = laplace_skip_scg_threshold_;
-    if (skip_scg_threshold > 0.0) {
+    if (!using_loo_objective && skip_scg_threshold > 0.0) {
         const double shift_norm = computeObjectiveStationarityShiftNorm(
             opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
             parameters_cf);
@@ -688,7 +714,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             popt);
     }
 
-    if (!failedOptimizer && skip_scg_threshold > 0.0) {
+    if (!failedOptimizer && !using_loo_objective && skip_scg_threshold > 0.0) {
         double bb_energy = 0.0;
         Eigen::VectorXd bb_gradient =
             Eigen::VectorXd::Zero(parameters_cf.size());
