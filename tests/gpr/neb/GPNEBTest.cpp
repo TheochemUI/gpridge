@@ -1668,7 +1668,7 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
     EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
 }
 
-TEST(OCINEBControllerTest, HssvdDimerVarianceGateUsesNebUncertaintyDefault)
+TEST(OCINEBControllerTest, HssvdDimerVarianceGateIsExplicit)
 {
     gpr::neb::GPNEBConfig neb_cfg;
     neb_cfg.use_hssvd_solver = true;
@@ -1678,7 +1678,7 @@ TEST(OCINEBControllerTest, HssvdDimerVarianceGateUsesNebUncertaintyDefault)
     cfg.dimer_variance_tau_rel = std::numeric_limits<double>::quiet_NaN();
     EXPECT_DOUBLE_EQ(gpr::neb::detail::resolveDimerVarianceTauRelative(
                          neb_cfg, cfg),
-                     0.05);
+                     0.0);
 
     cfg.dimer_variance_tau_rel = 0.0;
     EXPECT_DOUBLE_EQ(gpr::neb::detail::resolveDimerVarianceTauRelative(
