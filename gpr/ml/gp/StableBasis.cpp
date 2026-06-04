@@ -1837,6 +1837,66 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensity(
     return nlp;
 }
 
+Eigen::VectorXd StableBasisND::noisyInverseSandwichDiagonal(
+    const Eigen::MatrixXd& dK, double sigma2) const
+{
+    if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0) ||
+        dK.rows() != Psi_.rows() || dK.cols() != Psi_.rows()) {
+        return Eigen::VectorXd();
+    }
+
+    const double inv_noise = 1.0 / sigma2;
+    const Eigen::VectorXd shrink =
+        (Sr_.array().square() / (Sr_.array().square() + sigma2)).matrix();
+    const Eigen::MatrixXd Urho = Psi_ * shrink.asDiagonal();
+
+    const Eigen::MatrixXd dKT_U = dK.transpose() * Psi_;
+    const Eigen::VectorXd left =
+        (Urho.array() * dKT_U.array()).rowwise().sum();
+    const Eigen::MatrixXd dK_Urho = dK * Urho;
+    const Eigen::VectorXd right =
+        (dK_Urho.array() * Psi_.array()).rowwise().sum();
+
+    const Eigen::MatrixXd projected = Psi_.transpose() * dK * Psi_;
+    const Eigen::MatrixXd Urho_projected = Urho * projected;
+    const Eigen::VectorXd low_rank =
+        (Urho_projected.array() * Urho.array()).rowwise().sum();
+
+    return inv_noise * inv_noise *
+           (dK.diagonal() - left - right + low_rank);
+}
+
+double StableBasisND::leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
+    const Eigen::VectorXd& y, double sigma2, const Eigen::MatrixXd& dK) const
+{
+    if (y.size() != Psi_.rows() || !(sigma2 > 0.0) ||
+        dK.rows() != Psi_.rows() || dK.cols() != Psi_.rows()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
+    const Eigen::VectorXd inv_diag = noisyInverseDiagonal(sigma2);
+    const Eigen::VectorXd dalpha = -solveNoisy(dK * alpha, sigma2);
+    const Eigen::VectorXd dq = -noisyInverseSandwichDiagonal(dK, sigma2);
+    if (alpha.size() != y.size() || inv_diag.size() != y.size() ||
+        dalpha.size() != y.size() || dq.size() != y.size()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    double derivative = 0.0;
+    for (Eigen::Index i = 0; i < y.size(); ++i) {
+        const double q = inv_diag(i);
+        if (!(q > 0.0) || !std::isfinite(q) || !std::isfinite(alpha(i)) ||
+            !std::isfinite(dalpha(i)) || !std::isfinite(dq(i))) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        derivative +=
+            0.5 * ((-1.0 / q - alpha(i) * alpha(i) / (q * q)) * dq(i) +
+                   2.0 * alpha(i) * dalpha(i) / q);
+    }
+    return derivative;
+}
+
 double StableBasisND::logDetNoisy(double sigma2) const
 {
     // eigenvalues of K+sigma2 I: S_i^2+sigma2 (i<rank), sigma2 (the rest).
