@@ -81,6 +81,27 @@ void appendHarmonicBondObservation(gpr::Observation& observed_data,
     observed_data.append(obs);
 }
 
+double forceToleranceAboveVarianceTrace(const double force_variance_trace)
+{
+    double tolerance = std::sqrt(std::max(force_variance_trace, 0.0));
+    if (!(tolerance > 0.0))
+        tolerance = std::sqrt(std::numeric_limits<double>::min());
+    while (!(force_variance_trace < tolerance * tolerance))
+        tolerance =
+            std::nextafter(tolerance, std::numeric_limits<double>::infinity());
+    return tolerance;
+}
+
+double varianceThresholdAbove(const double variance)
+{
+    double threshold = std::max(std::abs(variance), 0.0);
+    if (!(threshold > 0.0)) threshold = std::numeric_limits<double>::min();
+    while (!(variance < threshold))
+        threshold =
+            std::nextafter(threshold, std::numeric_limits<double>::infinity());
+    return threshold;
+}
+
 void initializeDimerForFirstStepTrustTest(
     atmd::AtomicDimer& dimer, const double force_tolerance = 0.05,
     const bool assume_many_iterations = false)
@@ -466,6 +487,11 @@ void AtomicDimerTest::setGPRRotationToleranceForTest(double angle)
 void AtomicDimerTest::setGPRRotationIterationsForTest(gpr::Index_t iterations)
 {
     dimer.max_iter_relax_rot.inner = iterations;
+}
+
+void AtomicDimerTest::setDimerForceToleranceForTest(double force)
+{
+    dimer.stop_citeria_dimer.force = force;
 }
 
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
@@ -900,6 +926,44 @@ TEST_F(AtomicDimerTest, VarianceGateRequiresForceVarianceBelowConvergenceScale)
     dimer.setVarianceAcceptTau(std::max(2.0 * energy_var, 1e-30));
     EXPECT_FALSE(maybeSkipAccurateViaVariance(probe));
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0u);
+}
+
+TEST_F(AtomicDimerTest, VarianceGateSkipsWhenEnergyAndForceAreCertified)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.15;
+
+    gpr::Observation variance_probe = probe;
+    dimer.getGPRModel()->calculateVarianceDispatched(variance_probe);
+    ASSERT_GT(variance_probe.E.size(), 0);
+    ASSERT_GT(variance_probe.G.size(), 0);
+
+    const double energy_var = variance_probe.E.cwiseAbs().maxCoeff();
+    const double force_var_trace = variance_probe.G.cwiseAbs().sum();
+    ASSERT_TRUE(std::isfinite(energy_var));
+    ASSERT_TRUE(std::isfinite(force_var_trace));
+
+    const double force_tolerance =
+        forceToleranceAboveVarianceTrace(force_var_trace);
+    setDimerForceToleranceForTest(force_tolerance);
+    ASSERT_LT(force_var_trace, force_tolerance * force_tolerance);
+
+    dimer.setVarianceAcceptTau(varianceThresholdAbove(energy_var));
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);
+    EXPECT_GT(probe.E.size(), 0);
+    EXPECT_GT(probe.G.size(), 0);
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
