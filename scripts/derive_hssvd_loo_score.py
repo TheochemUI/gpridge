@@ -81,9 +81,52 @@ def derive_hssvd_inverse_diagonal() -> None:
         check_zero(f"hssvd_inverse_diag[{i}]", Cinv[i, i] - diag_formula[i])
 
 
+def derive_loo_directional_derivative() -> None:
+    alpha, q, dalpha, dq = sp.symbols("alpha q dalpha dq", positive=True)
+    t = sp.symbols("t", real=True)
+    loo = sp.Rational(1, 2) * (
+        sp.log(2 * sp.pi) - sp.log(q + t * dq)
+        + (alpha + t * dalpha) ** 2 / (q + t * dq)
+    )
+    dloo = sp.diff(loo, t).subs(t, 0)
+    formula = sp.Rational(1, 2) * (
+        (-1 / q - alpha**2 / q**2) * dq + 2 * alpha * dalpha / q
+    )
+    check_zero("loo_directional_derivative", dloo - formula)
+
+
+def derive_hssvd_inverse_sandwich_diagonal() -> None:
+    theta, s1, s2, sig2 = sp.symbols("theta s1 s2 sigma2", positive=True)
+    d00, d01, d10, d11 = sp.symbols("d00 d01 d10 d11", real=True)
+    c = sp.cos(theta)
+    s = sp.sin(theta)
+    U = sp.Matrix([[c, -s], [s, c]])
+    D = sp.Matrix([[d00, d01], [d10, d11]])
+    rho = sp.diag(
+        s1**2 / (s1**2 + sig2),
+        s2**2 / (s2**2 + sig2),
+    )
+    A = (sp.eye(2) - U * rho * U.T) / sig2
+    Urho = U * rho
+    expanded = (
+        D
+        - Urho * U.T * D
+        - D * Urho * U.T
+        + Urho * (U.T * D * U) * Urho.T
+    ) / sig2**2
+    dense = A * D * A
+    for i in range(2):
+        check_zero(
+            f"hssvd_inverse_sandwich_diag[{i}]",
+            dense[i, i] - expanded[i, i],
+        )
+
+
 def main() -> None:
     derive_two_point_loo()
     derive_hssvd_inverse_diagonal()
+    derive_loo_directional_derivative()
+    derive_hssvd_inverse_sandwich_diagonal()
     print("HSSVD_LOO_SCORE_DERIVATION_PASS=True")
 
 
