@@ -132,6 +132,7 @@ struct TrainingKernelGeometry {
     // Cached for the dK builders that need the per-pairtype derivative
     // tensors but receive only the shared distance + kernel.
     Index_t n_pairtypes = 0;
+    std::size_t derivative_geometry_build_calls_for_testing = 0;
     // Per-rank owned-subset slices for the permuted distributed gradient
     // walk. At np=1 owned == full so .rows_cols == this->blocks; at np>1
     // each rank's subset is distinct. The transpose-shape slice
@@ -150,6 +151,7 @@ struct TrainingKernelGeometry {
         valid = false;
         block_index_by_nm.clear();
         n_pairtypes = 0;
+        derivative_geometry_build_calls_for_testing = 0;
         rows_cols.clear();
         cols_rows.clear();
         has_per_rank_subset = false;
