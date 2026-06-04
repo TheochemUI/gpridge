@@ -212,6 +212,7 @@ void initializeTriatomicDimerForHssvdTest(atmd::AtomicDimer& dimer,
     params.num_iter.value = 2;
     params.num_bigiter.value = 1;
     params.num_iter_rot_gp.value = 0;
+    params.T_anglerot_gp.value = 0.01;
     params.gp_sigma2.value = 1e-8;
     params.jitter_sigma2.value = 1e-8;
     params.sigma2.value = 1e-8;
