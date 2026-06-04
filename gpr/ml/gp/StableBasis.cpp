@@ -530,17 +530,19 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     const Eigen::MatrixXd evecs_asc = es.eigenvectors();
     const Eigen::Index n = evals_asc.size();
     Eigen::VectorXd S(n);
-    Eigen::MatrixXd U(kernel.rows(), n);
     for (Eigen::Index i = 0; i < n; ++i) {
         const Eigen::Index src = n - 1 - i;
         S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
-        U.col(i) = evecs_asc.col(src);
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
         S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
-    Psi_ = U.leftCols(rank_);
+    Psi_.resize(kernel.rows(), rank_);
+    for (Eigen::Index i = 0; i < rank_; ++i) {
+        const Eigen::Index src = n - 1 - i;
+        Psi_.col(i) = evecs_asc.col(src);
+    }
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
 }
 
@@ -605,17 +607,19 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
 
     const Eigen::Index n = evals_asc.size();
     Eigen::VectorXd S(n);
-    Eigen::MatrixXd U(kernel.rows(), n);
     for (Eigen::Index i = 0; i < n; ++i) {
         const Eigen::Index src = n - 1 - i;
         S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
-        U.col(i) = evecs_asc.col(src);
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
         S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
-    Psi_ = U.leftCols(rank_);
+    Psi_.resize(kernel.rows(), rank_);
+    for (Eigen::Index i = 0; i < rank_; ++i) {
+        const Eigen::Index src = n - 1 - i;
+        Psi_.col(i) = evecs_asc.col(src);
+    }
     lapack_rrr_value_range_used_ = used_value_range;
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
     return true;
