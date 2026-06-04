@@ -1959,6 +1959,11 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
                   : std::numeric_limits<double>::infinity();
     const bool exact_degenerate =
         min_emd <= exactEmdDuplicateThreshold(obs.R);
+    const double candidate_force = forceNormForConvergence(obs);
+    const double best_force = bestObservedForceNorm();
+    const bool force_witness_informative =
+        !exact_degenerate && std::isfinite(candidate_force) &&
+        candidate_force < best_force;
     const bool imspe_informative =
         !exact_degenerate &&
         computeImspeAdmissionScore(obs.R, score, relative_gain, true) &&
@@ -1980,7 +1985,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
                                     false)) &&
         exact_score > sigma_n2;
 
-    if (!exact_informative) {
+    if (!exact_informative && !force_witness_informative) {
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
         recordImspeQueryHistory(obs.R);
@@ -1998,10 +2003,16 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     recordImspeQueryHistory(obs.R);
     ++imspe_admitted_near_duplicate_observations_;
     consecutive_degenerate_probes_ = 0;
-    log_man << "IMSPE admission: accepted EMD-gray observation (min EMD "
-            << min_emd << " < " << emd_dedup_threshold_ << ", score "
-            << exact_score << " > noise " << sigma_n2
-            << ", relative gain " << exact_relative_gain << ").\n";
+    if (force_witness_informative) {
+        log_man << "EMD admission: accepted EMD-near force witness (force "
+                << candidate_force << " < " << best_force << ", min EMD "
+                << min_emd << " < " << emd_dedup_threshold_ << ").\n";
+    } else {
+        log_man << "IMSPE admission: accepted EMD-gray observation (min EMD "
+                << min_emd << " < " << emd_dedup_threshold_ << ", score "
+                << exact_score << " > noise " << sigma_n2
+                << ", relative gain " << exact_relative_gain << ").\n";
+    }
     return true;
 }
 
