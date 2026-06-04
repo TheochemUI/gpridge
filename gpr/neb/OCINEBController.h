@@ -79,6 +79,8 @@ namespace detail {
                                                  double force_tolerance,
                                                  double baseline_threshold);
 
+[[nodiscard]] double mmfThresholdForce(double neb_force, double raw_force);
+
 [[nodiscard]] bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                                     bool ci_active, long climbingImage,
                                     long numImages, long ciStabilityCounter,

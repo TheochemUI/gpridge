@@ -70,6 +70,13 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
     return threshold;
 }
 
+double mmfThresholdForce(double neb_force, double raw_force)
+{
+    if (std::isfinite(neb_force) && neb_force > 0.0) return neb_force;
+    if (std::isfinite(raw_force) && raw_force > 0.0) return raw_force;
+    return neb_force;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       long ciStabilityCounter, double current_threshold,
@@ -648,16 +655,22 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     // ---- Adaptive threshold update ----
-    const bool mmfHelped = (result.newForce < pre_force) &&
+    path.computeNEBForces();
+    const double post_neb_force = path.nebForce(ci_image_idx).norm();
+    const double threshold_pre_force =
+        detail::mmfThresholdForce(pre_neb_force, pre_force);
+    const double threshold_post_force =
+        detail::mmfThresholdForce(post_neb_force, result.newForce);
+    const bool mmfHelped = (threshold_post_force < threshold_pre_force) &&
                            result.status != MMFStatus::PositiveCurvature;
     if (mmfHelped) {
-        updateThresholdSuccess(pre_force, result.newForce);
+        updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else {
-        updateThresholdBackoff(pre_force);
+        updateThresholdBackoff(threshold_pre_force);
     }
 
     // ---- Final convergence + reset-optimizer decision ----
-    if (result.newForce < cfg_.force_tolerance) {
+    if (threshold_post_force < cfg_.force_tolerance) {
         result.convergedAfterMMF = true;
     }
     // Heuristic from eOn: if the chain moved more than
