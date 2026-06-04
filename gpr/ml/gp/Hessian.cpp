@@ -31,7 +31,7 @@ using detail::symmetrizeObservedInformation;
 bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const Eigen::VectorXd& x_ind, const EigenMatrix& x,
     const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
-    double& curvature)
+    double& curvature, const TrainingKernelGeometry* training_geom)
 {
     curvature = std::numeric_limits<double>::quiet_NaN();
 
@@ -55,9 +55,17 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     extractUniqueIndices(x_ind, uDdim);
 
     EigenMatrix first, second;
-    assembleDirectionalCovarianceDerivatives(
-        x, x_ind, uDdim, direction, first, second,
-        /*serial_per_rank=*/false);
+    bool derivatives_ready = false;
+    if (training_geom != nullptr) {
+        derivatives_ready = assembleDirectionalCovarianceDerivativesFromGeometry(
+            *training_geom, x, x_ind, uDdim, direction, first, second,
+            /*serial_per_rank=*/false);
+    }
+    if (!derivatives_ready) {
+        assembleDirectionalCovarianceDerivatives(
+            x, x_ind, uDdim, direction, first, second,
+            /*serial_per_rank=*/false);
+    }
 
     if (first.size() == 0 || second.size() == 0) return false;
 

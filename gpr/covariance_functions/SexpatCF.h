@@ -312,6 +312,38 @@ public:
         const Eigen::VectorXd& theta, FieldMatrixd& out) const;
 
     /**
+     * @brief Directional first and second derivatives for the Kff block from
+     * shared training geometry.
+     */
+    [[nodiscard]] bool calculateDirectionalCovarianceMatrixFromGeometry(
+        const FieldMatrixd& shared_kernel,
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
+        FieldMatrixd& first, FieldMatrixd& second) const;
+
+    /**
+     * @brief Directional first and second derivatives for a Kdf block from
+     * shared training geometry.
+     */
+    [[nodiscard]] bool
+    calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
+        const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
+        FieldMatrixd& first, FieldMatrixd& second) const;
+
+    /**
+     * @brief Directional first and second derivatives for a D/Kdf2 block from
+     * shared training geometry.
+     */
+    [[nodiscard]] bool
+    calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
+        const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
+        const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+        const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
+        FieldMatrixd& first, FieldMatrixd& second) const;
+
+    /**
      * @brief Geometry-path replacement for calculateGradOfCovMatrix.
      * Produces DKff[0] = K (truncated kernel), DKff[1+pt] = K *
      * inv_l_pt^2 * shared_distance_neg[pt] (== -K * dist_pt_actual in the
