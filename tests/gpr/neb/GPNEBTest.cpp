@@ -692,7 +692,7 @@ TEST(GPNEBTest, SessionImagePredictionEligibilityUsesNeighborhoodRows)
     EXPECT_TRUE(session.imageModelEligibleForPrediction(2));
 }
 
-TEST(GPNEBTest, HssvdImageLeaseReusesMaterializedLocalBasis)
+TEST(GPNEBTest, HssvdImageLeaseSkipsMaterializedLocalRebuild)
 {
     gpr::neb::ActiveLearningSession session;
     session.gp_setup = [](gpr::InputParameters& params,
@@ -722,12 +722,24 @@ TEST(GPNEBTest, HssvdImageLeaseReusesMaterializedLocalBasis)
 
     session.refitGP(true);
     session.refitImageGP(1);
+    session.refitImageGP(2);
     gpr::GaussianProcessRegression* image1_gp =
         session.image_models[1].gp();
+    gpr::GaussianProcessRegression* image2_gp =
+        session.image_models[2].gp();
     ASSERT_NE(image1_gp, nullptr);
+    ASSERT_NE(image2_gp, nullptr);
     ASSERT_TRUE(image1_gp->hssvdBasisObservationCountForTesting() > 0);
+    ASSERT_TRUE(image2_gp->hssvdBasisObservationCountForTesting() > 0);
 
+    image1_gp->resetFullDataRebuildCountersForTesting();
+    image2_gp->resetFullDataRebuildCountersForTesting();
     image1_gp->resetHssvdFactorizationCountersForTesting();
+    image2_gp->resetHssvdFactorizationCountersForTesting();
+    {
+        auto image1 = session.acquireImageModel(1);
+        ASSERT_TRUE(image1.gp().hssvdBasisObservationCountForTesting() > 0);
+    }
     {
         auto image2 = session.acquireImageModel(2);
         ASSERT_TRUE(image2.gp().hssvdBasisObservationCountForTesting() > 0);
@@ -737,7 +749,10 @@ TEST(GPNEBTest, HssvdImageLeaseReusesMaterializedLocalBasis)
         ASSERT_TRUE(image1.gp().hssvdBasisObservationCountForTesting() > 0);
     }
 
+    EXPECT_EQ(image1_gp->fullDataRebuildsForTesting(), 0U);
+    EXPECT_EQ(image2_gp->fullDataRebuildsForTesting(), 0U);
     EXPECT_EQ(image1_gp->hssvdFullFactorizationsForTesting(), 0U);
+    EXPECT_EQ(image2_gp->hssvdFullFactorizationsForTesting(), 0U);
 }
 
 TEST(GPNEBTest, DuplicateDirectRowsDoNotMakeImageLocalEligible)
