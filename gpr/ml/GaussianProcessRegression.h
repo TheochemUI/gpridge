@@ -524,6 +524,15 @@ public:
             H_inverse.rows() > 0 && H_inverse.rows() == H_inverse.cols() &&
             H_inverse.allFinite();
     }
+    void setObjectiveStationarityBbInverseScaleForTesting(
+        Eigen::Index dimension, double inverse_scale)
+    {
+        objective_stationarity_bb_dimension_ = dimension;
+        objective_stationarity_bb_inverse_scale_ = inverse_scale;
+        objective_stationarity_bb_valid_ =
+            dimension > 0 && inverse_scale > 0.0 &&
+            std::isfinite(inverse_scale);
+    }
     void setSliceLaplaceHessianCholForTesting(const Eigen::MatrixXd& U);
 
     void setUseTrainingGeometryHandle(bool use) noexcept
@@ -1768,6 +1777,11 @@ private:
     bool objective_stationarity_hessian_valid_ = false;
     Eigen::MatrixXd objective_stationarity_inverse_hessian_;
     bool objective_stationarity_inverse_hessian_valid_ = false;
+    Eigen::VectorXd objective_stationarity_bb_theta_;
+    Eigen::VectorXd objective_stationarity_bb_gradient_;
+    Eigen::Index objective_stationarity_bb_dimension_ = 0;
+    double objective_stationarity_bb_inverse_scale_ = 0.0;
+    bool objective_stationarity_bb_valid_ = false;
     int scalapack_block_size_ = 0;
     int scalapack_nprow_ = 0;
     std::string cutlass_plugin_path_;
@@ -1804,6 +1818,9 @@ private:
         const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
         const Eigen::VectorXd& opt_y,
         const Eigen::VectorXd& theta_reference);
+    void cacheObjectiveStationarityBbSecant(
+        const Eigen::VectorXd& theta_reference,
+        const Eigen::VectorXd& gradient_at_theta);
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
