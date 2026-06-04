@@ -54,6 +54,13 @@ mkdir -p "$REPO/build"
     printf '    printf "Outer relaxation iteration: 13\\n"\n'
     printf '    sleep 60\n'
     printf '    ;;\n'
+    printf '  finaloverparity)\n'
+    printf '    sleep 1\n'
+    printf '    printf "Elapsed time: 1.75s\\n"\n'
+    printf '    printf "Accurate potential: 1.50s across 28 calls\\n"\n'
+    printf '    printf "total number of image evaluations: 28\\n"\n'
+    printf '    printf "Outer relaxation iteration: 13\\n"\n'
+    printf '    ;;\n'
     printf '  sleep)\n'
     printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
     printf '    sleep 60\n'
@@ -71,6 +78,7 @@ mkdir -p "$REPO/build"
     printf 'esac\n'
 } > "$REPO/build/gprn"
 chmod +x "$REPO/build/gprn"
+cp "$REPO/build/gprn" "$REPO/build/gprd"
 
 FAKE_MPI="$TMP/mpirun"
 {
@@ -222,3 +230,28 @@ grep -q '"accurate_calls":27' "$PARITY_JSON"
 grep -q '"outer_iters":13' "$PARITY_JSON"
 grep -q '"parity_reason":".*exceeds max_' "$PARITY_JSON"
 grep -q 'parity guard:' "$PARITY_LOG"
+
+FINAL_PARITY_LOG="$TMP/final-parity.log"
+FINAL_PARITY_JSON="$TMP/final-parity.json"
+FAKE_RUN_MODE=finaloverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=2 "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprd \
+    --ranks 1 \
+    --system d016 \
+    --cfg map_lbfgs_hssvd_rrr_preemd \
+    --trial 1 \
+    --log "$FINAL_PARITY_LOG" \
+    --json "$FINAL_PARITY_JSON" \
+    --sys-args "--pos p --orient o --config c" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode map_lbfgs" \
+    --max-evals 25 \
+    --max-accurate-calls 26 \
+    --max-outer-iters 12
+grep -q '"rc":125' "$FINAL_PARITY_JSON"
+grep -q '"evals":28' "$FINAL_PARITY_JSON"
+grep -q '"accurate_calls":28' "$FINAL_PARITY_JSON"
+grep -q '"outer_iters":13' "$FINAL_PARITY_JSON"
+grep -q '"parity_reason":".*exceeds max_' "$FINAL_PARITY_JSON"
+grep -q 'parity guard:' "$FINAL_PARITY_LOG"
