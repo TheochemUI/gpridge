@@ -193,6 +193,23 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                    gpr::LBFGSInfo& rotinfo, gpr::Coord& orient_new,
                    double& Curv, gpr::Observation& image1)
 {
+    auto image1_evaluator = [&](gpr::Observation& candidate) {
+        calculatePotential(potential, gpr_model, candidate);
+        return candidate.G.rows() == 1 && candidate.G.cols() == G01.cols() &&
+               candidate.G.allFinite() && candidate.E.rows() >= 1 &&
+               candidate.E.cols() >= 1 && candidate.E.allFinite();
+    };
+    (void)rotateWithImage1Evaluator(R, orient, G01, T_anglerot, estim_Curv,
+                                    image1_evaluator, rotinfo, orient_new,
+                                    Curv, image1);
+}
+
+Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
+    const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
+    const double T_anglerot, const bool estim_Curv,
+    const Image1Evaluator& image1_evaluator, gpr::LBFGSInfo& rotinfo,
+    gpr::Coord& orient_new, double& Curv, gpr::Observation& image1)
+{
     gpr::Index_t m = rotinfo.deltaOrient.rows();
     gpr::Coord F_rot;
     gpr::optim::LBFGS lbfgs;
@@ -209,10 +226,13 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
     // esp. without rotation removal..
     lbfgs.execute(F_rot, rotinfo, r);
 
-    optimizeRotationAngle(R, orient, G01, potential, T_anglerot, estim_Curv,
-                          false, r, F_rot, gpr_model, orient_new, Curv, image1);
+    const RotationStepResult result = optimizeRotationAngle(
+        R, orient, G01, T_anglerot, estim_Curv, false, r, F_rot,
+        image1_evaluator, orient_new, Curv, image1);
 
-    updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
+    if (result != RotationStepResult::EvaluationFailed)
+        updateLBFGSInfoStructRot(image1, orient, orient_new, F_rot, rotinfo);
+    return result;
 }
 
 void Dimer::updateLBFGSInfoStructRot(const gpr::Observation& observation,
@@ -262,11 +282,11 @@ void Dimer::updateLBFGSInfoStructTrans(
     }
 }
 
-void Dimer::optimizeRotationAngle(
+Dimer::RotationStepResult Dimer::optimizeRotationAngle(
     const gpr::Coord& R, const gpr::Coord& orient, const gpr::Coord& G01,
-    const uint8_t potential, const double T_anglerot, const bool estim_Curv,
-    const bool estim_G1, const Eigen::VectorXd& r, const gpr::Coord& F_rot,
-    gpr::GaussianProcessRegression* gpr_model, gpr::Coord& orient_new,
+    const double T_anglerot, const bool estim_Curv, const bool estim_G1,
+    const Eigen::VectorXd& r, const gpr::Coord& F_rot,
+    const Image1Evaluator& image1_evaluator, gpr::Coord& orient_new,
     double& Curv, gpr::Observation& image1)
 {
     gpr::Coord F_rot_oriented;
@@ -294,6 +314,7 @@ void Dimer::optimizeRotationAngle(
         image1.G.resize(0, 0);
         log_man << "Dimer rotation converged (omega < T_anglerot); "
                 << "skipping image-1 update\n";
+        return RotationStepResult::Converged;
     } else {
         gpr::Coord orient_rot;
         gpr::Coord orient_est;
@@ -314,7 +335,16 @@ void Dimer::optimizeRotationAngle(
         // New location of image 1
         image1.R = R + orient_est * dimer_sep;
 
-        calculatePotential(potential, gpr_model, image1);
+        if (!image1_evaluator(image1) || image1.G.rows() != 1 ||
+            image1.G.cols() != G01.cols() || !image1.G.allFinite()) {
+            orient_new = orient;
+            orient_rot_new.setConstant(0.);
+            Curv = 0.;
+            image1.R.resize(0, 0);
+            image1.E.resize(0, 0);
+            image1.G.resize(0, 0);
+            return RotationStepResult::EvaluationFailed;
+        }
 
         tmp_G = G01;
         for (gpr::Index_t j = 0; j < tmp_G.cols(); ++j)
@@ -354,6 +384,7 @@ void Dimer::optimizeRotationAngle(
         } else {
             G1.resize(0, 0);
         }
+        return RotationStepResult::Updated;
     }
 }
 
