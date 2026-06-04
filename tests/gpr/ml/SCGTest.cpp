@@ -1345,6 +1345,29 @@ TEST_F(SCGTest, mapLbfgsOptimizerModeBuildsFiniteModel)
     }
 }
 
+TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    data.model.setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    data.model.setHyperparameterObjectiveMode(
+        gpr::HyperparameterObjectiveMode::LOO);
+    data.model.setHssvdBackend(true);
+    data.model.setHssvdObjectiveContractions(true);
+    data.model.setScgMaxIterationsForTesting(1);
+    data.model.resetLeaveOneOutObjectiveEvaluationsForTesting();
+
+    data.model.optimize(makeTwoPointObservation(data.x, data.y));
+
+    EXPECT_EQ(data.model.getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::LOO);
+    EXPECT_GT(data.model.leaveOneOutObjectiveEvaluationsForTesting(), 0U);
+    EXPECT_TRUE(data.model.hssvdObjectiveBasisValidForTesting());
+    EXPECT_FALSE(data.model.failedOptim());
+}
+
 void expectInlaOptimizerEscapesTinyHeuristicLengthscaleSeed(
     gpr::GaussianProcessRegression& model, const Eigen::VectorXd& y,
     const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind)
