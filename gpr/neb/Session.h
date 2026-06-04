@@ -672,18 +672,17 @@ struct ActiveLearningSession {
         }
     }
 
-    /// Per-image variance probe with global fallback. Same fallback
-    /// rule as ~predictAtImage~; lives separately because the variance
-    /// path uses ~calculateVarianceDispatched~ rather than the mean
-    /// dispatcher.
+    /// Per-image scalar energy variance probe with global fallback. Same
+    /// fallback rule as ~predictAtImage~; lives separately because variance
+    /// acquisition uses its own dispatcher.
     void varianceAtImage(int i, gpr::Observation& probe)
     {
         if (imageModelEligibleForPrediction(i)) {
             auto model = acquireImageModel(i);
-            model.gp().calculateVarianceDispatched(probe);
+            model.gp().calculateEnergyVarianceDispatched(probe);
         } else {
             auto model = acquireGlobalModel();
-            model.gp().calculateVarianceDispatched(probe);
+            model.gp().calculateEnergyVarianceDispatched(probe);
         }
     }
 

@@ -621,6 +621,18 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     }
 }
 
+void GaussianProcessRegression::calculateEnergyVarianceDispatched(
+    Observation& image1)
+{
+    if (use_hssvd_backend_ && hssvd_basis_valid_ &&
+        (hssvd_dual_kernel_ || hssvd_basis_.hasCrossCovariance()) &&
+        hssvd_basis_.rank() > 0) {
+        calculateEnergyVarianceHssvd(image1);
+        return;
+    }
+    calculateVarianceDispatched(image1);
+}
+
 void GaussianProcessRegression::setHierarchicalPrior(
     const Eigen::VectorXd& mu_log, double s2_log)
 {

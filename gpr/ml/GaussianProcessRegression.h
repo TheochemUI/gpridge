@@ -1046,9 +1046,14 @@ public:
     void calculateVarianceLaplace(Observation& image1);
 
     /// Dispatched variance: calculateVariance (MAP) or
-    /// calculateVarianceLaplace based on uncertainty_mode_. GPNEB and
-    /// AcquisitionStrategy consumers call this to respect the CLI flag.
+    /// calculateVarianceLaplace based on uncertainty_mode_. Dimer certificate
+    /// consumers call this when both energy and force variance are required.
     void calculateVarianceDispatched(Observation& image1);
+
+    /// Dispatched scalar energy variance. HS-SVD callers use the energy-channel
+    /// Schur complement only, avoiding gradient variance assembly for NEB
+    /// acquisition and convergence scoring.
+    void calculateEnergyVarianceDispatched(Observation& image1);
 
     /// Stable-basis posterior energy variance, consistent with the HS-SVD
     /// mean. var(x*) = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k* via the eigen-form;
@@ -1979,6 +1984,8 @@ private:
     void refreshHssvdDualForceJacobianWeights();
     [[nodiscard]] bool assembleHssvdDualEnergyCrossCovariance(
         const EigenMatrix& positions, EigenMatrix& Kstar) const;
+    void calculateEnergyVarianceHssvd(Observation& image1);
+    void calculateEnergyVarianceHssvdDual(Observation& image1);
     void calculateVarianceHssvdDual(Observation& image1);
     bool refreshFullDataPosteriorHssvd();
     bool calculateChainPosteriorCovarianceHssvd(const EigenMatrix& positions,
