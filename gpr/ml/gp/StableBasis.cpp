@@ -146,19 +146,18 @@ public:
     }
 
 private:
-    bool run(const Eigen::MatrixXd& sym, char range, double vl, double vu,
-             int il, int iu, Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
+    bool run(Eigen::MatrixXd a, char range, double vl, double vu, int il,
+             int iu, Eigen::VectorXd& evals, Eigen::MatrixXd& evecs,
              int& m) const
     {
         if (!available()) return false;
-        if (sym.rows() != sym.cols()) return false;
-        if (sym.rows() >
+        if (a.rows() != a.cols()) return false;
+        if (a.rows() >
             static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
             return false;
-        Eigen::MatrixXd a = sym;
         const char jobz = 'V';
         const char uplo = 'L';
-        const int n = static_cast<int>(sym.rows());
+        const int n = static_cast<int>(a.rows());
         const int lda = std::max(1, n);
         const double abstol = 0.0;
         const int ldz = std::max(1, n);
@@ -180,7 +179,6 @@ private:
         liwork = std::max(1, iwork_query);
         std::vector<double> work(static_cast<std::size_t>(lwork));
         std::vector<int> iwork(static_cast<std::size_t>(liwork));
-        a = sym;
         info = 0;
         m = 0;
         dsyevr_(&jobz, &range, &uplo, &n, a.data(), &lda, &vl, &vu, &il, &iu,
