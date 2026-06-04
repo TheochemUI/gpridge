@@ -384,6 +384,43 @@ std::size_t AtomicDimerTest::performPureWithCertifiedApproxHssvdHvpDeltaForTest(
 }
 
 std::pair<std::size_t, std::size_t>
+AtomicDimerTest::performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    dimer.setProfilePhaseTiming(true);
+    gpr::Observation middle_point;
+    middle_point.R = R;
+
+    gpr::Observation approx_obs;
+    approx_obs.R = R;
+    gpr::Coord image1;
+    dimer.updateLocation(orient, R, image1);
+    gpr::field::appendRows(approx_obs.R, image1);
+    dimer.calculateApproximatePotential(approx_obs);
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = R.cols();
+    rot_info.num_lbfgs_iter = R.cols();
+    gpr::LBFGSInfo trans_info;
+    trans_info.clear();
+    trans_info.num_cg_iter = R.cols();
+    trans_info.num_lbfgs_iter = R.cols();
+
+    auto* gp = dimer.getGPRModel();
+    const auto potential_before =
+        static_cast<std::size_t>(gp->getNumberOfPotentialCalls());
+    const auto hvp_before = gp->getHssvdHessianVectorCallsForTesting();
+    gpr::Coord R_new;
+    (void)dimer.performRotationAndTranslationPure(
+        middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+    const auto potential_after =
+        static_cast<std::size_t>(gp->getNumberOfPotentialCalls());
+    const auto hvp_after = gp->getHssvdHessianVectorCallsForTesting();
+    return {potential_after - potential_before, hvp_after - hvp_before};
+}
+
+std::pair<std::size_t, std::size_t>
 AtomicDimerTest::performPureWithApproxOrientCallDeltasForTest(
     const gpr::Coord& R, const gpr::Coord& approx_orient, gpr::Coord& orient)
 {
@@ -424,6 +461,11 @@ AtomicDimerTest::performPureWithApproxOrientCallDeltasForTest(
 void AtomicDimerTest::setGPRRotationToleranceForTest(double angle)
 {
     dimer.stop_citeria_gpr.angle_rotation = angle;
+}
+
+void AtomicDimerTest::setGPRRotationIterationsForTest(gpr::Index_t iterations)
+{
+    dimer.max_iter_relax_rot.inner = iterations;
 }
 
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
@@ -1601,6 +1643,55 @@ TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
                                                        orient);
 
     EXPECT_EQ(extra_predict_calls, 1u);
+}
+
+TEST_F(AtomicDimerTest, PureStepUsesHssvdHvpForTrialRotationImage)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    auto* gp = dimer.getGPRModel();
+    gp->setHssvdBackend(true);
+    gp->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    setGPRRotationToleranceForTest(0.01);
+    setGPRRotationIterationsForTest(1);
+
+    gpr::Coord seed(1, 9);
+    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
+    seed.normalize();
+    gpr::Coord orient = estimateLowestModeFromGP(reference, seed);
+    ASSERT_EQ(orient.rows(), 1);
+    ASSERT_EQ(orient.cols(), reference.cols());
+    ASSERT_TRUE(orient.allFinite());
+
+    gp->resetHssvdHessianVectorCallsForTesting();
+    const auto [potential_delta, hvp_delta] =
+        performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
+            reference, orient);
+
+    EXPECT_EQ(potential_delta, 1u);
+    EXPECT_GT(hvp_delta, 0u);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
