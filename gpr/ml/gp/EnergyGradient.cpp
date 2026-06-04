@@ -709,16 +709,22 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
 
         Eigen::VectorXd sandwich_diag;
         if (rank > 0) {
-            const EigenMatrix dK_Qshrink = dK * Qshrink;
-            const Eigen::VectorXd diag_projected =
-                (Q.array() * dK_Qshrink.array()).rowwise().sum().matrix();
+            const EigenMatrix dK_transpose_Qshrink = dK.transpose() * Qshrink;
+            const Eigen::VectorXd diag_left_projected =
+                (Q.array() * dK_transpose_Qshrink.array())
+                    .rowwise()
+                    .sum()
+                    .matrix();
+            const EigenMatrix dK_Q = dK * Q;
+            const Eigen::VectorXd diag_right_projected =
+                (Qshrink.array() * dK_Q.array()).rowwise().sum().matrix();
             const EigenMatrix middle = Qshrink.transpose() * dK * Q;
             const EigenMatrix projected = Q * middle;
             const Eigen::VectorXd diag_projected_twice =
                 (projected.array() * Qshrink.array()).rowwise().sum().matrix();
             sandwich_diag =
                 inv_noise * inv_noise *
-                (dK.diagonal() - 2.0 * diag_projected +
+                (dK.diagonal() - diag_left_projected - diag_right_projected +
                  diag_projected_twice);
         } else {
             sandwich_diag = inv_noise * inv_noise * dK.diagonal();
