@@ -1305,19 +1305,27 @@ void GaussianProcessRegression::calculateVarianceHssvdDual(Observation& image1)
     evaluateCovarianceMatrix(R_matrix, R_q, R_indices, R_q_ind, Kstar,
                              /*serial_per_rank=*/true);
 
-    EigenMatrix Kqq;
-    evaluateTrainingCovarianceMatrix(R_q, R_q_ind, Kqq,
-                                     /*serial_per_rank=*/true);
-    if (lik_gaussian != nullptr && Kqq.rows() == Kqq.cols())
-        Kqq.diagonal().array() -= lik_gaussian->getSigma2();
+    const double prior_energy_diag =
+        (const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0) +
+        (sexpat_cov_func ? sexpat_cov_func->getMagnSigma2() : 0.0);
 
     const double total_sigma2 =
         (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
+    Eigen::VectorXd projected_quadratic =
+        hssvd_basis_.noisySelfQuadratic(Kstar, total_sigma2);
+    if (projected_quadratic.size() != N_im ||
+        !projected_quadratic.allFinite()) {
+        projected_quadratic.resize(N_im);
+        for (Eigen::Index i = 0; i < N_im; ++i) {
+            const Eigen::VectorXd ks = Kstar.col(i);
+            projected_quadratic(i) =
+                ks.dot(hssvd_basis_.solveNoisy(ks, total_sigma2));
+        }
+    }
+
     image1.E.resize(1, N_im);
     for (Eigen::Index i = 0; i < N_im; ++i) {
-        const Eigen::VectorXd ks = Kstar.col(i);
-        const Eigen::VectorXd sol = hssvd_basis_.solveNoisy(ks, total_sigma2);
-        const double var = Kqq(i, i) - ks.dot(sol);
+        const double var = prior_energy_diag - projected_quadratic(i);
         image1.E(0, i) = std::max(0.0, y_scale_ * y_scale_ * var);
     }
     image1.G.resize(N_im, D);

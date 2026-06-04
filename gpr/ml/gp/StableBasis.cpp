@@ -1768,6 +1768,29 @@ Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
            (1.0 / sigma2) * (y - Psi_ * p);
 }
 
+Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
+                                                  double sigma2) const
+{
+    if (rhs.rows() != Psi_.rows() || Psi_.cols() != Sr_.size() ||
+        !(sigma2 > 0.0)) {
+        return Eigen::VectorXd();
+    }
+    if (rhs.cols() == 0) return Eigen::VectorXd();
+
+    const Eigen::MatrixXd z = Psi_.transpose() * rhs;
+    const Eigen::ArrayXd inv_projected =
+        (Sr_.array().square() + sigma2).inverse();
+    Eigen::VectorXd quad(rhs.cols());
+    for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
+        const double projected =
+            (z.col(j).array().square() * inv_projected).sum();
+        const double rhs_norm2 = rhs.col(j).squaredNorm();
+        const double z_norm2 = z.col(j).squaredNorm();
+        quad(j) = projected + (rhs_norm2 - z_norm2) / sigma2;
+    }
+    return quad;
+}
+
 double StableBasisND::logDetNoisy(double sigma2) const
 {
     // eigenvalues of K+sigma2 I: S_i^2+sigma2 (i<rank), sigma2 (the rest).
