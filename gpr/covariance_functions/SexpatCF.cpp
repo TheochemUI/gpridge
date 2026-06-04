@@ -174,24 +174,12 @@ inline void compute_kernel_prefactors(const FieldMatrixd& K,
     k2 = (k1.array().square() + 2.0 * s2_term.array()).matrix();
 }
 
-[[nodiscard]] bool evaluate_kernel_from_dist_pt(
-    SexpatCF& cov_func, const std::vector<FieldMatrixd>& dist_pt,
-    FieldMatrixd& K)
+inline FieldMatrixd evaluate_kernel_matrix(const SexpatCF& cov_func,
+                                           const Coord& x1, Coord& x2)
 {
-    K.resize(0, 0);
-    if (dist_pt.empty()) return false;
-
-    const Eigen::Index rows = dist_pt[0].rows();
-    const Eigen::Index cols = dist_pt[0].cols();
-    FieldMatrixd dist_neg = FieldMatrixd::Zero(rows, cols);
-    for (const auto& dist: dist_pt) {
-        if (dist.rows() != rows || dist.cols() != cols) return false;
-        dist_neg.noalias() += dist;
-    }
-
-    K = (cov_func.getMagnSigma2() * (0.5 * dist_neg.array()).exp()).matrix();
-    K = (K.array().abs() > DBL_EPSILON).select(K, 0.0);
-    return true;
+    FieldMatrixd K;
+    const_cast<SexpatCF&>(cov_func).calculateCovarianceMatrix(x1, x2, K);
+    return K;
 }
 
 }  // namespace
@@ -1621,11 +1609,9 @@ void SexpatCF::calculateDirectionalCovarianceMatrix(
     second.resize(0, 0);
     if (lengthScale.size() == 0) return;
 
-    if (x2.size() == 0) x2 = x1;
+    FieldMatrixd K = evaluate_kernel_matrix(*this, x1, x2);
     std::vector<FieldMatrixd> dist_pt;
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
-    FieldMatrixd K;
-    if (!evaluate_kernel_from_dist_pt(*this, dist_pt, K)) return;
 
     const auto dirs = unpack_direction(*this, direction);
     FieldMatrixd k1, k2;
@@ -1658,8 +1644,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
 
     std::vector<FieldMatrixd> dist_pt;
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
-    FieldMatrixd K;
-    if (!evaluate_kernel_from_dist_pt(*this, dist_pt, K)) return;
+    FieldMatrixd K = evaluate_kernel_matrix(*this, x1, x2);
 
     const auto dirs = unpack_direction(*this, direction);
     FieldMatrixd k1, k2;
@@ -1710,8 +1695,7 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2(
 
     std::vector<FieldMatrixd> dist_pt;
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
-    FieldMatrixd K;
-    if (!evaluate_kernel_from_dist_pt(*this, dist_pt, K)) return;
+    FieldMatrixd K = evaluate_kernel_matrix(*this, x1, x2);
 
     const auto dirs = unpack_direction(*this, direction);
     FieldMatrixd k1, k2;
