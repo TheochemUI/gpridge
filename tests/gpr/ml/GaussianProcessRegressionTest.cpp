@@ -1557,8 +1557,11 @@ TEST_F(GaussianProcessRegressionTest,
         std::max(1.0, reference_gradient.cwiseAbs().maxCoeff());
     EXPECT_LE(std::fabs(hssvd.energy - reference_energy),
               1.0e-6 * energy_scale);
-    EXPECT_LE((hssvd.gradient - reference_gradient).cwiseAbs().maxCoeff(),
-              1.0e-6 * gradient_scale);
+    const Eigen::VectorXd gradient_diff = hssvd.gradient - reference_gradient;
+    EXPECT_LE(gradient_diff.cwiseAbs().maxCoeff(), 1.0e-6 * gradient_scale)
+        << "hssvd=" << hssvd.gradient.transpose()
+        << " reference=" << reference_gradient.transpose()
+        << " diff=" << gradient_diff.transpose();
 }
 
 // The Hutchinson stochastic-trace estimator (GPR_HUTCH_PROBES=m) must
