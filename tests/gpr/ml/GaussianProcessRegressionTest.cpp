@@ -1160,6 +1160,78 @@ TEST_F(GaussianProcessRegressionTest,
               1.0e4 * DBL_EPSILON * scale);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       HssvdDualTrainingKernelMatchesFourAtomDenseAssembly)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R(3, 12);
+    R << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.1, 1.1, 0.2, 0.2, 0.0, 1.3,
+        0.03, -0.02, 0.01, 1.17, 0.14, -0.01, 0.14, 1.07, 0.22, 0.16,
+        0.03, 1.28, -0.02, 0.04, -0.03, 1.24, 0.08, 0.03, 0.06, 1.16,
+        0.18, 0.23, -0.04, 1.35;
+
+    gpr::AtomsConfiguration four_atom_conf;
+    four_atom_conf.atoms_mov.positions = R.topRows(1);
+    four_atom_conf.atoms_mov.type.resize(1, 4);
+    four_atom_conf.atoms_mov.type.setZero();
+    four_atom_conf.atoms_froz_active.positions.resize(0, 0);
+    four_atom_conf.atoms_froz_active.type.resize(0, 0);
+    four_atom_conf.pairtype.resize(1, 1);
+    four_atom_conf.pairtype(0, 0) = 0;
+    four_atom_conf.n_pt = 1;
+
+    this->initialize(params, four_atom_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+#ifdef GPR_LINALG_SCALAPACK
+    this->setScalapackBlockSize(13);
+    this->setScalapackNprow(1);
+#endif
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(0.5);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 1);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) = 0.73;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(2.5e-4);
+    this->getSexpAtCovarianceFunction().setConfInfo(four_atom_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R;
+    observation_all.E.resize(1, 3);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 1.0e-4;
+    observation_all.E(0, 2) = -2.0e-4;
+    observation_all.G.resize(3, R.cols());
+    for (Eigen::Index i = 0; i < observation_all.G.rows(); ++i) {
+        for (Eigen::Index j = 0; j < observation_all.G.cols(); ++j) {
+            observation_all.G(i, j) =
+                1.0e-3 * std::sin(static_cast<double>((i + 1) * (j + 2)));
+        }
+    }
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    gpr::EigenMatrix fast;
+    ASSERT_TRUE(this->assembleHssvdDualTrainingKernelForTesting(fast));
+
+    gpr::EigenMatrix dense;
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           dense,
+                                           /*serial_per_rank=*/true);
+    dense.diagonal().array() -= this->getLikGaussian().getSigma2();
+
+    ASSERT_EQ(fast.rows(), dense.rows());
+    ASSERT_EQ(fast.cols(), dense.cols());
+    const double scale = std::max(1.0, dense.cwiseAbs().maxCoeff());
+    EXPECT_LE((fast - dense).cwiseAbs().maxCoeff(),
+              1.0e4 * DBL_EPSILON * scale);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        ScalapackSettersConfigureDistributedState)
