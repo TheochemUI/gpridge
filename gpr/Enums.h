@@ -50,6 +50,7 @@ enum class ConvergenceNormType { L2_NORM, LINF_NORM, MAX_FORCE_ON_ATOM };
 namespace gpr {
 
 enum class HyperparameterOptimizationMode { SCG, INLA, MAP_LBFGS };
+enum class HyperparameterObjectiveMode { NLML, LOO };
 
 }  // namespace gpr
 
