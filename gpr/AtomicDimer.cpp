@@ -514,17 +514,26 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
             if (dx.size() != middle_point.R.cols() || !dx.allFinite())
                 return false;
 
-            Eigen::VectorXd hv;
-            if (!apply_hssvd_hvp(dx, hv) ||
-                hv.size() != middle_point.R.cols() || !hv.allFinite())
+            Eigen::VectorXd hv_midpoint;
+            if (!apply_hssvd_hvp(dx, hv_midpoint) ||
+                hv_midpoint.size() != middle_point.R.cols() ||
+                !hv_midpoint.allFinite())
+                return false;
+            Eigen::VectorXd hv_candidate;
+            if (!gpr_model->calculateMeanHessianVectorHssvd(candidate.R, dx,
+                                                            hv_candidate) ||
+                hv_candidate.size() != middle_point.R.cols() ||
+                !hv_candidate.allFinite())
                 return false;
 
             const Eigen::VectorXd g0 = approx_obs.G.row(0).transpose();
+            const Eigen::VectorXd secant_hv = 0.5 * (hv_midpoint +
+                                                     hv_candidate);
             candidate.G.resize(1, middle_point.R.cols());
-            candidate.G.row(0) = (g0 + hv).transpose();
+            candidate.G.row(0) = (g0 + secant_hv).transpose();
             candidate.E.resize(1, 1);
             candidate.E(0, 0) = approx_obs.E(0, 0) + g0.dot(dx) +
-                                0.5 * dx.dot(hv);
+                                0.5 * dx.dot(secant_hv);
             return candidate.G.allFinite() && candidate.E.allFinite();
         };
 
