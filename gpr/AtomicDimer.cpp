@@ -1216,8 +1216,14 @@ double AtomicDimer::performRotationAndTranslationPure(
                 calculateApproximatePotential(approx_obs);
             }
             log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
-            rotation_converged = isApproximateRotationalConvergenceReached(
-                orient, approx_obs, stop_citeria_gpr.angle_rotation);
+            const bool have_hssvd_rotation_stencil =
+                approx_obs.R.rows() >= 2 && approx_obs.G.rows() >= 2 &&
+                approx_obs.E.rows() >= 1 && approx_obs.E.cols() >= 2 &&
+                approx_obs.R.cols() == middle_point.R.cols() &&
+                approx_obs.G.cols() == middle_point.R.cols() &&
+                approx_obs.R.allFinite() && approx_obs.G.allFinite() &&
+                approx_obs.E.allFinite();
+            rotation_converged = have_hssvd_rotation_stencil;
             rotation_state_ready = true;
         }
     }
