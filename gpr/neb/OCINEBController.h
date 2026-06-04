@@ -73,6 +73,10 @@ namespace detail {
                                               double mmf_force,
                                               double baseline_threshold);
 
+[[nodiscard]] double rejectedMmfBackoffThreshold(double current_force,
+                                                 double force_tolerance,
+                                                 double baseline_threshold);
+
 }  // namespace detail
 
 /// OCINEB controller config. All fields match the eOn
@@ -281,7 +285,7 @@ private:
     Eigen::VectorXd cached_mode_;
 
     void updateThresholdSuccess(double convForce, double newForce);
-    void updateThresholdBackoff(double alignment);
+    void updateThresholdBackoff(double convForce);
 };
 
 /// OCINEB result: NEB summary + dimer accounting + final CI
