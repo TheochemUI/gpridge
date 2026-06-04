@@ -71,6 +71,10 @@ namespace detail {
                                            double max_displacement,
                                            double acceptance_force_threshold);
 
+[[nodiscard]] bool shouldRetainMmfObservation(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
+    const gpr::AtomsConfiguration& atoms_config, double max_displacement);
+
 [[nodiscard]] double successThresholdAfterMmf(double handoff_force,
                                               double mmf_force,
                                               double baseline_threshold);
