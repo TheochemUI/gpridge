@@ -720,6 +720,7 @@ TEST(GPNEBTest, HssvdImageLeaseReusesMaterializedLocalBasis)
         }
     }
 
+    session.refitGP(true);
     session.refitImageGP(1);
     gpr::GaussianProcessRegression* image1_gp =
         session.image_models[1].gp();
