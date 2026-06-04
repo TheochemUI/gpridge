@@ -64,6 +64,21 @@ struct TrainingGeometryObjective {
         return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
     }
 
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            return false;
+        }
+        gradient.resize(w.size());
+        gp.evaluateGradientWithGeometry(x, x_ind, y, gradient, &geometry);
+        return gradient.size() == w.size() && gradient.allFinite();
+    }
+
     bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
                                       const EigenMatrix& x,
                                       const Eigen::VectorXd& y,
