@@ -69,6 +69,10 @@ namespace detail {
                                            double max_displacement,
                                            double acceptance_force_threshold);
 
+[[nodiscard]] double successThresholdAfterMmf(double handoff_force,
+                                              double mmf_force,
+                                              double baseline_threshold);
+
 }  // namespace detail
 
 /// OCINEB controller config. All fields match the eOn
