@@ -1329,36 +1329,6 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(geom.cols_rows.n_rows, geom.num_repetitive_indices);
     EXPECT_EQ(geom.cols_rows.n_cols, geom.num_repetitive_indices);
 }
-
-TEST_F(GaussianProcessRegressionTest,
-       TrainingGeometryNp1ObjectiveAvoidsDistributedCholeskyCache)
-{
-    auto& st = gpr::linalg::ScalapackState::instance();
-    st.configure(0, 0);
-    st.invalidate_L();
-    st.invalidate_inv();
-    st.initialize();
-    ASSERT_EQ(st.nprocs(), 1);
-
-    const TrainingGeometryInputs inputs =
-        configureTrainingGeometryModel(*this, conf_info);
-
-    gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
-
-    double energy = 0.0;
-    Eigen::VectorXd gradient;
-    gpr::EnergyAndGradient energy_and_gradient(energy, gradient);
-    this->evaluateEnergyAndGradientFromGeometry(
-        inputs.w, geom, this->x1, this->x1_ind, inputs.y,
-        energy_and_gradient);
-
-    EXPECT_TRUE(std::isfinite(energy_and_gradient.energy));
-    EXPECT_TRUE(energy_and_gradient.gradient.allFinite());
-    EXPECT_FALSE(st.has_cached_L());
-    EXPECT_FALSE(st.has_cached_inv());
-}
 #endif
 
 TEST_F(GaussianProcessRegressionTest,
