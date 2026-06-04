@@ -65,6 +65,10 @@ public:
     void setGPRRotationToleranceForTest(double angle);
     void setGPRRotationIterationsForTest(gpr::Index_t iterations);
     void setDimerForceToleranceForTest(double force);
+    bool computeImspeAdmissionScoreForTest(const gpr::Coord& R_query,
+                                           double& score,
+                                           double& relative_gain,
+                                           bool allow_hssvd_local = true);
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
     void setObservedDataForOptimizationTest(

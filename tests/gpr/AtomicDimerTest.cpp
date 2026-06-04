@@ -500,6 +500,14 @@ void AtomicDimerTest::setDimerForceToleranceForTest(double force)
     dimer.stop_citeria_dimer.force = force;
 }
 
+bool AtomicDimerTest::computeImspeAdmissionScoreForTest(
+    const gpr::Coord& R_query, double& score, double& relative_gain,
+    const bool allow_hssvd_local)
+{
+    return dimer.computeImspeAdmissionScore(R_query, score, relative_gain,
+                                            allow_hssvd_local);
+}
+
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     gpr::Index_t consecutive_probes, double alignment_abort_tol)
 {
@@ -968,6 +976,81 @@ TEST_F(AtomicDimerTest, VarianceGateSkipsWhenEnergyAndForceAreCertified)
     dimer.setVarianceAcceptTau(varianceThresholdAbove(energy_var));
     EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);
+    EXPECT_GT(probe.E.size(), 0);
+    EXPECT_GT(probe.G.size(), 0);
+}
+
+TEST_F(AtomicDimerTest, ImspeAdmissionScoresDimerStencilWithHistoryDisabled)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Coord probe(1, 6);
+    probe.setZero();
+    probe(0, 5) = 3.5001;
+
+    double score = 0.0;
+    double relative_gain = 0.0;
+    EXPECT_TRUE(computeImspeAdmissionScoreForTest(probe, score,
+                                                  relative_gain, true));
+    EXPECT_TRUE(std::isfinite(score));
+    EXPECT_GE(score, 0.0);
+    EXPECT_TRUE(std::isfinite(relative_gain));
+    EXPECT_GE(relative_gain, 0.0);
+}
+
+TEST_F(AtomicDimerTest,
+       EmdNearMidpointOracleSkipsNewBestWhenDimerStencilImspeIsBelowNoise)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    cfg.pre_oracle_emd_near_skip = true;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E.setZero();
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.01;
+    probe.G(0, 5) = -0.01;
+
+    double score = 0.0;
+    double relative_gain = 0.0;
+    ASSERT_TRUE(computeImspeAdmissionScoreForTest(probe.R, score,
+                                                  relative_gain, true));
+    dimer.getGPRModel()->getLikGaussian().setSigma2(
+        std::nextafter(std::max(score, 0.0),
+                       std::numeric_limits<double>::infinity()));
+    ASSERT_TRUE(computeImspeAdmissionScoreForTest(probe.R, score,
+                                                  relative_gain, true));
+    ASSERT_LE(score, dimer.getGPRModel()->getLikGaussian().getSigma2());
+
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
     EXPECT_GT(probe.E.size(), 0);
     EXPECT_GT(probe.G.size(), 0);
 }
