@@ -402,6 +402,7 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     cfg.gp_setup = session.gp_setup;
     cfg.hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    cfg.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;
     cfg.uncertainty_mode = gpr::UncertaintyMode::MAP;
     cfg.use_hssvd_solver = true;
     cfg.hssvd_dual_lapack_rrr = true;
@@ -426,6 +427,8 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     EXPECT_TRUE(session.gp.getDisableOutputNormalization());
     EXPECT_EQ(session.gp.getHyperparameterOptimizationMode(),
               gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    EXPECT_EQ(session.gp.getHyperparameterObjectiveMode(),
+              gpr::HyperparameterObjectiveMode::LOO);
     EXPECT_EQ(session.gp.getWarmStartMaxIterations(), 1);
 
     for (const auto& model: session.image_models) {
@@ -438,6 +441,8 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
         EXPECT_TRUE(model.gp()->getDisableOutputNormalization());
         EXPECT_EQ(model.gp()->getHyperparameterOptimizationMode(),
                   gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+        EXPECT_EQ(model.gp()->getHyperparameterObjectiveMode(),
+                  gpr::HyperparameterObjectiveMode::LOO);
         EXPECT_EQ(model.gp()->getWarmStartMaxIterations(), 1);
     }
 }
