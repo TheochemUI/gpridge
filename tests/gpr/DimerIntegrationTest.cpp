@@ -406,13 +406,11 @@ TEST_F(DimerIntegrationTest, VarianceGate_Disabled_NoSkips)
            "accurate evaluations.";
 }
 
-TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
+TEST_F(DimerIntegrationTest, VarianceGate_LargeEnergyTauNeedsForceCertificate)
 {
-    // With tau set to a value far larger than any plausible posterior
-    // variance, every gated call site fires as a skip. Verify the skip
-    // counter grows through the dimer run and stays bounded by the
-    // total number of gate invocations (which is <= totalIterations +
-    // initial-rotation image updates).
+    // A permissive energy-variance threshold alone is not sufficient:
+    // the dimer also requires predictive force variance below the force
+    // convergence scale before replacing the oracle with the GP mean.
     auto params = makeParams();
     auto atoms_config = makeConfig();
 
@@ -447,19 +445,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
     atmd::AtomicDimer dimer;
     isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    // Threshold larger than any plausible GP posterior variance (eV^2).
-    // Every variance probe comes in well below this, so every gate
-    // check returns true and the accurate evaluation is skipped.
     dimer.setVarianceAcceptTau(1e30);
     dimer.execute(harmonic_pot);
 
-    // Skip counter must have incremented at least once. Note: the
-    // dimer still makes SOME true potential calls (the initial mid-
-    // point evaluation happens before the gate is active), so
-    // getTotalForceCalls() may be >= 1 even with an aggressive gate.
-    EXPECT_GT(dimer.getVarianceSkippedAccurateCalls(), 0)
-        << "With very large tau the gate must skip at least one "
-           "accurate evaluation.";
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0)
+        << "The full-run gate must keep oracle calls when the force "
+           "variance certificate is not satisfied.";
 }
 
 TEST_F(DimerIntegrationTest, VarianceAcceptTauRelative_DefaultIsZero)
@@ -495,13 +486,11 @@ TEST_F(DimerIntegrationTest, ImspeAdmissionCountersDefaultToZero)
     EXPECT_EQ(dimer.getImspeAdmittedNearDuplicateObservations(), 0);
 }
 
-TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)
+TEST_F(DimerIntegrationTest, VarianceGate_RelativeEnergyTauNeedsForceCertificate)
 {
-    // tau_rel = 1.0 means the gate triggers whenever the posterior
-    // variance is below magnSigma2 itself -- i.e. always (since the
-    // squared-exponential posterior variance is bounded above by
-    // magnSigma2). With no absolute cap set the relative path takes
-    // effect and the skip counter must increment.
+    // The relative energy threshold uses magnSigma2 for scale, but the
+    // same predictive force certificate controls whether the GP mean
+    // may replace a true force call.
     auto params = makeParams();
     auto atoms_config = makeConfig();
 
@@ -536,12 +525,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_RelativeLarge_SkipsMost)
     atmd::AtomicDimer dimer;
     isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    dimer.setVarianceAcceptTauRelative(1.0);  // 100% of magnSigma2
+    dimer.setVarianceAcceptTauRelative(1.0);
     dimer.execute(harmonic_pot);
 
-    EXPECT_GT(dimer.getVarianceSkippedAccurateCalls(), 0)
-        << "Relative gate at 100% of magnSigma2 must skip at least "
-           "one accurate evaluation.";
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0)
+        << "Relative energy acceptance must still require a certified "
+           "predictive force variance.";
 }
 
 TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
