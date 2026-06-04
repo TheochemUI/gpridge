@@ -974,6 +974,12 @@ public:
     {
         return hssvd_basis_valid_ ? hssvd_basis_.conditionNumber() : 0.0;
     }
+    [[nodiscard]] bool hssvdBasisUsedLapackRrrValueRangeForTesting()
+        const noexcept
+    {
+        return hssvd_basis_valid_ &&
+               hssvd_basis_.usedLapackRrrValueRangeForTesting();
+    }
     [[nodiscard]] bool hssvdObjectiveBasisValidForTesting() const noexcept
     {
         return hssvd_objective_basis_valid_;

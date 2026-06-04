@@ -768,6 +768,7 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(this->distributedTrainingCovarianceAssemblyCallsForTesting(), 0U);
     EXPECT_EQ(this->hssvdBasisObservationCountForTesting(), 14);
     EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+    EXPECT_TRUE(this->hssvdBasisUsedLapackRrrValueRangeForTesting());
 
     gpr::Observation query;
     query.R = R2.topRows(1);
