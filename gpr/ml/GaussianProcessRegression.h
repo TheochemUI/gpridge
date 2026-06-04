@@ -589,6 +589,16 @@ public:
     {
         return use_hssvd_backend_;
     }
+    [[nodiscard]] bool hasReusableHssvdPosterior() const noexcept
+    {
+        return use_hssvd_backend_ && hssvd_basis_valid_ &&
+               hssvd_basis_.rank() > 0 &&
+               hssvd_basis_.numObs() == energy_and_gradient.size() &&
+               hssvd_p_.size() == hssvd_basis_.rank() &&
+               (!hssvd_dual_kernel_ ||
+                hssvd_dual_predict_weights_.size() ==
+                    hssvd_basis_.numObs());
+    }
     void setHssvdObjectiveContractions(bool enabled) noexcept
     {
         use_hssvd_objective_contractions_ = enabled;

@@ -530,6 +530,10 @@ struct ActiveLearningSession {
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
         if (model.materializedFor(theta_global)) {
             if (activeModelIs(i)) return;
+            if (local_gp->hasReusableHssvdPosterior()) {
+                markActiveModel(i);
+                return;
+            }
             local_gp->updateModelWithFullData(local_obs);
             markActiveModel(i);
             return;
