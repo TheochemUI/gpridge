@@ -486,6 +486,24 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image)
     return true;
 }
 
+bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
+                              double uncertainty_threshold,
+                              bool has_true_force_eval,
+                              double max_true_force_eval, double conv_tol)
+{
+    if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
+    if (!(std::isfinite(relaxed_gp_force) &&
+          relaxed_gp_force < conv_tol)) {
+        return false;
+    }
+    if (!posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
+        return false;
+    }
+    if (!has_true_force_eval) return true;
+    return std::isfinite(max_true_force_eval) &&
+           max_true_force_eval < conv_tol;
+}
+
 int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
@@ -2728,6 +2746,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // force depends on -- are always confirmed before convergence.
             int n_uneval = 0;
             double max_true_force_eval = 0.0;
+            bool has_true_force_eval = false;
             for (int i = 1; i < n_imgs - 1; ++i) {
                 if (!path.image(i).evaluated) {
                     ++n_uneval;
@@ -2735,6 +2754,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     const double fi = path.nebForce(i).norm();
                     if (std::isfinite(fi) && fi > max_true_force_eval) {
                         max_true_force_eval = fi;
+                    }
+                    if (std::isfinite(fi)) {
+                        has_true_force_eval = true;
                     }
                 }
             }
@@ -2808,15 +2830,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             } else {
                 // Exploring: enter the terminal sweep once the inner
                 // relaxation drove the GP band force below conv_tol
-                // everywhere (MATLAB normF_R < T_MEP). relaxed_gp_force is
-                // the band force BEFORE this round's oracle + retrain, so
-                // the post-retrain jump cannot block the freeze.
-                const bool variance_confident =
-                    detail::posteriorVarianceConverged(
-                        max_chain_var, uncertainty_threshold);
-                frozen_sweep = (std::isfinite(relaxed_gp_force) &&
-                                relaxed_gp_force < config.conv_tol &&
-                                variance_confident);
+                // everywhere (MATLAB normF_R < T_MEP), the posterior
+                // variance is below threshold, and any true-gradient
+                // current-chain image already observed in this round also
+                // sits below conv_tol.
+                frozen_sweep = detail::shouldStartTerminalSweep(
+                    relaxed_gp_force, max_chain_var, uncertainty_threshold,
+                    has_true_force_eval, max_true_force_eval, config.conv_tol);
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the

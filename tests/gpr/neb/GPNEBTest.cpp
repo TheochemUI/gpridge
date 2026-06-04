@@ -1041,6 +1041,30 @@ TEST(GPNEBTest, RestoreObservedImageIfPresentRejectsGradientShapeMismatch)
     EXPECT_TRUE(image.gradient.isApprox(Eigen::VectorXd::Zero(2)));
 }
 
+TEST(GPNEBTest, TerminalSweepStartsWhenGpAndObservedForcesAreConverged)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldStartTerminalSweep(
+        /*relaxed_gp_force=*/0.04, /*max_chain_var=*/0.002,
+        /*uncertainty_threshold=*/0.003, /*has_true_force_eval=*/true,
+        /*max_true_force_eval=*/0.045, /*conv_tol=*/0.05));
+}
+
+TEST(GPNEBTest, TerminalSweepWaitsWhenObservedForceIsHigh)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
+        /*relaxed_gp_force=*/0.04, /*max_chain_var=*/0.002,
+        /*uncertainty_threshold=*/0.003, /*has_true_force_eval=*/true,
+        /*max_true_force_eval=*/0.08, /*conv_tol=*/0.05));
+}
+
+TEST(GPNEBTest, TerminalSweepWaitsWhenVarianceIsHigh)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
+        /*relaxed_gp_force=*/0.04, /*max_chain_var=*/0.004,
+        /*uncertainty_threshold=*/0.003, /*has_true_force_eval=*/true,
+        /*max_true_force_eval=*/0.045, /*conv_tol=*/0.05));
+}
+
 TEST(GPNEBTest, OieOracleTargetPrefersActiveClimbingImageBeforeVariance)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
