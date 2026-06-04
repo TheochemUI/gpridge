@@ -465,12 +465,15 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
 TEST_F(DimerIntegrationTest, VarianceGateSkipsStructuralImage1AfterGpMidpoint)
 {
     auto params = makeParams();
-    params.T_dimer.value = 0.5;
+    params.T_dimer.value = 1.0;
     params.initrot_nogp.value = 1;
     params.num_iter_initrot.value = 0;
     params.eval_image1.value = 1;
     params.num_bigiter.value = 2;
     auto atoms_config = makeConfig();
+    atoms_config.positions(0, 5) = 4.5;
+    gpr::coord::set(atoms_config.atoms_mov.positions, 0, 1,
+                    gpr::coord::at(atoms_config.positions, 1));
 
     pot::PotentialWrapper harmonic_pot(
         []([[maybe_unused]] long N, const double* R, const int*, double* F,
@@ -489,7 +492,7 @@ TEST_F(DimerIntegrationTest, VarianceGateSkipsStructuralImage1AfterGpMidpoint)
     gpr::Observation init_mid;
     init_mid.R.resize(1, 6);
     init_mid.R.setZero();
-    init_mid.R(0, 5) = 3.5;
+    init_mid.R(0, 5) = 4.5;
 
     gpr::Observation init_obs;
     init_obs.clear();
