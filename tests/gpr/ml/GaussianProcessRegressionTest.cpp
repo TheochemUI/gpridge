@@ -1373,6 +1373,46 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       BlockContributionTraceOnlyLeavesQuadraticAccumulatorUntouched)
+{
+    Eigen::VectorXd ind(6);
+    ind << 0.0, 0.0, 0.0, 1.0, 1.0, 1.0;
+
+    gpr::FieldMatrixd field(3, 3);
+    field << 1.0, 2.0, -3.0, 4.0, -5.0, 6.0, -7.0, 8.0, 9.0;
+
+    gpr::EigenMatrix invC(6, 6);
+    invC << 0.1, 0.2, -0.3, 0.4, 0.5, -0.6, -0.2, 0.7, 0.8, -0.9, 1.0, 1.1,
+        1.2, -1.3, 1.4, 1.5, -1.6, 1.7, -1.8, 1.9, 2.0, -2.1, 2.2, 2.3,
+        2.4, -2.5, 2.6, 2.7, -2.8, 2.9, -3.0, 3.1, 3.2, -3.3, 3.4, 3.5;
+
+    Eigen::VectorXd b(6);
+    b << 0.5, -0.25, 0.75, -1.0, 1.25, -1.5;
+
+    const auto logical_block = field.transpose();
+    const double trace_ref =
+        (invC.block(0, 3, 3, 3).array() * logical_block.array()).sum();
+    const double quad_ref =
+        b.head(3).dot(logical_block * b.segment(3, 3));
+
+    double trace_full = 0.0;
+    double quad_full = 0.0;
+    accumulateBlockContribution(ind, ind, 0, 1, field, invC, b, trace_full,
+                                quad_full, /*transpose_field=*/true,
+                                /*accumulate_quad=*/true);
+    EXPECT_NEAR(trace_full, trace_ref, 1e-14);
+    EXPECT_NEAR(quad_full, quad_ref, 1e-14);
+
+    double trace_only = 0.0;
+    double untouched_quad = 17.0;
+    accumulateBlockContribution(ind, ind, 0, 1, field, invC, b, trace_only,
+                                untouched_quad, /*transpose_field=*/true,
+                                /*accumulate_quad=*/false);
+    EXPECT_NEAR(trace_only, trace_ref, 1e-14);
+    EXPECT_DOUBLE_EQ(untouched_quad, 17.0);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdDirectionalCurvatureMatchesCholeskyPath)
 {
     const TrainingGeometryInputs inputs =
