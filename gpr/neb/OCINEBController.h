@@ -27,6 +27,8 @@
 
 #include <Eigen/Dense>
 
+#include <limits>
+
 #include "GPNEB.h"
 #include "Session.h"
 
@@ -91,6 +93,9 @@ namespace detail {
                                     double current_threshold,
                                     bool trap_detected,
                                     bool trap_backoff_active);
+
+[[nodiscard]] double resolveDimerVarianceTauRelative(
+    const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
 
 }  // namespace detail
 
@@ -199,18 +204,12 @@ struct OCINEBConfig {
     /// dimer outer phase that would query the true potential first
     /// probes the posterior variance at the candidate; if it is below
     /// ~dimer_variance_tau_rel * magnSigma2(now)~ the GP mean replaces
-    /// the oracle call.
-    ///
-    /// OFF by default (0). An A/B over baker_02_hcch /
-    /// baker_13_hf_abstraction showed posterior energy-variance is a
-    /// poor signal for the dimer-call decision: a low-variance
-    /// near-saddle query still harvests a gradient row that sharpens
-    /// the GP curvature, which the energy-variance does not see.
-    /// Gating at 1e-4 cut a productive 21-call/1-burst 02_hcch run to
-    /// 4-call/4-burst and raised total oracle-to-convergence 38 -> 51.
-    /// The knob is retained for callers that want it; the default
-    /// leaves the dimer free to sample.
-    double dimer_variance_tau_rel = 0.0;
+    /// the oracle call. A finite value is authoritative, including 0
+    /// to disable the relative gate. The NaN sentinel derives the gate
+    /// from the NEB uncertainty-convergence threshold on the HS-SVD
+    /// path and disables it on non-HS-SVD paths.
+    double dimer_variance_tau_rel =
+        std::numeric_limits<double>::quiet_NaN();
 
     /// Absolute dimer posterior-variance gate (eV^2). Takes
     /// precedence over ~dimer_variance_tau_rel~ when > 0. Default 0
