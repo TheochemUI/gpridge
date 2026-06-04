@@ -409,6 +409,7 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     cfg.hssvd_local_active_set_size = 7;
     cfg.hssvd_local_posterior_active_set_size = 11;
     cfg.disable_output_normalization = true;
+    cfg.gp_warm_start_max_iter = 1;
 
     const Eigen::VectorXd initial = initial_path.row(0).transpose();
     const Eigen::VectorXd final_state =
@@ -425,6 +426,7 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     EXPECT_TRUE(session.gp.getDisableOutputNormalization());
     EXPECT_EQ(session.gp.getHyperparameterOptimizationMode(),
               gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    EXPECT_EQ(session.gp.getWarmStartMaxIterations(), 1);
 
     for (const auto& model: session.image_models) {
         ASSERT_NE(model.gp(), nullptr);
@@ -436,6 +438,7 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
         EXPECT_TRUE(model.gp()->getDisableOutputNormalization());
         EXPECT_EQ(model.gp()->getHyperparameterOptimizationMode(),
                   gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+        EXPECT_EQ(model.gp()->getWarmStartMaxIterations(), 1);
     }
 }
 
