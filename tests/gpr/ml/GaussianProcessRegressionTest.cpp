@@ -965,6 +965,49 @@ TEST_F(GaussianProcessRegressionTest,
     expectTrainingGeometryMatchesLivePath(*this, inputs);
 }
 
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryDirectionalDerivativesMatchLivePath)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(this->x1_ind, uDdim);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+    if (direction.size() > 0) direction(0) = 0.375;
+    if (direction.size() > 1) direction(1) = -0.5;
+    if (direction.size() > 2) direction(2) = 0.125;
+
+    EigenMatrix live_first, live_second;
+    this->assembleDirectionalCovarianceDerivatives(
+        this->x1, this->x1_ind, uDdim, direction, live_first, live_second,
+        /*serial_per_rank=*/true);
+
+    EigenMatrix geometry_first, geometry_second;
+    ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
+        geom, this->x1, this->x1_ind, uDdim, direction, geometry_first,
+        geometry_second, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(geometry_first.rows(), live_first.rows());
+    ASSERT_EQ(geometry_first.cols(), live_first.cols());
+    ASSERT_EQ(geometry_second.rows(), live_second.rows());
+    ASSERT_EQ(geometry_second.cols(), live_second.cols());
+
+    const double first_scale =
+        std::max(1.0, live_first.cwiseAbs().maxCoeff());
+    const double second_scale =
+        std::max(1.0, live_second.cwiseAbs().maxCoeff());
+    EXPECT_LE((geometry_first - live_first).cwiseAbs().maxCoeff(),
+              1e-10 * first_scale);
+    EXPECT_LE((geometry_second - live_second).cwiseAbs().maxCoeff(),
+              1e-10 * second_scale);
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryNp1KeepsRankSubsetForAssemblyParity)
