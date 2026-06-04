@@ -880,6 +880,16 @@ public:
     {
         return hyperparameter_optimization_mode_;
     }
+    void setHyperparameterObjectiveMode(
+        HyperparameterObjectiveMode mode) noexcept
+    {
+        hyperparameter_objective_mode_ = mode;
+    }
+    [[nodiscard]] HyperparameterObjectiveMode getHyperparameterObjectiveMode()
+        const noexcept
+    {
+        return hyperparameter_objective_mode_;
+    }
 
     void setWarmStartMaxIterations(int max_iter) noexcept
     {
@@ -975,6 +985,15 @@ public:
     [[nodiscard]] bool hssvdObjectiveUsesDirectInverseForTesting() const noexcept
     {
         return hssvd_objective_trace_direct_inverse_;
+    }
+    void resetLeaveOneOutObjectiveEvaluationsForTesting() const noexcept
+    {
+        leave_one_out_objective_evaluations_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t leaveOneOutObjectiveEvaluationsForTesting()
+        const noexcept
+    {
+        return leave_one_out_objective_evaluations_for_testing_;
     }
     [[nodiscard]] Eigen::Index hssvdDualForceWeightRowsForTesting()
         const noexcept
@@ -1778,6 +1797,8 @@ private:
     // INLA_Mode_Bench_Win_2026_05_10.org for the full bench.
     HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
         HyperparameterOptimizationMode::INLA;
+    HyperparameterObjectiveMode hyperparameter_objective_mode_ =
+        HyperparameterObjectiveMode::NLML;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
 
@@ -1933,6 +1954,7 @@ private:
     double hssvd_objective_trace_inv_noise_ = 0.0;
     bool hssvd_objective_trace_direct_inverse_ = false;
     bool hssvd_objective_basis_valid_ = false;
+    mutable std::size_t leave_one_out_objective_evaluations_for_testing_ = 0;
     const EigenMatrix* hssvd_trace_basis_ = nullptr;
     const EigenMatrix* hssvd_trace_weighted_basis_ = nullptr;
     double hssvd_trace_inv_noise_ = 0.0;
