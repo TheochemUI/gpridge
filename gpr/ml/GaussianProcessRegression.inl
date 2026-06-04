@@ -776,7 +776,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     owned_obs_rows == owned_obs_cols;
 
                 build_observation_subset(0, owned_obs_rows, ff_rows);
-                FieldMatrixd* ff_cols_ptr = &ff_rows;
+                const FieldMatrixd* ff_cols_ptr = &ff_rows;
                 if (!symmetric_owned_subset) {
                     build_observation_subset(0, owned_obs_cols, ff_cols);
                     ff_cols_ptr = &ff_cols;
@@ -849,7 +849,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
                     pair_dims1(0, 0) = uDdim[n];
                     build_observation_subset(uDdim[n], owned_obs_rows, df_rows);
-                    FieldMatrixd* df_cols_ptr = &df_rows;
+                    const FieldMatrixd* df_cols_ptr = &df_rows;
                     if (!symmetric_owned_subset) {
                         build_observation_subset(uDdim[n], owned_obs_cols,
                                                  df_cols);
@@ -943,7 +943,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         pair_dims2(0, 0) = uDdim[m];
                         build_observation_subset(uDdim[m], owned_obs_rows,
                                                  dg_rows);
-                        FieldMatrixd* dg_cols_ptr = &dg_rows;
+                        const FieldMatrixd* dg_cols_ptr = &dg_rows;
                         if (!symmetric_owned_subset) {
                             build_observation_subset(uDdim[m], owned_obs_cols,
                                                      dg_cols);
