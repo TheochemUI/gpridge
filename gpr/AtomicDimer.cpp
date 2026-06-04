@@ -1053,80 +1053,103 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
 
-    bool hssvd_minimum_mode_ready = false;
-    bool hssvd_rotation_converged = false;
-    const gpr::Coord hssvd_mode =
-        estimateLowestModeFromGP(middle_point.R, &orient);
-    if (hssvd_mode.size() == orient.size()) {
-        const gpr::Coord aligned_hssvd_mode =
-            (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
-                                                            : hssvd_mode;
-        const bool have_midpoint_prediction =
-            approx_obs.R.rows() >= 1 && approx_obs.G.rows() >= 1 &&
-            approx_obs.R.cols() == middle_point.R.cols() &&
-            approx_obs.G.cols() == middle_point.R.cols() &&
-            approx_obs.E.rows() >= 1 && approx_obs.E.cols() >= 1 &&
-            approx_obs.R.row(0).isApprox(middle_point.R.row(0));
-        Eigen::RowVectorXd midpoint_gradient;
-        double midpoint_energy = 0.0;
-        if (have_midpoint_prediction) {
-            midpoint_gradient = approx_obs.G.row(0);
-            midpoint_energy = approx_obs.E(0, 0);
-        }
-
-        orient = aligned_hssvd_mode;
+    bool rotation_state_ready = false;
+    bool rotation_converged = false;
+    auto approx_matches_orientation = [&]() {
+        if (orient.rows() != 1 || middle_point.R.rows() != 1 ||
+            approx_obs.R.rows() < 2 ||
+            approx_obs.R.cols() != middle_point.R.cols() ||
+            orient.cols() != middle_point.R.cols())
+            return false;
         gpr::Coord temp;
         updateLocation(orient, middle_point.R, temp);
-        const bool have_image1_prediction =
-            have_midpoint_prediction && approx_obs.R.rows() >= 2 &&
-            approx_obs.G.rows() >= 2 && approx_obs.E.rows() >= 1 &&
-            approx_obs.E.cols() >= 2 &&
-            approx_obs.R.row(1).isApprox(temp.row(0));
-        Eigen::RowVectorXd image1_gradient;
-        double image1_energy = 0.0;
-        if (have_image1_prediction) {
-            image1_gradient = approx_obs.G.row(1);
-            image1_energy = approx_obs.E(0, 1);
-        }
-        approx_obs.R = middle_point.R;
-        gpr::field::appendRows(approx_obs.R, temp);
-        if (have_midpoint_prediction) {
+        return temp.rows() == 1 && temp.cols() == approx_obs.R.cols() &&
+               approx_obs.R.row(1).isApprox(temp.row(0));
+    };
+
+    rotation_converged =
+        approx_matches_orientation() &&
+        isApproximateRotationalConvergenceReached(
+            orient, approx_obs, stop_citeria_gpr.angle_rotation);
+    rotation_state_ready = rotation_converged;
+    if (rotation_converged) {
+        log_man << "Accepted current dimer orientation from finite rotation "
+                   "certificate.\n";
+    } else {
+        const gpr::Coord hssvd_mode =
+            estimateLowestModeFromGP(middle_point.R, &orient);
+        if (hssvd_mode.size() == orient.size()) {
+            const gpr::Coord aligned_hssvd_mode =
+                (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
+                                                                : hssvd_mode;
+            const bool have_midpoint_prediction =
+                approx_obs.R.rows() >= 1 && approx_obs.G.rows() >= 1 &&
+                approx_obs.R.cols() == middle_point.R.cols() &&
+                approx_obs.G.cols() == middle_point.R.cols() &&
+                approx_obs.E.rows() >= 1 && approx_obs.E.cols() >= 1 &&
+                approx_obs.R.row(0).isApprox(middle_point.R.row(0));
+            Eigen::RowVectorXd midpoint_gradient;
+            double midpoint_energy = 0.0;
+            if (have_midpoint_prediction) {
+                midpoint_gradient = approx_obs.G.row(0);
+                midpoint_energy = approx_obs.E(0, 0);
+            }
+
+            orient = aligned_hssvd_mode;
+            gpr::Coord temp;
+            updateLocation(orient, middle_point.R, temp);
+            const bool have_image1_prediction =
+                have_midpoint_prediction && approx_obs.R.rows() >= 2 &&
+                approx_obs.G.rows() >= 2 && approx_obs.E.rows() >= 1 &&
+                approx_obs.E.cols() >= 2 &&
+                approx_obs.R.row(1).isApprox(temp.row(0));
+            Eigen::RowVectorXd image1_gradient;
+            double image1_energy = 0.0;
             if (have_image1_prediction) {
-                approx_obs.G.resize(2, middle_point.R.cols());
-                approx_obs.G.row(0) = midpoint_gradient;
-                approx_obs.G.row(1) = image1_gradient;
-                approx_obs.E.resize(1, 2);
-                approx_obs.E(0, 0) = midpoint_energy;
-                approx_obs.E(0, 1) = image1_energy;
-            } else {
-                gpr::Observation image1_only;
-                image1_only.R = temp;
-                calculateApproximatePotential(image1_only);
-                if (image1_only.G.rows() == 1 &&
-                    image1_only.G.cols() == middle_point.R.cols() &&
-                    image1_only.E.rows() >= 1 && image1_only.E.cols() >= 1) {
+                image1_gradient = approx_obs.G.row(1);
+                image1_energy = approx_obs.E(0, 1);
+            }
+            approx_obs.R = middle_point.R;
+            gpr::field::appendRows(approx_obs.R, temp);
+            if (have_midpoint_prediction) {
+                if (have_image1_prediction) {
                     approx_obs.G.resize(2, middle_point.R.cols());
                     approx_obs.G.row(0) = midpoint_gradient;
-                    approx_obs.G.row(1) = image1_only.G.row(0);
+                    approx_obs.G.row(1) = image1_gradient;
                     approx_obs.E.resize(1, 2);
                     approx_obs.E(0, 0) = midpoint_energy;
-                    approx_obs.E(0, 1) = image1_only.E(0, 0);
+                    approx_obs.E(0, 1) = image1_energy;
                 } else {
-                    calculateApproximatePotential(approx_obs);
+                    gpr::Observation image1_only;
+                    image1_only.R = temp;
+                    calculateApproximatePotential(image1_only);
+                    if (image1_only.G.rows() == 1 &&
+                        image1_only.G.cols() == middle_point.R.cols() &&
+                        image1_only.E.rows() >= 1 &&
+                        image1_only.E.cols() >= 1) {
+                        approx_obs.G.resize(2, middle_point.R.cols());
+                        approx_obs.G.row(0) = midpoint_gradient;
+                        approx_obs.G.row(1) = image1_only.G.row(0);
+                        approx_obs.E.resize(1, 2);
+                        approx_obs.E(0, 0) = midpoint_energy;
+                        approx_obs.E(0, 1) = image1_only.E(0, 0);
+                    } else {
+                        calculateApproximatePotential(approx_obs);
+                    }
                 }
+            } else {
+                calculateApproximatePotential(approx_obs);
             }
-        } else {
-            calculateApproximatePotential(approx_obs);
+            log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
+            rotation_converged = isApproximateRotationalConvergenceReached(
+                orient, approx_obs, stop_citeria_gpr.angle_rotation);
+            rotation_state_ready = true;
         }
-        log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
-        hssvd_rotation_converged = isApproximateRotationalConvergenceReached(
-            orient, approx_obs, stop_citeria_gpr.angle_rotation);
-        hssvd_minimum_mode_ready = true;
     }
 
     // If necessary, rotate the dimer and re-calculate approximated
     // energy and gradient at image 1
-    if (!(hssvd_minimum_mode_ready && hssvd_rotation_converged)) {
+    if (!(rotation_state_ready && rotation_converged)) {
         for (gpr::Index_t inner_iter_rot = 0;
              inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
             log_man << "  Inner rotational iteration: " << inner_iter_rot << "\n";
@@ -1139,8 +1162,8 @@ double AtomicDimer::performRotationAndTranslationPure(
             }
         }
     } else {
-        log_man << "Skipped iterative dimer rotation because HS-SVD minimum "
-                   "mode satisfies angle tolerance.\n";
+        log_man << "Skipped iterative dimer rotation because the current "
+                   "orientation satisfies angle tolerance.\n";
     }
 
     // Translate the dimer
