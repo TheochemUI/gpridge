@@ -108,6 +108,23 @@ void setupScgFixture(ScgFixtureData& data)
     data.settings.common.report_level = 0;
 }
 
+gpr::Observation makeTwoPointObservation(const gpr::EigenMatrix& x,
+                                         const Eigen::VectorXd& y)
+{
+    gpr::Observation obs_train;
+    obs_train.R.resize(2, 6);
+    obs_train.E.resize(1, 2);
+    obs_train.G.resize(2, 6);
+    obs_train.R = x.topRows(2);
+    obs_train.E(0, 0) = y(0);
+    obs_train.E(0, 1) = y(1);
+    for (int dim = 0; dim < 6; ++dim) {
+        obs_train.G(0, dim) = y(2 + 2 * dim);
+        obs_train.G(1, dim) = y(3 + 2 * dim);
+    }
+    return obs_train;
+}
+
 struct BarrierCurvatureProbe {
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const gpr::EigenMatrix&,
@@ -1095,6 +1112,70 @@ TEST_F(SCGTest, ObjectiveStationarityUsesCachedInverseHessianApproximation)
     const double map_norm = data.model.computeObjectiveStationarityShiftNorm(
         data.x, data.x_ind, data.y, theta);
     EXPECT_NEAR(map_norm, expected_norm, expected_norm * 1.0e-12);
+}
+
+TEST_F(SCGTest,
+       ObjectiveStationarityRefreshUsesNoNormConditionedObjectiveFrame)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+    data.model.setDisableOutputNormalization(true);
+
+    const Eigen::VectorXd raw_theta =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    const double raw_noise = data.model.getLikGaussian().getSigma2();
+    const double raw_const =
+        data.model.getConstantCovarianceFunction().getConstSigma2();
+
+    Eigen::VectorXd conditioned_y = data.y;
+    const double target_scale = std::sqrt(
+        conditioned_y.squaredNorm() /
+        static_cast<double>(conditioned_y.size()));
+    ASSERT_TRUE(std::isfinite(target_scale));
+    ASSERT_GT(target_scale, 0.0);
+    conditioned_y /= target_scale;
+
+    Eigen::VectorXd conditioned_theta = raw_theta;
+    conditioned_theta(0) -= 2.0 * std::log(target_scale);
+
+    ScgFixtureData expected_data;
+    setupScgFixture(expected_data);
+    expected_data.model.setDisableOutputNormalization(true);
+    const double inv_c2 = 1.0 / (target_scale * target_scale);
+    expected_data.model.getLikGaussian().setSigma2(raw_noise * inv_c2);
+    expected_data.model.getConstantCovarianceFunction().setConstSigma2(
+        raw_const * inv_c2);
+
+    Eigen::VectorXd expected_gradient(raw_theta.size());
+    double expected_energy = 0.0;
+    gpr::EnergyAndGradient expected_eg(expected_energy, expected_gradient);
+    expected_data.model.evaluateEnergyAndGradient(
+        conditioned_theta, data.x, data.x_ind, conditioned_y, expected_eg);
+    ASSERT_TRUE(std::isfinite(expected_energy));
+    ASSERT_EQ(expected_gradient.size(), raw_theta.size());
+    ASSERT_TRUE(expected_gradient.allFinite());
+
+    data.model.setObjectiveStationarityInverseHessianForTesting(
+        Eigen::MatrixXd::Identity(raw_theta.size(), raw_theta.size()));
+    data.model.setObjectiveStationaritySkipThreshold(
+        std::numeric_limits<double>::max());
+
+    double shift_norm = std::numeric_limits<double>::infinity();
+    ASSERT_TRUE(data.model.refreshFullDataPosteriorIfObjectiveStationary(
+        makeTwoPointObservation(data.x, data.y), &shift_norm));
+    ASSERT_TRUE(std::isfinite(shift_norm));
+    EXPECT_NEAR(shift_norm, expected_gradient.norm(),
+                std::max(1.0, expected_gradient.norm()) * 1.0e-12);
+
+    const Eigen::VectorXd restored_theta =
+        data.model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_EQ(restored_theta.size(), raw_theta.size());
+    EXPECT_TRUE(restored_theta.isApprox(
+        raw_theta, 10.0 * std::numeric_limits<double>::epsilon()));
+    EXPECT_NEAR(data.model.getLikGaussian().getSigma2(), raw_noise,
+                10.0 * std::numeric_limits<double>::epsilon());
+    EXPECT_NEAR(data.model.getConstantCovarianceFunction().getConstSigma2(),
+                raw_const, 10.0 * std::numeric_limits<double>::epsilon());
 }
 
 TEST_F(SCGTest, ObjectiveStationarityUsesBbScalarInverseWhenNoHessianExists)
