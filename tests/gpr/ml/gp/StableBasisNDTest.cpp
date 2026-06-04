@@ -988,6 +988,53 @@ TEST_CASE("StableBasisND: kernel eigenspace gives HS-SVD prediction weights",
     CHECK(mu_err < 1e-8);
 }
 
+TEST_CASE("StableBasisND: batched noisy quadratic matches column solves",
+          "[hssvd][dual][variance]")
+{
+    constexpr Eigen::Index n = 37;
+    constexpr Eigen::Index r = 9;
+    constexpr Eigen::Index m = 6;
+    std::mt19937 rng(41);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, r);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < r; ++j) Z(i, j) = nd(rng);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd U =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, r);
+    Eigen::VectorXd s(r);
+    for (Eigen::Index i = 0; i < r; ++i)
+        s(i) = std::pow(0.7, static_cast<double>(i));
+    const Eigen::MatrixXd K =
+        U * s.array().square().matrix().asDiagonal() * U.transpose();
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/1.0e-13, /*sv_abs_tol=*/0.0);
+
+    Eigen::MatrixXd rhs(n, m);
+    for (Eigen::Index i = 0; i < rhs.rows(); ++i)
+        for (Eigen::Index j = 0; j < rhs.cols(); ++j)
+            rhs(i, j) =
+                std::sin(0.11 * static_cast<double>(i + 1)) +
+                0.3 * std::cos(0.17 * static_cast<double>((i + 1) * (j + 1))) +
+                0.02 * nd(rng);
+
+    constexpr double sigma2 = 1.0e-5;
+    const Eigen::VectorXd batched = sb.noisySelfQuadratic(rhs, sigma2);
+    Eigen::VectorXd expected(rhs.cols());
+    for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
+        const Eigen::VectorXd y = rhs.col(j);
+        expected(j) = y.dot(sb.solveNoisy(y, sigma2));
+    }
+
+    const double scale = std::max(1.0, expected.cwiseAbs().maxCoeff());
+    const double err = (batched - expected).cwiseAbs().maxCoeff();
+    INFO("rank=" << sb.rank() << " cond(Psi)=" << sb.conditionNumber()
+                 << " err=" << err << " scale=" << scale);
+    CHECK(sb.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK(err < 1e-10 * scale);
+}
+
 TEST_CASE("StableBasisND: dual spectrum chop keeps posterior weights accurate",
           "[hssvd][dual][chop]")
 {
