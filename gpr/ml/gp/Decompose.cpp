@@ -1292,18 +1292,84 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     image1.G.setZero();
 }
 
+bool GaussianProcessRegression::assembleHssvdDualEnergyCrossCovariance(
+    const EigenMatrix& positions, EigenMatrix& Kstar) const
+{
+    Kstar.resize(0, 0);
+    if (!hssvd_dual_kernel_ || sexpat_cov_func == nullptr ||
+        positions.cols() <= 0 || hssvd_train_qtil_.rows() <= 0 ||
+        hssvd_l_feat_.size() <= 0 ||
+        hssvd_mean_feat_.size() != hssvd_l_feat_.size())
+        return false;
+
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    const Eigen::Index dof = positions.cols();
+    const Eigen::Index repeat = dof + 1;
+    if (R_matrix.rows() != ntrain * repeat ||
+        R_indices.size() != R_matrix.rows() ||
+        static_cast<Eigen::Index>(hssvd_train_jtil_.size()) != ntrain)
+        return false;
+
+    Kstar = EigenMatrix::Zero(ntrain * repeat, positions.rows());
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    const double const_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+
+    for (Eigen::Index m = 0; m < positions.rows(); ++m) {
+        Coord xr = positions.row(m);
+        Eigen::VectorXd q;
+        EigenMatrix J_unused;
+        InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q,
+                                                       J_unused);
+        if (q.size() != dfeat) {
+            Kstar.resize(0, 0);
+            return false;
+        }
+
+        Eigen::RowVectorXd qtil(dfeat);
+        for (Eigen::Index k = 0; k < dfeat; ++k) {
+            if (!(hssvd_l_feat_(k) > 0.0)) {
+                Kstar.resize(0, 0);
+                return false;
+            }
+            qtil(k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+        }
+
+        for (Eigen::Index i = 0; i < ntrain; ++i) {
+            const Eigen::RowVectorXd r = hssvd_train_qtil_.row(i) - qtil;
+            const double k = magn * std::exp(-r.squaredNorm());
+            Kstar(i, m) = const_sigma2 + k;
+
+            const Eigen::MatrixXd& Ji =
+                hssvd_train_jtil_[static_cast<std::size_t>(i)];
+            if (Ji.rows() != dfeat || Ji.cols() != dof) {
+                Kstar.resize(0, 0);
+                return false;
+            }
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                Kstar(ntrain + c * ntrain + i, m) =
+                    -2.0 * k * r.dot(Ji.col(c));
+            }
+        }
+    }
+    return Kstar.allFinite();
+}
+
 void GaussianProcessRegression::calculateVarianceHssvdDual(Observation& image1)
 {
     const Eigen::Index N_im = image1.R.rows();
     const Eigen::Index D = image1.R.cols();
-    EigenMatrix R_q(N_im, D + 1);
-    R_q.leftCols(D) = image1.R;
-    R_q.col(D).setZero();
-    Eigen::VectorXd R_q_ind = Eigen::VectorXd::Zero(N_im);
 
     EigenMatrix Kstar;
-    evaluateCovarianceMatrix(R_matrix, R_q, R_indices, R_q_ind, Kstar,
-                             /*serial_per_rank=*/true);
+    if (!assembleHssvdDualEnergyCrossCovariance(image1.R, Kstar)) {
+        EigenMatrix R_q(N_im, D + 1);
+        R_q.leftCols(D) = image1.R;
+        R_q.col(D).setZero();
+        Eigen::VectorXd R_q_ind = Eigen::VectorXd::Zero(N_im);
+        evaluateCovarianceMatrix(R_matrix, R_q, R_indices, R_q_ind, Kstar,
+                                 /*serial_per_rank=*/true);
+    }
 
     const double prior_energy_diag =
         (const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0) +
