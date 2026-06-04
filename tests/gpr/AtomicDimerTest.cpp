@@ -2016,7 +2016,7 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
               std::string::npos);
 }
 
-TEST_F(AtomicDimerTest, PureStepAcceptsExternalHssvdModeCertificate)
+TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForExternalHssvdMode)
 {
     gpr::GaussianProcessRegression external_gp;
 
@@ -2065,12 +2065,20 @@ TEST_F(AtomicDimerTest, PureStepAcceptsExternalHssvdModeCertificate)
     ASSERT_GT(certificate_hvp, 0u);
 
     gp->resetHssvdHessianVectorCallsForTesting();
+    testing::internal::CaptureStdout();
+    testing::internal::CaptureStderr();
     const auto [potential_delta, hvp_delta] =
         performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
             reference, orient);
+    const std::string output = testing::internal::GetCapturedStdout() +
+                               testing::internal::GetCapturedStderr();
 
-    EXPECT_EQ(potential_delta, 0u);
-    EXPECT_EQ(hvp_delta, certificate_hvp);
+    (void)potential_delta;
+    (void)hvp_delta;
+    EXPECT_NE(output.find("  Inner rotational iteration: 0"),
+              std::string::npos);
+    EXPECT_EQ(output.find("Skipped iterative dimer rotation"),
+              std::string::npos);
 }
 
 TEST_F(AtomicDimerTest, DefineStartPathUsesInitialLocationForConfiguredWarmup)
