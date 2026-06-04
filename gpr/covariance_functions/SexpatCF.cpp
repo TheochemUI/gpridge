@@ -929,7 +929,228 @@ bool accumulate_per_pt(const std::vector<Field>& src, Field& dst,
     return true;
 }
 
+bool validate_shared_directional_geometry(
+    const SexpatCF& cov_func, const FieldMatrixd& shared_kernel,
+    const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+    const Eigen::VectorXd& theta, bool& scalar_length, Eigen::Index& n_pt)
+{
+    n_pt = static_cast<Eigen::Index>(shared_distance_neg_per_pt.size());
+    if (theta.size() < 2 || n_pt <= 0 || shared_kernel.size() == 0)
+        return false;
+    const auto n_length_scales = cov_func.getLengthScaleRef().size();
+    if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales)
+        return false;
+    scalar_length = n_length_scales == 1;
+    if (!scalar_length && n_length_scales != n_pt) return false;
+
+    const Eigen::Index rows = shared_kernel.rows();
+    const Eigen::Index cols = shared_kernel.cols();
+    for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
+        const auto& q =
+            shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
+        if (q.rows() != rows || q.cols() != cols) return false;
+    }
+    return true;
+}
+
+bool directional_kernel_prefactors(
+    const SexpatCF& cov_func, const FieldMatrixd& shared_kernel,
+    const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+    const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
+    bool& scalar_length, Eigen::Index& n_pt, FieldMatrixd& k1,
+    FieldMatrixd& k2)
+{
+    if (!validate_shared_directional_geometry(
+            cov_func, shared_kernel, shared_distance_neg_per_pt, theta,
+            scalar_length, n_pt)) {
+        return false;
+    }
+
+    const auto dirs = unpack_direction(cov_func, direction);
+    k1.resize(shared_kernel.rows(), shared_kernel.cols());
+    k1.setConstant(dirs.sigma_dir);
+    FieldMatrixd hessian_log_kernel =
+        FieldMatrixd::Zero(shared_kernel.rows(), shared_kernel.cols());
+
+    for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
+        const double log_length = scalar_length ? theta(1) : theta(1 + pt);
+        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double dir = expanded_length_direction(dirs.length_dir, pt);
+        const auto& q =
+            shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
+        k1.array() += dir * inv_length_sq * q.array();
+        hessian_log_kernel.array() -=
+            2.0 * dir * dir * inv_length_sq * q.array();
+    }
+
+    k2 = (k1.array().square() + hessian_log_kernel.array()).matrix();
+    return true;
+}
+
+bool accumulate_directional_geometry_field(
+    const std::vector<FieldMatrixd>& src, const Eigen::VectorXd& theta,
+    const Eigen::VectorXd& length_direction, bool scalar_length,
+    Eigen::Index n_pt, Eigen::Index rows, Eigen::Index cols,
+    FieldMatrixd& value, FieldMatrixd& first, FieldMatrixd& second)
+{
+    if (src.size() != static_cast<std::size_t>(n_pt)) return false;
+
+    value = FieldMatrixd::Zero(rows, cols);
+    first = FieldMatrixd::Zero(rows, cols);
+    second = FieldMatrixd::Zero(rows, cols);
+
+    for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
+        const auto& field = src[static_cast<std::size_t>(pt)];
+        if (field.rows() != rows || field.cols() != cols) return false;
+        const double log_length = scalar_length ? theta(1) : theta(1 + pt);
+        const double inv_length_sq = std::exp(-2.0 * log_length);
+        const double dir = expanded_length_direction(length_direction, pt);
+        value.noalias() += inv_length_sq * field;
+        first.noalias() += (-2.0 * dir * inv_length_sq) * field;
+        second.noalias() += (4.0 * dir * dir * inv_length_sq) * field;
+    }
+    return true;
+}
+
 }  // namespace
+
+bool SexpatCF::calculateDirectionalCovarianceMatrixFromGeometry(
+    const FieldMatrixd& shared_kernel,
+    const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+    const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
+    FieldMatrixd& first, FieldMatrixd& second) const
+{
+    first.resize(0, 0);
+    second.resize(0, 0);
+
+    bool scalar_length = false;
+    Eigen::Index n_pt = 0;
+    FieldMatrixd k1, k2;
+    if (!directional_kernel_prefactors(
+            *this, shared_kernel, shared_distance_neg_per_pt, theta, direction,
+            scalar_length, n_pt, k1, k2)) {
+        return false;
+    }
+    (void)scalar_length;
+    (void)n_pt;
+
+    const FieldMatrixd active_kernel =
+        (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
+    first = (active_kernel.array() * k1.array()).matrix();
+    second = (active_kernel.array() * k2.array()).matrix();
+    return true;
+}
+
+bool SexpatCF::calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
+    const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
+    const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+    const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
+    FieldMatrixd& first, FieldMatrixd& second) const
+{
+    first.resize(0, 0);
+    second.resize(0, 0);
+    if (!geometry.valid ||
+        geometry.derivative_options != OptionsForGradCalculation::D1) {
+        return false;
+    }
+
+    bool scalar_length = false;
+    Eigen::Index n_pt = 0;
+    FieldMatrixd k1, k2;
+    if (!directional_kernel_prefactors(
+            *this, shared_kernel, shared_distance_neg_per_pt, theta, direction,
+            scalar_length, n_pt, k1, k2)) {
+        return false;
+    }
+
+    const auto dirs = unpack_direction(*this, direction);
+    FieldMatrixd d1, d1_first, d1_second;
+    if (!accumulate_directional_geometry_field(
+            geometry.d1, theta, dirs.length_dir, scalar_length, n_pt,
+            shared_kernel.rows(), shared_kernel.cols(), d1, d1_first,
+            d1_second)) {
+        return false;
+    }
+
+    const FieldMatrixd active_kernel =
+        (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
+    first = (-0.5 * active_kernel.array() *
+             (k1.array() * d1.array() + d1_first.array()))
+                .matrix();
+    second = (-0.5 * active_kernel.array() *
+              (k2.array() * d1.array() +
+               2.0 * k1.array() * d1_first.array() + d1_second.array()))
+                 .matrix();
+    return true;
+}
+
+bool SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
+    const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,
+    const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
+    const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
+    FieldMatrixd& first, FieldMatrixd& second) const
+{
+    first.resize(0, 0);
+    second.resize(0, 0);
+    if (!geometry.valid ||
+        geometry.derivative_options !=
+            (OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+             OptionsForGradCalculation::D12)) {
+        return false;
+    }
+
+    bool scalar_length = false;
+    Eigen::Index n_pt = 0;
+    FieldMatrixd k1, k2;
+    if (!directional_kernel_prefactors(
+            *this, shared_kernel, shared_distance_neg_per_pt, theta, direction,
+            scalar_length, n_pt, k1, k2)) {
+        return false;
+    }
+
+    const auto dirs = unpack_direction(*this, direction);
+    FieldMatrixd d1, d1_first, d1_second;
+    FieldMatrixd d2, d2_first, d2_second;
+    FieldMatrixd d12, d12_first, d12_second;
+    const Eigen::Index rows = shared_kernel.rows();
+    const Eigen::Index cols = shared_kernel.cols();
+    if (!accumulate_directional_geometry_field(
+            geometry.d1, theta, dirs.length_dir, scalar_length, n_pt, rows,
+            cols, d1, d1_first, d1_second) ||
+        !accumulate_directional_geometry_field(
+            geometry.d2, theta, dirs.length_dir, scalar_length, n_pt, rows,
+            cols, d2, d2_first, d2_second) ||
+        !accumulate_directional_geometry_field(
+            geometry.d12, theta, dirs.length_dir, scalar_length, n_pt, rows,
+            cols, d12, d12_first, d12_second)) {
+        return false;
+    }
+
+    const FieldMatrixd base =
+        (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()).matrix();
+    const FieldMatrixd base_first =
+        (-0.5 * d12_first.array() +
+         0.25 * (d1_first.array() * d2.array() +
+                 d1.array() * d2_first.array()))
+            .matrix();
+    const FieldMatrixd base_second =
+        (-0.5 * d12_second.array() +
+         0.25 * (d1_second.array() * d2.array() +
+                 2.0 * d1_first.array() * d2_first.array() +
+                 d1.array() * d2_second.array()))
+            .matrix();
+
+    const FieldMatrixd active_kernel =
+        (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
+    first = (active_kernel.array() *
+             (k1.array() * base.array() + base_first.array()))
+                .matrix();
+    second = (active_kernel.array() *
+              (k2.array() * base.array() +
+               2.0 * k1.array() * base_first.array() + base_second.array()))
+                 .matrix();
+    return true;
+}
 
 bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
     const CrossBlockGeometry& geometry, const FieldMatrixd& shared_kernel,

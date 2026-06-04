@@ -1491,6 +1491,145 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
     }
 }
 
+inline bool
+GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
+    const TrainingKernelGeometry& geom, const EigenMatrix& x,
+    const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+    const Eigen::VectorXd& direction, EigenMatrix& first, EigenMatrix& second,
+    bool serial_per_rank) const
+{
+#ifndef GPR_LINALG_SCALAPACK
+    (void)serial_per_rank;
+#endif
+    first.resize(0, 0);
+    second.resize(0, 0);
+    if (!geom.valid || sexpat_cov_func == nullptr) return false;
+    if (geom.n != x.rows() || ind_Ddim.size() != x.rows()) return false;
+    if (uDdim.size() != geom.uDdim.size()) return false;
+    for (Eigen::Index i = 0; i < uDdim.size(); ++i) {
+        if (static_cast<Index_t>(uDdim(i)) !=
+            static_cast<Index_t>(geom.uDdim(i))) {
+            return false;
+        }
+    }
+
+    const Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
+    FieldMatrixd shared_kernel;
+    if (!sexpat_cov_func->buildSharedKernel(geom.shared_distance_neg_per_pt,
+                                            theta, shared_kernel)) {
+        return false;
+    }
+
+    first.resize(x.rows(), x.rows());
+    first.setZero();
+    second.resize(x.rows(), x.rows());
+    second.setZero();
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_rank = 0, mpi_np = 1;
+    if (!serial_per_rank) {
+        auto& mpi_st = linalg::ScalapackState::instance();
+        mpi_rank = mpi_st.myrank();
+        mpi_np = mpi_st.nprocs();
+    }
+    int mpi_blk = 0;
+#define GPR_OWN_GEOM_DIRECTIONAL_BLOCK() \
+    (serial_per_rank || (mpi_blk++ % mpi_np == mpi_rank))
+#else
+#define GPR_OWN_GEOM_DIRECTIONAL_BLOCK() true
+#endif
+
+    FieldMatrixd block_first, block_second;
+    for (const auto& block: geom.blocks) {
+        const bool own = GPR_OWN_GEOM_DIRECTIONAL_BLOCK();
+        if (!own) continue;
+
+        bool ok = false;
+        if (block.derivative_options == 0) {
+            ok = sexpat_cov_func->calculateDirectionalCovarianceMatrixFromGeometry(
+                shared_kernel, geom.shared_distance_neg_per_pt, theta,
+                direction, block_first, block_second);
+        } else if (block.derivative_options == OptionsForGradCalculation::D1) {
+            ok = sexpat_cov_func
+                     ->calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
+                         block.geometry, shared_kernel,
+                         geom.shared_distance_neg_per_pt, theta, direction,
+                         block_first, block_second);
+        } else {
+            ok = sexpat_cov_func
+                     ->calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
+                         block.geometry, shared_kernel,
+                         geom.shared_distance_neg_per_pt, theta, direction,
+                         block_first, block_second);
+        }
+        if (!ok || block_first.size() == 0 || block_second.size() == 0)
+            return false;
+
+        if (block.block_n == 0 && block.block_m == 0 &&
+            block.derivative_options == 0) {
+            if (block_first.rows() > first.rows() ||
+                block_first.cols() > first.cols() ||
+                block_second.rows() > second.rows() ||
+                block_second.cols() > second.cols()) {
+                return false;
+            }
+            first.block(0, 0, block_first.rows(), block_first.cols()) =
+                block_first;
+            second.block(0, 0, block_second.rows(), block_second.cols()) =
+                block_second;
+        } else if (block.block_n != 0 && block.block_m == 0) {
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
+                                block_first, first);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
+                                block_first, first, /*transpose_field=*/true);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n, 0,
+                                block_second, second);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, 0, block.block_n,
+                                block_second, second,
+                                /*transpose_field=*/true);
+        } else if (block.block_n == block.block_m) {
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                block.block_n, block_first, first);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                block.block_n, block_second, second);
+        } else {
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                block.block_m, block_first, first);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
+                                block.block_n, block_first, first,
+                                /*transpose_field=*/true);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_n,
+                                block.block_m, block_second, second);
+            assignBlockToMatrix(ind_Ddim, ind_Ddim, block.block_m,
+                                block.block_n, block_second, second,
+                                /*transpose_field=*/true);
+        }
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (!serial_per_rank && mpi_np > 1) {
+        MPI_Allreduce(MPI_IN_PLACE, first.data(),
+                      static_cast<int>(first.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
+        MPI_Allreduce(MPI_IN_PLACE, second.data(),
+                      static_cast<int>(second.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
+    }
+#endif
+#undef GPR_OWN_GEOM_DIRECTIONAL_BLOCK
+
+    const Eigen::Index n_cov_params = covarianceParameterCount();
+    if (direction.size() > n_cov_params) {
+        const double noise = likelihoodNoiseVariance();
+        if (noise > 0.0) {
+            const double noise_dir = direction(direction.size() - 1);
+            first.diagonal().array() += noise * noise_dir;
+            second.diagonal().array() += noise * noise_dir * noise_dir;
+        }
+    }
+    return true;
+}
+
 inline void GaussianProcessRegression::setJitterSigma2(const Index_t value)
 {
     jitter_sigma2 = value;

@@ -1335,6 +1335,12 @@ public:
         EigenMatrix& first, EigenMatrix& second,
         bool serial_per_rank = false) const;
 
+    [[nodiscard]] bool assembleDirectionalCovarianceDerivativesFromGeometry(
+        const TrainingKernelGeometry& geom, const EigenMatrix& x,
+        const Eigen::VectorXd& ind_Ddim, const Eigen::VectorXd& uDdim,
+        const Eigen::VectorXd& direction, EigenMatrix& first,
+        EigenMatrix& second, bool serial_per_rank = false) const;
+
 public:
     /// True after the most recent optimize() / optimizeFactorized() call
     /// failed to converge. Set by the SCG / Ceres / INLA paths and
@@ -1465,7 +1471,9 @@ public:
                                       const EigenMatrix& x,
                                       const Eigen::VectorXd& y,
                                       const Eigen::VectorXd& direction,
-                                      double& curvature);
+                                      double& curvature,
+                                      const TrainingKernelGeometry*
+                                          training_geom = nullptr);
 
     /**
      * @brief Assemble the full p x p observed-information Hessian of the

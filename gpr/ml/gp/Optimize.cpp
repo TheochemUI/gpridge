@@ -56,7 +56,7 @@ struct TrainingGeometryObjective {
                                       double& curvature)
     {
         return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                               curvature);
+                                               curvature, &geometry);
     }
 };
 
