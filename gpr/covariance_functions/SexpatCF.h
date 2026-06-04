@@ -64,6 +64,23 @@ public:
     SexpatCF();
     virtual ~SexpatCF();
 
+    struct AlphaKPairInfo {
+        Eigen::Index atom_a = 0;
+        Eigen::Index atom_b = 0;
+        bool is_frozen = false;
+        double inv_l2 = 0.0;
+    };
+
+    struct PreparedAlphaK {
+        Eigen::Index num_train = 0;
+        Eigen::Index dof = 0;
+        std::vector<AlphaKPairInfo> pairs;
+        std::vector<double> alpha_E;
+        std::vector<double> inv_r_train;
+        std::vector<double> c_p_train;
+        bool valid = false;
+    };
+
     /**
      * @brief Evaluate the log prior density of the parameters.
      *
@@ -493,6 +510,18 @@ public:
         Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                  Eigen::RowMajor>>
             mu_G_out);
+
+    [[nodiscard]] bool prepareAlphaK(
+        const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
+        const Eigen::Ref<const Eigen::VectorXd>& alpha_G_flat,
+        PreparedAlphaK& prepared) const;
+
+    void predictMeanAlphaKPrepared(
+        const PreparedAlphaK& prepared, const Coord& x_test,
+        Eigen::Ref<Eigen::VectorXd> mu_E_out,
+        Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                 Eigen::RowMajor>>
+            mu_G_out) const;
 
     void trainingGradientAlphaK(
         const Coord& x_train, const Eigen::Ref<const Eigen::VectorXd>& alpha_E,
