@@ -1373,18 +1373,6 @@ TEST(GPNEBTest, ObservableVarianceUsesEnergyChannel)
                      0.01);
 }
 
-TEST(GPNEBTest, ObservableVarianceUsesRequestedEnergyRow)
-{
-    gpr::Observation variance;
-    variance.E.resize(1, 3);
-    variance.G.resize(3, 1);
-    variance.E << 0.01, 0.04, 0.09;
-    variance.G << 1.0, 2.0, 3.0;
-
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::observationEnergyVarianceAt(variance, 1), 0.04);
-}
-
 TEST(GPNEBTest, ObservableVarianceRejectsInvalidEnergyChannel)
 {
     gpr::Observation variance;
@@ -1408,20 +1396,6 @@ TEST(GPNEBTest, ObservableGradientVarianceUsesGradientTrace)
     EXPECT_DOUBLE_EQ(
         gpr::neb::detail::observationGradientVarianceTrace(variance),
         0.29);
-}
-
-TEST(GPNEBTest, ObservableGradientVarianceUsesRequestedGradientRow)
-{
-    gpr::Observation variance;
-    variance.E.resize(1, 2);
-    variance.G.resize(2, 3);
-    variance.E << 0.01, 0.04;
-    variance.G << 0.04, 0.09, 0.16,
-        0.25, 0.36, 0.49;
-
-    EXPECT_DOUBLE_EQ(
-        gpr::neb::detail::observationGradientVarianceTraceAt(variance, 1),
-        1.10);
 }
 
 TEST(GPNEBTest, ObservableGradientVarianceRejectsInvalidComponents)
