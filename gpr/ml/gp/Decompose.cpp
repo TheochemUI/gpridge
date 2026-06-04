@@ -1367,6 +1367,12 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         return;
     }
 
+    Observation energy_variance;
+    energy_variance.R = image1.R;
+    calculateEnergyVarianceHssvd(energy_variance);
+    const bool energy_variance_valid =
+        energy_variance.E.rows() == 1 && energy_variance.E.cols() == N_im;
+
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
@@ -1374,6 +1380,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                                                    R_mod_ind);
     if (R_mod.rows() != N_im * (D + 1) || R_mod_ind.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
+        if (energy_variance_valid) image1.E = energy_variance.E;
         return;
     }
 
@@ -1383,6 +1390,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     if (Kstar.rows() != hssvd_basis_.numObs() ||
         Kstar.cols() != R_mod.rows()) {
         fillConservativeVariance(image1);
+        if (energy_variance_valid) image1.E = energy_variance.E;
         return;
     }
 
@@ -1391,6 +1399,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                                      /*serial_per_rank=*/true);
     if (cov_matrix.rows() != R_mod.rows() || cov_matrix.cols() != R_mod.rows()) {
         fillConservativeVariance(image1);
+        if (energy_variance_valid) image1.E = energy_variance.E;
         return;
     }
 
@@ -1399,6 +1408,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
         hssvd_basis_.noisySelfQuadratic(Kstar, total_sigma2);
     if (projected.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
+        if (energy_variance_valid) image1.E = energy_variance.E;
         return;
     }
 
@@ -1415,7 +1425,12 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     VarEG_R *= s2;
 
     image1.E.resize(1, N_im);
-    image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
+    if (energy_variance_valid) {
+        image1.E = energy_variance.E;
+    } else {
+        image1.E =
+            Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
+    }
     image1.G.resize(N_im, D);
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
