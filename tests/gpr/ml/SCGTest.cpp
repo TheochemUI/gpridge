@@ -1097,6 +1097,29 @@ TEST_F(SCGTest, ObjectiveStationarityUsesCachedInverseHessianApproximation)
     EXPECT_NEAR(map_norm, expected_norm, expected_norm * 1.0e-12);
 }
 
+TEST_F(SCGTest, ObjectiveStationarityUsesBbScalarInverseWhenNoHessianExists)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta = data.w;
+    Eigen::VectorXd gradient(theta.size());
+    double energy = 0.0;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y, eg);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+    ASSERT_TRUE(gradient.allFinite());
+
+    constexpr double bb_inverse_scale = 0.25;
+    data.model.setObjectiveStationarityBbInverseScaleForTesting(
+        theta.size(), bb_inverse_scale);
+    const double map_norm = data.model.computeObjectiveStationarityShiftNorm(
+        data.x, data.x_ind, data.y, theta);
+    EXPECT_NEAR(map_norm, bb_inverse_scale * gradient.norm(),
+                std::max(1.0, gradient.norm()) * 1.0e-12);
+}
+
 TEST_F(SCGTest,
        calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit)
 {
