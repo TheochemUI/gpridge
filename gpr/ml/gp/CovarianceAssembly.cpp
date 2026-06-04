@@ -731,7 +731,7 @@ void GaussianProcessRegression::accumulateBlockContribution(
     const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
     const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
     const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
-    double& quad_accum, bool transpose_field)
+    double& quad_accum, bool transpose_field, bool accumulate_quad)
 {
     const EigenMatrix* trace_probe_W = hutch_trace_W_;
     const EigenMatrix* trace_probe_Z = hutch_trace_Z_;
@@ -747,9 +747,6 @@ void GaussianProcessRegression::accumulateBlockContribution(
     Index_t block_rows = num_rep_Ddim1;
     Index_t block_cols = num_rep_Ddim2;
 
-    const auto b_row = b.segment(i_start, block_rows);
-    const auto b_col = b.segment(j_start, block_cols);
-
     const bool hutchinson =
         trace_probe_W != nullptr && trace_probe_Z != nullptr;
     const bool hssvd_trace =
@@ -764,14 +761,14 @@ void GaussianProcessRegression::accumulateBlockContribution(
     // Z_block (block_rows x m) this is the Frobenius inner product
     // <W_block, M>. The quadratic term below is byte-identical to the exact
     // path -- only the trace contribution is swapped.
-    auto trace_probe_contrib = [&](const EigenMatrix& field_block) -> double {
+    auto trace_probe_contrib = [&](const auto& field_block) -> double {
         const Eigen::Index m = trace_probe_W->cols();
         const auto W_block = trace_probe_W->block(i_start, 0, block_rows, m);
         const auto Z_block = trace_probe_Z->block(j_start, 0, block_cols, m);
         return (W_block.array() * (field_block * Z_block).array()).sum();
     };
 
-    auto hssvd_trace_contrib = [&](const EigenMatrix& field_block) -> double {
+    auto hssvd_trace_contrib = [&](const auto& field_block) -> double {
         double diagonal_trace = 0.0;
         if (i_start == j_start && block_rows == block_cols) {
             diagonal_trace = field_block.trace();
@@ -787,31 +784,30 @@ void GaussianProcessRegression::accumulateBlockContribution(
         return hssvd_trace_inv_noise_ * (diagonal_trace - projected_trace);
     };
 
+    auto accumulate_from_block = [&](const auto& field_block) {
+        if (hssvd_trace) {
+            trace_accum += hssvd_trace_contrib(field_block);
+        } else if (hutchinson) {
+            trace_accum += trace_probe_contrib(field_block);
+        } else {
+            const auto inv_block =
+                invC.block(i_start, j_start, block_rows, block_cols);
+            trace_accum += (inv_block.array() * field_block.array()).sum();
+        }
+        if (accumulate_quad) {
+            const auto b_row = b.segment(i_start, block_rows);
+            const auto b_col = b.segment(j_start, block_cols);
+            quad_accum += b_row.dot(field_block * b_col);
+        }
+    };
+
     if (!transpose_field) {
         const auto field_block = field.block(0, 0, block_rows, block_cols);
-        if (hssvd_trace) {
-            trace_accum += hssvd_trace_contrib(field_block);
-        } else if (hutchinson) {
-            trace_accum += trace_probe_contrib(field_block);
-        } else {
-            const auto inv_block =
-                invC.block(i_start, j_start, block_rows, block_cols);
-            trace_accum += (inv_block.array() * field_block.array()).sum();
-        }
-        quad_accum += b_row.dot(field_block * b_col);
+        accumulate_from_block(field_block);
     } else {
-        const EigenMatrix field_block =
+        const auto field_block =
             field.block(0, 0, block_cols, block_rows).transpose();
-        if (hssvd_trace) {
-            trace_accum += hssvd_trace_contrib(field_block);
-        } else if (hutchinson) {
-            trace_accum += trace_probe_contrib(field_block);
-        } else {
-            const auto inv_block =
-                invC.block(i_start, j_start, block_rows, block_cols);
-            trace_accum += (inv_block.array() * field_block.array()).sum();
-        }
-        quad_accum += b_row.dot(field_block * b_col);
+        accumulate_from_block(field_block);
     }
 }
 

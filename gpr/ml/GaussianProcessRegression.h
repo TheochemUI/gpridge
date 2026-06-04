@@ -1436,7 +1436,8 @@ public:
         const Eigen::VectorXd& ind_Ddim1, const Eigen::VectorXd& ind_Ddim2,
         const Index_t row_val, const Index_t col_val, const FieldMatrixd& field,
         const EigenMatrix& invC, const Eigen::VectorXd& b, double& trace_accum,
-        double& quad_accum, bool transpose_field = false);
+        double& quad_accum, bool transpose_field = false,
+        bool accumulate_quad = true);
 
     /**
      * @brief Remove column from the dense matrix.
