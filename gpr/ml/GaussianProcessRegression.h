@@ -922,6 +922,14 @@ public:
     {
         return hssvd_full_factorizations_for_testing_;
     }
+    void resetFullDataRebuildCountersForTesting() const noexcept
+    {
+        full_data_rebuilds_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t fullDataRebuildsForTesting() const noexcept
+    {
+        return full_data_rebuilds_for_testing_;
+    }
     [[nodiscard]] Eigen::Index hssvdBasisObservationCountForTesting()
         const noexcept
     {
@@ -1948,6 +1956,7 @@ private:
     bool hssvd_append_state_valid_ = false;
     mutable std::size_t hssvd_append_updates_for_testing_ = 0;
     mutable std::size_t hssvd_full_factorizations_for_testing_ = 0;
+    mutable std::size_t full_data_rebuilds_for_testing_ = 0;
     EigenMatrix hssvd_full_data_cache_x_;
     Eigen::VectorXd hssvd_full_data_cache_x_ind_;
     Eigen::VectorXd hssvd_full_data_cache_y_;
