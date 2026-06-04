@@ -12,7 +12,7 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | base | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_psis_tau1e6= | record | planned 1 |  |  |  |  |  |  |  |  | Tighter gate. |
 | base | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =lslice_delta= | record | planned 1 |  |  |  |  |  |  |  |  | CCD-INLA + half-Cauchy/Student-t priors. |
 | examples:baker | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (24) | 8 | =lslice_delta= | record | planned 1 |  |  |  |  |  |  |  |  | CCD-INLA + half-Cauchy/Student-t priors + SIDPP initial path. |
-| examples:baker_hssvd_mapscg | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (24) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
+| examples:baker_hssvd_mapscg | baker_02_hcch | 1 | =map_scg_hssvd_nonorm= | record | 1/0/0/1 | 15.868 |  |  |  |  | 89.0 |  | -0.05563 | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:baker_mapscg | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (24) | 1 | =map_scg= | record | planned 1 |  |  |  |  |  |  |  |  | Conservative NEB default. |
 | examples:baker_per_image_smoke | baker_02_hcch | 8 | =lslice_delta_no_mmf= | record | planned 1 |  |  |  |  |  |  |  |  | LSLICE+DELTA with OCINEB MMF burst disabled (per-image GP smoke). |
 | examples:d016 | d016, baker_01_hcn, baker_02_hcch, ... (25) | 1, 4, 8, ... (4) | =map_scg= | record | planned 1 |  |  |  |  |  |  |  |  | Baseline. MAP point estimate; SCG hyperparameter optimisation. |
