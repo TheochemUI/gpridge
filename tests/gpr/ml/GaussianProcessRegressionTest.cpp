@@ -1329,6 +1329,30 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_EQ(geom.cols_rows.n_rows, geom.num_repetitive_indices);
     EXPECT_EQ(geom.cols_rows.n_cols, geom.num_repetitive_indices);
 }
+
+TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryNp1HssvdObjectiveSkipsUnusedRankSubset)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.configure(0, 0);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    EXPECT_TRUE(geom.valid);
+    EXPECT_FALSE(geom.has_per_rank_subset);
+    EXPECT_FALSE(geom.rows_cols.valid);
+    EXPECT_FALSE(geom.cols_rows.valid);
+}
 #endif
 
 TEST_F(GaussianProcessRegressionTest,
