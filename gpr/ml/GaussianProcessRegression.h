@@ -949,6 +949,11 @@ public:
     {
         return hssvd_dual_force_jacobian_weights_.cols();
     }
+    [[nodiscard]] bool assembleHssvdDualEnergyCrossCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& Kstar) const
+    {
+        return assembleHssvdDualEnergyCrossCovariance(positions, Kstar);
+    }
     [[nodiscard]] Eigen::Index hssvdLastLocalActiveSetConfigCountForTesting()
         const noexcept
     {
