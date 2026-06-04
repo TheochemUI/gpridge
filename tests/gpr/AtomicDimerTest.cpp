@@ -1025,6 +1025,11 @@ TEST_F(AtomicDimerTest, EmdNearObservationAdmissionKeepsNewBestForceWitness)
     }
     setObservedDataAndFitGPR(observed_data);
 
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
     gpr::Observation stale_probe;
     stale_probe.R.resize(1, 6);
     stale_probe.R.setZero();
