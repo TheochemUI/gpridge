@@ -1223,7 +1223,10 @@ double AtomicDimer::performRotationAndTranslationPure(
                 approx_obs.G.cols() == middle_point.R.cols() &&
                 approx_obs.R.allFinite() && approx_obs.G.allFinite() &&
                 approx_obs.E.allFinite();
-            rotation_converged = have_hssvd_rotation_stencil;
+            rotation_converged =
+                have_hssvd_rotation_stencil &&
+                isApproximateRotationalConvergenceReached(
+                    orient, approx_obs, stop_citeria_gpr.angle_rotation);
             rotation_state_ready = true;
         }
     }
