@@ -446,6 +446,11 @@ namespace detail {
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx);
 
+[[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
+                                                  const char* inner_exit,
+                                                  int accepted_inner_steps,
+                                                  double relaxed_gp_force);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 

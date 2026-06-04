@@ -189,6 +189,20 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     return -1;
 }
 
+bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
+                                    int accepted_inner_steps,
+                                    double relaxed_gp_force)
+{
+    if (inner_exit == nullptr) return false;
+    if (std::strcmp(inner_exit, "converged") == 0) return true;
+    if (!ci_active) return false;
+    if (accepted_inner_steps <= 0) return false;
+    if (!std::isfinite(relaxed_gp_force)) return false;
+    return std::strcmp(inner_exit, "trust_cert") == 0 ||
+           std::strcmp(inner_exit, "drift") == 0 ||
+           std::strcmp(inner_exit, "itercap") == 0;
+}
+
 double updateInitialForceBaseline(double current_baseline,
                                   double oracle_force, bool ci_active)
 {
@@ -2072,6 +2086,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // without moving any image, so the per-image `evaluated`
             // flags persist across sweep rounds.
             const char* inner_exit = "itercap";
+            int accepted_inner_steps = 0;
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
@@ -2281,6 +2296,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_exit = drift_break ? "drift" : "trust_cert";
                     break;
                 }
+                ++accepted_inner_steps;
             }
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
@@ -2290,11 +2306,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // during a frozen sweep, where the inner loop is skipped and
             // this value is not consulted.
             const double relaxed_gp_force = max_inner;
-            if (!ci_active && std::strcmp(inner_exit, "converged") == 0) {
+            const bool retain_restart_snapshot =
+                detail::shouldRetainOieRestartSnapshot(
+                    ci_active, inner_exit, accepted_inner_steps,
+                    relaxed_gp_force);
+            if (!ci_active && retain_restart_snapshot) {
                 latest_equal_positions = snapshotPathPositions();
                 have_latest_equal_positions = true;
             }
-            if (ci_active && std::strcmp(inner_exit, "converged") == 0) {
+            if (ci_active && retain_restart_snapshot) {
                 latest_climb_positions = snapshotPathPositions();
                 have_latest_climb_positions = true;
             }
