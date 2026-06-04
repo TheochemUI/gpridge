@@ -1083,11 +1083,15 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       HssvdDualTrainingKernelMatchesFullReferenceAssembly)
+       HssvdDualTrainingKernelMatchesThreeConfigAssembly)
 {
     gpr::InputParameters params;
+    gpr::EigenMatrix R3(3, x1.cols());
+    R3.row(0) = x1.row(0);
+    R3.row(1) = x1.row(1);
+    R3.row(2) = x2.row(0);
     gpr::AtomsConfiguration hssvd_conf = conf_info;
-    hssvd_conf.atoms_mov.positions = this->x1.topRows(1);
+    hssvd_conf.atoms_mov.positions = R3.topRows(1);
     this->initialize(params, hssvd_conf);
     this->setHssvdBackend(true);
     this->setHssvdDualLapackRrr(true);
@@ -1110,14 +1114,42 @@ TEST_F(GaussianProcessRegressionTest,
     this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
     this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
 
-    ASSERT_TRUE(this->decomposeCovarianceMatrix(this->x1, this->x1_ind));
+    gpr::Observation observation_all;
+    observation_all.R = R3;
+    observation_all.E.resize(1, 3);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.E(0, 2) = -214.0e-006;
+    observation_all.G.resize(3, R3.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+    observation_all.G(2, 0) = -11.0e-003;
+    observation_all.G(2, 1) = 17.0e-003;
+    observation_all.G(2, 2) = -19.0e-003;
+    observation_all.G(2, 3) = 13.0e-003;
+    observation_all.G(2, 4) = -7.0e-003;
+    observation_all.G(2, 5) = 5.0e-003;
+
+    this->updateModelWithFullData(observation_all);
     ASSERT_TRUE(this->is_decomposed_succesfully);
 
     gpr::EigenMatrix fast;
     ASSERT_TRUE(this->assembleHssvdDualTrainingKernelForTesting(fast));
 
     gpr::EigenMatrix dense;
-    this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind, dense,
+    this->evaluateTrainingCovarianceMatrix(this->R_matrix, this->R_indices,
+                                           dense,
                                            /*serial_per_rank=*/true);
     dense.diagonal().array() -= this->getLikGaussian().getSigma2();
 
