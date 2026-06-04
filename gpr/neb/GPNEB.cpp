@@ -166,6 +166,20 @@ bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
            posteriorVarianceExceedsTolerance(ci_candidate_variance, threshold);
 }
 
+bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
+                                             bool ci_active, int outer,
+                                             double true_force, double f0)
+{
+    if (!config.climbing_image || ci_active ||
+        outer < config.phase1_min_iter ||
+        config.ci_activation_factor <= 0.0) {
+        return false;
+    }
+    if (f0 <= 0.0 || !std::isfinite(f0)) return true;
+    if (true_force <= 0.0 || !std::isfinite(true_force)) return true;
+    return true_force >= config.ci_activation_factor * f0;
+}
+
 double updateInitialForceBaseline(double current_baseline,
                                   double oracle_force, bool ci_active)
 {
@@ -510,7 +524,8 @@ int selectOieOracleTarget(
     const std::vector<char>& image_observed_current,
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
-    bool variance_exceeded, int max_var_idx)
+    bool variance_exceeded, int max_var_idx,
+    int current_chain_priority_idx)
 {
     const auto isInterior = [n_images](int idx) {
         return idx > 0 && idx < n_images - 1;
@@ -554,6 +569,10 @@ int selectOieOracleTarget(
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
 
+    if (isInterior(current_chain_priority_idx) &&
+        !hasCurrentOracleData(current_chain_priority_idx)) {
+        return current_chain_priority_idx;
+    }
     if (frozen_sweep) {
         if (ci_active && isInterior(ci_idx) &&
             !hasCurrentOracleData(ci_idx)) {
@@ -2535,10 +2554,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 image_evaluated[i] = path.image(i).evaluated ? 1 : 0;
             }
+            const bool ci_activation_needs_oracle =
+                detail::shouldSampleCurrentChainForCiActivation(
+                    config, ci_active, outer, last_true_force, f0_baseline);
+            const int current_chain_priority_idx =
+                ci_activation_needs_oracle ? ci_candidate_idx : -1;
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current, per_image_var,
-                rejected_proposal_acquisition, variance_exceeded, max_var_idx);
+                rejected_proposal_acquisition, variance_exceeded, max_var_idx,
+                current_chain_priority_idx);
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
@@ -2718,22 +2743,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_oracle_force < best_oracle_force) {
                 best_oracle_force = max_oracle_force;
                 best_path_positions = snapshotPathPositions();
-            }
-            // Fallback initial F0: when the certifier bisects on every
-            // early outer (rejected_proposal_acquisition set), the oracle
-            // lands on a bisected geometry, not the chain image, so
-            // oracle_target_force = inf and f0_baseline never seeds.
-            // Use the chain-wide max NEB force at this outer (which IS
-            // finite and >0 even when the oracle is bisected) as the F0
-            // seed. f0_baseline is monotone-running-max via
-            // updateInitialForceBaseline, so once seeded it can only
-            // grow; later true-oracle outers refine it through the same
-            // path. Without this, CI activation gates against threshold 0
-            // forever (02_hcch trace: f0=0, thresh=0, ci=0 for 100
-            // outers despite ci_gp_F dropping to 0.62).
-            if (f0_baseline <= 0.0 && std::isfinite(max_oracle_force) &&
-                max_oracle_force > 0.0 && !ci_active) {
-                f0_baseline = max_oracle_force;
             }
             result.outer_iterations = outer + 1;
 
