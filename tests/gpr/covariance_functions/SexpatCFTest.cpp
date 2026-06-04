@@ -9,6 +9,7 @@
 #include "SexpatCFTest.h"
 
 #include <cmath>
+#include <limits>
 
 namespace gpr {
 namespace tests {
@@ -521,6 +522,116 @@ TEST_F(SexpAtTest, crossBlockGeometryRoundTripsAllKernelBlocks)
     check_all_blocks({logTheta(6.93874748072254e-009, {888.953211438594e-006}),
                       logTheta(2.2e-008, {1.7e-003}, 4.0e-006)},
                      "scalar");
+}
+
+TEST_F(SexpAtTest, DirectionalBlocksMatchPackedThetaFiniteDifference)
+{
+    sexpat.setConfInfo(conf_info);
+    sexpat.setParameters(logTheta(1.7, {0.8, 1.3}));
+
+    const Eigen::VectorXd theta0 = sexpat.combineParameters();
+    Eigen::VectorXd direction(theta0.size());
+    direction << 0.25, -0.4, 0.15;
+
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double step = std::pow(eps, 0.25);
+    const double rel_tol = std::pow(eps, 0.25);
+
+    const auto expect_matches = [&](const gpr::FieldMatrixd& actual,
+                                    const gpr::FieldMatrixd& expected,
+                                    const char* label) {
+        ASSERT_EQ(actual.rows(), expected.rows()) << label;
+        ASSERT_EQ(actual.cols(), expected.cols()) << label;
+        const double denom = std::max(1.0, expected.cwiseAbs().maxCoeff());
+        EXPECT_LE((actual - expected).cwiseAbs().maxCoeff() / denom, rel_tol)
+            << label;
+    };
+
+    const auto centered_difference =
+        [&](const gpr::FieldMatrixd& minus, const gpr::FieldMatrixd& center,
+            const gpr::FieldMatrixd& plus, gpr::FieldMatrixd& first,
+            gpr::FieldMatrixd& second) {
+            first = (plus - minus) / (2.0 * step);
+            second = (plus - 2.0 * center + minus) / (step * step);
+        };
+
+    {
+        const auto evaluate = [&](double offset) {
+            sexpat.setParameters(theta0 + offset * step * direction);
+            gpr::Coord x2_eval = x2;
+            gpr::FieldMatrixd out;
+            sexpat.calculateCovarianceMatrix(x1, x2_eval, out);
+            return out;
+        };
+        gpr::FieldMatrixd fd_first, fd_second;
+        centered_difference(evaluate(-1.0), evaluate(0.0), evaluate(1.0),
+                            fd_first, fd_second);
+
+        sexpat.setParameters(theta0);
+        gpr::Coord x2_eval = x2;
+        gpr::FieldMatrixd first, second;
+        sexpat.calculateDirectionalCovarianceMatrix(x1, x2_eval, direction,
+                                                    first, second);
+        expect_matches(first, fd_first, "K first directional derivative");
+        expect_matches(second, fd_second, "K second directional derivative");
+    }
+
+    {
+        gpr::FieldMatrixIdx dims(1, 1);
+        dims(0, 0) = 1;
+        const auto evaluate = [&](double offset) {
+            sexpat.setParameters(theta0 + offset * step * direction);
+            gpr::Coord x2_eval = x2;
+            gpr::FieldMatrixIdx dims_eval = dims;
+            std::vector<gpr::FieldMatrixd> blocks;
+            sexpat.ginput4(x1, x2_eval, dims_eval, blocks);
+            EXPECT_EQ(blocks.size(), 1U);
+            return blocks[0];
+        };
+        gpr::FieldMatrixd fd_first, fd_second;
+        centered_difference(evaluate(-1.0), evaluate(0.0), evaluate(1.0),
+                            fd_first, fd_second);
+
+        sexpat.setParameters(theta0);
+        gpr::Coord x2_eval = x2;
+        gpr::FieldMatrixIdx dims_eval = dims;
+        gpr::FieldMatrixd first, second;
+        sexpat.calculateDirectionalCovarianceMatrixWithDerivatives(
+            x1, x2_eval, dims_eval, direction, first, second);
+        expect_matches(first, fd_first, "Kdf first directional derivative");
+        expect_matches(second, fd_second, "Kdf second directional derivative");
+    }
+
+    {
+        gpr::FieldMatrixIdx dims1(1, 1), dims2(1, 1);
+        dims1(0, 0) = 1;
+        dims2(0, 0) = 2;
+        const auto evaluate = [&](double offset) {
+            sexpat.setParameters(theta0 + offset * step * direction);
+            gpr::Coord x2_eval = x2;
+            gpr::FieldMatrixIdx dims1_eval = dims1;
+            gpr::FieldMatrixIdx dims2_eval = dims2;
+            std::vector<gpr::FieldMatrixd> blocks;
+            sexpat.ginput3(x1, x2_eval, dims1_eval, dims2_eval, blocks);
+            EXPECT_EQ(blocks.size(), 1U);
+            return blocks[0];
+        };
+        gpr::FieldMatrixd fd_first, fd_second;
+        centered_difference(evaluate(-1.0), evaluate(0.0), evaluate(1.0),
+                            fd_first, fd_second);
+
+        sexpat.setParameters(theta0);
+        gpr::Coord x2_eval = x2;
+        gpr::FieldMatrixIdx dims1_eval = dims1;
+        gpr::FieldMatrixIdx dims2_eval = dims2;
+        gpr::FieldMatrixd first, second;
+        sexpat.calculateDirectionalCovarianceMatrixWithDerivatives2(
+            x1, x2_eval, dims1_eval, dims2_eval, direction, first, second);
+        expect_matches(first, fd_first, "Kdd first directional derivative");
+        expect_matches(second, fd_second, "Kdd second directional derivative");
+    }
+
+    sexpat.setParameters(theta0);
 }
 
 TEST_F(SexpAtTest, sexpat_cfdg2)
