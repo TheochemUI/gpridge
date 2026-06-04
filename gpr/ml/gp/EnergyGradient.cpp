@@ -779,6 +779,7 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
             fail();
             return;
         }
+        dK = 0.5 * (dK + dK.transpose().eval());
 
         const Eigen::VectorXd da = -apply_noisy_inverse(dK * alpha);
 

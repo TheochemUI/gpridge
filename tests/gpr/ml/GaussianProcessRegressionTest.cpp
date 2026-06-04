@@ -1514,6 +1514,7 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::EigenMatrix noisy_cov;
     ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
         geom, this->x1, this->x1_ind, noisy_cov));
+    noisy_cov = 0.5 * (noisy_cov + noisy_cov.transpose().eval());
 
     const Eigen::LLT<gpr::EigenMatrix> llt(noisy_cov);
     ASSERT_EQ(llt.info(), Eigen::Success);
@@ -1542,6 +1543,7 @@ TEST_F(GaussianProcessRegressionTest,
         ASSERT_TRUE(this->assembleDirectionalCovarianceDerivativesFromGeometry(
             geom, this->x1, this->x1_ind, uDdim, direction, dK, d2K,
             /*serial_per_rank=*/true));
+        dK = 0.5 * (dK + dK.transpose().eval());
         reference_gradient(j) =
             denseLooDirectionalDerivative(inverse_noisy, alpha, inverse_diag,
                                           dK);
