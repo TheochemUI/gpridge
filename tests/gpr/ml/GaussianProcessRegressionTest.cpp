@@ -995,7 +995,8 @@ TEST_F(GaussianProcessRegressionTest,
     query_R(1, 4) -= 1.0e-3;
 
     gpr::EigenMatrix fast;
-    ASSERT_TRUE(this->assembleHssvdDualEnergyCrossCovariance(query_R, fast));
+    ASSERT_TRUE(
+        this->assembleHssvdDualEnergyCrossCovarianceForTesting(query_R, fast));
 
     gpr::EigenMatrix R_q(query_R.rows(), query_R.cols() + 1);
     R_q.leftCols(query_R.cols()) = query_R;
