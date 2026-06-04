@@ -64,10 +64,8 @@ enum class NEBMode {
  * Default binding: returns 1.0 (constant) which degrades MaxVariance/UCB/
  * ThompsonSampling to MaxForce + random noise -- the legacy behaviour.
  *
- * Production bindings wrap
- * GaussianProcessRegression::calculateVarianceDispatched so the Laplace mixture
- * variance drives OIE image selection (more force calls on genuinely uncertain
- * images, fewer where the GP is already confident).
+ * Production bindings wrap scalar energy variance so the posterior variance
+ * drives OIE image selection without requiring force-variance channels.
  */
 using VarianceEstimator =
     std::function<double(const Eigen::VectorXd& positions)>;

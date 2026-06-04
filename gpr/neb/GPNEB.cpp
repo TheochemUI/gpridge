@@ -1266,7 +1266,7 @@ void applyConfigToGP(const GPNEBConfig& config,
         for (Eigen::Index j = 0; j < path.image(i).positions.size(); ++j) {
             probe.R(0, j) = path.image(i).positions(j);
         }
-        gp.calculateVarianceDispatched(probe);
+        gp.calculateEnergyVarianceDispatched(probe);
         const double v =
             detail::sanitizePosteriorVariance(
                 (probe.E.size() > 0) ? probe.E(0, 0) : 0.0);
@@ -1286,8 +1286,8 @@ void applyConfigToGP(const GPNEBConfig& config,
     if (unc_phase) {
         // Explore: oracle the image with highest posterior
         // variance. MAP mode still has a predictive variance through
-        // calculateVarianceDispatched, so exploration does not need a
-        // separate force proxy.
+        // the scalar energy-variance dispatcher, so exploration does not need
+        // a separate force proxy.
         return max_var_idx;
     }
     // Exploit: oracle the highest-energy image (climbing target).
@@ -1555,7 +1555,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     for (int i = 1; i < n_im - 1; ++i) {
                         if (!required[i]) continue;
                         gpr::Observation probe = makeProbe(i);
-                        model.calculateVarianceDispatched(probe);
+                        model.calculateEnergyVarianceDispatched(probe);
                         const double score = scoreVariance(probe);
                         global_variance[i] = score > 0.0 ? score : nan;
                     }
@@ -1988,7 +1988,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         gpr::Observation local_variance = makeProbe(i);
                         {
                             auto model = session->acquireImageModel(i);
-                            model.gp().calculateVarianceDispatched(
+                            model.gp().calculateEnergyVarianceDispatched(
                                 local_variance);
                         }
                         const double local_variance_score =
@@ -3203,11 +3203,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 int n_int = path.numIntermediate();
                 std::vector<Eigen::VectorXd> forces(n_int);
                 // Pull posterior variance from the caller's estimator when
-                // supplied (wired to
-                // GaussianProcessRegression::calculateVarianceDispatched by
-                // gprd/GPR consumers). Fall back to 1.0 to preserve
-                // MaxForce-equivalent behaviour for acquisition
-                // strategies that don't otherwise know about the GP.
+                // supplied. Fall back to 1.0 to preserve MaxForce-equivalent
+                // behaviour for acquisition strategies that don't otherwise
+                // know about the GP.
                 std::vector<double> variances(n_int, 1.0);
                 const bool have_variance_estimator =
                     static_cast<bool>(config.variance_estimator);
