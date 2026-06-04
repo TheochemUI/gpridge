@@ -1209,11 +1209,16 @@ void pruneTrainingObservations(gpr::Observation& training_obs,
 void applyConfigToGP(const GPNEBConfig& config,
                      gpr::GaussianProcessRegression& gp)
 {
+    const bool objective_requires_hssvd =
+        config.hyperparameter_objective ==
+        gpr::HyperparameterObjectiveMode::LOO;
     gp.setHyperparameterOptimizationMode(config.hyperparameter_mode);
+    gp.setHyperparameterObjectiveMode(config.hyperparameter_objective);
     gp.setUncertaintyMode(config.uncertainty_mode);
     gp.setHutchinsonProbes(config.hutch_num_probes);
-    gp.setHssvdBackend(config.use_hssvd_solver);
-    gp.setHssvdObjectiveContractions(config.use_hssvd_objective_contractions);
+    gp.setHssvdBackend(config.use_hssvd_solver || objective_requires_hssvd);
+    gp.setHssvdObjectiveContractions(
+        config.use_hssvd_objective_contractions || objective_requires_hssvd);
     gp.setHssvdDualChopTolerance(config.hssvd_dual_chop_tol);
     gp.setHssvdDualRandomizedSketch(config.hssvd_dual_randomized_sketch);
     gp.setHssvdDualLapackRrr(config.hssvd_dual_lapack_rrr);

@@ -363,6 +363,12 @@ typedef enum {
     GPR_HOPT_INLA = 1
 } gpr_hyperparameter_mode_t;
 
+/* Hyperparameter objective. Use with gpr_neb_config_t.hyperparameter_objective. */
+typedef enum {
+    GPR_HOBJ_NLML = 0,
+    GPR_HOBJ_LOO = 1
+} gpr_hyperparameter_objective_t;
+
 gpr_dimer_config_t gpr_dimer_config_defaults(void);
 
 /**
@@ -400,6 +406,7 @@ typedef struct {
     int use_delta_method;                        /**< INLA-Delta variance. Default: 0 */
     int rff_features;                            /**< 0=off, >0 enables RFF. Default: 0 */
     gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
+    gpr_hyperparameter_objective_t hyperparameter_objective; /**< Default: GPR_HOBJ_NLML */
     int max_inner_iter_gp;                       /**< GP-only inner steps. Default: 50 */
     double inner_conv_tol;                       /**< Inner GP-force tol. Default: 1e-3 */
 

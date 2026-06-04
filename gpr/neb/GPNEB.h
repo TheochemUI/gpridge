@@ -212,6 +212,8 @@ struct GPNEBConfig {
     double theta_shift_skip_tol = 0.0;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
+    gpr::HyperparameterObjectiveMode hyperparameter_objective =
+        gpr::HyperparameterObjectiveMode::NLML;
     int gp_warm_start_max_iter = 3;  // SCG warm-refit NLML cap;
                                      // 0 disables the capped step.
     int max_inner_iter_gp = 10000;  // GP-OIE inner relaxation steps:
