@@ -480,14 +480,8 @@ namespace detail {
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
 
-[[nodiscard]] double observationEnergyVarianceAt(
-    const gpr::Observation& variance, Eigen::Index row);
-
 [[nodiscard]] double observationGradientVarianceTrace(
     const gpr::Observation& variance);
-
-[[nodiscard]] double observationGradientVarianceTraceAt(
-    const gpr::Observation& variance, Eigen::Index row);
 
 [[nodiscard]] bool shouldFlagGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,
