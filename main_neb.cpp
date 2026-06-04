@@ -150,6 +150,8 @@ struct CliArgs {
     // it uses with gprd.
     const char* uncertainty_mode = nullptr;     // --uncertainty-mode
     const char* hyperparameter_mode = nullptr;  // --hyperparameter-mode
+    const char* hyperparameter_objective =
+        nullptr;  // --hyperparameter-objective
     bool use_psis_laplace = false;              // --use-psis-laplace
     bool use_psis_deterministic = true;         // --use-psis-deterministic
     bool use_delta_method = false;              // --use-delta-method
@@ -341,6 +343,8 @@ CliArgs parseCli(int argc, char** argv)
             a.uncertainty_mode = next("--uncertainty-mode");
         else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0)
             a.hyperparameter_mode = next("--hyperparameter-mode");
+        else if (std::strcmp(argv[i], "--hyperparameter-objective") == 0)
+            a.hyperparameter_objective = next("--hyperparameter-objective");
         else if (std::strcmp(argv[i], "--use-psis-laplace") == 0)
             a.use_psis_laplace = bopt(next("--use-psis-laplace"));
         else if (std::strcmp(argv[i], "--use-psis-deterministic") == 0)
@@ -570,6 +574,17 @@ gpr::HyperparameterOptimizationMode parseHyperparameterMode(const char* s)
         return gpr::HyperparameterOptimizationMode::SCG;
     }
     return gpr::HyperparameterOptimizationMode::INLA;
+}
+
+gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
+    const char* s)
+{
+    if (s != nullptr &&
+        (std::strcmp(s, "loo") == 0 || std::strcmp(s, "loocv") == 0 ||
+         std::strcmp(s, "loo_cv") == 0)) {
+        return gpr::HyperparameterObjectiveMode::LOO;
+    }
+    return gpr::HyperparameterObjectiveMode::NLML;
 }
 
 DistanceMetricType parseTrustMetric(const std::string& s)
@@ -843,6 +858,8 @@ int main(int argc, char** argv)
     config.gp_warm_start_max_iter = cli.gp_warm_start_max_iter;
     config.hyperparameter_mode =
         parseHyperparameterMode(cli.hyperparameter_mode);
+    config.hyperparameter_objective =
+        parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
     config.trust_metric = parseTrustMetric(cli.trust_metric);
     config.use_adaptive_trust = cli.use_adaptive_trust;
     config.trust_radius = cli.trust_radius;
