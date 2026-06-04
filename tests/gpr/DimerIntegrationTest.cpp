@@ -465,6 +465,7 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeTau_SkipsMost)
 TEST_F(DimerIntegrationTest, VarianceGateSkipsStructuralImage1AfterGpMidpoint)
 {
     auto params = makeParams();
+    params.T_dimer.value = 0.5;
     params.initrot_nogp.value = 1;
     params.num_iter_initrot.value = 0;
     params.eval_image1.value = 1;
