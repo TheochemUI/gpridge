@@ -542,9 +542,6 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (use_local_objective_cholesky) {
         is_decomposed_succesfully = linalg::cholesky(C, L);
         if (is_decomposed_succesfully) {
-            L = st.gather(st.cached_L(), st.cached_L_desc(),
-                          static_cast<int>(C.rows()),
-                          static_cast<int>(C.cols()), true);
             b = L.triangularView<Eigen::Lower>().solve(permuteTrainingVector(y));
 #ifdef GPR_LINALG_SCALAPACK
             st.invalidate_L();
