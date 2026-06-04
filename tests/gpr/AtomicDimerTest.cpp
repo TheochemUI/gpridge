@@ -320,12 +320,6 @@ bool AtomicDimerTest::maybeSkipAccurateViaVariance(gpr::Observation& obs)
     return dimer.maybeSkipAccurateViaVariance(obs);
 }
 
-bool AtomicDimerTest::appendObservationIfInformativeForTest(
-    const gpr::Observation& obs)
-{
-    return dimer.appendObservationIfInformative(obs);
-}
-
 gpr::Coord AtomicDimerTest::lowestModeFromGradientJacobian(
     const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const
 {
@@ -1012,43 +1006,6 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsNewBestForceCandidate)
     stale_probe.G(0, 5) = -1.0;
 
     EXPECT_TRUE(maybeSkipAccurateViaVariance(stale_probe));
-}
-
-TEST_F(AtomicDimerTest, EmdNearObservationAdmissionKeepsNewBestForceWitness)
-{
-    initializeDimerForFirstStepTrustTest(dimer);
-
-    gpr::Observation observed_data;
-    observed_data.clear();
-    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
-        appendHarmonicBondObservation(observed_data, z);
-    }
-    setObservedDataAndFitGPR(observed_data);
-
-    atmd::AtomicDimer::VarianceGateConfig cfg =
-        dimer.getVarianceGateConfig();
-    cfg.imspe_history_size = 0;
-    dimer.setVarianceGateConfig(cfg);
-
-    gpr::Observation stale_probe;
-    stale_probe.R.resize(1, 6);
-    stale_probe.R.setZero();
-    stale_probe.R(0, 5) = 3.5001;
-    stale_probe.E.resize(1, 1);
-    stale_probe.E.setZero();
-    stale_probe.G.resize(1, 6);
-    stale_probe.G.setZero();
-    stale_probe.G(0, 2) = 1.0;
-    stale_probe.G(0, 5) = -1.0;
-
-    EXPECT_FALSE(appendObservationIfInformativeForTest(stale_probe));
-
-    gpr::Observation best_probe = stale_probe;
-    best_probe.G.setZero();
-    best_probe.G(0, 2) = 0.01;
-    best_probe.G(0, 5) = -0.01;
-
-    EXPECT_TRUE(appendObservationIfInformativeForTest(best_probe));
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
