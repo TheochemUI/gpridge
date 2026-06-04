@@ -1004,6 +1004,33 @@ public:
     {
         return distributed_training_covariance_assemblies_for_testing_;
     }
+    void resetPredictionDispatchCountersForTesting() const noexcept
+    {
+        potential_prediction_dispatch_calls_for_testing_ = 0;
+        potential_prediction_dispatch_rows_for_testing_ = 0;
+        variance_prediction_dispatch_calls_for_testing_ = 0;
+        variance_prediction_dispatch_rows_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+    potentialPredictionDispatchCallsForTesting() const noexcept
+    {
+        return potential_prediction_dispatch_calls_for_testing_;
+    }
+    [[nodiscard]] std::size_t
+    potentialPredictionDispatchRowsForTesting() const noexcept
+    {
+        return potential_prediction_dispatch_rows_for_testing_;
+    }
+    [[nodiscard]] std::size_t
+    variancePredictionDispatchCallsForTesting() const noexcept
+    {
+        return variance_prediction_dispatch_calls_for_testing_;
+    }
+    [[nodiscard]] std::size_t
+    variancePredictionDispatchRowsForTesting() const noexcept
+    {
+        return variance_prediction_dispatch_rows_for_testing_;
+    }
 
     /// Dispatched predict: routes to calculatePotential (MAP) or
     /// calculatePotentialLaplace based on uncertainty_mode_. This is what
@@ -1846,6 +1873,10 @@ private:
         const Eigen::VectorXd& gradient_at_theta);
     mutable std::size_t
         distributed_training_covariance_assemblies_for_testing_ = 0;
+    mutable std::size_t potential_prediction_dispatch_calls_for_testing_ = 0;
+    mutable std::size_t potential_prediction_dispatch_rows_for_testing_ = 0;
+    mutable std::size_t variance_prediction_dispatch_calls_for_testing_ = 0;
+    mutable std::size_t variance_prediction_dispatch_rows_for_testing_ = 0;
     mutable std::size_t training_geometry_apply_calls_for_testing_ = 0;
     // Warm-start cache for the INLA mode quasi-Newton loop. Saved at the
     // exit of a successful computeInlaPosteriorMode and reused as the
