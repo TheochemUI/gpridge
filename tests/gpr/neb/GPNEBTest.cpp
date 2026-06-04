@@ -1282,6 +1282,40 @@ TEST(GPNEBTest, OieOracleTargetReturnsNoTargetWhenCurrentChainAlreadyObserved)
               -1);
 }
 
+TEST(GPNEBTest, OieOracleTargetSkipsPosteriorCertifiedNonCiImage)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 1, 0, 0};
+    std::vector<double> variances = {0.0, 0.01, 0.001, 0.02, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/false, /*ci_idx=*/2, evaluated,
+                  observed_current, posterior_certified_current, variances,
+                  rejected, /*variance_exceeded=*/true,
+                  /*max_var_idx=*/2),
+              3);
+}
+
+TEST(GPNEBTest, OieOracleTargetKeepsPosteriorCertifiedClimbingImage)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 1, 0, 0};
+    std::vector<double> variances = {0.0, 0.01, 0.001, 0.02, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, posterior_certified_current, variances,
+                  rejected, /*variance_exceeded=*/true,
+                  /*max_var_idx=*/3),
+              2);
+}
+
 TEST(GPNEBTest, OieOracleTargetUsesFirstUnobservedWhenVarianceIsUnavailable)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
