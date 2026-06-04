@@ -1514,8 +1514,6 @@ TEST_F(GaussianProcessRegressionTest,
     gpr::EigenMatrix noisy_cov;
     ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
         geom, this->x1, this->x1_ind, noisy_cov));
-    if (this->jitter_sigma2 > 0.0)
-        noisy_cov.diagonal().array() += this->jitter_sigma2;
 
     const Eigen::LLT<gpr::EigenMatrix> llt(noisy_cov);
     ASSERT_EQ(llt.info(), Eigen::Success);
