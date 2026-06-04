@@ -1155,9 +1155,15 @@ double AtomicDimer::performRotationAndTranslationPure(
     gpr::Observation hssvd_approx_obs;
     gpr::LBFGSInfo hssvd_rot_info;
 
+    const bool finite_stencil_rotated =
+        isApproximateRotationalConvergenceReached(
+            orient, approx_obs, stop_citeria_gpr.angle_rotation);
+
     const gpr::Coord hssvd_mode =
-        estimateLowestModeFromGP(middle_point.R, &orient);
-    if (hssvd_mode.size() == orient.size()) {
+        finite_stencil_rotated ? gpr::Coord{}
+                               : estimateLowestModeFromGP(middle_point.R,
+                                                          &orient);
+    if (!finite_stencil_rotated && hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
                                                             : hssvd_mode;
@@ -1227,7 +1233,8 @@ double AtomicDimer::performRotationAndTranslationPure(
 
     // Rotate the dimer and re-calculate approximated energy and gradient
     // at image 1 when the finite trial requests a stencil update.
-    if (hssvd_mode_ready && max_iter_relax_rot.inner > 0) {
+    if (!finite_stencil_rotated && hssvd_mode_ready &&
+        max_iter_relax_rot.inner > 0) {
         log_man << "  Inner rotational iteration: 0\n";
         bool terminate_loop =
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
@@ -1238,7 +1245,7 @@ double AtomicDimer::performRotationAndTranslationPure(
             approx_obs = hssvd_approx_obs;
             rot_info = hssvd_rot_info;
         }
-    } else {
+    } else if (!finite_stencil_rotated) {
         for (gpr::Index_t inner_iter_rot = 0;
              inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
             log_man << "  Inner rotational iteration: " << inner_iter_rot
