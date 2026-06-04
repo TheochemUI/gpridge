@@ -97,15 +97,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
                                        const OCINEBConfig& oci_config)
 {
+    (void)neb_config;
     if (std::isfinite(oci_config.dimer_variance_tau_rel)) {
         return std::max(0.0, oci_config.dimer_variance_tau_rel);
     }
-    if (!neb_config.use_hssvd_solver) return 0.0;
-    if (!(neb_config.unc_convergence > 0.0) ||
-        !std::isfinite(neb_config.unc_convergence)) {
-        return 0.0;
-    }
-    return neb_config.unc_convergence;
+    return 0.0;
 }
 
 class ScopedImageState {
