@@ -77,23 +77,6 @@ inline void MapLBFGS::clearInverseHessianApproximation() noexcept
     inverse_hessian_approximation_valid_ = false;
 }
 
-inline Eigen::VectorXd MapLBFGS::warmStartDirection(
-    const Eigen::VectorXd& gradient) const
-{
-    if (!warm_start_inverse_hessian_valid_ ||
-        warm_start_inverse_hessian_.rows() != gradient.size() ||
-        warm_start_inverse_hessian_.cols() != gradient.size()) {
-        return Eigen::VectorXd{};
-    }
-
-    Eigen::VectorXd direction = -warm_start_inverse_hessian_ * gradient;
-    if (direction.size() != gradient.size() || !direction.allFinite() ||
-        !(gradient.dot(direction) < 0.0)) {
-        return Eigen::VectorXd{};
-    }
-    return direction;
-}
-
 inline void MapLBFGS::cacheInverseHessianApproximation(
     const std::deque<Eigen::VectorXd>& s_hist,
     const std::deque<Eigen::VectorXd>& y_hist,
@@ -122,10 +105,6 @@ inline void MapLBFGS::cacheInverseHessianApproximation(
     inverse_hessian_approximation_ = std::move(H_inverse);
     inverse_hessian_approximation_valid_ =
         inverse_hessian_approximation_.rows() == nparams;
-    if (inverse_hessian_approximation_valid_) {
-        warm_start_inverse_hessian_ = inverse_hessian_approximation_;
-        warm_start_inverse_hessian_valid_ = true;
-    }
 }
 
 template <typename ClassName, typename FuncName>
@@ -141,8 +120,6 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     const Eigen::Index nparams = w.size();
     if (nparams == 0 || !w.allFinite()) {
         this->failedOptim = true;
-        warm_start_inverse_hessian_.resize(0, 0);
-        warm_start_inverse_hessian_valid_ = false;
         return;
     }
 
@@ -280,18 +257,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     evaluate_penalized(w, f, grad);
     if (invalid_state(f, grad)) {
         this->failedOptim = true;
-        warm_start_inverse_hessian_.resize(0, 0);
-        warm_start_inverse_hessian_valid_ = false;
         return;
     }
     if (gradient_stationary(f, grad)) {
         this->failedOptim = false;
-        if (warm_start_inverse_hessian_valid_ &&
-            warm_start_inverse_hessian_.rows() == nparams &&
-            warm_start_inverse_hessian_.cols() == nparams) {
-            inverse_hessian_approximation_ = warm_start_inverse_hessian_;
-            inverse_hessian_approximation_valid_ = true;
-        }
         return;
     }
 
@@ -317,10 +286,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
 
         Eigen::VectorXd direction;
         if (s_hist.empty()) {
-            direction = warmStartDirection(grad);
-            if (direction.size() != nparams) {
-                direction = -H0 * grad;
-            }
+            direction = -H0 * grad;
         } else {
             direction =
                 gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist, grad, H0);
