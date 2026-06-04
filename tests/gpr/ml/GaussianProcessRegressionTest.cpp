@@ -1086,7 +1086,9 @@ TEST_F(GaussianProcessRegressionTest,
        HssvdDualTrainingKernelMatchesFullReferenceAssembly)
 {
     gpr::InputParameters params;
-    this->initialize(params, conf_info);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = this->x1.topRows(1);
+    this->initialize(params, hssvd_conf);
     this->setHssvdBackend(true);
     this->setHssvdDualLapackRrr(true);
     this->setDisableOutputNormalization(true);
@@ -1106,7 +1108,7 @@ TEST_F(GaussianProcessRegressionTest,
     this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
         31.8205633854612e-003;
     this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
-    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
 
     ASSERT_TRUE(this->decomposeCovarianceMatrix(this->x1, this->x1_ind));
     ASSERT_TRUE(this->is_decomposed_succesfully);
