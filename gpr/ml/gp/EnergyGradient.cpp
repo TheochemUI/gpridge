@@ -611,6 +611,156 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
                                  &geom);
 }
 
+void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+    const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
+{
+    auto fail = [&]() {
+        energy_and_gradient.energy =
+            std::numeric_limits<double>::quiet_NaN();
+        energy_and_gradient.gradient.resize(w.size());
+        energy_and_gradient.gradient.setZero();
+    };
+
+    (void)evaluateEnergyFromGeometry(w, geom, x, x_ind, y);
+    const bool hssvd_ready =
+        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hssvd_objective_basis_valid_ && !hssvd_objective_trace_direct_inverse_ &&
+        hssvd_objective_alpha_.size() == y.size() &&
+        hssvd_objective_trace_basis_.rows() == y.size() &&
+        hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
+        hssvd_objective_trace_basis_.cols() ==
+            hssvd_objective_trace_weighted_basis_.cols() &&
+        hssvd_objective_trace_inv_noise_ > 0.0;
+    if (!hssvd_ready) {
+        fail();
+        return;
+    }
+
+    const EigenMatrix& Q = hssvd_objective_trace_basis_;
+    const EigenMatrix& Qshrink = hssvd_objective_trace_weighted_basis_;
+    const Eigen::VectorXd& alpha = hssvd_objective_alpha_;
+    const double inv_noise = hssvd_objective_trace_inv_noise_;
+    const Eigen::Index n = y.size();
+    const Eigen::Index rank = Q.cols();
+
+    Eigen::VectorXd inverse_diag(n);
+    if (rank > 0) {
+        inverse_diag =
+            inv_noise *
+            (Eigen::VectorXd::Ones(n) -
+             (Q.array() * Qshrink.array()).rowwise().sum().matrix());
+    } else {
+        inverse_diag.setConstant(inv_noise);
+    }
+    if (!inverse_diag.allFinite() || inverse_diag.minCoeff() <= 0.0 ||
+        !alpha.allFinite()) {
+        fail();
+        return;
+    }
+
+    double loo_data = 0.0;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double qi = inverse_diag(i);
+        const double ai = alpha(i);
+        loo_data += 0.5 * (std::log(2.0 * M_PI) - std::log(qi) +
+                           ai * ai / qi);
+    }
+
+    double eprior = 0.0;
+    if (const_cov_fun) eprior -= const_cov_fun->calculateLogPrior();
+    if (sexpat_cov_func) eprior -= sexpat_cov_func->calculateLogPrior();
+    if (lik_gaussian) eprior -= lik_gaussian->evaluateLogPrior();
+    energy_and_gradient.energy = loo_data + eprior;
+
+    energy_and_gradient.gradient.resize(w.size());
+    energy_and_gradient.gradient.setZero();
+
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    auto apply_noisy_inverse = [&](const Eigen::VectorXd& vec) {
+        Eigen::VectorXd result = vec;
+        if (rank > 0) {
+            result.noalias() -= Q * (Qshrink.transpose() * vec);
+        }
+        result *= inv_noise;
+        return result;
+    };
+
+    for (Eigen::Index j = 0; j < w.size(); ++j) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(w.size());
+        direction(j) = 1.0;
+        EigenMatrix dK;
+        EigenMatrix d2K;
+        if (!assembleDirectionalCovarianceDerivativesFromGeometry(
+                geom, x, x_ind, uDdim, direction, dK, d2K,
+                /*serial_per_rank=*/true)) {
+            fail();
+            return;
+        }
+        if (dK.rows() != n || dK.cols() != n || !dK.allFinite()) {
+            fail();
+            return;
+        }
+
+        const Eigen::VectorXd da = -apply_noisy_inverse(dK * alpha);
+
+        Eigen::VectorXd sandwich_diag;
+        if (rank > 0) {
+            const EigenMatrix dK_Qshrink = dK * Qshrink;
+            const Eigen::VectorXd diag_projected =
+                (Q.array() * dK_Qshrink.array()).rowwise().sum().matrix();
+            const EigenMatrix middle = Qshrink.transpose() * dK * Q;
+            const EigenMatrix projected = Q * middle;
+            const Eigen::VectorXd diag_projected_twice =
+                (projected.array() * Qshrink.array()).rowwise().sum().matrix();
+            sandwich_diag =
+                inv_noise * inv_noise *
+                (dK.diagonal() - 2.0 * diag_projected +
+                 diag_projected_twice);
+        } else {
+            sandwich_diag = inv_noise * inv_noise * dK.diagonal();
+        }
+        const Eigen::VectorXd dq = -sandwich_diag;
+        if (!da.allFinite() || !dq.allFinite()) {
+            fail();
+            return;
+        }
+
+        double derivative = 0.0;
+        for (Eigen::Index i = 0; i < n; ++i) {
+            const double qi = inverse_diag(i);
+            const double ai = alpha(i);
+            derivative += (ai / qi) * da(i) -
+                          0.5 * (1.0 / qi + (ai * ai) / (qi * qi)) * dq(i);
+        }
+        energy_and_gradient.gradient(j) = derivative;
+    }
+
+    if (sexpat_cov_func) {
+        const FieldMatrixd gprior_cf =
+            -sexpat_cov_func->calculateLogPriorGradient();
+        const Eigen::Index n_prior =
+            std::min<Eigen::Index>(gprior_cf.size(),
+                                   energy_and_gradient.gradient.size());
+        if (n_prior > 0) {
+            energy_and_gradient.gradient.head(n_prior) +=
+                Eigen::Map<const Eigen::VectorXd>(gprior_cf.data(), n_prior);
+        }
+    }
+    if (theta_includes_likelihood_noise_ && lik_gaussian &&
+        energy_and_gradient.gradient.size() > covarianceParameterCount()) {
+        FieldMatrixd gprior_lik;
+        lik_gaussian->evaluateLogPriorGradient(gprior_lik);
+        if (gprior_lik.size() > 0) {
+            energy_and_gradient.gradient(energy_and_gradient.gradient.size() -
+                                         1) += -gprior_lik(0, 0);
+        }
+    }
+}
+
 void GaussianProcessRegression::evaluateGradient(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y,
