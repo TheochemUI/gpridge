@@ -246,6 +246,7 @@ void GaussianProcessRegression::refreshPosteriorWeights(
 void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
 {
     hssvd_dual_force_jacobian_weights_.resize(0, 0);
+    hssvd_dual_alpha_k_prepared_ = SexpatCF::PreparedAlphaK{};
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     if (ntrain <= 0 || dfeat <= 0 ||
@@ -273,6 +274,17 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
             gi.noalias() += wG * Ji.col(c).transpose();
         }
         hssvd_dual_force_jacobian_weights_.row(i) = gi;
+    }
+
+    if (sexpat_cov_func != nullptr && R_matrix.rows() == total_weights &&
+        R_matrix.cols() == dof + 1 && R_matrix.rows() >= ntrain) {
+        const Coord x_train = R_matrix.topRows(ntrain);
+        SexpatCF::PreparedAlphaK prepared;
+        if (sexpat_cov_func->prepareAlphaK(
+                x_train, hssvd_dual_predict_weights_.head(ntrain),
+                hssvd_dual_predict_weights_, prepared)) {
+            hssvd_dual_alpha_k_prepared_ = std::move(prepared);
+        }
     }
 }
 
