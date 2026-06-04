@@ -572,6 +572,7 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernel(
             }
         }
     }
+    ++hssvd_dual_training_kernel_assemblies_for_testing_;
     return kernel.allFinite();
 }
 
