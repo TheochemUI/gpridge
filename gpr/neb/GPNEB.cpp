@@ -541,6 +541,120 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
            max_true_force_eval < conv_tol;
 }
 
+std::vector<int> selectOieOracleTargets(
+    int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current,
+    const std::vector<double>& scores,
+    const ProposalAcquisitionTarget& rejected_proposal_acquisition,
+    bool variance_exceeded, int max_var_idx,
+    int current_chain_priority_idx, int max_targets)
+{
+    if (max_targets <= 0) return {};
+    std::vector<int> targets;
+    targets.reserve(static_cast<std::size_t>(max_targets));
+    std::vector<char> selected_evaluated = image_evaluated;
+    std::vector<char> selected_observed_current = image_observed_current;
+
+    const auto isInterior = [n_images](int idx) {
+        return idx > 0 && idx < n_images - 1;
+    };
+    const auto isEvaluated = [&selected_evaluated](int idx) {
+        return idx >= 0 &&
+               idx < static_cast<int>(selected_evaluated.size()) &&
+               selected_evaluated[idx] != 0;
+    };
+    const auto isObservedCurrent = [&selected_observed_current](int idx) {
+        return idx >= 0 &&
+               idx < static_cast<int>(selected_observed_current.size()) &&
+               selected_observed_current[idx] != 0;
+    };
+    const auto hasCurrentOracleData = [&](int idx) {
+        return isEvaluated(idx) || isObservedCurrent(idx);
+    };
+    const auto alreadySelected = [&](int idx) {
+        return std::find(targets.begin(), targets.end(), idx) != targets.end();
+    };
+    const auto markSelected = [&](int idx) {
+        if (idx >= 0 && idx < static_cast<int>(selected_evaluated.size())) {
+            selected_evaluated[idx] = 1;
+        }
+        if (idx >= 0 &&
+            idx < static_cast<int>(selected_observed_current.size())) {
+            selected_observed_current[idx] = 1;
+        }
+    };
+    const auto appendTarget = [&](int idx, bool require_current_unobserved) {
+        if (static_cast<int>(targets.size()) >= max_targets) return false;
+        if (!isInterior(idx) || alreadySelected(idx)) return false;
+        if (require_current_unobserved && hasCurrentOracleData(idx)) {
+            return false;
+        }
+        targets.push_back(idx);
+        markSelected(idx);
+        return true;
+    };
+    const auto firstUnobservedInterior = [&]() {
+        for (int i = 1; i < n_images - 1; ++i) {
+            if (!hasCurrentOracleData(i)) return i;
+        }
+        return -1;
+    };
+    const auto bestScoreTarget = [&]() {
+        if (isInterior(max_var_idx) && !hasCurrentOracleData(max_var_idx)) {
+            return max_var_idx;
+        }
+        double best = -std::numeric_limits<double>::infinity();
+        int best_idx = -1;
+        for (int i = 1; i < n_images - 1; ++i) {
+            if (hasCurrentOracleData(i)) continue;
+            const double score =
+                i < static_cast<int>(scores.size())
+                    ? scores[i]
+                    : -std::numeric_limits<double>::infinity();
+            if (std::isfinite(score) && score > best) {
+                best = score;
+                best_idx = i;
+            }
+        }
+        return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
+    };
+    const auto appendBestScoreTargets = [&]() {
+        while (static_cast<int>(targets.size()) < max_targets) {
+            const int idx = bestScoreTarget();
+            if (!appendTarget(idx, /*require_current_unobserved=*/true)) {
+                break;
+            }
+        }
+    };
+
+    if (isInterior(current_chain_priority_idx) &&
+        !hasCurrentOracleData(current_chain_priority_idx)) {
+        appendTarget(current_chain_priority_idx,
+                     /*require_current_unobserved=*/true);
+    }
+    if (frozen_sweep) {
+        if (ci_active && isInterior(ci_idx) &&
+            !hasCurrentOracleData(ci_idx)) {
+            appendTarget(ci_idx, /*require_current_unobserved=*/true);
+        }
+        appendBestScoreTargets();
+        return targets;
+    }
+
+    if (rejected_proposal_acquisition &&
+        isInterior(rejected_proposal_acquisition.image_index)) {
+        appendTarget(rejected_proposal_acquisition.image_index,
+                     /*require_current_unobserved=*/false);
+    }
+    if (ci_active && isInterior(ci_idx) && !hasCurrentOracleData(ci_idx)) {
+        appendTarget(ci_idx, /*require_current_unobserved=*/true);
+    }
+    (void)variance_exceeded;
+    appendBestScoreTargets();
+    return targets;
+}
+
 int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
@@ -550,86 +664,12 @@ int selectOieOracleTarget(
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx)
 {
-    const auto isInterior = [n_images](int idx) {
-        return idx > 0 && idx < n_images - 1;
-    };
-    const auto isEvaluated = [&image_evaluated](int idx) {
-        return idx >= 0 &&
-               idx < static_cast<int>(image_evaluated.size()) &&
-               image_evaluated[idx] != 0;
-    };
-    const auto isObservedCurrent = [&image_observed_current](int idx) {
-        return idx >= 0 &&
-               idx < static_cast<int>(image_observed_current.size()) &&
-               image_observed_current[idx] != 0;
-    };
-    const auto hasCurrentOracleData = [&](int idx) {
-        return isEvaluated(idx) || isObservedCurrent(idx);
-    };
-    const auto firstUnobservedInterior = [&]() {
-        for (int i = 1; i < n_images - 1; ++i) {
-            if (!hasCurrentOracleData(i)) return i;
-        }
-        return -1;
-    };
-    const auto bestVarianceTarget = [&]() {
-        if (isInterior(max_var_idx) && !hasCurrentOracleData(max_var_idx)) {
-            return max_var_idx;
-        }
-        double best = -std::numeric_limits<double>::infinity();
-        int best_idx = -1;
-        for (int i = 1; i < n_images - 1; ++i) {
-            if (hasCurrentOracleData(i)) continue;
-            const double variance =
-                i < static_cast<int>(per_image_var.size())
-                    ? per_image_var[i]
-                    : -std::numeric_limits<double>::infinity();
-            if (std::isfinite(variance) && variance > best) {
-                best = variance;
-                best_idx = i;
-            }
-        }
-        return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
-    };
-
-    if (isInterior(current_chain_priority_idx) &&
-        !hasCurrentOracleData(current_chain_priority_idx)) {
-        return current_chain_priority_idx;
-    }
-    if (frozen_sweep) {
-        if (ci_active && isInterior(ci_idx) &&
-            !hasCurrentOracleData(ci_idx)) {
-            return ci_idx;
-        }
-        double best = -std::numeric_limits<double>::infinity();
-        int best_idx = -1;
-        for (int i = 1; i < n_images - 1; ++i) {
-            if (hasCurrentOracleData(i)) continue;
-            const double variance =
-                i < static_cast<int>(per_image_var.size())
-                    ? per_image_var[i]
-                    : -std::numeric_limits<double>::infinity();
-            if (std::isfinite(variance) && variance > best) {
-                best = variance;
-                best_idx = i;
-            }
-        }
-        return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
-    }
-
-    if (rejected_proposal_acquisition &&
-        isInterior(rejected_proposal_acquisition.image_index)) {
-        return rejected_proposal_acquisition.image_index;
-    }
-    if (ci_active && isInterior(ci_idx) && !hasCurrentOracleData(ci_idx)) {
-        return ci_idx;
-    }
-    const int variance_target = bestVarianceTarget();
-    if (variance_exceeded && isInterior(variance_target)) {
-        return variance_target;
-    }
-    if (isInterior(variance_target)) return variance_target;
-    return firstUnobservedInterior();
+    const std::vector<int> targets = selectOieOracleTargets(
+        n_images, frozen_sweep, ci_active, ci_idx, image_evaluated,
+        image_observed_current, per_image_var,
+        rejected_proposal_acquisition, variance_exceeded, max_var_idx,
+        current_chain_priority_idx, /*max_targets=*/1);
+    return targets.empty() ? -1 : targets.front();
 }
 
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
@@ -2345,6 +2385,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             double imspe_chain_trace =
                 std::numeric_limits<double>::quiet_NaN();
             std::vector<double> per_image_var(n_im, 0.0);
+            std::vector<double> acquisition_score(
+                n_im, -std::numeric_limits<double>::infinity());
             const auto variance_probe = probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
@@ -2368,8 +2410,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // L^{-1} k(X, x_*) which is not yet exposed by the
                 // GP class). EI is the saddle-finding analytic
                 // acquisition (mu - mu_best) Phi(z) + sigma phi(z).
-                std::vector<double> acquisition_score(
-                    n_im, -std::numeric_limits<double>::infinity());
                 std::vector<char> acquisition_eligible(n_im, 0);
                 std::vector<Eigen::VectorXd> acquisition_positions(n_im);
                 for (int i = 1; i < n_im - 1; ++i) {
@@ -2573,7 +2613,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // PES before convergence, so a dense chain near the saddle
             // does not strand un-oracled neighbours whose tangent the
             // climbing-image NEB force depends on.
-            int secondary_idx = -1;  // canonical OIE: one oracle per round
             const int ci_idx = path.highestEnergyImageIndex();
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
@@ -2591,12 +2630,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
                     ci_candidate_idx);
-            const int worst_idx = detail::selectOieOracleTarget(
-                path.numImages(), frozen_sweep, ci_active, ci_idx,
-                image_evaluated, image_observed_current, per_image_var,
-                rejected_proposal_acquisition, variance_exceeded, max_var_idx,
-                current_chain_priority_idx);
-            const bool oracle_performed = worst_idx >= 0;
+            const std::vector<double>& oracle_pick_score =
+                frozen_sweep ? per_image_var : acquisition_score;
+            const std::vector<int> oracle_targets =
+                detail::selectOieOracleTargets(
+                    path.numImages(), frozen_sweep, ci_active, ci_idx,
+                    image_evaluated, image_observed_current, oracle_pick_score,
+                    rejected_proposal_acquisition, variance_exceeded,
+                    max_var_idx,
+                    current_chain_priority_idx,
+                    std::max(1, config.evals_per_iter));
+            const int worst_idx =
+                oracle_targets.empty() ? -1 : oracle_targets.front();
+            const bool oracle_performed = !oracle_targets.empty();
             if (config.verbose) {
                 int log_rank_dbg = 0;
 #ifdef GPR_HAVE_MPI
@@ -2609,6 +2655,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " sweep=" << (frozen_sweep ? 1 : 0)
                               << " ci_active=" << ci_active
                               << " worst=" << worst_idx
+                              << " ntargets=" << oracle_targets.size()
                               << " ci_cand=" << ci_idx
                               << " maxVar=" << max_chain_var
                               << " uncTol=" << uncertainty_threshold
@@ -2616,57 +2663,74 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << std::endl;
                 }
             }
-            // OIE: one image may be evaluated per outer iter (no triplet at
-            // the eval stage; the triplet shape lives in the
-            // acquisition function above, where we pick the image
-            // whose neighborhood has the highest summed variance).
-            // The energy-weighted variable-spring chain propagates
-            // the new oracle data to neighbours over subsequent
-            // inner relaxations.
-            const bool oracle_uses_rejected_proposal =
-                oracle_performed &&
-                rejected_proposal_acquisition &&
-                worst_idx == rejected_proposal_acquisition.image_index;
-            bool oracle_updates_current_path = false;
+            // OIE batch evaluation uses the same ordered acquisition
+            // priorities as the scalar picker. The default
+            // evals_per_iter=1 keeps the canonical one-image policy;
+            // larger values amortise one GP refit over several
+            // posterior-ranked true evaluations.
+            std::vector<char> oracle_target_uses_rejected;
+            std::vector<char> oracle_target_updates_current_path;
+            oracle_target_uses_rejected.reserve(oracle_targets.size());
+            oracle_target_updates_current_path.reserve(oracle_targets.size());
+            std::vector<Eigen::VectorXd> oracle_positions;
+            oracle_positions.reserve(oracle_targets.size());
             if (oracle_performed) {
-                const Eigen::VectorXd oracle_positions =
-                    oracle_uses_rejected_proposal
-                        ? rejected_proposal_acquisition.positions
-                        : path.image(worst_idx).positions;
-                oracle_updates_current_path =
-                    detail::positionsCoincide(oracle_positions,
-                                              path.image(worst_idx).positions);
-                const auto oracle_result =
-                    parallelEvaluate({oracle_positions}, oracle).front();
-                const double e_oracle = oracle_result.energy;
-                const Eigen::VectorXd g_oracle = oracle_result.gradient;
-                result.oracle_calls++;
-                result.oracle_calls_outer++;
-                if (oracle_updates_current_path) {
-                    path.image(worst_idx).energy = e_oracle;
-                    path.image(worst_idx).gradient = g_oracle;
-                    path.image(worst_idx).evaluated = true;
+                for (int target_idx: oracle_targets) {
+                    const bool target_uses_rejected =
+                        rejected_proposal_acquisition &&
+                        target_idx ==
+                            rejected_proposal_acquisition.image_index;
+                    oracle_target_uses_rejected.push_back(
+                        target_uses_rejected ? 1 : 0);
+                    oracle_positions.push_back(
+                        target_uses_rejected
+                            ? rejected_proposal_acquisition.positions
+                            : path.image(target_idx).positions);
+                    oracle_target_updates_current_path.push_back(
+                        detail::positionsCoincide(
+                            oracle_positions.back(),
+                            path.image(target_idx).positions)
+                            ? 1
+                            : 0);
                 }
-                // Per-image dual-update: the session overload writes to
-                // both the global ~training_obs~ and to image
-                // ~worst_idx~'s local set, so the per-image GP at
-                // ~worst_idx~ accumulates evidence of its own
-                // neighbourhood across outer iters. Without a session
-                // there is no per-image storage; fall back to a
-                // global-only append.
-                if (session) {
-                    session->appendObservation(worst_idx, oracle_positions,
-                                               e_oracle, g_oracle);
-                } else {
-                    appendObservation(training_obs, oracle_positions,
-                                      e_oracle, g_oracle);
+                const auto oracle_results =
+                    parallelEvaluate(oracle_positions, oracle);
+                for (std::size_t k = 0; k < oracle_targets.size(); ++k) {
+                    const int target_idx = oracle_targets[k];
+                    const double e_oracle = oracle_results[k].energy;
+                    const Eigen::VectorXd g_oracle =
+                        oracle_results[k].gradient;
+                    result.oracle_calls++;
+                    result.oracle_calls_outer++;
+                    if (oracle_target_updates_current_path[k]) {
+                        path.image(target_idx).energy = e_oracle;
+                        path.image(target_idx).gradient = g_oracle;
+                        path.image(target_idx).evaluated = true;
+                    }
+                    // Per-image dual-update: the session overload writes to
+                    // both the global ~training_obs~ and to image
+                    // ~target_idx~'s local set, so the per-image GP at
+                    // ~target_idx~ accumulates evidence of its own
+                    // neighbourhood across outer iters. Without a session
+                    // there is no per-image storage; fall back to a
+                    // global-only append.
+                    if (session) {
+                        session->appendObservation(target_idx,
+                                                   oracle_positions[k],
+                                                   e_oracle, g_oracle);
+                    } else {
+                        appendObservation(training_obs, oracle_positions[k],
+                                          e_oracle, g_oracle);
+                    }
                 }
             }
-
-            (void)secondary_idx;  // canonical OIE admits at most one image/round
-
-            // Phase 2 secondary oracle: canonical OIE uses the same
-            // worst_idx slot for CI refinement.
+            const bool oracle_uses_rejected_proposal =
+                oracle_performed && !oracle_target_uses_rejected.empty() &&
+                oracle_target_uses_rejected.front() != 0;
+            const bool oracle_updates_current_path =
+                oracle_performed &&
+                !oracle_target_updates_current_path.empty() &&
+                oracle_target_updates_current_path.front() != 0;
 
             // Drop high-gradient training points before retraining.
             // Without this the variance-driven worst-image picker can
@@ -2690,6 +2754,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool reinit_hyperparams =
                 (outer < config.num_bigiter_initparam);
             const bool fixed_theta_refresh =
+                oracle_targets.size() == 1 &&
                 detail::shouldUseFixedThetaRefreshFromImspe(
                     config, config.acquisition, selected_imspe_score,
                     imspe_chain_trace, reinit_hyperparams, frozen_sweep,
@@ -2741,14 +2806,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_oracle_force = fi;
                 }
             }
+            double min_oracle_target_force =
+                std::numeric_limits<double>::infinity();
+            double max_oracle_target_force =
+                -std::numeric_limits<double>::infinity();
+            for (std::size_t k = 0; k < oracle_targets.size(); ++k) {
+                if (k >= oracle_target_updates_current_path.size() ||
+                    oracle_target_updates_current_path[k] == 0) {
+                    continue;
+                }
+                const int target_idx = oracle_targets[k];
+                if (target_idx <= 0 || target_idx >= n_imgs - 1) continue;
+                const double fi = path.nebForce(target_idx).norm();
+                if (!std::isfinite(fi) || fi <= 0.0) continue;
+                min_oracle_target_force =
+                    std::min(min_oracle_target_force, fi);
+                max_oracle_target_force =
+                    std::max(max_oracle_target_force, fi);
+            }
             const double oracle_target_force =
-                oracle_updates_current_path
-                    ? path.nebForce(worst_idx).norm()
+                std::isfinite(max_oracle_target_force)
+                    ? max_oracle_target_force
                     : std::numeric_limits<double>::infinity();
-            if (std::isfinite(oracle_target_force) &&
-                oracle_target_force > 0.0) {
+            if (std::isfinite(min_oracle_target_force) &&
+                min_oracle_target_force > 0.0) {
                 smallest_oracle_force =
-                    std::min(smallest_oracle_force, oracle_target_force);
+                    std::min(smallest_oracle_force,
+                             min_oracle_target_force);
             }
             result.max_force_history.push_back(max_oracle_force);
             if (std::isfinite(oracle_target_force) &&
