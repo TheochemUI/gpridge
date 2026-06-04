@@ -1371,7 +1371,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 #ifndef GPR_LINALG_SCALAPACK
     (void)serial_per_rank;
 #endif
-    FieldMatrixd x_loc_0, x_loc_1, x_loc_2;
+    FieldMatrixd x_loc_0;
     FieldMatrixIdx dims1, dims2;
     FieldMatrixd block_first, block_second;
     const Index_t number_of_rep_indices =
@@ -1379,12 +1379,18 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 
     x_loc_0.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
     x_loc_0.setZero();
-    x_loc_1.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
-    x_loc_1.setZero();
-    x_loc_2.resize(number_of_rep_indices, static_cast<Index_t>(x.cols()) + 1);
-    x_loc_2.setZero();
     dims1.resize(1, 1);
     dims2.resize(1, 1);
+
+    std::vector<FieldMatrixd> x_loc_by_udim(
+        static_cast<std::size_t>(uDdim.size()));
+    for (Index_t n = 0; n < uDdim.size(); ++n) {
+        auto& x_loc = x_loc_by_udim[static_cast<std::size_t>(n)];
+        x_loc.resize(number_of_rep_indices,
+                     static_cast<Index_t>(x.cols()) + 1);
+        x_loc.setZero();
+        extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc);
+    }
 
     first.resize(x.rows(), x.rows());
     first.setZero();
@@ -1416,7 +1422,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 
     for (Index_t n = 0; n < uDdim.size(); ++n) {
         dims1(0, 0) = uDdim[n];
-        extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
+        auto& x_loc_1 = x_loc_by_udim[static_cast<std::size_t>(n)];
 
         if (GPR_OWN_BLOCK()) {
             sexpat_cov_func
@@ -1449,7 +1455,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
         for (Index_t m = n + 1; m < uDdim.size(); ++m) {
             if (GPR_OWN_BLOCK()) {
                 dims2(0, 0) = uDdim[m];
-                extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
+                auto& x_loc_2 = x_loc_by_udim[static_cast<std::size_t>(m)];
                 sexpat_cov_func
                     ->calculateDirectionalCovarianceMatrixWithDerivatives2(
                         x_loc_1, x_loc_2, dims1, dims2, direction, block_first,
