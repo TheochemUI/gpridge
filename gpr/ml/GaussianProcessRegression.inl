@@ -521,10 +521,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
         const bool serial_hssvd_trace =
             serial_per_rank && hssvd_trace_basis_ != nullptr;
-        const bool serial_dense_trace =
-            serial_per_rank && invC.rows() == x.rows() &&
-            invC.cols() == x.rows();
-        if ((!serial_per_rank || serial_hssvd_trace || serial_dense_trace) &&
+        if ((!serial_per_rank || serial_hssvd_trace) &&
             training_geom != nullptr && training_geom->valid &&
             training_geom->n == x.rows()) {
             grad_geom_handle = training_geom;
