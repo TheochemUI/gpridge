@@ -44,6 +44,19 @@ struct HasDirectionalCurvature<
         std::declval<const Eigen::VectorXd&>(),
         std::declval<double&>()))>> : std::true_type { };
 
+template <typename ClassName, typename = void>
+struct HasGradientAfterEnergy : std::false_type { };
+
+template <typename ClassName>
+struct HasGradientAfterEnergy<
+    ClassName,
+    std::void_t<decltype(std::declval<ClassName&>().evaluateGradientAfterEnergy(
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<const gpr::EigenMatrix&>(),
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<const Eigen::VectorXd&>(),
+        std::declval<Eigen::VectorXd&>()))>> : std::true_type { };
+
 }  // namespace detail
 
 inline MapLBFGS::MapLBFGS() : failedOptim(false) { }
@@ -209,6 +222,51 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         }
     };
 
+    auto apply_map_penalty_gradient = [&](const Eigen::VectorXd& w_current,
+                                          Eigen::VectorXd& gradient) {
+        if (gradient.size() != w_current.size()) return false;
+
+        const double sigma_m_sq = std::exp(w_current(0));
+        const double denom = half_cauchy_A_sq + sigma_m_sq;
+        if (denom > 0.0) {
+            gradient(0) +=
+                bayes_prior_weight * (sigma_m_sq / denom - 0.5);
+        }
+
+        for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+            const double ell_sq = std::exp(2.0 * w_current(i));
+            const double denom_ls = student_t_nu * student_t_sigma_sq + ell_sq;
+            if (denom_ls > 0.0) {
+                gradient(i) +=
+                    bayes_prior_weight *
+                    ((2.0 * student_t_norm) * ell_sq / denom_ls - 1.0);
+            }
+        }
+
+        if (use_magn_ceiling) {
+            const double boundary_gap = max_log_magnSigma2 - w_current(0);
+            if (boundary_gap <= 1e-9) {
+                gradient.setZero();
+                return false;
+            }
+            gradient(0) += barrier_strength / boundary_gap;
+        }
+
+        if (settings.use_tail_lower_barrier && w_current.size() > 1) {
+            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
+                const double gap =
+                    w_current(i) - settings.tail_lower_barrier;
+                if (gap <= 1e-9) {
+                    gradient.setZero();
+                    return false;
+                }
+                gradient(i) -= barrier_strength / gap;
+            }
+        }
+
+        return gradient.allFinite();
+    };
+
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
                                   double& energy,
                                   Eigen::VectorXd& gradient) {
@@ -372,7 +430,19 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                     if (std::isfinite(trial_f) &&
                         trial_f <=
                             line_search_reference + armijo * alpha * slope) {
-                        evaluate_penalized(candidate, trial_f, trial_grad);
+                        bool have_trial_gradient = false;
+                        if constexpr (detail::HasGradientAfterEnergy<
+                                          ClassName>::value) {
+                            have_trial_gradient =
+                                holder.evaluateGradientAfterEnergy(
+                                    candidate, x, x_ind, y, trial_grad) &&
+                                apply_map_penalty_gradient(candidate,
+                                                           trial_grad);
+                        }
+                        if (!have_trial_gradient) {
+                            evaluate_penalized(candidate, trial_f,
+                                               trial_grad);
+                        }
                         if (!invalid_state(trial_f, trial_grad) &&
                             trial_f <= line_search_reference +
                                            armijo * alpha * slope) {
