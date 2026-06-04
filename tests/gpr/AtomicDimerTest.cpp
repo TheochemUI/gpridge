@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <string>
 
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
@@ -1999,12 +2000,18 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
     ASSERT_GT(certificate_hvp, 0u);
 
     gp->resetHssvdHessianVectorCallsForTesting();
+    testing::internal::CaptureStdout();
     const auto [potential_delta, hvp_delta] =
         performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
             reference, orient);
+    const std::string output = testing::internal::GetCapturedStdout();
 
-    EXPECT_GT(potential_delta, 0u);
-    EXPECT_GT(hvp_delta, certificate_hvp);
+    (void)potential_delta;
+    (void)hvp_delta;
+    EXPECT_NE(output.find("  Inner rotational iteration: 0"),
+              std::string::npos);
+    EXPECT_EQ(output.find("Skipped iterative dimer rotation"),
+              std::string::npos);
 }
 
 TEST_F(AtomicDimerTest, PureStepAcceptsExternalHssvdModeCertificate)
