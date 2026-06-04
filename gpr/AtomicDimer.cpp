@@ -1244,7 +1244,7 @@ double AtomicDimer::performRotationAndTranslationPure(
         }
     } else {
         log_man << "Skipped iterative dimer rotation because the current "
-                   "orientation satisfies angle tolerance.\n";
+                   "orientation is certified.\n";
     }
 
     // Translate the dimer
