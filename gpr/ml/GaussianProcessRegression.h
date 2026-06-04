@@ -2135,6 +2135,19 @@ protected:
     const int max_history_ = 30;
     Observation selectOptimizationSubset(
         const Observation& full_observation) const;
+    struct OptimizationObjectiveFrame {
+        double target_scale = 1.0;
+        double saved_likelihood_sigma2 = 0.0;
+        double saved_jitter_sigma2 = 0.0;
+        double saved_const_sigma2 = 0.0;
+        bool has_const_covariance = false;
+    };
+    OptimizationObjectiveFrame enterOptimizationObjectiveFrame(
+        Eigen::VectorXd& targets, Eigen::Index energy_count,
+        Eigen::VectorXd* theta);
+    void leaveOptimizationObjectiveFrame(
+        const OptimizationObjectiveFrame& frame,
+        Eigen::VectorXd* theta) noexcept;
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
     [[nodiscard]] bool canUseTrainingGeometryObjective() const noexcept;
