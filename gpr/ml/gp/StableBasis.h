@@ -274,6 +274,14 @@ public:
     //   -log p(y_i|y_-i)=0.5*(log(2*pi)-log(q_i)+alpha_i^2/q_i).
     double leaveOneOutNegativeLogPredictiveDensity(const Eigen::VectorXd& y,
                                                    double sigma2) const;
+    // Diagonal of A dK A, A=(K+sigma2 I)^-1, using the HS-SVD inverse
+    // representation. This is the trace-local term needed for analytic
+    // directional derivatives of the Gaussian LOO score.
+    Eigen::VectorXd noisyInverseSandwichDiagonal(
+        const Eigen::MatrixXd& dK, double sigma2) const;
+    double leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
+        const Eigen::VectorXd& y, double sigma2,
+        const Eigen::MatrixXd& dK) const;
 
     // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha
     // sums ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries
