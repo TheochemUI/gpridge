@@ -772,15 +772,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 FieldMatrixd ff_rows, ff_cols;
                 FieldMatrixd df_rows, df_cols;
                 FieldMatrixd dg_rows, dg_cols;
-                const bool symmetric_owned_subset =
-                    owned_obs_rows == owned_obs_cols;
 
                 build_observation_subset(0, owned_obs_rows, ff_rows);
-                const FieldMatrixd* ff_cols_ptr = &ff_rows;
-                if (!symmetric_owned_subset) {
-                    build_observation_subset(0, owned_obs_cols, ff_cols);
-                    ff_cols_ptr = &ff_cols;
-                }
+                build_observation_subset(0, owned_obs_cols, ff_cols);
 
                 // Per-rank subset geometry dispatch. At np=1 owned ==
                 // full so the subset blocks coincide with the full
@@ -795,38 +789,35 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     grad_geom_active && grad_geom_handle->has_per_rank_subset &&
                     grad_geom_handle->cols_rows.valid;
                 FieldMatrixd shared_kernel_rc, shared_kernel_cr;
-                const FieldMatrixd* shared_kernel_cr_ptr = &shared_kernel_cr;
-                Eigen::VectorXd theta_geom;
                 if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
-                    if (use_rc_subset || use_cr_subset) {
-                        theta_geom = cov_func.combineParameters();
-                    }
                     if (use_rc_subset) {
+                        const Eigen::VectorXd theta_for_kernel =
+                            cov_func.combineParameters();
                         if (!cov_func.buildSharedKernel(
                                 grad_geom_handle->rows_cols
                                     .shared_distance_neg_per_pt,
-                                theta_geom, shared_kernel_rc)) {
+                                theta_for_kernel, shared_kernel_rc)) {
                             shared_kernel_rc.resize(0, 0);
                         }
                     }
                     if (use_cr_subset) {
-                        if (symmetric_owned_subset &&
-                            shared_kernel_rc.size() > 0) {
-                            shared_kernel_cr_ptr = &shared_kernel_rc;
-                        } else {
-                            if (!cov_func.buildSharedKernel(
-                                    grad_geom_handle->cols_rows
-                                        .shared_distance_neg_per_pt,
-                                    theta_geom, shared_kernel_cr)) {
-                                shared_kernel_cr.resize(0, 0);
-                            }
+                        const Eigen::VectorXd theta_for_kernel =
+                            cov_func.combineParameters();
+                        if (!cov_func.buildSharedKernel(
+                                grad_geom_handle->cols_rows
+                                    .shared_distance_neg_per_pt,
+                                theta_for_kernel, shared_kernel_cr)) {
+                            shared_kernel_cr.resize(0, 0);
                         }
                     }
                 }
                 const bool rc_ready =
                     use_rc_subset && shared_kernel_rc.size() > 0;
                 const bool cr_ready =
-                    use_cr_subset && shared_kernel_cr_ptr->size() > 0;
+                    use_cr_subset && shared_kernel_cr.size() > 0;
+                const Eigen::VectorXd theta_geom =
+                    (rc_ready || cr_ready) ? cov_func.combineParameters()
+                                           : Eigen::VectorXd{};
 
                 pair_lower.clear();
                 bool kff_geom = false;
@@ -841,7 +832,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
                 if (!kff_geom) {
-                    cov_func.calculateGradOfCovMatrix(ff_rows, *ff_cols_ptr,
+                    cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols,
                                                       pair_lower);
                 }
                 accumulate_owned_subset(0, 0, pair_lower);
@@ -849,12 +840,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
                     pair_dims1(0, 0) = uDdim[n];
                     build_observation_subset(uDdim[n], owned_obs_rows, df_rows);
-                    const FieldMatrixd* df_cols_ptr = &df_rows;
-                    if (!symmetric_owned_subset) {
-                        build_observation_subset(uDdim[n], owned_obs_cols,
-                                                 df_cols);
-                        df_cols_ptr = &df_cols;
-                    }
+                    build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
 
                     pair_lower.clear();
                     bool kdf_geom = false;
@@ -882,33 +868,31 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                     accumulate_owned_subset(uDdim[n], 0, pair_lower);
 
-                    if (!symmetric_owned_subset) {
-                        pair_lower.clear();
-                        bool kdf_t_geom = false;
-                        if constexpr (std::is_same_v<std::decay_t<CovFunc>,
-                                                     SexpatCF>) {
-                            if (cr_ready) {
-                                // (df_cols, ff_rows) shape -- use cols_rows
-                                // subset block (uDdim[n], 0).
-                                const auto* kdf_block =
-                                    grad_geom_handle->cols_rows.find(
-                                        static_cast<Index_t>(uDdim[n]), 0);
-                                if (kdf_block != nullptr) {
-                                    kdf_t_geom =
-                                        cov_func
-                                            .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                                kdf_block->geometry,
-                                                *shared_kernel_cr_ptr,
-                                                grad_geom_handle->cols_rows
-                                                    .shared_distance_neg_per_pt,
-                                                theta_geom, pair_lower);
-                                }
+                    pair_lower.clear();
+                    bool kdf_t_geom = false;
+                    if constexpr (std::is_same_v<std::decay_t<CovFunc>,
+                                                 SexpatCF>) {
+                        if (cr_ready) {
+                            // (df_cols, ff_rows) shape -- use cols_rows
+                            // subset block (uDdim[n], 0).
+                            const auto* kdf_block =
+                                grad_geom_handle->cols_rows.find(
+                                    static_cast<Index_t>(uDdim[n]), 0);
+                            if (kdf_block != nullptr) {
+                                kdf_t_geom =
+                                    cov_func
+                                        .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                                            kdf_block->geometry,
+                                            shared_kernel_cr,
+                                            grad_geom_handle->cols_rows
+                                                .shared_distance_neg_per_pt,
+                                            theta_geom, pair_lower);
                             }
                         }
-                        if (!kdf_t_geom) {
-                            cov_func.calculateGradOfCovMatrixWithDerivatives(
-                                *df_cols_ptr, ff_rows, pair_dims1, pair_lower);
-                        }
+                    }
+                    if (!kdf_t_geom) {
+                        cov_func.calculateGradOfCovMatrixWithDerivatives(
+                            df_cols, ff_rows, pair_dims1, pair_lower);
                     }
                     accumulate_owned_subset(0, uDdim[n], pair_lower, true);
 
@@ -934,7 +918,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                     if (!d_geom) {
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                            df_rows, *df_cols_ptr, pair_dims1, pair_dims1,
+                            df_rows, df_cols, pair_dims1, pair_dims1,
                             pair_lower);
                     }
                     accumulate_owned_subset(uDdim[n], uDdim[n], pair_lower);
@@ -943,12 +927,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         pair_dims2(0, 0) = uDdim[m];
                         build_observation_subset(uDdim[m], owned_obs_rows,
                                                  dg_rows);
-                        const FieldMatrixd* dg_cols_ptr = &dg_rows;
-                        if (!symmetric_owned_subset) {
-                            build_observation_subset(uDdim[m], owned_obs_cols,
-                                                     dg_cols);
-                            dg_cols_ptr = &dg_cols;
-                        }
+                        build_observation_subset(uDdim[m], owned_obs_cols,
+                                                 dg_cols);
 
                         pair_lower.clear();
                         bool kdf2_geom = false;
@@ -973,7 +953,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                         if (!kdf2_geom) {
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                df_rows, *dg_cols_ptr, pair_dims1, pair_dims2,
+                                df_rows, dg_cols, pair_dims1, pair_dims2,
                                 pair_lower);
                         }
                         accumulate_owned_subset(uDdim[n], uDdim[m], pair_lower);
@@ -1004,7 +984,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                         if (!kdf2_t_geom) {
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
-                                dg_rows, *df_cols_ptr, pair_dims2, pair_dims1,
+                                dg_rows, df_cols, pair_dims2, pair_dims1,
                                 pair_lower);
                         }
                         accumulate_owned_subset(uDdim[m], uDdim[n], pair_lower);
