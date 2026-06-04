@@ -675,6 +675,23 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
 
     if (!failedOptimizer && skip_scg_threshold > 0.0) {
+        double bb_energy = 0.0;
+        Eigen::VectorXd bb_gradient =
+            Eigen::VectorXd::Zero(parameters_cf.size());
+        EnergyAndGradient bb_eg(bb_energy, bb_gradient);
+        if (training_geom_ready) {
+            evaluateEnergyAndGradientFromGeometry(
+                parameters_cf, training_geom, opt_R_matrix, opt_R_indices,
+                opt_energy_and_gradient, bb_eg);
+        } else {
+            evaluateEnergyAndGradient(parameters_cf, opt_R_matrix,
+                                      opt_R_indices, opt_energy_and_gradient,
+                                      bb_eg);
+        }
+        if (std::isfinite(bb_energy) && bb_gradient.allFinite()) {
+            cacheObjectiveStationarityBbSecant(parameters_cf, bb_gradient);
+        }
+
         bool stationarity_cache_ready = false;
         bool map_lbfgs_optimizer = false;
         std::visit(
@@ -691,12 +708,16 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                 }
             },
             popt);
-        if (!stationarity_cache_ready && !map_lbfgs_optimizer) {
+        const bool use_bb_stationarity =
+            use_hssvd_backend_ && !map_lbfgs_optimizer &&
+            objective_stationarity_bb_valid_;
+        if (!stationarity_cache_ready && !map_lbfgs_optimizer &&
+            !use_bb_stationarity) {
             stationarity_cache_ready = cacheObjectiveStationarityHessian(
                 opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
                 parameters_cf);
         }
-        if (!stationarity_cache_ready) {
+        if (!stationarity_cache_ready && !use_bb_stationarity) {
             invalidateObjectiveStationarityHessian();
         }
     } else if (failedOptimizer) {
@@ -862,8 +883,14 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
             theta_reference.size()) {
         H_inverse = &objective_stationarity_inverse_hessian_;
     }
+    const bool use_bb_scalar =
+        L_posterior == nullptr && U_hessian == nullptr &&
+        H_inverse == nullptr && objective_stationarity_bb_valid_ &&
+        objective_stationarity_bb_dimension_ == theta_reference.size() &&
+        objective_stationarity_bb_inverse_scale_ > 0.0 &&
+        std::isfinite(objective_stationarity_bb_inverse_scale_);
     if (L_posterior == nullptr && U_hessian == nullptr &&
-        H_inverse == nullptr) {
+        H_inverse == nullptr && !use_bb_scalar) {
         return std::numeric_limits<double>::infinity();
     }
 
@@ -875,7 +902,11 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     const Eigen::Index hdim =
         L_posterior != nullptr
             ? L_posterior->rows()
-            : (U_hessian != nullptr ? U_hessian->rows() : H_inverse->rows());
+            : (U_hessian != nullptr
+                   ? U_hessian->rows()
+                   : (H_inverse != nullptr
+                          ? H_inverse->rows()
+                          : objective_stationarity_bb_dimension_));
     if (!std::isfinite(energy_buf) || grad_buf.size() != hdim ||
         !grad_buf.allFinite()) {
         return std::numeric_limits<double>::infinity();
@@ -890,8 +921,10 @@ double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
                 .template triangularView<Eigen::Lower>()
                 .solve(grad_buf);
         v = U_hessian->template triangularView<Eigen::Upper>().solve(rhs);
-    } else {
+    } else if (H_inverse != nullptr) {
         v = (*H_inverse) * grad_buf;
+    } else {
+        return objective_stationarity_bb_inverse_scale_ * grad_buf.norm();
     }
     return v.norm();
 }
@@ -1027,6 +1060,50 @@ bool GaussianProcessRegression::cacheObjectiveStationarityInverseHessian(
         objective_stationarity_inverse_hessian_.rows() ==
         theta_reference.size();
     return objective_stationarity_inverse_hessian_valid_;
+}
+
+void GaussianProcessRegression::cacheObjectiveStationarityBbSecant(
+    const Eigen::VectorXd& theta_reference,
+    const Eigen::VectorXd& gradient_at_theta)
+{
+    if (theta_reference.size() == 0 ||
+        gradient_at_theta.size() != theta_reference.size() ||
+        !theta_reference.allFinite() || !gradient_at_theta.allFinite()) {
+        objective_stationarity_bb_valid_ = false;
+        objective_stationarity_bb_dimension_ = 0;
+        objective_stationarity_bb_inverse_scale_ = 0.0;
+        objective_stationarity_bb_theta_.resize(0);
+        objective_stationarity_bb_gradient_.resize(0);
+        return;
+    }
+
+    if (objective_stationarity_bb_theta_.size() == theta_reference.size() &&
+        objective_stationarity_bb_gradient_.size() == theta_reference.size()) {
+        const Eigen::VectorXd s =
+            theta_reference - objective_stationarity_bb_theta_;
+        const Eigen::VectorXd y =
+            gradient_at_theta - objective_stationarity_bb_gradient_;
+        const double denom = s.dot(y);
+        const double scale = s.norm() * y.norm();
+        const double min_positive =
+            std::numeric_limits<double>::epsilon() * scale;
+        if (denom > min_positive && s.squaredNorm() > 0.0) {
+            const double inverse_scale = s.squaredNorm() / denom;
+            objective_stationarity_bb_valid_ =
+                inverse_scale > 0.0 && std::isfinite(inverse_scale);
+            objective_stationarity_bb_dimension_ =
+                objective_stationarity_bb_valid_ ? theta_reference.size() : 0;
+            objective_stationarity_bb_inverse_scale_ =
+                objective_stationarity_bb_valid_ ? inverse_scale : 0.0;
+        } else {
+            objective_stationarity_bb_valid_ = false;
+            objective_stationarity_bb_dimension_ = 0;
+            objective_stationarity_bb_inverse_scale_ = 0.0;
+        }
+    }
+
+    objective_stationarity_bb_theta_ = theta_reference;
+    objective_stationarity_bb_gradient_ = gradient_at_theta;
 }
 
 void GaussianProcessRegression::updateModelWithFullData(
