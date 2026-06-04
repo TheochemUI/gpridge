@@ -386,7 +386,10 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     }
 
     EigenMatrix kernel;
-    if (!assembleHssvdDualTrainingKernel(Q, jac, kernel)) return fail();
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/true);
+    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+        kernel.diagonal().array() -= lik_gaussian->getSigma2();
     clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
