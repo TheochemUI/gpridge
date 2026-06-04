@@ -515,6 +515,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
     // geometry n mismatch) we leave grad_geom_active false and fall back to the
     // live calculateGradOfCovMatrix* calls.
     bool grad_geom_active = false;
+    Eigen::VectorXd grad_geom_theta;
     FieldMatrixd grad_geom_shared_kernel;
     [[maybe_unused]] const TrainingKernelGeometry* grad_geom_handle = nullptr;
     if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
@@ -524,9 +525,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             training_geom != nullptr && training_geom->valid &&
             training_geom->n == x.rows()) {
             grad_geom_handle = training_geom;
-            const Eigen::VectorXd theta = cov_func.combineParameters();
+            grad_geom_theta = cov_func.combineParameters();
             if (cov_func.buildSharedKernel(
-                    grad_geom_handle->shared_distance_neg_per_pt, theta,
+                    grad_geom_handle->shared_distance_neg_per_pt,
+                    grad_geom_theta,
                     grad_geom_shared_kernel)) {
                 grad_geom_active = true;
             }
@@ -560,10 +562,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
         bool produced = false;
         if (grad_geom_active) {
-            const Eigen::VectorXd theta = cov_func.combineParameters();
             produced = cov_func.calculateGradOfCovMatrixFromGeometry(
                 grad_geom_shared_kernel,
-                grad_geom_handle->shared_distance_neg_per_pt, theta, DKffa);
+                grad_geom_handle->shared_distance_neg_per_pt, grad_geom_theta,
+                DKffa);
         }
         if (!produced) {
             cov_func.calculateGradOfCovMatrix(x_loc_0, x_loc_0, DKffa);
@@ -788,36 +790,47 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 const bool use_cr_subset =
                     grad_geom_active && grad_geom_handle->has_per_rank_subset &&
                     grad_geom_handle->cols_rows.valid;
-                FieldMatrixd shared_kernel_rc, shared_kernel_cr;
+                FieldMatrixd shared_kernel_rc_storage;
+                FieldMatrixd shared_kernel_cr_storage;
+                const FieldMatrixd* shared_kernel_rc = nullptr;
+                const FieldMatrixd* shared_kernel_cr = nullptr;
                 if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
+                    auto subset_is_full =
+                        [&](const TrainingKernelGeometrySubset& subset) {
+                            return subset.n_rows ==
+                                       grad_geom_handle
+                                           ->num_repetitive_indices &&
+                                   subset.n_cols ==
+                                       grad_geom_handle
+                                           ->num_repetitive_indices;
+                        };
                     if (use_rc_subset) {
-                        const Eigen::VectorXd theta_for_kernel =
-                            cov_func.combineParameters();
-                        if (!cov_func.buildSharedKernel(
-                                grad_geom_handle->rows_cols
-                                    .shared_distance_neg_per_pt,
-                                theta_for_kernel, shared_kernel_rc)) {
-                            shared_kernel_rc.resize(0, 0);
+                        if (subset_is_full(grad_geom_handle->rows_cols)) {
+                            shared_kernel_rc = &grad_geom_shared_kernel;
+                        } else if (cov_func.buildSharedKernel(
+                                       grad_geom_handle->rows_cols
+                                           .shared_distance_neg_per_pt,
+                                       grad_geom_theta,
+                                       shared_kernel_rc_storage)) {
+                            shared_kernel_rc = &shared_kernel_rc_storage;
                         }
                     }
                     if (use_cr_subset) {
-                        const Eigen::VectorXd theta_for_kernel =
-                            cov_func.combineParameters();
-                        if (!cov_func.buildSharedKernel(
-                                grad_geom_handle->cols_rows
-                                    .shared_distance_neg_per_pt,
-                                theta_for_kernel, shared_kernel_cr)) {
-                            shared_kernel_cr.resize(0, 0);
+                        if (subset_is_full(grad_geom_handle->cols_rows)) {
+                            shared_kernel_cr = &grad_geom_shared_kernel;
+                        } else if (cov_func.buildSharedKernel(
+                                       grad_geom_handle->cols_rows
+                                           .shared_distance_neg_per_pt,
+                                       grad_geom_theta,
+                                       shared_kernel_cr_storage)) {
+                            shared_kernel_cr = &shared_kernel_cr_storage;
                         }
                     }
                 }
                 const bool rc_ready =
-                    use_rc_subset && shared_kernel_rc.size() > 0;
+                    use_rc_subset && shared_kernel_rc != nullptr;
                 const bool cr_ready =
-                    use_cr_subset && shared_kernel_cr.size() > 0;
-                const Eigen::VectorXd theta_geom =
-                    (rc_ready || cr_ready) ? cov_func.combineParameters()
-                                           : Eigen::VectorXd{};
+                    use_cr_subset && shared_kernel_cr != nullptr;
 
                 pair_lower.clear();
                 bool kff_geom = false;
@@ -825,10 +838,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if (rc_ready) {
                         kff_geom =
                             cov_func.calculateGradOfCovMatrixFromGeometry(
-                                shared_kernel_rc,
+                                *shared_kernel_rc,
                                 grad_geom_handle->rows_cols
                                     .shared_distance_neg_per_pt,
-                                theta_geom, pair_lower);
+                                grad_geom_theta, pair_lower);
                     }
                 }
                 if (!kff_geom) {
@@ -855,10 +868,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivativesFromGeometry(
                                             kdf_block->geometry,
-                                            shared_kernel_rc,
+                                            *shared_kernel_rc,
                                             grad_geom_handle->rows_cols
                                                 .shared_distance_neg_per_pt,
-                                            theta_geom, pair_lower);
+                                            grad_geom_theta, pair_lower);
                             }
                         }
                     }
@@ -883,10 +896,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivativesFromGeometry(
                                             kdf_block->geometry,
-                                            shared_kernel_cr,
+                                            *shared_kernel_cr,
                                             grad_geom_handle->cols_rows
                                                 .shared_distance_neg_per_pt,
-                                            theta_geom, pair_lower);
+                                            grad_geom_theta, pair_lower);
                             }
                         }
                     }
@@ -909,10 +922,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                 d_geom =
                                     cov_func
                                         .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                            d_block->geometry, shared_kernel_rc,
+                                            d_block->geometry,
+                                            *shared_kernel_rc,
                                             grad_geom_handle->rows_cols
                                                 .shared_distance_neg_per_pt,
-                                            theta_geom, pair_lower);
+                                            grad_geom_theta, pair_lower);
                             }
                         }
                     }
@@ -944,10 +958,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         cov_func
                                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
                                                 kdf2_block->geometry,
-                                                shared_kernel_rc,
+                                                *shared_kernel_rc,
                                                 grad_geom_handle->rows_cols
                                                     .shared_distance_neg_per_pt,
-                                                theta_geom, pair_lower);
+                                                grad_geom_theta, pair_lower);
                                 }
                             }
                         }
@@ -975,10 +989,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         cov_func
                                             .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
                                                 kdf2_t_block->geometry,
-                                                shared_kernel_rc,
+                                                *shared_kernel_rc,
                                                 grad_geom_handle->rows_cols
                                                     .shared_distance_neg_per_pt,
-                                                theta_geom, pair_lower);
+                                                grad_geom_theta, pair_lower);
                                 }
                             }
                         }
@@ -1053,8 +1067,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 bool kdf_geom = false, d_geom = false;
                 if constexpr (std::is_same_v<std::decay_t<CovFunc>, SexpatCF>) {
                     if (grad_geom_active) {
-                        const Eigen::VectorXd theta_geom =
-                            cov_func.combineParameters();
                         const auto* kdf_block = grad_geom_handle->find(
                             static_cast<Index_t>(uDdim[n]), 0);
                         if (kdf_block != nullptr) {
@@ -1065,7 +1077,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         grad_geom_shared_kernel,
                                         grad_geom_handle
                                             ->shared_distance_neg_per_pt,
-                                        theta_geom, Kdf);
+                                        grad_geom_theta, Kdf);
                         }
                         const auto* d_block = grad_geom_handle->find(
                             static_cast<Index_t>(uDdim[n]),
@@ -1078,7 +1090,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                         grad_geom_shared_kernel,
                                         grad_geom_handle
                                             ->shared_distance_neg_per_pt,
-                                        theta_geom, D);
+                                        grad_geom_theta, D);
                         }
                     }
                 }
@@ -1108,8 +1120,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                  SexpatCF>) {
                         if (grad_geom_active) {
-                            const Eigen::VectorXd theta_geom =
-                                cov_func.combineParameters();
                             const auto* kdf2_block = grad_geom_handle->find(
                                 static_cast<Index_t>(uDdim[n]),
                                 static_cast<Index_t>(uDdim[m]));
@@ -1121,7 +1131,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
-                                            theta_geom, Kdf2);
+                                            grad_geom_theta, Kdf2);
                             }
                         }
                     }
@@ -1215,8 +1225,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                  SexpatCF>) {
                         if (grad_geom_active) {
-                            const Eigen::VectorXd theta_geom =
-                                cov_func.combineParameters();
                             const auto* kdf_block = grad_geom_handle->find(
                                 static_cast<Index_t>(uDdim[n]), 0);
                             if (kdf_block != nullptr) {
@@ -1227,7 +1235,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
-                                            theta_geom, Kdf);
+                                            grad_geom_theta, Kdf);
                             }
                             const auto* d_block = grad_geom_handle->find(
                                 static_cast<Index_t>(uDdim[n]),
@@ -1240,7 +1248,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                             grad_geom_shared_kernel,
                                             grad_geom_handle
                                                 ->shared_distance_neg_per_pt,
-                                            theta_geom, D);
+                                            grad_geom_theta, D);
                             }
                         }
                     }
@@ -1278,8 +1286,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         if constexpr (std::is_same_v<std::decay_t<CovFunc>,
                                                      SexpatCF>) {
                             if (grad_geom_active) {
-                                const Eigen::VectorXd theta_geom =
-                                    cov_func.combineParameters();
                                 const auto* kdf2_block = grad_geom_handle->find(
                                     static_cast<Index_t>(uDdim[n]),
                                     static_cast<Index_t>(uDdim[m]));
@@ -1291,7 +1297,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                                 grad_geom_shared_kernel,
                                                 grad_geom_handle
                                                     ->shared_distance_neg_per_pt,
-                                                theta_geom, Kdf2);
+                                                grad_geom_theta, Kdf2);
                                 }
                             }
                         }
