@@ -81,10 +81,9 @@ void appendHarmonicBondObservation(gpr::Observation& observed_data,
     observed_data.append(obs);
 }
 
-void initializeDimerForFirstStepTrustTest(atmd::AtomicDimer& dimer,
-                                          const double force_tolerance = 0.05,
-                                          const bool assume_many_iterations =
-                                              false)
+void initializeDimerForFirstStepTrustTest(
+    atmd::AtomicDimer& dimer, const double force_tolerance = 0.05,
+    const bool assume_many_iterations = false)
 {
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -180,8 +179,7 @@ gpr::AtomsConfiguration makeTriatomicConfig(const gpr::Coord& positions)
     config.atoms_mov.type.setZero();
     for (Eigen::Index atom = 0; atom < 3; ++atom) {
         gpr::coord::set(config.atoms_mov.positions, 0, atom,
-                        {positions(0, 3 * atom + 0),
-                         positions(0, 3 * atom + 1),
+                        {positions(0, 3 * atom + 0), positions(0, 3 * atom + 1),
                          positions(0, 3 * atom + 2)});
     }
     return config;
@@ -652,7 +650,8 @@ TEST_F(AtomicDimerTest, EvalImage1AddsForwardProbeWithWarmStartData)
     orient(0, 2) = -1.0;
     orient(0, 5) = 1.0;
     orient /= orient.norm();
-    const gpr::Coord expected_probe = init_mid.R + orient * params.dimer_sep.value;
+    const gpr::Coord expected_probe =
+        init_mid.R + orient * params.dimer_sep.value;
 
     dimer.initialize(params, init_obs, init_mid, orient, config);
 
@@ -666,7 +665,8 @@ TEST_F(AtomicDimerTest, EvalImage1AddsForwardProbeWithWarmStartData)
         });
     dimer.execute(potential);
 
-    const gpr::Coord& observed = dimer.getMidPointCoordForAllObservationPointsRef();
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
     bool found_probe = false;
     for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
         if ((observed.row(row) - expected_probe.row(0)).norm() < 1e-12) {
@@ -789,8 +789,7 @@ TEST_F(AtomicDimerTest, FixedEMDThresholdControlsRelaxationStop)
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
 }
 
-TEST_F(AtomicDimerTest,
-       VarianceGateRequiresForceVarianceBelowConvergenceScale)
+TEST_F(AtomicDimerTest, VarianceGateRequiresForceVarianceBelowConvergenceScale)
 {
     constexpr double force_tolerance = 1e-12;
     initializeDimerForFirstStepTrustTest(dimer, force_tolerance);
@@ -1167,9 +1166,8 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
     EXPECT_TRUE(hv.allFinite());
 
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared;
-    ASSERT_TRUE(
-        dimer.getGPRModel()->prepareMeanHessianVectorHssvd(reference,
-                                                           prepared));
+    ASSERT_TRUE(dimer.getGPRModel()->prepareMeanHessianVectorHssvd(reference,
+                                                                   prepared));
     Eigen::VectorXd hv_prepared;
     EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
         prepared, direction.transpose(), hv_prepared));
@@ -1226,8 +1224,7 @@ TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
     ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
         reference, direction.transpose(), full_hv));
 
-    gp->setHssvdLocalActiveSetSize(
-        static_cast<int>(observed_data.R.rows()));
+    gp->setHssvdLocalActiveSetSize(static_cast<int>(observed_data.R.rows()));
     Eigen::VectorXd full_cap_hv;
     ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(
         reference, direction.transpose(), full_cap_hv));
@@ -1244,8 +1241,8 @@ TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
                 1e-12);
 
     Eigen::VectorXd local_hv;
-    EXPECT_TRUE(gp->applyMeanHessianVectorHssvd(
-        prepared, direction.transpose(), local_hv));
+    EXPECT_TRUE(gp->applyMeanHessianVectorHssvd(prepared, direction.transpose(),
+                                                local_hv));
     EXPECT_EQ(local_hv.size(), reference.cols());
     EXPECT_TRUE(local_hv.allFinite());
 }
