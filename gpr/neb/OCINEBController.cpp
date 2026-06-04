@@ -40,6 +40,21 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     return true;
 }
 
+double successThresholdAfterMmf(double handoff_force, double mmf_force,
+                                double baseline_threshold)
+{
+    if (!std::isfinite(handoff_force) || handoff_force <= 0.0)
+        return baseline_threshold;
+    if (!std::isfinite(mmf_force) || mmf_force <= 0.0 ||
+        mmf_force >= handoff_force)
+        return baseline_threshold;
+
+    double threshold = handoff_force;
+    if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
+        threshold = std::min(threshold, baseline_threshold);
+    return threshold;
+}
+
 class ScopedImageState {
 public:
     ScopedImageState(NEBPath& path, int image_idx)
@@ -255,9 +270,9 @@ void OCINEBController::updateStability(long climbingImage)
 
 void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
 {
-    current_threshold_ = newForce * (0.5 + 0.4 * (newForce / convForce));
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
-    current_threshold_ = std::min(current_threshold_, max_threshold);
+    current_threshold_ =
+        detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
 }
 
 void OCINEBController::updateThresholdBackoff(double alignment)
