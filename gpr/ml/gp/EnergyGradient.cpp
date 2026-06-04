@@ -713,34 +713,13 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     hssvd_objective_trace_direct_inverse_ = false;
     hssvd_objective_basis_valid_ = true;
 
-    const EigenMatrix& Q = hssvd_objective_trace_basis_;
-    const EigenMatrix& Qshrink = hssvd_objective_trace_weighted_basis_;
-    const Eigen::VectorXd& alpha = hssvd_objective_alpha_;
-    const double inv_noise = hssvd_objective_trace_inv_noise_;
     const Eigen::Index n = y.size();
-    const Eigen::Index rank = Q.cols();
-
-    Eigen::VectorXd inverse_diag(n);
-    if (rank > 0) {
-        inverse_diag =
-            inv_noise *
-            (Eigen::VectorXd::Ones(n) -
-             (Q.array() * Qshrink.array()).rowwise().sum().matrix());
-    } else {
-        inverse_diag.setConstant(inv_noise);
-    }
-    if (!inverse_diag.allFinite() || inverse_diag.minCoeff() <= 0.0 ||
-        !alpha.allFinite()) {
+    const double loo_data =
+        loo_basis.leaveOneOutNegativeLogPredictiveDensity(y_factor,
+                                                          total_sigma2);
+    if (!std::isfinite(loo_data)) {
         fail();
         return;
-    }
-
-    double loo_data = 0.0;
-    for (Eigen::Index i = 0; i < n; ++i) {
-        const double qi = inverse_diag(i);
-        const double ai = alpha(i);
-        loo_data += 0.5 * (std::log(2.0 * M_PI) - std::log(qi) +
-                           ai * ai / qi);
     }
 
     double eprior = 0.0;
@@ -754,15 +733,6 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
 
     Eigen::VectorXd uDdim;
     extractUniqueIndices(x_ind, uDdim);
-
-    auto apply_noisy_inverse = [&](const Eigen::VectorXd& vec) {
-        Eigen::VectorXd result = vec;
-        if (rank > 0) {
-            result.noalias() -= Q * (Qshrink.transpose() * vec);
-        }
-        result *= inv_noise;
-        return result;
-    };
 
     for (Eigen::Index j = 0; j < w.size(); ++j) {
         Eigen::VectorXd direction = Eigen::VectorXd::Zero(w.size());
@@ -779,44 +749,17 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
             fail();
             return;
         }
+        if (permuted_factor_layout)
+            dK = gpr::permuteSymmetricMatrix(dK, training_permutation_);
         dK = 0.5 * (dK + dK.transpose().eval());
 
-        const Eigen::VectorXd da = -apply_noisy_inverse(dK * alpha);
-
-        Eigen::VectorXd sandwich_diag;
-        if (rank > 0) {
-            const EigenMatrix dK_transpose_Qshrink = dK.transpose() * Qshrink;
-            const Eigen::VectorXd diag_left_projected =
-                (Q.array() * dK_transpose_Qshrink.array())
-                    .rowwise()
-                    .sum()
-                    .matrix();
-            const EigenMatrix dK_Q = dK * Q;
-            const Eigen::VectorXd diag_right_projected =
-                (Qshrink.array() * dK_Q.array()).rowwise().sum().matrix();
-            const EigenMatrix middle = Qshrink.transpose() * dK * Q;
-            const EigenMatrix projected = Q * middle;
-            const Eigen::VectorXd diag_projected_twice =
-                (projected.array() * Qshrink.array()).rowwise().sum().matrix();
-            sandwich_diag =
-                inv_noise * inv_noise *
-                (dK.diagonal() - diag_left_projected - diag_right_projected +
-                 diag_projected_twice);
-        } else {
-            sandwich_diag = inv_noise * inv_noise * dK.diagonal();
-        }
-        const Eigen::VectorXd dq = -sandwich_diag;
-        if (!da.allFinite() || !dq.allFinite()) {
+        const double derivative =
+            loo_basis
+                .leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
+                    y_factor, total_sigma2, dK);
+        if (!std::isfinite(derivative)) {
             fail();
             return;
-        }
-
-        double derivative = 0.0;
-        for (Eigen::Index i = 0; i < n; ++i) {
-            const double qi = inverse_diag(i);
-            const double ai = alpha(i);
-            derivative += (ai / qi) * da(i) -
-                          0.5 * (1.0 / qi + (ai * ai) / (qi * qi)) * dq(i);
         }
         energy_and_gradient.gradient(j) = derivative;
     }
