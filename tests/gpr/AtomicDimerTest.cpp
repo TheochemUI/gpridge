@@ -1879,7 +1879,7 @@ TEST_F(AtomicDimerTest, PureStepRequiresAngleCertificateForHssvdSkip)
     gp->setDisableOutputNormalization(true);
     setObservedDataAndFitGPR(observed_data);
     setGPRRotationToleranceForTest(0.0);
-    setGPRRotationIterationsForTest(1);
+    setGPRRotationIterationsForTest(3);
 
     gpr::Coord seed(1, 9);
     seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
@@ -1934,7 +1934,7 @@ TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
     gp->setDisableOutputNormalization(true);
     setObservedDataAndFitGPR(observed_data);
     setGPRRotationToleranceForTest(0.01);
-    setGPRRotationIterationsForTest(1);
+    setGPRRotationIterationsForTest(3);
 
     gpr::Coord seed(1, 9);
     seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
@@ -1983,7 +1983,7 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
     gp->setDisableOutputNormalization(true);
     setObservedDataAndFitGPR(observed_data);
     setGPRRotationToleranceForTest(0.1);
-    setGPRRotationIterationsForTest(1);
+    setGPRRotationIterationsForTest(3);
 
     gpr::Coord seed(1, 9);
     seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
@@ -2011,6 +2011,8 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForSelfOwnedHssvdMode)
     (void)potential_delta;
     (void)hvp_delta;
     EXPECT_NE(output.find("  Inner rotational iteration: 0"),
+              std::string::npos);
+    EXPECT_EQ(output.find("  Inner rotational iteration: 1"),
               std::string::npos);
     EXPECT_EQ(output.find("Skipped iterative dimer rotation"),
               std::string::npos);
@@ -2048,7 +2050,7 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForExternalHssvdMode)
     gp->setDisableOutputNormalization(true);
     setObservedDataAndFitGPR(observed_data);
     setGPRRotationToleranceForTest(0.0);
-    setGPRRotationIterationsForTest(1);
+    setGPRRotationIterationsForTest(3);
 
     gpr::Coord seed(1, 9);
     seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
@@ -2076,6 +2078,8 @@ TEST_F(AtomicDimerTest, PureStepKeepsFiniteRotationForExternalHssvdMode)
     (void)potential_delta;
     (void)hvp_delta;
     EXPECT_NE(output.find("  Inner rotational iteration: 0"),
+              std::string::npos);
+    EXPECT_EQ(output.find("  Inner rotational iteration: 1"),
               std::string::npos);
     EXPECT_EQ(output.find("Skipped iterative dimer rotation"),
               std::string::npos);
