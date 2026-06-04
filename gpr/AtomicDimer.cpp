@@ -157,10 +157,9 @@ AtomicDimer::AtomicDimer()
     cell_dimensions[1] = {0., 21.7020000000000017, 0.};
     cell_dimensions[2] = {0., 0., 100.0000000000000000};
 
-    // Legacy self-owned path. ~attachExternalGP~ (if called before
-    // ~initialize~) will repoint ~gpr_model~ at the external GP and
-    // release this allocation. Allocate eagerly so existing callers
-    // that never attach see the same behaviour as before.
+    // Self-owned path. ~attachExternalGP~ repoints ~gpr_model~ at a
+    // caller-owned GP and releases this allocation. Eager allocation
+    // keeps default construction usable without a separate attach step.
     owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
     gpr_model = owned_gpr_model_.get();
     uses_external_gp_ = false;
@@ -188,16 +187,14 @@ void AtomicDimer::attachExternalGP(
     gpr::GaussianProcessRegression* external_gp) noexcept
 {
     if (external_gp != nullptr) {
-        // Borrow: release any self-owned GP so we don't keep a stale
-        // descriptor around, and re-point the access alias at the
-        // caller's instance. ~initialize~ will skip its own GP
-        // initialisation call when ~owned_gpr_model_~ is empty.
+        // Borrow: release any self-owned GP and point the access alias at
+        // the caller's instance. ~initialize~ uses the borrowed GP when
+        // ~owned_gpr_model_~ is empty.
         owned_gpr_model_.reset();
         gpr_model = external_gp;
         uses_external_gp_ = true;
     } else {
-        // Restore the legacy self-owned path. ~initialize~ will allocate
-        // and configure a fresh GP.
+        // Self-owned path. ~initialize~ allocates and configures the GP.
         owned_gpr_model_ = std::make_unique<gpr::GaussianProcessRegression>();
         gpr_model = owned_gpr_model_.get();
         uses_external_gp_ = false;
@@ -238,8 +235,8 @@ void AtomicDimer::clear()
     totalIterations = 0;
 
     // Release the owned GP, if any; drop the borrowed pointer either way.
-    // ~attachExternalGP~ or the ctor re-establish the alias before
-    // ~initialize~ is called.
+    // Construction and ~attachExternalGP~ establish the alias used by
+    // ~initialize~.
     owned_gpr_model_.reset();
     gpr_model = nullptr;
     uses_external_gp_ = false;
@@ -1153,6 +1150,11 @@ double AtomicDimer::performRotationAndTranslationPure(
     rot_info.deltaOrient.resize(0, 0);
     rot_info.deltaF.resize(0, 0);
 
+    bool hssvd_mode_ready = false;
+    gpr::Coord hssvd_orient;
+    gpr::Observation hssvd_approx_obs;
+    gpr::LBFGSInfo hssvd_rot_info;
+
     const gpr::Coord hssvd_mode =
         estimateLowestModeFromGP(middle_point.R, &orient);
     if (hssvd_mode.size() == orient.size()) {
@@ -1216,19 +1218,37 @@ double AtomicDimer::performRotationAndTranslationPure(
         } else {
             calculateApproximatePotential(approx_obs);
         }
+        hssvd_mode_ready = true;
+        hssvd_orient = orient;
+        hssvd_approx_obs = approx_obs;
+        hssvd_rot_info = rot_info;
         log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
     }
 
     // Rotate the dimer and re-calculate approximated energy and gradient
     // at image 1 when the finite trial requests a stencil update.
-    for (gpr::Index_t inner_iter_rot = 0;
-         inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
-        log_man << "  Inner rotational iteration: " << inner_iter_rot << "\n";
+    if (hssvd_mode_ready && max_iter_relax_rot.inner > 0) {
+        log_man << "  Inner rotational iteration: 0\n";
         bool terminate_loop =
             rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
                         middle_point, approx_obs);
 
-        if (terminate_loop) break;
+        if (!terminate_loop) {
+            orient = hssvd_orient;
+            approx_obs = hssvd_approx_obs;
+            rot_info = hssvd_rot_info;
+        }
+    } else {
+        for (gpr::Index_t inner_iter_rot = 0;
+             inner_iter_rot < max_iter_relax_rot.inner; ++inner_iter_rot) {
+            log_man << "  Inner rotational iteration: " << inner_iter_rot
+                    << "\n";
+            bool terminate_loop =
+                rotateDimer(stop_citeria_gpr.angle_rotation, orient, rot_info,
+                            middle_point, approx_obs);
+
+            if (terminate_loop) break;
+        }
     }
 
     // Translate the dimer
