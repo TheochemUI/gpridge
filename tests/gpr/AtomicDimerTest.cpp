@@ -346,6 +346,43 @@ std::size_t AtomicDimerTest::performPureWithInitialApproxHssvdHvpDeltaForTest(
         .second;
 }
 
+std::size_t AtomicDimerTest::performPureWithCertifiedApproxHssvdHvpDeltaForTest(
+    const gpr::Coord& R, gpr::Coord& orient)
+{
+    dimer.setProfilePhaseTiming(true);
+    gpr::Observation middle_point;
+    middle_point.R = R;
+
+    gpr::Observation approx_obs;
+    approx_obs.R = R;
+    gpr::Coord image1;
+    dimer.updateLocation(orient, R, image1);
+    gpr::field::appendRows(approx_obs.R, image1);
+    approx_obs.G.resize(2, R.cols());
+    approx_obs.G.row(0).setZero();
+    approx_obs.G.row(1) = orient.row(0);
+    approx_obs.E.resize(1, 2);
+    approx_obs.E.setZero();
+
+    gpr::LBFGSInfo rot_info;
+    rot_info.clear();
+    rot_info.num_cg_iter = R.cols();
+    rot_info.num_lbfgs_iter = R.cols();
+    gpr::LBFGSInfo trans_info;
+    trans_info.clear();
+    trans_info.num_cg_iter = R.cols();
+    trans_info.num_lbfgs_iter = R.cols();
+
+    const auto hvp_before =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+    gpr::Coord R_new;
+    (void)dimer.performRotationAndTranslationPure(
+        middle_point, approx_obs, orient, R_new, rot_info, trans_info);
+    const auto hvp_after =
+        dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting();
+    return hvp_after - hvp_before;
+}
+
 std::pair<std::size_t, std::size_t>
 AtomicDimerTest::performPureWithApproxOrientCallDeltasForTest(
     const gpr::Coord& R, const gpr::Coord& approx_orient, gpr::Coord& orient)
@@ -1505,7 +1542,7 @@ TEST_F(AtomicDimerTest, PureStepSkipsHssvdModeWhenFiniteDimerIsAligned)
 
     dimer.getGPRModel()->resetHssvdHessianVectorCallsForTesting();
     const std::size_t hvp_calls =
-        performPureWithInitialApproxHssvdHvpDeltaForTest(reference, orient);
+        performPureWithCertifiedApproxHssvdHvpDeltaForTest(reference, orient);
 
     EXPECT_EQ(hvp_calls, 0u);
 }

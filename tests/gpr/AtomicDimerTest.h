@@ -57,6 +57,8 @@ public:
         gpr::Coord& orient);
     std::size_t performPureWithInitialApproxHssvdHvpDeltaForTest(
         const gpr::Coord& R, gpr::Coord& orient);
+    std::size_t performPureWithCertifiedApproxHssvdHvpDeltaForTest(
+        const gpr::Coord& R, gpr::Coord& orient);
     void setGPRRotationToleranceForTest(double angle);
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
