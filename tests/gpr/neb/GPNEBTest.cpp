@@ -1268,6 +1268,33 @@ TEST(GPNEBTest, OieOracleTargetSweepConfirmsClimbingImageFirst)
               2);
 }
 
+TEST(GPNEBTest, OieRestartSnapshotKeepsTrustedClimbProgress)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "trust_cert", /*inner_iterations=*/3,
+        /*relaxed_gp_force=*/0.12));
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "drift", /*inner_iterations=*/3,
+        /*relaxed_gp_force=*/0.12));
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "converged", /*inner_iterations=*/0,
+        /*relaxed_gp_force=*/0.01));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "trust_cert", /*inner_iterations=*/0,
+        /*relaxed_gp_force=*/0.12));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "refresh_fail", /*inner_iterations=*/3,
+        /*relaxed_gp_force=*/std::numeric_limits<double>::infinity()));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/false, "converged", /*inner_iterations=*/4,
+        /*relaxed_gp_force=*/0.03));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/false, "trust_cert", /*inner_iterations=*/4,
+        /*relaxed_gp_force=*/0.03));
+}
+
 TEST(GPNEBTest, ObservableVarianceUsesEnergyChannel)
 {
     gpr::Observation variance;
