@@ -268,14 +268,13 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     out.n_pairtypes =
         static_cast<Index_t>(out.shared_distance_neg_per_pt.size());
 
-    // Per-rank owned-subset geometry. At np>1 each rank's owned observation
-    // subset is distinct (determined by the BLACS grid below), so the full
-    // geometry's blocks don't directly apply to the permuted gradient walk.
-    // At np=1 the subset has the full shape, but it keeps the same assembly
-    // path as distributed runs and preserves the validated dimer trajectory.
+    // Per-rank owned-subset geometry. Multi-rank layouts use distinct
+    // row/column subsets from the BLACS grid below, so the full geometry's
+    // blocks do not directly apply to the permuted gradient walk.
 #ifdef GPR_LINALG_SCALAPACK
     auto& _mpi_st_subset = linalg::ScalapackState::instance();
     _mpi_st_subset.initialize();
+    if (_mpi_st_subset.nprocs() > 1) {
         const Index_t proc_rows = static_cast<Index_t>(_mpi_st_subset.nprow());
         const Index_t proc_cols = static_cast<Index_t>(_mpi_st_subset.npcol());
         const Index_t my_row = static_cast<Index_t>(_mpi_st_subset.myrow());
@@ -439,6 +438,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
             return false;
         }
         out.has_per_rank_subset = true;
+    }
 #endif
 
     out.valid = true;
