@@ -541,8 +541,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         const Index_t expected_tile_size =
             static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
         use_observation_tile_fast_path =
+            st_for_gradient_layout.nprocs() > 1 &&
             static_cast<Index_t>(st_for_gradient_layout.block_size()) ==
-            expected_tile_size;
+                expected_tile_size;
     }
     if (use_observation_tile_fast_path) {
         FieldMatrixd x_loc_probe_1(1, (Index_t)x.cols() + 1);
