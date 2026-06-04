@@ -1571,6 +1571,25 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
     EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
 }
 
+TEST(OCINEBControllerTest, RetainsRejectedMmfObservationsInsideBurstCap)
+{
+    const gpr::AtomsConfiguration atoms_config = makeTwoAtomGPConfig();
+    const Eigen::VectorXd anchor =
+        atoms_config.positions.row(0).transpose();
+
+    Eigen::VectorXd local = anchor;
+    local(0) += 0.05;
+    Eigen::VectorXd runaway = anchor;
+    runaway(0) += 2.0;
+
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainMmfObservation(
+        local, anchor, atoms_config, /*max_displacement=*/0.5));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainMmfObservation(
+        runaway, anchor, atoms_config, /*max_displacement=*/0.5));
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainMmfObservation(
+        runaway, anchor, atoms_config, /*max_displacement=*/0.0));
+}
+
 // Verifies that the OIE loop consumes a caller-supplied VarianceEstimator
 // instead of the 1.0 placeholder. Stub variance is a spike at the middle
 // image; under MaxVariance the first acquisition call should hit that image.
