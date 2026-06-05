@@ -474,7 +474,41 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                         b.derivative_options = OptionsForGradCalculation::D1 |
                                                OptionsForGradCalculation::D2 |
                                                OptionsForGradCalculation::D12;
-                        if (!build_derivative_geometry(
+                        // (m,n) is the transpose of the full geometry's (n,m)
+                        // block: dist(m,n)=dist(n,m)^T, and the first/second
+                        // derivative roles swap with the row/col axes, so
+                        // d1(m,n)=d2(n,m)^T, d2(m,n)=d1(n,m)^T, d12(m,n)=
+                        // d12(n,m)^T. The kernel is symmetric so this equals a
+                        // rebuild bit-for-bit. Only fires when this rank owns
+                        // the full obs set on both axes.
+                        bool reused = false;
+                        if (diag_reusable_from_full) {
+                            const auto it = out.block_index_by_nm.find(
+                                {ds1(0, 0), ds2(0, 0)});
+                            if (it != out.block_index_by_nm.end() &&
+                                out.blocks[it->second].derivative_options ==
+                                    b.derivative_options) {
+                                const auto& src = out.blocks[it->second].geometry;
+                                auto transpose_vec =
+                                    [](const std::vector<FieldMatrixd>& in,
+                                       std::vector<FieldMatrixd>& dst) {
+                                        dst.resize(in.size());
+                                        for (std::size_t p = 0; p < in.size();
+                                             ++p)
+                                            dst[p] = in[p].transpose();
+                                    };
+                                b.geometry.derivative_options =
+                                    src.derivative_options;
+                                transpose_vec(src.distance, b.geometry.distance);
+                                transpose_vec(src.d2, b.geometry.d1);
+                                transpose_vec(src.d1, b.geometry.d2);
+                                transpose_vec(src.d12, b.geometry.d12);
+                                b.geometry.valid = src.valid;
+                                reused = true;
+                            }
+                        }
+                        if (!reused &&
+                            !build_derivative_geometry(
                                 x_loc_2_rows, x_loc_1_cols,
                                 b.derivative_options, ds2, ds1, b.geometry)) {
                             return false;
