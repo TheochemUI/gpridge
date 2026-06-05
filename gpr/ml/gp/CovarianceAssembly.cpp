@@ -365,6 +365,25 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                 }
                 subset.blocks.push_back(std::move(b));
             }
+            // When this rank owns the full observation set on both axes (the
+            // np=1 case, and any rank whose row/col owned-subset is the whole
+            // set), the same-dim diagonal block (block_n, block_n) is built on
+            // exactly the same coordinates as the full geometry's diagonal
+            // block. Reuse it instead of rebuilding: the CrossBlockGeometry is
+            // a deterministic function of those coordinates, so the copy is
+            // bit-for-bit identical to a rebuild. Off-diagonal blocks differ
+            // (the subset builds both (n,m) and (m,n) shapes) and the Kdf block
+            // pairs dim n rows with dim-0 cols, so neither is reused here.
+            const auto is_full_obs = [&](const std::vector<Index_t>& inds) {
+                if (static_cast<Index_t>(inds.size()) !=
+                    out.num_repetitive_indices)
+                    return false;
+                for (std::size_t i = 0; i < inds.size(); ++i)
+                    if (inds[i] != static_cast<Index_t>(i)) return false;
+                return true;
+            };
+            const bool diag_reusable_from_full =
+                is_full_obs(obs_rows) && is_full_obs(obs_cols);
             FieldMatrixd x_loc_1_rows, x_loc_1_cols, x_loc_2_rows, x_loc_2_cols;
             for (Index_t n = 0; n < out.uDdim.size(); ++n) {
                 ds1(0, 0) = static_cast<Index_t>(out.uDdim[n]);
@@ -385,7 +404,9 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     }
                     subset.blocks.push_back(std::move(b));
                 }
-                // D at (block_n, block_n)
+                // D at (block_n, block_n): reuse the full geometry's identical
+                // diagonal block when this rank owns the whole obs set on both
+                // axes (bit-identical copy, skips a rebuild); otherwise build.
                 {
                     TrainingKernelGeometryBlock b;
                     b.block_n = ds1(0, 0);
@@ -393,7 +414,19 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                     b.derivative_options = OptionsForGradCalculation::D1 |
                                            OptionsForGradCalculation::D2 |
                                            OptionsForGradCalculation::D12;
-                    if (!build_derivative_geometry(
+                    bool reused = false;
+                    if (diag_reusable_from_full) {
+                        const auto it = out.block_index_by_nm.find(
+                            {ds1(0, 0), ds1(0, 0)});
+                        if (it != out.block_index_by_nm.end() &&
+                            out.blocks[it->second].derivative_options ==
+                                b.derivative_options) {
+                            b.geometry = out.blocks[it->second].geometry;
+                            reused = true;
+                        }
+                    }
+                    if (!reused &&
+                        !build_derivative_geometry(
                             x_loc_1_rows, x_loc_1_cols, b.derivative_options,
                             ds1, ds1, b.geometry)) {
                         return false;
@@ -415,7 +448,19 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                         b.derivative_options = OptionsForGradCalculation::D1 |
                                                OptionsForGradCalculation::D2 |
                                                OptionsForGradCalculation::D12;
-                        if (!build_derivative_geometry(
+                        bool reused = false;
+                        if (diag_reusable_from_full) {
+                            const auto it = out.block_index_by_nm.find(
+                                {ds1(0, 0), ds2(0, 0)});
+                            if (it != out.block_index_by_nm.end() &&
+                                out.blocks[it->second].derivative_options ==
+                                    b.derivative_options) {
+                                b.geometry = out.blocks[it->second].geometry;
+                                reused = true;
+                            }
+                        }
+                        if (!reused &&
+                            !build_derivative_geometry(
                                 x_loc_1_rows, x_loc_2_cols,
                                 b.derivative_options, ds1, ds2, b.geometry)) {
                             return false;
