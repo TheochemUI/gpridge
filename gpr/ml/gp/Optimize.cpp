@@ -84,8 +84,14 @@ struct TrainingGeometryObjective {
                                       const Eigen::VectorXd& direction,
                                       double& curvature)
     {
+        // Reuse the per-phase cached training geometry (same handle the energy
+        // and gradient objectives use) so the once-per-MAP-LBFGS-iteration
+        // line-search curvature skips the dist_at + per-pair derivative
+        // recompute. assembleDirectionalCovarianceDerivativesFromGeometry
+        // produces the identical D, E blocks, so the curvature value and the
+        // resulting Rayleigh line-search step are bit-identical.
         return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
-                                               curvature);
+                                               curvature, &geometry);
     }
 };
 
