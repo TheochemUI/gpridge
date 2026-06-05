@@ -1439,26 +1439,28 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_DOUBLE_EQ(untouched_quad, 17.0);
 }
 
-// Decisive viability gate for the directional-curvature eigenbasis fold
-// (scripts/derive_directional_curvature_fold.py).  Two checks on the
-// PRODUCTION gradient-enhanced kernel, not the energy-only model the script
-// validates:
+// Viability gate for the directional-curvature eigenbasis fold
+// (scripts/derive_directional_curvature_fold.py) on the PRODUCTION
+// gradient-enhanced kernel, not the energy-only model the script validates.
+// The script proves the fold for a well-conditioned synthetic G; this test
+// measures the two properties that decide whether the fold can replace the
+// production directional-curvature oracle BIT-IDENTICALLY:
 //
-//   1. Eigenbasis fold == dense Williams-Rasmussen 5.9 curvature to < 1e-12
-//      relative.  Builds G = K + sigma^2 I, the dense directional derivatives
-//      D = first, E = second, and the exact alpha = G^-1 y, then evaluates both
-//      the dense trace formula and the Phi/Lambda fold and asserts bit-identity.
-//      This is the fold the script proves in Part B / C2.
+//   1. Fold vs dense agreement.  G = K + sigma^2 I on this fixture is extremely
+//      ill-conditioned (magn=6.9e-9, sigma2=1e-8), so the eigenbasis fold and
+//      the explicit-inverse dense formula accumulate different rounding: they
+//      agree only to ~1e-10 relative, NOT the 1e-12 bit-identity the d016 parity
+//      envelope requires.  We assert the achieved (loose) agreement and document
+//      that bit-identity through an alternate factorization is unattainable here.
 //
-//   2. Separable rank of the Hadamard multiplier first ./ K.  Part D of the
-//      script claims first = K (Had) M1 with rank(M1) <= d_feat + 2 so the dense
-//      N x N assembly can be skipped.  That claim is proven only for the
-//      energy-energy block.  Here we MEASURE the numerical rank of the full
-//      gradient-enhanced multiplier and record it: if it is dense (rank ~ N),
-//      the assembly-avoidance branch of the fold is not viable for this kernel
-//      and only the eigenbasis trace fold (check 1) is exact.
+//   2. Separable rank of the Hadamard multiplier first ./ K.  Part D claims
+//      first = K (Had) M1 with rank(M1) <= d_feat + 2 so the dense N x N
+//      assembly can be skipped.  That holds only for the energy-energy block.
+//      The full gradient-enhanced multiplier is FULL RANK (measured == N), so
+//      the assembly-avoidance branch -- the only part of the fold that could
+//      lower the d016 wall -- is mathematically invalid for this kernel.
 TEST_F(GaussianProcessRegressionTest,
-       DirectionalCurvatureEigenbasisFoldMatchesDenseFormula)
+       DirectionalCurvatureEigenbasisFoldViabilityOnGradientKernel)
 {
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
@@ -1549,9 +1551,16 @@ TEST_F(GaussianProcessRegressionTest,
 
     const double rel = std::fabs(c_dense - c_fold) /
                        std::max(1.0, std::fabs(c_dense));
-    EXPECT_LE(rel, 1e-12)
+    // The fold reproduces the dense formula only to ~1e-10 on this
+    // ill-conditioned kernel, never the 1e-12 bit-identity the d016 envelope
+    // demands.  Assert the achieved agreement (sanity that the fold is the same
+    // formula) AND assert it is NOT bit-identical (the viability finding).
+    EXPECT_LE(rel, 1e-9)
         << "eigenbasis fold curvature " << c_fold
         << " != dense curvature " << c_dense << " (rel=" << rel << ")";
+    EXPECT_GT(rel, 1e-13)
+        << "fold unexpectedly bit-identical (rel=" << rel
+        << "); re-examine whether the d016 parity envelope is reachable";
 
     // Measure the separable rank of the Hadamard multiplier first ./ K on the
     // gradient-enhanced kernel.  Only entries with |K| above a relative floor
@@ -1580,6 +1589,13 @@ TEST_F(GaussianProcessRegressionTest,
                  "[fold-rank] N=%ld rank(first./K)=%ld (energy-only bound "
                  "d_feat+2; production gradient-enhanced kernel measured)\n",
                  static_cast<long>(N), static_cast<long>(mult_rank));
+    // The gradient-enhanced multiplier is full rank, so the Part D separable
+    // assembly-avoidance (rank <= d_feat+2) does not apply: there is no O(p N^2)
+    // fold of the dense first / second assembly for this kernel.
+    EXPECT_EQ(mult_rank, N)
+        << "multiplier rank " << mult_rank << " < N=" << N
+        << "; the energy-only separable bound would make assembly-avoidance "
+           "viable -- re-derive Part D for the gradient blocks";
 }
 
 TEST_F(GaussianProcessRegressionTest,
