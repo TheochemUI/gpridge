@@ -19,10 +19,43 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <cstdio>
 #include <limits>
 
 namespace gpr {
+
+namespace {
+// Env-gated (GPR_PROFILE_CURVATURE=1) attribution of the directional-curvature
+// oracle cost: separates the dense derivative assembly from the trace algebra so
+// the fold target can be measured before it is implemented. Disabled (zero cost)
+// unless the env var is set; the static accumulators dump on a final summary line
+// emitted when the counter crosses a power-of-two boundary so the log stays short.
+struct CurvatureProfile {
+    bool enabled = false;
+    double assemble_s = 0.0;
+    double algebra_s = 0.0;
+    long calls = 0;
+    long max_n = 0;
+    CurvatureProfile()
+    {
+        const char* e = std::getenv("GPR_PROFILE_CURVATURE");
+        enabled = (e != nullptr && e[0] == '1');
+    }
+    ~CurvatureProfile()
+    {
+        if (enabled && calls > 0) {
+            std::fprintf(stderr,
+                         "[curv-prof] calls=%ld max_n=%ld assemble=%.4fs "
+                         "algebra=%.4fs\n",
+                         calls, max_n, assemble_s, algebra_s);
+        }
+    }
+};
+CurvatureProfile g_curv_prof;
+}  // namespace
 
 using detail::localTraceProduct;
 using detail::priorParametersVector;
@@ -56,6 +89,9 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     EigenMatrix first, second;
     bool derivatives_ready = false;
+    const auto _prof_t0 = g_curv_prof.enabled
+                              ? std::chrono::steady_clock::now()
+                              : std::chrono::steady_clock::time_point{};
     if (training_geom != nullptr) {
         derivatives_ready = assembleDirectionalCovarianceDerivativesFromGeometry(
             *training_geom, x, x_ind, uDdim, direction, first, second,
@@ -68,6 +104,30 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     }
 
     if (first.size() == 0 || second.size() == 0) return false;
+    if (g_curv_prof.enabled) {
+        g_curv_prof.assemble_s +=
+            std::chrono::duration<double>(std::chrono::steady_clock::now() -
+                                          _prof_t0)
+                .count();
+        ++g_curv_prof.calls;
+        g_curv_prof.max_n = std::max<long>(g_curv_prof.max_n, first.rows());
+    }
+    const auto _prof_t1 = g_curv_prof.enabled
+                              ? std::chrono::steady_clock::now()
+                              : std::chrono::steady_clock::time_point{};
+    struct AlgebraTimer {
+        bool on;
+        std::chrono::steady_clock::time_point t0;
+        ~AlgebraTimer()
+        {
+            if (on) {
+                g_curv_prof.algebra_s +=
+                    std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - t0)
+                        .count();
+            }
+        }
+    } _algebra_timer{g_curv_prof.enabled, _prof_t1};
 
     const bool use_hssvd_curvature =
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
