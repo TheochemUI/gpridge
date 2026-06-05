@@ -1439,6 +1439,149 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_DOUBLE_EQ(untouched_quad, 17.0);
 }
 
+// Decisive viability gate for the directional-curvature eigenbasis fold
+// (scripts/derive_directional_curvature_fold.py).  Two checks on the
+// PRODUCTION gradient-enhanced kernel, not the energy-only model the script
+// validates:
+//
+//   1. Eigenbasis fold == dense Williams-Rasmussen 5.9 curvature to < 1e-12
+//      relative.  Builds G = K + sigma^2 I, the dense directional derivatives
+//      D = first, E = second, and the exact alpha = G^-1 y, then evaluates both
+//      the dense trace formula and the Phi/Lambda fold and asserts bit-identity.
+//      This is the fold the script proves in Part B / C2.
+//
+//   2. Separable rank of the Hadamard multiplier first ./ K.  Part D of the
+//      script claims first = K (Had) M1 with rank(M1) <= d_feat + 2 so the dense
+//      N x N assembly can be skipped.  That claim is proven only for the
+//      energy-energy block.  Here we MEASURE the numerical rank of the full
+//      gradient-enhanced multiplier and record it: if it is dense (rank ~ N),
+//      the assembly-avoidance branch of the fold is not viable for this kernel
+//      and only the eigenbasis trace fold (check 1) is exact.
+TEST_F(GaussianProcessRegressionTest,
+       DirectionalCurvatureEigenbasisFoldMatchesDenseFormula)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    // Decompose at the configured theta so b / L / alpha are live, exactly as
+    // the MAP line-search caller leaves them before evaluateDirectionalCurvature.
+    this->setHssvdBackend(false);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    this->evaluateEnergyAndGradient(inputs.w, this->x1, this->x1_ind, inputs.y,
+                                    eg);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+
+    Eigen::VectorXd uDdim;
+    this->extractUniqueIndices(this->x1_ind, uDdim);
+
+    Eigen::VectorXd direction = Eigen::VectorXd::Zero(inputs.w.size());
+    ASSERT_GE(direction.size(), 3);
+    direction(0) = 0.7;
+    direction(1) = -0.45;
+    direction(2) = 0.2;
+
+    // Production dense directional derivatives D = first, E = second.
+    gpr::EigenMatrix first;
+    gpr::EigenMatrix second;
+    this->assembleDirectionalCovarianceDerivatives(
+        this->x1, this->x1_ind, uDdim, direction, first, second,
+        /*serial_per_rank=*/true);
+    ASSERT_GT(first.size(), 0);
+    ASSERT_GT(second.size(), 0);
+    const Eigen::Index N = first.rows();
+
+    // Rebuild G = K + sigma^2 I in the un-permuted atom order (the order in
+    // which first / second are assembled).  K is the noiseless training kernel.
+    this->setParameters(inputs.w);
+    gpr::EigenMatrix K;
+    this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind, K,
+                                           /*serial_per_rank=*/true);
+    const double sigma2 = this->getLikGaussian().getSigma2();
+    gpr::EigenMatrix G = K;
+    G.diagonal().array() += sigma2;
+    G = 0.5 * (G + G.transpose().eval());
+
+    const double prior_curvature =
+        -this->getSexpAtCovarianceFunction()
+             .calculateDirectionalLogPriorCurvature(direction);
+
+    // Dense Williams-Rasmussen 5.9 reference (forms G^-1 explicitly).
+    const Eigen::LLT<gpr::EigenMatrix> llt(G);
+    ASSERT_EQ(llt.info(), Eigen::Success);
+    const Eigen::VectorXd alpha = llt.solve(inputs.y);
+    const gpr::EigenMatrix invG =
+        llt.solve(gpr::EigenMatrix::Identity(N, N));
+    const gpr::EigenMatrix AD = invG * first;
+    const double trace_adad = (AD.array() * AD.transpose().array()).sum();
+    const double trace_ae = (invG.array() * second.array()).sum();
+    const Eigen::VectorXd v = first * alpha;
+    const double quad = v.dot(invG * v);
+    const double alpha_e_alpha = alpha.dot(second * alpha);
+    const double c_dense =
+        0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+        prior_curvature;
+
+    // Eigenbasis fold: G = Phi Lambda Phi^T, full spectrum (no inverse formed).
+    Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> es(G);
+    ASSERT_EQ(es.info(), Eigen::Success);
+    const Eigen::VectorXd lam = es.eigenvalues();
+    const gpr::EigenMatrix Phi = es.eigenvectors();
+    const gpr::EigenMatrix Dt = Phi.transpose() * first * Phi;
+    const gpr::EigenMatrix Et = Phi.transpose() * second * Phi;
+    const Eigen::VectorXd at =
+        (Phi.transpose() * inputs.y).array() / lam.array();
+    const Eigen::ArrayXd inv = lam.array().inverse();
+    double fold_adad = 0.0;
+    for (Eigen::Index i = 0; i < N; ++i) {
+        for (Eigen::Index j = 0; j < N; ++j) {
+            fold_adad += Dt(i, j) * Dt(j, i) * inv(i) * inv(j);
+        }
+    }
+    const double fold_ae = (Et.diagonal().array() * inv).sum();
+    const Eigen::VectorXd p = Dt * at;
+    const double fold_quad = (p.array() * p.array() * inv).sum();
+    const double fold_aea = at.dot(Et * at);
+    const double c_fold =
+        0.5 * (-fold_adad + fold_ae + 2.0 * fold_quad - fold_aea) +
+        prior_curvature;
+
+    const double rel = std::fabs(c_dense - c_fold) /
+                       std::max(1.0, std::fabs(c_dense));
+    EXPECT_LE(rel, 1e-12)
+        << "eigenbasis fold curvature " << c_fold
+        << " != dense curvature " << c_dense << " (rel=" << rel << ")";
+
+    // Measure the separable rank of the Hadamard multiplier first ./ K on the
+    // gradient-enhanced kernel.  Only entries with |K| above a relative floor
+    // are reliable (K = 0 entries carry no multiplier information).  The energy-
+    // only model has rank <= d_feat + 2; we report what the production kernel
+    // actually shows.
+    const double kmax = K.cwiseAbs().maxCoeff();
+    gpr::EigenMatrix M1 = gpr::EigenMatrix::Zero(N, N);
+    for (Eigen::Index i = 0; i < N; ++i) {
+        for (Eigen::Index j = 0; j < N; ++j) {
+            if (std::fabs(K(i, j)) > 1e-10 * kmax) {
+                M1(i, j) = first(i, j) / K(i, j);
+            }
+        }
+    }
+    Eigen::JacobiSVD<gpr::EigenMatrix> svd(M1);
+    const Eigen::VectorXd sv = svd.singularValues();
+    const double sv_floor = 1e-9 * (sv.size() > 0 ? sv(0) : 0.0);
+    Eigen::Index mult_rank = 0;
+    for (Eigen::Index i = 0; i < sv.size(); ++i) {
+        if (sv(i) > sv_floor) ++mult_rank;
+    }
+    RecordProperty("multiplier_rank", static_cast<int>(mult_rank));
+    RecordProperty("matrix_dim", static_cast<int>(N));
+    std::fprintf(stderr,
+                 "[fold-rank] N=%ld rank(first./K)=%ld (energy-only bound "
+                 "d_feat+2; production gradient-enhanced kernel measured)\n",
+                 static_cast<long>(N), static_cast<long>(mult_rank));
+}
+
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdDirectionalCurvatureMatchesCholeskyPath)
 {
