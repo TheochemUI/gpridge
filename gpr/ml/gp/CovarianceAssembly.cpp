@@ -322,12 +322,33 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                 subset.valid = true;
                 return true;
             }
+            // When this rank owns the entire observation set on both axes (np=1,
+            // and any full-owning rank) the subset is built on exactly the full
+            // geometry's coordinates, so the shared distance and every block are
+            // bit-for-bit identical to the full geometry's. Reuse them (the
+            // (m,n) shape via transpose) instead of recomputing dist_at +
+            // per-pair derivatives. The geometry is a deterministic function of
+            // the coordinates, so this is bit-identical; np>1 partial subsets
+            // skip the reuse and rebuild as before.
+            const auto is_full_obs = [&](const std::vector<Index_t>& inds) {
+                if (static_cast<Index_t>(inds.size()) !=
+                    out.num_repetitive_indices)
+                    return false;
+                for (std::size_t i = 0; i < inds.size(); ++i)
+                    if (inds[i] != static_cast<Index_t>(i)) return false;
+                return true;
+            };
+            const bool diag_reusable_from_full =
+                is_full_obs(obs_rows) && is_full_obs(obs_cols);
             FieldMatrixd x_loc_0_rows, x_loc_0_cols;
             build_obs_subset(0, obs_rows, x_loc_0_rows);
             build_obs_subset(0, obs_cols, x_loc_0_cols);
 
             // Shared distance for this rank's (rows × cols) shape.
-            {
+            if (diag_reusable_from_full) {
+                subset.shared_distance_neg_per_pt =
+                    out.shared_distance_neg_per_pt;
+            } else {
                 FieldMatrixd unit_length_scale(
                     1, sexpat_cov_func->getConfInfo().n_pt);
                 unit_length_scale.setOnes();
@@ -365,38 +386,32 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
                 }
                 subset.blocks.push_back(std::move(b));
             }
-            // When this rank owns the full observation set on both axes (the
-            // np=1 case, and any rank whose row/col owned-subset is the whole
-            // set), the same-dim diagonal block (block_n, block_n) is built on
-            // exactly the same coordinates as the full geometry's diagonal
-            // block. Reuse it instead of rebuilding: the CrossBlockGeometry is
-            // a deterministic function of those coordinates, so the copy is
-            // bit-for-bit identical to a rebuild. Off-diagonal blocks differ
-            // (the subset builds both (n,m) and (m,n) shapes) and the Kdf block
-            // pairs dim n rows with dim-0 cols, so neither is reused here.
-            const auto is_full_obs = [&](const std::vector<Index_t>& inds) {
-                if (static_cast<Index_t>(inds.size()) !=
-                    out.num_repetitive_indices)
-                    return false;
-                for (std::size_t i = 0; i < inds.size(); ++i)
-                    if (inds[i] != static_cast<Index_t>(i)) return false;
-                return true;
-            };
-            const bool diag_reusable_from_full =
-                is_full_obs(obs_rows) && is_full_obs(obs_cols);
             FieldMatrixd x_loc_1_rows, x_loc_1_cols, x_loc_2_rows, x_loc_2_cols;
             for (Index_t n = 0; n < out.uDdim.size(); ++n) {
                 ds1(0, 0) = static_cast<Index_t>(out.uDdim[n]);
                 build_obs_subset(ds1(0, 0), obs_rows, x_loc_1_rows);
                 build_obs_subset(ds1(0, 0), obs_cols, x_loc_1_cols);
 
-                // Kdf at (block_n, 0)
+                // Kdf at (block_n, 0): reuse the full geometry's identical block
+                // when this rank owns the whole obs set on both axes.
                 {
                     TrainingKernelGeometryBlock b;
                     b.block_n = ds1(0, 0);
                     b.block_m = 0;
                     b.derivative_options = OptionsForGradCalculation::D1;
-                    if (!build_derivative_geometry(
+                    bool reused = false;
+                    if (diag_reusable_from_full) {
+                        const auto it =
+                            out.block_index_by_nm.find({ds1(0, 0), 0});
+                        if (it != out.block_index_by_nm.end() &&
+                            out.blocks[it->second].derivative_options ==
+                                b.derivative_options) {
+                            b.geometry = out.blocks[it->second].geometry;
+                            reused = true;
+                        }
+                    }
+                    if (!reused &&
+                        !build_derivative_geometry(
                             x_loc_1_rows, x_loc_0_cols,
                             OptionsForGradCalculation::D1, ds1, ds2,
                             b.geometry)) {
