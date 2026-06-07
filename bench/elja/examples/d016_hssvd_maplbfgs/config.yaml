@@ -86,11 +86,11 @@ configs:
       Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint
       oracle skip and an optimizer-scale objective-stationarity refresh gate.
     history:
-      decision: "probe"
+      decision: "dominated"
       reason: >-
-        Tests whether the Newton-shift stationarity criterion can skip
-        hyperparameter refits without increasing the np=1 d016 force-call
-        envelope.
+        Passes the np=1 d016 parity envelope with the same force-call count
+        and endpoint as the pre-EMD record, but does not reduce wall time
+        under the MAP-LBFGS subset-refit fixture.
       supplement: true
       references:
         - "doi:10.1137/110831143"
