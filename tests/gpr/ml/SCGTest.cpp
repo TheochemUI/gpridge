@@ -1281,6 +1281,44 @@ TEST_F(SCGTest, ObjectiveStationarityUsesBbScalarInverseWhenNoHessianExists)
                 std::max(1.0, gradient.norm()) * 1.0e-12);
 }
 
+TEST_F(SCGTest, ObjectiveStationarityAutoThresholdUsesOptimizerStepScale)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const Eigen::VectorXd theta = data.w;
+    EXPECT_FALSE(data.model.getObjectiveStationaritySkipAuto());
+    data.model.setObjectiveStationaritySkipAuto(true);
+
+    const double expected_threshold =
+        data.settings.common.tolerance_sol * (1.0 + theta.norm());
+    const double auto_threshold =
+        data.model.objectiveStationaritySkipThresholdForTesting(theta);
+    EXPECT_NEAR(auto_threshold, expected_threshold,
+                expected_threshold * 1.0e-12);
+
+    Eigen::VectorXd gradient(theta.size());
+    double energy = 0.0;
+    gpr::EnergyAndGradient eg(energy, gradient);
+    data.model.evaluateEnergyAndGradient(theta, data.x, data.x_ind, data.y, eg);
+    ASSERT_TRUE(std::isfinite(energy));
+    ASSERT_EQ(gradient.size(), theta.size());
+    ASSERT_TRUE(gradient.allFinite());
+    ASSERT_GT(gradient.norm(), 0.0);
+    ASSERT_GT(auto_threshold, 0.0);
+
+    const double inverse_scale =
+        (0.5 * auto_threshold) / gradient.norm();
+    data.model.setObjectiveStationarityInverseHessianForTesting(
+        inverse_scale *
+        Eigen::MatrixXd::Identity(theta.size(), theta.size()));
+
+    double shift_norm = std::numeric_limits<double>::infinity();
+    ASSERT_TRUE(data.model.refreshFullDataPosteriorIfObjectiveStationary(
+        makeTwoPointObservation(data.x, data.y), &shift_norm));
+    EXPECT_LT(shift_norm, auto_threshold);
+}
+
 TEST_F(SCGTest,
        calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit)
 {
