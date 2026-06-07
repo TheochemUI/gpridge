@@ -409,6 +409,14 @@ NB_MODULE(_core, m) {
               "Atom IDs, shape (1, N_atoms), dtype uint32")
       .def_rw("atomic_nrs", &gpr::AtomsConfiguration::atomicNrs,
               "Atomic numbers, shape (1, N_atoms), dtype int32")
+      .def_rw("evict_frozen", &gpr::AtomsConfiguration::evict_frozen,
+              "Active-frozen-set policy: when true, active frozen atoms that "
+              "leave actdist_fro are returned to inactive (non-monotonic "
+              "radius window). Default false (monotonic).")
+      .def_rw("nn_frozen", &gpr::AtomsConfiguration::nn_frozen,
+              "Active-frozen-set policy: when > 0, keep the nn_frozen frozen "
+              "atoms nearest the moving atoms (fixed-size set); takes "
+              "precedence over the radius rule. Default 0 (radius rule).")
       .def("clear", &gpr::AtomsConfiguration::clear, "Reset all fields.")
       .def("count_moving_atoms", &gpr::AtomsConfiguration::countMovingAtoms,
            "Return the number of non-frozen atoms.");

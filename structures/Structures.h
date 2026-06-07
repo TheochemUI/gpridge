@@ -256,6 +256,8 @@ struct InputParameters {
      * Activation distance for moving+frozen atom pairs (inf if all active).
      */
     KeyValuePair<int> actdist_fro = {"actdist_fro", 5};
+    KeyValuePair<int> evict_frozen = {"evict_frozen", 0};
+    KeyValuePair<int> nn_frozen = {"nn_frozen", 0};
 
     /**
      * Coordinates of the initial data points (N_obs x D).
@@ -701,6 +703,14 @@ struct AtomsConfiguration {
                    //!< Active pairtypes are indexed as 0,1,2,...,n_pt-1.
                    //!< Inactive pairtypes are given index -1.
     Index_t n_pt = 0;  //!< Number of active pairtypes
+
+    //!< Active-frozen-set policy (config options; default monotonic radius).
+    //!< evict_frozen returns active atoms that leave actdist_fro to the
+    //!< inactive set (non-monotonic radius window). nn_frozen, when > 0, keeps
+    //!< the nn_frozen frozen atoms nearest the moving atoms (a fixed-size set)
+    //!< and takes precedence over the radius rule.
+    bool evict_frozen = false;
+    Index_t nn_frozen = 0;
 
     /**
      * @brief Extract data from a 5-column \e field.
