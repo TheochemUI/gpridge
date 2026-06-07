@@ -1,0 +1,18 @@
+#+TITLE: CuH2-step GP-dimer failure-mode demonstrator (Stage 1)
+
+Single-H diffusion across a Cu(111) step edge on the EAM =cuh2= potential,
+used to expose the active-frozen-set failure modes (bloat, stale-history,
+featurisation-invariance). Design: GPOptim vault note
+=cuh2_step_failure_mode_design.org=; tracking: vissue GPOptim-oscz.
+
+* Pipeline (each script is uv/PEP723)
+1. =./make_geometry.py= -> =inputs/{initial,final,saddle_guess}.con=,
+   =inputs/orient.dat=, =inputs/manifest.json= (stepped slab, 1 moving H).
+2. =./run_reference.py= -> =reference/barrier.json= (non-GP CI-NEB on EAM,
+   eonclient cross-check).
+3. =./run_demonstrator.py= -> =results/*.log= (instrumented gprd dimer).
+4. =./analyze.py= -> =results/figs/*=, =results/summary.md= (the three
+   failure-mode figures + table).
+
+Generated =inputs/= (except the manifest), =reference/=, =results/= are
+gitignored; re-run =make_geometry.py= to regenerate.
