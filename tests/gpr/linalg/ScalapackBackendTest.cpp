@@ -306,6 +306,61 @@ TEST(ScalapackBackendTest, CachedInverseSymmetricTraceMatchesSolveTrace)
     EXPECT_NEAR(cached_inverse_trace, solve_trace,
                 1e-12 * std::max(1.0, std::fabs(solve_trace)));
 }
+
+TEST(ScalapackBackendTest, CachedInverseObservationTileTraceMatchesDense)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    if (st.nprocs() != 1)
+        GTEST_SKIP() << "np=1 local-buffer contraction";
+
+    gpr::EigenMatrix C(6, 6);
+    C << 7.0, 0.4, 0.3, 0.2, 0.1, 0.05,
+        0.4, 6.5, 0.6, 0.25, 0.15, 0.1,
+        0.3, 0.6, 7.2, 0.35, 0.2, 0.12,
+        0.2, 0.25, 0.35, 6.8, 0.45, 0.18,
+        0.1, 0.15, 0.2, 0.45, 7.4, 0.3,
+        0.05, 0.1, 0.12, 0.18, 0.3, 6.9;
+
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+    gpr::linalg::cache_cholesky_inverse(L);
+
+    gpr::EigenMatrix block(3, 3);
+    block << 0.2, -0.1, 0.4,
+        1.3, 0.5, -0.7,
+        -0.2, 0.9, 0.8;
+
+    const gpr::EigenMatrix Cinv = C.inverse();
+    const int tile_size = 2;
+    const int row_component = 1;
+    const int col_component = 0;
+
+    double expected = 0.0;
+    double expected_transpose = 0.0;
+    for (int local_j = 0; local_j < block.cols(); ++local_j) {
+        const int global_col = local_j * tile_size + col_component;
+        for (int local_i = 0; local_i < block.rows(); ++local_i) {
+            const int global_row = local_i * tile_size + row_component;
+            if (global_row < global_col) continue;
+            const double weight = (global_row == global_col) ? 1.0 : 2.0;
+            expected +=
+                weight * Cinv(global_row, global_col) * block(local_i, local_j);
+            expected_transpose +=
+                weight * Cinv(global_row, global_col) * block(local_j, local_i);
+        }
+    }
+
+    const double actual =
+        gpr::linalg::cached_inverse_observation_tile_trace_np1(
+            block, row_component, col_component, tile_size);
+    const double actual_transpose =
+        gpr::linalg::cached_inverse_observation_tile_trace_np1(
+            block, row_component, col_component, tile_size, true);
+
+    EXPECT_NEAR(actual, expected, 1e-12);
+    EXPECT_NEAR(actual_transpose, expected_transpose, 1e-12);
+}
 #endif
 
 TEST(ScalapackBackendTest, LogDetCholesky)
