@@ -28,7 +28,7 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_scg_hssvd_rrr= | screened | 0/3/0/3 |  |  |  |  |  |  |  |  | Does not reach the np=1 d016 parity envelope for the MAP-LBFGS HS-SVD record. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | screened | 0/3/0/3 |  |  |  |  |  |  |  |  | Without the dimer-stencil EMD midpoint oracle skip this arm misses the np=1 d016 parity envelope by one dimer outer iteration. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | 0/3/0/3 |  |  |  |  |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 4.945 | 2.717 | 2.186 | 0.007 | 0.036 | 23.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture; HS-SVD condition diagnostics use the orthogonal-basis invariant and preserve cond(Psi)=1 without a diagnostic dense SVD. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 4.916 | 2.691 | 2.183 | 0.007 | 0.036 | 23.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture; HS-SVD condition diagnostics use the orthogonal-basis invariant and preserve cond(Psi)=1 without a diagnostic dense SVD. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_tshift_auto= | dominated | 3/0/0/3 | 6.326 | 2.684 | 2.598 | 0.007 | 1.037 | 23.0 | 26.0 | -7.18349 | Passes the np=1 d016 parity envelope with the same force-call count and endpoint as the pre-EMD record, but does not reduce wall time under the MAP-LBFGS subset-refit fixture. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_profile= | profile | 3/0/0/3 | 5.677 | 2.711 | 2.922 | 0.008 | 0.037 | 23.0 | 26.0 | -7.18349 | Instrumentation arm for attributing the np=1 d016 GP optimize wall time. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_stable_obj= | screened | 0/3/0/3 |  |  |  |  |  |  |  |  | The objective contractions preserve the HS-SVD cond(Psi)=1 invariant but miss the np=1 d016 parity envelope by one dimer outer iteration. |
@@ -68,6 +68,8 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | hssvd_cachegrind | =hssvd_lapack_rrr= | 25 | 3 | 73987914 | 1389869 | 63132 | dominated | LAPACK RRR costs more instructions and cache misses than the baseline at n=25. |
 | hssvd_cachegrind | =hssvd_chop= | 25 | 3 | 60341022 | 809617 | 39455 | neutral | The current spectrum chop threshold is instruction-neutral at n=25. |
 | hssvd_cachegrind | =hssvd_rand_dual= | 25 | 3 | 218509283 | 2321706 | 39679 | dominated | Randomized dual Rayleigh-Ritz is too expensive at the d016-sized dense-kernel regime. |
+| d016_cachegrind | =map_lbfgs_hssvd_rrr_preemd_pairtype= | 26 | 1 | 45430526744 | 1053560278 | 57053110 | profile | Whole-fixture Cachegrind trace for the parity-screened d016 MAP-LBFGS HS-SVD arm; MKL GEMM and distance kernels dominate after the pairtype gradient cut. |
+| d016_fixture_cut | =hssvd_image_hvp_secant= | 26 | 3 |  |  |  | screened | HS-SVD image-1 HvP secant approximation passed focused unit tests but failed the real d016 parity envelope with outer_iters=13 in all trials; reverted by 7a4cd54e and 2ed5e96b. |
 
 * Rebuild
 #+begin_src bash
