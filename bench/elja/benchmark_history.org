@@ -71,6 +71,7 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | d016_cachegrind | =map_lbfgs_hssvd_rrr_preemd_pairtype= | 26 | 1 | 45430526744 | 1053560278 | 57053110 | profile | Whole-fixture Cachegrind trace for the parity-screened d016 MAP-LBFGS HS-SVD arm; MKL GEMM and distance kernels dominate after the pairtype gradient cut. |
 | d016_fixture_cut | =hssvd_image_hvp_secant= | 26 | 3 |  |  |  | screened | HS-SVD image-1 HvP secant approximation passed focused unit tests but failed the real d016 parity envelope with outer_iters=13 in all trials; reverted by 7a4cd54e and 2ed5e96b. |
 | d016_fixture_cut | =hssvd_noisy_objective_direct= | 28 | 3 |  |  |  | screened | Noisy-covariance direct HS-SVD objective passes focused Cholesky parity including near duplicates, but the real d016 arm remains screened at outer_iters=13; not a speed candidate. |
+| d016_fixture_cut | =hssvd_direct_dual_refresh= | 28 | 3 |  |  |  | screened | Descriptor-space direct HS-SVD dual refresh assembly matches focused dense-kernel tests, but the real d016 arm screens at accurate_calls=28 and outer_iters=13; reverted by bacdd473 and a90630c7. |
 
 * Rebuild
 #+begin_src bash
