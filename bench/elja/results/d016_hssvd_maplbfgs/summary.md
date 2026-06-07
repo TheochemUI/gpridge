@@ -9,7 +9,7 @@ Baseline config for ratios: `map_scg`
 | 1 | `map_lbfgs_hssvd_preemd` | 0/3 accepted, 3 screened: outer_iters=13 exceeds max_outer_iters=12 | NA | NA | NA | NA | 3 | NA | NA | NA | NA |
 | 1 | `map_lbfgs_hssvd_rrr` | 0/3 accepted, 3 screened: outer_iters=13 exceeds max_outer_iters=12 | NA | NA | NA | NA | 3 | NA | NA | NA | NA |
 | 1 | `map_lbfgs_hssvd_rrr_no_imspe_probe` | 0/3 accepted, 3 screened: outer_iters=13 exceeds max_outer_iters=12 | NA | NA | NA | NA | 3 | NA | NA | NA | NA |
-| 1 | `map_lbfgs_hssvd_rrr_preemd` | 3/3 accepted | 5.066 +/- 0.010 | 2.695 | 2.328 | 0.007 | 3 | 23.0 | 26.0 | -7.18349 | NA |
+| 1 | `map_lbfgs_hssvd_rrr_preemd` | 3/3 accepted | 5.058 +/- 0.015 | 2.678 | 2.338 | 0.007 | 3 | 23.0 | 26.0 | -7.18349 | NA |
 | 1 | `map_lbfgs_hssvd_rrr_preemd_nm` | 0/3 accepted, 3 screened: outer_iters=13 exceeds max_outer_iters=12 | NA | NA | NA | NA | 3 | NA | NA | NA | NA |
 | 1 | `map_lbfgs_hssvd_rrr_preemd_profile` | 3/3 accepted | 5.677 +/- 0.059 | 2.711 | 2.922 | 0.008 | 3 | 23.0 | 26.0 | -7.18349 | NA |
 | 1 | `map_lbfgs_hssvd_rrr_preemd_stable_obj` | 0/3 accepted, 3 screened: accurate_calls=28 exceeds max_accurate_calls=26 | NA | NA | NA | NA | 3 | NA | NA | NA | NA |
