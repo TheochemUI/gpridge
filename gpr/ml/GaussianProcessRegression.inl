@@ -716,6 +716,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     1, x.cols());
                     }
                 };
+            auto ensure_observation_subset =
+                [&](const Index_t dim_ind, const std::vector<Index_t>& obs_inds,
+                    FieldMatrixd& x_loc_subset, bool& built) {
+                    if (built) return;
+                    build_observation_subset(dim_ind, obs_inds, x_loc_subset);
+                    built = true;
+                };
 
             auto accumulate_owned_subset =
                 [&](const Index_t row_val, const Index_t col_val,
@@ -816,9 +823,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 FieldMatrixd ff_rows, ff_cols;
                 FieldMatrixd df_rows, df_cols;
                 FieldMatrixd dg_rows, dg_cols;
-
-                build_observation_subset(0, owned_obs_rows, ff_rows);
-                build_observation_subset(0, owned_obs_cols, ff_cols);
+                bool ff_rows_built = false;
+                bool ff_cols_built = false;
 
                 // Per-rank subset geometry dispatch. At np=1 owned ==
                 // full so the subset blocks coincide with the full
@@ -887,6 +893,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
                 if (!kff_geom) {
+                    ensure_observation_subset(0, owned_obs_rows, ff_rows,
+                                              ff_rows_built);
+                    ensure_observation_subset(0, owned_obs_cols, ff_cols,
+                                              ff_cols_built);
                     cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols,
                                                       pair_lower);
                 }
@@ -894,8 +904,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
                     pair_dims1(0, 0) = uDdim[n];
-                    build_observation_subset(uDdim[n], owned_obs_rows, df_rows);
-                    build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
+                    bool df_rows_built = false;
+                    bool df_cols_built = false;
 
                     pair_lower.clear();
                     bool kdf_geom = false;
@@ -918,6 +928,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf_geom) {
+                        ensure_observation_subset(uDdim[n], owned_obs_rows,
+                                                  df_rows, df_rows_built);
+                        ensure_observation_subset(0, owned_obs_cols, ff_cols,
+                                                  ff_cols_built);
                         cov_func.calculateGradOfCovMatrixWithDerivatives(
                             df_rows, ff_cols, pair_dims1, pair_lower);
                     }
@@ -946,6 +960,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf_t_geom) {
+                        ensure_observation_subset(uDdim[n], owned_obs_cols,
+                                                  df_cols, df_cols_built);
+                        ensure_observation_subset(0, owned_obs_rows, ff_rows,
+                                                  ff_rows_built);
                         cov_func.calculateGradOfCovMatrixWithDerivatives(
                             df_cols, ff_rows, pair_dims1, pair_lower);
                     }
@@ -973,6 +991,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!d_geom) {
+                        ensure_observation_subset(uDdim[n], owned_obs_rows,
+                                                  df_rows, df_rows_built);
+                        ensure_observation_subset(uDdim[n], owned_obs_cols,
+                                                  df_cols, df_cols_built);
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
                             df_rows, df_cols, pair_dims1, pair_dims1,
                             pair_lower);
@@ -981,10 +1003,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                         pair_dims2(0, 0) = uDdim[m];
-                        build_observation_subset(uDdim[m], owned_obs_rows,
-                                                 dg_rows);
-                        build_observation_subset(uDdim[m], owned_obs_cols,
-                                                 dg_cols);
+                        bool dg_rows_built = false;
+                        bool dg_cols_built = false;
 
                         pair_lower.clear();
                         bool kdf2_geom = false;
@@ -1008,6 +1028,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         if (!kdf2_geom) {
+                            ensure_observation_subset(uDdim[n], owned_obs_rows,
+                                                      df_rows, df_rows_built);
+                            ensure_observation_subset(uDdim[m], owned_obs_cols,
+                                                      dg_cols, dg_cols_built);
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
                                 df_rows, dg_cols, pair_dims1, pair_dims2,
                                 pair_lower);
@@ -1039,6 +1063,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         if (!kdf2_t_geom) {
+                            ensure_observation_subset(uDdim[m], owned_obs_rows,
+                                                      dg_rows, dg_rows_built);
+                            ensure_observation_subset(uDdim[n], owned_obs_cols,
+                                                      df_cols, df_cols_built);
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
                                 dg_rows, df_cols, pair_dims2, pair_dims1,
                                 pair_lower);
