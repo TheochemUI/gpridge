@@ -617,17 +617,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             serial_per_rank ? 0 : _mpi_st.local_cols(dk_n);
         int dk_desc[9];
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
-        bool use_cached_inverse_trace = false;
-        bool release_cached_inverse_trace = false;
-        if (use_observation_tile_fast_path) {
-            const bool had_usable_cached_inverse =
-                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
-            linalg::cache_cholesky_inverse(L);
-            use_cached_inverse_trace =
-                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
-            release_cached_inverse_trace =
-                use_cached_inverse_trace && !had_usable_cached_inverse;
-        }
+        // The training objective uses the solve-based trace contraction.
+        // Cached inverse kernels stay isolated to linalg tests and callers
+        // that can certify optimizer-trajectory parity explicitly.
+        const bool use_cached_inverse_trace = false;
         std::vector<std::vector<double>> DKdist;
         if (!serial_per_rank && !use_cached_inverse_trace) {
             DKdist.assign(
@@ -1424,7 +1417,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     std::copy_n(trace_and_quad.data() + n_hp, n_hp, Bdl.data());
                 }
             }
-            if (release_cached_inverse_trace) _mpi_st.invalidate_inv();
 #endif
 
             // Hutchinson trace normalisation: the block walk accumulated the
