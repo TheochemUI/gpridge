@@ -215,6 +215,80 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
             }
         }
     }
+
+    // Eviction (Stage 2 fix): the active frozen set is non-monotonic. Active
+    // frozen atoms that have left the activation radius are returned to the
+    // inactive set, so the set tracks a moving window around the migrating
+    // moving atom(s) instead of growing without bound (the bloat failure mode
+    // the CuH2-step demonstrator surfaced). The eviction predicate is the same
+    // within-actdist test used for activation, applied every step; no
+    // hysteresis margin (uniform rule). When every active atom is still within
+    // range -- the all-at-once activation the molecular benches produce --
+    // nothing is evicted and the partition is unchanged (bit-identical).
+    if (activation_distance > 0. && active_atoms->positions.size() != 0) {
+        const gpr::Index_t n_active = static_cast<gpr::Index_t>(
+            gpr::coord::numPoints(active_atoms->positions));
+        std::vector<gpr::Index_t> keep, evict;
+        keep.reserve(n_active);
+        for (gpr::Index_t a = 0; a < n_active; ++a) {
+            const Eigen::Vector3d pa =
+                gpr::coord::at(active_atoms->positions, a);
+            bool within = false;
+            for (Eigen::Index i = 0; i < R.rows() && !within; ++i) {
+                for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m) {
+                    if ((pa - gpr::coord::at(R, i, m)).norm() <
+                        activation_distance) {
+                        within = true;
+                        break;
+                    }
+                }
+            }
+            if (within)
+                keep.push_back(a);
+            else
+                evict.push_back(a);
+        }
+        if (!evict.empty()) {
+            const gpr::Coord old_active_pos = active_atoms->positions;
+            const gpr::FieldMatrixIdx old_active_type = active_atoms->type;
+            const gpr::Index_t n_inactive_old = static_cast<gpr::Index_t>(
+                gpr::coord::numPoints(inactive_atoms->positions));
+            const gpr::Coord old_inactive_pos = inactive_atoms->positions;
+            const gpr::FieldMatrixIdx old_inactive_type = inactive_atoms->type;
+
+            // Rebuild the active set from the survivors (order preserved).
+            active_atoms->resize(static_cast<gpr::Index_t>(keep.size()));
+            for (std::size_t k = 0; k < keep.size(); ++k) {
+                gpr::coord::set(active_atoms->positions, 0,
+                                static_cast<gpr::Index_t>(k),
+                                gpr::coord::at(old_active_pos, keep[k]));
+                *(active_atoms->type.data() + k) =
+                    *(old_active_type.data() + keep[k]);
+            }
+
+            // Restore the existing inactive atoms (resize zeros), then append
+            // the evicted atoms after them.
+            inactive_atoms->resize(n_inactive_old +
+                                   static_cast<gpr::Index_t>(evict.size()));
+            for (gpr::Index_t k = 0; k < n_inactive_old; ++k) {
+                gpr::coord::set(inactive_atoms->positions, 0, k,
+                                gpr::coord::at(old_inactive_pos, k));
+                *(inactive_atoms->type.data() + k) =
+                    *(old_inactive_type.data() + k);
+            }
+            for (std::size_t e = 0; e < evict.size(); ++e) {
+                const gpr::Index_t dst =
+                    n_inactive_old + static_cast<gpr::Index_t>(e);
+                gpr::coord::set(inactive_atoms->positions, 0, dst,
+                                gpr::coord::at(old_active_pos, evict[e]));
+                *(inactive_atoms->type.data() + dst) =
+                    *(old_active_type.data() + evict[e]);
+            }
+            std::cout << "\n Evicted " << evict.size() << " frozen atoms; "
+                      << keep.size() << " remain active\n";
+            new_active_atoms = true;  // active set changed -> refresh the GP
+        }
+    }
     return new_active_atoms;
 }
 
