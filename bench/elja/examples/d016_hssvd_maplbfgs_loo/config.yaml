@@ -35,10 +35,11 @@ configs:
       HS-SVD stable-basis path, with the same dimer-stencil EMD midpoint
       oracle skip as the current record.
     history:
-      decision: "probe"
+      decision: "screened"
       reason: >-
-        Predictive-score objective probe against the current MAP-LBFGS
-        HS-SVD d016 record.
+        Three np=1 d016 trials screen at outer_iters=13; the predictive-score
+        objective is a literature audit, not a speed candidate for this
+        fixture.
       supplement: true
       references:
         - "doi:10.1198/016214506000001437"
