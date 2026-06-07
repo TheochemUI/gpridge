@@ -108,32 +108,36 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     }
 #endif
 
-    // SIMD fast path: all three blocks requested, no per-pairtype scatter.
-    // The inner (over m) accumulation is the compute-bound hot loop; the
-    // Highway kernel is bit-identical to the scalar evaluateValueInDerivative-
-    // Field calls below (non-fused mul/add). The pairtype / partial-option
-    // case stays on the scalar path.
+    // SIMD fast path for aggregate derivative fields and their active
+    // pairtype blocks. The inner (over m) accumulation is the compute-bound
+    // hot loop; the Highway kernel mirrors evaluateValueInDerivativeField:
+    // aggregate fields add the derivative and pairtype fields subtract it.
 #ifdef USE_HIGHWAY
-    // SIMD eligible whenever no per-pairtype scatter is requested (the
-    // pairtype path stays scalar). Any subset of D1/D2/D12 may be active --
-    // calculateDerivativesDiffDim invokes this one field at a time -- so the
-    // kernel takes nullable per-field rows. -march=nocona limits the scalar
-    // auto-vectorizer to SSE3; Highway dispatches AVX2/AVX-512 at runtime.
+    // Any subset of D1/D2/D12 may be active; nullable pointers select the
+    // active aggregate and pairtype rows in the batched kernel.
     constexpr uint8_t kAnyD = OptionsForGradCalculation::D1 |
                               OptionsForGradCalculation::D2 |
                               OptionsForGradCalculation::D12;
-    constexpr uint8_t kAnyPt = OptionsForGradCalculation::D1_pt |
-                               OptionsForGradCalculation::D2_pt |
-                               OptionsForGradCalculation::D12_pt;
-    const bool hwy_fast = (calc_options & kAnyD) != 0 &&
-                          (calc_options & kAnyPt) == 0 && n2 > 0;
+    const bool hwy_fast = (calc_options & kAnyD) != 0 && n2 > 0;
     const bool hwy_d1 = hwy_fast && (calc_options & OptionsForGradCalculation::D1);
     const bool hwy_d2 = hwy_fast && (calc_options & OptionsForGradCalculation::D2);
     const bool hwy_d12 =
         hwy_fast && (calc_options & OptionsForGradCalculation::D12);
+    const bool hwy_d1pt =
+        hwy_d1 && (calc_options & OptionsForGradCalculation::D1_pt);
+    const bool hwy_d2pt =
+        hwy_d2 && (calc_options & OptionsForGradCalculation::D2_pt);
+    const bool hwy_d12pt =
+        hwy_d12 && (calc_options & OptionsForGradCalculation::D12_pt);
     double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
     double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
     double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
+    double* const d1pt_data =
+        hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
+    double* const d2pt_data =
+        hwy_d2pt ? derivatives_pt.D2[pt].data() : nullptr;
+    double* const d12pt_data =
+        hwy_d12pt ? derivatives_pt.D12[pt].data() : nullptr;
     const Eigen::Index d_cols =
         hwy_d1 ? derivatives.D1->cols()
                : (hwy_d2 ? derivatives.D2->cols()
@@ -165,10 +169,11 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         gpr::hwy_kernels::recip_sqrt_cube(
             invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
             deriv_x1_arr.data(), static_cast<int64_t>(n1));
-        gpr::hwy_kernels::accumulate_gradient_blocks_batched(
-            d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
-            static_cast<int64_t>(n1), invr1_arr.data(), deriv_x1_arr.data(),
-            invr2.data(), deriv2.data(), hwy_c, static_cast<int64_t>(n2));
+        gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
+            d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data,
+            static_cast<int64_t>(d_cols), static_cast<int64_t>(n1),
+            invr1_arr.data(), deriv_x1_arr.data(), invr2.data(),
+            deriv2.data(), hwy_c, static_cast<int64_t>(n2));
         return;
     }
 #endif

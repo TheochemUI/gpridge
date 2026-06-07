@@ -6,17 +6,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace gpr {
-namespace hwy_kernels {
-
-void accumulate_gradient_blocks_batched_pairtype(
-    double* d1_data, double* d2_data, double* d12_data, double* d1pt_data,
-    double* d2pt_data, double* d12pt_data, int64_t d_cols, int64_t n1,
-    const double* invr1_arr, const double* deriv_x1_arr, const double* invr2,
-    const double* deriv2, double c, int64_t n2);
-
-}  // namespace hwy_kernels
-}  // namespace gpr
+#include "../../../gpr/auxiliary/GradientHwy.h"
 
 namespace {
 

@@ -11,14 +11,8 @@
 //   D1row[m]   += c1 * r_diff
 //   D12row[m]  += c1 * deriv2[m]
 //   D2row[m]   += (c * (-r_diff)) * deriv2[m]
-// with c = -4 * lengtScale2_rec and c1 = c * deriv_x1.
-//
-// The ops are NON-fused (separate Mul then Add) so the result is bit-identical
-// to the scalar evaluateValueInDerivativeField path (which does
-// (((-4*l2rec)*val1)*val2) then += ); this preserves the digit-identical NEB
-// trajectory rather than introducing FMA rounding. Only the all-three-fields,
-// no-pairtype fast path uses this; the pairtype / partial-option path stays
-// scalar.
+// with c = -4 * lengtScale2_rec and c1 = c * deriv_x1. Pairtype fields store
+// the negative of the same contribution in the active pairtype block.
 
 #ifndef GPR_AUXILIARY_GRADIENT_HWY_H_
 #define GPR_AUXILIARY_GRADIENT_HWY_H_
@@ -50,6 +44,18 @@ HWY_ATTR void accumulate_gradient_blocks_batched(
     const double* HWY_RESTRICT invr1_arr,
     const double* HWY_RESTRICT deriv_x1_arr, const double* HWY_RESTRICT invr2,
     const double* HWY_RESTRICT deriv2, double c, int64_t n2);
+
+// Batched aggregate + pairtype variant. Each non-null aggregate pointer gets
+// D += deriv, and each non-null pairtype pointer gets D_pt -= deriv over the
+// same n1 x n2 block and row stride.
+HWY_ATTR void accumulate_gradient_blocks_batched_pairtype(
+    double* HWY_RESTRICT d1_data, double* HWY_RESTRICT d2_data,
+    double* HWY_RESTRICT d12_data, double* HWY_RESTRICT d1pt_data,
+    double* HWY_RESTRICT d2pt_data, double* HWY_RESTRICT d12pt_data,
+    int64_t d_cols, int64_t n1, const double* HWY_RESTRICT invr1_arr,
+    const double* HWY_RESTRICT deriv_x1_arr,
+    const double* HWY_RESTRICT invr2, const double* HWY_RESTRICT deriv2,
+    double c, int64_t n2);
 
 // Vectorized inverse-distance precompute over a contiguous batch:
 //   invr[i]  = 1 / sqrt(r2[i])
