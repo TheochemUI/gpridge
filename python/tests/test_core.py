@@ -399,6 +399,7 @@ class TestGaussianProcessRegression:
         gp = gpr_optim.GaussianProcessRegression()
         gp.initialize(params, cfg)
         assert gp.get_laplace_skip_scg_threshold() == 0.0
+        assert gp.get_objective_stationarity_skip_auto() is False
         assert gp.get_use_training_geometry_handle() is True
         assert gp.get_profile_predict_mean() is False
         assert gp.get_profile_energy_split() is False
@@ -410,6 +411,7 @@ class TestGaussianProcessRegression:
         assert gp.get_cutlass_plugin_path() == ""
 
         gp.set_laplace_skip_scg_threshold(0.25)
+        gp.set_objective_stationarity_skip_auto(True)
         gp.set_use_training_geometry_handle(False)
         gp.set_profile_predict_mean(True)
         gp.set_profile_energy_split(True)
@@ -420,6 +422,7 @@ class TestGaussianProcessRegression:
         gp.set_scalapack_nprow(2)
         gp.set_cutlass_plugin_path("/tmp/libgpr_cutlass_gemm.so")
         assert gp.get_laplace_skip_scg_threshold() == 0.25
+        assert gp.get_objective_stationarity_skip_auto() is True
         assert gp.get_use_training_geometry_handle() is False
         assert gp.get_profile_predict_mean() is True
         assert gp.get_profile_energy_split() is True

@@ -210,6 +210,9 @@ struct GPNEBConfig {
     // skip hyperparameter optimization when ||H^{-1} g_new|| is below this
     // tolerance at the current MAP parameters. Zero disables the gate.
     double theta_shift_skip_tol = 0.0;
+    // Use the GP optimizer's displacement tolerance as the fixed-theta
+    // stationarity threshold.
+    bool theta_shift_skip_auto = false;
     gpr::HyperparameterOptimizationMode hyperparameter_mode =
         gpr::HyperparameterOptimizationMode::SCG;
     gpr::HyperparameterObjectiveMode hyperparameter_objective =

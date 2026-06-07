@@ -70,6 +70,8 @@ class GPNEB:
         dimer_variance_tau_rel: float = 0.0,
         dimer_variance_tau_abs: float = 0.0,
         dimer_imspe_soft_threshold: float = 0.0,
+        theta_shift_skip_tol: float = 0.0,
+        theta_shift_skip_auto: bool = False,
     ):
         if len(images) < 3:
             raise ValueError(f"NEB needs >= 3 images; got {len(images)}")
@@ -98,6 +100,8 @@ class GPNEB:
         self.dimer_variance_tau_rel = float(dimer_variance_tau_rel)
         self.dimer_variance_tau_abs = float(dimer_variance_tau_abs)
         self.dimer_imspe_soft_threshold = float(dimer_imspe_soft_threshold)
+        self.theta_shift_skip_tol = float(theta_shift_skip_tol)
+        self.theta_shift_skip_auto = bool(theta_shift_skip_auto)
 
         # Populated by .run()
         self.converged = False
@@ -222,6 +226,8 @@ class GPNEB:
         cfg.n_atoms = n_atoms
         cfg.seed = self.seed
         cfg.verbose = self.verbose
+        cfg.theta_shift_skip_tol = self.theta_shift_skip_tol
+        cfg.theta_shift_skip_auto = self.theta_shift_skip_auto
         # Map acquisition string -> enum. Late import to avoid a hard
         # dependency on the nanobind module at construction time.
         try:

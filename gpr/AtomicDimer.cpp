@@ -289,7 +289,7 @@ void AtomicDimer::refreshGPRModelFixedTheta()
 bool AtomicDimer::refreshGPRModelFixedThetaIfObjectiveStationary()
 {
     if (gpr_model == nullptr || all_obs.R.rows() == 0) return false;
-    if (!(gpr_model->getObjectiveStationaritySkipThreshold() > 0.0))
+    if (!gpr_model->objectiveStationaritySkipMayBeActive())
         return false;
 
     const auto start = std::chrono::steady_clock::now();

@@ -684,6 +684,15 @@ NB_MODULE(_core, m) {
       .def("get_laplace_skip_scg_threshold",
            &gpr::GaussianProcessRegression::getLaplaceSkipScgThreshold,
            "Return the Laplace shift threshold for skipping SCG.")
+      .def("set_objective_stationarity_skip_auto",
+           &gpr::GaussianProcessRegression::setObjectiveStationaritySkipAuto,
+           "enabled"_a,
+           "Use the optimizer step tolerance as the stationarity-skip "
+           "threshold.")
+      .def("get_objective_stationarity_skip_auto",
+           &gpr::GaussianProcessRegression::getObjectiveStationaritySkipAuto,
+           "Return whether the automatic stationarity-skip threshold is "
+           "enabled.")
       .def("set_use_training_geometry_handle",
            &gpr::GaussianProcessRegression::setUseTrainingGeometryHandle,
            "enabled"_a,
@@ -909,6 +918,8 @@ NB_MODULE(_core, m) {
       .def_rw("scalapack_nprow", &gpr::neb::GPNEBConfig::scalapack_nprow)
       .def_rw("theta_shift_skip_tol",
               &gpr::neb::GPNEBConfig::theta_shift_skip_tol)
+      .def_rw("theta_shift_skip_auto",
+              &gpr::neb::GPNEBConfig::theta_shift_skip_auto)
       .def_rw("hyperparameter_mode",
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
