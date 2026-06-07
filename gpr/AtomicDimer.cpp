@@ -291,6 +291,8 @@ bool AtomicDimer::refreshGPRModelFixedThetaIfObjectiveStationary()
     if (gpr_model == nullptr || all_obs.R.rows() == 0) return false;
     if (!gpr_model->objectiveStationaritySkipMayBeActive())
         return false;
+    if (!gpr_model->usesFullObservationForHyperparameterOptimization(all_obs))
+        return false;
 
     const auto start = std::chrono::steady_clock::now();
     double shift_norm = std::numeric_limits<double>::infinity();
