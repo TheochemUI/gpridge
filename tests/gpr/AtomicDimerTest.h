@@ -67,6 +67,11 @@ public:
     void setDimerForceToleranceForTest(double force);
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
+    bool appendObservationIfInformativeForTest(
+        const gpr::Observation& observed_data);
+    void appendConvergenceCertificateObservationForTest(
+        const gpr::Observation& observed_data);
+    gpr::Index_t consecutiveDegenerateProbesForTest() const;
     void setObservedDataForOptimizationTest(
         const gpr::Observation& observed_data);
     bool hasOptimizedCurrentObservedDataForTest() const;

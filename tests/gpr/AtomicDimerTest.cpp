@@ -508,6 +508,23 @@ bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     return dimer.shouldAbortDegenerateProbeBurst();
 }
 
+bool AtomicDimerTest::appendObservationIfInformativeForTest(
+    const gpr::Observation& observed_data)
+{
+    return dimer.appendObservationIfInformative(observed_data);
+}
+
+void AtomicDimerTest::appendConvergenceCertificateObservationForTest(
+    const gpr::Observation& observed_data)
+{
+    dimer.appendConvergenceCertificateObservation(observed_data);
+}
+
+gpr::Index_t AtomicDimerTest::consecutiveDegenerateProbesForTest() const
+{
+    return dimer.consecutive_degenerate_probes_;
+}
+
 void AtomicDimerTest::setObservedDataForOptimizationTest(
     const gpr::Observation& observed_data)
 {
@@ -1040,6 +1057,42 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleSkipsAboveToleranceDuplicate)
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);
     EXPECT_GT(probe.E.size(), 0);
     EXPECT_GT(probe.G.size(), 0);
+}
+
+TEST_F(AtomicDimerTest, FailedCertificateKeepsEmdNearRejection)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    gpr::Observation certificate;
+    certificate.R.resize(1, 6);
+    certificate.R.setZero();
+    certificate.R(0, 5) = 3.5001;
+    certificate.E.resize(1, 1);
+    certificate.E.setZero();
+    certificate.G.resize(1, 6);
+    certificate.G.setZero();
+    certificate.G(0, 2) = 0.06;
+    certificate.G(0, 5) = -0.06;
+
+    const auto rows_before =
+        dimer.getEnergyForAllObservationPointsRef().rows();
+    ASSERT_FALSE(appendObservationIfInformativeForTest(certificate));
+    ASSERT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(1));
+
+    appendConvergenceCertificateObservationForTest(certificate);
+
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
+              rows_before);
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(1));
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
