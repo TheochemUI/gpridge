@@ -285,6 +285,7 @@ struct CliArgs {
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
     std::string device = "cpu";        // --device cpu|cuda  (metatomic backend)
     const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
+    double actdist_fro = 30.3;          // --actdist-fro <A>: frozen-atom activation radius
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
     const char* hyperparameter_objective =
@@ -389,6 +390,8 @@ CliArgs parseCli(int argc, char** argv)
             args.device = argv[++i];
         else if (std::strcmp(argv[i], "--curvature-mode") == 0 && i + 1 < argc)
             args.curvature_mode = argv[++i];
+        else if (std::strcmp(argv[i], "--actdist-fro") == 0 && i + 1 < argc)
+            args.actdist_fro = std::atof(argv[++i]);
         else if (std::strcmp(argv[i], "--uncertainty-mode") == 0 && i + 1 < argc)
             args.uncertainty_mode = argv[++i];
         else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0 &&
@@ -732,7 +735,7 @@ int main(int argc, char** argv)
         parameters.i_dist.value = 0;
         parameters.i_run.value = 0;
         parameters.dist_sp.value[0] = 0.02;
-        parameters.actdist_fro.value = 30.3;
+        parameters.actdist_fro.value = cli.actdist_fro;
         parameters.es_threshold.value = 1.2;
         parameters.es_dist_metric.value = DistanceMetricType::EMD;
         parameters.fps_metric.value = DistanceMetricType::EMD;
