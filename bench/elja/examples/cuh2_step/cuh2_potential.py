@@ -72,9 +72,10 @@ class CuH2Potential:
         return float(U[0]), np.frombuffer(F, dtype=np.float64).reshape(-1, 3).copy()
 
 
-def _read_con(path: Path) -> tuple[np.ndarray, int, int]:
-    """Return (positions Cu-first-then-H, n_cu, n_h) from an eOn .con."""
+def _read_con(path: Path) -> tuple[np.ndarray, int, int, np.ndarray]:
+    """Return (positions Cu-first-then-H, n_cu, n_h, box(3)) from an eOn .con."""
     lines = path.read_text().splitlines()
+    box = np.array([float(x) for x in lines[2].split()[:3]])  # box dims line
     counts = [int(x) for x in lines[7].split()]  # per-component counts
     n_cu, n_h = counts[0], counts[1]
     coords: list[list[float]] = []
@@ -87,7 +88,7 @@ def _read_con(path: Path) -> tuple[np.ndarray, int, int]:
             except ValueError:
                 continue
             coords.append(xyz)
-    return np.asarray(coords), n_cu, n_h
+    return np.asarray(coords), n_cu, n_h, box
 
 
 def main() -> int:
@@ -104,8 +105,8 @@ def main() -> int:
             print(f"  {name}: MISSING ({con}) -- run make_geometry.py first")
             ok = False
             continue
-        pos, n_cu, n_h = _read_con(con)
-        pot = CuH2Potential(n_cu, n_h, lib=args.lib)
+        pos, n_cu, n_h, box = _read_con(con)
+        pot = CuH2Potential(n_cu, n_h, lib=args.lib, box=tuple(box))
         U, F = pot.energy_forces(pos)
         fmax = float(np.abs(F).max())
         finite = np.isfinite(U) and np.isfinite(F).all()
