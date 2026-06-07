@@ -1354,12 +1354,11 @@ TEST_F(GaussianProcessRegressionTest,
 }
 #endif
 
-// The HS-SVD full-data refresh (factorizeStableBasisFromTraining) assembles
-// the training kernel through the shared-exp geometry path. That matrix must
-// equal the per-block reference assembly to FP-reorder level: same const block,
-// same SexpAt kernel, same noise diagonal, only a different summation order.
+// The training-geometry covariance primitive must equal the per-block
+// reference assembly to FP-reorder level: same const block, same SexpAt
+// kernel, same noise diagonal, only a different summation order.
 TEST_F(GaussianProcessRegressionTest,
-       RefreshFromGeometryMatchesReferenceTrainingCovariance)
+       TrainingGeometryMatchesReferenceTrainingCovariance)
 {
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
@@ -1387,16 +1386,15 @@ TEST_F(GaussianProcessRegressionTest,
         }
     }
     EXPECT_LT(max_abs_diff, 1e-12)
-        << "shared-exp refresh assembly diverged from the per-block reference "
+        << "shared-exp geometry assembly diverged from the per-block reference "
            "assembly by "
         << max_abs_diff << " (expected FP-reorder level only)";
 }
 
-// np=1 is deterministic: the shared-exp refresh assembly must reproduce
-// bit-for-bit on a second call, so the resulting trajectory is stable
-// (the d016 33->31 force-call reduction is a reproducible consequence of the
-// summation-order change, not per-run noise).
-TEST_F(GaussianProcessRegressionTest, RefreshFromGeometryIsBitReproducible)
+// np=1 is deterministic: the geometry assembly must reproduce bit-for-bit on a
+// second call. This is required by the objective and gradient paths that reuse
+// the same geometry handle across hyperparameter evaluations.
+TEST_F(GaussianProcessRegressionTest, TrainingGeometryIsBitReproducible)
 {
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
