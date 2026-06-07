@@ -369,6 +369,8 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
     log_man << " IMSPE soft skips: " << imspe_soft_skipped_calls_ << "\n";
     log_man << " IMSPE EMD-gray admissions: "
             << imspe_admitted_near_duplicate_observations_ << "\n";
+    log_man << " Active-frozen-set changes: " << active_set_change_count_
+            << " (final active frozen atoms: " << active_frozen_count_ << ")\n";
     log_man << " Other/control: " << other_seconds << "s\n";
 }
 
@@ -685,7 +687,15 @@ bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
     if (std::isfinite(actdist_fro)) {
         atoms_were_updated =
             setup.activateFrozenAtoms(R_new, actdist_fro, atoms_config);
+        active_frozen_count_ = static_cast<gpr::Index_t>(
+            atoms_config.atoms_froz_active.positions.cols() / 3);
         if (atoms_were_updated) {
+            ++active_set_change_count_;
+            if (profile_phase_timing_) {
+                log_man << "Active-frozen-set change #"
+                        << active_set_change_count_ << ": now "
+                        << active_frozen_count_ << " active frozen atoms.\n";
+            }
             log_man << "More frozen atoms activated. Syncing GPR.\n";
 
             // Keep the GPR model descriptor tables aligned with the

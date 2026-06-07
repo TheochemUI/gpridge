@@ -739,6 +739,15 @@ private:
     gpr::Index_t gp_predict_mean_calls_ = 0;
     gpr::Index_t gp_predict_variance_calls_ = 0;
 
+    // Active-frozen-set instrumentation (the CuH2-step failure-mode
+    // demonstrator): how many times activateFrozenAtoms grew the active
+    // frozen set (each growth forces a full GPR refresh + optimiser-history
+    // reset -> the stale-history / bloat stressor) and the latest active
+    // frozen-atom count. Logged in the phase-timing summary; zero-cost when
+    // profile_phase_timing_ is off.
+    gpr::Index_t active_set_change_count_ = 0;
+    gpr::Index_t active_frozen_count_ = 0;
+
     // Variance-gated acquisition: when GPR posterior variance at the
     // query point drops below `config_.accept_tau`, skip the accurate
     // potential evaluation and trust the GP prediction. A zero or
@@ -899,6 +908,15 @@ public:
     [[nodiscard]] bool getProfileDimerTimes() const noexcept
     {
         return getProfilePhaseTiming();
+    }
+    // Active-frozen-set instrumentation accessors (CuH2-step demonstrator).
+    [[nodiscard]] gpr::Index_t activeSetChangeCount() const noexcept
+    {
+        return active_set_change_count_;
+    }
+    [[nodiscard]] gpr::Index_t activeFrozenCount() const noexcept
+    {
+        return active_frozen_count_;
     }
     void setHdf5TracePath(const std::string& path)
     {
