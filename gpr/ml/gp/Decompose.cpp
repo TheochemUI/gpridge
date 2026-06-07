@@ -385,21 +385,12 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return true;
     }
 
-    // Assemble the full-data refresh kernel through the shared-exp geometry
-    // path: one exp() of the summed distance and one shared per-pairtype
-    // distance, reused across all (block_n, block_m) blocks. The matrix is the
-    // same K(theta) as the per-block applyCovarianceFunction reference: same
-    // const block, same SexpAt kernel, same noise diagonal. The shared-exp
-    // summation order rounds differently from the per-block path. Inputs the
-    // geometry cache skips, such as the 1D branch, use the per-block assembly.
+    // Full-data HS-SVD refresh uses the same per-block covariance assembly as
+    // the active dimer/NEB model update. Saddle-search acceptance is sensitive
+    // to the deterministic floating-point order of this kernel.
     EigenMatrix kernel;
-    TrainingKernelGeometry refresh_geom;
-    if (!(prepareTrainingKernelGeometry(x, x_ind, refresh_geom) &&
-          evaluateTrainingCovarianceMatrixFromGeometry(
-              refresh_geom, x, x_ind, kernel, /*serial_per_rank=*/true))) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                         /*serial_per_rank=*/true);
-    }
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/true);
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
     clearHssvdBasisState();
