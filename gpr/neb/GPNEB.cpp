@@ -3080,6 +3080,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     ndl_band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
     detail::GlobalLBFGSOptimizer ndl_band_optimizer(ndl_band_options);
     auto ndl_refresh = [&]() {
+        // Standard / AIE relax the band on the TRUE potential. The L-BFGS
+        // chain optimizer probes the objective at perturbed band geometries
+        // (finite-difference curvature + trial steps); without a GP to supply
+        // forces there, the image gradients must be re-evaluated on the oracle
+        // at the current positions, else computeNEBForces() runs on stale
+        // gradients, the curvature model degenerates, and the band freezes
+        // (max NEB force constant across outer iters). The post-step re-eval
+        // (the mode switch below) still runs; the extra evals here are what
+        // make the chain L-BFGS see a consistent true-force surface.
+        if (config.mode == NEBMode::Standard || config.mode == NEBMode::AIE) {
+            std::vector<Eigen::VectorXd> pts;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                pts.push_back(path.image(i).positions);
+            }
+            if (!pts.empty()) {
+                auto res = parallelEvaluate(pts, oracle);
+                for (int i = 0; i < static_cast<int>(pts.size()); ++i) {
+                    path.image(i + 1).energy = res[i].energy;
+                    path.image(i + 1).gradient = res[i].gradient;
+                }
+                result.oracle_calls += static_cast<int>(pts.size());
+                result.oracle_calls_outer += static_cast<int>(pts.size());
+            }
+        }
         path.computeNEBForces();
         return true;
     };
