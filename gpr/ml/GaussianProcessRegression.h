@@ -1046,6 +1046,16 @@ public:
     {
         return hssvd_dual_alpha_k_prepared_.valid;
     }
+    void resetHssvdDualTrainingKernelAssemblyCountersForTesting()
+        const noexcept
+    {
+        hssvd_dual_training_kernel_assemblies_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+    hssvdDualTrainingKernelAssembliesForTesting() const noexcept
+    {
+        return hssvd_dual_training_kernel_assemblies_for_testing_;
+    }
     [[nodiscard]] bool assembleHssvdDualEnergyCrossCovarianceForTesting(
         const EigenMatrix& positions, EigenMatrix& Kstar) const
     {
@@ -2044,6 +2054,8 @@ private:
     mutable std::size_t hssvd_append_updates_for_testing_ = 0;
     mutable std::size_t hssvd_full_factorizations_for_testing_ = 0;
     mutable std::size_t full_data_rebuilds_for_testing_ = 0;
+    mutable std::size_t
+        hssvd_dual_training_kernel_assemblies_for_testing_ = 0;
     EigenMatrix hssvd_full_data_cache_x_;
     Eigen::VectorXd hssvd_full_data_cache_x_ind_;
     Eigen::VectorXd hssvd_full_data_cache_y_;
