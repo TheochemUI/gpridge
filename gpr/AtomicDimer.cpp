@@ -1347,14 +1347,13 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
 
     // Rayleigh-Ritz on K_m = span(V) solves
     // T y = lambda y, T = V^T (Q^T H Q) V, with residual
-    // r = A(Vy) - lambda(Vy). The residual expansion is the Davidson
-    // minimum-eigenpair idea without diagonal probing; each accepted basis
-    // vector costs one HS-SVD Hessian-vector product and keeps Psi orthogonal
-    // in the HS-SVD solve. The residual/gap angular stop follows the
-    // Davis-Kahan sin(theta) bound, using a conservative fraction of the
-    // dimer tolerance so mode error does not become the active rotation
-    // tolerance (Davidson
-    // doi:10.1016/0021-9991(75)90065-0; LOBPCG
+    // r = A(Vy) - lambda(Vy). Residual expansion gives the Davidson
+    // minimum-eigenpair substrate without diagonal probing; each accepted
+    // basis vector costs one HS-SVD Hessian-vector product and leaves the
+    // posterior solve in the orthogonal Psi coordinates. The acceptance test
+    // uses the Davis-Kahan residual/gap eigenvector certificate, so the
+    // dimer receives the minimum mode rather than a rotation-tolerance
+    // surrogate (Davidson doi:10.1016/0021-9991(75)90065-0; LOBPCG
     // doi:10.1137/S1064827500366124; Davis-Kahan doi:10.1137/0707001).
     auto apply_projected_hessian =
         [&](const Eigen::VectorXd& q_sub, Eigen::VectorXd& out_sub) -> bool {
@@ -1367,15 +1366,12 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         return out_sub.allFinite();
     };
 
-    const Eigen::Index davidson_cap =
-        std::min<Eigen::Index>(sub_dim,
-                               std::max<Eigen::Index>(
-                                   8, 2 * static_cast<Eigen::Index>(
-                                          std::ceil(std::sqrt(
-                                              static_cast<double>(sub_dim))))));
+    const Eigen::Index davidson_cap = sub_dim;
     const double orth_tol =
         std::sqrt(std::numeric_limits<double>::epsilon()) *
         std::sqrt(static_cast<double>(sub_dim));
+    const double eigenvector_angle_tol =
+        std::sqrt(std::numeric_limits<double>::epsilon());
 
     std::vector<Eigen::VectorXd> V;
     std::vector<Eigen::VectorXd> AV;
@@ -1443,20 +1439,18 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         for (const Eigen::VectorXd& v: V)
             residual_vec -= v.dot(residual_vec) * v;
         const double residual = residual_vec.norm();
-        double residual_tol =
+        const double residual_tol =
             std::sqrt(std::numeric_limits<double>::epsilon()) *
             std::max(1.0, std::abs(lambda));
-        if (stop_citeria_gpr.angle_rotation > 0.0 && k_dim > 1) {
+        bool eigenvector_certified = residual <= residual_tol;
+        if (k_dim > 1) {
             const double ritz_gap = es.eigenvalues()(1) - lambda;
-            const double angle_tol = std::sin(
-                std::min(0.2 * stop_citeria_gpr.angle_rotation, 0.05));
-            if (std::isfinite(ritz_gap) && ritz_gap > 0.0 &&
-                std::isfinite(angle_tol) && angle_tol > 0.0) {
-                residual_tol =
-                    std::max(residual_tol, angle_tol * ritz_gap);
-            }
+            eigenvector_certified =
+                eigenvector_certified && std::isfinite(ritz_gap) &&
+                ritz_gap > 0.0 &&
+                residual <= eigenvector_angle_tol * ritz_gap;
         }
-        if (residual <= residual_tol) {
+        if (eigenvector_certified) {
             converged = rowModeFromVector(Q * mode_sub);
             break;
         }
