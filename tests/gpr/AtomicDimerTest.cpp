@@ -1659,7 +1659,7 @@ TEST_F(AtomicDimerTest, LowestModeFromGPUsesCurrentOrientationSeed)
     EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 3u);
 }
 
-TEST_F(AtomicDimerTest, LowestModeFromGPStopsAtDimerAngularTolerance)
+TEST_F(AtomicDimerTest, LowestModeFromGPCertifiesAgainstTightMode)
 {
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
@@ -1704,8 +1704,8 @@ TEST_F(AtomicDimerTest, LowestModeFromGPStopsAtDimerAngularTolerance)
     ASSERT_EQ(angular_mode.cols(), reference.cols());
     EXPECT_TRUE(angular_mode.allFinite());
     EXPECT_GE(std::abs(gpr::field::flatDot(tight_mode, angular_mode)),
-              std::cos(0.2));
-    EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 2u);
+              std::cos(std::sqrt(std::numeric_limits<double>::epsilon())));
+    EXPECT_GT(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 0u);
 }
 
 TEST_F(AtomicDimerTest, PureStepReusesApproximationForAlignedHssvdMode)
