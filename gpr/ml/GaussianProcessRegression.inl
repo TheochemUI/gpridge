@@ -713,6 +713,40 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
                     const bool transpose_field = false) {
+                    if (use_cached_inverse_trace && _mpi_np == 1) {
+                        for (Index_t elt = 0; elt < n_hp; ++elt) {
+                            Cdl[elt] +=
+                                linalg::
+                                    cached_inverse_observation_tile_trace_np1(
+                                        fields[elt],
+                                        static_cast<int>(row_val),
+                                        static_cast<int>(col_val),
+                                        static_cast<int>(tile_size),
+                                        transpose_field);
+                        }
+                        if (!alpha_k_quadratic.empty()) return;
+                        for (size_t local_i = 0;
+                             local_i < owned_obs_rows.size(); ++local_i) {
+                            const Index_t obs_i = owned_obs_rows[local_i];
+                            const Index_t row_i_idx =
+                                obs_i * tile_size + row_val;
+                            for (size_t local_j = 0;
+                                 local_j < owned_obs_cols.size(); ++local_j) {
+                                const Index_t obs_j = owned_obs_cols[local_j];
+                                const Index_t col_j_idx =
+                                    obs_j * tile_size + col_val;
+                                for (Index_t elt = 0; elt < n_hp; ++elt) {
+                                    const double value =
+                                        !transpose_field
+                                            ? fields[elt](local_i, local_j)
+                                            : fields[elt](local_j, local_i);
+                                    Bdl[elt] += b(row_i_idx) * value *
+                                                b(col_j_idx);
+                                }
+                            }
+                        }
+                        return;
+                    }
                     // Pass 1 walks owned entries in column-major order. The
                     // solve-based fallback stores DKdist contiguously, while
                     // cached-inverse trace mode uses the same traversal for a
