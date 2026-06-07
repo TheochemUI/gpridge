@@ -11,10 +11,24 @@ import argparse
 import os
 import pathlib
 import re
+import signal
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
+from typing import NamedTuple
+
+
+PARITY_RC = 125
+
+
+class ProfileMetrics(NamedTuple):
+    evals: int | None = None
+    accurate_calls: int | None = None
+    outer_iters: int | None = None
+    internal_wall_s: float | None = None
+    endpoint_ev: float | None = None
 
 
 def repo_root() -> pathlib.Path:
@@ -64,7 +78,144 @@ def runtime_library_path(root: pathlib.Path, pixi_env: str) -> str:
     return ":".join(str(path) for path in dirs)
 
 
+def _last_int(pattern: str, text: str) -> int | None:
+    matches = re.findall(pattern, text, flags=re.MULTILINE)
+    return int(matches[-1]) if matches else None
+
+
+def _last_float(pattern: str, text: str) -> float | None:
+    matches = re.findall(pattern, text, flags=re.MULTILINE)
+    return float(matches[-1]) if matches else None
+
+
+def parse_profile_metrics(text: str) -> ProfileMetrics:
+    evals = _last_int(r"total number of image evaluations:\s*([0-9]+)", text)
+    if evals is None:
+        evals = _last_int(r"Oracle calls:\s*([0-9]+)", text)
+
+    accurate_calls = _last_int(
+        r"Accurate potential:\s*[0-9.]+s across ([0-9]+) calls", text
+    )
+    outer_iters = _last_int(r"Outer relaxation iteration:\s*([0-9]+)", text)
+    if outer_iters is None:
+        phases = _last_int(
+            r"Final convergence obtained after ([0-9]+) relaxation phases", text
+        )
+        if phases is not None:
+            outer_iters = phases - 1
+
+    return ProfileMetrics(
+        evals=evals,
+        accurate_calls=accurate_calls,
+        outer_iters=outer_iters,
+        internal_wall_s=_last_float(r"Elapsed time:\s*([0-9.]+)s", text),
+        endpoint_ev=_last_float(r"^(-[0-9]+\.[0-9]+)\s*$", text),
+    )
+
+
+def parity_violation(
+    metrics: ProfileMetrics,
+    *,
+    max_evals: int | None,
+    max_accurate_calls: int | None,
+    max_outer_iters: int | None,
+) -> str | None:
+    if max_evals is not None and metrics.evals is not None and metrics.evals > max_evals:
+        return f"evals={metrics.evals} exceeds max_evals={max_evals}"
+    if (
+        max_accurate_calls is not None
+        and metrics.accurate_calls is not None
+        and metrics.accurate_calls > max_accurate_calls
+    ):
+        return (
+            f"accurate_calls={metrics.accurate_calls} "
+            f"exceeds max_accurate_calls={max_accurate_calls}"
+        )
+    if (
+        max_outer_iters is not None
+        and metrics.outer_iters is not None
+        and metrics.outer_iters > max_outer_iters
+    ):
+        return f"outer_iters={metrics.outer_iters} exceeds max_outer_iters={max_outer_iters}"
+    return None
+
+
+def _read_log(path: pathlib.Path) -> str:
+    if not path.exists():
+        return ""
+    return path.read_text(errors="replace")
+
+
+def _terminate_process_group(proc: subprocess.Popen[object]) -> None:
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=2.0)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    proc.wait(timeout=5.0)
+
+
+def run_profile_command(
+    cmd: list[str],
+    *,
+    cwd: pathlib.Path,
+    env: dict[str, str],
+    run_log: pathlib.Path,
+    max_evals: int | None,
+    max_accurate_calls: int | None,
+    max_outer_iters: int | None,
+    poll_seconds: float,
+) -> tuple[int, str | None, ProfileMetrics]:
+    with run_log.open("w") as stream:
+        proc = subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdout=stream,
+            stderr=subprocess.STDOUT,
+            preexec_fn=os.setsid,
+        )
+        while proc.poll() is None:
+            metrics = parse_profile_metrics(_read_log(run_log))
+            reason = parity_violation(
+                metrics,
+                max_evals=max_evals,
+                max_accurate_calls=max_accurate_calls,
+                max_outer_iters=max_outer_iters,
+            )
+            if reason is not None:
+                stream.write(f"parity guard: {reason}\n")
+                stream.flush()
+                _terminate_process_group(proc)
+                return PARITY_RC, reason, parse_profile_metrics(_read_log(run_log))
+            time.sleep(poll_seconds)
+        rc = proc.returncode
+
+    metrics = parse_profile_metrics(_read_log(run_log))
+    reason = parity_violation(
+        metrics,
+        max_evals=max_evals,
+        max_accurate_calls=max_accurate_calls,
+        max_outer_iters=max_outer_iters,
+    )
+    if reason is not None:
+        with run_log.open("a") as stream:
+            stream.write(f"parity guard: {reason}\n")
+        return PARITY_RC, reason, metrics
+    return rc if rc is not None else 1, None, metrics
+
+
 def annotate(out_file: pathlib.Path, annot_file: pathlib.Path, summary_file: pathlib.Path) -> None:
+    if not out_file.exists():
+        return
     cg_annotate = shutil.which("cg_annotate")
     if cg_annotate is None:
         return
@@ -83,30 +234,39 @@ def annotate(out_file: pathlib.Path, annot_file: pathlib.Path, summary_file: pat
             stream.write(line + "\n")
 
 
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--build-dir")
+    parser.add_argument("--pixi-env", default="scalapack")
+    parser.add_argument("--out-dir")
+    parser.add_argument("--label", default="")
+    parser.add_argument("--max-evals", type=int, default=25)
+    parser.add_argument("--max-accurate-calls", type=int, default=26)
+    parser.add_argument("--max-outer-iters", type=int, default=12)
+    parser.add_argument("--parity-poll-seconds", type=float, default=1.0)
+    return parser
+
+
 def main() -> int:
     root = repo_root()
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--build-dir", default=str(root / "build-scalapack-real"))
-    parser.add_argument("--pixi-env", default="scalapack")
-    parser.add_argument(
-        "--out-dir",
-        default=str(root / ".pixi/profilers/reports/cachegrind-d016-maplbfgs-hssvd"),
-    )
-    parser.add_argument("--label", default="")
+    parser = build_parser()
     args = parser.parse_args()
 
     valgrind = shutil.which("valgrind")
     if valgrind is None:
         raise SystemExit("valgrind not found on PATH")
 
-    build_dir = pathlib.Path(args.build_dir)
+    build_dir = pathlib.Path(args.build_dir or root / "build-scalapack-real")
     binary = build_dir / "gprd"
     if not binary.exists():
         raise SystemExit(f"gprd not found: {binary}")
 
     petmad_dir = root / "bench_data" / "petmad"
     label = args.label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out_dir = pathlib.Path(args.out_dir)
+    out_dir = pathlib.Path(
+        args.out_dir
+        or root / ".pixi/profilers/reports/cachegrind-d016-maplbfgs-hssvd"
+    )
     work_dir = out_dir / f"work_{label}"
     out_dir.mkdir(parents=True, exist_ok=True)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -163,14 +323,32 @@ def main() -> int:
         "--profile-dimer-times",
         "true",
     ]
-    with run_log.open("w") as stream:
-        proc = subprocess.run(cmd, cwd=work_dir, env=env, stdout=stream, stderr=subprocess.STDOUT)
+    rc, reason, metrics = run_profile_command(
+        cmd,
+        cwd=work_dir,
+        env=env,
+        run_log=run_log,
+        max_evals=args.max_evals,
+        max_accurate_calls=args.max_accurate_calls,
+        max_outer_iters=args.max_outer_iters,
+        poll_seconds=args.parity_poll_seconds,
+    )
     annotate(out_file, annot_file, summary_file)
     print(f"run_log={run_log}")
     print(f"cachegrind_out={out_file}")
     print(f"annot={annot_file}")
     print(f"summary={summary_file}")
-    return proc.returncode
+    print(
+        "metrics="
+        f"evals:{metrics.evals},"
+        f"accurate_calls:{metrics.accurate_calls},"
+        f"outer_iters:{metrics.outer_iters},"
+        f"wall_s:{metrics.internal_wall_s},"
+        f"endpoint_eV:{metrics.endpoint_ev}"
+    )
+    if reason is not None:
+        print(f"parity_reason={reason}")
+    return rc
 
 
 if __name__ == "__main__":
