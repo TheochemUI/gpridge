@@ -27,9 +27,10 @@ configs:
     notes: >-
       Exact dual-kernel HS-SVD with BB-seeded MAP L-BFGS and LAPACK RRR.
     history:
-      decision: "retained"
+      decision: "screened"
       reason: >-
-        Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons.
+        Without the dimer-stencil EMD midpoint oracle skip this arm misses the
+        np=1 d016 parity envelope by one dimer outer iteration.
       supplement: true
       references:
         - "doi:10.1093/imanum/8.1.141"
@@ -149,12 +150,14 @@ configs:
        --profile-dimer-times, "true"]
     notes: >-
       Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint
-      oracle skip and nonmonotone Armijo line search.
+      oracle skip under the same MAP L-BFGS line-search implementation as the
+      current-record arm.
     history:
       decision: "dominated"
       reason: >-
-        Reaches the np=1 d016 parity envelope with the same force-call count
-        and endpoint as the pre-EMD record, but does not reduce wall time.
+        Diagnostic duplicate of the pre-EMD RRR arm; it reaches the same
+        force-call count and endpoint, and the small wall-time difference is
+        not a distinct algorithmic setting.
       supplement: true
       references:
         - "doi:10.1137/0723046"
@@ -172,10 +175,11 @@ configs:
       Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint
       oracle skip and the default dual eigensolver.
     history:
-      decision: "screened"
+      decision: "dominated"
       reason: >-
-        Default dual eigensolver preserves HS-SVD conditioning but misses the
-        np=1 d016 parity envelope under the MAP-LBFGS fixture.
+        Passes the np=1 d016 parity envelope with the same force-call count
+        and endpoint as the RRR pre-EMD arm, but the default dual eigensolver
+        spends more wall time in GP optimization.
       supplement: true
 
   map_lbfgs_hssvd_rrr_struct_imspe:
