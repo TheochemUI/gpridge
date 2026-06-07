@@ -1708,7 +1708,7 @@ TEST_F(AtomicDimerTest, LowestModeFromGPStopsAtDimerAngularTolerance)
     EXPECT_LE(dimer.getGPRModel()->getHssvdHessianVectorCallsForTesting(), 2u);
 }
 
-TEST_F(AtomicDimerTest, PureStepReusesApproximationForAlignedHssvdMode)
+TEST_F(AtomicDimerTest, PureStepBuildsAlignedHssvdImageWithoutPredict)
 {
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
@@ -1846,7 +1846,7 @@ TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
         performPureWithApproxOrientPredictDeltaForTest(reference, approx_orient,
                                                        orient);
 
-    EXPECT_EQ(extra_predict_calls, 1u);
+    EXPECT_EQ(extra_predict_calls, 0u);
 }
 
 TEST_F(AtomicDimerTest, PureStepRequiresAngleCertificateForHssvdSkip)
