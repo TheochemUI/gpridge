@@ -1057,10 +1057,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             std::vector<FieldMatrixd> D;
 
             for (Index_t n = 0; n < uDdim.size(); ++n) {
-                Kdf.clear();
-                Kdf2.clear();
-                D.clear();
-
                 dims1(0, 0) = uDdim[n];
                 extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
@@ -1095,10 +1091,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
                 if (!kdf_geom) {
+                    Kdf.clear();
                     cov_func.calculateGradOfCovMatrixWithDerivatives(
                         x_loc_1, x_loc_0, dims1, Kdf);
                 }
                 if (!d_geom) {
+                    D.clear();
                     cov_func.calculateGradOfCovMatrixWithDerivatives2(
                         x_loc_1, x_loc_1, dims1, dims1, D);
                 }
@@ -1136,6 +1134,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf2_geom) {
+                        Kdf2.clear();
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
                             x_loc_1, x_loc_2, dims1, dims2, Kdf2);
                     }
@@ -1214,10 +1213,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #pragma omp for schedule(dynamic) nowait
 #endif
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
-                    Kdf.clear();
-                    Kdf2.clear();
-                    D.clear();
-
                     dims1(0, 0) = uDdim[n];
                     extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
@@ -1253,10 +1248,12 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf_geom) {
+                        Kdf.clear();
                         cov_func.calculateGradOfCovMatrixWithDerivatives(
                             x_loc_1, x_loc_0, dims1, Kdf);
                     }
                     if (!d_geom) {
+                        D.clear();
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
                             x_loc_1, x_loc_1, dims1, dims1, D);
                     }
@@ -1302,6 +1299,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         if (!kdf2_geom) {
+                            Kdf2.clear();
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
                                 x_loc_1, x_loc_2, dims1, dims2, Kdf2);
                         }
