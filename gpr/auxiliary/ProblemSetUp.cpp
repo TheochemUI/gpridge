@@ -14,8 +14,12 @@
 
 #include <algorithm>
 #include <cfloat>
+#include <cstdlib>
 #include <iostream>
+#include <limits>
+#include <numeric>
 #include <set>
+#include <vector>
 
 #include "../potentials/PotentialWrapper.h"
 
@@ -97,6 +101,102 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
     // frozen atoms. We are checking atoms by calculating the distance between
     // them.
     removeDuplicatedAtoms(*moving_atoms, *active_atoms, *inactive_atoms);
+
+    // Stage 3 (opt-in, GPR_NN_FROZEN=N): fixed-N nearest-frozen-neighbour
+    // active set. The active frozen set is the N frozen atoms closest to any
+    // moving-atom image, rebuilt every step. The kernel dimension is then
+    // constant as the moving atom migrates (no descriptor-dimension change
+    // forcing a refresh), and membership turns over one atom at a time rather
+    // than whole shells, so the refit count stays well below the radius rule's
+    // boundary thrashing. Never a replacement for actdist_fro: the radius path
+    // below runs whenever GPR_NN_FROZEN is unset.
+    static const gpr::Index_t nn_frozen = []() {
+        const char* e = std::getenv("GPR_NN_FROZEN");
+        return e ? static_cast<gpr::Index_t>(std::atoi(e)) : 0;
+    }();
+    if (nn_frozen > 0) {
+        const gpr::Index_t n_act_old = static_cast<gpr::Index_t>(
+            gpr::coord::numPoints(active_atoms->positions));
+        const gpr::Index_t n_inact = static_cast<gpr::Index_t>(
+            gpr::coord::numPoints(inactive_atoms->positions));
+        const gpr::Index_t pool = n_act_old + n_inact;
+        if (pool == 0) return false;
+
+        // Snapshot the pooled frozen atoms (active first, then inactive)
+        // before any resize zeroes the buffers.
+        const gpr::Coord oa_pos = active_atoms->positions;
+        const gpr::FieldMatrixIdx oa_type = active_atoms->type;
+        const gpr::Coord oi_pos = inactive_atoms->positions;
+        const gpr::FieldMatrixIdx oi_type = inactive_atoms->type;
+        auto pool_pos = [&](gpr::Index_t k) {
+            return k < n_act_old ? gpr::coord::at(oa_pos, k)
+                                 : gpr::coord::at(oi_pos, k - n_act_old);
+        };
+        auto pool_type = [&](gpr::Index_t k) {
+            return k < n_act_old ? *(oa_type.data() + k)
+                                 : *(oi_type.data() + (k - n_act_old));
+        };
+
+        std::vector<double> mindist(pool);
+        for (gpr::Index_t k = 0; k < pool; ++k) {
+            const Eigen::Vector3d p = pool_pos(k);
+            double dmin = std::numeric_limits<double>::infinity();
+            for (Eigen::Index i = 0; i < R.rows(); ++i)
+                for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m)
+                    dmin = std::min(dmin, (p - gpr::coord::at(R, i, m)).norm());
+            mindist[k] = dmin;
+        }
+        std::vector<gpr::Index_t> order(pool);
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(),
+                         [&](gpr::Index_t a, gpr::Index_t b) {
+                             return mindist[a] < mindist[b];
+                         });
+        const gpr::Index_t n_new_act = std::min(nn_frozen, pool);
+
+        // The active set is unchanged iff exactly the previously-active atoms
+        // (pool indices [0, n_act_old)) are reselected; any chosen index >=
+        // n_act_old means a previously-inactive atom entered.
+        bool changed = (n_new_act != n_act_old);
+        for (gpr::Index_t r = 0; r < n_new_act && !changed; ++r)
+            if (order[r] >= n_act_old) changed = true;
+
+        active_atoms->resize(n_new_act);
+        inactive_atoms->resize(pool - n_new_act);
+        for (gpr::Index_t r = 0; r < pool; ++r) {
+            const gpr::Index_t src = order[r];
+            if (r < n_new_act) {
+                gpr::coord::set(active_atoms->positions, 0, r, pool_pos(src));
+                *(active_atoms->type.data() + r) = pool_type(src);
+            } else {
+                const gpr::Index_t d = r - n_new_act;
+                gpr::coord::set(inactive_atoms->positions, 0, d, pool_pos(src));
+                *(inactive_atoms->type.data() + d) = pool_type(src);
+            }
+        }
+
+        if (changed) {
+            // Register moving x active-frozen pairtypes for any new types.
+            std::set<gpr::Index_t> umov(
+                moving_atoms->type.data(),
+                moving_atoms->type.data() + moving_atoms->type.size());
+            std::set<gpr::Index_t> uact(
+                active_atoms->type.data(),
+                active_atoms->type.data() + active_atoms->type.size());
+            for (const auto& ai: umov) {
+                for (const auto& aj: uact) {
+                    if (atoms_config.pairtype(ai, aj) == EMPTY) {
+                        ++atoms_config.n_pt;
+                        atoms_config.pairtype(ai, aj) =
+                            atoms_config.n_pt + EMPTY;
+                        atoms_config.pairtype(aj, ai) =
+                            atoms_config.n_pt + EMPTY;
+                    }
+                }
+            }
+        }
+        return changed;
+    }
 
     // Do it only if inactive atoms exist
     if (inactive_atoms->positions.size() != 0) {

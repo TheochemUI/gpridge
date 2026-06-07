@@ -26,10 +26,16 @@ import json
 import os
 from pathlib import Path
 
-# Opt in to the non-monotonic active frozen set (Stage 2 eviction fix) so the
-# demonstrator exercises eviction; read once at the first activateFrozenAtoms
-# call, so it must be set before importing the bindings.
-os.environ["GPR_EVICT_FROZEN"] = "1"
+# Active-set mode is selected by the environment the process is launched with
+# (read once at the first activateFrozenAtoms call):
+#   unset                -> monotonic (the original bloat behaviour)
+#   GPR_EVICT_FROZEN=1    -> Stage 2 eviction (bounded moving window)
+#   GPR_NN_FROZEN=N       -> Stage 3 fixed-N nearest-frozen-neighbour set
+ACTIVE_SET_MODE = (
+    f"nn{os.environ['GPR_NN_FROZEN']}" if os.environ.get("GPR_NN_FROZEN")
+    else "evict" if os.environ.get("GPR_EVICT_FROZEN")
+    else "monotonic"
+)
 
 import numpy as np
 from ase import Atoms
@@ -159,6 +165,7 @@ def main() -> int:
     dimer.execute(PotentialWrapper(force_cb))
 
     result = {
+        "active_set_mode": ACTIVE_SET_MODE,
         "converged": bool(dimer.get_converged()),
         "final_energy_eV": float(dimer.get_final_energy()),
         "total_force_calls": int(dimer.get_total_force_calls()),
@@ -168,9 +175,9 @@ def main() -> int:
         "reference_barrier_eV": 0.0216,
     }
     (here / "results").mkdir(exist_ok=True)
-    (here / "results" / "demonstrator.json").write_text(
+    (here / "results" / f"demonstrator_{ACTIVE_SET_MODE}.json").write_text(
         json.dumps(result, indent=2) + "\n")
-    print("CuH2-step demonstrator result:")
+    print(f"CuH2-step demonstrator result (mode={ACTIVE_SET_MODE}):")
     for k, v in result.items():
         print(f"  {k}: {v}")
     return 0
