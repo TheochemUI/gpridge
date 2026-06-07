@@ -98,18 +98,9 @@ def main() -> int:
 
     pot = CuH2Potential(n_cu, n_h, box=tuple(box))
 
-    _dbg = {"first": True}
-
     def force_cb(positions, atomic_numbers, forces, box_arr):
         positions = np.asarray(positions, dtype=np.float64)
         atomic_numbers = np.asarray(atomic_numbers)
-        if _dbg["first"]:
-            h_idx = int(np.where(atomic_numbers == 1)[0][0])
-            print(f"[force_cb] N={positions.shape[0]} "
-                  f"atnr[-1]={atomic_numbers[-1]} pos[-1]={positions[-1]} "
-                  f"h_idx(atnr==1)={h_idx} pos[h_idx]={positions[h_idx]} "
-                  f"my_init_H={pos[-1]}", flush=True)
-            _dbg["first"] = False
         # The EAM (natms=[n_cu, n_h]) needs Cu-first ordering; the dimer's
         # atom order is not guaranteed Cu-first. Reorder by species, then
         # scatter forces back to the caller's order.
