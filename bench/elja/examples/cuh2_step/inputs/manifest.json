@@ -1,0 +1,17 @@
+{
+  "edge_frac": 0.5,
+  "x_edge": 7.6728,
+  "step_layers": 1,
+  "ads_height": 1.0,
+  "top_z": 7.0,
+  "lower_terrace_z": 5.800000000000001,
+  "removed_layer_z": [
+    7.0
+  ],
+  "n_cu": 198,
+  "cell": [
+    15.3456,
+    21.702,
+    100.0
+  ]
+}
