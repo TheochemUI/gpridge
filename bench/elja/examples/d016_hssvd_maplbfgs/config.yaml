@@ -128,13 +128,15 @@ configs:
        --dimer-pre-oracle-emd-near-skip, "true",
        --profile-dimer-times, "true"]
     notes: >-
-      Exact dual-kernel HS-SVD MAP L-BFGS with matrix-free stable-basis
-      objective trace and directional-curvature contractions.
+      Exact dual-kernel HS-SVD MAP L-BFGS with noisy-covariance
+      orthogonal-inverse objective trace and directional-curvature
+      contractions.
     history:
       decision: "screened"
       reason: >-
-        The objective contractions preserve the HS-SVD cond(Psi)=1 invariant
-        but miss the np=1 d016 parity envelope by one dimer outer iteration.
+        The noisy-covariance objective contractions preserve the HS-SVD
+        cond(Psi)=1 invariant and pass focused Cholesky-parity tests, but miss
+        the np=1 d016 parity envelope by one dimer outer iteration.
       supplement: true
       references:
         - "doi:10.1137/110824784"
