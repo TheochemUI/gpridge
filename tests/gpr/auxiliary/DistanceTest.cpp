@@ -245,6 +245,59 @@ TEST_F(DistanceTest, DistAt)
     }
 }
 
+TEST_F(DistanceTest, DistAtVecReconstructsScalarDistance)
+{
+    gpr::Coord x1;
+    gpr::Coord x2;
+    gpr::FieldMatrixd lengthscale;
+    gpr::FieldMatrixd dist_scalar;
+    std::vector<gpr::FieldMatrixd> dist_by_pairtype;
+
+    x1.resize(3, 2 * 3);
+    x2.resize(4, 2 * 3);
+    lengthscale.resize(1, 2);
+    lengthscale(0, 0) = 0.8;
+    lengthscale(0, 1) = 1.7;
+
+    gpr::coord::set(x1, 0, 0, {8.1, 9.2, 7.3});
+    gpr::coord::set(x1, 0, 1, {7.1, 9.7, 8.0});
+    gpr::coord::set(x1, 1, 0, {8.4, 9.0, 7.8});
+    gpr::coord::set(x1, 1, 1, {7.5, 9.4, 8.3});
+    gpr::coord::set(x1, 2, 0, {8.7, 9.5, 7.1});
+    gpr::coord::set(x1, 2, 1, {7.2, 9.1, 8.6});
+
+    gpr::coord::set(x2, 0, 0, {8.0, 9.3, 7.4});
+    gpr::coord::set(x2, 0, 1, {7.0, 9.8, 8.1});
+    gpr::coord::set(x2, 1, 0, {8.2, 8.9, 7.9});
+    gpr::coord::set(x2, 1, 1, {7.7, 9.5, 8.4});
+    gpr::coord::set(x2, 2, 0, {8.8, 9.4, 7.2});
+    gpr::coord::set(x2, 2, 1, {7.3, 9.2, 8.7});
+    gpr::coord::set(x2, 3, 0, {8.5, 9.6, 7.6});
+    gpr::coord::set(x2, 3, 1, {7.6, 9.0, 8.2});
+
+    distance.dist_at(x1, x2, conf_info, lengthscale, dist_scalar);
+    distance.dist_at_vec(x1, x2, conf_info, lengthscale, dist_by_pairtype);
+
+    ASSERT_EQ(dist_by_pairtype.size(),
+              static_cast<std::size_t>(conf_info.n_pt));
+    for (const auto& component: dist_by_pairtype) {
+        ASSERT_EQ(component.rows(), dist_scalar.rows());
+        ASSERT_EQ(component.cols(), dist_scalar.cols());
+    }
+
+    const double tol = 64.0 * std::numeric_limits<double>::epsilon();
+    for (Eigen::Index n = 0; n < dist_scalar.rows(); ++n) {
+        for (Eigen::Index m = 0; m < dist_scalar.cols(); ++m) {
+            double reconstructed_sq = 0.0;
+            for (const auto& component: dist_by_pairtype)
+                reconstructed_sq -= component(n, m);
+            const double scalar_sq = dist_scalar(n, m) * dist_scalar(n, m);
+            EXPECT_NEAR(reconstructed_sq, scalar_sq,
+                        tol * std::max(1.0, scalar_sq));
+        }
+    }
+}
+
 TEST_F(DistanceTest, MinDistInteratomic)
 {
     gpr::Coord x;
