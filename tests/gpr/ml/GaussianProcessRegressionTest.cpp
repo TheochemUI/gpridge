@@ -1356,10 +1356,10 @@ TEST_F(GaussianProcessRegressionTest,
 
 // The HS-SVD full-data refresh (factorizeStableBasisFromTraining) assembles
 // the training kernel through the shared-exp geometry path. That matrix must
-// equal the legacy per-block assembly to FP-reorder level: same const block,
+// equal the per-block reference assembly to FP-reorder level: same const block,
 // same SexpAt kernel, same noise diagonal, only a different summation order.
 TEST_F(GaussianProcessRegressionTest,
-       RefreshFromGeometryMatchesLegacyTrainingCovariance)
+       RefreshFromGeometryMatchesReferenceTrainingCovariance)
 {
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
@@ -1387,7 +1387,7 @@ TEST_F(GaussianProcessRegressionTest,
         }
     }
     EXPECT_LT(max_abs_diff, 1e-12)
-        << "shared-exp refresh assembly diverged from the legacy per-block "
+        << "shared-exp refresh assembly diverged from the per-block reference "
            "assembly by "
         << max_abs_diff << " (expected FP-reorder level only)";
 }
