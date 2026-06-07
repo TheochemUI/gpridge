@@ -110,6 +110,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.scalapack_block_size = 32
     cfg.scalapack_nprow = 2
     cfg.theta_shift_skip_tol = 0.05
+    cfg.theta_shift_skip_auto = True
     cfg.hyperparameter_mode = HyperparameterOptimizationMode.SCG
     cfg.max_inner_iter_gp = 123
     cfg.lbfgs_max_move = 0.07
@@ -127,6 +128,7 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.scalapack_block_size == 32
     assert cfg.scalapack_nprow == 2
     assert cfg.theta_shift_skip_tol == 0.05
+    assert cfg.theta_shift_skip_auto is True
     assert cfg.hyperparameter_mode == HyperparameterOptimizationMode.SCG
     assert cfg.max_inner_iter_gp == 123
     assert cfg.lbfgs_max_move == 0.07

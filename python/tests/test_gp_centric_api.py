@@ -654,10 +654,14 @@ def test_gpneb_constructor_records_options_and_initial_metrics():
         gp=GaussianProcess(),
         use_idpp=False,
         verbose=False,
+        theta_shift_skip_tol=0.02,
+        theta_shift_skip_auto=True,
     )
 
     assert neb.use_idpp is False
     assert neb.verbose is False
+    assert neb.theta_shift_skip_tol == 0.02
+    assert neb.theta_shift_skip_auto is True
     assert neb.max_force_history == []
     assert np.isnan(neb.elapsed_s)
     assert neb.n_images == 3

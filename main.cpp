@@ -305,6 +305,7 @@ struct CliArgs {
     // 0 explicitly disables the relative gate even on calibrated modes.
     double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
     double theta_shift_skip_tol = 0.0;  // --theta-shift-skip-tol
+    bool theta_shift_skip_auto = false; // --theta-shift-skip-auto
     int report_level = 2;               // --report-level <N>
     double dimer_imspe_soft_threshold =
         0.0;  // --dimer-imspe-soft-threshold
@@ -405,6 +406,13 @@ CliArgs parseCli(int argc, char** argv)
         else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0 &&
                  i + 1 < argc)
             args.theta_shift_skip_tol = std::atof(argv[++i]);
+        else if (std::strcmp(argv[i], "--theta-shift-skip-auto") == 0) {
+            args.theta_shift_skip_auto = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.theta_shift_skip_auto = (++i, false);
+        }
         else if (std::strcmp(argv[i], "--report-level") == 0 &&
                  i + 1 < argc)
             args.report_level = std::max(0, std::atoi(argv[++i]));
@@ -606,6 +614,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.theta_shift_skip_tol > 0.0) {
         gp->setObjectiveStationaritySkipThreshold(cli.theta_shift_skip_tol);
     }
+    gp->setObjectiveStationaritySkipAuto(cli.theta_shift_skip_auto);
     if (cli.profile_energy_split) gp->setProfileEnergySplit(true);
     if (cli.profile_gradient_split) gp->setProfileGradientSplit(true);
 

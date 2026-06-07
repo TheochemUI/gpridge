@@ -512,6 +512,25 @@ public:
     {
         return laplace_skip_scg_threshold_;
     }
+    void setObjectiveStationaritySkipAuto(bool use) noexcept
+    {
+        objective_stationarity_skip_auto_ = use;
+    }
+    [[nodiscard]] bool getObjectiveStationaritySkipAuto() const noexcept
+    {
+        return objective_stationarity_skip_auto_;
+    }
+    [[nodiscard]] bool objectiveStationaritySkipMayBeActive() const noexcept
+    {
+        return objective_stationarity_skip_auto_ ||
+               (laplace_skip_scg_threshold_ > 0.0 &&
+                std::isfinite(laplace_skip_scg_threshold_));
+    }
+    [[nodiscard]] double objectiveStationaritySkipThresholdForTesting(
+        const Eigen::VectorXd& theta_reference) const noexcept
+    {
+        return objectiveStationaritySkipThreshold(theta_reference);
+    }
     [[nodiscard]] bool hasObjectiveStationarityHessianForTesting()
         const noexcept
     {
@@ -1867,6 +1886,7 @@ private:
     bool use_alpha_k_predict_mean_ = true;
     bool use_alpha_k_laplace_mean_ = true;
     double laplace_skip_scg_threshold_ = 0.0;
+    bool objective_stationarity_skip_auto_ = false;
     bool use_training_geometry_handle_ = true;
     bool profile_predict_mean_ = false;
     bool profile_energy_split_ = false;
@@ -1911,6 +1931,8 @@ private:
         objective_stationarity_inverse_hessian_.resize(0, 0);
         objective_stationarity_inverse_hessian_valid_ = false;
     }
+    [[nodiscard]] double objectiveStationaritySkipThreshold(
+        const Eigen::VectorXd& theta_reference) const noexcept;
     [[nodiscard]] bool cacheObjectiveStationarityInverseHessian(
         const Eigen::MatrixXd& H_inverse,
         const Eigen::VectorXd& theta_reference);
