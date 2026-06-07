@@ -48,6 +48,19 @@ class HyperparameterOptimizationMode(IntEnum):
     SCG: HyperparameterOptimizationMode
     INLA: HyperparameterOptimizationMode
 
+class NEBMode(IntEnum):
+    Standard: NEBMode
+    AIE: NEBMode
+    OIE: NEBMode
+    GP_AIE: NEBMode
+    GP_OIE: NEBMode
+
+class AcquisitionType(IntEnum):
+    MaxForce: AcquisitionType
+    MaxVariance: AcquisitionType
+    UCB: AcquisitionType
+    ThompsonSampling: AcquisitionType
+
 # ---------- Containers ----------------------------------------------
 
 class Observation:
@@ -183,6 +196,89 @@ class StudentTProcessRegression(GaussianProcessRegression):
     def get_hyperprior_a(self) -> float: ...
     def get_hyperprior_b(self) -> float: ...
     def get_tp_prefactor(self) -> float: ...
+
+class GPNEBConfig:
+    """Configuration for the low-level GP-NEB driver."""
+
+    mode: NEBMode
+    conv_tol: float
+    max_outer_iter: int
+    max_inner_iter: int
+    inner_step_size: float
+    spring_constant: float
+    climbing_image: bool
+    ci_activation_tol: float
+    n_atoms: int
+    use_idpp: bool
+    use_sidpp: bool
+    sidpp_alpha: float
+    use_geometric_spring: bool
+    acquisition: AcquisitionType
+    ucb_kappa: float
+    evals_per_iter: int
+    use_triplet: bool
+    seed: int
+    verbose: bool
+    has_initial_path: bool
+    initial_path: NDArray[np.float64]
+    uncertainty_mode: UncertaintyMode
+    use_psis_laplace: bool
+    use_psis_deterministic: bool
+    use_delta_method: bool
+    rff_features: int
+    disable_output_normalization: bool
+    use_hssvd_solver: bool
+    scalapack_block_size: int
+    scalapack_nprow: int
+    theta_shift_skip_tol: float
+    theta_shift_skip_auto: bool
+    hyperparameter_mode: HyperparameterOptimizationMode
+    max_inner_iter_gp: int
+    lbfgs_max_move: float
+    lbfgs_memory: int
+    lbfgs_inverse_curvature: float
+    lbfgs_finite_difference: float
+    lbfgs_auto_scale: bool
+    lbfgs_angle_reset: bool
+    lbfgs_distance_reset: bool
+    reparam_period: int
+    reparam_tol: float
+    inner_conv_tol: float
+    trust_metric: DistanceMetricType
+    use_adaptive_trust: bool
+    trust_radius: float
+    trust_adaptive_A: float
+    trust_adaptive_floor: float
+    trust_t_min: float
+    trust_delta_explore: float
+    trust_half_life: int
+    trust_ratio_at_limit: float
+    gp_setup: Callable[..., None] | None
+
+    def __init__(self) -> None: ...
+
+class OCINEBConfig:
+    """Configuration for the low-level OCINEB dimer-burst phase."""
+
+    use_mmf: bool
+    trigger_force: float
+    trigger_factor: float
+    max_steps: int
+    ci_stability_count: int
+    angle_tol: float
+    force_tolerance: float
+    dimer_max_phases: int
+    dimer_max_inner_iter: int
+    dimer_max_rot_iter: int
+    dimer_eval_image1: bool
+    keep_force_improving_burst: bool
+    perturb_along_tangent: float
+    dimer_variance_tau_rel: float
+    dimer_variance_tau_abs: float
+    dimer_imspe_soft_threshold: float
+    dimer_imspe_history_size: int
+
+    def __init__(self) -> None: ...
 
 # ---------- Drivers --------------------------------------------------
 
