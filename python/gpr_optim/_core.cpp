@@ -571,6 +571,12 @@ NB_MODULE(_core, m) {
            "enabled"_a, "Enable dimer phase timing output.")
       .def("get_profile_dimer_times", &atmd::AtomicDimer::getProfileDimerTimes,
            "Return whether dimer phase timing output is enabled.")
+      .def("get_active_set_change_count",
+           &atmd::AtomicDimer::activeSetChangeCount,
+           "Number of times activateFrozenAtoms grew the active frozen set\n"
+           "(the bloat / stale-history stressor; CuH2-step demonstrator).")
+      .def("get_active_frozen_count", &atmd::AtomicDimer::activeFrozenCount,
+           "Current number of active frozen atoms.")
       .def_rw("atoms_config", &atmd::AtomicDimer::atoms_config,
               "Read/write access to the atomic configuration.");
 
