@@ -125,16 +125,39 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
             // std::cout <<num_activated_atoms << " were activated\n" ;
 
             if (num_activated_atoms != 0) {
+                // Existing active atoms must be carried across the grow:
+                // AtomsPositionAndType::resize() setZero()s its buffers (it
+                // does not preserve), so without saving + restoring them the
+                // previously-active frozen atoms are wiped to position 0 /
+                // type 0. That makes pairtype(type 0, moving type) == EMPTY
+                // and indexes the per-pairtype distance vector at -1 (segfault)
+                // -- only triggered when the active set grows incrementally
+                // (small actdist_fro + a migrating moving atom), which the
+                // all-at-once activation in the molecular benches never hits.
+                const gpr::Index_t existing_active =
+                    static_cast<gpr::Index_t>(active_atoms->type.size());
+                gpr::Coord existing_positions = active_atoms->positions;
+                gpr::FieldMatrixIdx existing_type = active_atoms->type;
+
                 gpr::Index_t tot_activated_atoms =
-                    static_cast<gpr::Index_t>(active_atoms->type.size()) +
-                    (gpr::Index_t)num_activated_atoms;
+                    existing_active + (gpr::Index_t)num_activated_atoms;
                 std::cout << "\n Now we have " << tot_activated_atoms
                           << " total active atoms\n";
-                gpr::Index_t counter = 0;
                 active_atoms->resize(tot_activated_atoms);
                 activated_atomtypes.resize(num_activated_atoms);
 
-                // First reassign inactive atoms to active ones
+                // Restore the previously-active frozen atoms (resize zeroed
+                // them); the newly-activated atoms are appended after.
+                for (gpr::Index_t k = 0; k < existing_active; ++k) {
+                    gpr::coord::set(active_atoms->positions, 0, k,
+                                    gpr::coord::at(existing_positions, k));
+                    *(active_atoms->type.data() + k) =
+                        *(existing_type.data() + k);
+                }
+
+                gpr::Index_t counter = existing_active;
+                gpr::Index_t new_idx = 0;
+                // Append newly-activated inactive atoms after the existing ones
                 for (gpr::Index_t n = 0; n < activated_atoms.size(); ++n) {
                     if (activated_atoms[n] != EMPTY) {
                         gpr::coord::set(
@@ -142,9 +165,10 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
                             gpr::coord::at(inactive_atoms->positions, n));
                         *(active_atoms->type.data() + counter) =
                             *(inactive_atoms->type.data() + n);
-                        activated_atomtypes[counter] =
+                        activated_atomtypes[new_idx] =
                             *(active_atoms->type.data() + counter);
                         ++counter;
+                        ++new_idx;
                     }
                 }
 
