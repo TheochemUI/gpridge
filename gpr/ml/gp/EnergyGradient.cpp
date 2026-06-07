@@ -428,18 +428,26 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
             StableBasisND objective_basis;
             const char* hssvd_objective_driver = "eigen";
+            constexpr double objective_sv_rtol = 0.0;
+            constexpr double objective_sv_abs_tol = 0.0;
+            constexpr double objective_chop_tol = 0.0;
+            // The noisy objective uses (K + sigma^2 I)^-1 and
+            // log|K + sigma^2 I|.
+            // The Gaussian noise term represents the orthogonal complement, so
+            // positive signal modes are retained exactly and null modes enter
+            // through sigma^2.
             if (hssvd_dual_lapack_rrr_ &&
                 objective_basis.factorizeKernelLapackRrr(
-                    kernel, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0,
-                    hssvd_dual_chop_tol_)) {
+                    kernel, objective_sv_rtol, objective_sv_abs_tol,
+                    objective_chop_tol)) {
                 hssvd_objective_driver =
                     objective_basis.usedLapackRrrValueRange()
                         ? "lapack_rrr_range"
                         : "lapack_rrr";
             } else {
-                objective_basis.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
-                                                /*sv_abs_tol=*/0.0,
-                                                hssvd_dual_chop_tol_);
+                objective_basis.factorizeKernel(kernel, objective_sv_rtol,
+                                                objective_sv_abs_tol,
+                                                objective_chop_tol);
             }
             if (objective_basis.rank() > 0 &&
                 objective_basis.numObs() == y.size()) {
