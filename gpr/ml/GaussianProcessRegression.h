@@ -526,6 +526,11 @@ public:
                (laplace_skip_scg_threshold_ > 0.0 &&
                 std::isfinite(laplace_skip_scg_threshold_));
     }
+    [[nodiscard]] bool usesFullObservationForHyperparameterOptimization(
+        const Observation& observation) const noexcept
+    {
+        return observation.R.rows() <= fps_options.history;
+    }
     [[nodiscard]] double objectiveStationaritySkipThresholdForTesting(
         const Eigen::VectorXd& theta_reference) const noexcept
     {

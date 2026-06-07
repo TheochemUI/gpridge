@@ -679,31 +679,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         return old_parameters_cf;
     }
 
-    // Objective-stationarity skip-SCG. A cached Hessian H at theta_MAP predicts
-    // the shift under the augmented observation set as delta = -H^{-1} g_new.
-    // The predicate and optimizer use the same target-amplitude frame.
-    const double skip_scg_threshold =
-        objectiveStationaritySkipThreshold(parameters_cf);
-    if (!using_loo_objective && skip_scg_threshold > 0.0) {
-        const double shift_norm = computeObjectiveStationarityShiftNorm(
-            opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-            parameters_cf);
-        if (std::isfinite(shift_norm) && shift_norm < skip_scg_threshold) {
-            if (report_level >= 1) {
-                log_man << "Objective skip-SCG: ||H^-1 g_new||="
-                        << shift_norm << " < " << skip_scg_threshold
-                        << "; refreshing posterior at fixed theta.\n";
-            }
-            failedOptimizer = false;
-            leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
-            return parameters_cf;
-        }
-        if (report_level >= 1 && std::isfinite(shift_norm)) {
-            log_man << "Objective skip-SCG: ||H^-1 g_new||=" << shift_norm
-                    << " >= " << skip_scg_threshold << "; running SCG.\n";
-        }
-    }
-
     if (training_geom_ready) {
         TrainingGeometryObjective geometry_objective{*this, training_geom};
         std::visit(
@@ -729,6 +704,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             popt);
     }
 
+    const double skip_scg_threshold =
+        objectiveStationaritySkipThreshold(parameters_cf);
     if (!failedOptimizer && !using_loo_objective && skip_scg_threshold > 0.0) {
         double bb_energy = 0.0;
         Eigen::VectorXd bb_gradient =

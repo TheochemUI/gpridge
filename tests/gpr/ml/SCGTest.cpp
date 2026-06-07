@@ -1319,6 +1319,31 @@ TEST_F(SCGTest, ObjectiveStationarityAutoThresholdUsesOptimizerStepScale)
     EXPECT_LT(shift_norm, auto_threshold);
 }
 
+TEST_F(SCGTest, FullObservationOptimizationPredicateTracksSubsetCap)
+{
+    ScgFixtureData data;
+    setupScgFixture(data);
+
+    const gpr::Observation small_obs = makeTwoPointObservation(data.x, data.y);
+    EXPECT_TRUE(
+        data.model.usesFullObservationForHyperparameterOptimization(small_obs));
+
+    gpr::Observation large_obs;
+    constexpr int rows = 64;
+    large_obs.R.resize(rows, small_obs.R.cols());
+    large_obs.E.resize(1, rows);
+    large_obs.G.resize(rows, small_obs.G.cols());
+    for (int row = 0; row < rows; ++row) {
+        const int src = row % small_obs.R.rows();
+        large_obs.R.row(row) = small_obs.R.row(src);
+        large_obs.E(0, row) = small_obs.E(0, src);
+        large_obs.G.row(row) = small_obs.G.row(src);
+    }
+
+    EXPECT_FALSE(
+        data.model.usesFullObservationForHyperparameterOptimization(large_obs));
+}
+
 TEST_F(SCGTest,
        calculatePotentialLaplaceMixesOverGridAndMatchesMAPAtQuadraticLimit)
 {
