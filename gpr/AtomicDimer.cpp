@@ -1792,7 +1792,8 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
 
     const double candidate_force = forceNormForConvergence(obs);
     const double best_force = bestObservedForceNorm();
-    if (std::isfinite(candidate_force) && candidate_force < best_force) {
+    if (std::isfinite(candidate_force) && candidate_force < best_force &&
+        candidate_force < stop_citeria_dimer.force) {
         log_man << "EMD admission: keeping midpoint oracle for new best "
                    "force candidate (force "
                 << candidate_force << " < " << best_force << ", min EMD "
@@ -1836,6 +1837,7 @@ bool AtomicDimer::maybeSkipAccurateViaVariance(
     if (emd_near_midpoint_skip_enabled &&
         shouldSkipMidpointOracleByEmdNear(obs)) {
         calculateApproximatePotential(obs);
+        ++variance_skipped_accurate_calls_;
         return true;
     }
     const bool allow_imspe_soft_skip =
