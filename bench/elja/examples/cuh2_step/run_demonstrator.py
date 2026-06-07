@@ -84,8 +84,11 @@ def dimer_params(actdist_fro: int) -> dict:
 def main() -> int:
     here = Path(__file__).resolve().parent
     inp = here / "inputs"
-    pos, n_cu, n_h, box = _read_con(inp / "initial_relaxed.con")
-    _, _, _, _ = _read_con(inp / "final_relaxed.con")
+    # Start the dimer AT the saddle guess (H at the step edge), not a relaxed
+    # minimum -- at a minimum the force is ~0 and the dimer declares immediate
+    # convergence. The Cu positions are identical across the .con files.
+    pos, n_cu, n_h, box = _read_con(inp / "saddle_guess.con")
+    pos_i, _, _, _ = _read_con(inp / "initial_relaxed.con")
     pos_f, _, _, _ = _read_con(inp / "final_relaxed.con")
 
     numbers = [29] * n_cu + [1] * n_h
@@ -133,22 +136,25 @@ def main() -> int:
     # CuH2 cell; pass it as a 3x3 (orthogonal) matrix.
     params["cell_dimensions"] = np.diag(box).astype(np.float64)
 
+    # The dimer Observation/orient dimension is the MOVING atoms only (the H);
+    # updateConf() overlays them onto the frozen atoms to build the full
+    # geometry. Passing the full geometry makes it read Cu0 as the moving atom.
+    n_mov = n_h
     init_obs = Observation()
-    init_obs.R = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+    init_obs.R = np.zeros((0, 3 * n_mov), dtype=np.float64)
     init_obs.E = np.zeros((0, 1), dtype=np.float64)
-    init_obs.G = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+    init_obs.G = np.zeros((0, 3 * n_mov), dtype=np.float64)
 
     init_middle = Observation()
-    init_middle.R = pos.reshape(1, -1).astype(np.float64)
+    init_middle.R = pos[n_cu:].reshape(1, -1).astype(np.float64)  # moving H only
     init_middle.E = np.zeros((0, 1), dtype=np.float64)
-    init_middle.G = np.zeros((0, 3 * n_atoms), dtype=np.float64)
+    init_middle.G = np.zeros((0, 3 * n_mov), dtype=np.float64)
 
-    # Min-mode guess: the H toward the lower-terrace site, others zero.
-    orient = np.zeros((n_atoms, 3))
-    d = pos_f[-1] - pos[-1]
+    # Min-mode guess: the reaction direction initial->final (moving-atom dim).
+    d = pos_f[-1] - pos_i[-1]
     nrm = np.linalg.norm(d)
-    orient[-1] = d / nrm if nrm > 1e-12 else np.array([0.0, 0.0, -1.0])
-    orient_flat = orient.reshape(1, -1).astype(np.float64)
+    d = d / nrm if nrm > 1e-12 else np.array([0.0, 0.0, -1.0])
+    orient_flat = d.reshape(1, -1).astype(np.float64)
 
     dimer = AtomicDimer()
     dimer.set_profile_dimer_times(True)
