@@ -385,9 +385,23 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return true;
     }
 
+    // Assemble the full-data refresh kernel through the shared-exp geometry
+    // path (one exp() of the summed distance and one shared per-pairtype
+    // distance, reused across all (block_n, block_m) blocks) instead of the
+    // legacy per-block applyCovarianceFunction. The matrix is the same
+    // K(theta) -- same const block, same SexpAt kernel, same noise diagonal
+    // -- but the shared-exp summation order rounds differently from the
+    // per-block path, so the trajectory is not bit-identical to the legacy
+    // refresh. Falls back to the legacy path for inputs the geometry cache
+    // skips (e.g. the 1D branch).
     EigenMatrix kernel;
-    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                     /*serial_per_rank=*/true);
+    TrainingKernelGeometry refresh_geom;
+    if (!(prepareTrainingKernelGeometry(x, x_ind, refresh_geom) &&
+          evaluateTrainingCovarianceMatrixFromGeometry(
+              refresh_geom, x, x_ind, kernel, /*serial_per_rank=*/true))) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                         /*serial_per_rank=*/true);
+    }
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
     clearHssvdBasisState();
