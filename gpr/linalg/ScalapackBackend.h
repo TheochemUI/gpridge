@@ -771,6 +771,39 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
     st.cache_inv(std::move(work), desc, n);
 }
 
+inline double observation_tile_lower_trace_colmajor_unchecked(
+    const double* lower_colmajor, int leading_dim, int n,
+    const EigenMatrix& block, int row_component, int col_component,
+    int tile_size, bool transpose_block = false)
+{
+    const Eigen::Index obs_rows =
+        transpose_block ? block.cols() : block.rows();
+    const Eigen::Index obs_cols =
+        transpose_block ? block.rows() : block.cols();
+
+    double trace = 0.0;
+    for (Eigen::Index local_j = 0; local_j < obs_cols; ++local_j) {
+        const int global_col =
+            static_cast<int>(local_j) * tile_size + col_component;
+        for (Eigen::Index local_i = 0; local_i < obs_rows; ++local_i) {
+            const int global_row =
+                static_cast<int>(local_i) * tile_size + row_component;
+            if (global_row < global_col) continue;
+            if (global_row >= n || global_col >= n) continue;
+
+            const double value = transpose_block ? block(local_j, local_i)
+                                                 : block(local_i, local_j);
+            const double weight = (global_row == global_col) ? 1.0 : 2.0;
+            const size_t inv_idx =
+                static_cast<size_t>(global_row) +
+                static_cast<size_t>(global_col) *
+                    static_cast<size_t>(leading_dim);
+            trace += weight * lower_colmajor[inv_idx] * value;
+        }
+    }
+    return trace;
+}
+
 inline double cached_inverse_observation_tile_trace_np1(
     const EigenMatrix& block, int row_component, int col_component,
     int tile_size, bool transpose_block = false)
@@ -807,52 +840,31 @@ inline double cached_inverse_observation_tile_trace_np1(
 
     const int n = st.cached_inv_n();
     const int inv_local_rows = st.local_rows(n);
-    const double* inv_dist = st.cached_inv();
     const Eigen::Index obs_rows =
         transpose_block ? block.cols() : block.rows();
     const Eigen::Index obs_cols =
         transpose_block ? block.rows() : block.cols();
-
-    double trace = 0.0;
-    for (Eigen::Index local_j = 0; local_j < obs_cols; ++local_j) {
-        const int global_col =
-            static_cast<int>(local_j) * tile_size + col_component;
-        if (global_col >= n) {
-            if (st.is_root()) {
-                std::fprintf(stderr,
-                             "[gpr::linalg::cached_inverse_observation_tile_"
-                             "trace_np1] column index %d exceeds cached "
-                             "inverse size %d\n",
-                             global_col, n);
-            }
-            std::abort();
+    const int max_row =
+        obs_rows > 0 ? (static_cast<int>(obs_rows) - 1) * tile_size +
+                            row_component
+                     : row_component;
+    const int max_col =
+        obs_cols > 0 ? (static_cast<int>(obs_cols) - 1) * tile_size +
+                            col_component
+                     : col_component;
+    if (max_row >= n || max_col >= n) {
+        if (st.is_root()) {
+            std::fprintf(stderr,
+                         "[gpr::linalg::cached_inverse_observation_tile_"
+                         "trace_np1] tile indices exceed cached inverse "
+                         "size %d: max_row=%d max_col=%d\n",
+                         n, max_row, max_col);
         }
-        for (Eigen::Index local_i = 0; local_i < obs_rows; ++local_i) {
-            const int global_row =
-                static_cast<int>(local_i) * tile_size + row_component;
-            if (global_row >= n) {
-                if (st.is_root()) {
-                    std::fprintf(stderr,
-                                 "[gpr::linalg::cached_inverse_observation_"
-                                 "tile_trace_np1] row index %d exceeds cached "
-                                 "inverse size %d\n",
-                                 global_row, n);
-                }
-                std::abort();
-            }
-            if (global_row < global_col) continue;
-
-            const double value = transpose_block ? block(local_j, local_i)
-                                                 : block(local_i, local_j);
-            const double weight = (global_row == global_col) ? 1.0 : 2.0;
-            const size_t inv_idx =
-                static_cast<size_t>(global_row) +
-                static_cast<size_t>(global_col) *
-                    static_cast<size_t>(inv_local_rows);
-            trace += weight * inv_dist[inv_idx] * value;
-        }
+        std::abort();
     }
-    return trace;
+    return observation_tile_lower_trace_colmajor_unchecked(
+        st.cached_inv(), inv_local_rows, n, block, row_component, col_component,
+        tile_size, transpose_block);
 }
 
 inline double trace_cached_inverse_times_symmetric_distributed(

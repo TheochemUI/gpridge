@@ -695,6 +695,14 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 if (obs % proc_rows == my_row) owned_obs_rows.push_back(obs);
                 if (obs % proc_cols == my_col) owned_obs_cols.push_back(obs);
             }
+            const double* cached_inv_np1_lower =
+                (use_cached_inverse_trace && _mpi_np == 1)
+                    ? _mpi_st.cached_inv()
+                    : nullptr;
+            const int cached_inv_np1_lrows =
+                (use_cached_inverse_trace && _mpi_np == 1)
+                    ? _mpi_st.local_rows(dk_n)
+                    : 0;
 
             auto build_observation_subset =
                 [&](const Index_t dim_ind, const std::vector<Index_t>& obs_inds,
@@ -716,13 +724,13 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     if (use_cached_inverse_trace && _mpi_np == 1) {
                         for (Index_t elt = 0; elt < n_hp; ++elt) {
                             Cdl[elt] +=
-                                linalg::
-                                    cached_inverse_observation_tile_trace_np1(
-                                        fields[elt],
-                                        static_cast<int>(row_val),
-                                        static_cast<int>(col_val),
-                                        static_cast<int>(tile_size),
-                                        transpose_field);
+                                linalg::observation_tile_lower_trace_colmajor_unchecked(
+                                    cached_inv_np1_lower,
+                                    cached_inv_np1_lrows, dk_n, fields[elt],
+                                    static_cast<int>(row_val),
+                                    static_cast<int>(col_val),
+                                    static_cast<int>(tile_size),
+                                    transpose_field);
                         }
                         if (!alpha_k_quadratic.empty()) return;
                         for (size_t local_i = 0;
