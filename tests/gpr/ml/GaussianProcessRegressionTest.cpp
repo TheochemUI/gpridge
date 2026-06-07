@@ -1468,6 +1468,53 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryHssvdObjectiveGradientMatchesCholeskyForNearDuplicates)
+{
+    TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    const double perturb =
+        std::sqrt(std::numeric_limits<double>::epsilon());
+    for (Eigen::Index row = 1; row < this->x1.rows(); row += 2) {
+        this->x1.row(row) = this->x1.row(row - 1);
+        const Eigen::Index col = (row / 2) % this->x1.cols();
+        this->x1(row, col) += perturb;
+    }
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->setHssvdBackend(false);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
+    ASSERT_EQ(hssvd.gradient.rows(), reference.gradient.rows());
+
+    const double energy_scale = std::max(1.0, std::fabs(reference.energy));
+    const double gradient_scale =
+        std::max(1.0, reference.gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE(std::fabs(hssvd.energy - reference.energy),
+              1.0e-10 * energy_scale);
+    EXPECT_LE((hssvd.gradient - reference.gradient).cwiseAbs().maxCoeff(),
+              1.0e-8 * gradient_scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        BlockContributionTraceOnlyLeavesQuadraticAccumulatorUntouched)
 {
     Eigen::VectorXd ind(6);
