@@ -682,7 +682,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     // Objective-stationarity skip-SCG. A cached Hessian H at theta_MAP predicts
     // the shift under the augmented observation set as delta = -H^{-1} g_new.
     // The predicate and optimizer use the same target-amplitude frame.
-    const double skip_scg_threshold = laplace_skip_scg_threshold_;
+    const double skip_scg_threshold =
+        objectiveStationaritySkipThreshold(parameters_cf);
     if (!using_loo_objective && skip_scg_threshold > 0.0) {
         const double shift_norm = computeObjectiveStationarityShiftNorm(
             opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
@@ -885,6 +886,28 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  *
  * @param full_observation The complete set of observations.
  */
+double GaussianProcessRegression::objectiveStationaritySkipThreshold(
+    const Eigen::VectorXd& theta_reference) const noexcept
+{
+    double threshold = 0.0;
+    if (laplace_skip_scg_threshold_ > 0.0 &&
+        std::isfinite(laplace_skip_scg_threshold_)) {
+        threshold = laplace_skip_scg_threshold_;
+    }
+    if (objective_stationarity_skip_auto_ && theta_reference.size() > 0 &&
+        theta_reference.allFinite()) {
+        const double auto_threshold =
+            scg_opt_settings.common.tolerance_sol *
+            (1.0 + theta_reference.norm());
+        if (auto_threshold > 0.0 && std::isfinite(auto_threshold)) {
+            threshold =
+                threshold > 0.0 ? std::min(threshold, auto_threshold)
+                                : auto_threshold;
+        }
+    }
+    return threshold;
+}
+
 double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
     const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
     const Eigen::VectorXd& opt_y,
@@ -988,9 +1011,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
 {
     if (shift_norm_out != nullptr)
         *shift_norm_out = std::numeric_limits<double>::infinity();
-    if (!(laplace_skip_scg_threshold_ > 0.0) ||
-        !std::isfinite(laplace_skip_scg_threshold_) ||
-        sexpat_cov_func == nullptr) {
+    if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
         return false;
     }
 
@@ -1008,20 +1029,25 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
     const OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(opt_y, full_observation.E.size(),
                                         &theta_reference);
+    const double skip_threshold =
+        objectiveStationaritySkipThreshold(theta_reference);
+    if (!(skip_threshold > 0.0) || !std::isfinite(skip_threshold)) {
+        leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+        setParameters(raw_theta);
+        return false;
+    }
     const double shift_norm = computeObjectiveStationarityShiftNorm(
         opt_R_matrix, opt_R_indices, opt_y, theta_reference);
     leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
     setParameters(raw_theta);
     if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
-    if (!std::isfinite(shift_norm) ||
-        !(shift_norm < laplace_skip_scg_threshold_)) {
+    if (!std::isfinite(shift_norm) || !(shift_norm < skip_threshold)) {
         return false;
     }
 
     if (report_level >= 1) {
         log_man << "Objective fixed-theta refresh: ||H^-1 g_new||="
-                << shift_norm << " < " << laplace_skip_scg_threshold_
-                << ".\n";
+                << shift_norm << " < " << skip_threshold << ".\n";
     }
     updateModelWithFullData(full_observation);
     return is_decomposed_succesfully;
