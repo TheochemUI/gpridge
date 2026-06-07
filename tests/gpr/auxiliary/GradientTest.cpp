@@ -10,6 +10,8 @@
 
 #include "../../../gpr/Enums.h"
 
+#include <vector>
+
 namespace gpr {
 namespace tests {
 
@@ -42,6 +44,107 @@ GradientTest::GradientTest()
 }
 
 GradientTest::~GradientTest() { }
+
+TEST(GradientExactnessTest, MovingPairtypeDerivativeMatchesScalarFormula)
+{
+    aux::Gradient gradient;
+    gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, 2);
+    conf.atoms_mov.type.setConstant(0);
+    conf.atoms_froz_active.type.resize(1, 0);
+    conf.atoms_froz_active.positions.resize(1, 0);
+    conf.pairtype.resize(2, 2);
+    conf.pairtype(0, 0) = 0;
+    conf.pairtype(0, 1) = 1;
+    conf.pairtype(1, 0) = 1;
+    conf.pairtype(1, 1) = EMPTY;
+    conf.n_pt = 2;
+
+    constexpr Eigen::Index n1 = 3;
+    constexpr Eigen::Index n2 = 13;
+    gpr::Coord x1(n1, 6);
+    gpr::Coord x2(n2, 6);
+    for (Eigen::Index row = 0; row < n1; ++row) {
+        const double t = 0.17 * static_cast<double>(row + 1);
+        x1(row, 0) = 0.31 + t;
+        x1(row, 1) = -0.42 + 0.5 * t;
+        x1(row, 2) = 0.73 - 0.25 * t;
+        x1(row, 3) = 1.18 - 0.3 * t;
+        x1(row, 4) = 0.22 + 0.7 * t;
+        x1(row, 5) = -0.57 + 0.4 * t;
+    }
+    for (Eigen::Index row = 0; row < n2; ++row) {
+        const double t = 0.09 * static_cast<double>(row + 1);
+        x2(row, 0) = -0.15 + 0.8 * t;
+        x2(row, 1) = 0.48 - 0.2 * t;
+        x2(row, 2) = -0.33 + 0.6 * t;
+        x2(row, 3) = 0.91 + 0.1 * t;
+        x2(row, 4) = -0.26 + 0.9 * t;
+        x2(row, 5) = 0.64 - 0.35 * t;
+    }
+
+    gpr::FieldMatrixIdx dims(1, 1);
+    dims(0, 0) = 1;
+    gpr::FieldMatrixd length_scale(1, 1);
+    length_scale(0, 0) = 0.83;
+
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives;
+    gpr::Derivatives<std::vector<gpr::FieldMatrixd> > derivatives_pt;
+    const uint8_t calc_options =
+        OptionsForGradCalculation::D1 | OptionsForGradCalculation::D2 |
+        OptionsForGradCalculation::D12 | OptionsForGradCalculation::D1_pt |
+        OptionsForGradCalculation::D2_pt | OptionsForGradCalculation::D12_pt;
+
+    gradient.calculateDerivativesSameDim(x1, x2, conf, length_scale, dims,
+                                         calc_options, derivatives,
+                                         derivatives_pt);
+
+    ASSERT_EQ(derivatives.D1.size(), 1);
+    ASSERT_EQ(derivatives.D2.size(), 1);
+    ASSERT_EQ(derivatives.D12.size(), 1);
+    ASSERT_EQ(derivatives_pt.D1.size(), 2);
+    ASSERT_EQ(derivatives_pt.D2.size(), 2);
+    ASSERT_EQ(derivatives_pt.D12.size(), 2);
+
+    gpr::FieldMatrixd d1_ref = gpr::FieldMatrixd::Zero(n1, n2);
+    gpr::FieldMatrixd d2_ref = gpr::FieldMatrixd::Zero(n1, n2);
+    gpr::FieldMatrixd d12_ref = gpr::FieldMatrixd::Zero(n1, n2);
+    const double l2rec = 1.0 / (length_scale(0, 0) * length_scale(0, 0));
+    for (Eigen::Index n = 0; n < n1; ++n) {
+        const double x1dx = x1(n, 3) - x1(n, 0);
+        const double x1dy = x1(n, 4) - x1(n, 1);
+        const double x1dz = x1(n, 5) - x1(n, 2);
+        const double invr1 =
+            1.0 / std::sqrt(x1dx * x1dx + x1dy * x1dy + x1dz * x1dz);
+        const double deriv_x1 =
+            (x1(n, 0) - x1(n, 3)) * invr1 * invr1 * invr1;
+        for (Eigen::Index m = 0; m < n2; ++m) {
+            const double x2dx = x2(m, 3) - x2(m, 0);
+            const double x2dy = x2(m, 4) - x2(m, 1);
+            const double x2dz = x2(m, 5) - x2(m, 2);
+            const double invr2 =
+                1.0 / std::sqrt(x2dx * x2dx + x2dy * x2dy + x2dz * x2dz);
+            const double deriv2 =
+                (x2(m, 0) - x2(m, 3)) * invr2 * invr2 * invr2;
+            const double rdiff = invr1 - invr2;
+            d1_ref(n, m) = -4.0 * l2rec * deriv_x1 * rdiff;
+            d2_ref(n, m) = -4.0 * l2rec * (-rdiff) * deriv2;
+            d12_ref(n, m) = -4.0 * l2rec * deriv_x1 * deriv2;
+        }
+    }
+
+    for (Eigen::Index i = 0; i < d1_ref.size(); ++i) {
+        EXPECT_EQ(derivatives.D1[0].data()[i], d1_ref.data()[i]);
+        EXPECT_EQ(derivatives.D2[0].data()[i], d2_ref.data()[i]);
+        EXPECT_EQ(derivatives.D12[0].data()[i], d12_ref.data()[i]);
+        EXPECT_EQ(derivatives_pt.D1[0].data()[i], -d1_ref.data()[i]);
+        EXPECT_EQ(derivatives_pt.D2[0].data()[i], -d2_ref.data()[i]);
+        EXPECT_EQ(derivatives_pt.D12[0].data()[i], -d12_ref.data()[i]);
+        EXPECT_EQ(derivatives_pt.D1[1].data()[i], 0.0);
+        EXPECT_EQ(derivatives_pt.D2[1].data()[i], 0.0);
+        EXPECT_EQ(derivatives_pt.D12[1].data()[i], 0.0);
+    }
+}
 
 TEST_F(GradientTest, calculateDerivativesX1X2DiffDimV_vec)
 {
