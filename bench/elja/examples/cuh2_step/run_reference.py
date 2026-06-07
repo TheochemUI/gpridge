@@ -87,10 +87,10 @@ def main() -> int:
     ref = here / "reference"
     ref.mkdir(exist_ok=True)
 
-    pos_i, n_cu, n_h = _read_con(inp / "initial.con")
-    pos_f, _, _ = _read_con(inp / "final.con")
-    pos_s, _, _ = _read_con(inp / "saddle_guess.con")
-    pot = CuH2Potential(n_cu, n_h, lib=args.lib)
+    pos_i, n_cu, n_h, box = _read_con(inp / "initial.con")
+    pos_f, _, _, _ = _read_con(inp / "final.con")
+    pos_s, _, _, _ = _read_con(inp / "saddle_guess.con")
+    pot = CuH2Potential(n_cu, n_h, lib=args.lib, box=tuple(box))
 
     pos_i_r, e_i = relax_h(pot, pos_i)
     pos_f_r, e_f = relax_h(pot, pos_f)
