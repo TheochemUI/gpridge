@@ -2002,6 +2002,13 @@ void AtomicDimer::appendConvergenceCertificateObservation(
     const gpr::Observation& obs)
 {
     if (obs.R.rows() == 0) return;
+    const double certificate_force = forceNormForConvergence(obs);
+    if (!(std::isfinite(certificate_force) &&
+          certificate_force < stop_citeria_dimer.force)) {
+        log_man << "Final convergence certificate: true midpoint witness is "
+                   "nonterminal; preserving EMD/IMSPE admission state.\n";
+        return;
+    }
 
     bool exact_duplicate = false;
     if (all_obs.R.rows() > 0) {
