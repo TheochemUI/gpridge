@@ -92,6 +92,20 @@ inline Dual2 operator/(const Dual2& a, const Dual2& b)
     return a * inv_b;
 }
 
+bool resize_geometry_gradient_blocks(std::vector<FieldMatrixd>& blocks,
+                                     std::size_t n_blocks, Eigen::Index rows,
+                                     Eigen::Index cols)
+{
+    if (n_blocks == 0 || rows <= 0 || cols <= 0) return false;
+    blocks.resize(n_blocks);
+    for (FieldMatrixd& block: blocks) {
+        if (block.rows() != rows || block.cols() != cols) {
+            block.resize(rows, cols);
+        }
+    }
+    return true;
+}
+
 inline Dual2 log_dual(const Dual2& a)
 {
     const double inv = 1.0 / a.value;
@@ -866,20 +880,35 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
     const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
     const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const
 {
-    DKff.clear();
-    if (theta.size() < 2 || shared_distance_neg_per_pt.empty()) return false;
+    const auto fail = [&DKff]() {
+        DKff.clear();
+        return false;
+    };
+    if (theta.size() < 2 || shared_distance_neg_per_pt.empty()) return fail();
     const auto n_pt =
         static_cast<Eigen::Index>(shared_distance_neg_per_pt.size());
     const auto n_length_scales = lengthScale.size();
     if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales)
-        return false;
+        return fail();
     const bool scalar_length = n_length_scales == 1;
-    if (!scalar_length && n_length_scales != n_pt) return false;
+    if (!scalar_length && n_length_scales != n_pt) return fail();
+
+    const Eigen::Index rows = shared_kernel.rows();
+    const Eigen::Index cols = shared_kernel.cols();
+    for (const auto& distance: shared_distance_neg_per_pt) {
+        if (distance.rows() != rows || distance.cols() != cols) return fail();
+    }
+
+    const std::size_t n_blocks =
+        static_cast<std::size_t>(scalar_length ? 2 : 1 + n_pt);
+    if (!resize_geometry_gradient_blocks(DKff, n_blocks, rows, cols)) {
+        return fail();
+    }
 
     // DKff[0] = K (truncated to suppress denormal tail).
-    FieldMatrixd K_truncated =
+    FieldMatrixd& K_truncated = DKff[0];
+    K_truncated =
         (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
-    DKff.push_back(K_truncated);
 
     // For SExp: dK/dlog(length_pt) = 2 * K * inv_l_pt^2 * raw_dist_pt^2
     //                              = K * inv_l_pt^2 * shared_distance_neg[pt]
@@ -888,24 +917,21 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
     // dist_pt_actual = -inv_l_pt^2 * shared_distance_neg[pt].
     if (scalar_length) {
         const double inv_length_sq = std::exp(-2.0 * theta(1));
-        FieldMatrixd q_neg =
-            FieldMatrixd::Zero(K_truncated.rows(), K_truncated.cols());
+        FieldMatrixd q_neg = FieldMatrixd::Zero(rows, cols);
         for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
             q_neg.noalias() +=
                 shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
         }
-        FieldMatrixd DK_l =
+        DKff[1] =
             (K_truncated.array() * inv_length_sq * q_neg.array()).matrix();
-        DKff.push_back(std::move(DK_l));
     } else {
         for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
             const double inv_length_sq = std::exp(-2.0 * theta(1 + pt));
-            FieldMatrixd DK_l =
+            DKff[static_cast<std::size_t>(1 + pt)] =
                 (K_truncated.array() * inv_length_sq *
                  shared_distance_neg_per_pt[static_cast<std::size_t>(pt)]
                      .array())
                     .matrix();
-            DKff.push_back(std::move(DK_l));
         }
     }
     return true;
@@ -1157,19 +1183,34 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
     const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
     const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const
 {
-    DKff.clear();
-    if (!geometry.valid || theta.size() < 2) return false;
+    const auto fail = [&DKff]() {
+        DKff.clear();
+        return false;
+    };
+    if (!geometry.valid || theta.size() < 2) return fail();
     const auto n_pt =
         static_cast<Eigen::Index>(shared_distance_neg_per_pt.size());
     const auto n_length_scales = lengthScale.size();
     if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales)
-        return false;
+        return fail();
     const bool scalar_length = n_length_scales == 1;
-    if (!scalar_length && n_length_scales != n_pt) return false;
-    if (geometry.d1.size() != static_cast<std::size_t>(n_pt)) return false;
+    if (!scalar_length && n_length_scales != n_pt) return fail();
+    if (geometry.d1.size() != static_cast<std::size_t>(n_pt)) return fail();
 
     const Eigen::Index rows = shared_kernel.rows();
     const Eigen::Index cols = shared_kernel.cols();
+    for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
+        const auto idx = static_cast<std::size_t>(pt);
+        if (shared_distance_neg_per_pt[idx].rows() != rows ||
+            shared_distance_neg_per_pt[idx].cols() != cols ||
+            geometry.d1[idx].rows() != rows || geometry.d1[idx].cols() != cols) {
+            return fail();
+        }
+    }
+    if (!resize_geometry_gradient_blocks(
+            DKff, static_cast<std::size_t>(1 + n_pt), rows, cols)) {
+        return fail();
+    }
 
     // Accumulate the per-pairtype per-dim gradient with inv_l_pt^2 weighting,
     // matching derivatives.D1[n=0]_actual from calculateDerivativesSameDim
@@ -1180,7 +1221,7 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
     FieldMatrixd d1_accum_neg = FieldMatrixd::Zero(rows, cols);
     if (!accumulate_per_pt(geometry.d1, d1_accum_neg, theta, scalar_length,
                            n_pt)) {
-        return false;
+        return fail();
     }
 
     // DKff[0] = Kdf at theta = ginput4 output
@@ -1191,9 +1232,8 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
     //   deriv_ij_p_unit derivatives.D1[0]_actual = sum_pt inv_l_pt^2 *
     //   geometry.d1[pt]
     //                            = d1_accum_neg  (positive sum despite name).
-    FieldMatrixd Kdf =
+    DKff[0] =
         (-0.5 * shared_kernel.array() * d1_accum_neg.array()).matrix();
-    DKff.push_back(Kdf);
 
     // For each pairtype, dKdf/dlog(length_pt) follows the direct formula
     //   DK_pt = K * (-D1_pt_actual + 0.5 * D1[0]_actual * dist_pt_actual)
@@ -1210,11 +1250,10 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
         const auto& d1_pt = geometry.d1[static_cast<std::size_t>(pt)];
         const auto& dn_pt =
             shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
-        FieldMatrixd DK_pt =
+        DKff[static_cast<std::size_t>(1 + pt)] =
             (shared_kernel.array() * inv_length_sq *
              (d1_pt.array() - 0.5 * d1_accum_neg.array() * dn_pt.array()))
                 .matrix();
-        DKff.push_back(std::move(DK_pt));
     }
     return true;
 }
@@ -1224,23 +1263,41 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
     const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
     const Eigen::VectorXd& theta, std::vector<FieldMatrixd>& DKff) const
 {
-    DKff.clear();
-    if (!geometry.valid || theta.size() < 2) return false;
+    const auto fail = [&DKff]() {
+        DKff.clear();
+        return false;
+    };
+    if (!geometry.valid || theta.size() < 2) return fail();
     const auto n_pt =
         static_cast<Eigen::Index>(shared_distance_neg_per_pt.size());
     const auto n_length_scales = lengthScale.size();
     if (n_length_scales <= 0 || theta.size() < 1 + n_length_scales)
-        return false;
+        return fail();
     const bool scalar_length = n_length_scales == 1;
-    if (!scalar_length && n_length_scales != n_pt) return false;
+    if (!scalar_length && n_length_scales != n_pt) return fail();
     if (geometry.d1.size() != static_cast<std::size_t>(n_pt) ||
         geometry.d2.size() != static_cast<std::size_t>(n_pt) ||
         geometry.d12.size() != static_cast<std::size_t>(n_pt)) {
-        return false;
+        return fail();
     }
 
     const Eigen::Index rows = shared_kernel.rows();
     const Eigen::Index cols = shared_kernel.cols();
+    for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
+        const auto idx = static_cast<std::size_t>(pt);
+        if (shared_distance_neg_per_pt[idx].rows() != rows ||
+            shared_distance_neg_per_pt[idx].cols() != cols ||
+            geometry.d1[idx].rows() != rows || geometry.d1[idx].cols() != cols ||
+            geometry.d2[idx].rows() != rows || geometry.d2[idx].cols() != cols ||
+            geometry.d12[idx].rows() != rows ||
+            geometry.d12[idx].cols() != cols) {
+            return fail();
+        }
+    }
+    if (!resize_geometry_gradient_blocks(
+            DKff, static_cast<std::size_t>(1 + n_pt), rows, cols)) {
+        return fail();
+    }
 
     // Per-dim accumulates at actual lengthscale (negated, matching the
     // d1_accum_neg / d2_accum_neg / d12_accum_neg pattern).
@@ -1250,7 +1307,7 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
     if (!accumulate_per_pt(geometry.d1, d1_neg, theta, scalar_length, n_pt) ||
         !accumulate_per_pt(geometry.d2, d2_neg, theta, scalar_length, n_pt) ||
         !accumulate_per_pt(geometry.d12, d12_neg, theta, scalar_length, n_pt)) {
-        return false;
+        return fail();
     }
 
     // DKff[0] = block value at theta (matches ginput2 / ginput3 output).
@@ -1260,11 +1317,10 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
     // accumulators are POSITIVE: D[n]_actual = +d{1,2,12}_neg (the names
     // are historical, the values are positive sums).
     //   => DK[0] = K * (-0.5 * d12_neg + 0.25 * d1_neg * d2_neg)
-    FieldMatrixd K_block =
+    DKff[0] =
         (shared_kernel.array() *
          (-0.5 * d12_neg.array() + 0.25 * d1_neg.array() * d2_neg.array()))
             .matrix();
-    DKff.push_back(K_block);
 
     // For each pairtype, dK/dlog(length_pt). Following calculateGradOfCov-
     // MatrixWithDerivatives2: DK_pt = magn * exp * (-D12_pt_actual
@@ -1307,7 +1363,7 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
         //                            + 0.25 * d1_neg * d2_neg * dn_pt
         //                            - 0.5 * (d1_neg * d2_pt + d2_neg * d1_pt
         //                                     + dn_pt * d12_neg))
-        FieldMatrixd DK_pt =
+        DKff[static_cast<std::size_t>(1 + pt)] =
             (shared_kernel.array() * inv_length_sq *
              (d12_pt.array() +
               0.25 * d1_neg.array() * d2_neg.array() * dn_pt.array() -
@@ -1315,7 +1371,6 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
                      d2_neg.array() * d1_pt.array() +
                      dn_pt.array() * d12_neg.array())))
                 .matrix();
-        DKff.push_back(std::move(DK_pt));
     }
     return true;
 }
