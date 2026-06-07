@@ -45,7 +45,7 @@ configs:
         - "doi:10.1007/s11222-016-9696-4"
 
 paths:
-  repo: /home/goswami/Git/Github/TheochemUI/gpr_optim
+  repo: /home/goswami/gpr_optim
   build_dir: build-scalapack-real
   pixi_env: scalapack
   results: results/d016_hssvd_maplbfgs_loo
