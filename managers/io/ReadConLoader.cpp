@@ -67,6 +67,11 @@ void initializeAtomsConfiguration(
     problem_setup.setPairtypeForMovingAtoms(
         atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
 
+    // Active-frozen-set policy from the input parameters (default monotonic).
+    atoms_config.evict_frozen = parameters.evict_frozen.value != 0;
+    atoms_config.nn_frozen =
+        static_cast<gpr::Index_t>(parameters.nn_frozen.value);
+
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       atoms_config);
 }

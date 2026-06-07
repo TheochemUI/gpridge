@@ -22,20 +22,9 @@ PYTHONPATH at the build dir's python/ and the example dir, e.g.:
 
 from __future__ import annotations
 
+import argparse
 import json
-import os
 from pathlib import Path
-
-# Active-set mode is selected by the environment the process is launched with
-# (read once at the first activateFrozenAtoms call):
-#   unset                -> monotonic (the original bloat behaviour)
-#   GPR_EVICT_FROZEN=1    -> Stage 2 eviction (bounded moving window)
-#   GPR_NN_FROZEN=N       -> Stage 3 fixed-N nearest-frozen-neighbour set
-ACTIVE_SET_MODE = (
-    f"nn{os.environ['GPR_NN_FROZEN']}" if os.environ.get("GPR_NN_FROZEN")
-    else "evict" if os.environ.get("GPR_EVICT_FROZEN")
-    else "monotonic"
-)
 
 import numpy as np
 from ase import Atoms
@@ -94,6 +83,23 @@ def dimer_params(actdist_fro: int) -> dict:
 
 
 def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument(
+        "--mode", default="monotonic",
+        help="active-frozen-set policy: 'monotonic' (default radius, add-only), "
+             "'evict' (non-monotonic radius window), or 'nnN' / 'nn:N' "
+             "(fixed-N nearest-frozen-neighbour set, e.g. nn11)")
+    args = ap.parse_args()
+    mode = args.mode
+    nn = 0
+    evict = False
+    if mode.startswith("nn"):
+        nn = int(mode[2:].lstrip(":"))
+    elif mode == "evict":
+        evict = True
+    elif mode != "monotonic":
+        ap.error(f"unknown --mode {mode!r}")
+
     here = Path(__file__).resolve().parent
     inp = here / "inputs"
     # Start the dimer AT the saddle guess (H at the step edge), not a relaxed
@@ -132,6 +138,11 @@ def main() -> int:
     # ONLY the moving H -- else every Cu activates every other Cu (all 216).
     r_init = pos[n_cu:].reshape(1, -1).astype(np.float64)
     actdist = 5.0
+    # Active-frozen-set policy as config on the AtomsConfiguration, read by
+    # activateFrozenAtoms (no environment variables); must be set before
+    # initialize_atoms_config, which performs the first activation.
+    cfg.evict_frozen = evict
+    cfg.nn_frozen = nn
     initialize_atoms_config(cfg, atom_types, r_init, actdist, 2)
 
     params = dimer_params(actdist_fro=int(actdist))
@@ -165,7 +176,7 @@ def main() -> int:
     dimer.execute(PotentialWrapper(force_cb))
 
     result = {
-        "active_set_mode": ACTIVE_SET_MODE,
+        "active_set_mode": mode,
         "converged": bool(dimer.get_converged()),
         "final_energy_eV": float(dimer.get_final_energy()),
         "total_force_calls": int(dimer.get_total_force_calls()),
@@ -175,9 +186,9 @@ def main() -> int:
         "reference_barrier_eV": 0.0216,
     }
     (here / "results").mkdir(exist_ok=True)
-    (here / "results" / f"demonstrator_{ACTIVE_SET_MODE}.json").write_text(
+    (here / "results" / f"demonstrator_{mode}.json").write_text(
         json.dumps(result, indent=2) + "\n")
-    print(f"CuH2-step demonstrator result (mode={ACTIVE_SET_MODE}):")
+    print(f"CuH2-step demonstrator result (mode={mode}):")
     for k, v in result.items():
         print(f"  {k}: {v}")
     return 0

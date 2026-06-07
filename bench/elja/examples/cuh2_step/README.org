@@ -22,12 +22,17 @@ note =cuh2_step_failure_mode_design.org=; tracking: vissue GPOptim-oscz.
    =PYTHONPATH=<repo>/python:.= under the build's environment (the bindings
    link torch).
 
-* Active-set modes (env-selected; opt-in, never replacing actdist_fro)
-| mode             | env                | active set                         |
-|------------------+--------------------+------------------------------------|
-| monotonic        | (unset)            | radius, add-only (the bloat bug)   |
-| eviction         | =GPR_EVICT_FROZEN=1= | radius window, add + remove        |
-| nearest-neighbour| =GPR_NN_FROZEN=N=    | the N nearest frozen atoms (fixed) |
+* Active-set modes (config options; opt-in, never replacing actdist_fro)
+The policy is a config option on =AtomsConfiguration= (=evict_frozen=,
+=nn_frozen=), set from the input parameters. =gprd= exposes =--evict-frozen=
+and =--nn-frozen N=; the demonstrator takes =--mode=; the bindings set the
+=AtomsConfiguration= fields directly.
+
+| mode             | demonstrator    | gprd            | active set                       |
+|------------------+-----------------+-----------------+----------------------------------|
+| monotonic        | =--mode monotonic= | (default)       | radius, add-only (the bloat bug) |
+| eviction         | =--mode evict=     | =--evict-frozen=  | radius window, add + remove      |
+| nearest-neighbour| =--mode nnN=       | =--nn-frozen N=   | the N nearest frozen atoms       |
 
 Cu(211) single-H descent, measured against the 0.0216 eV reference:
 
