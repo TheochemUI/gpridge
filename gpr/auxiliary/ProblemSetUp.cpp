@@ -225,7 +225,15 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
     // hysteresis margin (uniform rule). When every active atom is still within
     // range -- the all-at-once activation the molecular benches produce --
     // nothing is evicted and the partition is unchanged (bit-identical).
-    if (activation_distance > 0. && active_atoms->positions.size() != 0) {
+    //
+    // Opt-in (GPR_EVICT_FROZEN): the default keeps the monotonic activation
+    // contract (so the molecular benches and the activateFrozenAtoms unit test
+    // stay bit-identical); eviction is a non-monotonic active-set variant the
+    // caller enables explicitly, mirroring the opt-in nearest-neighbour
+    // construction rather than replacing actdist_fro.
+    static const bool evict_frozen = std::getenv("GPR_EVICT_FROZEN") != nullptr;
+    if (evict_frozen && activation_distance > 0. &&
+        active_atoms->positions.size() != 0) {
         const gpr::Index_t n_active = static_cast<gpr::Index_t>(
             gpr::coord::numPoints(active_atoms->positions));
         std::vector<gpr::Index_t> keep, evict;

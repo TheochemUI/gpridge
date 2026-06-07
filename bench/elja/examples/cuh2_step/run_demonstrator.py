@@ -23,7 +23,13 @@ PYTHONPATH at the build dir's python/ and the example dir, e.g.:
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
+
+# Opt in to the non-monotonic active frozen set (Stage 2 eviction fix) so the
+# demonstrator exercises eviction; read once at the first activateFrozenAtoms
+# call, so it must be set before importing the bindings.
+os.environ["GPR_EVICT_FROZEN"] = "1"
 
 import numpy as np
 from ase import Atoms
