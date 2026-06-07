@@ -1331,7 +1331,7 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
-       TrainingGeometryNp1ReusesSameDimDerivativeGeometry)
+       TrainingGeometryNp1ReusesFullObsSubsetDerivativeGeometry)
 {
     auto& st = gpr::linalg::ScalapackState::instance();
     st.configure(0, 0);
@@ -1347,10 +1347,7 @@ TEST_F(GaussianProcessRegressionTest,
     const std::size_t ndim = static_cast<std::size_t>(geom.uDdim.size());
     ASSERT_GT(ndim, 0U);
     const std::size_t offdiag_pairs = ndim * (ndim - 1U) / 2U;
-    const std::size_t full_geometry_builds = ndim + offdiag_pairs;
-    const std::size_t per_subset_builds = ndim + 2U * offdiag_pairs;
-    const std::size_t expected_builds =
-        full_geometry_builds + 2U * per_subset_builds;
+    const std::size_t expected_builds = 2U * ndim + offdiag_pairs;
 
     EXPECT_EQ(geom.derivative_geometry_build_calls_for_testing,
               expected_builds);
