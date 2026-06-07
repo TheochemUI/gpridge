@@ -254,11 +254,16 @@ foreach slow_test : [
 endforeach
 
 if get_option('use_highway').allowed() and hwy_dep.found()
+    foreach hwy_test : [
+        ['test_gradient_hwy', files('gpr/auxiliary/GradientHwyTest.cpp')],
+        ['test_sexpatcf_hwy',
+            files('gpr/covariance_functions/SexpatCFHwyTest.cpp')],
+    ]
     test(
-        'test_sexpatcf_hwy',
+        hwy_test.get(0),
         executable(
-            'test_sexpatcf_hwy',
-            sources: [files('gpr/covariance_functions/SexpatCFHwyTest.cpp')],
+            hwy_test.get(0),
+            sources: [hwy_test.get(1)],
             dependencies: test_deps,
             include_directories: gpr_optim_incdirs,
             link_with: libgpr_optim,
@@ -268,6 +273,7 @@ if get_option('use_highway').allowed() and hwy_dep.found()
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    endforeach
 endif
 
 test(
