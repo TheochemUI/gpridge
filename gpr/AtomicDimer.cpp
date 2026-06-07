@@ -1208,50 +1208,20 @@ double AtomicDimer::performRotationAndTranslationPure(
                 approx_obs.E(0, 0) = midpoint_energy;
                 approx_obs.E(0, 1) = image1_energy;
             } else {
-                const Eigen::VectorXd dx =
-                    (temp.row(0) - middle_point.R.row(0)).transpose();
-                Eigen::VectorXd hv_midpoint;
-                Eigen::VectorXd hv_image1;
-                const bool have_hssvd_image =
-                    dx.size() == middle_point.R.cols() && dx.allFinite() &&
-                    gpr_model != nullptr &&
-                    gpr_model->calculateMeanHessianVectorHssvd(
-                        middle_point.R, dx, hv_midpoint) &&
-                    hv_midpoint.size() == middle_point.R.cols() &&
-                    hv_midpoint.allFinite() &&
-                    gpr_model->calculateMeanHessianVectorHssvd(
-                        temp, dx, hv_image1) &&
-                    hv_image1.size() == middle_point.R.cols() &&
-                    hv_image1.allFinite();
-                if (have_hssvd_image) {
-                    const Eigen::VectorXd g0 = midpoint_gradient.transpose();
-                    const Eigen::VectorXd secant_hv =
-                        0.5 * (hv_midpoint + hv_image1);
+                gpr::Observation image1_only;
+                image1_only.R = temp;
+                calculateApproximatePotential(image1_only);
+                if (image1_only.G.rows() == 1 &&
+                    image1_only.G.cols() == middle_point.R.cols() &&
+                    image1_only.E.rows() >= 1 && image1_only.E.cols() >= 1) {
                     approx_obs.G.resize(2, middle_point.R.cols());
                     approx_obs.G.row(0) = midpoint_gradient;
-                    approx_obs.G.row(1) = (g0 + secant_hv).transpose();
+                    approx_obs.G.row(1) = image1_only.G.row(0);
                     approx_obs.E.resize(1, 2);
                     approx_obs.E(0, 0) = midpoint_energy;
-                    approx_obs.E(0, 1) =
-                        midpoint_energy + g0.dot(dx) +
-                        0.5 * dx.dot(secant_hv);
+                    approx_obs.E(0, 1) = image1_only.E(0, 0);
                 } else {
-                    gpr::Observation image1_only;
-                    image1_only.R = temp;
-                    calculateApproximatePotential(image1_only);
-                    if (image1_only.G.rows() == 1 &&
-                        image1_only.G.cols() == middle_point.R.cols() &&
-                        image1_only.E.rows() >= 1 &&
-                        image1_only.E.cols() >= 1) {
-                        approx_obs.G.resize(2, middle_point.R.cols());
-                        approx_obs.G.row(0) = midpoint_gradient;
-                        approx_obs.G.row(1) = image1_only.G.row(0);
-                        approx_obs.E.resize(1, 2);
-                        approx_obs.E(0, 0) = midpoint_energy;
-                        approx_obs.E(0, 1) = image1_only.E(0, 0);
-                    } else {
-                        calculateApproximatePotential(approx_obs);
-                    }
+                    calculateApproximatePotential(approx_obs);
                 }
             }
         } else {
