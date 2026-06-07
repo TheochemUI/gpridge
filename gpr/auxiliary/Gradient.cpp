@@ -108,27 +108,40 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     }
 #endif
 
-    // SIMD fast path for aggregate derivative fields. Pairtype-active calls use
-    // the scalar path so aggregate and pairtype rows keep the same trajectory
-    // arithmetic as the reference implementation.
+    // SIMD fast path for aggregate derivative fields. Pairtype-active calls
+    // keep scalar x1 inverse-distance arithmetic and vectorize the inner
+    // accumulation over x2 rows, preserving the reference row trajectory while
+    // removing the compute-bound per-entry field updates.
 #ifdef USE_HIGHWAY
     // Any subset of D1/D2/D12 may be active; nullable pointers select the
-    // active aggregate rows in the batched kernel.
+    // active aggregate and pairtype rows in the batched kernel.
     constexpr uint8_t kAnyD = OptionsForGradCalculation::D1 |
                               OptionsForGradCalculation::D2 |
                               OptionsForGradCalculation::D12;
     constexpr uint8_t kAnyPt = OptionsForGradCalculation::D1_pt |
                                OptionsForGradCalculation::D2_pt |
                                OptionsForGradCalculation::D12_pt;
-    const bool hwy_fast =
-        (calc_options & kAnyD) != 0 && (calc_options & kAnyPt) == 0 && n2 > 0;
+    const bool hwy_fast = (calc_options & kAnyD) != 0 && n2 > 0;
+    const bool hwy_pairtype = hwy_fast && (calc_options & kAnyPt) != 0;
     const bool hwy_d1 = hwy_fast && (calc_options & OptionsForGradCalculation::D1);
     const bool hwy_d2 = hwy_fast && (calc_options & OptionsForGradCalculation::D2);
     const bool hwy_d12 =
         hwy_fast && (calc_options & OptionsForGradCalculation::D12);
+    const bool hwy_d1pt =
+        hwy_d1 && (calc_options & OptionsForGradCalculation::D1_pt);
+    const bool hwy_d2pt =
+        hwy_d2 && (calc_options & OptionsForGradCalculation::D2_pt);
+    const bool hwy_d12pt =
+        hwy_d12 && (calc_options & OptionsForGradCalculation::D12_pt);
     double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
     double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
     double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
+    double* const d1pt_data =
+        hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
+    double* const d2pt_data =
+        hwy_d2pt ? derivatives_pt.D2[pt].data() : nullptr;
+    double* const d12pt_data =
+        hwy_d12pt ? derivatives_pt.D12[pt].data() : nullptr;
     const Eigen::Index d_cols =
         hwy_d1 ? derivatives.D1->cols()
                : (hwy_d2 ? derivatives.D2->cols()
@@ -146,8 +159,10 @@ void Gradient::calculateGradientBetweenMovingAtoms(
         thread_local std::vector<double> deriv_x1_arr;
         invr1_arr.resize(static_cast<size_t>(n1));
         deriv_x1_arr.resize(static_cast<size_t>(n1));
-        // Scalar gather -> stage r^2 / numerator, then vectorized 1/sqrt + cube
-        // in place (same in-place pattern as the m precompute above).
+        // Scalar gather -> stage r^2 / numerator. Pairtype-active calls keep
+        // the scalar inverse-distance arithmetic because these rows feed
+        // trajectory-sensitive derivative fields; aggregate-only calls use the
+        // vectorized 1/sqrt + cube path.
         for (Eigen::Index n = 0; n < n1; ++n) {
             const double* p1j = x1_data + n * x1_cols + x1_off_j;
             const double* p1i = x1_data + n * x1_cols + x1_off_i;
@@ -157,13 +172,29 @@ void Gradient::calculateGradientBetweenMovingAtoms(
             invr1_arr[static_cast<size_t>(n)] = dx * dx + dy * dy + dz * dz;
             deriv_x1_arr[static_cast<size_t>(n)] = p1i[dx1] - p1j[dx1];
         }
-        gpr::hwy_kernels::recip_sqrt_cube(
-            invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
-            deriv_x1_arr.data(), static_cast<int64_t>(n1));
-        gpr::hwy_kernels::accumulate_gradient_blocks_batched(
-            d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
-            static_cast<int64_t>(n1), invr1_arr.data(), deriv_x1_arr.data(),
-            invr2.data(), deriv2.data(), hwy_c, static_cast<int64_t>(n2));
+        if (hwy_pairtype) {
+            for (Eigen::Index n = 0; n < n1; ++n) {
+                const size_t idx = static_cast<size_t>(n);
+                const double invr1 = 1.0 / std::sqrt(invr1_arr[idx]);
+                invr1_arr[idx] = invr1;
+                deriv_x1_arr[idx] =
+                    deriv_x1_arr[idx] * invr1 * invr1 * invr1;
+            }
+            gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
+                d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data,
+                static_cast<int64_t>(d_cols), static_cast<int64_t>(n1),
+                invr1_arr.data(), deriv_x1_arr.data(), invr2.data(),
+                deriv2.data(), hwy_c, static_cast<int64_t>(n2));
+        } else {
+            gpr::hwy_kernels::recip_sqrt_cube(
+                invr1_arr.data(), deriv_x1_arr.data(), invr1_arr.data(),
+                deriv_x1_arr.data(), static_cast<int64_t>(n1));
+            gpr::hwy_kernels::accumulate_gradient_blocks_batched(
+                d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
+                static_cast<int64_t>(n1), invr1_arr.data(),
+                deriv_x1_arr.data(), invr2.data(), deriv2.data(), hwy_c,
+                static_cast<int64_t>(n2));
+        }
         return;
     }
 #endif
