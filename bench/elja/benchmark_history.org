@@ -28,7 +28,8 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_scg_hssvd_rrr= | screened | 0/3/0/3 |  |  |  |  |  |  |  |  | Does not reach the np=1 d016 parity envelope for the MAP-LBFGS HS-SVD record. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr= | retained | 0/3/0/3 |  |  |  |  |  |  |  |  | Reference exact HS-SVD MAP-LBFGS arm for np=1 d016 speed comparisons. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_no_imspe_probe= | screened | 0/3/0/3 |  |  |  |  |  |  |  |  | Valid diagnostic arm; dominated by the pre-oracle EMD arm on force-call count. |
-| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 5.058 | 2.678 | 2.338 | 0.007 | 0.036 | 23.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture; HS-SVD condition diagnostics use the orthogonal-basis invariant and preserve cond(Psi)=1 without a diagnostic dense SVD. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd= | current-record | 3/0/0/3 | 5.122 | 2.733 | 2.346 | 0.007 | 0.036 | 23.0 | 26.0 | -7.18349 | Best accepted np=1 d016 arm in the parity-screened MAP-LBFGS fixture; HS-SVD condition diagnostics use the orthogonal-basis invariant and preserve cond(Psi)=1 without a diagnostic dense SVD. |
+| examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_tshift_auto= | dominated | 3/0/0/3 | 6.326 | 2.684 | 2.598 | 0.007 | 1.037 | 23.0 | 26.0 | -7.18349 | Passes the np=1 d016 parity envelope with the same force-call count and endpoint as the pre-EMD record, but does not reduce wall time under the MAP-LBFGS subset-refit fixture. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_profile= | profile | 3/0/0/3 | 5.677 | 2.711 | 2.922 | 0.008 | 0.037 | 23.0 | 26.0 | -7.18349 | Instrumentation arm for attributing the np=1 d016 GP optimize wall time. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_stable_obj= | screened | 0/3/0/3 |  |  |  |  |  |  |  |  | The objective contractions preserve the HS-SVD cond(Psi)=1 invariant but miss the np=1 d016 parity envelope by one dimer outer iteration. |
 | examples:d016_hssvd_maplbfgs | d016 | 1 | =map_lbfgs_hssvd_rrr_preemd_nm= | dominated | 0/3/0/3 |  |  |  |  |  |  |  |  | Reaches the np=1 d016 parity envelope with the same force-call count and endpoint as the pre-EMD record, but does not reduce wall time. |
@@ -51,10 +52,11 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 - doi:10.1007/s11222-016-9696-4 :: map_lbfgs_hssvd_rrr_preemd_loo
 - doi:10.1016/j.laa.2003.12.028 :: map_scg_hssvd_rrr
 - doi:10.1080/10618600.2014.914442 :: map_lbfgs_hssvd_rrr_struct_imspe
-- doi:10.1093/imanum/8.1.141 :: map_lbfgs_hssvd_rrr
+- doi:10.1093/imanum/8.1.141 :: map_lbfgs_hssvd_rrr, map_lbfgs_hssvd_rrr_preemd_tshift_auto
 - doi:10.1137/0723046 :: map_lbfgs_hssvd_rrr_preemd_nm
 - doi:10.1137/090771806 :: map_scg_hssvd_rand64, map_scg_hssvd_rand64_chop1e6
 - doi:10.1137/110824784 :: map_lbfgs_hssvd_rrr_preemd_stable_obj
+- doi:10.1137/110831143 :: map_lbfgs_hssvd_rrr_preemd_tshift_auto
 - doi:10.1137/S1052623403428208 :: map_lbfgs_hssvd_rrr_preemd_nm
 - doi:10.1145/2998442 :: map_scg_hssvd_chop1e6, map_scg_hssvd_rand64_chop1e6
 - doi:10.1198/016214506000001437 :: map_lbfgs_hssvd_rrr_preemd_loo

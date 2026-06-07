@@ -1354,6 +1354,79 @@ TEST_F(GaussianProcessRegressionTest,
 }
 #endif
 
+// The HS-SVD full-data refresh (factorizeStableBasisFromTraining) assembles
+// the training kernel through the shared-exp geometry path. That matrix must
+// equal the legacy per-block assembly to FP-reorder level: same const block,
+// same SexpAt kernel, same noise diagonal, only a different summation order.
+TEST_F(GaussianProcessRegressionTest,
+       RefreshFromGeometryMatchesLegacyTrainingCovariance)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    gpr::EigenMatrix K_legacy;
+    this->evaluateTrainingCovarianceMatrix(this->x1, this->x1_ind, K_legacy,
+                                           /*serial_per_rank=*/true);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
+    gpr::EigenMatrix K_geom;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, this->x1, this->x1_ind, K_geom, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(K_geom.rows(), K_legacy.rows());
+    ASSERT_EQ(K_geom.cols(), K_legacy.cols());
+
+    double max_abs_diff = 0.0;
+    for (gpr::Index_t i = 0; i < K_legacy.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_legacy.cols(); ++j) {
+            max_abs_diff = std::max(
+                max_abs_diff, std::fabs(K_geom(i, j) - K_legacy(i, j)));
+        }
+    }
+    EXPECT_LT(max_abs_diff, 1e-12)
+        << "shared-exp refresh assembly diverged from the legacy per-block "
+           "assembly by "
+        << max_abs_diff << " (expected FP-reorder level only)";
+}
+
+// np=1 is deterministic: the shared-exp refresh assembly must reproduce
+// bit-for-bit on a second call, so the resulting trajectory is stable
+// (the d016 33->31 force-call reduction is a reproducible consequence of the
+// summation-order change, not per-run noise).
+TEST_F(GaussianProcessRegressionTest, RefreshFromGeometryIsBitReproducible)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    (void)inputs;
+
+    gpr::TrainingKernelGeometry geom_a;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom_a));
+    gpr::EigenMatrix K_a;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom_a, this->x1, this->x1_ind, K_a, /*serial_per_rank=*/true));
+
+    gpr::TrainingKernelGeometry geom_b;
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom_b));
+    gpr::EigenMatrix K_b;
+    ASSERT_TRUE(this->evaluateTrainingCovarianceMatrixFromGeometry(
+        geom_b, this->x1, this->x1_ind, K_b, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(K_a.rows(), K_b.rows());
+    ASSERT_EQ(K_a.cols(), K_b.cols());
+    for (gpr::Index_t i = 0; i < K_a.rows(); ++i) {
+        for (gpr::Index_t j = 0; j < K_a.cols(); ++j) {
+            EXPECT_EQ(K_a(i, j), K_b(i, j))
+                << "non-deterministic refresh assembly at (" << i << ", " << j
+                << ")";
+        }
+    }
+}
+
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdObjectiveGradientMatchesCholeskyPath)
 {
