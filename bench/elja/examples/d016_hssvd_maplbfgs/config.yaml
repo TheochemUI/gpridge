@@ -88,11 +88,11 @@ configs:
       Exact dual-kernel HS-SVD MAP L-BFGS with dimer-stencil EMD midpoint
       oracle skip and local active-set posterior solves.
     history:
-      decision: "probe"
+      decision: "screened"
       reason: >-
-        laGP-style local active-set probe for cutting posterior and
-        minimum-mode solves while keeping the HS-SVD orthogonal-basis condition
-        invariant on each local subproblem.
+        Local active-set posterior solves preserve the HS-SVD
+        orthogonal-basis condition invariant but miss the np=1 d016 parity
+        envelope by one dimer outer iteration.
       supplement: true
       references:
         - "doi:10.1080/10618600.2014.914442"
