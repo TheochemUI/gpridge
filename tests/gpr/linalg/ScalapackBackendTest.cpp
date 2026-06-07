@@ -357,9 +357,21 @@ TEST(ScalapackBackendTest, CachedInverseObservationTileTraceMatchesDense)
     const double actual_transpose =
         gpr::linalg::cached_inverse_observation_tile_trace_np1(
             block, row_component, col_component, tile_size, true);
+    const double unchecked =
+        gpr::linalg::observation_tile_lower_trace_colmajor_unchecked(
+            Cinv.data(), static_cast<int>(Cinv.rows()),
+            static_cast<int>(Cinv.rows()), block, row_component, col_component,
+            tile_size);
+    const double unchecked_transpose =
+        gpr::linalg::observation_tile_lower_trace_colmajor_unchecked(
+            Cinv.data(), static_cast<int>(Cinv.rows()),
+            static_cast<int>(Cinv.rows()), block, row_component, col_component,
+            tile_size, true);
 
     EXPECT_NEAR(actual, expected, 1e-12);
     EXPECT_NEAR(actual_transpose, expected_transpose, 1e-12);
+    EXPECT_NEAR(unchecked, expected, 1e-12);
+    EXPECT_NEAR(unchecked_transpose, expected_transpose, 1e-12);
 }
 #endif
 
