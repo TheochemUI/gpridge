@@ -102,18 +102,15 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
     // them.
     removeDuplicatedAtoms(*moving_atoms, *active_atoms, *inactive_atoms);
 
-    // Stage 3 (opt-in, GPR_NN_FROZEN=N): fixed-N nearest-frozen-neighbour
-    // active set. The active frozen set is the N frozen atoms closest to any
+    // Fixed-N nearest-frozen-neighbour active set (config: nn_frozen > 0). The
+    // active frozen set is the nn_frozen frozen atoms closest to any
     // moving-atom image, rebuilt every step. The kernel dimension is then
     // constant as the moving atom migrates (no descriptor-dimension change
     // forcing a refresh), and membership turns over one atom at a time rather
     // than whole shells, so the refit count stays well below the radius rule's
     // boundary thrashing. Never a replacement for actdist_fro: the radius path
-    // below runs whenever GPR_NN_FROZEN is unset.
-    static const gpr::Index_t nn_frozen = []() {
-        const char* e = std::getenv("GPR_NN_FROZEN");
-        return e ? static_cast<gpr::Index_t>(std::atoi(e)) : 0;
-    }();
+    // below runs whenever nn_frozen is zero.
+    const gpr::Index_t nn_frozen = atoms_config.nn_frozen;
     if (nn_frozen > 0) {
         const gpr::Index_t n_act_old = static_cast<gpr::Index_t>(
             gpr::coord::numPoints(active_atoms->positions));
@@ -326,13 +323,12 @@ bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
     // range -- the all-at-once activation the molecular benches produce --
     // nothing is evicted and the partition is unchanged (bit-identical).
     //
-    // Opt-in (GPR_EVICT_FROZEN): the default keeps the monotonic activation
-    // contract (so the molecular benches and the activateFrozenAtoms unit test
-    // stay bit-identical); eviction is a non-monotonic active-set variant the
-    // caller enables explicitly, mirroring the opt-in nearest-neighbour
-    // construction rather than replacing actdist_fro.
-    static const bool evict_frozen = std::getenv("GPR_EVICT_FROZEN") != nullptr;
-    if (evict_frozen && activation_distance > 0. &&
+    // Opt-in (config: evict_frozen): the default keeps the monotonic
+    // activation contract (so the molecular benches and the activateFrozenAtoms
+    // unit test stay bit-identical); eviction is a non-monotonic active-set
+    // variant the caller enables explicitly, mirroring the opt-in
+    // nearest-neighbour construction rather than replacing actdist_fro.
+    if (atoms_config.evict_frozen && activation_distance > 0. &&
         active_atoms->positions.size() != 0) {
         const gpr::Index_t n_active = static_cast<gpr::Index_t>(
             gpr::coord::numPoints(active_atoms->positions));
