@@ -863,6 +863,24 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
  *
  * @param full_observation The complete set of observations.
  */
+// MEASURED DEAD END -- do not re-attempt theta-skip as a wall optimization.
+// The motivation for skipping the hyperparameter re-optimization is to hold
+// theta bit-identical across outer iterations so the HS-SVD append path
+// (tryUpdateStableBasisAppend) becomes eligible and replaces the full
+// O(N^3) refresh. On d016 PET-MAD np=1 this does not pay off:
+//   * With SCG (no optimizer Hessian) the predicate ||H^-1 g_new|| triggers an
+//     EXACT NLML-Hessian assembly every phase: GP-optimize 3.5s -> 14.0s (~4x
+//     slower) with --theta-shift-skip-auto, while the skip never fires (the
+//     auto threshold tolerance_sol*(1+||theta||) is never met) and the append
+//     stays gated -> 15 full factorizations, 0 appends.
+//   * Even if the skip fired, the append wins only a ~1.3-1.6x constant factor
+//     on the eigensolve (flat spectrum -> rank ~ N -> the projected block is
+//     still ~N x N; gpgradpy/Marchildon-Zingg + de Roos Kronecker do not
+//     reduce this -- the per-config descriptor->cartesian Jacobian blocks the
+//     Kronecker form). The eigensolve is only ~9% of wall, so the ceiling is
+//     small and the predicate overhead dominates it.
+// Net: theta-skip is a wall loss here. Real levers are elsewhere (oracle/force
+// calls, descriptor rsqrt, assembly construction). See the GPOptim survey note.
 double GaussianProcessRegression::objectiveStationaritySkipThreshold(
     const Eigen::VectorXd& theta_reference) const noexcept
 {
