@@ -617,10 +617,17 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
             serial_per_rank ? 0 : _mpi_st.local_cols(dk_n);
         int dk_desc[9];
         if (!serial_per_rank) _mpi_st.make_desc(dk_n, dk_n, dk_desc);
-        // The training objective uses the solve-based trace contraction.
-        // Cached inverse kernels stay isolated to linalg tests and callers
-        // that can certify optimizer-trajectory parity explicitly.
-        const bool use_cached_inverse_trace = false;
+        bool use_cached_inverse_trace = false;
+        bool release_cached_inverse_trace = false;
+        if (use_observation_tile_fast_path) {
+            const bool had_usable_cached_inverse =
+                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
+            linalg::cache_cholesky_inverse(L);
+            use_cached_inverse_trace =
+                _mpi_st.has_cached_inv() && _mpi_st.cached_inv_n() == dk_n;
+            release_cached_inverse_trace =
+                use_cached_inverse_trace && !had_usable_cached_inverse;
+        }
         std::vector<std::vector<double>> DKdist;
         if (!serial_per_rank && !use_cached_inverse_trace) {
             DKdist.assign(
@@ -688,14 +695,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 if (obs % proc_rows == my_row) owned_obs_rows.push_back(obs);
                 if (obs % proc_cols == my_col) owned_obs_cols.push_back(obs);
             }
-            const double* cached_inv_np1_lower =
-                (use_cached_inverse_trace && _mpi_np == 1)
-                    ? _mpi_st.cached_inv()
-                    : nullptr;
-            const int cached_inv_np1_lrows =
-                (use_cached_inverse_trace && _mpi_np == 1)
-                    ? _mpi_st.local_rows(dk_n)
-                    : 0;
 
             auto build_observation_subset =
                 [&](const Index_t dim_ind, const std::vector<Index_t>& obs_inds,
@@ -709,52 +708,11 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                                     1, x.cols());
                     }
                 };
-            auto ensure_observation_subset =
-                [&](const Index_t dim_ind, const std::vector<Index_t>& obs_inds,
-                    FieldMatrixd& x_loc_subset, bool& built) {
-                    if (built) return;
-                    build_observation_subset(dim_ind, obs_inds, x_loc_subset);
-                    built = true;
-                };
 
             auto accumulate_owned_subset =
                 [&](const Index_t row_val, const Index_t col_val,
                     const std::vector<FieldMatrixd>& fields,
                     const bool transpose_field = false) {
-                    if (use_cached_inverse_trace && _mpi_np == 1) {
-                        for (Index_t elt = 0; elt < n_hp; ++elt) {
-                            Cdl[elt] +=
-                                linalg::observation_tile_lower_trace_colmajor_unchecked(
-                                    cached_inv_np1_lower,
-                                    cached_inv_np1_lrows, dk_n, fields[elt],
-                                    static_cast<int>(row_val),
-                                    static_cast<int>(col_val),
-                                    static_cast<int>(tile_size),
-                                    transpose_field);
-                        }
-                        if (!alpha_k_quadratic.empty()) return;
-                        for (size_t local_i = 0;
-                             local_i < owned_obs_rows.size(); ++local_i) {
-                            const Index_t obs_i = owned_obs_rows[local_i];
-                            const Index_t row_i_idx =
-                                obs_i * tile_size + row_val;
-                            for (size_t local_j = 0;
-                                 local_j < owned_obs_cols.size(); ++local_j) {
-                                const Index_t obs_j = owned_obs_cols[local_j];
-                                const Index_t col_j_idx =
-                                    obs_j * tile_size + col_val;
-                                for (Index_t elt = 0; elt < n_hp; ++elt) {
-                                    const double value =
-                                        !transpose_field
-                                            ? fields[elt](local_i, local_j)
-                                            : fields[elt](local_j, local_i);
-                                    Bdl[elt] += b(row_i_idx) * value *
-                                                b(col_j_idx);
-                                }
-                            }
-                        }
-                        return;
-                    }
                     // Pass 1 walks owned entries in column-major order. The
                     // solve-based fallback stores DKdist contiguously, while
                     // cached-inverse trace mode uses the same traversal for a
@@ -816,8 +774,9 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                 FieldMatrixd ff_rows, ff_cols;
                 FieldMatrixd df_rows, df_cols;
                 FieldMatrixd dg_rows, dg_cols;
-                bool ff_rows_built = false;
-                bool ff_cols_built = false;
+
+                build_observation_subset(0, owned_obs_rows, ff_rows);
+                build_observation_subset(0, owned_obs_cols, ff_cols);
 
                 // Per-rank subset geometry dispatch. At np=1 owned ==
                 // full so the subset blocks coincide with the full
@@ -886,10 +845,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     }
                 }
                 if (!kff_geom) {
-                    ensure_observation_subset(0, owned_obs_rows, ff_rows,
-                                              ff_rows_built);
-                    ensure_observation_subset(0, owned_obs_cols, ff_cols,
-                                              ff_cols_built);
                     cov_func.calculateGradOfCovMatrix(ff_rows, ff_cols,
                                                       pair_lower);
                 }
@@ -897,8 +852,8 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                 for (Index_t n = 0; n < uDdim.size(); ++n) {
                     pair_dims1(0, 0) = uDdim[n];
-                    bool df_rows_built = false;
-                    bool df_cols_built = false;
+                    build_observation_subset(uDdim[n], owned_obs_rows, df_rows);
+                    build_observation_subset(uDdim[n], owned_obs_cols, df_cols);
 
                     pair_lower.clear();
                     bool kdf_geom = false;
@@ -921,10 +876,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf_geom) {
-                        ensure_observation_subset(uDdim[n], owned_obs_rows,
-                                                  df_rows, df_rows_built);
-                        ensure_observation_subset(0, owned_obs_cols, ff_cols,
-                                                  ff_cols_built);
                         cov_func.calculateGradOfCovMatrixWithDerivatives(
                             df_rows, ff_cols, pair_dims1, pair_lower);
                     }
@@ -953,10 +904,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!kdf_t_geom) {
-                        ensure_observation_subset(uDdim[n], owned_obs_cols,
-                                                  df_cols, df_cols_built);
-                        ensure_observation_subset(0, owned_obs_rows, ff_rows,
-                                                  ff_rows_built);
                         cov_func.calculateGradOfCovMatrixWithDerivatives(
                             df_cols, ff_rows, pair_dims1, pair_lower);
                     }
@@ -984,10 +931,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                         }
                     }
                     if (!d_geom) {
-                        ensure_observation_subset(uDdim[n], owned_obs_rows,
-                                                  df_rows, df_rows_built);
-                        ensure_observation_subset(uDdim[n], owned_obs_cols,
-                                                  df_cols, df_cols_built);
                         cov_func.calculateGradOfCovMatrixWithDerivatives2(
                             df_rows, df_cols, pair_dims1, pair_dims1,
                             pair_lower);
@@ -996,8 +939,10 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 
                     for (Index_t m = n + 1; m < uDdim.size(); ++m) {
                         pair_dims2(0, 0) = uDdim[m];
-                        bool dg_rows_built = false;
-                        bool dg_cols_built = false;
+                        build_observation_subset(uDdim[m], owned_obs_rows,
+                                                 dg_rows);
+                        build_observation_subset(uDdim[m], owned_obs_cols,
+                                                 dg_cols);
 
                         pair_lower.clear();
                         bool kdf2_geom = false;
@@ -1021,10 +966,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         if (!kdf2_geom) {
-                            ensure_observation_subset(uDdim[n], owned_obs_rows,
-                                                      df_rows, df_rows_built);
-                            ensure_observation_subset(uDdim[m], owned_obs_cols,
-                                                      dg_cols, dg_cols_built);
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
                                 df_rows, dg_cols, pair_dims1, pair_dims2,
                                 pair_lower);
@@ -1056,10 +997,6 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                             }
                         }
                         if (!kdf2_t_geom) {
-                            ensure_observation_subset(uDdim[m], owned_obs_rows,
-                                                      dg_rows, dg_rows_built);
-                            ensure_observation_subset(uDdim[n], owned_obs_cols,
-                                                      df_cols, df_cols_built);
                             cov_func.calculateGradOfCovMatrixWithDerivatives2(
                                 dg_rows, df_cols, pair_dims2, pair_dims1,
                                 pair_lower);
@@ -1417,6 +1354,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
                     std::copy_n(trace_and_quad.data() + n_hp, n_hp, Bdl.data());
                 }
             }
+            if (release_cached_inverse_trace) _mpi_st.invalidate_inv();
 #endif
 
             // Hutchinson trace normalisation: the block walk accumulated the
