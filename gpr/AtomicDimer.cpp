@@ -663,8 +663,75 @@ void AtomicDimer::translateDimer(const gpr::Observation& middle_point,
     gpr::field::appendRow(G01_approx_negative, approx_obs.G, 0);
     G01_approx_negative *= -1.;
 
+    double initial_inverse_scale =
+        std::numeric_limits<double>::quiet_NaN();
+    (void)calculateHssvdTranslationInitialScale(
+        middle_point, orient, approx_obs, initial_inverse_scale);
+
     dimer.translate(middle_point.R, orient, G01_approx_negative, curvature,
-                    transition_param, trans_info, R_new);
+                    transition_param, trans_info, R_new,
+                    initial_inverse_scale);
+}
+
+bool AtomicDimer::calculateHssvdTranslationInitialScale(
+    const gpr::Observation& middle_point, const gpr::Coord& orient,
+    const gpr::Observation& approx_obs, double& scale) const
+{
+    scale = std::numeric_limits<double>::quiet_NaN();
+    if (!use_hssvd_analytic_curvature_ || gpr_model == nullptr ||
+        !gpr_model->hasReusableHssvdPosterior() || middle_point.R.rows() != 1 ||
+        orient.rows() != 1 || middle_point.R.cols() == 0 ||
+        orient.cols() != middle_point.R.cols() || approx_obs.G.rows() < 1 ||
+        approx_obs.G.cols() != middle_point.R.cols() ||
+        !middle_point.R.allFinite() || !orient.allFinite() ||
+        !approx_obs.G.row(0).allFinite())
+        return false;
+
+    dimer::Dimer dimer(dimer_sep, is_subsystem(atoms_config));
+    gpr::Coord force = approx_obs.G.topRows(1);
+    force *= -1.0;
+    gpr::Coord translated_force;
+    dimer.translateForce(force, orient, translated_force);
+    if (translated_force.rows() != 1 ||
+        translated_force.cols() != middle_point.R.cols() ||
+        !translated_force.allFinite())
+        return false;
+
+    const Eigen::VectorXd direction = translated_force.row(0).transpose();
+    const double direction_norm2 = direction.squaredNorm();
+    if (!(direction_norm2 > 0.0) || !std::isfinite(direction_norm2))
+        return false;
+
+    Eigen::VectorXd hessian_vector;
+    if (!gpr_model->calculateMeanHessianVectorHssvd(
+            middle_point.R, direction, hessian_vector) ||
+        hessian_vector.size() != direction.size() ||
+        !hessian_vector.allFinite())
+        return false;
+
+    Eigen::VectorXd mode = orient.row(0).transpose();
+    const double mode_norm = mode.norm();
+    if (!(mode_norm > 0.0) || !std::isfinite(mode_norm)) return false;
+    mode /= mode_norm;
+
+    const Eigen::VectorXd reflected_hessian_vector =
+        hessian_vector - 2.0 * mode * mode.dot(hessian_vector);
+    const double reflected_curvature =
+        direction.dot(reflected_hessian_vector);
+    if (!(reflected_curvature > 0.0) ||
+        !std::isfinite(reflected_curvature))
+        return false;
+
+    const double rayleigh_scale = direction_norm2 / reflected_curvature;
+    if (!(rayleigh_scale > 0.0) || !std::isfinite(rayleigh_scale))
+        return false;
+
+    // Empty-history L-BFGS uses a scalar inverse-Hessian seed. The
+    // fixed-orientation dimer translation force is reflected through
+    // B = I - 2 vv^T, so p^T B H p is the one-dimensional curvature
+    // for the Rayleigh/BB inverse scale (doi:10.1093/imanum/8.1.141).
+    scale = rayleigh_scale;
+    return true;
 }
 
 bool AtomicDimer::updateActiveFrozenAtoms(const gpr::Coord& R_new,
