@@ -35,24 +35,6 @@ namespace gpr {
  */
 class InverseDistanceDescriptor {
 public:
-    struct PreparedDirectionalHessianGeometry {
-        struct Pair {
-            Eigen::Index feature = -1;
-            Eigen::Index moving_a = -1;
-            Eigen::Index moving_b = -1;
-            Eigen::Vector3d delta = Eigen::Vector3d::Zero();
-            double inv_r3 = 0.0;
-            double inv_r5 = 0.0;
-        };
-
-        Eigen::Index dof = 0;
-        Eigen::Index feature_dim = 0;
-        Eigen::VectorXd phi;
-        EigenMatrix jacobian;
-        std::vector<Pair> pairs;
-        bool valid = false;
-    };
-
     /**
      * @brief Number of features = n_mov*(n_mov-1)/2 + n_mov*n_fro.
      *
@@ -135,14 +117,6 @@ public:
      */
     static void computeDirectionalHessian(
         const Coord& x, const AtomsConfiguration& conf_info,
-        const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction);
-
-    static bool prepareDirectionalHessianGeometry(
-        const Coord& x, const AtomsConfiguration& conf_info,
-        PreparedDirectionalHessianGeometry& prepared);
-
-    static bool applyDirectionalHessianGeometry(
-        const PreparedDirectionalHessianGeometry& prepared,
         const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction);
 };
 

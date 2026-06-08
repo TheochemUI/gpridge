@@ -1094,23 +1094,17 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         return false;
 
     Coord xr = R.row(0);
-    InverseDistanceDescriptor::PreparedDirectionalHessianGeometry
-        descriptor_geometry;
-    if (!InverseDistanceDescriptor::prepareDirectionalHessianGeometry(
-            xr, atoms_config, descriptor_geometry))
-        return false;
-    if (descriptor_geometry.phi.size() != dfeat ||
-        descriptor_geometry.jacobian.rows() != dfeat ||
-        descriptor_geometry.jacobian.cols() != dof)
+    Eigen::VectorXd q;
+    EigenMatrix J;
+    InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
+    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
         return false;
 
     Eigen::RowVectorXd qtil(dfeat);
-    Eigen::MatrixXd Jtil = descriptor_geometry.jacobian;
+    Eigen::MatrixXd Jtil = J;
     for (Eigen::Index k = 0; k < dfeat; ++k) {
         if (!(hssvd_l_feat_(k) > 0.0)) return false;
-        qtil(k) =
-            (descriptor_geometry.phi(k) - hssvd_mean_feat_(k)) /
-            hssvd_l_feat_(k);
+        qtil(k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
         Jtil.row(k) /= hssvd_l_feat_(k);
     }
 
@@ -1163,7 +1157,6 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     }
 
     prepared.R = R;
-    prepared.descriptor_geometry = std::move(descriptor_geometry);
     prepared.Jtil = std::move(Jtil);
     prepared.desc_grad = std::move(desc_grad);
     prepared.residuals = std::move(residuals);
@@ -1244,9 +1237,8 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
         return false;
 
     EigenMatrix HJ_direction;
-    if (!InverseDistanceDescriptor::applyDirectionalHessianGeometry(
-            prepared.descriptor_geometry, direction, HJ_direction))
-        return false;
+    InverseDistanceDescriptor::computeDirectionalHessian(
+        prepared.R.row(0), atoms_config, direction, HJ_direction);
     if (HJ_direction.rows() != prepared.Jtil.rows() ||
         HJ_direction.cols() != direction.size())
         return false;
