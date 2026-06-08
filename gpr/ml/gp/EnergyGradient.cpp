@@ -434,17 +434,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             // keeps the orthogonal HS-SVD basis while matching the Cholesky
             // NLML algebra for small non-PSD signal-kernel roundoff.
             if (hssvd_dual_lapack_rrr_ &&
-                ([&] {
-#ifdef GPR_LINALG_SCALAPACK
-                    return objective_basis.factorizeKernelLapackRrrRootBroadcast(
-                        objective_cov, objective_sv_rtol,
-                        objective_sv_abs_tol, objective_chop_tol);
-#else
-                    return objective_basis.factorizeKernelLapackRrr(
-                        objective_cov, objective_sv_rtol,
-                        objective_sv_abs_tol, objective_chop_tol);
-#endif
-                })()) {
+                objective_basis.factorizeKernelLapackRrr(
+                    objective_cov, objective_sv_rtol, objective_sv_abs_tol,
+                    objective_chop_tol)) {
                 hssvd_objective_driver =
                     objective_basis.usedLapackRrrValueRange()
                         ? "lapack_rrr_range"
