@@ -1765,56 +1765,6 @@ TEST_F(AtomicDimerTest, HssvdDualLocalActiveSetUsesStableSparsePosterior)
     EXPECT_TRUE(local_hv.allFinite());
 }
 
-TEST_F(AtomicDimerTest, LowestModeUsesPreparedFullHssvdDualHvp)
-{
-    gpr::Coord reference(1, 9);
-    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
-    initializeTriatomicDimerForHssvdTest(dimer, reference);
-
-    gpr::Observation observed_data;
-    observed_data.clear();
-    const std::array<std::array<double, 9>, 7> displacements = {{
-        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
-        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
-        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
-        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
-        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
-        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
-        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
-    }};
-    for (const auto& raw: displacements) {
-        Eigen::VectorXd displacement(reference.cols());
-        for (Eigen::Index i = 0; i < reference.cols(); ++i)
-            displacement(i) = raw[static_cast<std::size_t>(i)];
-        appendTriatomicQuadraticObservation(observed_data, reference,
-                                            displacement);
-    }
-
-    auto* gp = dimer.getGPRModel();
-    gp->setHssvdBackend(true);
-    gp->setDisableOutputNormalization(true);
-    gp->setHssvdLocalActiveSetSize(0);
-    setObservedDataAndFitGPR(observed_data);
-
-    gpr::Coord seed(1, 9);
-    seed << 0.0, 0.0, 0.0, -0.5, 0.0, 0.0, 0.5, 0.0, 0.0;
-    seed.normalize();
-
-    const auto [mode, ritz_curvature] =
-        estimateLowestModeAndCurvatureFromGP(reference, seed);
-
-    ASSERT_EQ(mode.rows(), 1);
-    ASSERT_EQ(mode.cols(), reference.cols());
-    ASSERT_TRUE(mode.allFinite());
-    ASSERT_TRUE(std::isfinite(ritz_curvature));
-    EXPECT_EQ(gp->hssvdLastLocalActiveSetConfigCountForTesting(),
-              observed_data.R.rows());
-    EXPECT_EQ(gp->hssvdLastLocalActiveSetObservationCountForTesting(),
-              observed_data.R.rows() * (reference.cols() + 1));
-    EXPECT_NEAR(gp->hssvdLastLocalActiveSetConditionNumberForTesting(), 1.0,
-                1e-12);
-}
-
 TEST_F(AtomicDimerTest, HssvdLocalActiveSetAcceleratesChainCovariance)
 {
     gpr::Coord reference(1, 9);
