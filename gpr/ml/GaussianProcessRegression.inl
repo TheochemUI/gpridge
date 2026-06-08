@@ -173,8 +173,9 @@ void GaussianProcessRegression::applyCovarianceFunction(
 
 #ifdef GPR_LINALG_SCALAPACK
         if (do_reduce && !serial_per_rank && _mpi_np > 1)
-            linalg::ordered_sum_bcast(Ktemp.data(),
-                                      static_cast<int>(Ktemp.size()));
+            MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
+                          static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
+                          linalg::ScalapackState::instance().world_comm());
 #else
         (void)do_reduce;
 #endif
@@ -301,8 +302,9 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (do_reduce && _mpi_np > 1)
-        linalg::ordered_sum_bcast(Ktemp.data(),
-                                  static_cast<int>(Ktemp.size()));
+        MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
+                      static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
 #endif
 #undef GPR_OWN_BLOCK
 }
@@ -1488,10 +1490,12 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && _mpi_np > 1) {
-        linalg::ordered_sum_bcast(first.data(),
-                                  static_cast<int>(first.size()));
-        linalg::ordered_sum_bcast(second.data(),
-                                  static_cast<int>(second.size()));
+        MPI_Allreduce(MPI_IN_PLACE, first.data(),
+                      static_cast<int>(first.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
+        MPI_Allreduce(MPI_IN_PLACE, second.data(),
+                      static_cast<int>(second.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
     }
 #endif
 #undef GPR_OWN_BLOCK
@@ -1624,10 +1628,12 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (!serial_per_rank && mpi_np > 1) {
-        linalg::ordered_sum_bcast(first.data(),
-                                  static_cast<int>(first.size()));
-        linalg::ordered_sum_bcast(second.data(),
-                                  static_cast<int>(second.size()));
+        MPI_Allreduce(MPI_IN_PLACE, first.data(),
+                      static_cast<int>(first.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
+        MPI_Allreduce(MPI_IN_PLACE, second.data(),
+                      static_cast<int>(second.size()), MPI_DOUBLE, MPI_SUM,
+                      linalg::ScalapackState::instance().world_comm());
     }
 #endif
 #undef GPR_OWN_GEOM_DIRECTIONAL_BLOCK
