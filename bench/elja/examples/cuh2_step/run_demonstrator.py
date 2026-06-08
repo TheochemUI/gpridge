@@ -85,15 +85,18 @@ def dimer_params(actdist_fro: int) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--mode", default="monotonic",
-        help="active-frozen-set policy: 'monotonic' (default radius, add-only), "
-             "'evict' (non-monotonic radius window), or 'nnN' / 'nn:N' "
-             "(fixed-N nearest-frozen-neighbour set, e.g. nn11)")
+        "--mode", default="auto",
+        help="active-frozen-set policy: 'auto' (radius-seeded nearest-neighbour, "
+             "the default), 'monotonic' (radius add-only), 'evict' (non-monotonic "
+             "radius window), or 'nnN' / 'nn:N' (explicit fixed-N, e.g. nn11)")
     args = ap.parse_args()
     mode = args.mode
     nn = 0
     evict = False
-    if mode.startswith("nn"):
+    nn_auto = False
+    if mode == "auto":
+        nn_auto = True
+    elif mode.startswith("nn"):
         nn = int(mode[2:].lstrip(":"))
     elif mode == "evict":
         evict = True
@@ -143,7 +146,10 @@ def main() -> int:
     # initialize_atoms_config, which performs the first activation.
     cfg.evict_frozen = evict
     cfg.nn_frozen = nn
+    cfg.nn_auto = nn_auto
     initialize_atoms_config(cfg, atom_types, r_init, actdist, 2)
+    if nn_auto:  # report the radius-seeded N that initialize_atoms_config set
+        mode = f"auto(nn{cfg.nn_frozen})"
 
     params = dimer_params(actdist_fro=int(actdist))
     # The dimer's PBC cell must match the Cu(211) slab, not the default flat

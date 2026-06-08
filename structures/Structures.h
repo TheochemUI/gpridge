@@ -258,6 +258,7 @@ struct InputParameters {
     KeyValuePair<int> actdist_fro = {"actdist_fro", 5};
     KeyValuePair<int> evict_frozen = {"evict_frozen", 0};
     KeyValuePair<int> nn_frozen = {"nn_frozen", 0};
+    KeyValuePair<int> nn_auto = {"nn_auto", 1};
 
     /**
      * Coordinates of the initial data points (N_obs x D).
@@ -711,6 +712,29 @@ struct AtomsConfiguration {
     //!< and takes precedence over the radius rule.
     bool evict_frozen = false;
     Index_t nn_frozen = 0;
+    //!< Default policy: after the initial radius activation, fix the active set
+    //!< at that size and maintain it with the nearest-neighbour rule (seeds
+    //!< nn_frozen from the radius-activated count). Set false for the pure
+    //!< radius rule (monotonic, or eviction when evict_frozen). No effect when
+    //!< there are no frozen atoms (the count is zero) or nn_frozen/evict_frozen
+    //!< are set explicitly.
+    bool nn_auto = true;
+
+    /**
+     * @brief Seed the fixed-N nearest-neighbour set from the current active
+     * (radius-activated) frozen count. Call once after the initial radius
+     * activation. No-op unless nn_auto is set and neither an explicit
+     * nn_frozen nor eviction was requested, and when there are no active
+     * frozen atoms (molecular systems).
+     */
+    void seedNearestNeighbourFromActive()
+    {
+        if (nn_auto && nn_frozen == 0 && !evict_frozen) {
+            const Index_t n =
+                static_cast<Index_t>(atoms_froz_active.positions.cols() / 3);
+            if (n > 0) nn_frozen = n;
+        }
+    }
 
     /**
      * @brief Extract data from a 5-column \e field.
