@@ -17,8 +17,11 @@ namespace atmd {
 
 inline double AtomicDimer::calculateCurvature(
     const gpr::Coord& orient, const gpr::Observation& approx_obs,
-    const bool use_hssvd_analytic)
+    const bool use_hssvd_analytic, const double cached_hssvd_curvature)
 {
+    if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature))
+        return cached_hssvd_curvature;
+
     if (use_hssvd_analytic && gpr_model != nullptr &&
         gpr_model->hasReusableHssvdPosterior() && orient.rows() == 1 &&
         approx_obs.R.rows() >= 1 &&

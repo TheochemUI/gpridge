@@ -246,6 +246,7 @@ void AtomicDimer::clear()
     gp_predict_mean_seconds_ = 0.0;
     gp_predict_variance_seconds_ = 0.0;
     gp_fixed_theta_refresh_seconds_ = 0.0;
+    use_hssvd_analytic_curvature_ = false;
     accurate_potential_calls_ = 0;
     gp_optimize_calls_ = 0;
     gp_predict_calls_ = 0;
@@ -1166,16 +1167,20 @@ double AtomicDimer::performRotationAndTranslationPure(
     gpr::Coord hssvd_orient;
     gpr::Observation hssvd_approx_obs;
     gpr::LBFGSInfo hssvd_rot_info;
+    double hssvd_ritz_curvature =
+        std::numeric_limits<double>::quiet_NaN();
 
     const bool finite_stencil_rotated =
         max_iter_relax_rot.inner <= 0 &&
         isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
 
-    const gpr::Coord hssvd_mode =
-        finite_stencil_rotated ? gpr::Coord{}
-                               : estimateLowestModeFromGP(middle_point.R,
-                                                          &orient);
+    const std::pair<gpr::Coord, double> hssvd_mode_estimate =
+        finite_stencil_rotated
+            ? std::make_pair(gpr::Coord{},
+                             std::numeric_limits<double>::quiet_NaN())
+            : estimateLowestModeAndCurvatureFromGP(middle_point.R, &orient);
+    const gpr::Coord& hssvd_mode = hssvd_mode_estimate.first;
     if (!finite_stencil_rotated && hssvd_mode.size() == orient.size()) {
         const gpr::Coord aligned_hssvd_mode =
             (gpr::field::flatDot(orient, hssvd_mode) < 0.0) ? -hssvd_mode
@@ -1239,6 +1244,7 @@ double AtomicDimer::performRotationAndTranslationPure(
         }
         hssvd_mode_ready = true;
         hssvd_orient = orient;
+        hssvd_ritz_curvature = hssvd_mode_estimate.second;
         hssvd_approx_obs = approx_obs;
         hssvd_rot_info = rot_info;
         log_man << "Installed HS-SVD minimum mode for dimer rotation.\n";
@@ -1272,7 +1278,28 @@ double AtomicDimer::performRotationAndTranslationPure(
     }
 
     // Translate the dimer
-    curvature = calculateCurvature(orient, approx_obs, hssvd_mode_ready);
+    double cached_hssvd_curvature =
+        std::numeric_limits<double>::quiet_NaN();
+    if (use_hssvd_analytic_curvature_ && hssvd_mode_ready &&
+        std::isfinite(hssvd_ritz_curvature) && orient.size() > 0 &&
+        orient.rows() == hssvd_orient.rows() &&
+        orient.cols() == hssvd_orient.cols() && orient.allFinite() &&
+        hssvd_orient.allFinite()) {
+        const double orient_norm = orient.norm();
+        const double mode_norm = hssvd_orient.norm();
+        const double norm_product = orient_norm * mode_norm;
+        const double alignment = std::abs(gpr::field::flatDot(orient,
+                                                              hssvd_orient));
+        const double orientation_tol =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            std::max(1.0, norm_product);
+        if (norm_product > 0.0 &&
+            std::abs(norm_product - alignment) <= orientation_tol)
+            cached_hssvd_curvature = hssvd_ritz_curvature;
+    }
+    curvature = calculateCurvature(
+        orient, approx_obs, use_hssvd_analytic_curvature_ && hssvd_mode_ready,
+        cached_hssvd_curvature);
     translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
                    R_new);
 
@@ -1302,14 +1329,20 @@ gpr::Coord AtomicDimer::lowestModeFromGradientJacobian(
     return rowModeFromVector(Q * es.eigenvectors().col(0));
 }
 
-gpr::Coord AtomicDimer::estimateLowestModeFromGP(
+std::pair<gpr::Coord, double>
+AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     const gpr::Coord& R, const gpr::Coord* seed_orient)
 {
-    if (gpr_model == nullptr || R.rows() != 1 || R.cols() == 0) return {};
+    const double no_curvature = std::numeric_limits<double>::quiet_NaN();
+    auto empty_mode = [&]() -> std::pair<gpr::Coord, double> {
+        return {gpr::Coord{}, no_curvature};
+    };
+    if (gpr_model == nullptr || R.rows() != 1 || R.cols() == 0)
+        return empty_mode();
 
     const Eigen::Index dof = R.cols();
     const Eigen::MatrixXd Q = projectedCartesianBasis(R, dof);
-    if (Q.cols() == 0) return {};
+    if (Q.cols() == 0) return empty_mode();
 
     gpr::GaussianProcessRegression::PreparedHssvdHessianVector prepared_hssvd;
     const bool have_prepared_hssvd =
@@ -1323,13 +1356,13 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         return gpr_model->calculateMeanHessianVectorHssvd(R, q_cart, hv_cart);
     };
 
-    auto full_subspace_solve = [&]() -> gpr::Coord {
+    auto full_subspace_solve = [&]() -> std::pair<gpr::Coord, double> {
         Eigen::MatrixXd HQ(dof, Q.cols());
         for (Eigen::Index c = 0; c < Q.cols(); ++c) {
             Eigen::VectorXd hv;
             if (!apply_hssvd_hessian(Q.col(c), hv) || hv.size() != dof ||
                 !hv.allFinite())
-                return {};
+                return empty_mode();
             HQ.col(c) = hv;
         }
 
@@ -1337,9 +1370,11 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         Hsub = 0.5 * (Hsub + Hsub.transpose());
         Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Hsub);
         if (es.info() != Eigen::Success || es.eigenvectors().cols() == 0)
-            return {};
+            return empty_mode();
 
-        return rowModeFromVector(Q * es.eigenvectors().col(0));
+        gpr::Coord mode = rowModeFromVector(Q * es.eigenvectors().col(0));
+        if (mode.size() != dof) return empty_mode();
+        return {mode, es.eigenvalues()(0)};
     };
 
     const Eigen::Index sub_dim = Q.cols();
@@ -1432,11 +1467,12 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         if (!append_basis(q0)) return full_subspace_solve();
     }
 
-    gpr::Coord converged;
+    std::pair<gpr::Coord, double> converged = empty_mode();
     for (Eigen::Index iter = 0; iter < davidson_cap; ++iter) {
         while (AV.size() < V.size()) {
             Eigen::VectorXd Av;
-            if (!apply_projected_hessian(V[AV.size()], Av)) return {};
+            if (!apply_projected_hessian(V[AV.size()], Av))
+                return empty_mode();
             AV.push_back(std::move(Av));
         }
 
@@ -1476,15 +1512,22 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
             eigenvector_certified = residual <= residual_tol;
         }
         if (eigenvector_certified) {
-            converged = rowModeFromVector(Q * mode_sub);
+            converged = {rowModeFromVector(Q * mode_sub), lambda};
             break;
         }
         if (!append_basis(residual_vec)) return full_subspace_solve();
     }
 
-    if (converged.size() == dof) return converged;
+    if (converged.first.size() == dof && std::isfinite(converged.second))
+        return converged;
 
     return full_subspace_solve();
+}
+
+gpr::Coord AtomicDimer::estimateLowestModeFromGP(
+    const gpr::Coord& R, const gpr::Coord* seed_orient)
+{
+    return estimateLowestModeAndCurvatureFromGP(R, seed_orient).first;
 }
 
 void AtomicDimer::pruneObservedData()
