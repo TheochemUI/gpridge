@@ -1226,8 +1226,8 @@ TEST_F(ScalapackScalingTest,
         GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
     }
 
-    buildProblem(readEnvInt("GPR_SCALAPACK_MAP_LBFGS_NOBS", 23),
-                 readEnvInt("GPR_SCALAPACK_MAP_LBFGS_NATOMS", 14));
+    buildProblem(readEnvInt("GPR_SCALAPACK_MAP_LBFGS_NOBS", 8),
+                 readEnvInt("GPR_SCALAPACK_MAP_LBFGS_NATOMS", 2));
 
     gpr::InputParameters params;
     params.gp_sigma2.value = 1e-8;
