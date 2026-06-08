@@ -700,10 +700,27 @@ TEST_F(ScalapackScalingTest, HssvdDualAlphaKMeanMatchesBlockKernelPath)
         (alpha_k.E - block_kernel.E).cwiseAbs().maxCoeff();
     const double gradient_diff =
         (alpha_k.G - block_kernel.G).cwiseAbs().maxCoeff();
-    EXPECT_TRUE(alpha_k.E.isApprox(block_kernel.E, 1.0e-10))
-        << "max energy diff = " << energy_diff;
-    EXPECT_TRUE(alpha_k.G.isApprox(block_kernel.G, 1.0e-10))
-        << "max gradient diff = " << gradient_diff;
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double ntrain = static_cast<double>(obs_.R.rows());
+    const double dof = static_cast<double>(obs_.R.cols());
+    const double contraction_terms =
+        std::max(1.0, ntrain * std::max(1.0, dof) * (std::max(1.0, dof) + 1.0));
+    const double gamma =
+        (contraction_terms * eps) / (1.0 - contraction_terms * eps);
+    const double energy_scale =
+        std::max({1.0, block_kernel.E.cwiseAbs().maxCoeff(),
+                  alpha_k.E.cwiseAbs().maxCoeff()});
+    const double gradient_scale =
+        std::max({1.0, block_kernel.G.cwiseAbs().maxCoeff(),
+                  alpha_k.G.cwiseAbs().maxCoeff()});
+    const double energy_tol = gamma * energy_scale;
+    const double gradient_tol = gamma * gradient_scale;
+    EXPECT_LE(energy_diff, energy_tol)
+        << "max energy diff = " << energy_diff
+        << ", tol = " << energy_tol;
+    EXPECT_LE(gradient_diff, gradient_tol)
+        << "max gradient diff = " << gradient_diff
+        << ", tol = " << gradient_tol;
 }
 
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
