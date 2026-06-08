@@ -320,6 +320,10 @@ initialize_atoms_config(gpr::AtomsConfiguration &atoms_config,
   // Activate frozen atoms within activation distance
   if (n_fro > 0) {
     problem_setup.activateFrozenAtoms(R_init, actdist_fro, atoms_config);
+    // Default policy: hold the active set at the radius-seeded size via the
+    // nearest-neighbour rule (no-op for molecular systems or when nn_frozen /
+    // eviction were set explicitly on the configuration before this call).
+    atoms_config.seedNearestNeighbourFromActive();
   }
 }
 
@@ -417,6 +421,11 @@ NB_MODULE(_core, m) {
               "Active-frozen-set policy: when > 0, keep the nn_frozen frozen "
               "atoms nearest the moving atoms (fixed-size set); takes "
               "precedence over the radius rule. Default 0 (radius rule).")
+      .def_rw("nn_auto", &gpr::AtomsConfiguration::nn_auto,
+              "Default policy: after the initial radius activation, seed "
+              "nn_frozen from the active count and maintain that fixed size. "
+              "Set false (with nn_frozen=0) for the pure radius / monotonic "
+              "rule. Default true.")
       .def("clear", &gpr::AtomsConfiguration::clear, "Reset all fields.")
       .def("count_moving_atoms", &gpr::AtomsConfiguration::countMovingAtoms,
            "Return the number of non-frozen atoms.");
