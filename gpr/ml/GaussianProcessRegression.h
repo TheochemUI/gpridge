@@ -2071,6 +2071,9 @@ private:
     bool calculateMeanHessianVectorHssvdDual(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
+    bool calculateMeanDirectionalCurvatureHssvdDual(
+        const Coord& R, const Eigen::VectorXd& direction,
+        double& curvature) const;
     struct HssvdDualLocalModel {
         EigenMatrix train_x;
         Eigen::VectorXd train_indices;
