@@ -1243,6 +1243,26 @@ TEST_F(ScalapackScalingTest,
         distributed_model.getSexpAtCovarianceFunction().combineParameters();
     ASSERT_TRUE(local_w.isApprox(distributed_w, 1e-15));
 
+    double objective_target_scale = 1.0;
+    if (y.size() > 0 && local_w.size() > 0) {
+        const double rms =
+            std::sqrt(y.squaredNorm() / static_cast<double>(y.size()));
+        if (std::isfinite(rms) && rms > 0.0) {
+            objective_target_scale = rms;
+            y /= objective_target_scale;
+            local_w(0) -= 2.0 * std::log(objective_target_scale);
+
+            const double inv_c2 =
+                1.0 / (objective_target_scale * objective_target_scale);
+            local_model.getLikGaussian().setSigma2(
+                local_model.getLikGaussian().getSigma2() * inv_c2);
+            local_model.setJitterSigma2(params.jitter_sigma2.value * inv_c2);
+            local_model.getConstantCovarianceFunction().setConstSigma2(
+                local_model.getConstantCovarianceFunction().getConstSigma2() *
+                inv_c2);
+        }
+    }
+
     gpr::ScgOptimizationSettings settings;
     settings.common.max_iter = params.max_iter.value;
     settings.common.report_level = params.report_level.value;
@@ -1262,6 +1282,9 @@ TEST_F(ScalapackScalingTest,
         x, x_ind, y, local_w,
         &LocalMapLbfgsObjective::evaluateEnergyAndGradient, local_objective,
         current_barrier_strength);
+    if (objective_target_scale != 1.0 && local_w.size() > 0) {
+        local_w(0) += 2.0 * std::log(objective_target_scale);
+    }
 
     distributed_model.optimize(obs_);
     distributed_w =
