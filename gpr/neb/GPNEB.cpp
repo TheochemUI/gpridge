@@ -2970,23 +2970,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // current-chain image already observed in this round also
                 // sits below conv_tol.
                 // Bayesian acquisition stop: the GP is confident the climbing
-                // image's force is below conv_tol when its posterior
-                // upper-confidence force (GP NEB force + ucb_kappa * posterior
-                // std at the climbing image) is below conv_tol. When so, enter
-                // the terminal sweep without waiting for the global chain
-                // variance to fall -- the true-PES confirmation in the sweep
-                // still enforces force precision.
+                // image's force is converged when (a) its GP NEB force is below
+                // conv_tol and (b) the GP is locally confident there -- the
+                // climbing image's posterior ENERGY variance is below the same
+                // scale-relative threshold (unc_convergence * sigma_f^2) the
+                // global gate uses, applied to the climbing image alone rather
+                // than the chain max. Using the local variance lets the sweep
+                // start while far-from-saddle images are still uncertain; the
+                // force and energy-variance gates are kept separate (no
+                // dimensional mixing of an eV^2 variance into an eV/A force).
+                // The terminal sweep still confirms the saddle on the true PES,
+                // so force-precision termination is unchanged.
                 const double ci_var =
                     (ci_candidate_idx > 0 &&
                      ci_candidate_idx < static_cast<int>(per_image_var.size()))
                         ? std::max(0.0, per_image_var[ci_candidate_idx])
-                        : 0.0;
-                const double ci_force_ucb =
-                    ci_candidate_gp_force +
-                    config.ucb_kappa * std::sqrt(ci_var);
+                        : std::numeric_limits<double>::infinity();
                 const bool ci_force_confident =
-                    ci_active && std::isfinite(ci_force_ucb) &&
-                    ci_force_ucb < config.conv_tol;
+                    ci_active &&
+                    std::isfinite(ci_candidate_gp_force) &&
+                    ci_candidate_gp_force < config.conv_tol &&
+                    detail::posteriorVarianceConverged(ci_var,
+                                                       uncertainty_threshold);
                 frozen_sweep = detail::shouldStartTerminalSweep(
                     relaxed_gp_force, max_chain_var, uncertainty_threshold,
                     has_true_force_eval, max_true_force_eval, config.conv_tol,
