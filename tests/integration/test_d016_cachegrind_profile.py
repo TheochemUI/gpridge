@@ -43,9 +43,10 @@ def test_profile_metrics_accept_current_d016_parity_tail() -> None:
     assert (
         profile.parity_violation(
             metrics,
-            max_evals=25,
+            max_evals=23,
             max_accurate_calls=26,
             max_outer_iters=12,
+            max_internal_wall_s=None,
         )
         is None
     )
@@ -68,10 +69,24 @@ def test_profile_metrics_reject_overrun_tail() -> None:
 
     assert profile.parity_violation(
         metrics,
-        max_evals=25,
+        max_evals=23,
         max_accurate_calls=26,
         max_outer_iters=12,
-    ) == "evals=26 exceeds max_evals=25"
+        max_internal_wall_s=None,
+    ) == "evals=26 exceeds max_evals=23"
+
+
+def test_profile_metrics_reject_internal_wall_regression() -> None:
+    profile = _load_profile()
+    metrics = profile.parse_profile_metrics(ACCEPTED_TAIL)
+
+    assert profile.parity_violation(
+        metrics,
+        max_evals=23,
+        max_accurate_calls=26,
+        max_outer_iters=12,
+        max_internal_wall_s=4.0,
+    ) == "internal_wall_s=4.93079 exceeds max_internal_wall_s=4.0"
 
 
 def test_profile_parser_defaults_to_d016_parity_gate() -> None:
@@ -79,6 +94,7 @@ def test_profile_parser_defaults_to_d016_parity_gate() -> None:
 
     args = profile.build_parser().parse_args([])
 
-    assert args.max_evals == 25
+    assert args.max_evals == 23
     assert args.max_accurate_calls == 26
     assert args.max_outer_iters == 12
+    assert args.max_internal_wall_s is None

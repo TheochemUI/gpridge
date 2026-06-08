@@ -234,9 +234,10 @@ paths:
   results: results/d016_hssvd_maplbfgs
 
 parity:
-  max_evals: 25
+  max_evals: 23
   max_accurate_calls: 26
   max_outer_iters: 12
+  max_internal_wall_s: 5.10591
 
 ranks: [1]
 trials: 3

@@ -61,6 +61,13 @@ mkdir -p "$REPO/build"
     printf '    printf "total number of image evaluations: 28\\n"\n'
     printf '    printf "Outer relaxation iteration: 13\\n"\n'
     printf '    ;;\n'
+    printf '  walloverparity)\n'
+    printf '    sleep 1\n'
+    printf '    printf "Elapsed time: 6.00s\\n"\n'
+    printf '    printf "Accurate potential: 2.50s across 26 calls\\n"\n'
+    printf '    printf "total number of image evaluations: 23\\n"\n'
+    printf '    printf "Outer relaxation iteration: 12\\n"\n'
+    printf '    ;;\n'
     printf '  sleep)\n'
     printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
     printf '    sleep 60\n'
@@ -255,3 +262,29 @@ grep -q '"accurate_calls":28' "$FINAL_PARITY_JSON"
 grep -q '"outer_iters":13' "$FINAL_PARITY_JSON"
 grep -q '"parity_reason":".*exceeds max_' "$FINAL_PARITY_JSON"
 grep -q 'parity guard:' "$FINAL_PARITY_LOG"
+
+WALL_PARITY_LOG="$TMP/wall-parity.log"
+WALL_PARITY_JSON="$TMP/wall-parity.json"
+FAKE_RUN_MODE=walloverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=2 "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprd \
+    --ranks 1 \
+    --system d016 \
+    --cfg map_lbfgs_hssvd_rrr_preemd \
+    --trial 1 \
+    --log "$WALL_PARITY_LOG" \
+    --json "$WALL_PARITY_JSON" \
+    --sys-args "--pos p --orient o --config c" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode map_lbfgs" \
+    --max-evals 23 \
+    --max-accurate-calls 26 \
+    --max-outer-iters 12 \
+    --max-internal-wall-s 5.10591
+grep -q '"rc":125' "$WALL_PARITY_JSON"
+grep -q '"evals":23' "$WALL_PARITY_JSON"
+grep -q '"accurate_calls":26' "$WALL_PARITY_JSON"
+grep -q '"outer_iters":12' "$WALL_PARITY_JSON"
+grep -q '"parity_reason":"internal_wall_s=6.00 exceeds max_internal_wall_s=5.10591"' "$WALL_PARITY_JSON"
+grep -q 'parity guard:' "$WALL_PARITY_LOG"

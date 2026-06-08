@@ -119,6 +119,7 @@ def parity_violation(
     max_evals: int | None,
     max_accurate_calls: int | None,
     max_outer_iters: int | None,
+    max_internal_wall_s: float | None,
 ) -> str | None:
     if max_evals is not None and metrics.evals is not None and metrics.evals > max_evals:
         return f"evals={metrics.evals} exceeds max_evals={max_evals}"
@@ -137,6 +138,15 @@ def parity_violation(
         and metrics.outer_iters > max_outer_iters
     ):
         return f"outer_iters={metrics.outer_iters} exceeds max_outer_iters={max_outer_iters}"
+    if (
+        max_internal_wall_s is not None
+        and metrics.internal_wall_s is not None
+        and metrics.internal_wall_s > max_internal_wall_s
+    ):
+        return (
+            f"internal_wall_s={metrics.internal_wall_s} "
+            f"exceeds max_internal_wall_s={max_internal_wall_s}"
+        )
     return None
 
 
@@ -172,6 +182,7 @@ def run_profile_command(
     max_evals: int | None,
     max_accurate_calls: int | None,
     max_outer_iters: int | None,
+    max_internal_wall_s: float | None,
     poll_seconds: float,
 ) -> tuple[int, str | None, ProfileMetrics]:
     with run_log.open("w") as stream:
@@ -190,6 +201,7 @@ def run_profile_command(
                 max_evals=max_evals,
                 max_accurate_calls=max_accurate_calls,
                 max_outer_iters=max_outer_iters,
+                max_internal_wall_s=max_internal_wall_s,
             )
             if reason is not None:
                 stream.write(f"parity guard: {reason}\n")
@@ -205,6 +217,7 @@ def run_profile_command(
         max_evals=max_evals,
         max_accurate_calls=max_accurate_calls,
         max_outer_iters=max_outer_iters,
+        max_internal_wall_s=max_internal_wall_s,
     )
     if reason is not None:
         with run_log.open("a") as stream:
@@ -240,9 +253,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pixi-env", default="scalapack")
     parser.add_argument("--out-dir")
     parser.add_argument("--label", default="")
-    parser.add_argument("--max-evals", type=int, default=25)
+    parser.add_argument("--max-evals", type=int, default=23)
     parser.add_argument("--max-accurate-calls", type=int, default=26)
     parser.add_argument("--max-outer-iters", type=int, default=12)
+    parser.add_argument("--max-internal-wall-s", type=float)
     parser.add_argument("--parity-poll-seconds", type=float, default=1.0)
     return parser
 
@@ -331,6 +345,7 @@ def main() -> int:
         max_evals=args.max_evals,
         max_accurate_calls=args.max_accurate_calls,
         max_outer_iters=args.max_outer_iters,
+        max_internal_wall_s=args.max_internal_wall_s,
         poll_seconds=args.parity_poll_seconds,
     )
     annotate(out_file, annot_file, summary_file)
