@@ -104,26 +104,6 @@ public:
         EigenMatrix& J_phi, EigenMatrix& H_phi_direction);
 
     /**
-     * @brief Compute phi(x), d(phi)/d(x), and d^2 phi[x](v,v).
-     *
-     * The final vector is the directional second derivative obtained by
-     * contracting the descriptor Hessian with the same Cartesian direction on
-     * both sides. For inverse distances this is
-     * 3 (r_ab.v_ab)^2/r_ab^5 - |v_ab|^2/r_ab^3.
-     *
-     * @param x (1 x 3*N_mov) coordinates.
-     * @param conf_info Atom configuration.
-     * @param direction (3*N_mov,) Cartesian direction.
-     * @param[out] phi (d_feat,) features.
-     * @param[out] J_phi (d_feat x 3*N_mov) Jacobian.
-     * @param[out] H_phi_direction_dot (d_feat,) directional curvature.
-     */
-    static void computeWithJacobianAndDirectionalSecondDerivative(
-        const Coord& x, const AtomsConfiguration& conf_info,
-        const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
-        EigenMatrix& J_phi, Eigen::VectorXd& H_phi_direction_dot);
-
-    /**
      * @brief Compute D_direction d(phi)/d(x) for a fixed descriptor point.
      *
      * H_phi_direction has the same shape as J_phi from computeWithJacobian.
@@ -138,23 +118,6 @@ public:
     static void computeDirectionalHessian(
         const Coord& x, const AtomsConfiguration& conf_info,
         const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction);
-
-    /**
-     * @brief Compute d^2 phi[x](v,v) for a fixed descriptor point.
-     *
-     * This is the scalar contraction of computeDirectionalHessian with
-     * direction, avoiding the intermediate d_feat x 3*N_mov matrix when only
-     * a GP directional curvature is needed.
-     *
-     * @param x (1 x 3*N_mov) coordinates.
-     * @param conf_info Atom configuration.
-     * @param direction (3*N_mov,) Cartesian direction.
-     * @param[out] H_phi_direction_dot (d_feat,) directional curvature.
-     */
-    static void computeDirectionalSecondDerivative(
-        const Coord& x, const AtomsConfiguration& conf_info,
-        const Eigen::VectorXd& direction,
-        Eigen::VectorXd& H_phi_direction_dot);
 };
 
 }  // namespace gpr
