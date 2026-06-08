@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
+#include <limits>
 
 #include "../../../gpr/auxiliary/InverseDistanceDescriptor.h"
 #include "../../../gpr/linalg/CutlassGemm.h"
@@ -177,6 +179,49 @@ TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen) {
     ASSERT_EQ(HJ_phi.rows(), fd.rows());
     ASSERT_EQ(HJ_phi.cols(), fd.cols());
     EXPECT_TRUE(HJ_phi.isApprox(fd, 1e-6));
+}
+
+TEST(InverseDistanceDescriptor,
+     PreparedDirectionalHessianMatchesDirectForMultipleDirections) {
+    auto conf = makeConfigWithFrozen();
+    Coord x(1, 6);
+    x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
+
+    Eigen::VectorXd phi_ref;
+    EigenMatrix J_ref;
+    InverseDistanceDescriptor::computeWithJacobian(x, conf, phi_ref, J_ref);
+
+    InverseDistanceDescriptor::PreparedDirectionalHessianGeometry prepared;
+    ASSERT_TRUE(InverseDistanceDescriptor::prepareDirectionalHessianGeometry(
+        x, conf, prepared));
+    ASSERT_TRUE(prepared.valid);
+    ASSERT_EQ(prepared.phi.size(), phi_ref.size());
+    ASSERT_EQ(prepared.jacobian.rows(), J_ref.rows());
+    ASSERT_EQ(prepared.jacobian.cols(), J_ref.cols());
+
+    const double tol = std::sqrt(std::numeric_limits<double>::epsilon());
+    EXPECT_TRUE(prepared.phi.isApprox(phi_ref, tol));
+    EXPECT_TRUE(prepared.jacobian.isApprox(J_ref, tol));
+
+    const std::array<std::array<double, 6>, 3> directions = {{
+        {0.2, -0.3, 0.4, -0.5, 0.1, 0.7},
+        {-0.4, 0.2, 0.1, 0.3, -0.6, 0.5},
+        {0.0, 0.5, -0.2, -0.1, 0.2, 0.4},
+    }};
+    for (const auto& raw: directions) {
+        Eigen::VectorXd direction(6);
+        for (Eigen::Index i = 0; i < direction.size(); ++i)
+            direction(i) = raw[static_cast<std::size_t>(i)];
+        EigenMatrix direct;
+        EigenMatrix from_prepared;
+        InverseDistanceDescriptor::computeDirectionalHessian(x, conf, direction,
+                                                             direct);
+        ASSERT_TRUE(InverseDistanceDescriptor::applyDirectionalHessianGeometry(
+            prepared, direction, from_prepared));
+        ASSERT_EQ(from_prepared.rows(), direct.rows());
+        ASSERT_EQ(from_prepared.cols(), direct.cols());
+        EXPECT_TRUE(from_prepared.isApprox(direct, tol));
+    }
 }
 
 TEST(InverseDistanceDescriptor, Pairtypes) {
