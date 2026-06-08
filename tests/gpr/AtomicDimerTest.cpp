@@ -338,6 +338,12 @@ gpr::Coord AtomicDimerTest::estimateLowestModeFromGP(
     return dimer.estimateLowestModeFromGP(R, &seed_orient);
 }
 
+double AtomicDimerTest::calculateCurvatureForTest(
+    const gpr::Coord& orient, const gpr::Observation& approx_obs)
+{
+    return dimer.calculateCurvature(orient, approx_obs);
+}
+
 double AtomicDimerTest::performRotationAndTranslationWithGPR(
     const double stop_dimer_gp, gpr::Observation& middle_point,
     gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
@@ -1477,6 +1483,66 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
     EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
         prepared, direction2.transpose(), hv2_prepared));
     EXPECT_NEAR((hv2 - hv2_prepared).norm(), 0.0, 1e-10);
+}
+
+TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_TRUE(dimer.getGPRModel()->hasReusableHssvdPosterior());
+
+    gpr::Coord orient(1, 9);
+    orient << 0.0, 0.0, 0.0, -0.45, 0.05, -0.1, 0.45, -0.05, 0.1;
+    orient.normalize();
+
+    Eigen::VectorXd hv;
+    ASSERT_TRUE(dimer.getGPRModel()->calculateMeanHessianVectorHssvd(
+        reference, orient.transpose(), hv));
+    ASSERT_EQ(hv.size(), reference.cols());
+    ASSERT_TRUE(hv.allFinite());
+    const double analytic_curvature = orient.row(0).dot(hv.transpose());
+
+    constexpr double finite_difference_curvature = 50.0;
+    ASSERT_GT(std::abs(analytic_curvature - finite_difference_curvature), 1.0);
+
+    gpr::Observation approx_obs;
+    approx_obs.R.resize(2, reference.cols());
+    approx_obs.R.row(0) = reference.row(0);
+    approx_obs.R.row(1) =
+        reference.row(0) + dimer.dimer_sep * orient.row(0);
+    approx_obs.G.resize(2, reference.cols());
+    approx_obs.G.row(0).setZero();
+    approx_obs.G.row(1) =
+        finite_difference_curvature * dimer.dimer_sep * orient.row(0);
+    approx_obs.E = gpr::FieldMatrixd::Zero(1, 2);
+
+    const double curvature = calculateCurvatureForTest(orient, approx_obs);
+    EXPECT_NEAR(curvature, analytic_curvature,
+                std::max(1.0, std::abs(analytic_curvature)) * 1e-10);
 }
 
 TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
