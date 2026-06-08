@@ -11,6 +11,7 @@ gpr_optim_deps = []
 gpr_optim_args = []
 gpr_optim_extra_sources = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
+cpp_compiler = meson.get_compiler('cpp')
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -59,9 +60,10 @@ elif linalg_backend == 'stdpar'
     # stdpar backend requires CBLAS + LAPACKE (e.g. from OpenBLAS) and TBB
     # for std::execution::par_unseq (GCC libstdc++ parallel STL).
     if not get_option('use_openblas')
-        cc = meson.get_compiler('cpp')
-        gpr_optim_deps += cc.find_library('lapacke', required: true)
-        gpr_optim_deps += cc.find_library('cblas', required: true)
+        gpr_optim_deps += cpp_compiler.find_library('lapacke',
+                                                    required: true)
+        gpr_optim_deps += cpp_compiler.find_library('cblas',
+                                                    required: true)
     endif
     gpr_optim_deps += dependency('tbb', required: true)
 elif linalg_backend == 'scalapack'
@@ -69,25 +71,32 @@ elif linalg_backend == 'scalapack'
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
-        c_compiler = meson.get_compiler('cpp')
-        scalapack_dep = c_compiler.find_library('scalapack', required: true)
+        scalapack_dep = cpp_compiler.find_library('scalapack',
+                                                  required: true)
     endif
     gpr_optim_deps += scalapack_dep
 elif linalg_backend == 'slate'
     gpr_optim_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    gpr_optim_deps += dependency('openmp', language: 'cpp', required: true)
     gpr_optim_deps += dependency('slate', method: 'cmake', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
-        c_compiler = meson.get_compiler('cpp')
-        scalapack_dep = c_compiler.find_library('scalapack', required: true)
+        scalapack_dep = cpp_compiler.find_library('scalapack',
+                                                  required: true)
     endif
     gpr_optim_deps += scalapack_dep
 endif
 
+if distributed_linalg_backend or linalg_backend == 'cusolver'
+    dl_dep = cpp_compiler.find_library('dl', required: false)
+    if dl_dep.found()
+        gpr_optim_deps += dl_dep
+    endif
+endif
+
 if get_option('use_cutlass')
     add_languages('cuda', native: false, required: true)
-    cpp_compiler = meson.get_compiler('cpp')
     gpr_optim_args += ['-DGPR_HAVE_CUTLASS']
     cuda_dep = dependency('cuda', version: '>=10',
                           required: true, static: false)
