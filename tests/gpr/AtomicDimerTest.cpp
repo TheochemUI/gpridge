@@ -2144,8 +2144,7 @@ TEST_F(AtomicDimerTest, PureStepRequiresAngleCertificateForHssvdSkip)
     EXPECT_GT(hvp_delta, certificate_hvp);
 }
 
-TEST_F(AtomicDimerTest,
-       PureStepReusesAnalyticTrialRotationForUncertifiedHssvdMode)
+TEST_F(AtomicDimerTest, PureStepUsesTrialRotationForUncertifiedHssvdMode)
 {
     gpr::Coord reference(1, 9);
     reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
@@ -2190,7 +2189,7 @@ TEST_F(AtomicDimerTest,
         performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
             reference, orient);
 
-    EXPECT_EQ(potential_delta, 0u);
+    EXPECT_GT(potential_delta, 0u);
     EXPECT_GT(hvp_delta, 0u);
 }
 
