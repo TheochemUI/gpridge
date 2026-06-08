@@ -60,8 +60,6 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
         derivatives_ready = assembleDirectionalCovarianceDerivativesFromGeometry(
             *training_geom, x, x_ind, uDdim, direction, first, second,
             /*serial_per_rank=*/false);
-        if (derivatives_ready)
-            ++directional_curvature_geometry_apply_calls_for_testing_;
     }
     if (!derivatives_ready) {
         assembleDirectionalCovarianceDerivatives(
