@@ -224,7 +224,8 @@ TEST_F(ScalapackScalingTest,
     gpr_model.setHyperparameters(obs_, cfg_);
     gpr_model.updateModelWithFullData(obs_);
 
-    gpr::TrainingKernelGeometry geometry;
+    ExposedGaussianProcessRegression::LaplaceTrainingCovarianceGeometry
+        geometry;
     ASSERT_TRUE(gpr_model.buildLaplaceTrainingCovarianceGeometry(
         gpr_model.getRMatrix(), gpr_model.getRIndices(), geometry));
 
@@ -1003,8 +1004,7 @@ TEST_F(ScalapackScalingTest,
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     aux.assembleVectorFromEnergyAndGradient(obs_, y);
 
-    ExposedGaussianProcessRegression::LaplaceTrainingCovarianceGeometry
-        geometry;
+    gpr::TrainingKernelGeometry geometry;
     ASSERT_TRUE(gpr_model.prepareTrainingKernelGeometry(x, x_ind, geometry));
 
     Eigen::VectorXd theta =
