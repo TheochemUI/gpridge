@@ -426,106 +426,108 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             signal_cov.diagonal().array() -= total_sigma2;
             signal_cov = 0.5 * (signal_cov + signal_cov.transpose().eval());
 
-            StableBasisND objective_basis;
-            const char* hssvd_objective_driver = "eigen";
-            constexpr double objective_sv_rtol = 0.0;
-            constexpr double objective_sv_abs_tol = 0.0;
-            constexpr double objective_chop_tol = 0.0;
-            // The objective factors the signal kernel and evaluates the noisy
-            // GP algebra through the Woodbury/noise-complement identities
-            // derived in scripts/derive_hssvd_signal_map_objective.py.
-            if (hssvd_dual_lapack_rrr_ &&
-                objective_basis.factorizeKernelLapackRrr(
-                    signal_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol)) {
-                hssvd_objective_driver =
-                    objective_basis.usedLapackRrrValueRange()
-                        ? "lapack_rrr_range"
-                        : "lapack_rrr";
-            } else {
-                objective_basis.factorizeKernel(
-                    signal_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol);
-            }
-            if (objective_basis.numObs() == y.size()) {
-                const EigenMatrix& Q = objective_basis.leftSingularVectors();
-                const Eigen::ArrayXd s2 =
-                    objective_basis.singularValues().array().square();
-                const Eigen::ArrayXd shrink = s2 / (s2 + total_sigma2);
-                const bool permuted_factor_layout =
-                    hasTrainingPermutation() &&
-                    static_cast<Eigen::Index>(
-                        training_permutation_.perm.size()) == y.size();
-                const Eigen::VectorXd y_factor =
-                    permuted_factor_layout ? permuteTrainingVector(y) : y;
-                const StableBasisPosteriorWeights weights =
-                    objective_basis.noisyPosteriorWeights(y_factor,
-                                                          total_sigma2);
-                const double logdet = objective_basis.logDetNoisy(total_sigma2);
-                if (weights.alpha.size() == y.size() &&
-                    std::isfinite(logdet) && weights.alpha.allFinite()) {
-                    const EigenMatrix Qshrink =
-                        Q * shrink.matrix().asDiagonal();
-                    const Eigen::VectorXd alpha =
-                        permuted_factor_layout
-                            ? gpr::unpermuteVector(weights.alpha,
-                                                   training_permutation_)
-                            : weights.alpha;
-                    hssvd_objective_trace_basis_ =
-                        permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Q,
+            const char* hssvd_objective_driver = "signed_eigen";
+            // The objective factors the signal kernel in an orthogonal
+            // eigensystem and evaluates the noisy GP algebra through the
+            // Woodbury/noise-complement identities derived in
+            // scripts/derive_hssvd_signal_map_objective.py. Signed signal
+            // eigenvalues are retained whenever the noisy eigenvalues are
+            // positive, which keeps roundoff-scale modes consistent with the
+            // Cholesky objective while preserving cond(Q)=1.
+            Eigen::SelfAdjointEigenSolver<EigenMatrix> es(signal_cov);
+            if (es.info() == Eigen::Success &&
+                es.eigenvalues().size() == y.size()) {
+                const Eigen::VectorXd evals_asc = es.eigenvalues();
+                const EigenMatrix evecs_asc = es.eigenvectors();
+                const Eigen::Index nobs = evals_asc.size();
+                Eigen::VectorXd lambda(nobs);
+                EigenMatrix Q(signal_cov.rows(), nobs);
+                for (Eigen::Index i = 0; i < nobs; ++i) {
+                    const Eigen::Index src = nobs - 1 - i;
+                    lambda(i) = evals_asc(src);
+                    Q.col(i) = evecs_asc.col(src);
+                }
+                const Eigen::ArrayXd noisy =
+                    lambda.array() + total_sigma2;
+                const Eigen::ArrayXd shrink = lambda.array() / noisy;
+                if ((noisy > 0.0).all() && noisy.isFinite().all() &&
+                    shrink.isFinite().all() && Q.allFinite()) {
+                    const bool permuted_factor_layout =
+                        hasTrainingPermutation() &&
+                        static_cast<Eigen::Index>(
+                            training_permutation_.perm.size()) == y.size();
+                    const Eigen::VectorXd y_factor =
+                        permuted_factor_layout ? permuteTrainingVector(y) : y;
+                    const Eigen::VectorXd y_projected =
+                        Q.transpose() * y_factor;
+                    const Eigen::VectorXd alpha_factor =
+                        Q * (y_projected.array() / noisy).matrix();
+                    const double logdet = noisy.log().sum();
+                    if (alpha_factor.size() == y.size() &&
+                        std::isfinite(logdet) && alpha_factor.allFinite()) {
+                        const EigenMatrix Qshrink =
+                            Q * shrink.matrix().asDiagonal();
+                        const Eigen::VectorXd alpha =
+                            permuted_factor_layout
+                                ? gpr::unpermuteVector(alpha_factor,
                                                        training_permutation_)
-                            : Q;
-                    hssvd_objective_trace_weighted_basis_ =
-                        permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Qshrink,
-                                                       training_permutation_)
-                            : Qshrink;
-                    hssvd_objective_alpha_ = alpha;
-                    hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
-                    hssvd_objective_trace_direct_inverse_ = false;
-                    hssvd_objective_basis_valid_ = true;
-                    C.resize(0, 0);
-                    L.resize(0, 0);
-                    b.resize(0);
+                                : alpha_factor;
+                        hssvd_objective_trace_basis_ =
+                            permuted_factor_layout
+                                ? gpr::unpermuteMatrixRows(
+                                      Q, training_permutation_)
+                                : Q;
+                        hssvd_objective_trace_weighted_basis_ =
+                            permuted_factor_layout
+                                ? gpr::unpermuteMatrixRows(
+                                      Qshrink, training_permutation_)
+                                : Qshrink;
+                        hssvd_objective_alpha_ = alpha;
+                        hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
+                        hssvd_objective_trace_direct_inverse_ = false;
+                        hssvd_objective_basis_valid_ = true;
+                        C.resize(0, 0);
+                        L.resize(0, 0);
+                        b.resize(0);
 #ifdef GPR_LINALG_SCALAPACK
-                    training_cholesky_is_distributed_ = false;
-                    linalg::ScalapackState::instance().invalidate_L();
-                    linalg::ScalapackState::instance().invalidate_inv();
+                        training_cholesky_is_distributed_ = false;
+                        linalg::ScalapackState::instance().invalidate_L();
+                        linalg::ScalapackState::instance().invalidate_inv();
 #endif
-                    is_decomposed_succesfully = true;
+                        is_decomposed_succesfully = true;
 
-                    const Index_t n = static_cast<Index_t>(x.rows());
-                    const double edata =
-                        0.5 * static_cast<double>(n) *
-                            std::log(2.0 * M_PI) +
-                        0.5 * logdet + 0.5 * y_factor.dot(weights.alpha);
-                    double eprior = 0.0;
-                    if (const_cov_fun) {
-                        eprior -= const_cov_fun->calculateLogPrior();
-                    }
-                    if (sexpat_cov_func)
-                        eprior -= sexpat_cov_func->calculateLogPrior();
-                    if (lik_gaussian) {
-                        eprior -= lik_gaussian->evaluateLogPrior();
-                    }
-                    if (profile_energy_split) {
-                        const double hssvd_seconds =
-                            reduce_max_seconds(elapsed_seconds(hssvd_start));
-#ifdef GPR_LINALG_SCALAPACK
-                        if (linalg::ScalapackState::instance().is_root())
-#endif
-                        {
-                            log_man << "Geometry energy phase split: "
-                                       "covariance_assembly="
-                                    << covariance_seconds << "s hssvd="
-                                    << hssvd_seconds << "s posterior=0s"
-                                    << " rank=" << Q.cols() << " cond=1"
-                                    << " dual_driver="
-                                    << hssvd_objective_driver << "\n";
+                        const Index_t n = static_cast<Index_t>(x.rows());
+                        const double edata =
+                            0.5 * static_cast<double>(n) *
+                                std::log(2.0 * M_PI) +
+                            0.5 * logdet + 0.5 * y_factor.dot(alpha_factor);
+                        double eprior = 0.0;
+                        if (const_cov_fun) {
+                            eprior -= const_cov_fun->calculateLogPrior();
                         }
+                        if (sexpat_cov_func)
+                            eprior -= sexpat_cov_func->calculateLogPrior();
+                        if (lik_gaussian) {
+                            eprior -= lik_gaussian->evaluateLogPrior();
+                        }
+                        if (profile_energy_split) {
+                            const double hssvd_seconds = reduce_max_seconds(
+                                elapsed_seconds(hssvd_start));
+#ifdef GPR_LINALG_SCALAPACK
+                            if (linalg::ScalapackState::instance().is_root())
+#endif
+                            {
+                                log_man << "Geometry energy phase split: "
+                                           "covariance_assembly="
+                                        << covariance_seconds << "s hssvd="
+                                        << hssvd_seconds << "s posterior=0s"
+                                        << " rank=" << Q.cols() << " cond=1"
+                                        << " dual_driver="
+                                        << hssvd_objective_driver << "\n";
+                            }
+                        }
+                        return edata + eprior;
                     }
-                    return edata + eprior;
                 }
             }
         }
