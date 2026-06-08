@@ -777,15 +777,13 @@ bool AtomicDimer::limitTranslation(const gpr::Coord& R,
     return step_length_is_larger_than_limit;
 }
 
-bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
-                                              const gpr::Coord& R_all,
-                                              gpr::Index_t& num_es1)
+AtomicDimer::InterAtomicTrustDistance
+AtomicDimer::evaluateInterAtomicTrustDistance(const gpr::Coord& R_new,
+                                              const gpr::Coord& R_all) const
 {
-    bool res = false;
+    InterAtomicTrustDistance trust;
     aux::Distance distance;
     gpr::FieldMatrixd dist;
-    double __dist{0};
-    double thresh{0};
     if (early_params._use_adaptive_threshold) {
         const int num_data_points = static_cast<int>(all_obs.E.size());
 
@@ -804,17 +802,16 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
         const double physical_limit =
             std::max(adaptive_floor, adaptive_A / std::sqrt(num_atoms));
 
-        thresh = std::min(earned_thresh, physical_limit);
+        trust.threshold = std::min(earned_thresh, physical_limit);
 
     } else {
-        thresh = early_params._threshold;
+        trust.threshold = early_params._threshold;
     }
     // Now get the actual distance
     switch (early_params._dist_metric) {
         case DistanceMetricType::MAX_1D_LOG: {
             distance.dist_max1Dlog(R_new, R_all, atoms_config, dist);
-            // NOTE(rg): This restores MATLAB/JCTC settings
-            thresh = fabs(log(ratio_at_limit));
+            trust.threshold = fabs(log(ratio_at_limit));
             break;
         }
         case DistanceMetricType::EMD: {
@@ -828,15 +825,66 @@ bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
         default:
             throw("Shouldn't be here");
     }
-    __dist = dist.minCoeff();
+    trust.distance = dist.minCoeff();
+    return trust;
+}
 
-    if (__dist > thresh) {
+bool AtomicDimer::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                              const gpr::Coord& R_all,
+                                              gpr::Index_t& num_es1)
+{
+    const InterAtomicTrustDistance trust =
+        evaluateInterAtomicTrustDistance(R_new, R_all);
+    const bool res = trust.distance > trust.threshold;
+
+    if (res) {
         ++num_es1;
-        res = true;
     }
 
-    log_man << "NOTE: got " << __dist << " compared to " << thresh << ".\n";
+    log_man << "NOTE: got " << trust.distance << " compared to "
+            << trust.threshold << ".\n";
     return res;
+}
+
+bool AtomicDimer::projectInterAtomicTrustBoundary(
+    const gpr::Coord& R_current, const gpr::Coord& R_trial,
+    const gpr::Coord& R_all, gpr::Coord& R_projected) const
+{
+    const InterAtomicTrustDistance trial_trust =
+        evaluateInterAtomicTrustDistance(R_trial, R_all);
+    if (!std::isfinite(trial_trust.distance) ||
+        !(trial_trust.distance > trial_trust.threshold)) {
+        R_projected = R_trial;
+        return false;
+    }
+
+    const InterAtomicTrustDistance current_trust =
+        evaluateInterAtomicTrustDistance(R_current, R_all);
+    if (!std::isfinite(current_trust.distance) ||
+        current_trust.distance > current_trust.threshold) {
+        R_projected = R_current;
+        return false;
+    }
+
+    double lo = 0.0;
+    double hi = 1.0;
+    const gpr::Coord step = R_trial - R_current;
+    gpr::Coord candidate;
+    for (int iter = 0; iter < std::numeric_limits<double>::digits; ++iter) {
+        const double mid = 0.5 * (lo + hi);
+        candidate = R_current + mid * step;
+        const InterAtomicTrustDistance mid_trust =
+            evaluateInterAtomicTrustDistance(candidate, R_all);
+        if (std::isfinite(mid_trust.distance) &&
+            mid_trust.distance <= mid_trust.threshold) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+
+    R_projected = R_current + lo * step;
+    return true;
 }
 
 gpr::Index_t AtomicDimer::getNumEvaluations()
@@ -1020,6 +1068,18 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             (n_init_ref > 0) ? gpr::Coord(all_obs.R.topRows(n_init_ref))
                              : all_obs.R;
         if (isInterAtomicDistanceTooBig(R_new, es_reference, num_es1)) {
+            gpr::Coord R_projected;
+            if (projectInterAtomicTrustBoundary(middle_point.R, R_new,
+                                                es_reference, R_projected)) {
+                middle_point.R = R_projected;
+                const InterAtomicTrustDistance projected_trust =
+                    evaluateInterAtomicTrustDistance(middle_point.R,
+                                                     es_reference);
+                log_man << "Projected relaxation step to inter-atomic trust "
+                           "boundary: got "
+                        << projected_trust.distance << " compared to "
+                        << projected_trust.threshold << ".\n";
+            }
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man << "Stopped the relaxation phase after " << inner_iter + 1
