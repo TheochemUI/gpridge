@@ -1256,10 +1256,12 @@ TEST_F(ScalapackScalingTest,
     LocalMapLbfgsObjective local_objective{local_model};
     funcmin::MapLBFGS local_optimizer;
     local_optimizer.setAlgorithmSettings(settings);
+    const double current_barrier_strength =
+        1e-4 + 1e-3 * gpr::coord::numPoints(obs_.R);
     local_optimizer.optimize(
         x, x_ind, y, local_w,
         &LocalMapLbfgsObjective::evaluateEnergyAndGradient, local_objective,
-        /*current barrier strength*/ 0.0);
+        current_barrier_strength);
 
     distributed_model.optimize(obs_);
     distributed_w =
