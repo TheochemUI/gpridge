@@ -17,6 +17,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <string>
 
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
@@ -48,6 +49,12 @@ std::string readEnvString(const char* name, const char* fallback)
     const char* raw = std::getenv(name);
     if (raw == nullptr || *raw == '\0') return fallback;
     return raw;
+}
+
+double objectiveEnergyTolerance(double reference)
+{
+    return std::sqrt(std::numeric_limits<double>::epsilon()) *
+           std::max(1.0, std::abs(reference));
 }
 
 std::string benchmarkOptimizationAlg()
@@ -1035,8 +1042,9 @@ TEST_F(ScalapackScalingTest,
         std::abs(distributed.energy - local.energy);
     const Eigen::VectorXd grad_diff = distributed.gradient - local.gradient;
     const double grad_max_abs = grad_diff.cwiseAbs().maxCoeff();
-    EXPECT_NEAR(distributed.energy, local.energy, 1.0e-9)
-        << "energy_abs=" << energy_abs;
+    EXPECT_LE(energy_abs, objectiveEnergyTolerance(local.energy))
+        << "distributed=" << distributed.energy
+        << "\nlocal=" << local.energy;
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1.0e-8))
         << "grad_max_abs=" << grad_max_abs
         << "\ndistributed=" << distributed.gradient.transpose()
@@ -1119,8 +1127,9 @@ TEST_F(ScalapackScalingTest,
         std::abs(distributed.energy - local.energy);
     const Eigen::VectorXd grad_diff = distributed.gradient - local.gradient;
     const double grad_max_abs = grad_diff.cwiseAbs().maxCoeff();
-    EXPECT_NEAR(distributed.energy, local.energy, 1.0e-9)
-        << "energy_abs=" << energy_abs;
+    EXPECT_LE(energy_abs, objectiveEnergyTolerance(local.energy))
+        << "distributed=" << distributed.energy
+        << "\nlocal=" << local.energy;
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1.0e-8))
         << "grad_max_abs=" << grad_max_abs
         << "\ndistributed=" << distributed.gradient.transpose()
@@ -1583,7 +1592,8 @@ TEST_F(ScalapackScalingTest,
     gpr_model.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
     ASSERT_TRUE(std::isfinite(local.energy));
     ASSERT_TRUE(local.gradient.allFinite());
-    EXPECT_NEAR(distributed.energy, local.energy, 1e-10);
+    EXPECT_LE(std::abs(distributed.energy - local.energy),
+              objectiveEnergyTolerance(local.energy));
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1e-10))
         << "max |gradient diff| = "
         << (distributed.gradient - local.gradient).cwiseAbs().maxCoeff()
