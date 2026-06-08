@@ -429,7 +429,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             const char* hssvd_objective_driver = "signed_eigen";
             // The objective factors the signal kernel in an orthogonal
             // eigensystem and evaluates the noisy GP algebra through the
-            // Woodbury/noise-complement identities derived in
+            // inverse/logdet identities derived in
             // scripts/derive_hssvd_signal_map_objective.py. Signed signal
             // eigenvalues are retained whenever the noisy eigenvalues are
             // positive, which keeps roundoff-scale modes consistent with the
@@ -449,9 +449,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 }
                 const Eigen::ArrayXd noisy =
                     lambda.array() + total_sigma2;
-                const Eigen::ArrayXd shrink = lambda.array() / noisy;
+                const Eigen::ArrayXd inverse_noisy = noisy.inverse();
                 if ((noisy > 0.0).all() && noisy.isFinite().all() &&
-                    shrink.isFinite().all() && Q.allFinite()) {
+                    inverse_noisy.isFinite().all() && Q.allFinite()) {
                     const bool permuted_factor_layout =
                         hasTrainingPermutation() &&
                         static_cast<Eigen::Index>(
@@ -465,8 +465,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     const double logdet = noisy.log().sum();
                     if (alpha_factor.size() == y.size() &&
                         std::isfinite(logdet) && alpha_factor.allFinite()) {
-                        const EigenMatrix Qshrink =
-                            Q * shrink.matrix().asDiagonal();
+                        const EigenMatrix Qinverse =
+                            Q * inverse_noisy.matrix().asDiagonal();
                         const Eigen::VectorXd alpha =
                             permuted_factor_layout
                                 ? gpr::unpermuteVector(alpha_factor,
@@ -480,11 +480,11 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         hssvd_objective_trace_weighted_basis_ =
                             permuted_factor_layout
                                 ? gpr::unpermuteMatrixRows(
-                                      Qshrink, training_permutation_)
-                                : Qshrink;
+                                      Qinverse, training_permutation_)
+                                : Qinverse;
                         hssvd_objective_alpha_ = alpha;
-                        hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
-                        hssvd_objective_trace_direct_inverse_ = false;
+                        hssvd_objective_trace_inv_noise_ = 0.0;
+                        hssvd_objective_trace_direct_inverse_ = true;
                         hssvd_objective_basis_valid_ = true;
                         C.resize(0, 0);
                         L.resize(0, 0);
