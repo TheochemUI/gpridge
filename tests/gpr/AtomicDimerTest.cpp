@@ -1530,14 +1530,15 @@ TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
     ASSERT_GT(std::abs(analytic_curvature - finite_difference_curvature), 1.0);
 
     gpr::Observation approx_obs;
+    constexpr double dimer_sep = 0.01;
     approx_obs.R.resize(2, reference.cols());
     approx_obs.R.row(0) = reference.row(0);
     approx_obs.R.row(1) =
-        reference.row(0) + dimer.dimer_sep * orient.row(0);
+        reference.row(0) + dimer_sep * orient.row(0);
     approx_obs.G.resize(2, reference.cols());
     approx_obs.G.row(0).setZero();
     approx_obs.G.row(1) =
-        finite_difference_curvature * dimer.dimer_sep * orient.row(0);
+        finite_difference_curvature * dimer_sep * orient.row(0);
     approx_obs.E = gpr::FieldMatrixd::Zero(1, 2);
 
     const double curvature = calculateCurvatureForTest(orient, approx_obs);
