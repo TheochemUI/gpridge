@@ -1050,8 +1050,8 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleSkipsAboveToleranceDuplicate)
     probe.E.setZero();
     probe.G.resize(1, 6);
     probe.G.setZero();
-    probe.G(0, 2) = 0.06;
-    probe.G(0, 5) = -0.06;
+    probe.G(0, 2) = 1.0;
+    probe.G(0, 5) = -1.0;
 
     EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);

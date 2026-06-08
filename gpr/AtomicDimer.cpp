@@ -1376,8 +1376,12 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
     if (std::isfinite(stop_citeria_gpr.angle_rotation) &&
         stop_citeria_gpr.angle_rotation > 0.0) {
         const double right_angle = 0.5 * std::acos(-1.0);
+        const double projected_rms_scale =
+            std::sqrt(static_cast<double>(std::max<Eigen::Index>(sub_dim, 1)));
         eigenvector_angle_tol =
-            std::sin(std::min(stop_citeria_gpr.angle_rotation, right_angle));
+            std::sin(std::min(stop_citeria_gpr.angle_rotation /
+                                  projected_rms_scale,
+                              right_angle));
     }
 
     std::vector<Eigen::VectorXd> V;
@@ -1798,8 +1802,7 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
 
     const double candidate_force = forceNormForConvergence(obs);
     const double best_force = bestObservedForceNorm();
-    if (std::isfinite(candidate_force) && candidate_force < best_force &&
-        candidate_force < stop_citeria_dimer.force) {
+    if (std::isfinite(candidate_force) && candidate_force < best_force) {
         log_man << "EMD admission: keeping midpoint oracle for new best "
                    "force candidate (force "
                 << candidate_force << " < " << best_force << ", min EMD "
