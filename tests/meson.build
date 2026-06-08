@@ -90,22 +90,22 @@ test_array = [  #
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
 ]
 
-# KernelInverseTest.cpp under -Dlinalg_backend=scalapack gates four
-# distributed tests on GPR_LINALG_SCALAPACK and routes through pdpotrf /
-# pdtrsm / ordered_sum_bcast collectives. Those calls need an MPI launch
+# KernelInverseTest.cpp under a distributed backend gates four tests on
+# GPR_LINALG_SCALAPACK and routes through distributed factor / solve /
+# ordered_sum_bcast collectives. Those calls need an MPI launch
 # (MPI_Init via ScalapackState::initialize works at np=1 without
 # mpiexec on most impls but the pattern across the rest of this file is
 # explicit launch via mpiexec, and integration with the upstream multi-
-# rank tests requires the same launcher). Under the scalapack backend
-# the test is registered as an MPI-launched executable below; under
-# every other backend it stays in the regular test_array.
-if linalg_backend != 'scalapack'
+# rank tests requires the same launcher). Under distributed backends the
+# test is registered as an MPI-launched executable below; under every
+# other backend it stays in the regular test_array.
+if linalg_backend not in ['scalapack', 'slate']
     test_array += [
         ['test_kernel_inverse', files('gpr/linalg/KernelInverseTest.cpp')],
     ]
 endif
 
-if linalg_backend == 'scalapack'
+if linalg_backend in ['scalapack', 'slate']
     mpiexec = find_program('mpiexec', 'mpirun', required: true)
     scalapack_test_exe = executable(
         'test_scalapackbackend',
