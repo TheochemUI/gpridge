@@ -1006,8 +1006,8 @@ private:
     // toward rank deficiency, which is what makes per-burst SCG
     // hyperparameter optimisation diverge.
     //
-    // The threshold is the dimer stencil length. A midpoint query inside
-    // the finite-difference stencil is a re-sampling of the local dimer
+    // The threshold is the dimer finite-difference stencil diameter. A
+    // midpoint query inside the stencil is a re-sampling of the local dimer
     // region rather than a distinct training location; the structural
     // image-1 companion bypasses this midpoint filter by construction.
     double emd_dedup_threshold_ = 0.0;
