@@ -1045,6 +1045,90 @@ TEST_F(ScalapackScalingTest,
 }
 
 TEST_F(ScalapackScalingTest,
+       DistributedLiveObjectiveMatchesLocalSerialReference)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(5, 4);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    Eigen::VectorXd theta =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_GE(theta.size(), 2);
+    theta(0) += 0.07;
+    theta(1) -= 0.03;
+
+    double local_energy = 0.0;
+    Eigen::VectorXd local_gradient = Eigen::VectorXd::Zero(theta.size());
+    gpr::EnergyAndGradient local(local_energy, local_gradient);
+    gpr_model.evaluateEnergyAndGradientLocal(theta, x, x_ind, y, local);
+
+    double distributed_energy = 0.0;
+    Eigen::VectorXd distributed_gradient = Eigen::VectorXd::Zero(theta.size());
+    gpr::EnergyAndGradient distributed(distributed_energy,
+                                       distributed_gradient);
+    gpr_model.evaluateEnergyAndGradient(theta, x, x_ind, y, distributed);
+
+    ASSERT_TRUE(std::isfinite(local.energy));
+    ASSERT_TRUE(std::isfinite(distributed.energy));
+    ASSERT_EQ(distributed.gradient.size(), local.gradient.size());
+    ASSERT_TRUE(local.gradient.allFinite());
+    ASSERT_TRUE(distributed.gradient.allFinite());
+
+    const double energy_abs =
+        std::abs(distributed.energy - local.energy);
+    const Eigen::VectorXd grad_diff = distributed.gradient - local.gradient;
+    const double grad_max_abs = grad_diff.cwiseAbs().maxCoeff();
+    EXPECT_NEAR(distributed.energy, local.energy, 1.0e-9)
+        << "energy_abs=" << energy_abs;
+    EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1.0e-8))
+        << "grad_max_abs=" << grad_max_abs
+        << "\ndistributed=" << distributed.gradient.transpose()
+        << "\nlocal=" << local.gradient.transpose();
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
        UndersubscribedDirectionalCurvatureUsesDistributedCholesky)
 {
 #ifndef GPR_LINALG_SCALAPACK
