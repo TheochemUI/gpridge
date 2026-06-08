@@ -1370,8 +1370,15 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
     const double orth_tol =
         std::sqrt(std::numeric_limits<double>::epsilon()) *
         std::sqrt(static_cast<double>(sub_dim));
-    const double eigenvector_angle_tol =
+    const double spectral_residual_floor =
         std::sqrt(std::numeric_limits<double>::epsilon());
+    double eigenvector_angle_tol = spectral_residual_floor;
+    if (std::isfinite(stop_citeria_gpr.angle_rotation) &&
+        stop_citeria_gpr.angle_rotation > 0.0) {
+        const double right_angle = 0.5 * std::acos(-1.0);
+        eigenvector_angle_tol =
+            std::sin(std::min(stop_citeria_gpr.angle_rotation, right_angle));
+    }
 
     std::vector<Eigen::VectorXd> V;
     std::vector<Eigen::VectorXd> AV;
@@ -1439,16 +1446,15 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         for (const Eigen::VectorXd& v: V)
             residual_vec -= v.dot(residual_vec) * v;
         const double residual = residual_vec.norm();
-        const double residual_tol =
-            std::sqrt(std::numeric_limits<double>::epsilon()) *
-            std::max(1.0, std::abs(lambda));
+        double residual_tol =
+            spectral_residual_floor * std::max(1.0, std::abs(lambda));
         bool eigenvector_certified = residual <= residual_tol;
         if (k_dim > 1) {
             const double ritz_gap = es.eigenvalues()(1) - lambda;
-            eigenvector_certified =
-                eigenvector_certified && std::isfinite(ritz_gap) &&
-                ritz_gap > 0.0 &&
-                residual <= eigenvector_angle_tol * ritz_gap;
+            if (std::isfinite(ritz_gap) && ritz_gap > 0.0)
+                residual_tol =
+                    std::max(residual_tol, eigenvector_angle_tol * ritz_gap);
+            eigenvector_certified = residual <= residual_tol;
         }
         if (eigenvector_certified) {
             converged = rowModeFromVector(Q * mode_sub);
