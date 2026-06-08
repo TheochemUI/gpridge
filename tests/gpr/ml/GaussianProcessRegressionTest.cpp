@@ -1763,6 +1763,49 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       MapLbfgsCurvatureSeedUsesTrainingGeometryHandle)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    const Eigen::Index config_count = inputs.y.size() / (x1.cols() + 1);
+    ASSERT_EQ(inputs.y.size(), config_count * (x1.cols() + 1));
+    ASSERT_GT(config_count, 0);
+
+    gpr::Observation observation;
+    observation.R = x1.topRows(config_count);
+    observation.E.resize(1, config_count);
+    observation.E =
+        Eigen::Map<const Eigen::RowVectorXd>(inputs.y.data(), config_count);
+    observation.G =
+        Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
+                                       Eigen::ColMajor>>(
+            inputs.y.data() + config_count, config_count, x1.cols());
+
+    this->setHyperparameterOptimizationMode(
+        gpr::HyperparameterOptimizationMode::MAP_LBFGS);
+    this->setUseTrainingGeometryHandle(true);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->scg_opt_settings.common.max_iter = 1;
+    this->scg_opt_settings.common.tolerance_func = 0.0;
+    this->scg_opt_settings.common.tolerance_sol = 0.0;
+
+    const std::size_t curvature_geometry_before =
+        this->directionalCurvatureGeometryApplyCallsForTesting();
+    (void)this->performHyperparameterOptimization(observation);
+    const std::size_t curvature_geometry_after =
+        this->directionalCurvatureGeometryApplyCallsForTesting();
+
+    EXPECT_GT(curvature_geometry_after - curvature_geometry_before, 0u);
+    if (this->hssvdObjectiveBasisValidForTesting()) {
+        EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0,
+                    1.0e-12);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdLeaveOneOutGradientMatchesStableBasisPrimitive)
 {
     const TrainingGeometryInputs inputs =
