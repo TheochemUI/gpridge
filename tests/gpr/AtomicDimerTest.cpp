@@ -1226,7 +1226,7 @@ TEST_F(AtomicDimerTest, InterAtomicTrustProjectionClipsCrossingStep)
 
 TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
 {
-    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.01);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.001);
 
     gpr::Observation observed_data;
     observed_data.clear();
@@ -1274,7 +1274,7 @@ TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
 
 TEST_F(AtomicDimerTest, TrustBoundaryStopStoresProjectedResumePoint)
 {
-    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.01);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.001);
 
     gpr::Observation observed_data;
     observed_data.clear();
@@ -1321,7 +1321,7 @@ TEST_F(AtomicDimerTest, TrustBoundaryStopStoresProjectedResumePoint)
 
 TEST_F(AtomicDimerTest, TrustBoundaryStopKeepsProjectedOraclePoint)
 {
-    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.01);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.001);
 
     gpr::Observation observed_data;
     observed_data.clear();
