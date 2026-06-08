@@ -540,14 +540,24 @@ bool posteriorCertifiesCurrentImage(bool ci_active, int ci_idx, int image_idx,
 bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
                               double uncertainty_threshold,
                               bool has_true_force_eval,
-                              double max_true_force_eval, double conv_tol)
+                              double max_true_force_eval, double conv_tol,
+                              bool ci_force_confident)
 {
     if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
     if (!(std::isfinite(relaxed_gp_force) &&
           relaxed_gp_force < conv_tol)) {
         return false;
     }
-    if (!posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
+    // Bayesian acquisition stop: skip the global posterior-variance gate once
+    // the GP is confident the climbing image's force is below conv_tol (its
+    // posterior upper-confidence force < conv_tol). Far-from-saddle images
+    // carry the chain-max variance, but the force criterion certifies the
+    // saddle; the terminal sweep below still confirms it on the true PES
+    // (max_true_force_eval < conv_tol), so force-precision termination is
+    // unchanged. This only avoids redundant variance-reduction acquisition
+    // after the saddle is confidently converged.
+    if (!ci_force_confident &&
+        !posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
         return false;
     }
     if (!has_true_force_eval) return true;
@@ -2137,6 +2147,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // flags persist across sweep rounds.
             const char* inner_exit = "itercap";
             int accepted_inner_steps = 0;
+            // Condition-aware inner halt threshold, scale-relative to the GP
+            // signal variance (so it self-calibrates per system). Computed once
+            // per outer; theta is fixed across the inner loop.
+            const double inner_unc_threshold = [&]() -> double {
+                double scaled = 0.0;
+                if (config.inner_unc_relative > 0.0) {
+                    const double s2 =
+                        gp.getSexpAtCovarianceFunction().getMagnSigma2();
+                    if (std::isfinite(s2) && s2 > 0.0) {
+                        scaled = config.inner_unc_relative * s2;
+                    }
+                }
+                return std::max(config.max_inner_chain_uncertainty, scaled);
+            }();
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
@@ -2219,7 +2243,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // takes N image leases that may refit local GPs).
                 // The bound on chain wandering remains within stride
                 // x lbfgs_max_move per probe interval.
-                if (config.max_inner_chain_uncertainty > 0.0 &&
+                if (inner_unc_threshold > 0.0 &&
                     (config.unc_probe_stride <= 1 ||
                      inner % config.unc_probe_stride == 0)) {
                     std::vector<double> proposal_per_image_energy_var;
@@ -2230,7 +2254,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (std::isfinite(
                             proposal_energy_variance_probe.first) &&
                         proposal_energy_variance_probe.first >
-                            config.max_inner_chain_uncertainty) {
+                            inner_unc_threshold) {
+                        inner_exit = "unc_halt";
                         break;
                     }
                 }
@@ -2944,9 +2969,28 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // variance is below threshold, and any true-gradient
                 // current-chain image already observed in this round also
                 // sits below conv_tol.
+                // Bayesian acquisition stop: the GP is confident the climbing
+                // image's force is below conv_tol when its posterior
+                // upper-confidence force (GP NEB force + ucb_kappa * posterior
+                // std at the climbing image) is below conv_tol. When so, enter
+                // the terminal sweep without waiting for the global chain
+                // variance to fall -- the true-PES confirmation in the sweep
+                // still enforces force precision.
+                const double ci_var =
+                    (ci_candidate_idx > 0 &&
+                     ci_candidate_idx < static_cast<int>(per_image_var.size()))
+                        ? std::max(0.0, per_image_var[ci_candidate_idx])
+                        : 0.0;
+                const double ci_force_ucb =
+                    ci_candidate_gp_force +
+                    config.ucb_kappa * std::sqrt(ci_var);
+                const bool ci_force_confident =
+                    ci_active && std::isfinite(ci_force_ucb) &&
+                    ci_force_ucb < config.conv_tol;
                 frozen_sweep = detail::shouldStartTerminalSweep(
                     relaxed_gp_force, max_chain_var, uncertainty_threshold,
-                    has_true_force_eval, max_true_force_eval, config.conv_tol);
+                    has_true_force_eval, max_true_force_eval, config.conv_tol,
+                    ci_force_confident);
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the

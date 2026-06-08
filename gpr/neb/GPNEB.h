@@ -328,6 +328,20 @@ struct GPNEBConfig {
     // variance lands near CatLearn's 0.09 eV^2.
     double max_inner_chain_uncertainty = 0.0;
 
+    // Condition-aware inner halt, scale-relative to the fitted GP signal
+    // variance sigma_f^2 (getMagnSigma2). The inner band relaxation breaks when
+    // the max chain energy variance exceeds inner_unc_relative * sigma_f^2.
+    // The posterior variance saturates at sigma_f^2 in full extrapolation, so
+    // this bounds the inner relaxation to the GP's reliable region intrinsically
+    // -- it self-calibrates to the signal scale instead of a hand-tuned eV^2
+    // constant (max_inner_chain_uncertainty), and it is what makes a wider
+    // trust floor safe: the relaxation may step further per outer but stops
+    // before it wanders into the ill-conditioned extrapolation region that
+    // stalls the Cholesky/predict. The effective halt is
+    // max(max_inner_chain_uncertainty, inner_unc_relative * sigma_f^2).
+    // Default 0.5 (half the signal scale). 0 disables the relative term.
+    double inner_unc_relative = 0.5;
+
     // Inner-loop unc-halt probe cadence. Probes max chain energy
     // variance every unc_probe_stride inner iterations rather than
     // every iteration. The probe is the dominant cost in late-outer
@@ -566,7 +580,8 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
-    bool has_true_force_eval, double max_true_force_eval, double conv_tol);
+    bool has_true_force_eval, double max_true_force_eval, double conv_tol,
+    bool ci_force_confident);
 
 struct GlobalLBFGSOptions {
     int memory = 20;
