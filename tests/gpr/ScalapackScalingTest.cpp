@@ -1262,6 +1262,10 @@ TEST_F(ScalapackScalingTest,
                 inv_c2);
         }
     }
+    if (local_w.size() > 0) {
+        const double max_log_magnsigma2 = std::log(2.0) - 1e-3;
+        local_w(0) = std::min(local_w(0), max_log_magnsigma2);
+    }
 
     gpr::ScgOptimizationSettings settings;
     settings.common.max_iter = params.max_iter.value;
