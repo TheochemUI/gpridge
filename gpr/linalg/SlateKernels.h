@@ -9,7 +9,9 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <dlfcn.h>
 #include <exception>
+#include <mutex>
 
 #include <slate/slate.hh>
 
@@ -18,6 +20,21 @@
 namespace gpr {
 namespace linalg {
 namespace slate_kernels {
+
+constexpr int nested_blas_thread_team_size = 1;
+
+inline void configure_nested_blas_threading()
+{
+    static std::once_flag once;
+    std::call_once(once, [] {
+        using SetThreads = void (*)(int);
+        auto* symbol = dlsym(RTLD_DEFAULT, "openblas_set_num_threads");
+        if (symbol != nullptr) {
+            auto set_threads = reinterpret_cast<SetThreads>(symbol);
+            set_threads(nested_blas_thread_team_size);
+        }
+    });
+}
 
 inline int descriptor_block_size(const int* desc)
 {
@@ -43,6 +60,7 @@ inline bool potrf_lower(double* local_a, const int* desc, int n)
 {
     auto& st = ScalapackState::instance();
     try {
+        configure_nested_blas_threading();
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
             descriptor_block_size(desc), slate::GridOrder::Row, st.nprow(),
@@ -61,6 +79,7 @@ inline bool potri_lower(double* local_a, const int* desc, int n)
 {
     auto& st = ScalapackState::instance();
     try {
+        configure_nested_blas_threading();
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
             descriptor_block_size(desc), slate::GridOrder::Row, st.nprow(),
