@@ -304,19 +304,10 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         return !std::isfinite(energy) || gradient.size() == 0 ||
                !gradient.allFinite();
     };
-    auto gradient_stationary = [&](double energy,
-                                   const Eigen::VectorXd& gradient,
-                                   const Eigen::VectorXd& w_current) {
-        const double machine_tol =
-            std::sqrt(DBL_EPSILON) * (1.0 + std::fabs(energy));
-        double configured_tol = 0.0;
-        if (settings.common.tolerance_sol > 0.0 &&
-            std::isfinite(settings.common.tolerance_sol)) {
-            configured_tol =
-                settings.common.tolerance_sol * (1.0 + w_current.norm());
-        }
-        const double stationarity_tol = std::max(machine_tol, configured_tol);
-        return gradient.norm() <= stationarity_tol;
+    auto gradient_stationary = [](double energy,
+                                  const Eigen::VectorXd& gradient) {
+        return gradient.lpNorm<Eigen::Infinity>() <=
+               std::sqrt(DBL_EPSILON) * (1.0 + std::fabs(energy));
     };
 
     double f = 0.0;
@@ -326,7 +317,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         this->failedOptim = true;
         return;
     }
-    if (gradient_stationary(f, grad, w)) {
+    if (gradient_stationary(f, grad)) {
         this->failedOptim = false;
         return;
     }
@@ -542,7 +533,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         const double func_tol =
             settings.common.tolerance_func * (1.0 + std::fabs(f_old));
         if (step.norm() <= step_tol || std::fabs(f_old - f) <= func_tol ||
-            gradient_stationary(f, grad, w)) {
+            gradient_stationary(f, grad)) {
             this->failedOptim = false;
             cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
                                              nparams);
