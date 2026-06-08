@@ -422,35 +422,33 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             jitter_sigma2;
         if (total_sigma2 > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
-            EigenMatrix signal_cov = 0.5 * (C + C.transpose().eval());
-            signal_cov.diagonal().array() -= total_sigma2;
-            signal_cov = 0.5 * (signal_cov + signal_cov.transpose().eval());
+            EigenMatrix objective_cov =
+                0.5 * (C + C.transpose().eval());
 
             const char* hssvd_objective_driver = "signed_eigen";
-            // The objective factors the signal kernel in an orthogonal
+            // The objective diagonalizes C = K + sigma^2 I in an orthogonal
             // eigensystem and evaluates the noisy GP algebra through the
             // inverse/logdet identities derived in
-            // scripts/derive_hssvd_signal_map_objective.py. Signed signal
-            // eigenvalues are retained whenever the noisy eigenvalues are
-            // positive, which keeps roundoff-scale modes consistent with the
-            // Cholesky objective while preserving cond(Q)=1.
-            Eigen::SelfAdjointEigenSolver<EigenMatrix> es(signal_cov);
+            // scripts/derive_hssvd_signal_map_objective.py. The corresponding
+            // signal eigenvalues lambda_i = c_i - sigma^2 may be signed; the
+            // objective requires positive noisy eigenvalues c_i and preserves
+            // cond(Q)=1.
+            Eigen::SelfAdjointEigenSolver<EigenMatrix> es(objective_cov);
             if (es.info() == Eigen::Success &&
                 es.eigenvalues().size() == y.size()) {
                 const Eigen::VectorXd evals_asc = es.eigenvalues();
                 const EigenMatrix evecs_asc = es.eigenvectors();
                 const Eigen::Index nobs = evals_asc.size();
-                Eigen::VectorXd lambda(nobs);
-                EigenMatrix Q(signal_cov.rows(), nobs);
+                Eigen::VectorXd noisy_eigenvalues(nobs);
+                EigenMatrix Q(objective_cov.rows(), nobs);
                 for (Eigen::Index i = 0; i < nobs; ++i) {
                     const Eigen::Index src = nobs - 1 - i;
-                    lambda(i) = evals_asc(src);
+                    noisy_eigenvalues(i) = evals_asc(src);
                     Q.col(i) = evecs_asc.col(src);
                 }
-                const Eigen::ArrayXd noisy =
-                    lambda.array() + total_sigma2;
+                const Eigen::ArrayXd noisy = noisy_eigenvalues.array();
                 const Eigen::ArrayXd inverse_noisy = noisy.inverse();
-                if ((noisy > 0.0).all() && noisy.isFinite().all() &&
+                if ((noisy > 0.0).all() && noisy_eigenvalues.allFinite() &&
                     inverse_noisy.isFinite().all() && Q.allFinite()) {
                     const bool permuted_factor_layout =
                         hasTrainingPermutation() &&
