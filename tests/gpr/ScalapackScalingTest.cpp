@@ -638,6 +638,75 @@ TEST_F(ScalapackScalingTest, LaplaceAlphaKMeanMatchesBlockGeometryPath)
         << ", block = " << block_geometry.G << ", alpha-k = " << alpha_k.G;
 }
 
+TEST_F(ScalapackScalingTest, HssvdDualAlphaKMeanMatchesBlockKernelPath)
+{
+    buildProblem(23, 14);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-7;
+    params.sigma2.value = 1e-7;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+    params.max_iter.value = 3;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    gpr::GaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHssvdBackend(true);
+    gpr_model.setHssvdDualLapackRrr(true);
+    gpr_model.setDisableOutputNormalization(true);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+    ASSERT_TRUE(gpr_model.hasReusableHssvdPosterior());
+    ASSERT_TRUE(gpr_model.hssvdDualAlphaKPreparedForTesting());
+
+    gpr::Observation query;
+    query.R.resize(3, 42);
+    query.R = obs_.R.topRows(3);
+    query.R.row(0).array() += 2.0e-3;
+    query.R.row(1).array() -= 1.0e-3;
+    query.R.row(2).array() += 5.0e-4;
+    query.E.resize(1, 3);
+    query.E.setZero();
+    query.G.resize(3, 42);
+    query.G.setZero();
+
+    gpr_model.setUseAlphaKPredictMean(false);
+    gpr::Observation block_kernel = query;
+    gpr_model.calculatePotential(block_kernel);
+
+    gpr_model.setUseAlphaKPredictMean(true);
+    gpr::Observation alpha_k = query;
+    gpr_model.calculatePotential(alpha_k);
+
+    ASSERT_EQ(alpha_k.E.rows(), block_kernel.E.rows());
+    ASSERT_EQ(alpha_k.E.cols(), block_kernel.E.cols());
+    ASSERT_EQ(alpha_k.G.rows(), block_kernel.G.rows());
+    ASSERT_EQ(alpha_k.G.cols(), block_kernel.G.cols());
+    const double energy_diff =
+        (alpha_k.E - block_kernel.E).cwiseAbs().maxCoeff();
+    const double gradient_diff =
+        (alpha_k.G - block_kernel.G).cwiseAbs().maxCoeff();
+    EXPECT_TRUE(alpha_k.E.isApprox(block_kernel.E, 1.0e-10))
+        << "max energy diff = " << energy_diff;
+    EXPECT_TRUE(alpha_k.G.isApprox(block_kernel.G, 1.0e-10))
+        << "max gradient diff = " << gradient_diff;
+}
+
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
 {
     buildProblem(20);
