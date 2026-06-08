@@ -179,9 +179,6 @@ public:
     using gpr::GaussianProcessRegression::calculatePotential;
     using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry;
-    using gpr::GaussianProcessRegression::evaluateEnergyFromGeometry;
-    using gpr::GaussianProcessRegression::
-        evaluateGradientAfterEnergyFromGeometry;
     using gpr::GaussianProcessRegression::evaluateDirectionalCurvature;
     using gpr::GaussianProcessRegression::evaluateGradient;
     using gpr::GaussianProcessRegression::prepareTrainingKernelGeometry;
@@ -245,37 +242,6 @@ struct LocalMapLbfgsObjective {
     }
 };
 
-struct GeometryMapLbfgsObjective {
-    ExposedGaussianProcessRegression& gp;
-    const gpr::TrainingKernelGeometry& geometry;
-
-    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
-                                   const gpr::EigenMatrix& x,
-                                   const Eigen::VectorXd& x_ind,
-                                   const Eigen::VectorXd& y,
-                                   gpr::EnergyAndGradient& result)
-    {
-        gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
-                                                 result);
-    }
-
-    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix& x,
-                          const Eigen::VectorXd& x_ind,
-                          const Eigen::VectorXd& y)
-    {
-        return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
-    }
-
-    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
-                                     const gpr::EigenMatrix& x,
-                                     const Eigen::VectorXd& x_ind,
-                                     const Eigen::VectorXd& y,
-                                     Eigen::VectorXd& gradient)
-    {
-        return gp.evaluateGradientAfterEnergyFromGeometry(w, geometry, x,
-                                                          x_ind, y, gradient);
-    }
-};
 #endif
 
 TEST_F(ScalapackScalingTest,
@@ -1271,10 +1237,6 @@ TEST_F(ScalapackScalingTest,
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
     aux.assembleVectorFromEnergyAndGradient(obs_, y);
 
-    gpr::TrainingKernelGeometry geometry;
-    ASSERT_TRUE(
-        distributed_model.prepareTrainingKernelGeometry(x, x_ind, geometry));
-
     Eigen::VectorXd local_w =
         local_model.getSexpAtCovarianceFunction().combineParameters();
     Eigen::VectorXd distributed_w =
@@ -1299,17 +1261,12 @@ TEST_F(ScalapackScalingTest,
         &LocalMapLbfgsObjective::evaluateEnergyAndGradient, local_objective,
         /*current barrier strength*/ 0.0);
 
-    GeometryMapLbfgsObjective distributed_objective{distributed_model,
-                                                    geometry};
-    funcmin::MapLBFGS distributed_optimizer;
-    distributed_optimizer.setAlgorithmSettings(settings);
-    distributed_optimizer.optimize(
-        x, x_ind, y, distributed_w,
-        &GeometryMapLbfgsObjective::evaluateEnergyAndGradient,
-        distributed_objective, /*current barrier strength*/ 0.0);
+    distributed_model.optimize(obs_);
+    distributed_w =
+        distributed_model.getSexpAtCovarianceFunction().combineParameters();
 
     ASSERT_FALSE(local_optimizer.failedOptim);
-    ASSERT_FALSE(distributed_optimizer.failedOptim);
+    ASSERT_FALSE(distributed_model.failedOptim());
     ASSERT_EQ(distributed_w.size(), local_w.size());
 
     const Eigen::VectorXd diff = distributed_w - local_w;
