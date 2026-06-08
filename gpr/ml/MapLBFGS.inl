@@ -414,31 +414,16 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             double trial_f = 0.0;
             Eigen::VectorXd trial_grad(nparams);
             if constexpr (detail::HasMapEnergyOnly<ClassName>::value) {
-                if (ls == 0) {
-                    evaluate_penalized(candidate, trial_f, trial_grad);
-                    if (!invalid_state(trial_f, trial_grad) &&
-                        trial_f <=
-                            line_search_reference + armijo * alpha * slope) {
-                        accepted_w = std::move(candidate);
-                        accepted_grad = std::move(trial_grad);
-                        accepted_f = trial_f;
-                        accepted = true;
-                        break;
-                    }
-                } else {
+                if constexpr (detail::HasGradientAfterEnergy<
+                                  ClassName>::value) {
                     evaluate_penalized_energy(candidate, trial_f);
                     if (std::isfinite(trial_f) &&
                         trial_f <=
                             line_search_reference + armijo * alpha * slope) {
-                        bool have_trial_gradient = false;
-                        if constexpr (detail::HasGradientAfterEnergy<
-                                          ClassName>::value) {
-                            have_trial_gradient =
-                                holder.evaluateGradientAfterEnergy(
-                                    candidate, x, x_ind, y, trial_grad) &&
-                                apply_map_penalty_gradient(candidate,
-                                                           trial_grad);
-                        }
+                        bool have_trial_gradient =
+                            holder.evaluateGradientAfterEnergy(
+                                candidate, x, x_ind, y, trial_grad) &&
+                            apply_map_penalty_gradient(candidate, trial_grad);
                         if (!have_trial_gradient) {
                             evaluate_penalized(candidate, trial_f,
                                                trial_grad);
@@ -451,6 +436,36 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                             accepted_f = trial_f;
                             accepted = true;
                             break;
+                        }
+                    }
+                } else {
+                    if (ls == 0) {
+                        evaluate_penalized(candidate, trial_f, trial_grad);
+                        if (!invalid_state(trial_f, trial_grad) &&
+                            trial_f <= line_search_reference +
+                                           armijo * alpha * slope) {
+                            accepted_w = std::move(candidate);
+                            accepted_grad = std::move(trial_grad);
+                            accepted_f = trial_f;
+                            accepted = true;
+                            break;
+                        }
+                    } else {
+                        evaluate_penalized_energy(candidate, trial_f);
+                        if (std::isfinite(trial_f) &&
+                            trial_f <= line_search_reference +
+                                           armijo * alpha * slope) {
+                            evaluate_penalized(candidate, trial_f,
+                                               trial_grad);
+                            if (!invalid_state(trial_f, trial_grad) &&
+                                trial_f <= line_search_reference +
+                                               armijo * alpha * slope) {
+                                accepted_w = std::move(candidate);
+                                accepted_grad = std::move(trial_grad);
+                                accepted_f = trial_f;
+                                accepted = true;
+                                break;
+                            }
                         }
                     }
                 }
