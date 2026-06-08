@@ -288,6 +288,7 @@ struct CliArgs {
     double actdist_fro = 30.3;          // --actdist-fro <A>: frozen-atom activation radius
     bool evict_frozen = false;          // --evict-frozen: non-monotonic radius window
     int nn_frozen = 0;                  // --nn-frozen <N>: fixed-N nearest frozen set
+    bool nn_auto = true;                // --radius-only disables radius-seeded NN default
     const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
     const char* hyperparameter_objective =
@@ -398,6 +399,8 @@ CliArgs parseCli(int argc, char** argv)
             args.evict_frozen = true;
         else if (std::strcmp(argv[i], "--nn-frozen") == 0 && i + 1 < argc)
             args.nn_frozen = std::atoi(argv[++i]);
+        else if (std::strcmp(argv[i], "--radius-only") == 0)
+            args.nn_auto = false;
         else if (std::strcmp(argv[i], "--uncertainty-mode") == 0 && i + 1 < argc)
             args.uncertainty_mode = argv[++i];
         else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0 &&
@@ -744,6 +747,7 @@ int main(int argc, char** argv)
         parameters.actdist_fro.value = cli.actdist_fro;
         parameters.evict_frozen.value = cli.evict_frozen ? 1 : 0;
         parameters.nn_frozen.value = cli.nn_frozen;
+        parameters.nn_auto.value = cli.nn_auto ? 1 : 0;
         parameters.es_threshold.value = 1.2;
         parameters.es_dist_metric.value = DistanceMetricType::EMD;
         parameters.fps_metric.value = DistanceMetricType::EMD;

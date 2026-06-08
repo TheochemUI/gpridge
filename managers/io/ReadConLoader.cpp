@@ -67,13 +67,18 @@ void initializeAtomsConfiguration(
     problem_setup.setPairtypeForMovingAtoms(
         atoms_config.atoms_mov.type, atoms_config.n_pt, atoms_config.pairtype);
 
-    // Active-frozen-set policy from the input parameters (default monotonic).
+    // Active-frozen-set policy from the input parameters.
     atoms_config.evict_frozen = parameters.evict_frozen.value != 0;
     atoms_config.nn_frozen =
         static_cast<gpr::Index_t>(parameters.nn_frozen.value);
+    atoms_config.nn_auto = parameters.nn_auto.value != 0;
 
     problem_setup.activateFrozenAtoms(R_init, parameters.actdist_fro.value,
                                       atoms_config);
+    // Default policy: hold the active set at the radius-seeded size with the
+    // nearest-neighbour rule (no effect for molecular systems with no frozen
+    // atoms, or when nn_frozen / eviction were set explicitly).
+    atoms_config.seedNearestNeighbourFromActive();
 }
 
 void setCellDimensionsFromLengthsAndAngles(
