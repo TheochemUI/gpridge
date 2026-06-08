@@ -189,6 +189,16 @@ public:
                                   double sv_abs_tol = 0.0,
                                   double sv_chop_tol = 0.0,
                                   bool allow_value_range = false);
+#ifdef GPR_LINALG_SCALAPACK
+    // Root-only LAPACK RRR factorization for an MPI-replicated dual kernel.
+    // Rank 0 computes the eigenspace and broadcasts Psi/S to every rank,
+    // removing repeated dense eigensolves while preserving the same cond(Psi)
+    // invariant and downstream collective solve shape as factorizeKernelLapackRrr.
+    bool factorizeKernelLapackRrrRootBroadcast(
+        const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
+        double sv_abs_tol = 0.0, double sv_chop_tol = 0.0,
+        bool allow_value_range = false, bool* local_factorized = nullptr);
+#endif
     // Randomized Rayleigh-Ritz dual-kernel factorization for PSD K
     // (Halko-Martinsson-Tropp randomized range finding, doi:10.1137/090771806):
     // draw an observation-space range Q, diagonalize T=Q^T K Q, and lift the
