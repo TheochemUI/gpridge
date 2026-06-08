@@ -910,20 +910,19 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
     K_truncated =
         (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
 
-    // For SExp: dK/dlog(length_pt) = 2 * K * inv_l_pt^2 * raw_dist_pt^2
-    //                              = K * inv_l_pt^2 * shared_distance_neg[pt]
-    // (shared_distance_neg[pt] = 2 * raw_dist_pt^2; positive by construction).
-    // Mirrors calculateGradOfCovMatrix: DK_l = -K * dist_pt_actual where
-    // dist_pt_actual = -inv_l_pt^2 * shared_distance_neg[pt].
+    // The scalar-length legacy branch contracts one combined squared-distance
+    // field and returns DK_l = -K * dist_sq. The ARD branch keeps one
+    // pairtype column per length scale and follows the pairtype-vector
+    // convention DK_pt = -K * dist_pt_actual, where dist_pt_actual is negative.
     if (scalar_length) {
         const double inv_length_sq = std::exp(-2.0 * theta(1));
-        FieldMatrixd q_neg = FieldMatrixd::Zero(rows, cols);
+        FieldMatrixd dist_sq = FieldMatrixd::Zero(rows, cols);
         for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
-            q_neg.noalias() +=
+            dist_sq.noalias() +=
                 shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
         }
         DKff[1] =
-            (K_truncated.array() * inv_length_sq * q_neg.array()).matrix();
+            (-K_truncated.array() * inv_length_sq * dist_sq.array()).matrix();
     } else {
         for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
             const double inv_length_sq = std::exp(-2.0 * theta(1 + pt));
