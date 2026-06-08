@@ -1099,14 +1099,16 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
         dimer.getMidPointCoordForAllObservationPointsRef();
     const gpr::FieldMatrixd& gradients =
         dimer.getGradientForAllObservationPointsRef();
-    gpr::Index_t coalesced_row = -1;
+    bool found_coalesced_row = false;
+    gpr::Index_t coalesced_row = 0;
     for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
         if (std::abs(observed(row, 5) - certificate.R(0, 5)) < 1e-12) {
             coalesced_row = row;
+            found_coalesced_row = true;
             break;
         }
     }
-    ASSERT_GE(coalesced_row, 0);
+    ASSERT_TRUE(found_coalesced_row);
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), certificate.G(0, 2));
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), certificate.G(0, 5));
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
