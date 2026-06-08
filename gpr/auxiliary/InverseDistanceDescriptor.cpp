@@ -4,9 +4,6 @@
 
 #include "InverseDistanceDescriptor.h"
 
-#include <cmath>
-#include <utility>
-
 namespace gpr {
 
 int InverseDistanceDescriptor::featureDimension(
@@ -303,122 +300,6 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
             ++f;
         }
     }
-}
-
-bool InverseDistanceDescriptor::prepareDirectionalHessianGeometry(
-    const Coord& x, const AtomsConfiguration& conf_info,
-    PreparedDirectionalHessianGeometry& prepared) {
-    prepared = PreparedDirectionalHessianGeometry{};
-    Eigen::Index N_mov =
-        static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro =
-        static_cast<Eigen::Index>(
-            conf_info.atoms_froz_active.positions.size()) /
-        3;
-    Eigen::Index D = 3 * N_mov;
-    Eigen::Index d_feat = N_mov * (N_mov - 1) / 2 + N_mov * N_fro;
-    if (x.rows() != 1 || x.cols() != D) return false;
-
-    prepared.dof = D;
-    prepared.feature_dim = d_feat;
-    prepared.phi.resize(d_feat);
-    prepared.jacobian.resize(d_feat, D);
-    prepared.jacobian.setZero();
-    prepared.pairs.reserve(static_cast<std::size_t>(d_feat));
-
-    auto append_pair = [&](Eigen::Index feature, Eigen::Index moving_a,
-                           Eigen::Index moving_b,
-                           const Eigen::Vector3d& delta) -> bool {
-        const double r2 = delta.squaredNorm();
-        if (!(r2 > 0.0) || !std::isfinite(r2)) return false;
-        const double inv_r = 1.0 / std::sqrt(r2);
-        const double inv_r2 = inv_r * inv_r;
-        const double inv_r3 = inv_r * inv_r2;
-        const double inv_r5 = inv_r3 * inv_r2;
-        const Eigen::Vector3d grad = delta * inv_r3;
-
-        prepared.phi(feature) = inv_r;
-        for (int d = 0; d < 3; ++d) {
-            prepared.jacobian(feature, 3 * moving_a + d) = -grad(d);
-            if (moving_b >= 0)
-                prepared.jacobian(feature, 3 * moving_b + d) = grad(d);
-        }
-        PreparedDirectionalHessianGeometry::Pair pair;
-        pair.feature = feature;
-        pair.moving_a = moving_a;
-        pair.moving_b = moving_b;
-        pair.delta = delta;
-        pair.inv_r3 = inv_r3;
-        pair.inv_r5 = inv_r5;
-        prepared.pairs.push_back(std::move(pair));
-        return true;
-    };
-
-    Eigen::Index f = 0;
-    for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
-        Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
-        for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            Eigen::Vector3d xi = coord::at(x, 0, static_cast<Index_t>(i));
-            if (!append_pair(f, j, i, xj - xi)) return false;
-            ++f;
-        }
-    }
-
-    for (Eigen::Index j = 0; j < N_mov; ++j) {
-        Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
-        for (Eigen::Index i = 0; i < N_fro; ++i) {
-            Eigen::Vector3d fi = coord::at(
-                conf_info.atoms_froz_active.positions, 0,
-                static_cast<Index_t>(i));
-            if (!append_pair(f, j, -1, xj - fi)) return false;
-            ++f;
-        }
-    }
-
-    prepared.valid =
-        f == d_feat &&
-        static_cast<Eigen::Index>(prepared.pairs.size()) == d_feat &&
-        prepared.phi.allFinite() && prepared.jacobian.allFinite();
-    return prepared.valid;
-}
-
-bool InverseDistanceDescriptor::applyDirectionalHessianGeometry(
-    const PreparedDirectionalHessianGeometry& prepared,
-    const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction) {
-    if (!prepared.valid || direction.size() != prepared.dof ||
-        prepared.feature_dim <= 0 || prepared.dof <= 0)
-        return false;
-
-    H_phi_direction.resize(prepared.feature_dim, prepared.dof);
-    H_phi_direction.setZero();
-
-    auto direction_at = [&](Eigen::Index atom) {
-        return Eigen::Vector3d(direction(3 * atom + 0),
-                               direction(3 * atom + 1),
-                               direction(3 * atom + 2));
-    };
-
-    for (const auto& pair: prepared.pairs) {
-        if (pair.feature < 0 || pair.feature >= prepared.feature_dim ||
-            pair.moving_a < 0 || 3 * pair.moving_a + 2 >= prepared.dof)
-            return false;
-        Eigen::Vector3d delta_v = direction_at(pair.moving_a);
-        if (pair.moving_b >= 0) {
-            if (3 * pair.moving_b + 2 >= prepared.dof) return false;
-            delta_v -= direction_at(pair.moving_b);
-        }
-        const Eigen::Vector3d dgrad =
-            delta_v * pair.inv_r3 -
-            3.0 * pair.delta * pair.delta.dot(delta_v) * pair.inv_r5;
-        for (int d = 0; d < 3; ++d) {
-            H_phi_direction(pair.feature, 3 * pair.moving_a + d) = -dgrad(d);
-            if (pair.moving_b >= 0)
-                H_phi_direction(pair.feature, 3 * pair.moving_b + d) =
-                    dgrad(d);
-        }
-    }
-
-    return H_phi_direction.allFinite();
 }
 
 }  // namespace gpr
