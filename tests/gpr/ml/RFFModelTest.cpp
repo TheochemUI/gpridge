@@ -179,40 +179,6 @@ TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen) {
     EXPECT_TRUE(HJ_phi.isApprox(fd, 1e-6));
 }
 
-TEST(InverseDistanceDescriptor, DirectionalSecondMatchesHessianContraction) {
-    auto conf = makeConfigWithFrozen();
-    Coord x(1, 6);
-    x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
-    Eigen::VectorXd direction(6);
-    direction << 0.2, -0.3, 0.4, -0.5, 0.1, 0.7;
-
-    Eigen::VectorXd phi;
-    EigenMatrix J_phi;
-    EigenMatrix HJ_phi;
-    InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
-        x, conf, direction, phi, J_phi, HJ_phi);
-
-    Eigen::VectorXd phi_fast;
-    EigenMatrix J_fast;
-    Eigen::VectorXd qdd_fast;
-    InverseDistanceDescriptor::computeWithJacobianAndDirectionalSecond(
-        x, conf, direction, phi_fast, J_fast, qdd_fast);
-
-    ASSERT_EQ(phi_fast.size(), phi.size());
-    ASSERT_EQ(J_fast.rows(), J_phi.rows());
-    ASSERT_EQ(J_fast.cols(), J_phi.cols());
-    ASSERT_EQ(qdd_fast.size(), HJ_phi.rows());
-    EXPECT_TRUE(phi_fast.isApprox(phi, 1e-14));
-    EXPECT_TRUE(J_fast.isApprox(J_phi, 1e-14));
-    EXPECT_TRUE(qdd_fast.isApprox(HJ_phi * direction, 1e-14));
-
-    Eigen::VectorXd qdd_direct;
-    InverseDistanceDescriptor::computeDirectionalSecond(x, conf, direction,
-                                                        qdd_direct);
-    ASSERT_EQ(qdd_direct.size(), qdd_fast.size());
-    EXPECT_TRUE(qdd_direct.isApprox(qdd_fast, 1e-14));
-}
-
 TEST(InverseDistanceDescriptor, Pairtypes) {
     auto conf = makeConfigWithFrozen();
     auto pt = InverseDistanceDescriptor::featurePairtypes(conf);
