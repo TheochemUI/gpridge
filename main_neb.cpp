@@ -177,6 +177,7 @@ struct CliArgs {
     double trust_adaptive_A = 1.3;              // --trust-adaptive-A
     double trust_adaptive_floor = 0.25;         // --trust-adaptive-floor
     double trust_t_min = 0.15;                  // --trust-t-min
+    double inner_unc_relative = 0.5;            // --inner-unc-relative
     double trust_delta_explore = 0.35;          // --trust-delta-explore
     int trust_half_life = 50;                   // --trust-half-life
     double trust_ratio_at_limit = 0.4;          // --trust-ratio-at-limit
@@ -406,6 +407,8 @@ CliArgs parseCli(int argc, char** argv)
             a.trust_adaptive_floor = std::atof(next("--trust-adaptive-floor"));
         else if (std::strcmp(argv[i], "--trust-t-min") == 0)
             a.trust_t_min = std::atof(next("--trust-t-min"));
+        else if (std::strcmp(argv[i], "--inner-unc-relative") == 0)
+            a.inner_unc_relative = std::atof(next("--inner-unc-relative"));
         else if (std::strcmp(argv[i], "--trust-delta-explore") == 0)
             a.trust_delta_explore = std::atof(next("--trust-delta-explore"));
         else if (std::strcmp(argv[i], "--trust-half-life") == 0)
@@ -871,6 +874,7 @@ int main(int argc, char** argv)
     config.trust_adaptive_A = cli.trust_adaptive_A;
     config.trust_adaptive_floor = cli.trust_adaptive_floor;
     config.trust_t_min = cli.trust_t_min;
+    config.inner_unc_relative = cli.inner_unc_relative;
     config.trust_delta_explore = cli.trust_delta_explore;
     config.trust_half_life = cli.trust_half_life;
     config.trust_ratio_at_limit = cli.trust_ratio_at_limit;
