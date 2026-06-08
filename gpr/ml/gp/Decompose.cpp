@@ -385,12 +385,12 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return true;
     }
 
-    // Full-data HS-SVD refresh uses the same per-block covariance assembly as
-    // the active dimer/NEB model update. Saddle-search acceptance is sensitive
-    // to the deterministic floating-point order of this kernel.
+    // Full-data HS-SVD refresh builds a process-wide dual kernel. In an MPI
+    // build the kernel uses the shared dense assembly contract so rank-owned
+    // covariance blocks are reduced once into the same matrix on every rank.
     EigenMatrix kernel;
     evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                     /*serial_per_rank=*/true);
+                                     /*serial_per_rank=*/false);
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
     clearHssvdBasisState();

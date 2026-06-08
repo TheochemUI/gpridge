@@ -602,6 +602,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
             MPI_Allreduce(MPI_IN_PLACE, cov_matrix.data(),
                           static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
                           MPI_SUM, MPI_COMM_WORLD);
+            ++distributed_training_covariance_assemblies_for_testing_;
         }
         FieldMatrixd C_lik;
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
