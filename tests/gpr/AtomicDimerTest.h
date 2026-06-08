@@ -40,6 +40,8 @@ public:
     gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R);
     gpr::Coord estimateLowestModeFromGP(const gpr::Coord& R,
                                         const gpr::Coord& seed_orient);
+    std::pair<gpr::Coord, double> estimateLowestModeAndCurvatureFromGP(
+        const gpr::Coord& R, const gpr::Coord& seed_orient);
     double calculateCurvatureForTest(const gpr::Coord& orient,
                                      const gpr::Observation& approx_obs);
     double performRotationAndTranslationWithGPR(
