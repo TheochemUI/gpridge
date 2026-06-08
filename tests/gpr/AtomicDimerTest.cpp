@@ -1059,7 +1059,7 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleSkipsAboveToleranceDuplicate)
     EXPECT_GT(probe.G.size(), 0);
 }
 
-TEST_F(AtomicDimerTest, FailedCertificateKeepsEmdNearRejection)
+TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
 {
     initializeDimerForFirstStepTrustTest(dimer);
     atmd::AtomicDimer::VarianceGateConfig cfg =
@@ -1095,8 +1095,22 @@ TEST_F(AtomicDimerTest, FailedCertificateKeepsEmdNearRejection)
 
     EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
               rows_before);
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
+    const gpr::FieldMatrixd& gradients =
+        dimer.getGradientForAllObservationPointsRef();
+    gpr::Index_t coalesced_row = -1;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if (std::abs(observed(row, 5) - certificate.R(0, 5)) < 1e-12) {
+            coalesced_row = row;
+            break;
+        }
+    }
+    ASSERT_GE(coalesced_row, 0);
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), certificate.G(0, 2));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), certificate.G(0, 5));
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
-              static_cast<gpr::Index_t>(1));
+              static_cast<gpr::Index_t>(0));
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
