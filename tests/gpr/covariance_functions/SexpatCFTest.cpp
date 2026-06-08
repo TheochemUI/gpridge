@@ -543,6 +543,9 @@ TEST_F(SexpAtTest, geometryGradientBlocksReuseOutputStorage)
     gpr::SexpatCF::CrossBlockGeometry d_geometry;
     ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
         x1, x1, full_grad, dims1, dims2, d_geometry));
+    gpr::SexpatCF::CrossBlockGeometry d_same_geometry;
+    ASSERT_TRUE(sexpat.buildCrossBlockDerivativesOnly(
+        x1, x1, full_grad, dims1, dims1, d_same_geometry));
 
     std::vector<gpr::FieldMatrixd> shared_distance_neg;
     ASSERT_TRUE(
@@ -642,6 +645,23 @@ TEST_F(SexpAtTest, geometryGradientBlocksReuseOutputStorage)
                 x1, x2_eval, dims1_eval, dims2_eval, expected);
         },
         "D12");
+
+    expect_reuse(
+        [&](const gpr::FieldMatrixd& shared_kernel,
+            const Eigen::VectorXd& theta,
+            std::vector<gpr::FieldMatrixd>& blocks) {
+            return sexpat.calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                d_same_geometry, shared_kernel, shared_distance_neg, theta,
+                blocks);
+        },
+        [&](std::vector<gpr::FieldMatrixd>& expected) {
+            gpr::Coord x2_eval = x1;
+            gpr::FieldMatrixIdx dims1_eval = dims1;
+            gpr::FieldMatrixIdx dims2_eval = dims1;
+            sexpat.calculateGradOfCovMatrixWithDerivatives2(
+                x1, x2_eval, dims1_eval, dims2_eval, expected);
+        },
+        "D12 same-dim");
 }
 
 TEST_F(SexpAtTest, DirectionalBlocksMatchPackedThetaFiniteDifference)
