@@ -22,17 +22,19 @@ note =cuh2_step_failure_mode_design.org=; tracking: vissue GPOptim-oscz.
    =PYTHONPATH=<repo>/python:.= under the build's environment (the bindings
    link torch).
 
-* Active-set modes (config options; opt-in, never replacing actdist_fro)
+* Active-set modes (config options; default radius-seeded nearest-neighbour)
 The policy is a config option on =AtomsConfiguration= (=evict_frozen=,
-=nn_frozen=), set from the input parameters. =gprd= exposes =--evict-frozen=
-and =--nn-frozen N=; the demonstrator takes =--mode=; the bindings set the
-=AtomsConfiguration= fields directly.
+=nn_frozen=, =nn_auto=), set from the input parameters. The default
+(=nn_auto=) seeds the fixed-N nearest-neighbour set from the =actdist_fro=
+activation count, so it needs no magic N and is bit-identical to monotonic for
+molecular systems (no frozen atoms) and non-migrating substrates.
 
-| mode             | demonstrator    | gprd            | active set                       |
-|------------------+-----------------+-----------------+----------------------------------|
-| monotonic        | =--mode monotonic= | (default)       | radius, add-only (the bloat bug) |
-| eviction         | =--mode evict=     | =--evict-frozen=  | radius window, add + remove      |
-| nearest-neighbour| =--mode nnN=       | =--nn-frozen N=   | the N nearest frozen atoms       |
+| mode             | demonstrator       | gprd            | active set                       |
+|------------------+--------------------+-----------------+----------------------------------|
+| auto (default)   | =--mode auto=        | (default)       | radius-seeded fixed-N NN         |
+| monotonic        | =--mode monotonic=   | =--radius-only=   | radius, add-only (the bloat bug) |
+| eviction         | =--mode evict=       | =--evict-frozen=  | radius window, add + remove      |
+| nearest-neighbour| =--mode nnN=         | =--nn-frozen N=   | explicit N nearest frozen atoms  |
 
 Cu(211) single-H descent, measured against the 0.0216 eV reference:
 
