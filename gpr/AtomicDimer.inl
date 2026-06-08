@@ -16,10 +16,12 @@
 namespace atmd {
 
 inline double AtomicDimer::calculateCurvature(
-    const gpr::Coord& orient, const gpr::Observation& approx_obs)
+    const gpr::Coord& orient, const gpr::Observation& approx_obs,
+    const bool use_hssvd_analytic)
 {
-    if (gpr_model != nullptr && gpr_model->hasReusableHssvdPosterior() &&
-        orient.rows() == 1 && approx_obs.R.rows() >= 1 &&
+    if (use_hssvd_analytic && gpr_model != nullptr &&
+        gpr_model->hasReusableHssvdPosterior() && orient.rows() == 1 &&
+        approx_obs.R.rows() >= 1 &&
         approx_obs.R.cols() == orient.cols() && orient.allFinite() &&
         approx_obs.R.row(0).allFinite()) {
         Eigen::VectorXd direction = orient.row(0).transpose();

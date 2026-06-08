@@ -341,7 +341,7 @@ gpr::Coord AtomicDimerTest::estimateLowestModeFromGP(
 double AtomicDimerTest::calculateCurvatureForTest(
     const gpr::Coord& orient, const gpr::Observation& approx_obs)
 {
-    return dimer.calculateCurvature(orient, approx_obs);
+    return dimer.calculateCurvature(orient, approx_obs, true);
 }
 
 double AtomicDimerTest::performRotationAndTranslationWithGPR(
