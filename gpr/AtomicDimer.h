@@ -408,6 +408,17 @@ private:
     bool limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
                           gpr::Coord& R_new);
 
+    struct InterAtomicTrustDistance {
+        double distance = std::numeric_limits<double>::infinity();
+        double threshold = 0.0;
+    };
+
+    [[nodiscard]] InterAtomicTrustDistance evaluateInterAtomicTrustDistance(
+        const gpr::Coord& R_new, const gpr::Coord& R_all) const;
+    [[nodiscard]] bool projectInterAtomicTrustBoundary(
+        const gpr::Coord& R_current, const gpr::Coord& R_trial,
+        const gpr::Coord& R_all, gpr::Coord& R_projected) const;
+
     /**
      * @brief Return \e true if the inter atomic distance is too big.
      *

@@ -105,7 +105,8 @@ double varianceThresholdAbove(const double variance)
 
 void initializeDimerForFirstStepTrustTest(
     atmd::AtomicDimer& dimer, const double force_tolerance = 0.05,
-    const bool assume_many_iterations = false)
+    const bool assume_many_iterations = false,
+    const double es_threshold = 1e-14)
 {
     gpr::InputParameters params;
     params.dimer_sep.value = 0.01;
@@ -141,7 +142,7 @@ void initializeDimerForFirstStepTrustTest(
     params.lambda.value = 10.0;
     params.check_derivative.value = "false";
     params.es_dist_metric.value = DistanceMetricType::EMD;
-    params.es_threshold.value = 1e-14;
+    params.es_threshold.value = es_threshold;
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 5;
     params.rot_opt.value = "lbfgs";
@@ -304,6 +305,14 @@ bool AtomicDimerTest::isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                                   gpr::Index_t& num_es1)
 {
     return dimer.isInterAtomicDistanceTooBig(R_new, R_all, num_es1);
+}
+
+bool AtomicDimerTest::projectInterAtomicTrustBoundaryForTest(
+    const gpr::Coord& R_current, const gpr::Coord& R_trial,
+    const gpr::Coord& R_all, gpr::Coord& R_projected)
+{
+    return dimer.projectInterAtomicTrustBoundary(R_current, R_trial, R_all,
+                                                 R_projected);
 }
 
 void AtomicDimerTest::setObservedDataAndFitGPR(
@@ -1177,9 +1186,47 @@ TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(0));
 }
 
+TEST_F(AtomicDimerTest, InterAtomicTrustProjectionClipsCrossingStep)
+{
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.1);
+
+    gpr::Coord R_reference(1, 6);
+    R_reference.setZero();
+    R_reference(0, 5) = 3.5;
+
+    gpr::Coord R_current = R_reference;
+    R_current(0, 5) = 3.55;
+
+    gpr::Coord R_trial = R_reference;
+    R_trial(0, 5) = 3.9;
+
+    gpr::Index_t num_es1 = 0;
+    ASSERT_FALSE(isInterAtomicDistanceTooBig(R_current, R_reference, num_es1));
+    ASSERT_TRUE(isInterAtomicDistanceTooBig(R_trial, R_reference, num_es1));
+
+    gpr::Coord R_projected;
+    ASSERT_TRUE(projectInterAtomicTrustBoundaryForTest(
+        R_current, R_trial, R_reference, R_projected));
+
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_projected, R_reference,
+                                             projected_es1));
+    EXPECT_EQ(projected_es1, static_cast<gpr::Index_t>(0));
+    EXPECT_GT((R_projected - R_current).norm(), 0.0);
+    EXPECT_LT((R_projected - R_trial).norm(), (R_current - R_trial).norm());
+
+    const gpr::Coord step = R_trial - R_current;
+    const gpr::Coord projected_step = R_projected - R_current;
+    const double alpha =
+        projected_step.cwiseProduct(step).sum() / step.squaredNorm();
+    EXPECT_GT(alpha, 0.0);
+    EXPECT_LT(alpha, 1.0);
+    EXPECT_TRUE(projected_step.isApprox(alpha * step, 1e-12));
+}
+
 TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
 {
-    initializeDimerForFirstStepTrustTest(dimer);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, false, 0.01);
 
     gpr::Observation observed_data;
     observed_data.clear();
@@ -1211,14 +1258,23 @@ TEST_F(AtomicDimerTest, FirstGPRStepHonorsEMDTrustThreshold)
         orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
 
     EXPECT_EQ(num_es1, static_cast<gpr::Index_t>(1));
-    EXPECT_TRUE(middle_point.R.isApprox(initial_R, 1e-12))
-        << "The EMD trust gate must reject the first surrogate step before "
-           "the relaxation accepts it.";
+    EXPECT_FALSE(middle_point.R.isApprox(initial_R, 1e-12));
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(middle_point.R, observed_data.R,
+                                             projected_es1));
+
+    const gpr::Coord step = R_new - initial_R;
+    const gpr::Coord projected_step = middle_point.R - initial_R;
+    const double alpha =
+        projected_step.cwiseProduct(step).sum() / step.squaredNorm();
+    EXPECT_GT(alpha, 0.0);
+    EXPECT_LT(alpha, 1.0);
+    EXPECT_TRUE(projected_step.isApprox(alpha * step, 1e-10));
 }
 
-TEST_F(AtomicDimerTest, TrustBoundaryStopStoresResumePointWithoutAcceptedDimer)
+TEST_F(AtomicDimerTest, TrustBoundaryStopStoresProjectedResumePoint)
 {
-    initializeDimerForFirstStepTrustTest(dimer, 0.05, true);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.01);
 
     gpr::Observation observed_data;
     observed_data.clear();
@@ -1255,13 +1311,17 @@ TEST_F(AtomicDimerTest, TrustBoundaryStopStoresResumePointWithoutAcceptedDimer)
     ASSERT_EQ(R_previous.cols(), initial_R.cols());
     ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
     ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
-    EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_FALSE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_TRUE(R_previous.isApprox(middle_point.R, 1e-12));
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_previous, observed_data.R,
+                                             projected_es1));
 }
 
-TEST_F(AtomicDimerTest, TrustBoundaryStopUpdatesResumePointOverSurrogateDimer)
+TEST_F(AtomicDimerTest, TrustBoundaryStopKeepsProjectedOraclePoint)
 {
-    initializeDimerForFirstStepTrustTest(dimer, 0.05, true);
+    initializeDimerForFirstStepTrustTest(dimer, 0.05, true, 0.01);
 
     gpr::Observation observed_data;
     observed_data.clear();
@@ -1298,8 +1358,12 @@ TEST_F(AtomicDimerTest, TrustBoundaryStopUpdatesResumePointOverSurrogateDimer)
     ASSERT_EQ(R_previous.cols(), initial_R.cols());
     ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
     ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
-    EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_FALSE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_TRUE(R_previous.isApprox(middle_point.R, 1e-12));
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
+    gpr::Index_t projected_es1 = 0;
+    EXPECT_FALSE(isInterAtomicDistanceTooBig(R_previous, observed_data.R,
+                                             projected_es1));
 }
 
 TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)

@@ -33,6 +33,10 @@ public:
     bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
                                      const gpr::Coord& R_all,
                                      gpr::Index_t& num_es1);
+    bool projectInterAtomicTrustBoundaryForTest(const gpr::Coord& R_current,
+                                                const gpr::Coord& R_trial,
+                                                const gpr::Coord& R_all,
+                                                gpr::Coord& R_projected);
     void setObservedDataAndFitGPR(const gpr::Observation& observed_data);
     bool maybeSkipAccurateViaVariance(gpr::Observation& obs);
     gpr::Coord lowestModeFromGradientJacobian(
