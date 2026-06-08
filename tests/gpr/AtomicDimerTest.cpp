@@ -1062,6 +1062,10 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleSkipsAboveToleranceDuplicate)
 TEST_F(AtomicDimerTest, FailedCertificateKeepsEmdNearRejection)
 {
     initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
 
     gpr::Observation observed_data;
     observed_data.clear();
