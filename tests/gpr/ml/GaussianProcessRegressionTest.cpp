@@ -1765,6 +1765,14 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        MapLbfgsCurvatureSeedUsesTrainingGeometryHandle)
 {
+    gpr::InputParameters params;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+    params.use_training_geometry_handle.value = true;
+    params.max_iter.value = 1;
+    params.tolerance_func.value = 0.0;
+    params.tolerance_sol.value = 0.0;
+    this->initialize(params, conf_info);
+
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
 
@@ -1788,9 +1796,6 @@ TEST_F(GaussianProcessRegressionTest,
     this->setHssvdBackend(true);
     this->setHssvdObjectiveContractions(true);
     this->setHssvdDualLapackRrr(true);
-    this->scg_opt_settings.common.max_iter = 1;
-    this->scg_opt_settings.common.tolerance_func = 0.0;
-    this->scg_opt_settings.common.tolerance_sol = 0.0;
 
     const std::size_t curvature_geometry_before =
         this->directionalCurvatureGeometryApplyCallsForTesting();
