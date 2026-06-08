@@ -497,7 +497,8 @@ private:
                                              gpr::LBFGSInfo& trans_info);
 
     inline double calculateCurvature(const gpr::Coord& orient,
-                                     const gpr::Observation& approx_obs);
+                                     const gpr::Observation& approx_obs,
+                                     bool use_hssvd_analytic = false);
 
     inline void assignFinalResults(
         const gpr::Observation& middle_point,
