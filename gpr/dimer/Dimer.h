@@ -15,6 +15,7 @@
 
 #include <Eigen/Dense>
 #include <functional>
+#include <limits>
 
 #include "../../data_types/Coord.h"
 #include "../../structures/Structures.h"
@@ -86,7 +87,9 @@ public:
     void translate(const gpr::Coord& R, const gpr::Coord& orient,
                    const gpr::Coord& F, const double curv,
                    const gpr::TransitionParameters& param_trans,
-                   gpr::LBFGSInfo& transinfo, gpr::Coord& R_new);
+                   gpr::LBFGSInfo& transinfo, gpr::Coord& R_new,
+                   double initial_inverse_scale =
+                       std::numeric_limits<double>::quiet_NaN());
 
     /**
      * @brief Rotate dimer.
@@ -177,7 +180,8 @@ private:
      */
     void translateDimerForNegCurv(const gpr::Coord& orient, const gpr::Coord& F,
                                   const gpr::TransitionParameters& param_trans,
-                                  gpr::LBFGSInfo& transinfo, gpr::Coord& R);
+                                  gpr::LBFGSInfo& transinfo, gpr::Coord& R,
+                                  double initial_inverse_scale);
 
     /**
      * @brief Translate dimer for positive curvature.

@@ -314,6 +314,9 @@ public:
                         const gpr::Observation& approx_obs,
                         const double curvature, gpr::LBFGSInfo& trans_info,
                         gpr::Coord& R_new);
+    bool calculateHssvdTranslationInitialScale(
+        const gpr::Observation& middle_point, const gpr::Coord& orient,
+        const gpr::Observation& approx_obs, double& scale) const;
 
     // NOTE: public for eOn subproject access; make private when API stabilizes
     /**

@@ -104,13 +104,15 @@ double project_out_rot_trans_with_feedback(const gpr::Coord& R,
 void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
                       const gpr::Coord& F, const double curv,
                       const gpr::TransitionParameters& param_trans,
-                      gpr::LBFGSInfo& transinfo, gpr::Coord& R_new)
+                      gpr::LBFGSInfo& transinfo, gpr::Coord& R_new,
+                      const double initial_inverse_scale)
 {
     R_new.resize(0, 0);
     R_new = R;
 
     if (curv < 0.) {
-        translateDimerForNegCurv(orient, F, param_trans, transinfo, R_new);
+        translateDimerForNegCurv(orient, F, param_trans, transinfo, R_new,
+                                 initial_inverse_scale);
     } else {
         translateDimerForPosCurv(orient, F, param_trans, transinfo, R_new);
     }
@@ -119,7 +121,7 @@ void Dimer::translate(const gpr::Coord& R, const gpr::Coord& orient,
 void Dimer::translateDimerForNegCurv(
     const gpr::Coord& orient, const gpr::Coord& F,
     const gpr::TransitionParameters& param_trans, gpr::LBFGSInfo& transinfo,
-    gpr::Coord& R)
+    gpr::Coord& R, const double initial_inverse_scale)
 {
     gpr::Index_t m = transinfo.deltaOrient.cols();
     gpr::Coord F_trans;
@@ -132,7 +134,7 @@ void Dimer::translateDimerForNegCurv(
                                gpr::FieldMatrixd(F_trans - transinfo.F_old));
     }
 
-    lbfgs.execute(F_trans, transinfo, r_raw);
+    lbfgs.execute(F_trans, transinfo, initial_inverse_scale, r_raw);
     Eigen::VectorXd r_projected = r_raw;
     Eigen::VectorXd r_final;
 
