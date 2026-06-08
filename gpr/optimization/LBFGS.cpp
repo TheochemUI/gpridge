@@ -78,13 +78,6 @@ LBFGS::~LBFGS() { }
 void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
                     Eigen::VectorXd& rot_orient)
 {
-    execute(F, info, default_scaling, rot_orient);
-}
-
-void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
-                    const double initial_inverse_scale,
-                    Eigen::VectorXd& rot_orient)
-{
     // Adapt the LBFGSInfo row-major matrices to the deque kernel
     // signature. The dimer convention stores y_k = -deltaF.row(k)
     // (sign-flip because deltaF tracks the NEB-force change but the
@@ -93,18 +86,13 @@ void LBFGS::execute(const FieldMatrixd& F, const LBFGSInfo& info,
     std::deque<Eigen::VectorXd> s_hist;
     std::deque<Eigen::VectorXd> y_hist;
     std::deque<double> rho_hist;
-    const double fallback_scaling =
-        (initial_inverse_scale > 0.0 &&
-         std::isfinite(initial_inverse_scale))
-            ? initial_inverse_scale
-            : default_scaling;
-    double H0 = fallback_scaling;
+    double H0 = default_scaling;
     for (Index_t i = 0; i < m; ++i) {
         Eigen::VectorXd s = info.deltaOrient.row(i);
         Eigen::VectorXd y = -info.deltaF.row(i);
         const double sy = s.dot(y);
         if (!(sy > 0.0) || !std::isfinite(sy)) continue;
-        H0 = barzilaiBorweinInverseScale(s, y, fallback_scaling);
+        H0 = barzilaiBorweinInverseScale(s, y, default_scaling);
         s_hist.push_back(std::move(s));
         y_hist.push_back(std::move(y));
         rho_hist.push_back(1.0 / sy);
