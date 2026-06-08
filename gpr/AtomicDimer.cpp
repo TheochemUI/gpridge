@@ -1366,7 +1366,12 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         return out_sub.allFinite();
     };
 
-    const Eigen::Index davidson_cap = sub_dim;
+    const Eigen::Index davidson_cap =
+        std::min<Eigen::Index>(sub_dim,
+                               std::max<Eigen::Index>(
+                                   8, 2 * static_cast<Eigen::Index>(
+                                          std::ceil(std::sqrt(
+                                              static_cast<double>(sub_dim))))));
     const double orth_tol =
         std::sqrt(std::numeric_limits<double>::epsilon()) *
         std::sqrt(static_cast<double>(sub_dim));
