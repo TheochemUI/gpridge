@@ -104,6 +104,26 @@ public:
         EigenMatrix& J_phi, EigenMatrix& H_phi_direction);
 
     /**
+     * @brief Compute phi(x), d(phi)/d(x), and d^T d2(phi)/dx2 d.
+     *
+     * The scalar second-directional vector is the contraction needed for a
+     * Rayleigh quotient d^T H_mu d. It avoids materializing the full
+     * directional Hessian matrix when callers do not need a Cartesian
+     * Hessian-vector product.
+     *
+     * @param x (1 x 3*N_mov) coordinates.
+     * @param conf_info Atom configuration.
+     * @param direction (3*N_mov,) Cartesian direction.
+     * @param[out] phi (d_feat,) features.
+     * @param[out] J_phi (d_feat x 3*N_mov) Jacobian.
+     * @param[out] phi_directional_second (d_feat,) contracted curvature.
+     */
+    static void computeWithJacobianAndDirectionalSecond(
+        const Coord& x, const AtomsConfiguration& conf_info,
+        const Eigen::VectorXd& direction, Eigen::VectorXd& phi,
+        EigenMatrix& J_phi, Eigen::VectorXd& phi_directional_second);
+
+    /**
      * @brief Compute D_direction d(phi)/d(x) for a fixed descriptor point.
      *
      * H_phi_direction has the same shape as J_phi from computeWithJacobian.
@@ -118,6 +138,19 @@ public:
     static void computeDirectionalHessian(
         const Coord& x, const AtomsConfiguration& conf_info,
         const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction);
+
+    /**
+     * @brief Compute d^T d2(phi)/dx2 d for each descriptor feature.
+     *
+     * @param x (1 x 3*N_mov) coordinates.
+     * @param conf_info Atom configuration.
+     * @param direction (3*N_mov,) Cartesian direction.
+     * @param[out] phi_directional_second (d_feat,) contracted curvature.
+     */
+    static void computeDirectionalSecond(
+        const Coord& x, const AtomsConfiguration& conf_info,
+        const Eigen::VectorXd& direction,
+        Eigen::VectorXd& phi_directional_second);
 };
 
 }  // namespace gpr
