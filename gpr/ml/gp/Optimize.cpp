@@ -93,8 +93,9 @@ struct TrainingGeometryObjective {
 };
 
 #ifdef GPR_LINALG_SCALAPACK
-struct RootCanonicalMapObjective {
+struct CanonicalDistributedMapObjective {
     GaussianProcessRegression& gp;
+    const TrainingKernelGeometry& geometry;
 
     void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
                                    const EigenMatrix& x,
@@ -106,15 +107,21 @@ struct RootCanonicalMapObjective {
         st.initialize();
 
         double energy = std::numeric_limits<double>::quiet_NaN();
-        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(w.size());
-        if (st.is_root()) {
-            EnergyAndGradient local(energy, gradient);
-            gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
-            energy = local.energy;
-            if (local.gradient.size() == w.size() &&
-                local.gradient.allFinite()) {
-                gradient = local.gradient;
-            }
+        Eigen::VectorXd gradient(w.size());
+        EnergyAndGradient local(energy, gradient);
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, local);
+        } else {
+            gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                     local);
+        }
+        energy = local.energy;
+        if (local.gradient.size() == w.size()) {
+            gradient = local.gradient;
+        } else {
+            gradient.setZero();
         }
 
         MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
@@ -131,12 +138,16 @@ struct RootCanonicalMapObjective {
         auto& st = linalg::ScalapackState::instance();
         st.initialize();
 
-        double energy = std::numeric_limits<double>::quiet_NaN();
-        if (st.is_root()) {
+        double energy = 0.0;
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
             Eigen::VectorXd gradient;
             EnergyAndGradient local(energy, gradient);
-            gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, local);
             energy = local.energy;
+        } else {
+            energy = gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
         }
         MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
         return energy;
@@ -148,12 +159,42 @@ struct RootCanonicalMapObjective {
                                      const Eigen::VectorXd& y,
                                      Eigen::VectorXd& gradient)
     {
-        double energy = std::numeric_limits<double>::quiet_NaN();
-        EnergyAndGradient energy_and_gradient(energy, gradient);
-        evaluateEnergyAndGradient(w, x, x_ind, y, energy_and_gradient);
-        return std::isfinite(energy_and_gradient.energy) &&
-               energy_and_gradient.gradient.size() == w.size() &&
-               energy_and_gradient.gradient.allFinite();
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            return false;
+        }
+
+        auto& st = linalg::ScalapackState::instance();
+        st.initialize();
+        bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
+            w, geometry, x, x_ind, y, gradient);
+        int ok_int = ok ? 1 : 0;
+        if (!ok || gradient.size() != w.size()) {
+            gradient = Eigen::VectorXd::Zero(w.size());
+        }
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
+        MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
+                  MPI_DOUBLE, 0, st.world_comm());
+        return ok_int != 0 && gradient.allFinite();
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        auto& st = linalg::ScalapackState::instance();
+        st.initialize();
+        bool ok = gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                  curvature, &geometry);
+        int ok_int = ok ? 1 : 0;
+        if (!ok) {
+            curvature = std::numeric_limits<double>::quiet_NaN();
+        }
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
+        MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, st.world_comm());
+        return ok_int != 0 && std::isfinite(curvature);
     }
 };
 #endif
@@ -755,7 +796,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         if (hyperparameter_optimization_mode_ ==
                 HyperparameterOptimizationMode::MAP_LBFGS &&
             st.nprocs() > 1) {
-            RootCanonicalMapObjective root_objective{*this};
+            CanonicalDistributedMapObjective distributed_objective{
+                *this, training_geom};
             std::visit(
                 [&](auto& _popt) {
                     using OptType = std::decay_t<decltype(_popt)>;
@@ -764,9 +806,9 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                         _popt.optimize(
                             opt_R_matrix, opt_R_indices,
                             opt_energy_and_gradient, parameters_cf,
-                            &RootCanonicalMapObjective::
+                            &CanonicalDistributedMapObjective::
                                 evaluateEnergyAndGradient,
-                            root_objective, current_barrier_strength);
+                            distributed_objective, current_barrier_strength);
                         failedOptimizer = _popt.failedOptim;
                     }
                 },
