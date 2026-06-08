@@ -5,6 +5,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#ifdef GPR_LINALG_SLATE
+#include <dlfcn.h>
+#endif
 
 #include "../../../gpr/capi/gpr_optim_c.h"
 #include "../../../gpr/linalg/Backend.h"
@@ -69,6 +72,24 @@ TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
     EXPECT_EQ(gpr_backend_requires_mpi(), 0);
 #endif
 }
+
+#ifdef GPR_LINALG_SLATE
+TEST(ScalapackBackendTest, SlateCholeskyUsesSingleThreadNestedOpenBlas)
+{
+    using GetThreads = int (*)();
+    auto* symbol = dlsym(RTLD_DEFAULT, "openblas_get_num_threads");
+    if (symbol == nullptr) {
+        GTEST_SKIP() << "OpenBLAS thread control symbol unavailable";
+    }
+    auto get_threads = reinterpret_cast<GetThreads>(symbol);
+
+    gpr::EigenMatrix C = make_spd_3x3();
+    gpr::EigenMatrix L;
+    ASSERT_TRUE(gpr::linalg::cholesky(C, L));
+
+    EXPECT_EQ(get_threads(), 1);
+}
+#endif
 
 TEST(ScalapackBackendTest, CholeskyNonPD)
 {
