@@ -622,7 +622,6 @@ bool GaussianProcessRegression::evaluateGradientAfterEnergyFromGeometry(
     if (hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO) {
         return false;
     }
-    setParameters(w);
     gradient.resize(w.size());
     evaluateGradientWithGeometry(x, x_ind, y, gradient, &geom);
     return gradient.size() == w.size() && gradient.allFinite();
