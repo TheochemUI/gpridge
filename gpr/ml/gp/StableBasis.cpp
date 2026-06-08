@@ -53,6 +53,23 @@ Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
     return std::min(rank, chopped);
 }
 
+double psdEigenSingularCutoff(const Eigen::VectorXd& S, double cutoff,
+                              double sv_abs_tol)
+{
+    if (S.size() == 0 || !(sv_abs_tol > 0.0)) return cutoff;
+
+    const double n = static_cast<double>(S.size());
+    const double eps = std::numeric_limits<double>::epsilon();
+    const double neps = n * eps;
+    if (!(neps > 0.0) || neps >= 1.0) return cutoff;
+
+    const double gamma_n = neps / (1.0 - neps);
+    const double lambda_cutoff = cutoff * cutoff;
+    const double lambda_norm = S(0) * S(0);
+    const double lambda_guard = gamma_n * std::max(lambda_norm, lambda_cutoff);
+    return std::sqrt(lambda_cutoff + lambda_guard);
+}
+
 double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 {
     if (sym.rows() != sym.cols())
@@ -535,8 +552,10 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
         S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
     }
 
-    rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+    const double cutoff = psdEigenSingularCutoff(
+        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_abs_tol);
+    rank_ = static_cast<int>(
+        keptSingularRankWithChop(S, cutoff, sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -612,8 +631,10 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
     }
 
-    rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+    const double cutoff = psdEigenSingularCutoff(
+        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_abs_tol);
+    rank_ = static_cast<int>(
+        keptSingularRankWithChop(S, cutoff, sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
