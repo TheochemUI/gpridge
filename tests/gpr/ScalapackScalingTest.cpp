@@ -23,6 +23,7 @@
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../gpr/auxiliary/Distance.h"
 #include "../../gpr/ml/GaussianProcessRegression.h"
+#include "../../gpr/ml/MapLBFGS.h"
 #include "../../structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -178,6 +179,9 @@ public:
     using gpr::GaussianProcessRegression::calculatePotential;
     using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry;
+    using gpr::GaussianProcessRegression::evaluateEnergyFromGeometry;
+    using gpr::GaussianProcessRegression::
+        evaluateGradientAfterEnergyFromGeometry;
     using gpr::GaussianProcessRegression::evaluateDirectionalCurvature;
     using gpr::GaussianProcessRegression::evaluateGradient;
     using gpr::GaussianProcessRegression::prepareTrainingKernelGeometry;
@@ -202,6 +206,77 @@ public:
         return C.rows();
     }
 };
+
+#ifdef GPR_LINALG_SCALAPACK
+struct LocalMapLbfgsObjective {
+    ExposedGaussianProcessRegression& gp;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   gpr::EnergyAndGradient& result)
+    {
+        gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, result);
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y)
+    {
+        double energy = 0.0;
+        Eigen::VectorXd gradient;
+        gpr::EnergyAndGradient result(energy, gradient);
+        gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, result);
+        return result.energy;
+    }
+
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const gpr::EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        double energy = 0.0;
+        gpr::EnergyAndGradient result(energy, gradient);
+        gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, result);
+        return std::isfinite(result.energy) && gradient.size() == w.size() &&
+               gradient.allFinite();
+    }
+};
+
+struct GeometryMapLbfgsObjective {
+    ExposedGaussianProcessRegression& gp;
+    const gpr::TrainingKernelGeometry& geometry;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   gpr::EnergyAndGradient& result)
+    {
+        gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                 result);
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const gpr::EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y)
+    {
+        return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+    }
+
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const gpr::EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        return gp.evaluateGradientAfterEnergyFromGeometry(w, geometry, x,
+                                                          x_ind, y, gradient);
+    }
+};
+#endif
 
 TEST_F(ScalapackScalingTest,
        LaplaceTrainingGeometryMatchesDirectTrainingCovariance)
@@ -1134,6 +1209,114 @@ TEST_F(ScalapackScalingTest,
         << "grad_max_abs=" << grad_max_abs
         << "\ndistributed=" << distributed.gradient.transpose()
         << "\nlocal=" << local.gradient.transpose();
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
+       MapLbfgsDistributedOptimizationMatchesLocalSerialReference)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(readEnvInt("GPR_SCALAPACK_MAP_LBFGS_NOBS", 23),
+                 readEnvInt("GPR_SCALAPACK_MAP_LBFGS_NATOMS", 14));
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+    params.max_iter.value = 12;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression local_model;
+    local_model.initialize(params, cfg_);
+    local_model.setDisableOutputNormalization(true);
+    local_model.setHssvdBackend(true);
+    local_model.setHssvdDualLapackRrr(true);
+    local_model.setHyperparameters(obs_, cfg_);
+
+    ExposedGaussianProcessRegression distributed_model;
+    distributed_model.initialize(params, cfg_);
+    distributed_model.setDisableOutputNormalization(true);
+    distributed_model.setHssvdBackend(true);
+    distributed_model.setHssvdDualLapackRrr(true);
+    distributed_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+
+    gpr::TrainingKernelGeometry geometry;
+    ASSERT_TRUE(
+        distributed_model.prepareTrainingKernelGeometry(x, x_ind, geometry));
+
+    Eigen::VectorXd local_w =
+        local_model.getSexpAtCovarianceFunction().combineParameters();
+    Eigen::VectorXd distributed_w =
+        distributed_model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_TRUE(local_w.isApprox(distributed_w, 1e-15));
+
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = params.max_iter.value;
+    settings.common.report_level = params.report_level.value;
+    settings.common.tolerance_func = params.tolerance_func.value;
+    settings.common.tolerance_sol = params.tolerance_sol.value;
+    settings.lambda_limit = params.lambda_limit.value;
+    settings.lambda = params.lambda.value;
+    settings.use_tail_lower_barrier = false;
+    settings.tail_lower_barrier = -std::numeric_limits<double>::infinity();
+
+    LocalMapLbfgsObjective local_objective{local_model};
+    funcmin::MapLBFGS local_optimizer;
+    local_optimizer.setAlgorithmSettings(settings);
+    local_optimizer.optimize(
+        x, x_ind, y, local_w,
+        &LocalMapLbfgsObjective::evaluateEnergyAndGradient, local_objective,
+        /*current barrier strength*/ 0.0);
+
+    GeometryMapLbfgsObjective distributed_objective{distributed_model,
+                                                    geometry};
+    funcmin::MapLBFGS distributed_optimizer;
+    distributed_optimizer.setAlgorithmSettings(settings);
+    distributed_optimizer.optimize(
+        x, x_ind, y, distributed_w,
+        &GeometryMapLbfgsObjective::evaluateEnergyAndGradient,
+        distributed_objective, /*current barrier strength*/ 0.0);
+
+    ASSERT_FALSE(local_optimizer.failedOptim);
+    ASSERT_FALSE(distributed_optimizer.failedOptim);
+    ASSERT_EQ(distributed_w.size(), local_w.size());
+
+    const Eigen::VectorXd diff = distributed_w - local_w;
+    EXPECT_TRUE(distributed_w.isApprox(local_w, 1e-10))
+        << "max |theta diff| = " << diff.cwiseAbs().maxCoeff()
+        << "\ndistributed = " << distributed_w.transpose()
+        << "\nlocal = " << local_w.transpose();
 #endif
 }
 
