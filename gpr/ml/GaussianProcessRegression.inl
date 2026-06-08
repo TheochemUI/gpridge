@@ -1650,7 +1650,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
     return true;
 }
 
-inline void GaussianProcessRegression::setJitterSigma2(const Index_t value)
+inline void GaussianProcessRegression::setJitterSigma2(double value)
 {
     jitter_sigma2 = value;
     ++laplace_model_revision_;
