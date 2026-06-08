@@ -1019,10 +1019,12 @@ private:
     // IMSPE stencil says an EMD-near row still reduces posterior
     // uncertainty by more than the observation-noise floor.
     bool appendObservationIfInformative(const gpr::Observation& obs);
+    bool coalesceObservationIntoNearestEmdRepresentative(
+        const gpr::Observation& obs);
     // Append an accurate midpoint witness only when its true force is
-    // terminal. A nonterminal witness preserves the EMD/IMSPE rejection
-    // state because it cannot certify convergence and cannot add an
-    // informative training row by bypassing duplicate admission.
+    // terminal. A nonterminal EMD-near witness updates the nearest
+    // dictionary representative in place, so the GP sees the certificate
+    // residual without adding a rank-poor row.
     void appendConvergenceCertificateObservation(const gpr::Observation& obs);
 
     [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept

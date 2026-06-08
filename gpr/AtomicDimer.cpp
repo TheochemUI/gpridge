@@ -1998,6 +1998,43 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     return true;
 }
 
+bool AtomicDimer::coalesceObservationIntoNearestEmdRepresentative(
+    const gpr::Observation& obs)
+{
+    if (all_obs.R.rows() == 0 || obs.R.rows() != 1 ||
+        obs.R.cols() != all_obs.R.cols() || obs.G.rows() != 1 ||
+        obs.G.cols() != all_obs.G.cols() || obs.E.rows() != 1 ||
+        obs.E.cols() != all_obs.E.cols())
+        return false;
+
+    aux::Distance distance;
+    gpr::FieldMatrixd dist;
+    distance.dist_emd(obs.R, all_obs.R, atoms_config, dist);
+    if (dist.size() == 0) return false;
+
+    Eigen::Index min_row = 0;
+    Eigen::Index min_col = 0;
+    const double min_emd = dist.minCoeff(&min_row, &min_col);
+    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_ ||
+        min_emd <= exactEmdDuplicateThreshold(obs.R))
+        return false;
+
+    const Eigen::Index nearest_row =
+        (dist.cols() == all_obs.R.rows()) ? min_col : min_row;
+    if (nearest_row < 0 || nearest_row >= all_obs.R.rows()) return false;
+
+    all_obs.R.row(nearest_row) = obs.R.row(0);
+    all_obs.E.row(nearest_row) = obs.E.row(0);
+    all_obs.G.row(nearest_row) = obs.G.row(0);
+    markObservedDataChanged();
+    recordImspeQueryHistory(obs.R);
+    consecutive_degenerate_probes_ = 0;
+    log_man << "EMD admission: coalesced near-duplicate observation into "
+               "nearest representative (min EMD "
+            << min_emd << " < " << emd_dedup_threshold_ << ").\n";
+    return true;
+}
+
 void AtomicDimer::appendConvergenceCertificateObservation(
     const gpr::Observation& obs)
 {
@@ -2005,6 +2042,7 @@ void AtomicDimer::appendConvergenceCertificateObservation(
     const double certificate_force = forceNormForConvergence(obs);
     if (!(std::isfinite(certificate_force) &&
           certificate_force < stop_citeria_dimer.force)) {
+        if (coalesceObservationIntoNearestEmdRepresentative(obs)) return;
         log_man << "Final convergence certificate: true midpoint witness is "
                    "nonterminal; preserving EMD/IMSPE admission state.\n";
         return;
