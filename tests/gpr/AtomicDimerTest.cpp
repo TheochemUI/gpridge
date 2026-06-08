@@ -1380,6 +1380,8 @@ TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
     gpr::Observation middle_point;
     appendHarmonicBondObservation(middle_point, 3.5);
     const gpr::Coord initial_R = middle_point.R;
+    middle_point.G.setConstant(123.0);
+    const gpr::Coord stale_gradient = middle_point.G;
 
     gpr::Coord orient(1, 6);
     orient.setZero();
@@ -1408,6 +1410,9 @@ TEST_F(AtomicDimerTest, SurrogateConvergenceDoesNotAcceptDimerBeforeOracleForce)
     ASSERT_EQ(orient_previous.rows(), initial_orient.rows());
     ASSERT_EQ(orient_previous.cols(), initial_orient.cols());
     EXPECT_TRUE(R_previous.isApprox(initial_R, 1e-12));
+    EXPECT_FALSE(middle_point.G.isApprox(stale_gradient, 1e-12));
+    EXPECT_TRUE(middle_point.G.allFinite());
+    EXPECT_LT(middle_point.G.cwiseAbs().maxCoeff(), 123.0);
     EXPECT_TRUE(orient_previous.isApprox(initial_orient, 1e-12));
 }
 
