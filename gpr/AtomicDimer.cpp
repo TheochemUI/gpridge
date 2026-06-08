@@ -2041,6 +2041,16 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         exact_score > sigma_n2;
 
     if (!exact_informative) {
+        const double candidate_force = forceNormForConvergence(obs);
+        const double best_force = bestObservedForceNorm();
+        if (!exact_degenerate && std::isfinite(candidate_force) &&
+            candidate_force < best_force &&
+            coalesceObservationIntoNearestEmdRepresentative(obs)) {
+            log_man << "EMD admission: kept new best force candidate (force "
+                    << candidate_force << " < " << best_force
+                    << ") by updating the nearest representative.\n";
+            return true;
+        }
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
         recordImspeQueryHistory(obs.R);
