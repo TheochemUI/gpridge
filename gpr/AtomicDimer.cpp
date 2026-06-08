@@ -1383,10 +1383,20 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
         const double right_angle = 0.5 * std::acos(-1.0);
         const double projected_rms_scale =
             std::sqrt(static_cast<double>(std::max<Eigen::Index>(sub_dim, 1)));
+        double mode_angle_budget =
+            stop_citeria_gpr.angle_rotation / projected_rms_scale;
+        if (max_iter_relax_rot.inner > 0) {
+            const double rotation_iterations =
+                static_cast<double>(max_iter_relax_rot.inner);
+            // The finite-dimer rotation estimator is omega = atan(ratio) / 2;
+            // reserve that half-angle budget across configured rotations.
+            mode_angle_budget =
+                std::min(stop_citeria_gpr.angle_rotation,
+                         2.0 * stop_citeria_gpr.angle_rotation /
+                             rotation_iterations);
+        }
         eigenvector_angle_tol =
-            std::sin(std::min(stop_citeria_gpr.angle_rotation /
-                                  projected_rms_scale,
-                              right_angle));
+            std::sin(std::min(mode_angle_budget, right_angle));
     }
 
     std::vector<Eigen::VectorXd> V;
