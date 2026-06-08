@@ -400,26 +400,25 @@ void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
                               const gpr::AtomsConfiguration& atoms_config,
                               gpr::Coord& coord_atom_new)
 {
-    gpr::Index_t counter = 0;
-    Eigen::Index num_atoms = atoms_config.is_frozen.size();
+    const Eigen::Index num_atoms = atoms_config.is_frozen.size();
+    const Eigen::Index num_images = unfreezed_atoms.rows();
 
-    // PERF: Full copy of positions is needed to get frozen-atom coordinates
-    // into coord_atom_new; moving-atom entries are overwritten below.
-    // Could be optimized to only copy frozen-atom entries if coord_atom_new
-    // is already sized (the moving entries are about to be overwritten anyway).
-    coord_atom_new = atoms_config.positions;
+    coord_atom_new.resize(num_images, atoms_config.positions.cols());
+    for (Eigen::Index row = 0; row < num_images; ++row) {
+        const Eigen::Index source_row =
+            atoms_config.positions.rows() == num_images ? row : 0;
+        coord_atom_new.row(row) = atoms_config.positions.row(source_row);
 
-    // Note, in the MATLAB version `conf_atom` and `coord_atom_old` are stored
-    // in a single matrix with 4 columns
-    for (Eigen::Index n = 0; n < num_atoms; ++n) {
-        if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) {
-            *(coord_atom_new.data() + 3 * n) =
-                *(unfreezed_atoms.data() + 3 * counter);
-            *(coord_atom_new.data() + 3 * n + 1) =
-                *(unfreezed_atoms.data() + 3 * counter + 1);
-            *(coord_atom_new.data() + 3 * n + 2) =
-                *(unfreezed_atoms.data() + 3 * counter + 2);
-            ++counter;
+        gpr::Index_t counter = 0;
+        for (Eigen::Index n = 0; n < num_atoms; ++n) {
+            if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) {
+                gpr::coord::set(
+                    coord_atom_new, static_cast<gpr::Index_t>(row),
+                    static_cast<gpr::Index_t>(n),
+                    gpr::coord::at(unfreezed_atoms,
+                                   static_cast<gpr::Index_t>(row), counter));
+                ++counter;
+            }
         }
     }
 }
@@ -528,7 +527,9 @@ void ProblemSetUp::calculateGeneralPotential(
     box[8] = cell_dimensions[2](2);
 
     middle_point.E.resize(num_im, 1);
+    middle_point.E.setZero();
     middle_point.G.resize(num_im, dim);
+    middle_point.G.setZero();
 
     updateConf(middle_point.R, atoms_config, coord_atom_new);
 
@@ -547,22 +548,27 @@ void ProblemSetUp::calculateGeneralPotential(
     }
 #endif
 
-    // Single-image fast path: rank 0 computes, broadcasts. Multi-image
-    // partition-then-Allreduce path below only earns its keep when
-    // num_im > 1, which the dimer call sites never produce. Keeping the
-    // collective Allreduce-with-zeros for num_im == 1 added ~1 ms of
-    // wait time per outer iteration on np=4 with no compute amortisation
-    // (only rank 0 had work; other ranks zero-filled and waited).
+    // For fewer images than ranks, rank 0 evaluates the compact batch and
+    // broadcasts a packed [E, G...] payload. Image-wise partitioning only
+    // amortizes collectives when each rank owns work.
     const bool partition_images =
         nprocs > 1 && static_cast<int>(num_im) >= nprocs;
 
     if (!partition_images) {
+        const Eigen::Index payload_cols = dim + 1;
+        std::vector<double> payload;
+#ifdef GPR_HAVE_MPI
+        if (mpi_up && nprocs > 1)
+            payload.assign(static_cast<std::size_t>(num_im * payload_cols),
+                           0.0);
+#endif
+        gpr::Index_t completed_calls = 0;
         if (rank == 0) {
             for (Eigen::Index n = 0; n < num_im; ++n) {
                 general_potential.force(
-                    num_atoms, coord_atom_new.data(),
-                    atoms_config.atomicNrs.data(), G_local.data(), &E_local,
-                    nullptr /*variance*/, box);
+                    num_atoms, coord_atom_new.row(n).data(),
+                    atoms_config.atomicNrs.data(), G_local.row(n).data(),
+                    &E_local, nullptr /*variance*/, box);
 
                 middle_point.E(n, 0) = E_local;
 
@@ -577,31 +583,47 @@ void ProblemSetUp::calculateGeneralPotential(
                 }
                 middle_point.G.row(n) *= -1.;
 
-                ++num_of_calls;
+                if (!payload.empty()) {
+                    const Eigen::Index base = n * payload_cols;
+                    payload[static_cast<std::size_t>(base)] = E_local;
+                    std::copy(middle_point.G.row(n).data(),
+                              middle_point.G.row(n).data() + dim,
+                              payload.data() + base + 1);
+                }
+                ++completed_calls;
             }
         }
 #ifdef GPR_HAVE_MPI
         if (mpi_up && nprocs > 1) {
-            MPI_Bcast(middle_point.E.data(), static_cast<int>(num_im),
-                      MPI_DOUBLE, 0, gpr::linalg::ScalapackState::instance().world_comm());
-            MPI_Bcast(middle_point.G.data(),
-                      static_cast<int>(num_im * dim), MPI_DOUBLE, 0,
+            MPI_Bcast(payload.data(), static_cast<int>(payload.size()),
+                      MPI_DOUBLE, 0,
                       gpr::linalg::ScalapackState::instance().world_comm());
-            // Keep num_of_calls consistent across ranks. Bcast is enough
-            // (rank 0 owns the truth) and avoids the SUM datatype dance.
-            MPI_Bcast(&num_of_calls, 1, MPI_UINT32_T, 0, gpr::linalg::ScalapackState::instance().world_comm());
+            if (rank != 0) {
+                for (Eigen::Index n = 0; n < num_im; ++n) {
+                    const Eigen::Index base = n * payload_cols;
+                    middle_point.E(n, 0) =
+                        payload[static_cast<std::size_t>(base)];
+                    std::copy(payload.data() + base + 1,
+                              payload.data() + base + 1 + dim,
+                              middle_point.G.row(n).data());
+                }
+            }
+            completed_calls = static_cast<gpr::Index_t>(num_im);
         }
 #endif
+        num_of_calls += completed_calls;
         return;
     }
 
     // num_im >= nprocs: image-wise partition is worth the collective overhead.
+    gpr::Index_t local_new_calls = 0;
     for (Eigen::Index n = 0; n < num_im; ++n) {
         if (n % nprocs != rank) continue;
 
-        general_potential.force(num_atoms, coord_atom_new.data(),
-                                atoms_config.atomicNrs.data(), G_local.data(),
-                                &E_local, nullptr /*variance*/, box);
+        general_potential.force(num_atoms, coord_atom_new.row(n).data(),
+                                atoms_config.atomicNrs.data(),
+                                G_local.row(n).data(), &E_local,
+                                nullptr /*variance*/, box);
 
         middle_point.E(n, 0) = E_local;
 
@@ -616,7 +638,7 @@ void ProblemSetUp::calculateGeneralPotential(
         }
         middle_point.G.row(n) *= -1.;
 
-        ++num_of_calls;
+        ++local_new_calls;
     }
 
 #ifdef GPR_HAVE_MPI
@@ -640,12 +662,16 @@ void ProblemSetUp::calculateGeneralPotential(
                       static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
                       gpr::linalg::ScalapackState::instance().world_comm());
 
-        gpr::Index_t local_calls = num_of_calls;
-        gpr::Index_t total_calls = 0;
-        MPI_Allreduce(&local_calls, &total_calls, 1, MPI_UINT32_T, MPI_SUM,
+        gpr::Index_t total_new_calls = 0;
+        MPI_Allreduce(&local_new_calls, &total_new_calls, 1, MPI_UINT32_T,
+                      MPI_SUM,
                       gpr::linalg::ScalapackState::instance().world_comm());
-        num_of_calls = total_calls;
+        num_of_calls += total_new_calls;
+    } else {
+        num_of_calls += local_new_calls;
     }
+#else
+    num_of_calls += local_new_calls;
 #endif
 }
 
