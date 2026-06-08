@@ -867,6 +867,23 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
     return true;
 }
 
+bool GaussianProcessRegression::calculateMeanDirectionalCurvatureHssvd(
+    const Coord& R, const Eigen::VectorXd& direction, double& curvature) const
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+    if (hssvd_dual_kernel_)
+        return calculateMeanDirectionalCurvatureHssvdDual(R, direction,
+                                                          curvature);
+
+    Eigen::VectorXd hessian_vector;
+    if (!calculateMeanHessianVectorHssvd(R, direction, hessian_vector) ||
+        hessian_vector.size() != direction.size() ||
+        !hessian_vector.allFinite())
+        return false;
+    curvature = direction.dot(hessian_vector);
+    return std::isfinite(curvature);
+}
+
 std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     const Coord& R, const int active_set_size) const
 {
@@ -1274,6 +1291,61 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
     return hessian_vector.allFinite();
 }
 
+bool GaussianProcessRegression::applyMeanDirectionalCurvatureHssvd(
+    const PreparedHssvdHessianVector& prepared,
+    const Eigen::VectorXd& direction, double& curvature) const
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+    if (!prepared.valid || prepared.R.rows() != 1 ||
+        direction.size() != prepared.R.cols() ||
+        prepared.Jtil.cols() != direction.size() ||
+        prepared.desc_grad.size() != prepared.Jtil.rows() ||
+        prepared.residuals.cols() != prepared.Jtil.rows() ||
+        prepared.energy_kernel_weights.size() != prepared.residuals.rows() ||
+        prepared.force_jacobian_weights.rows() != prepared.residuals.rows() ||
+        prepared.force_jacobian_weights.cols() != prepared.Jtil.rows() ||
+        prepared.force_kernel_weights.size() != prepared.residuals.rows() ||
+        prepared.force_residual_dots.size() != prepared.residuals.rows() ||
+        prepared.length_scales.size() != prepared.Jtil.rows())
+        return false;
+
+    Eigen::VectorXd HJ_direction_dot;
+    InverseDistanceDescriptor::computeDirectionalSecondDerivative(
+        prepared.R.row(0), atoms_config, direction, HJ_direction_dot);
+    if (HJ_direction_dot.size() != prepared.Jtil.rows())
+        return false;
+    for (Eigen::Index k = 0; k < HJ_direction_dot.rows(); ++k)
+        HJ_direction_dot(k) /= prepared.length_scales(k);
+
+    const Eigen::VectorXd vq = prepared.Jtil * direction;
+    Eigen::VectorXd desc_hv =
+        -2.0 * prepared.energy_kernel_weight_sum * vq;
+    const Eigen::VectorXd rv = prepared.residuals * vq;
+    desc_hv.noalias() +=
+        4.0 * prepared.residuals.transpose() *
+        (prepared.energy_kernel_weights.array() * rv.array()).matrix();
+
+    const Eigen::VectorXd gv = prepared.force_jacobian_weights * vq;
+    const Eigen::VectorXd force_g_coeff =
+        (-4.0 * prepared.force_kernel_weights.array() * rv.array()).matrix();
+    const Eigen::VectorXd force_r_coeff =
+        (-4.0 * prepared.force_kernel_weights.array() * gv.array() +
+         8.0 * prepared.force_kernel_weights.array() *
+             prepared.force_residual_dots.array() * rv.array())
+            .matrix();
+    desc_hv.noalias() +=
+        prepared.force_jacobian_weights.transpose() * force_g_coeff;
+    desc_hv.noalias() += prepared.residuals.transpose() * force_r_coeff;
+    desc_hv.noalias() +=
+        -4.0 * prepared.force_kernel_residual_dot_sum * vq;
+
+    curvature =
+        (vq.dot(desc_hv) +
+         HJ_direction_dot.dot(prepared.desc_grad.transpose())) *
+        prepared.y_scale;
+    return std::isfinite(curvature);
+}
+
 bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
@@ -1358,6 +1430,93 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
         HJtil.transpose() * desc_grad.transpose();
     hessian_vector *= y_scale_;
     return hessian_vector.allFinite();
+}
+
+bool GaussianProcessRegression::calculateMeanDirectionalCurvatureHssvdDual(
+    const Coord& R, const Eigen::VectorXd& direction, double& curvature) const
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ ||
+        !hssvd_dual_kernel_ || hssvd_dual_predict_weights_.size() == 0 ||
+        hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
+        direction.size() != R.cols() || sexpat_cov_func == nullptr)
+        return false;
+
+    const Eigen::Index ntrain = hssvd_train_qtil_.rows();
+    const Eigen::Index dfeat = hssvd_l_feat_.size();
+    const Eigen::Index dof = R.cols();
+    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1))
+        return false;
+
+    Coord xr = R.row(0);
+    Eigen::VectorXd q;
+    EigenMatrix J;
+    Eigen::VectorXd HJ_direction_dot;
+    InverseDistanceDescriptor::
+        computeWithJacobianAndDirectionalSecondDerivative(
+            xr, atoms_config, direction, q, J, HJ_direction_dot);
+    if (q.size() != dfeat || J.rows() != dfeat ||
+        HJ_direction_dot.size() != dfeat)
+        return false;
+
+    Eigen::RowVectorXd qtil(dfeat);
+    Eigen::MatrixXd Jtil = J;
+    Eigen::VectorXd HJtil_direction_dot = HJ_direction_dot;
+    for (Eigen::Index k = 0; k < dfeat; ++k) {
+        qtil(k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
+        Jtil.row(k) /= hssvd_l_feat_(k);
+        HJtil_direction_dot(k) /= hssvd_l_feat_(k);
+    }
+    const Eigen::RowVectorXd vq = (Jtil * direction).transpose();
+
+    const double magn = sexpat_cov_func->getMagnSigma2();
+    Eigen::RowVectorXd desc_grad = Eigen::RowVectorXd::Zero(dfeat);
+    Eigen::RowVectorXd desc_hv = Eigen::RowVectorXd::Zero(dfeat);
+    const bool have_force_weight_cache =
+        hssvd_dual_force_jacobian_weights_.rows() == ntrain &&
+        hssvd_dual_force_jacobian_weights_.cols() == dfeat;
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::RowVectorXd r = qtil - hssvd_train_qtil_.row(i);
+        const double k = magn * std::exp(-r.squaredNorm());
+        const double rv = r.dot(vq);
+        const double wE = hssvd_dual_predict_weights_(i);
+        desc_grad += wE * (-2.0 * r * k);
+        desc_hv += wE * (-2.0 * vq + 4.0 * rv * r) * k;
+
+        const Eigen::MatrixXd& Ji =
+            hssvd_train_jtil_[static_cast<std::size_t>(i)];
+        if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
+        if (have_force_weight_cache) {
+            const Eigen::RowVectorXd gi =
+                hssvd_dual_force_jacobian_weights_.row(i);
+            const double rg = r.dot(gi);
+            const double vg = gi.dot(vq);
+            desc_grad += (2.0 * gi - 4.0 * rg * r) * k;
+            desc_hv +=
+                (-4.0 * rv * gi - 4.0 * vg * r - 4.0 * rg * vq +
+                 8.0 * rg * rv * r) *
+                k;
+        } else {
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                const double wG =
+                    hssvd_dual_predict_weights_(ntrain + c * ntrain + i);
+                const Eigen::RowVectorXd jc = Ji.col(c).transpose();
+                const double a = r.dot(jc);
+                const double jv = jc.dot(vq);
+                desc_grad += wG * (2.0 * jc * k - 4.0 * a * r * k);
+                desc_hv += wG *
+                           (-4.0 * rv * jc - 4.0 * jv * r - 4.0 * a * vq +
+                            8.0 * a * rv * r) *
+                           k;
+            }
+        }
+    }
+
+    curvature =
+        (vq.dot(desc_hv) +
+         HJtil_direction_dot.dot(desc_grad.transpose())) *
+        y_scale_;
+    return std::isfinite(curvature);
 }
 
 void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
