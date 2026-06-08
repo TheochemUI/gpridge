@@ -1452,8 +1452,7 @@ TEST_F(GaussianProcessRegressionTest,
                                                 this->x1_ind, inputs.y, hssvd);
 
     ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
-    EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
-    EXPECT_LE(this->hssvdObjectiveRankForTesting(), inputs.y.size());
+    EXPECT_EQ(this->hssvdObjectiveRankForTesting(), inputs.y.size());
     EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
     EXPECT_EQ(this->hssvdObjectiveTraceInvNoiseForTesting(), 0.0);
     EXPECT_TRUE(this->hssvdObjectiveUsesDirectInverseForTesting());
