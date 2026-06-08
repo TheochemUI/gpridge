@@ -401,11 +401,23 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
             kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
             /*sv_rtol=*/1e-13, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
         hssvd_dual_driver = "randomized";
-    } else if (hssvd_dual_lapack_rrr_ &&
-               hssvd_basis_.factorizeKernelLapackRrr(
-                   kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
-                   hssvd_dual_chop_tol_)) {
-        ++hssvd_full_factorizations_for_testing_;
+    } else if (hssvd_dual_lapack_rrr_ && ([&] {
+                   bool local_factorized = true;
+#ifdef GPR_LINALG_SCALAPACK
+                   const bool ok =
+                       hssvd_basis_.factorizeKernelLapackRrrRootBroadcast(
+                           kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                           hssvd_dual_chop_tol_, /*allow_value_range=*/false,
+                           &local_factorized);
+#else
+                   const bool ok = hssvd_basis_.factorizeKernelLapackRrr(
+                       kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                       hssvd_dual_chop_tol_);
+#endif
+                   if (ok && local_factorized)
+                       ++hssvd_full_factorizations_for_testing_;
+                   return ok;
+               })()) {
         hssvd_dual_driver =
             hssvd_basis_.usedLapackRrrValueRange() ? "lapack_rrr_range"
                                                    : "lapack_rrr";

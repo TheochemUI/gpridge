@@ -73,6 +73,57 @@ double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
                           std::numeric_limits<double>::infinity());
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+bool bcastMatrixXd(Eigen::MatrixXd& matrix, int root, MPI_Comm comm)
+{
+    long long shape[2] = {static_cast<long long>(matrix.rows()),
+                          static_cast<long long>(matrix.cols())};
+    MPI_Bcast(shape, 2, MPI_LONG_LONG, root, comm);
+    if (shape[0] < 0 || shape[1] < 0) return false;
+    const Eigen::Index rows = static_cast<Eigen::Index>(shape[0]);
+    const Eigen::Index cols = static_cast<Eigen::Index>(shape[1]);
+    if (matrix.rows() != rows || matrix.cols() != cols)
+        matrix.resize(rows, cols);
+    const Eigen::Index count = rows * cols;
+    if (count > std::numeric_limits<int>::max()) return false;
+    if (count > 0)
+        MPI_Bcast(matrix.data(), static_cast<int>(count), MPI_DOUBLE, root,
+                  comm);
+    return true;
+}
+
+bool bcastVectorXd(Eigen::VectorXd& vector, int root, MPI_Comm comm)
+{
+    long long size = static_cast<long long>(vector.size());
+    MPI_Bcast(&size, 1, MPI_LONG_LONG, root, comm);
+    if (size < 0) return false;
+    if (vector.size() != static_cast<Eigen::Index>(size))
+        vector.resize(static_cast<Eigen::Index>(size));
+    if (size > std::numeric_limits<int>::max()) return false;
+    if (size > 0)
+        MPI_Bcast(vector.data(), static_cast<int>(size), MPI_DOUBLE, root,
+                  comm);
+    return true;
+}
+
+bool bcastMatrixXi(Eigen::MatrixXi& matrix, int root, MPI_Comm comm)
+{
+    long long shape[2] = {static_cast<long long>(matrix.rows()),
+                          static_cast<long long>(matrix.cols())};
+    MPI_Bcast(shape, 2, MPI_LONG_LONG, root, comm);
+    if (shape[0] < 0 || shape[1] < 0) return false;
+    const Eigen::Index rows = static_cast<Eigen::Index>(shape[0]);
+    const Eigen::Index cols = static_cast<Eigen::Index>(shape[1]);
+    if (matrix.rows() != rows || matrix.cols() != cols)
+        matrix.resize(rows, cols);
+    const Eigen::Index count = rows * cols;
+    if (count > std::numeric_limits<int>::max()) return false;
+    if (count > 0)
+        MPI_Bcast(matrix.data(), static_cast<int>(count), MPI_INT, root, comm);
+    return true;
+}
+#endif
+
 class LapackRrrLib {
 public:
     using dsyevr_t = void (*)(const char*, const char*, const char*, const int*,
@@ -624,6 +675,71 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
     return true;
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+bool StableBasisND::factorizeKernelLapackRrrRootBroadcast(
+    const Eigen::MatrixXd& kernel, double sv_rtol, double sv_abs_tol,
+    double sv_chop_tol, bool allow_value_range, bool* local_factorized)
+{
+    auto& st = linalg::ScalapackState::instance();
+    st.initialize();
+    if (local_factorized != nullptr) *local_factorized = false;
+    if (st.nprocs() <= 1) {
+        const bool ok = factorizeKernelLapackRrr(
+            kernel, sv_rtol, sv_abs_tol, sv_chop_tol, allow_value_range);
+        if (local_factorized != nullptr) *local_factorized = ok;
+        return ok;
+    }
+
+    constexpr int root = 0;
+    int ok = 0;
+    if (st.is_root()) {
+        ok = factorizeKernelLapackRrr(kernel, sv_rtol, sv_abs_tol,
+                                      sv_chop_tol, allow_value_range)
+                 ? 1
+                 : 0;
+        if (local_factorized != nullptr) *local_factorized = ok != 0;
+    }
+    MPI_Bcast(&ok, 1, MPI_INT, root, st.world_comm());
+    if (ok == 0) return false;
+
+    long long state_i[7] = {static_cast<long long>(dim_),
+                            static_cast<long long>(M_),
+                            static_cast<long long>(max_degree_),
+                            static_cast<long long>(rank_),
+                            gradient_enhanced_ ? 1LL : 0LL,
+                            static_cast<long long>(affine_full_dim_),
+                            lapack_rrr_value_range_used_ ? 1LL : 0LL};
+    double state_d[3] = {alpha_, overall_scale_, condition_number_};
+    MPI_Bcast(state_i, 7, MPI_LONG_LONG, root, st.world_comm());
+    MPI_Bcast(state_d, 3, MPI_DOUBLE, root, st.world_comm());
+
+    if (!st.is_root()) {
+        dim_ = static_cast<int>(state_i[0]);
+        M_ = static_cast<int>(state_i[1]);
+        max_degree_ = static_cast<int>(state_i[2]);
+        rank_ = static_cast<int>(state_i[3]);
+        gradient_enhanced_ = state_i[4] != 0;
+        affine_full_dim_ = static_cast<Eigen::Index>(state_i[5]);
+        lapack_rrr_value_range_used_ = state_i[6] != 0;
+        alpha_ = state_d[0];
+        overall_scale_ = state_d[1];
+        condition_number_ = state_d[2];
+    }
+
+    const bool arrays_ok =
+        bcastVectorXd(eps_, root, st.world_comm()) &&
+        bcastVectorXd(beta_, root, st.world_comm()) &&
+        bcastVectorXd(delta2_, root, st.world_comm()) &&
+        bcastMatrixXi(midx_, root, st.world_comm()) &&
+        bcastVectorXd(sqrt_lam_, root, st.world_comm()) &&
+        bcastMatrixXd(W_, root, st.world_comm()) &&
+        bcastMatrixXd(Psi_, root, st.world_comm()) &&
+        bcastVectorXd(Sr_, root, st.world_comm()) &&
+        bcastMatrixXd(A_train_, root, st.world_comm());
+    return arrays_ok;
+}
+#endif
 
 void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
                                               int sketch_size, int n_power_iter,

@@ -887,6 +887,7 @@ TEST_F(ScalapackScalingTest,
     gpr_model.setHyperparameters(obs_, cfg_);
 
     gpr_model.resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+    gpr_model.resetHssvdFactorizationCountersForTesting();
     gpr_model.updateModelWithFullData(obs_);
 
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
@@ -895,6 +896,19 @@ TEST_F(ScalapackScalingTest,
               std::size_t{1});
     EXPECT_GT(gpr_model.hssvdBasisObservationCountForTesting(), 0);
     EXPECT_NEAR(gpr_model.hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+
+    const unsigned long long local_factorizations =
+        static_cast<unsigned long long>(
+            gpr_model.hssvdFullFactorizationsForTesting());
+    unsigned long long total_factorizations = 0;
+    MPI_Allreduce(&local_factorizations, &total_factorizations, 1,
+                  MPI_UNSIGNED_LONG_LONG, MPI_SUM, MPI_COMM_WORLD);
+    EXPECT_EQ(total_factorizations, 1ULL);
+    if (st.is_root()) {
+        EXPECT_EQ(local_factorizations, 1ULL);
+    } else {
+        EXPECT_EQ(local_factorizations, 0ULL);
+    }
 #endif
 }
 
