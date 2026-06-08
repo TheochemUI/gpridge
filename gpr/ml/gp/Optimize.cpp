@@ -93,7 +93,7 @@ struct TrainingGeometryObjective {
 
 bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
 {
-    return typeid(*this) == typeid(GaussianProcessRegression);
+    return true;
 }
 
 void GaussianProcessRegression::optimize(const Observation& observation)
