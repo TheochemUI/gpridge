@@ -16,6 +16,8 @@ the inverse, log determinant, and trace term used by the HS-SVD
 objective-gradient path:
 
     C^{-1} = sigma^{-2} (I - Q rho Q.T),
+    C^{-1} = Q diag((lambda_i + sigma^2)^-1) Q.T
+             + sigma^{-2} (I - Q Q.T),
     rho_i = lambda_i / (lambda_i + sigma^2),
     log det(C) = sum_i log(lambda_i + sigma^2) + (n-r) log(sigma^2),
     d NLML/d theta = 1/2 tr((C^{-1} - alpha alpha.T) dC) + d prior.

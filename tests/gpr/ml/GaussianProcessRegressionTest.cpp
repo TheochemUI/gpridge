@@ -1455,8 +1455,8 @@ TEST_F(GaussianProcessRegressionTest,
     EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
     EXPECT_LE(this->hssvdObjectiveRankForTesting(), inputs.y.size());
     EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
-    EXPECT_GT(this->hssvdObjectiveTraceInvNoiseForTesting(), 0.0);
-    EXPECT_FALSE(this->hssvdObjectiveUsesDirectInverseForTesting());
+    EXPECT_EQ(this->hssvdObjectiveTraceInvNoiseForTesting(), 0.0);
+    EXPECT_TRUE(this->hssvdObjectiveUsesDirectInverseForTesting());
     ASSERT_EQ(hssvd.gradient.rows(), reference.gradient.rows());
 
     const double energy_scale = std::max(1.0, std::fabs(reference.energy));
@@ -1504,8 +1504,8 @@ TEST_F(GaussianProcessRegressionTest,
 
     ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
     EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
-    EXPECT_GT(this->hssvdObjectiveTraceInvNoiseForTesting(), 0.0);
-    EXPECT_FALSE(this->hssvdObjectiveUsesDirectInverseForTesting());
+    EXPECT_EQ(this->hssvdObjectiveTraceInvNoiseForTesting(), 0.0);
+    EXPECT_TRUE(this->hssvdObjectiveUsesDirectInverseForTesting());
     ASSERT_EQ(hssvd.gradient.rows(), reference.gradient.rows());
 
     const double energy_scale = std::max(1.0, std::fabs(reference.energy));
