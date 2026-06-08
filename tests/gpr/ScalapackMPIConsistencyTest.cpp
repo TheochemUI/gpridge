@@ -218,6 +218,73 @@ TEST_F(ScalapackMPIConsistencyTest, DeterministicCallCounts)
 #endif
 }
 
+TEST_F(ScalapackMPIConsistencyTest,
+       GeneralPotentialUsesEachImageRowAndCountsLogicalCalls)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::linalg::ScalapackState::instance().initialize();
+#endif
+
+    aux::ProblemSetUp setup;
+    auto atoms_config = makeConfig();
+    gpr::vector3_reg cell[3] = {Eigen::Vector3d(10.0, 0.0, 0.0),
+                                Eigen::Vector3d(0.0, 10.0, 0.0),
+                                Eigen::Vector3d(0.0, 0.0, 10.0)};
+
+    gpr::Observation obs;
+    obs.R.resize(4, 6);
+    obs.R.setZero();
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        obs.R(row, 3) = static_cast<double>(row + 1);
+        obs.R(row, 5) = static_cast<double>(row + 2);
+    }
+
+    int local_force_calls = 0;
+    pot::PotentialWrapper pot(
+        [&local_force_calls](long N, const double* R, const int*, double* F,
+                             double* U, double*, const double*) {
+            ++local_force_calls;
+            const double marker = R[3] + 10.0 * R[5];
+            if (U) *U = marker;
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = marker + static_cast<double>(i);
+        });
+
+    gpr::Index_t num_calls = 7;
+    setup.calculateGeneralPotential(atoms_config, cell, obs, pot, num_calls);
+
+    ASSERT_EQ(obs.E.rows(), 4);
+    ASSERT_EQ(obs.G.rows(), 4);
+    ASSERT_EQ(obs.G.cols(), 6);
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        const double marker = obs.R(row, 3) + 10.0 * obs.R(row, 5);
+        EXPECT_DOUBLE_EQ(obs.E(row, 0), marker);
+        for (Eigen::Index col = 0; col < obs.G.cols(); ++col) {
+            EXPECT_DOUBLE_EQ(obs.G(row, col),
+                             -(marker + static_cast<double>(col)));
+        }
+    }
+    EXPECT_EQ(num_calls, 11u);
+
+#ifdef GPR_LINALG_SCALAPACK
+    int total_force_calls = 0;
+    MPI_Allreduce(&local_force_calls, &total_force_calls, 1, MPI_INT, MPI_SUM,
+                  MPI_COMM_WORLD);
+    EXPECT_EQ(total_force_calls, 4);
+
+    gpr::Index_t min_calls = 0;
+    gpr::Index_t max_calls = 0;
+    MPI_Allreduce(&num_calls, &min_calls, 1, MPI_UINT32_T, MPI_MIN,
+                  MPI_COMM_WORLD);
+    MPI_Allreduce(&num_calls, &max_calls, 1, MPI_UINT32_T, MPI_MAX,
+                  MPI_COMM_WORLD);
+    EXPECT_EQ(min_calls, 11u);
+    EXPECT_EQ(max_calls, 11u);
+#else
+    EXPECT_EQ(local_force_calls, 4);
+#endif
+}
+
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
 {
