@@ -66,6 +66,15 @@ public:
     std::pair<std::size_t, std::size_t>
     performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
         const gpr::Coord& R, gpr::Coord& orient);
+    bool hssvdTranslationInitialScaleForTest(
+        const gpr::Observation& middle_point, const gpr::Coord& orient,
+        const gpr::Observation& approx_obs, double& scale) const;
+    void translateDimerForTest(const gpr::Observation& middle_point,
+                               const gpr::Coord& orient,
+                               const gpr::Observation& approx_obs,
+                               double curvature,
+                               gpr::LBFGSInfo& trans_info,
+                               gpr::Coord& R_new);
     void setGPRRotationToleranceForTest(double angle);
     void setGPRRotationIterationsForTest(gpr::Index_t iterations);
     void setDimerForceToleranceForTest(double force);
