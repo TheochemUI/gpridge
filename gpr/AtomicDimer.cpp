@@ -1860,14 +1860,11 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
 
     const double candidate_force = forceNormForConvergence(obs);
     const double best_force = bestObservedForceNorm();
-    if (std::isfinite(candidate_force) && candidate_force < best_force &&
-        candidate_force < stop_citeria_dimer.force) {
-        log_man << "EMD admission: keeping midpoint oracle for terminal "
-                   "new-best force candidate (force "
-                << candidate_force << " < " << best_force << " and "
-                << candidate_force << " < " << stop_citeria_dimer.force
-                << ", min EMD " << min_emd << " < "
-                << emd_dedup_threshold_ << ").\n";
+    if (std::isfinite(candidate_force) && candidate_force < best_force) {
+        log_man << "EMD admission: keeping midpoint oracle for new best "
+                   "force candidate (force "
+                << candidate_force << " < " << best_force << ", min EMD "
+                << min_emd << " < " << emd_dedup_threshold_ << ").\n";
         return false;
     }
 
