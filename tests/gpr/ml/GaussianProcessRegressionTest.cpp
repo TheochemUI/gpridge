@@ -1517,6 +1517,48 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       TrainingGeometryGradientAfterEnergyUsesActiveEnergyState)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    double reference_energy = 0.0;
+    Eigen::VectorXd reference_gradient;
+    gpr::EnergyAndGradient reference(reference_energy, reference_gradient);
+    this->evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, reference);
+    ASSERT_TRUE(std::isfinite(reference.energy));
+    ASSERT_EQ(reference.gradient.size(), inputs.w.size());
+
+    const double energy =
+        this->evaluateEnergyFromGeometry(inputs.w, geom, this->x1,
+                                         this->x1_ind, inputs.y);
+    ASSERT_TRUE(std::isfinite(energy));
+
+    Eigen::VectorXd nonactive_w = inputs.w;
+    nonactive_w(0) += std::log(2.0);
+
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        nonactive_w, geom, this->x1, this->x1_ind, inputs.y, gradient_after));
+
+    ASSERT_EQ(gradient_after.size(), reference.gradient.size());
+    const double gradient_scale =
+        std::max(1.0, reference.gradient.cwiseAbs().maxCoeff());
+    EXPECT_LE((gradient_after - reference.gradient).cwiseAbs().maxCoeff(),
+              1.0e-12 * gradient_scale);
+    EXPECT_LE(
+        (this->getSexpAtCovarianceFunction().combineParameters() - inputs.w)
+            .cwiseAbs()
+            .maxCoeff(),
+        1.0e-14);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        BlockContributionTraceOnlyLeavesQuadraticAccumulatorUntouched)
 {
     Eigen::VectorXd ind(6);
