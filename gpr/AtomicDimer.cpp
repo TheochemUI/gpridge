@@ -1928,6 +1928,20 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
         return false;
     }
 
+    gpr::Observation mean_obs;
+    mean_obs.R = R_query;
+    calculateApproximatePotential(mean_obs);
+    const double mean_force = forceNormForConvergence(mean_obs);
+    if (std::isfinite(mean_force) &&
+        mean_force < stop_citeria_dimer.force) {
+        log_man << "EMD admission: keeping midpoint oracle for GP "
+                   "convergence candidate (force "
+                << mean_force << " < " << stop_citeria_dimer.force
+                << ", min EMD " << min_emd << " < "
+                << emd_dedup_threshold_ << ").\n";
+        return false;
+    }
+
     ++dedup_rejected_observations_;
     ++consecutive_degenerate_probes_;
     recordImspeQueryHistory(R_query);
