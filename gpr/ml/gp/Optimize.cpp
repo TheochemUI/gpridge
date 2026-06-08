@@ -758,12 +758,17 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             RootCanonicalMapObjective root_objective{*this};
             std::visit(
                 [&](auto& _popt) {
-                    _popt.optimize(
-                        opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
-                        parameters_cf,
-                        &RootCanonicalMapObjective::evaluateEnergyAndGradient,
-                        root_objective, current_barrier_strength);
-                    failedOptimizer = _popt.failedOptim;
+                    using OptType = std::decay_t<decltype(_popt)>;
+                    if constexpr (std::is_same_v<OptType,
+                                                  funcmin::MapLBFGS>) {
+                        _popt.optimize(
+                            opt_R_matrix, opt_R_indices,
+                            opt_energy_and_gradient, parameters_cf,
+                            &RootCanonicalMapObjective::
+                                evaluateEnergyAndGradient,
+                            root_objective, current_barrier_strength);
+                        failedOptimizer = _popt.failedOptim;
+                    }
                 },
                 popt);
         } else
