@@ -57,6 +57,32 @@ struct HasGradientAfterEnergy<
         std::declval<const Eigen::VectorXd&>(),
         std::declval<Eigen::VectorXd&>()))>> : std::true_type { };
 
+inline double sufficientDecreaseTolerance(double trial, double reference,
+                                          double linear_term)
+{
+    if (!std::isfinite(trial) || !std::isfinite(reference) ||
+        !std::isfinite(linear_term)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    const double scale =
+        std::max(1.0, std::max(std::abs(trial),
+                               std::max(std::abs(reference),
+                                        std::abs(linear_term))));
+    return std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
+}
+
+inline bool satisfiesSufficientDecrease(double trial, double reference,
+                                        double linear_term)
+{
+    if (!std::isfinite(trial) || !std::isfinite(reference) ||
+        !std::isfinite(linear_term)) {
+        return false;
+    }
+    const double rhs = reference + linear_term;
+    return trial <= rhs + sufficientDecreaseTolerance(trial, reference,
+                                                      linear_term);
+}
+
 }  // namespace detail
 
 inline MapLBFGS::MapLBFGS() : failedOptim(false) { }
@@ -413,13 +439,13 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             Eigen::VectorXd candidate = w + alpha * direction;
             double trial_f = 0.0;
             Eigen::VectorXd trial_grad(nparams);
+            const double armijo_term = armijo * alpha * slope;
             if constexpr (detail::HasMapEnergyOnly<ClassName>::value) {
                 if constexpr (detail::HasGradientAfterEnergy<
                                   ClassName>::value) {
                     evaluate_penalized_energy(candidate, trial_f);
-                    if (std::isfinite(trial_f) &&
-                        trial_f <=
-                            line_search_reference + armijo * alpha * slope) {
+                    if (detail::satisfiesSufficientDecrease(
+                            trial_f, line_search_reference, armijo_term)) {
                         bool have_trial_gradient =
                             holder.evaluateGradientAfterEnergy(
                                 candidate, x, x_ind, y, trial_grad) &&
@@ -429,8 +455,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                                                trial_grad);
                         }
                         if (!invalid_state(trial_f, trial_grad) &&
-                            trial_f <= line_search_reference +
-                                           armijo * alpha * slope) {
+                            detail::satisfiesSufficientDecrease(
+                                trial_f, line_search_reference, armijo_term)) {
                             accepted_w = std::move(candidate);
                             accepted_grad = std::move(trial_grad);
                             accepted_f = trial_f;
@@ -442,8 +468,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                     if (ls == 0) {
                         evaluate_penalized(candidate, trial_f, trial_grad);
                         if (!invalid_state(trial_f, trial_grad) &&
-                            trial_f <= line_search_reference +
-                                           armijo * alpha * slope) {
+                            detail::satisfiesSufficientDecrease(
+                                trial_f, line_search_reference, armijo_term)) {
                             accepted_w = std::move(candidate);
                             accepted_grad = std::move(trial_grad);
                             accepted_f = trial_f;
@@ -452,14 +478,14 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                         }
                     } else {
                         evaluate_penalized_energy(candidate, trial_f);
-                        if (std::isfinite(trial_f) &&
-                            trial_f <= line_search_reference +
-                                           armijo * alpha * slope) {
+                        if (detail::satisfiesSufficientDecrease(
+                                trial_f, line_search_reference, armijo_term)) {
                             evaluate_penalized(candidate, trial_f,
                                                trial_grad);
                             if (!invalid_state(trial_f, trial_grad) &&
-                                trial_f <= line_search_reference +
-                                               armijo * alpha * slope) {
+                                detail::satisfiesSufficientDecrease(
+                                    trial_f, line_search_reference,
+                                    armijo_term)) {
                                 accepted_w = std::move(candidate);
                                 accepted_grad = std::move(trial_grad);
                                 accepted_f = trial_f;
@@ -472,7 +498,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             } else {
                 evaluate_penalized(candidate, trial_f, trial_grad);
                 if (!invalid_state(trial_f, trial_grad) &&
-                    trial_f <= line_search_reference + armijo * alpha * slope) {
+                    detail::satisfiesSufficientDecrease(
+                        trial_f, line_search_reference, armijo_term)) {
                     accepted_w = std::move(candidate);
                     accepted_grad = std::move(trial_grad);
                     accepted_f = trial_f;

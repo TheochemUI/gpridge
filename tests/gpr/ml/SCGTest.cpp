@@ -730,6 +730,23 @@ TEST_F(SCGTest, mapLbfgsOptimizerReusesMapObjectiveAndReducesFixtureEnergy)
     EXPECT_LT(final_grad.norm(), initial_grad.norm());
 }
 
+TEST_F(SCGTest, mapLbfgsSufficientDecreaseUsesMachineScaleAllowance)
+{
+    const double reference = 190.0;
+    const double linear_term = -1.0e-8;
+    const double rhs = reference + linear_term;
+    const double allowance = funcmin::detail::sufficientDecreaseTolerance(
+        rhs, reference, linear_term);
+
+    EXPECT_GT(allowance, 0.0);
+    EXPECT_TRUE(funcmin::detail::satisfiesSufficientDecrease(
+        rhs + 0.5 * allowance, reference, linear_term));
+    EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
+        rhs + 4.0 * allowance, reference, linear_term));
+    EXPECT_FALSE(funcmin::detail::satisfiesSufficientDecrease(
+        std::numeric_limits<double>::infinity(), reference, linear_term));
+}
+
 TEST_F(SCGTest, mapLbfgsLineSearchUsesEnergyOnlyAfterFirstRejectedTrial)
 {
     LineSearchEnergyOnlyHolder holder;
