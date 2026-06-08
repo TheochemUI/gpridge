@@ -8,7 +8,6 @@
 // extractCoordinatesByIndex, removeColumn, extractUniqueIndices).
 
 #include "../../auxiliary/AdditionalFunctionality.h"
-#include "../../linalg/Backend.h"
 #include "../GaussianProcessRegression.h"
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
@@ -124,8 +123,9 @@ namespace {
 
 #ifdef GPR_LINALG_SCALAPACK
     if (do_reduce && !serial_per_rank && mpi_np > 1) {
-        linalg::ordered_sum_bcast(Ktemp.data(),
-                                  static_cast<int>(Ktemp.size()));
+        MPI_Allreduce(MPI_IN_PLACE, Ktemp.data(),
+                      static_cast<int>(Ktemp.size()), MPI_DOUBLE, MPI_SUM,
+                      mpi_st.world_comm());
     }
 #else
     (void)do_reduce;
@@ -599,8 +599,9 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         cov_matrix.noalias() += Ktemp;
 
         if (_st.nprocs() > 1) {
-            linalg::ordered_sum_bcast(cov_matrix.data(),
-                                      static_cast<int>(cov_matrix.size()));
+            MPI_Allreduce(MPI_IN_PLACE, cov_matrix.data(),
+                          static_cast<int>(cov_matrix.size()), MPI_DOUBLE,
+                          MPI_SUM, MPI_COMM_WORLD);
             ++distributed_training_covariance_assemblies_for_testing_;
         }
         FieldMatrixd C_lik;
@@ -659,8 +660,9 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     }
     cov_matrix.noalias() += Ktemp;
     if (!serial_per_rank && _st.nprocs() > 1) {
-        linalg::ordered_sum_bcast(cov_matrix.data(),
-                                  static_cast<int>(cov_matrix.size()));
+        MPI_Allreduce(MPI_IN_PLACE, cov_matrix.data(),
+                      static_cast<int>(cov_matrix.size()), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
     }
     FieldMatrixd C_lik;
     lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
