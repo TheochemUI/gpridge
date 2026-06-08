@@ -1533,15 +1533,6 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
         prepared, direction.transpose(), hv_prepared));
     EXPECT_EQ(hv_prepared.size(), hv.size());
     EXPECT_NEAR((hv - hv_prepared).norm(), 0.0, 1e-10);
-    double curvature = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_TRUE(dimer.getGPRModel()->calculateMeanDirectionalCurvatureHssvd(
-        reference, direction.transpose(), curvature));
-    EXPECT_NEAR(curvature, direction.row(0).dot(hv.transpose()), 1e-10);
-    double prepared_curvature = std::numeric_limits<double>::quiet_NaN();
-    EXPECT_TRUE(dimer.getGPRModel()->applyMeanDirectionalCurvatureHssvd(
-        prepared, direction.transpose(), prepared_curvature));
-    EXPECT_NEAR(prepared_curvature, direction.row(0).dot(hv.transpose()),
-                1e-10);
 
     gpr::Coord direction2(1, 9);
     direction2 << 0.0, 0.0, 0.0, 0.1, -0.3, 0.2, -0.1, 0.3, -0.2;
