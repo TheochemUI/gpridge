@@ -417,18 +417,12 @@ public:
     [[nodiscard]] bool calculateMeanHessianVectorHssvd(
         const Coord& R, const Eigen::VectorXd& direction,
         Eigen::VectorXd& hessian_vector) const;
-    [[nodiscard]] bool calculateMeanDirectionalCurvatureHssvd(
-        const Coord& R, const Eigen::VectorXd& direction,
-        double& curvature) const;
     [[nodiscard]] bool prepareMeanHessianVectorHssvd(
         const Coord& R, PreparedHssvdHessianVector& prepared) const;
     [[nodiscard]] bool applyMeanHessianVectorHssvd(
         const PreparedHssvdHessianVector& prepared,
         const Eigen::VectorXd& direction, Eigen::VectorXd& hessian_vector)
         const;
-    [[nodiscard]] bool applyMeanDirectionalCurvatureHssvd(
-        const PreparedHssvdHessianVector& prepared,
-        const Eigen::VectorXd& direction, double& curvature) const;
 
     /**
      * @brief Laplace-mixture-mean potential prediction (INLA, Rue et al. 2009).

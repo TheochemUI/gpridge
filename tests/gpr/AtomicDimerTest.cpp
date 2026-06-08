@@ -1544,15 +1544,6 @@ TEST_F(AtomicDimerTest, HssvdDualCachesForceJacobianWeightContractions)
     EXPECT_TRUE(dimer.getGPRModel()->applyMeanHessianVectorHssvd(
         prepared, direction2.transpose(), hv2_prepared));
     EXPECT_NEAR((hv2 - hv2_prepared).norm(), 0.0, 1e-10);
-
-    double curvature = 0.0;
-    double prepared_curvature = 0.0;
-    ASSERT_TRUE(dimer.getGPRModel()->calculateMeanDirectionalCurvatureHssvd(
-        reference, direction.transpose(), curvature));
-    ASSERT_TRUE(dimer.getGPRModel()->applyMeanDirectionalCurvatureHssvd(
-        prepared, direction.transpose(), prepared_curvature));
-    EXPECT_NEAR(curvature, direction.row(0).dot(hv.transpose()), 1e-10);
-    EXPECT_NEAR(prepared_curvature, curvature, 1e-10);
 }
 
 TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
