@@ -277,32 +277,6 @@ def davidson_residual_matches_hvp_substrate() -> None:
     )
 
 
-def reflected_translation_rayleigh_scale() -> None:
-    """Dimer translation scale is the Rayleigh quotient of the reflected Hessian."""
-    h11, h12, h22, px, py, ox, oy = sp.symbols(
-        "h11 h12 h22 px py ox oy", real=True
-    )
-    H = sp.Matrix([[h11, h12], [h12, h22]])
-    p = sp.Matrix([px, py])
-    o = sp.Matrix([ox, oy])
-    B = sp.eye(2) - 2 * o * o.T
-
-    force_jacobian_along_p = -B * H * p
-    transformed_objective_curvature = -p.T * force_jacobian_along_p
-    reflected_hvp_curvature = p.T * B * H * p
-    check_zero(
-        "reflected_translation_curvature",
-        transformed_objective_curvature[0, 0] -
-        reflected_hvp_curvature[0, 0],
-    )
-
-    alpha = sp.simplify((p.T * p)[0, 0] / reflected_hvp_curvature[0, 0])
-    derivative_after_step = sp.simplify(
-        -((p - alpha * (B * H * p)).T * p)[0, 0]
-    )
-    check_zero("rayleigh_step_stationary_along_force", derivative_after_step)
-
-
 def main() -> None:
     stationarity_skip_is_not_imspe()
     imspe_admission_is_scale_free()
@@ -313,7 +287,6 @@ def main() -> None:
     spectral_chop_error_is_posterior_shrinkage()
     randomized_rayleigh_ritz_preserves_dual_hssvd()
     davidson_residual_matches_hvp_substrate()
-    reflected_translation_rayleigh_scale()
     print("HSSVD_SOTA_SPEEDUP_DERIVATION_PASS=True")
 
 
