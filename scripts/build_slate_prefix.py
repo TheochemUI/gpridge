@@ -1,0 +1,129 @@
+#!/usr/bin/env -S uv run
+# /// script
+# requires-python = ">=3.11"
+# ///
+"""Build and install a tagged SLATE release into a local prefix."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+from pathlib import Path
+
+
+DEFAULT_TAG = "v2025.05.28"
+DEFAULT_REPO = "https://github.com/icl-utk-edu/slate.git"
+
+
+def run(argv: list[str], env: dict[str, str]) -> None:
+    print("+", " ".join(argv), flush=True)
+    subprocess.run(argv, check=True, env=env)
+
+
+def prepend_env(env: dict[str, str], name: str, value: Path) -> None:
+    old = env.get(name)
+    env[name] = str(value) if not old else f"{value}{os.pathsep}{old}"
+
+
+def build_env(env_prefix: Path | None, install_prefix: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    if env_prefix is not None:
+        prepend_env(env, "PATH", env_prefix / "bin")
+        prepend_env(env, "LD_LIBRARY_PATH", env_prefix / "lib")
+        prepend_env(env, "LIBRARY_PATH", env_prefix / "lib")
+        prepend_env(env, "CMAKE_PREFIX_PATH", env_prefix)
+        prepend_env(env, "PKG_CONFIG_PATH", env_prefix / "lib" / "pkgconfig")
+
+    prepend_env(env, "CMAKE_PREFIX_PATH", install_prefix)
+    prepend_env(env, "LD_LIBRARY_PATH", install_prefix / "lib")
+    prepend_env(env, "LIBRARY_PATH", install_prefix / "lib")
+    return env
+
+
+def ensure_source(args: argparse.Namespace, env: dict[str, str]) -> None:
+    source_dir = args.source_dir
+    if not (source_dir / ".git").exists():
+        source_dir.parent.mkdir(parents=True, exist_ok=True)
+        run(
+            [
+                "git",
+                "clone",
+                "--recursive",
+                "--depth",
+                "1",
+                "--branch",
+                args.tag,
+                args.repo,
+                str(source_dir),
+            ],
+            env,
+        )
+    else:
+        run(["git", "-C", str(source_dir), "fetch", "--depth", "1", "origin", args.tag], env)
+        run(["git", "-C", str(source_dir), "checkout", args.tag], env)
+        run(["git", "-C", str(source_dir), "submodule", "update", "--init", "--recursive"], env)
+
+
+def cmake_configure(args: argparse.Namespace, env: dict[str, str]) -> None:
+    args.build_dir.mkdir(parents=True, exist_ok=True)
+    args.prefix.mkdir(parents=True, exist_ok=True)
+    run(
+        [
+            "cmake",
+            "-S",
+            str(args.source_dir),
+            "-B",
+            str(args.build_dir),
+            "-DCMAKE_BUILD_TYPE=Release",
+            f"-DCMAKE_INSTALL_PREFIX={args.prefix}",
+            "-DBUILD_TESTING=off",
+            "-Dbuild_tests=off",
+            "-Dgpu_backend=none",
+            "-Dblas=openblas",
+            "-DCMAKE_CXX_COMPILER=mpicxx",
+            "-DCMAKE_Fortran_COMPILER=mpifort",
+        ],
+        env,
+    )
+
+
+def cmake_build(args: argparse.Namespace, env: dict[str, str]) -> None:
+    run(
+        [
+            "cmake",
+            "--build",
+            str(args.build_dir),
+            "--target",
+            "install",
+            "--parallel",
+            str(args.jobs),
+        ],
+        env,
+    )
+
+
+def parse_args() -> argparse.Namespace:
+    cache_root = Path.home() / ".cache" / "gpr_optim" / "slate"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag", default=DEFAULT_TAG)
+    parser.add_argument("--repo", default=DEFAULT_REPO)
+    parser.add_argument("--source-dir", type=Path, default=cache_root / f"src-{DEFAULT_TAG}")
+    parser.add_argument("--build-dir", type=Path, default=cache_root / f"build-{DEFAULT_TAG}")
+    parser.add_argument("--prefix", type=Path, default=cache_root / f"prefix-{DEFAULT_TAG}")
+    parser.add_argument("--env-prefix", type=Path, default=None)
+    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = parse_args()
+    env = build_env(args.env_prefix, args.prefix)
+    ensure_source(args, env)
+    cmake_configure(args, env)
+    cmake_build(args, env)
+    print(args.prefix)
+
+
+if __name__ == "__main__":
+    main()
