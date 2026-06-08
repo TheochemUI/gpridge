@@ -1251,6 +1251,7 @@ protected:
     [[nodiscard]] double likelihoodNoiseVariance() const noexcept;
 
     void prepareTrainingPermutation(const Eigen::VectorXd& x_ind);
+    void prepareTrainingPermutationLocal(const Eigen::VectorXd& x_ind);
     [[nodiscard]] EigenMatrix permuteTrainingRows(
         const EigenMatrix& input) const;
     [[nodiscard]] Eigen::VectorXd permuteTrainingVector(

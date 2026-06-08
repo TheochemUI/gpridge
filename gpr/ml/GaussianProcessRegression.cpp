@@ -95,9 +95,15 @@ void GaussianProcessRegression::prepareTrainingPermutation(
 #ifdef GPR_LINALG_SCALAPACK
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
     linalg::ScalapackState::instance().initialize(tile_size);
-    training_permutation_ = buildObservationTiledPermutation(x_ind);
-    has_training_permutation_ = true;
+    prepareTrainingPermutationLocal(x_ind);
 #else
+    prepareTrainingPermutationLocal(x_ind);
+#endif
+}
+
+void GaussianProcessRegression::prepareTrainingPermutationLocal(
+    const Eigen::VectorXd& x_ind)
+{
     if (x_ind.size() == 0) {
         training_permutation_ = {};
         has_training_permutation_ = false;
@@ -107,7 +113,6 @@ void GaussianProcessRegression::prepareTrainingPermutation(
     has_training_permutation_ =
         static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
         x_ind.size();
-#endif
 }
 
 bool GaussianProcessRegression::hasTrainingPermutation() const

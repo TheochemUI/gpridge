@@ -96,7 +96,7 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     EigenMatrix C_local;
     evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
                                      /*serial_per_rank=*/true);
-    prepareTrainingPermutation(x_ind);
+    prepareTrainingPermutationLocal(x_ind);
     EigenMatrix C_factor = C_local;
     Eigen::VectorXd y_factor = y;
     if (hasTrainingPermutation()) {
