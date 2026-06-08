@@ -425,51 +425,53 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             EigenMatrix objective_cov =
                 0.5 * (C + C.transpose().eval());
 
-            const char* hssvd_objective_driver = "signed_eigen";
-            // The objective diagonalizes C = K + sigma^2 I in an orthogonal
-            // eigensystem and evaluates the noisy GP algebra through the
+            StableBasisND objective_basis;
+            const char* hssvd_objective_driver = "eigen";
+            constexpr double objective_sv_rtol = 0.0;
+            constexpr double objective_sv_abs_tol = 0.0;
+            constexpr double objective_chop_tol = 0.0;
+            // The objective contracts C = K + sigma^2 I in an orthogonal
+            // dual basis. This is the full-rank noisy form of the
             // inverse/logdet identities derived in
-            // scripts/derive_hssvd_signal_map_objective.py. The corresponding
-            // signal eigenvalues lambda_i = c_i - sigma^2 may be signed; the
-            // objective requires positive noisy eigenvalues c_i and preserves
-            // cond(Q)=1.
-            Eigen::SelfAdjointEigenSolver<EigenMatrix> es(objective_cov);
-            if (es.info() == Eigen::Success &&
-                es.eigenvalues().size() == y.size()) {
-                const Eigen::VectorXd evals_asc = es.eigenvalues();
-                const EigenMatrix evecs_asc = es.eigenvectors();
-                const Eigen::Index nobs = evals_asc.size();
-                Eigen::VectorXd noisy_eigenvalues(nobs);
-                EigenMatrix Q(objective_cov.rows(), nobs);
-                for (Eigen::Index i = 0; i < nobs; ++i) {
-                    const Eigen::Index src = nobs - 1 - i;
-                    noisy_eigenvalues(i) = evals_asc(src);
-                    Q.col(i) = evecs_asc.col(src);
-                }
-                const Eigen::ArrayXd noisy = noisy_eigenvalues.array();
-                const Eigen::ArrayXd inverse_noisy = noisy.inverse();
-                if ((noisy > 0.0).all() && noisy_eigenvalues.allFinite() &&
-                    inverse_noisy.isFinite().all() && Q.allFinite()) {
+            // scripts/derive_hssvd_signal_map_objective.py and preserves
+            // cond(Q)=1 for the gradient contractions.
+            if (hssvd_dual_lapack_rrr_ &&
+                objective_basis.factorizeKernelLapackRrr(
+                    objective_cov, objective_sv_rtol, objective_sv_abs_tol,
+                    objective_chop_tol)) {
+                hssvd_objective_driver =
+                    objective_basis.usedLapackRrrValueRange()
+                        ? "lapack_rrr_range"
+                        : "lapack_rrr";
+            } else {
+                objective_basis.factorizeKernel(
+                    objective_cov, objective_sv_rtol, objective_sv_abs_tol,
+                    objective_chop_tol);
+            }
+            if (objective_basis.rank() == y.size() &&
+                objective_basis.numObs() == y.size()) {
+                const EigenMatrix& Q = objective_basis.leftSingularVectors();
+                const Eigen::ArrayXd lambda =
+                    objective_basis.singularValues().array().square();
+                if ((lambda > 0.0).all()) {
                     const bool permuted_factor_layout =
                         hasTrainingPermutation() &&
                         static_cast<Eigen::Index>(
                             training_permutation_.perm.size()) == y.size();
                     const Eigen::VectorXd y_factor =
                         permuted_factor_layout ? permuteTrainingVector(y) : y;
-                    const Eigen::VectorXd y_projected =
-                        Q.transpose() * y_factor;
+                    const EigenMatrix Qinv =
+                        Q * lambda.inverse().matrix().asDiagonal();
                     const Eigen::VectorXd alpha_factor =
-                        Q * (y_projected.array() / noisy).matrix();
-                    const double logdet = noisy.log().sum();
-                    if (alpha_factor.size() == y.size() &&
-                        std::isfinite(logdet) && alpha_factor.allFinite()) {
-                        const EigenMatrix Qinverse =
-                            Q * inverse_noisy.matrix().asDiagonal();
-                        const Eigen::VectorXd alpha =
-                            permuted_factor_layout
-                                ? gpr::unpermuteVector(alpha_factor,
-                                                       training_permutation_)
-                                : alpha_factor;
+                        Qinv * (Q.transpose() * y_factor);
+                    const Eigen::VectorXd alpha =
+                        permuted_factor_layout
+                            ? gpr::unpermuteVector(alpha_factor,
+                                                   training_permutation_)
+                            : alpha_factor;
+                    const double logdet = lambda.log().sum();
+                    if (alpha.size() == y.size() && std::isfinite(logdet) &&
+                        alpha.allFinite()) {
                         hssvd_objective_trace_basis_ =
                             permuted_factor_layout
                                 ? gpr::unpermuteMatrixRows(
@@ -478,8 +480,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         hssvd_objective_trace_weighted_basis_ =
                             permuted_factor_layout
                                 ? gpr::unpermuteMatrixRows(
-                                      Qinverse, training_permutation_)
-                                : Qinverse;
+                                      Qinv, training_permutation_)
+                                : Qinv;
                         hssvd_objective_alpha_ = alpha;
                         hssvd_objective_trace_inv_noise_ = 0.0;
                         hssvd_objective_trace_direct_inverse_ = true;
