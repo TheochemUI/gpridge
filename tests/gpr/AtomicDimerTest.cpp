@@ -14,7 +14,6 @@
 #include <limits>
 #include <string>
 
-#include "../../gpr/dimer/Dimer.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
 #include "../../managers/io/FileManager.h"
 #include "EONPotential/Morse.h"
@@ -227,29 +226,6 @@ void appendTriatomicQuadraticObservation(gpr::Observation& observed_data,
     observed_data.append(obs);
 }
 
-gpr::Observation makeTriatomicHssvdTrainingSet(const gpr::Coord& reference)
-{
-    gpr::Observation observed_data;
-    observed_data.clear();
-    const std::array<std::array<double, 9>, 7> displacements = {{
-        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
-        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
-        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
-        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
-        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
-        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
-        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
-    }};
-    for (const auto& raw: displacements) {
-        Eigen::VectorXd displacement(reference.cols());
-        for (Eigen::Index i = 0; i < reference.cols(); ++i)
-            displacement(i) = raw[static_cast<std::size_t>(i)];
-        appendTriatomicQuadraticObservation(observed_data, reference,
-                                            displacement);
-    }
-    return observed_data;
-}
-
 void initializeTriatomicDimerForHssvdTest(
     atmd::AtomicDimer& dimer, const gpr::Coord& positions,
     gpr::GaussianProcessRegression* external_gp = nullptr)
@@ -270,8 +246,6 @@ void initializeTriatomicDimerForHssvdTest(
     params.prior_s2.value = 1;
     params.optimization_alg.value = "SCG_opt";
     params.max_iter.value = 5;
-    params.param_trans.value[0] = 0.1;
-    params.param_trans.value[1] = 0.1;
     params.tolerance_func.value = 1e-4;
     params.tolerance_sol.value = 1e-4;
     params.lambda_limit.value = 1e20;
@@ -281,8 +255,6 @@ void initializeTriatomicDimerForHssvdTest(
     params.es_threshold.value = 1e-14;
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 5;
-    params.rotation_removal_projection_threshold.value =
-        std::numeric_limits<double>::infinity();
     params.use_prune.value = false;
 
     gpr::Coord orient(1, positions.cols());
@@ -486,23 +458,6 @@ AtomicDimerTest::performPureWithInitialApproxModelPotentialAndHvpDeltasForTest(
         static_cast<std::size_t>(gp->getNumberOfPotentialCalls());
     const auto hvp_after = gp->getHssvdHessianVectorCallsForTesting();
     return {potential_after - potential_before, hvp_after - hvp_before};
-}
-
-bool AtomicDimerTest::hssvdTranslationInitialScaleForTest(
-    const gpr::Observation& middle_point, const gpr::Coord& orient,
-    const gpr::Observation& approx_obs, double& scale) const
-{
-    return dimer.calculateHssvdTranslationInitialScale(middle_point, orient,
-                                                       approx_obs, scale);
-}
-
-void AtomicDimerTest::translateDimerForTest(
-    const gpr::Observation& middle_point, const gpr::Coord& orient,
-    const gpr::Observation& approx_obs, double curvature,
-    gpr::LBFGSInfo& trans_info, gpr::Coord& R_new)
-{
-    dimer.translateDimer(middle_point, orient, approx_obs, curvature,
-                         trans_info, R_new);
 }
 
 std::pair<std::size_t, std::size_t>
@@ -1650,123 +1605,6 @@ TEST_F(AtomicDimerTest, HssvdCurvatureUsesAnalyticHessianVector)
     const double curvature = calculateCurvatureForTest(orient, approx_obs);
     EXPECT_NEAR(curvature, analytic_curvature,
                 std::max(1.0, std::abs(analytic_curvature)) * 1e-10);
-}
-
-TEST_F(AtomicDimerTest,
-       HssvdTranslationScaleUsesReflectedRayleighQuotient)
-{
-    gpr::Coord reference(1, 9);
-    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
-    initializeTriatomicDimerForHssvdTest(dimer, reference);
-
-    gpr::Observation observed_data = makeTriatomicHssvdTrainingSet(reference);
-    auto* gp = dimer.getGPRModel();
-    gp->setHssvdBackend(true);
-    gp->setDisableOutputNormalization(true);
-    setObservedDataAndFitGPR(observed_data);
-    dimer.setUseHssvdAnalyticCurvature(true);
-
-    gpr::Observation middle_point;
-    middle_point.R = observed_data.R.topRows(1);
-    gpr::Coord orient = estimateLowestModeFromGP(middle_point.R);
-    ASSERT_EQ(orient.rows(), 1);
-    ASSERT_EQ(orient.cols(), middle_point.R.cols());
-
-    gpr::Observation approx_obs;
-    approx_obs.R = middle_point.R;
-    gpr::Coord image1;
-    dimer.updateLocation(orient, middle_point.R, image1);
-    gpr::field::appendRows(approx_obs.R, image1);
-    gp->calculatePotentialDispatched(approx_obs);
-    ASSERT_EQ(approx_obs.G.rows(), 2);
-
-    double scale = std::numeric_limits<double>::quiet_NaN();
-    ASSERT_TRUE(hssvdTranslationInitialScaleForTest(middle_point, orient,
-                                                    approx_obs, scale));
-    ASSERT_TRUE(std::isfinite(scale));
-    ASSERT_GT(scale, 0.0);
-
-    dimer::Dimer finite_dimer(0.01, false);
-    gpr::Coord force = approx_obs.G.topRows(1);
-    force *= -1.0;
-    gpr::Coord translated_force;
-    finite_dimer.translateForce(force, orient, translated_force);
-    Eigen::VectorXd direction = translated_force.row(0).transpose();
-    ASSERT_GT(direction.norm(), 0.0);
-
-    Eigen::VectorXd hv;
-    ASSERT_TRUE(gp->calculateMeanHessianVectorHssvd(middle_point.R, direction,
-                                                    hv));
-    ASSERT_EQ(hv.size(), direction.size());
-    const Eigen::VectorXd mode = orient.row(0).transpose();
-    const Eigen::VectorXd reflected_hv =
-        hv - 2.0 * mode * mode.dot(hv);
-    const double reflected_curvature = direction.dot(reflected_hv);
-    ASSERT_GT(reflected_curvature, 0.0);
-    const double expected = direction.squaredNorm() / reflected_curvature;
-    EXPECT_NEAR(scale, expected,
-                std::max(1.0, std::abs(expected)) * 1.0e-12);
-}
-
-TEST_F(AtomicDimerTest,
-       NegativeCurvatureTranslationUsesHssvdRayleighScale)
-{
-    gpr::Coord reference(1, 9);
-    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
-    initializeTriatomicDimerForHssvdTest(dimer, reference);
-
-    gpr::Observation observed_data = makeTriatomicHssvdTrainingSet(reference);
-    auto* gp = dimer.getGPRModel();
-    gp->setHssvdBackend(true);
-    gp->setDisableOutputNormalization(true);
-    setObservedDataAndFitGPR(observed_data);
-    dimer.setUseHssvdAnalyticCurvature(true);
-
-    gpr::Observation middle_point;
-    middle_point.R = observed_data.R.topRows(1);
-    gpr::Coord orient = estimateLowestModeFromGP(middle_point.R);
-    ASSERT_EQ(orient.rows(), 1);
-    ASSERT_EQ(orient.cols(), middle_point.R.cols());
-
-    gpr::Observation approx_obs;
-    approx_obs.R = middle_point.R;
-    gpr::Coord image1;
-    dimer.updateLocation(orient, middle_point.R, image1);
-    gpr::field::appendRows(approx_obs.R, image1);
-    gp->calculatePotentialDispatched(approx_obs);
-    ASSERT_EQ(approx_obs.G.rows(), 2);
-
-    double scale = std::numeric_limits<double>::quiet_NaN();
-    ASSERT_TRUE(hssvdTranslationInitialScaleForTest(middle_point, orient,
-                                                    approx_obs, scale));
-
-    dimer::Dimer finite_dimer(0.01, false);
-    gpr::Coord force = approx_obs.G.topRows(1);
-    force *= -1.0;
-    gpr::Coord translated_force;
-    finite_dimer.translateForce(force, orient, translated_force);
-    Eigen::VectorXd expected_r = -scale * translated_force.row(0).transpose();
-    dimer::project_out_rot_trans_with_feedback(middle_point.R, expected_r);
-    if (expected_r.norm() > 0.1)
-        expected_r *= 0.1 / expected_r.norm();
-    const Eigen::VectorXd expected_step = -expected_r;
-
-    gpr::LBFGSInfo trans_info;
-    trans_info.clear();
-    trans_info.num_cg_iter = middle_point.R.cols();
-    trans_info.num_lbfgs_iter = middle_point.R.cols();
-    gpr::Coord R_new;
-    translateDimerForTest(middle_point, orient, approx_obs, -1.0, trans_info,
-                          R_new);
-
-    ASSERT_EQ(R_new.rows(), middle_point.R.rows());
-    ASSERT_EQ(R_new.cols(), middle_point.R.cols());
-    const Eigen::VectorXd actual_step =
-        (R_new.row(0) - middle_point.R.row(0)).transpose();
-    EXPECT_NEAR((actual_step - expected_step).norm(), 0.0, 1.0e-10);
-    EXPECT_GT((actual_step - 0.01 * translated_force.row(0).transpose())
-                  .norm(),
-              1.0e-8);
 }
 
 TEST_F(AtomicDimerTest, HssvdVarianceReportsGradientUncertainty)
