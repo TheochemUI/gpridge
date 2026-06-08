@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
 #include <mpi.h>
 #endif
 
@@ -261,7 +261,9 @@ gpr_model_config_t gpr_model_config_defaults(void)
 
 const char* gpr_backend_name(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SLATE)
+    return "slate";
+#elif defined(GPR_LINALG_SCALAPACK)
     return "scalapack";
 #elif defined(GPR_LINALG_KOKKOS)
     return "kokkos";
@@ -274,7 +276,7 @@ const char* gpr_backend_name(void)
 
 int gpr_backend_requires_mpi(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     return 1;
 #else
     return 0;
@@ -283,7 +285,7 @@ int gpr_backend_requires_mpi(void)
 
 int gpr_mpi_initialized(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     int flag = 0;
     if (MPI_Initialized(&flag) == MPI_SUCCESS) return flag ? 1 : 0;
     return 0;
@@ -294,7 +296,7 @@ int gpr_mpi_initialized(void)
 
 int gpr_mpi_world_rank(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     int initialized = 0;
     if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
         return 0;
@@ -308,7 +310,7 @@ int gpr_mpi_world_rank(void)
 
 int gpr_mpi_world_size(void)
 {
-#if defined(GPR_LINALG_SCALAPACK)
+#if defined(GPR_LINALG_SCALAPACK) || defined(GPR_LINALG_SLATE)
     int initialized = 0;
     if (MPI_Initialized(&initialized) != MPI_SUCCESS || !initialized)
         return 1;

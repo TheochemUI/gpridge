@@ -6,6 +6,7 @@
 
 #include <cmath>
 
+#include "../../../gpr/capi/gpr_optim_c.h"
 #include "../../../gpr/linalg/Backend.h"
 
 namespace {
@@ -53,6 +54,20 @@ TEST(ScalapackBackendTest, CholeskyPD)
             EXPECT_NEAR(reconstructed(i, j), C(i, j), 1e-12);
         }
     }
+}
+
+TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
+{
+#ifdef GPR_LINALG_SLATE
+    EXPECT_STREQ(gpr_backend_name(), "slate");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#elif defined(GPR_LINALG_SCALAPACK)
+    EXPECT_STREQ(gpr_backend_name(), "scalapack");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 1);
+#else
+    EXPECT_STREQ(gpr_backend_name(), "eigen");
+    EXPECT_EQ(gpr_backend_requires_mpi(), 0);
+#endif
 }
 
 TEST(ScalapackBackendTest, CholeskyNonPD)

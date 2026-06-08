@@ -18,6 +18,8 @@
  * | @c GPR_LINALG_STDPAR    | StdParBackend.h     | CBLAS/LAPACKE+TBB |
  * | @c GPR_LINALG_KOKKOS    | KokkosBackend.h     | KokkosKernels     |
  * | @c GPR_LINALG_CUSOLVER  | CusolverBackend.h   | cuSOLVER/cuBLAS   |
+ * | @c GPR_LINALG_SCALAPACK | ScalapackBackend.h  | MPI + ScaLAPACK   |
+ * | @c GPR_LINALG_SLATE     | SlateBackend.h      | MPI + SLATE tiles |
  *
  * All backends operate on @c EigenMatrix (ColMajor) and
  * @c Eigen::VectorXd — the data type used throughout the GPR core.
@@ -149,6 +151,8 @@ double log_det_cholesky(const EigenMatrix& L);
 #include "KokkosBackend.h"
 #elif defined(GPR_LINALG_STDPAR)
 #include "StdParBackend.h"
+#elif defined(GPR_LINALG_SLATE)
+#include "SlateBackend.h"
 #elif defined(GPR_LINALG_SCALAPACK)
 #include "ScalapackBackend.h"
 #else
