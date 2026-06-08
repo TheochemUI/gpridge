@@ -1162,7 +1162,7 @@ public:
     /**
      * @brief Set sigma2 jitter value.
      */
-    inline void setJitterSigma2(const Index_t value);
+    inline void setJitterSigma2(double value);
 
     /// Set the NEB chain image count so optimize() can apply
     /// image-count-adaptive length-scale controls where configured.
