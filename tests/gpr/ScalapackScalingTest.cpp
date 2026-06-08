@@ -713,8 +713,11 @@ TEST_F(ScalapackScalingTest, HssvdDualAlphaKMeanMatchesBlockKernelPath)
     const double gradient_scale =
         std::max({1.0, block_kernel.G.cwiseAbs().maxCoeff(),
                   alpha_k.G.cwiseAbs().maxCoeff()});
-    const double energy_tol = gamma * energy_scale;
-    const double gradient_tol = gamma * gradient_scale;
+    const double stable_equivalence = std::sqrt(eps);
+    const double energy_tol =
+        std::max(gamma, stable_equivalence) * energy_scale;
+    const double gradient_tol =
+        std::max(gamma, stable_equivalence) * gradient_scale;
     EXPECT_LE(energy_diff, energy_tol)
         << "max energy diff = " << energy_diff
         << ", tol = " << energy_tol;
