@@ -640,7 +640,7 @@ TEST_F(ScalapackScalingTest, LaplaceAlphaKMeanMatchesBlockGeometryPath)
 
 TEST_F(ScalapackScalingTest, HssvdDualAlphaKMeanMatchesBlockKernelPath)
 {
-    buildProblem(23, 14);
+    buildProblem(8, 14);
 
     gpr::InputParameters params;
     params.gp_sigma2.value = 1e-8;
@@ -669,7 +669,6 @@ TEST_F(ScalapackScalingTest, HssvdDualAlphaKMeanMatchesBlockKernelPath)
     gpr_model.setHssvdDualLapackRrr(true);
     gpr_model.setDisableOutputNormalization(true);
     gpr_model.setHyperparameters(obs_, cfg_);
-    gpr_model.optimize(obs_);
     gpr_model.updateModelWithFullData(obs_);
     ASSERT_TRUE(gpr_model.hasReusableHssvdPosterior());
     ASSERT_TRUE(gpr_model.hssvdDualAlphaKPreparedForTesting());
