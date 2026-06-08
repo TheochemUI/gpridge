@@ -103,6 +103,13 @@ double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
     }
 }
 
+void installMidpointApproximation(gpr::Observation& middle_point,
+                                  const gpr::Observation& approx_obs)
+{
+    if (approx_obs.E.rows() > 0) middle_point.E = approx_obs.E.topRows(1);
+    if (approx_obs.G.rows() > 0) middle_point.G = approx_obs.G.topRows(1);
+}
+
 Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof)
 {
     std::vector<Eigen::VectorXd> basis;
@@ -978,6 +985,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // IMPROVE: move this convergence check to a method like
         // isFinalConvergenceReached to avoid duplicated logic
         if (approx_obs.G.row(0).cwiseAbs().maxCoeff() < stop_dimer_gp) {
+            installMidpointApproximation(middle_point, approx_obs);
             R_previous = middle_point.R;
             orient_previous = orient;
             log_man << "Stopped relaxation phase: GP surrogate force "
@@ -992,6 +1000,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         // Stop the relaxation phase if maximum number of inner iterations
         // reached
         if (inner_iter == max_iter_new_pairs.inner - 1) {
+            installMidpointApproximation(middle_point, approx_obs);
             if (!assume_many_iterations) {
                 R_previous = middle_point.R;
                 orient_previous = orient;
@@ -1022,6 +1031,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                        "surrogate after "
                     << inner_iter + 1 << " inner iterations.\n";
             if (!assume_many_iterations) {
+                installMidpointApproximation(middle_point, approx_obs);
                 R_previous = middle_point.R;
                 orient_previous = orient;
             }
@@ -1046,8 +1056,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
         }
 
         // STOPPING CRITERION FOR INTER-ATOMIC DISTANCES
-        // reject the step and stop the relaxation phase if the following
-        // does not hold:
+        // project a crossing step to the trust boundary and stop the
+        // relaxation phase if the following does not hold:
         // there is an observed data point so that all inter-atomic distances
         // of the current image are more than 'ratio_at_limit' (by default 2/3)
         // but less than 1/'ratio_at_limit' (3/2) times the corresponding
@@ -1072,6 +1082,10 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
             if (projectInterAtomicTrustBoundary(middle_point.R, R_new,
                                                 es_reference, R_projected)) {
                 middle_point.R = R_projected;
+                gpr::Observation projected_obs;
+                projected_obs.R = middle_point.R;
+                calculateApproximatePotential(projected_obs);
+                installMidpointApproximation(middle_point, projected_obs);
                 const InterAtomicTrustDistance projected_trust =
                     evaluateInterAtomicTrustDistance(middle_point.R,
                                                      es_reference);
@@ -1079,6 +1093,8 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
                            "boundary: got "
                         << projected_trust.distance << " compared to "
                         << projected_trust.threshold << ".\n";
+            } else {
+                installMidpointApproximation(middle_point, approx_obs);
             }
             R_previous = middle_point.R;
             orient_previous = orient;
