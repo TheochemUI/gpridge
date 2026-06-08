@@ -317,6 +317,8 @@ struct CliArgs {
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     bool dimer_pre_oracle_emd_near_skip =
         false;  // --dimer-pre-oracle-emd-near-skip [true|false]
+    bool dimer_hssvd_analytic_curvature =
+        false;  // --dimer-hssvd-analytic-curvature [true|false]
     // FPS-EMD pruning of the GP training set (Goswami & Jonsson 2026
     // ChemPhysChem, arxiv 2510.06030 -- the published method for this
     // repo). Default true: production runs cap n_obs at Msub <= 30 via
@@ -441,6 +443,14 @@ CliArgs parseCli(int argc, char** argv)
                 (std::strcmp(argv[i + 1], "false") == 0 ||
                  std::strcmp(argv[i + 1], "0") == 0))
                 args.dimer_pre_oracle_emd_near_skip = (++i, false);
+        }
+        else if (std::strcmp(argv[i], "--dimer-hssvd-analytic-curvature") ==
+                 0) {
+            args.dimer_hssvd_analytic_curvature = true;
+            if (i + 1 < argc &&
+                (std::strcmp(argv[i + 1], "false") == 0 ||
+                 std::strcmp(argv[i + 1], "0") == 0))
+                args.dimer_hssvd_analytic_curvature = (++i, false);
         }
         else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
             const char* v = argv[++i];
@@ -669,6 +679,7 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setEvaluateImage1EachPhase(cli.eval_image1_each_phase != 0);
     else if (cli.use_hssvd)
         dimer.setEvaluateImage1EachPhase(true);
+    dimer.setUseHssvdAnalyticCurvature(cli.dimer_hssvd_analytic_curvature);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }
 

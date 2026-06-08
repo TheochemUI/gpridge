@@ -19,6 +19,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "../data_types/Field.h"
@@ -383,6 +384,8 @@ private:
 
     gpr::Coord lowestModeFromGradientJacobian(
         const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;
+    std::pair<gpr::Coord, double> estimateLowestModeAndCurvatureFromGP(
+        const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
     gpr::Coord estimateLowestModeFromGP(
         const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
 
@@ -496,9 +499,11 @@ private:
                                              gpr::LBFGSInfo& rot_info,
                                              gpr::LBFGSInfo& trans_info);
 
-    inline double calculateCurvature(const gpr::Coord& orient,
-                                     const gpr::Observation& approx_obs,
-                                     bool use_hssvd_analytic = false);
+    inline double calculateCurvature(
+        const gpr::Coord& orient, const gpr::Observation& approx_obs,
+        bool use_hssvd_analytic = false,
+        double cached_hssvd_curvature =
+            std::numeric_limits<double>::quiet_NaN());
 
     inline void assignFinalResults(
         const gpr::Observation& middle_point,
@@ -728,6 +733,7 @@ private:
     // gpr_model->getNumberOfPotentialCalls()
 
     bool profile_phase_timing_ = false;
+    bool use_hssvd_analytic_curvature_ = false;
     double accurate_potential_seconds_ = 0.0;
     double gp_optimize_seconds_ = 0.0;
     double gp_predict_seconds_ = 0.0;
@@ -909,6 +915,14 @@ public:
     [[nodiscard]] bool getProfileDimerTimes() const noexcept
     {
         return getProfilePhaseTiming();
+    }
+    void setUseHssvdAnalyticCurvature(bool enabled) noexcept
+    {
+        use_hssvd_analytic_curvature_ = enabled;
+    }
+    [[nodiscard]] bool getUseHssvdAnalyticCurvature() const noexcept
+    {
+        return use_hssvd_analytic_curvature_;
     }
     // Active-frozen-set instrumentation accessors (CuH2-step demonstrator).
     [[nodiscard]] gpr::Index_t activeSetChangeCount() const noexcept
