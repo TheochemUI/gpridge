@@ -28,17 +28,15 @@ inline double AtomicDimer::calculateCurvature(
         approx_obs.R.cols() == orient.cols() && orient.allFinite() &&
         approx_obs.R.row(0).allFinite()) {
         Eigen::VectorXd direction = orient.row(0).transpose();
-        Eigen::VectorXd hessian_vector;
-        // Exact GP-mean directional curvature d^T H_mu(x) d from the
-        // analytic HS-SVD Hessian-vector product; the dimer method uses this
-        // scalar as its minimum-mode curvature (doi:10.1063/1.480097).
-        if (gpr_model->calculateMeanHessianVectorHssvd(
-                approx_obs.R.topRows(1), direction, hessian_vector) &&
-            hessian_vector.size() == direction.size() &&
-            hessian_vector.allFinite()) {
-            const double analytic_curvature = direction.dot(hessian_vector);
-            if (std::isfinite(analytic_curvature)) return analytic_curvature;
-        }
+        double analytic_curvature =
+            std::numeric_limits<double>::quiet_NaN();
+        // Exact GP-mean directional curvature d^T H_mu(x) d. The scalar
+        // contraction uses the analytic descriptor Hessian and keeps the
+        // stable HS-SVD posterior solve unchanged (doi:10.1063/1.480097).
+        if (gpr_model->calculateMeanDirectionalCurvatureHssvd(
+                approx_obs.R.topRows(1), direction, analytic_curvature) &&
+            std::isfinite(analytic_curvature))
+            return analytic_curvature;
     }
 
     double curvature = 0.;
