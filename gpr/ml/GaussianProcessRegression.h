@@ -29,6 +29,7 @@
 #include "../../data_types/EigenHelpers.h"
 #include "../../managers/io/LogManager.h"
 #include "../../structures/Structures.h"
+#include "../auxiliary/InverseDistanceDescriptor.h"
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
@@ -400,6 +401,8 @@ public:
 
     struct PreparedHssvdHessianVector {
         Coord R;
+        InverseDistanceDescriptor::PreparedDirectionalHessianGeometry
+            descriptor_geometry;
         Eigen::MatrixXd Jtil;
         Eigen::RowVectorXd desc_grad;
         Eigen::MatrixXd residuals;
