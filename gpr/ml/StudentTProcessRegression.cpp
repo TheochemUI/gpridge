@@ -23,6 +23,11 @@ void StudentTProcessRegression::setHyperpriorParameters(double a, double b)
     hp_b_ = b;
 }
 
+bool StudentTProcessRegression::canUseTrainingGeometryObjective() const noexcept
+{
+    return false;
+}
+
 double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                   const Eigen::VectorXd& x_ind,
                                                   const Eigen::VectorXd& y)
