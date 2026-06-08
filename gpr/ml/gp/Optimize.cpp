@@ -20,6 +20,9 @@
 #include <utility>
 
 #include "../../auxiliary/AdditionalFunctionality.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../../linalg/ScalapackState.h"
+#endif
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
 #include "../NoiseGridSearch.h"
@@ -88,6 +91,72 @@ struct TrainingGeometryObjective {
                                                curvature);
     }
 };
+
+#ifdef GPR_LINALG_SCALAPACK
+struct RootCanonicalMapObjective {
+    GaussianProcessRegression& gp;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   EnergyAndGradient& energy_and_gradient)
+    {
+        auto& st = linalg::ScalapackState::instance();
+        st.initialize();
+
+        double energy = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd gradient = Eigen::VectorXd::Zero(w.size());
+        if (st.is_root()) {
+            EnergyAndGradient local(energy, gradient);
+            gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+            energy = local.energy;
+            if (local.gradient.size() == w.size() &&
+                local.gradient.allFinite()) {
+                gradient = local.gradient;
+            }
+        }
+
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
+                  MPI_DOUBLE, 0, st.world_comm());
+        energy_and_gradient.energy = energy;
+        energy_and_gradient.gradient = gradient;
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y)
+    {
+        auto& st = linalg::ScalapackState::instance();
+        st.initialize();
+
+        double energy = std::numeric_limits<double>::quiet_NaN();
+        if (st.is_root()) {
+            Eigen::VectorXd gradient;
+            EnergyAndGradient local(energy, gradient);
+            gp.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
+            energy = local.energy;
+        }
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        return energy;
+    }
+
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        double energy = std::numeric_limits<double>::quiet_NaN();
+        EnergyAndGradient energy_and_gradient(energy, gradient);
+        evaluateEnergyAndGradient(w, x, x_ind, y, energy_and_gradient);
+        return std::isfinite(energy_and_gradient.energy) &&
+               energy_and_gradient.gradient.size() == w.size() &&
+               energy_and_gradient.gradient.allFinite();
+    }
+};
+#endif
 
 }  // namespace
 
@@ -680,17 +749,39 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
     }
 
     if (training_geom_ready) {
-        TrainingGeometryObjective geometry_objective{*this, training_geom};
-        std::visit(
-            [&](auto& _popt) {
-                _popt.optimize(opt_R_matrix, opt_R_indices,
-                               opt_energy_and_gradient, parameters_cf,
-                               &TrainingGeometryObjective::
-                                   evaluateEnergyAndGradient,
-                               geometry_objective, current_barrier_strength);
-                failedOptimizer = _popt.failedOptim;
-            },
-            popt);
+#ifdef GPR_LINALG_SCALAPACK
+        auto& st = linalg::ScalapackState::instance();
+        st.initialize();
+        if (hyperparameter_optimization_mode_ ==
+                HyperparameterOptimizationMode::MAP_LBFGS &&
+            st.nprocs() > 1) {
+            RootCanonicalMapObjective root_objective{*this};
+            std::visit(
+                [&](auto& _popt) {
+                    _popt.optimize(
+                        opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                        parameters_cf,
+                        &RootCanonicalMapObjective::evaluateEnergyAndGradient,
+                        root_objective, current_barrier_strength);
+                    failedOptimizer = _popt.failedOptim;
+                },
+                popt);
+        } else
+#endif
+        {
+            TrainingGeometryObjective geometry_objective{*this, training_geom};
+            std::visit(
+                [&](auto& _popt) {
+                    _popt.optimize(opt_R_matrix, opt_R_indices,
+                                   opt_energy_and_gradient, parameters_cf,
+                                   &TrainingGeometryObjective::
+                                       evaluateEnergyAndGradient,
+                                   geometry_objective,
+                                   current_barrier_strength);
+                    failedOptimizer = _popt.failedOptim;
+                },
+                popt);
+        }
     } else {
         std::visit(
             [&](auto& _popt) {
