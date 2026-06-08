@@ -1675,7 +1675,7 @@ TEST_F(AtomicDimerTest,
     gpr::Observation approx_obs;
     approx_obs.R = middle_point.R;
     gpr::Coord image1;
-    image1 = middle_point.R + 0.01 * orient;
+    dimer.updateLocation(orient, middle_point.R, image1);
     gpr::field::appendRows(approx_obs.R, image1);
     gp->calculatePotentialDispatched(approx_obs);
     ASSERT_EQ(approx_obs.G.rows(), 2);
@@ -1731,7 +1731,7 @@ TEST_F(AtomicDimerTest,
     gpr::Observation approx_obs;
     approx_obs.R = middle_point.R;
     gpr::Coord image1;
-    image1 = middle_point.R + 0.01 * orient;
+    dimer.updateLocation(orient, middle_point.R, image1);
     gpr::field::appendRows(approx_obs.R, image1);
     gp->calculatePotentialDispatched(approx_obs);
     ASSERT_EQ(approx_obs.G.rows(), 2);
