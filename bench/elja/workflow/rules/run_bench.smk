@@ -36,6 +36,10 @@ def _parity_flags(wc):
         if not value.isdigit():
             raise ValueError(f"parity {key!r} must be a non-negative integer")
         parts.extend([flag, value])
+    if "max_internal_wall_s" in parity and parity["max_internal_wall_s"] is not None:
+        value = str(parity["max_internal_wall_s"])
+        float(value)
+        parts.extend(["--max-internal-wall-s", value])
     return " ".join(parts)
 
 

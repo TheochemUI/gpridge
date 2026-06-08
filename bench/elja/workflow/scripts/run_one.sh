@@ -13,7 +13,8 @@ Usage: $0 --repo PATH --build-dir DIR --pixi-env NAME \\
           --ranks N --system NAME --cfg NAME --trial T \\
           --log PATH --json PATH \\
           --sys-args "<...>" --cfg-flags "<...>" \\
-          [--max-evals N] [--max-accurate-calls N] [--max-outer-iters N]
+          [--max-evals N] [--max-accurate-calls N] [--max-outer-iters N] \\
+          [--max-internal-wall-s SECONDS]
 EOF
     exit 2
 }
@@ -21,6 +22,7 @@ EOF
 REPO="" BUILD_DIR="" PIXI_ENV="" BIN_NAME="gprd" RANKS="" SYSTEM="" CFG="" TRIAL=""
 LOG="" JSON="" SYS_ARGS="" CFG_FLAGS=""
 MAX_EVALS="" MAX_ACCURATE_CALLS="" MAX_OUTER_ITERS=""
+MAX_INTERNAL_WALL_S=""
 PARITY_RC=125
 PARITY_REASON=""
 
@@ -41,6 +43,7 @@ while [[ $# -gt 0 ]]; do
         --max-evals)  MAX_EVALS=$2; shift 2 ;;
         --max-accurate-calls) MAX_ACCURATE_CALLS=$2; shift 2 ;;
         --max-outer-iters) MAX_OUTER_ITERS=$2; shift 2 ;;
+        --max-internal-wall-s) MAX_INTERNAL_WALL_S=$2; shift 2 ;;
         *) usage ;;
     esac
 done
@@ -54,6 +57,10 @@ for v in MAX_EVALS MAX_ACCURATE_CALLS MAX_OUTER_ITERS; do
         usage
     }
 done
+if [[ -n "$MAX_INTERNAL_WALL_S" && ! "$MAX_INTERNAL_WALL_S" =~ ^[0-9]+([.][0-9]+)?$ ]]; then
+    echo "--max-internal-wall-s must be a non-negative number" >&2
+    usage
+fi
 
 mkdir -p "$(dirname "$LOG")" "$(dirname "$JSON")"
 # Promote --log / --json to absolute paths BEFORE the cd "$REPO" below.
@@ -230,7 +237,7 @@ latest_outer_iters() {
 }
 
 parity_violation_reason() {
-    local evals accurate_calls outer_iters
+    local evals accurate_calls outer_iters internal_wall
     if [[ -n "$MAX_EVALS" ]]; then
         evals=$(latest_evals)
         if [[ "$evals" != "null" && "$evals" -gt "$MAX_EVALS" ]]; then
@@ -251,6 +258,14 @@ parity_violation_reason() {
         if [[ "$outer_iters" != "null" && "$outer_iters" -gt "$MAX_OUTER_ITERS" ]]; then
             printf 'outer_iters=%s exceeds max_outer_iters=%s' \
                 "$outer_iters" "$MAX_OUTER_ITERS"
+            return 0
+        fi
+    fi
+    if [[ -n "$MAX_INTERNAL_WALL_S" ]]; then
+        internal_wall=$(latest_internal_wall)
+        if [[ -n "${internal_wall:-}" ]] && awk -v v="$internal_wall" -v m="$MAX_INTERNAL_WALL_S" 'BEGIN { exit !(v > m) }'; then
+            printf 'internal_wall_s=%s exceeds max_internal_wall_s=%s' \
+                "$internal_wall" "$MAX_INTERNAL_WALL_S"
             return 0
         fi
     fi
