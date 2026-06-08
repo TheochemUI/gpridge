@@ -113,12 +113,12 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
     early_params._dist_metric = parameters.es_dist_metric.value;
     early_params._threshold = parameters.es_threshold.value;
 
-    // A midpoint inside the dimer finite-difference stencil is local
-    // re-sampling, not a distinct training geometry. If the configured
+    // A midpoint inside the dimer finite-difference stencil diameter is
+    // local re-sampling, not a distinct training geometry. If the configured
     // stencil is unusable, fall back to machine coordinate resolution.
     emd_dedup_threshold_ =
         std::isfinite(dimer_sep) && dimer_sep > 0.0
-            ? dimer_sep
+            ? 2.0 * dimer_sep
             : std::sqrt(std::numeric_limits<double>::epsilon());
 
     early_params._use_adaptive_threshold =

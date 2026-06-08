@@ -1081,6 +1081,38 @@ TEST_F(AtomicDimerTest, EmdNearMidpointOracleSkipsAboveToleranceDuplicate)
     EXPECT_GT(probe.G.size(), 0);
 }
 
+TEST_F(AtomicDimerTest, EmdNearMidpointOracleUsesDimerStencilDiameter)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+    setDimerForceToleranceForTest(1e-12);
+
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.pre_oracle_emd_near_skip = true;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.53;
+    probe.E.resize(1, 1);
+    probe.E.setZero();
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 1.0;
+    probe.G(0, 5) = -1.0;
+
+    EXPECT_TRUE(maybeSkipAccurateViaVariance(probe));
+    EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 1u);
+}
+
 TEST_F(AtomicDimerTest, EmdNearMidpointOracleKeepsConvergenceCandidate)
 {
     initializeDimerForFirstStepTrustTest(dimer);
