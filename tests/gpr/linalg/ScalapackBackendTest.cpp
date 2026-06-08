@@ -23,11 +23,12 @@ gpr::EigenMatrix make_spd_3x3()
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-gpr::EigenMatrix gather_cached_L_root()
+gpr::EigenMatrix gather_cached_L(bool broadcast_result = false)
 {
     auto& st = gpr::linalg::ScalapackState::instance();
     gpr::EigenMatrix L = st.gather(st.cached_L(), st.cached_L_desc(),
-                                   st.cached_n(), st.cached_n(), false);
+                                   st.cached_n(), st.cached_n(),
+                                   broadcast_result);
     if (L.size() != 0) {
         for (int j = 1; j < L.cols(); ++j)
             for (int i = 0; i < j; ++i)
@@ -46,7 +47,7 @@ TEST(ScalapackBackendTest, CholeskyPD)
 
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
+    L = gather_cached_L();
     if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
 #endif
 
@@ -106,8 +107,9 @@ TEST(ScalapackBackendTest, ForwardSolve)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     Eigen::VectorXd b(3);
@@ -116,7 +118,7 @@ TEST(ScalapackBackendTest, ForwardSolve)
     Eigen::VectorXd x = gpr::linalg::forward_solve(L, b);
 
     // Verify L * x = b
-    Eigen::VectorXd Lx = L * x;
+    Eigen::VectorXd Lx = L_dense * x;
     for (int i = 0; i < 3; ++i) {
         EXPECT_NEAR(Lx(i), b(i), 1e-12);
     }
@@ -128,8 +130,9 @@ TEST(ScalapackBackendTest, BackSolve)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     Eigen::VectorXd b(3);
@@ -138,7 +141,7 @@ TEST(ScalapackBackendTest, BackSolve)
     Eigen::VectorXd x = gpr::linalg::back_solve(L, b);
 
     // Verify L^T * x = b
-    Eigen::VectorXd LTx = L.transpose() * x;
+    Eigen::VectorXd LTx = L_dense.transpose() * x;
     for (int i = 0; i < 3; ++i) {
         EXPECT_NEAR(LTx(i), b(i), 1e-12);
     }
@@ -150,8 +153,9 @@ TEST(ScalapackBackendTest, ForwardSolveMat)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     gpr::EigenMatrix B(3, 2);
@@ -160,7 +164,7 @@ TEST(ScalapackBackendTest, ForwardSolveMat)
     gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
 
     // Verify L * X = B
-    gpr::EigenMatrix LX = L * X;
+    gpr::EigenMatrix LX = L_dense * X;
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 2; ++j) {
             EXPECT_NEAR(LX(i, j), B(i, j), 1e-12);
@@ -174,14 +178,16 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNorm)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     gpr::EigenMatrix B(3, 2);
     B << 1, 4, 2, 5, 3, 6;
 
     const gpr::EigenMatrix X = gpr::linalg::forward_solve_mat(L, B);
+    ASSERT_EQ(L_dense.rows(), B.rows());
     const Eigen::VectorXd expected = X.colwise().squaredNorm().transpose();
     const Eigen::VectorXd actual =
         gpr::linalg::forward_solve_mat_colwise_squared_norm(L, B);
@@ -198,8 +204,7 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNormDistributedBuffer)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 
-    gpr::EigenMatrix L_dense = gather_cached_L_root();
-    if (L_dense.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    gpr::EigenMatrix L_dense = gather_cached_L(true);
 
     gpr::EigenMatrix B(3, 2);
     B << 1, 4, 2, 5, 3, 6;
@@ -228,13 +233,15 @@ TEST(ScalapackBackendTest, CholeskyInverse)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    const gpr::EigenMatrix L_dense = gather_cached_L(true);
+#else
+    const gpr::EigenMatrix& L_dense = L;
 #endif
 
     gpr::EigenMatrix Cinv = gpr::linalg::cholesky_inverse(L);
 
     // Verify Cinv * C = I
+    ASSERT_EQ(L_dense.rows(), C.rows());
     gpr::EigenMatrix I = Cinv * C;
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
@@ -301,8 +308,7 @@ TEST(ScalapackBackendTest, TraceCholeskySolveMatchesDenseInverse)
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 #ifdef GPR_LINALG_SCALAPACK
-    L = gather_cached_L_root();
-    if (L.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    L = gather_cached_L(true);
 #endif
 
     gpr::EigenMatrix B(3, 3);
@@ -417,8 +423,7 @@ TEST(ScalapackBackendTest, LogDetCholesky)
     gpr::EigenMatrix C = make_spd_3x3();
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
-    gpr::EigenMatrix L_dense = gather_cached_L_root();
-    if (L_dense.size() == 0) GTEST_SKIP() << "Root-only dense verification";
+    gpr::EigenMatrix L_dense = gather_cached_L(true);
     double expected = 0.0;
     for (int i = 0; i < L_dense.rows(); ++i)
         expected += std::log(L_dense(i, i));
