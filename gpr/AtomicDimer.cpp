@@ -1272,7 +1272,7 @@ double AtomicDimer::performRotationAndTranslationPure(
     }
 
     // Translate the dimer
-    curvature = calculateCurvature(orient, approx_obs);
+    curvature = calculateCurvature(orient, approx_obs, hssvd_mode_ready);
     translateDimer(middle_point, orient, approx_obs, curvature, trans_info,
                    R_new);
 
