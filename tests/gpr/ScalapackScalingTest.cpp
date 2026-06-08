@@ -1129,6 +1129,170 @@ TEST_F(ScalapackScalingTest,
 }
 
 TEST_F(ScalapackScalingTest,
+       DistributedTrainingGeometrySubsetsMatchLiveDerivativeBlocks)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(5, 4);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(gpr_model.prepareTrainingKernelGeometry(x, x_ind, geom));
+    ASSERT_TRUE(geom.has_per_rank_subset);
+    ASSERT_TRUE(geom.rows_cols.valid);
+    ASSERT_TRUE(geom.cols_rows.valid);
+
+    Eigen::VectorXd theta =
+        gpr_model.getSexpAtCovarianceFunction().combineParameters();
+    ASSERT_GE(theta.size(), 2);
+    theta(0) += 0.07;
+    theta(1) -= 0.03;
+    gpr_model.getSexpAtCovarianceFunction().setParameters(theta);
+
+    const gpr::Index_t num_rep = geom.num_repetitive_indices;
+    const gpr::Index_t proc_rows = static_cast<gpr::Index_t>(st.nprow());
+    const gpr::Index_t proc_cols = static_cast<gpr::Index_t>(st.npcol());
+    const gpr::Index_t my_row = static_cast<gpr::Index_t>(st.myrow());
+    const gpr::Index_t my_col = static_cast<gpr::Index_t>(st.mycol());
+    std::vector<gpr::Index_t> owned_obs_rows;
+    std::vector<gpr::Index_t> owned_obs_cols;
+    for (gpr::Index_t obs = 0; obs < num_rep; ++obs) {
+        if (obs % proc_rows == my_row) owned_obs_rows.push_back(obs);
+        if (obs % proc_cols == my_col) owned_obs_cols.push_back(obs);
+    }
+
+    auto build_observation_subset =
+        [&](const gpr::Index_t dim_ind,
+            const std::vector<gpr::Index_t>& obs_inds,
+            gpr::FieldMatrixd& x_loc_subset) {
+            x_loc_subset.resize(static_cast<gpr::Index_t>(obs_inds.size()),
+                                static_cast<gpr::Index_t>(x.cols()) + 1);
+            x_loc_subset.setZero();
+            for (std::size_t local_idx = 0; local_idx < obs_inds.size();
+                 ++local_idx) {
+                x_loc_subset.block(static_cast<gpr::Index_t>(local_idx), 0, 1,
+                                   x.cols()) =
+                    x.block(dim_ind * num_rep + obs_inds[local_idx], 0, 1,
+                            x.cols());
+            }
+        };
+
+    auto compare_subset =
+        [&](const gpr::TrainingKernelGeometrySubset& subset,
+            const std::vector<gpr::Index_t>& obs_rows,
+            const std::vector<gpr::Index_t>& obs_cols, const char* label) {
+            gpr::FieldMatrixd shared_kernel;
+            ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
+                            .buildSharedKernel(
+                                subset.shared_distance_neg_per_pt, theta,
+                                shared_kernel))
+                << label;
+
+            for (const auto& block: subset.blocks) {
+                gpr::FieldMatrixd rows;
+                gpr::FieldMatrixd cols;
+                build_observation_subset(block.block_n, obs_rows, rows);
+                build_observation_subset(block.block_m, obs_cols, cols);
+
+                std::vector<gpr::FieldMatrixd> actual;
+                std::vector<gpr::FieldMatrixd> expected;
+                if (block.derivative_options == 0) {
+                    ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
+                                    .calculateGradOfCovMatrixFromGeometry(
+                                        shared_kernel,
+                                        subset.shared_distance_neg_per_pt,
+                                        theta, actual))
+                        << label;
+                    gpr_model.getSexpAtCovarianceFunction()
+                        .calculateGradOfCovMatrix(rows, cols, expected);
+                } else if (block.derivative_options ==
+                           OptionsForGradCalculation::D1) {
+                    gpr::FieldMatrixIdx dims(1, 1);
+                    dims(0, 0) = block.block_n;
+                    ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
+                                    .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                                        block.geometry, shared_kernel,
+                                        subset.shared_distance_neg_per_pt,
+                                        theta, actual))
+                        << label;
+                    gpr_model.getSexpAtCovarianceFunction()
+                        .calculateGradOfCovMatrixWithDerivatives(rows, cols,
+                                                                 dims,
+                                                                 expected);
+                } else {
+                    gpr::FieldMatrixIdx dims1(1, 1);
+                    gpr::FieldMatrixIdx dims2(1, 1);
+                    dims1(0, 0) = block.block_n;
+                    dims2(0, 0) = block.block_m;
+                    ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
+                                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                                        block.geometry, shared_kernel,
+                                        subset.shared_distance_neg_per_pt,
+                                        theta, actual))
+                        << label;
+                    gpr_model.getSexpAtCovarianceFunction()
+                        .calculateGradOfCovMatrixWithDerivatives2(
+                            rows, cols, dims1, dims2, expected);
+                }
+
+                ASSERT_EQ(actual.size(), expected.size()) << label;
+                for (std::size_t i = 0; i < actual.size(); ++i) {
+                    ASSERT_EQ(actual[i].rows(), expected[i].rows()) << label;
+                    ASSERT_EQ(actual[i].cols(), expected[i].cols()) << label;
+                    const double scale =
+                        std::max(1.0, expected[i].cwiseAbs().maxCoeff());
+                    const double max_abs =
+                        (actual[i] - expected[i]).cwiseAbs().maxCoeff();
+                    EXPECT_LE(max_abs, 1.0e-11 * scale)
+                        << label << " block=(" << block.block_n << ","
+                        << block.block_m << ") hp=" << i;
+                }
+            }
+        };
+
+    compare_subset(geom.rows_cols, owned_obs_rows, owned_obs_cols,
+                   "rows_cols");
+    compare_subset(geom.cols_rows, owned_obs_cols, owned_obs_rows,
+                   "cols_rows");
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
        UndersubscribedDirectionalCurvatureUsesDistributedCholesky)
 {
 #ifndef GPR_LINALG_SCALAPACK
