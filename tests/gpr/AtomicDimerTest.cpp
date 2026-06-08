@@ -1095,8 +1095,8 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
     certificate.E.setZero();
     certificate.G.resize(1, 6);
     certificate.G.setZero();
-    certificate.G(0, 2) = 0.06;
-    certificate.G(0, 5) = -0.06;
+    certificate.G(0, 2) = 0.2;
+    certificate.G(0, 5) = -0.2;
 
     const auto rows_before =
         dimer.getEnergyForAllObservationPointsRef().rows();
