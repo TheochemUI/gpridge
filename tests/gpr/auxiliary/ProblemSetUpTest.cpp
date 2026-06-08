@@ -287,6 +287,45 @@ TEST_F(ProblemSetUpTest, UpdateConf)
     }
 }
 
+TEST_F(ProblemSetUpTest, UpdateConfCopiesMovingAtomsForEveryImageRow)
+{
+    gpr::Coord moving_rows;
+    gpr::AtomsConfiguration atoms_config;
+    gpr::Coord coord_atom_new;
+
+    moving_rows.resize(2, 3 * 2);
+    gpr::coord::set(moving_rows, 0, 0, {1.0, 2.0, 3.0});
+    gpr::coord::set(moving_rows, 0, 1, {4.0, 5.0, 6.0});
+    gpr::coord::set(moving_rows, 1, 0, {7.0, 8.0, 9.0});
+    gpr::coord::set(moving_rows, 1, 1, {10.0, 11.0, 12.0});
+
+    atoms_config.positions.resize(1, 3 * 3);
+    gpr::coord::set(atoms_config.positions, 0, 0, {-1.0, -2.0, -3.0});
+    gpr::coord::set(atoms_config.positions, 0, 1, {-4.0, -5.0, -6.0});
+    gpr::coord::set(atoms_config.positions, 0, 2, {-7.0, -8.0, -9.0});
+    atoms_config.is_frozen.resize(1, 3);
+    atoms_config.is_frozen(0, 0) = FROZEN_ATOM;
+    atoms_config.is_frozen(0, 1) = MOVING_ATOM;
+    atoms_config.is_frozen(0, 2) = MOVING_ATOM;
+
+    setup.updateConf(moving_rows, atoms_config, coord_atom_new);
+
+    ASSERT_EQ(coord_atom_new.rows(), 2);
+    ASSERT_EQ(coord_atom_new.cols(), 9);
+    EXPECT_TRUE(gpr::coord::at(coord_atom_new, 0, 0).isApprox(
+        Eigen::Vector3d(-1.0, -2.0, -3.0)));
+    EXPECT_TRUE(gpr::coord::at(coord_atom_new, 1, 0).isApprox(
+        Eigen::Vector3d(-1.0, -2.0, -3.0)));
+    EXPECT_TRUE(gpr::coord::at(coord_atom_new, 0, 1).isApprox(
+        Eigen::Vector3d(1.0, 2.0, 3.0)));
+    EXPECT_TRUE(gpr::coord::at(coord_atom_new, 0, 2).isApprox(
+        Eigen::Vector3d(4.0, 5.0, 6.0)));
+    EXPECT_TRUE(gpr::coord::at(coord_atom_new, 1, 1).isApprox(
+        Eigen::Vector3d(7.0, 8.0, 9.0)));
+    EXPECT_TRUE(gpr::coord::at(coord_atom_new, 1, 2).isApprox(
+        Eigen::Vector3d(10.0, 11.0, 12.0)));
+}
+
 TEST_F(ProblemSetUpTest, SetPairTypeMov)
 {
     gpr::FieldMatrixIdx atomtype_mov;
