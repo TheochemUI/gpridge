@@ -129,11 +129,6 @@ public:
     using gpr::GaussianProcessRegression::evaluateEnergyAndGradient;
 
 protected:
-    bool canUseTrainingGeometryObjective() const noexcept override
-    {
-        return false;
-    }
-
     double evaluateEnergy(const EigenMatrix&, const Eigen::VectorXd&,
                           const Eigen::VectorXd&) override
     {

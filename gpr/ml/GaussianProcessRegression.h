@@ -2265,8 +2265,7 @@ protected:
         Eigen::VectorXd* theta) noexcept;
     Eigen::VectorXd performHyperparameterOptimization(
         const Observation& opt_observation);
-    [[nodiscard]] virtual bool
-    canUseTrainingGeometryObjective() const noexcept;
+    [[nodiscard]] bool canUseTrainingGeometryObjective() const noexcept;
     void optimizeLaplaceINLA(const Observation& observation);
     void calculateInlaModeLogBounds(const Eigen::VectorXd& theta_seed,
                                     double min_lengthscale,
