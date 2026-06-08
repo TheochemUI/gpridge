@@ -21,7 +21,6 @@
 #endif
 #include <cstddef>
 #include <filesystem>
-#include <functional>
 #include <limits>
 #include <memory>
 
@@ -511,10 +510,6 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
     orient_old = orient;
 
     bool used_hssvd_trial_evaluator = false;
-    gpr::GaussianProcessRegression::PreparedHssvdHessianVector
-        hssvd_trial_prepared;
-    bool have_hssvd_trial_prepared = false;
-    std::function<bool(gpr::Observation&)> hssvd_image1_evaluator;
     const bool can_use_hssvd_trial_evaluator =
         gpr_model != nullptr && gpr_model->hasReusableHssvdPosterior() &&
         middle_point.R.rows() == 1 && middle_point.R.cols() > 0 &&
@@ -523,18 +518,20 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         approx_obs.E.rows() >= 1 && approx_obs.E.cols() >= 1 &&
         approx_obs.G.row(0).allFinite() && approx_obs.E.allFinite();
     if (can_use_hssvd_trial_evaluator) {
-        have_hssvd_trial_prepared =
-            gpr_model->prepareMeanHessianVectorHssvd(
-                middle_point.R, hssvd_trial_prepared);
+        gpr::GaussianProcessRegression::PreparedHssvdHessianVector
+            prepared_hssvd;
+        const bool have_prepared_hssvd =
+            gpr_model->prepareMeanHessianVectorHssvd(middle_point.R,
+                                                     prepared_hssvd);
         auto apply_hssvd_hvp =
             [&](const Eigen::VectorXd& dx, Eigen::VectorXd& hv) -> bool {
-            if (have_hssvd_trial_prepared)
-                return gpr_model->applyMeanHessianVectorHssvd(
-                    hssvd_trial_prepared, dx, hv);
+            if (have_prepared_hssvd)
+                return gpr_model->applyMeanHessianVectorHssvd(prepared_hssvd,
+                                                              dx, hv);
             return gpr_model->calculateMeanHessianVectorHssvd(middle_point.R,
                                                               dx, hv);
         };
-        hssvd_image1_evaluator = [&](gpr::Observation& candidate) -> bool {
+        auto image1_evaluator = [&](gpr::Observation& candidate) -> bool {
             if (candidate.R.rows() != 1 ||
                 candidate.R.cols() != middle_point.R.cols() ||
                 !candidate.R.allFinite())
@@ -574,8 +571,8 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
         const dimer::Dimer::RotationStepResult result =
             dimer.rotateWithImage1Evaluator(
                 middle_point.R, orient_old, approx_obs.G, stop_criteria, false,
-                hssvd_image1_evaluator, trial_rot_info, trial_orient,
-                trial_curv, trial_observed);
+                image1_evaluator, trial_rot_info, trial_orient, trial_curv,
+                trial_observed);
         if (result != dimer::Dimer::RotationStepResult::EvaluationFailed) {
             observed = trial_observed;
             orient = trial_orient;
@@ -598,35 +595,23 @@ bool AtomicDimer::rotateDimer(const double stop_criteria, gpr::Coord& orient,
                 middle_point.R(0, n) + orient(0, n) * dimer_sep;
         }
 
-        bool refreshed_image1 = false;
-        if (used_hssvd_trial_evaluator && hssvd_image1_evaluator) {
-            reduced_obs.R.resize(1, approx_obs.R.cols());
-            reduced_obs.R.row(0) = approx_obs.R.row(1);
-            if (hssvd_image1_evaluator(reduced_obs) &&
-                reduced_obs.G.rows() == 1 &&
-                reduced_obs.G.cols() == approx_obs.G.cols() &&
-                reduced_obs.G.allFinite()) {
-                approx_obs.G.row(1) = reduced_obs.G.row(0);
-                if (reduced_obs.E.rows() >= 1 && reduced_obs.E.cols() >= 1 &&
-                    reduced_obs.E.allFinite())
-                    approx_obs.E(0, 1) = reduced_obs.E(0, 0);
-                refreshed_image1 = true;
-            }
-        }
-        if (!refreshed_image1) {
-            gpr::field::appendRow(reduced_obs.R, approx_obs.R, 1);
-            gpr::field::appendRow(reduced_obs.G, approx_obs.G, 1);
-            reduced_obs.E.resize(1, 1);
-            reduced_obs.E(0, 0) = approx_obs.E(0, 1);
+        // PERF: This copy is unnecessary — we extract a single row into
+        // reduced_obs only because calculatePotential() requires a full
+        // Observation. Could be avoided by adding a row-index overload.
+        gpr::field::appendRow(reduced_obs.R, approx_obs.R, 1);
 
-            calculateApproximatePotential(reduced_obs);
+        // G and E are also copied for the Observation interface
+        gpr::field::appendRow(reduced_obs.G, approx_obs.G, 1);
+        reduced_obs.E.resize(1, 1);
+        reduced_obs.E(0, 0) = approx_obs.E(0, 1);
 
-            for (gpr::Index_t j = 0; j < approx_obs.R.cols(); ++j) {
-                approx_obs.R(1, j) = reduced_obs.R(0, j);
-                approx_obs.G(1, j) = reduced_obs.G(0, j);
-            }
-            approx_obs.E(0, 1) = reduced_obs.E(0, 0);
+        calculateApproximatePotential(reduced_obs);
+
+        for (gpr::Index_t j = 0; j < approx_obs.R.cols(); ++j) {
+            approx_obs.R(1, j) = reduced_obs.R(0, j);
+            approx_obs.G(1, j) = reduced_obs.G(0, j);
         }
+        approx_obs.E(0, 1) = reduced_obs.E(0, 0);
 
         terminate_loop =
             checkRotationalConvergence(orient, orient_old, stop_criteria);
