@@ -1376,8 +1376,10 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
     if (std::isfinite(stop_citeria_gpr.angle_rotation) &&
         stop_citeria_gpr.angle_rotation > 0.0) {
         const double right_angle = 0.5 * std::acos(-1.0);
-        const double projected_rms_scale =
-            std::sqrt(static_cast<double>(std::max<Eigen::Index>(sub_dim, 1)));
+        const Eigen::Index spatial_axes = (dof % 3 == 0) ? 3 : 1;
+        const double projected_rms_scale = std::sqrt(
+            static_cast<double>(std::max<Eigen::Index>(
+                (sub_dim + spatial_axes - 1) / spatial_axes, 1)));
         eigenvector_angle_tol =
             std::sin(std::min(stop_citeria_gpr.angle_rotation /
                                   projected_rms_scale,
