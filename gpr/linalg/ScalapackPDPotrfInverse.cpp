@@ -12,6 +12,9 @@
 
 #include "Backend.h"
 #include "ScalapackState.h"
+#ifdef GPR_LINALG_SLATE
+#include "SlateKernels.h"
+#endif
 
 // All four virtuals operate directly on the distributed L factor owned by
 // this object. Each pdtrsm is one triangular solve; KernelInverse::solve is
@@ -53,12 +56,18 @@ bool ScalapackPDPotrfInverse::factorise(std::vector<double> K_distributed,
 
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::potrf_lower(K_distributed.data(), local_desc, n)) {
+        return false;
+    }
+#else
     int info = 0;
     int one = 1;
     pdpotrf_("L", &n, K_distributed.data(), &one, &one, local_desc, &info);
     if (info != 0) {
         return false;
     }
+#endif
 
     L_dist_ = std::move(K_distributed);
     std::copy_n(local_desc, 9, L_desc_);

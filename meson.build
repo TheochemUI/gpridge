@@ -39,6 +39,7 @@ if get_option('use_openblas')
 endif
 
 linalg_backend = get_option('linalg_backend')
+distributed_linalg_backend = linalg_backend in ['scalapack', 'slate']
 if linalg_backend == 'cusolver'
     gpr_optim_args += ['-DGPR_LINALG_CUSOLVER']
     # Runtime CUDA loading via gpulite: no link-time CUDA dependency.
@@ -66,6 +67,16 @@ elif linalg_backend == 'stdpar'
 elif linalg_backend == 'scalapack'
     gpr_optim_args += ['-DGPR_LINALG_SCALAPACK']
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
+    if not scalapack_dep.found()
+        c_compiler = meson.get_compiler('cpp')
+        scalapack_dep = c_compiler.find_library('scalapack', required: true)
+    endif
+    gpr_optim_deps += scalapack_dep
+elif linalg_backend == 'slate'
+    gpr_optim_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
+    gpr_optim_deps += dependency('mpi', language: 'c', required: true)
+    gpr_optim_deps += dependency('slate', method: 'cmake', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
         c_compiler = meson.get_compiler('cpp')
@@ -137,16 +148,16 @@ if get_option('use_cutlass')
     )
 endif
 
-# MPI link gate. ScaLAPACK already pulls MPI in above; use_mpi=true is
-# accepted only with the ScaLAPACK backend so multi-rank RFF assembly can
-# finish through the distributed KernelInverse path.
-if get_option('use_mpi') and linalg_backend != 'scalapack'
-    error('use_mpi=true requires linalg_backend=scalapack')
+# MPI link gate. Distributed backends pull MPI in above; use_mpi=true is
+# accepted only with those backends so multi-rank RFF assembly can finish
+# through the distributed KernelInverse path.
+if get_option('use_mpi') and not distributed_linalg_backend
+    error('use_mpi=true requires linalg_backend=scalapack or slate')
 endif
 
-if linalg_backend == 'scalapack' or get_option('use_mpi')
+if distributed_linalg_backend or get_option('use_mpi')
     gpr_optim_args += ['-DGPR_HAVE_MPI']
-    if linalg_backend != 'scalapack'
+    if not distributed_linalg_backend
         gpr_optim_deps += dependency('mpi', language: 'c', required: true)
     endif
 endif
@@ -226,12 +237,10 @@ gpr_optim_sources = files(
 )
 gpr_optim_sources += gpr_optim_extra_sources
 
-if linalg_backend == 'scalapack'
+if distributed_linalg_backend
     # ScalapackPDPotrfInverse routes KernelInverse ops through distributed
-    # pdpotrf / pdtrsm kernels. The wrapper is meaningful only with
-    # -DGPR_LINALG_SCALAPACK and the MPI / scalapack link deps already
-    # added above, so it only enters the source list under the scalapack
-    # backend.
+    # factor / solve kernels. The SLATE backend shares the BLACS buffer
+    # ownership and swaps the factorization kernel under GPR_LINALG_SLATE.
     gpr_optim_sources += files(
         'gpr/linalg/ScalapackPDPotrfInverse.cpp',
     )
@@ -250,9 +259,9 @@ if hwy_dep.found()
 endif
 
 if get_option('use_openmp')
-    # Project-level OpenMP is incompatible with the ScaLAPACK backend:
-    # the post-PR-168 tile-based assembly already saturates cores via MPI
-    # ranks, and the threaded BLAS used by pdpotrf / pdtrsm contends with
+    # Project-level OpenMP is incompatible with distributed linear algebra:
+    # distributed tile assembly saturates cores via MPI ranks, and the
+    # threaded BLAS used by factor / solve kernels contends with
     # `#pragma omp parallel for` regions in the gradient kernels. Empirically
     # this oversubscribes the host (np * OMP_NUM_THREADS easily exceeds the
     # core count) and regresses the cuh2 single-rank wall by ~2x even at
@@ -264,16 +273,16 @@ if get_option('use_openmp')
     # particle gradient on each rank, with no MPI collectives) use
     # use_openmp_local_oracle instead. That carve-out activates only inside
     # the local oracle regions, never inside any code that enters
-    # pdpotrf / pdtrsm / MPI_Allreduce.
-    if linalg_backend == 'scalapack'
+    # distributed factor / solve kernels or MPI_Allreduce.
+    if distributed_linalg_backend
         error(
-            'use_openmp=true is incompatible with linalg_backend=scalapack. '
-            + 'Pick one: ScaLAPACK already parallelises the hot path via MPI '
+            'use_openmp=true is incompatible with distributed linalg_backend. '
+            + 'Pick one: distributed factorisation parallelises the hot path via MPI '
             + 'ranks (use bench-mpi-scaling), and OpenMP threading on top '
             + 'oversubscribes the host. For OpenMP scaling benchmarks, build '
             + 'with -Dlinalg_backend=eigen -Duse_openmp=true and use '
             + 'bench-omp-scaling. For per-rank gradient threading on top of '
-            + 'ScaLAPACK use -Duse_openmp_local_oracle=true.',
+            + 'distributed MPI use -Duse_openmp_local_oracle=true.',
         )
     endif
     gpr_optim_args += ['-DUSE_OPENMP']

@@ -16,6 +16,9 @@
 #include <vector>
 
 #include "ScalapackState.h"
+#ifdef GPR_LINALG_SLATE
+#include "SlateKernels.h"
+#endif
 // pdpotrf_/pdtrsm_/pdpotri_/pdgemv_/pdsyrk_/pdtran_ and the BLACS symbols are
 // runtime-loaded forwarders from ScalapackLib.h (pulled in via ScalapackState.h
 // above); the incremental-Cholesky append path uses pdsyrk (Schur complement
@@ -118,9 +121,13 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     int desc_std[9];
     std::vector<double> buf_std = st.scatter(C, n, n, desc_std);
 
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::potrf_lower(buf_std.data(), desc_std, n)) return false;
+#else
     int info = 0, one = 1;
     pdpotrf_("L", &n, buf_std.data(), &one, &one, desc_std, &info);
     if (info != 0) return false;
+#endif
 
     st.cache_L(std::move(buf_std), desc_std, n);
     L.resize(0, 0);
@@ -136,10 +143,14 @@ inline bool cholesky_distributed(std::vector<double> C_dist, const int* desc,
     int local_desc[9];
     std::copy_n(desc, 9, local_desc);
 
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::potrf_lower(C_dist.data(), local_desc, n)) return false;
+#else
     int info = 0;
     int one = 1;
     pdpotrf_("L", &n, C_dist.data(), &one, &one, local_desc, &info);
     if (info != 0) return false;
+#endif
 
     st.cache_L(std::move(C_dist), local_desc, n);
     L.resize(0, 0);
@@ -723,6 +734,11 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
         work = st.scatter(L, n, n, desc);
     }
 
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::potri_lower(work.data(), desc, n)) {
+        return EigenMatrix{};
+    }
+#else
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
     if (info != 0) {
@@ -731,6 +747,7 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
         // same shape as a non-PD Cholesky failure upstream.
         return EigenMatrix{};
     }
+#endif
     st.cache_inv(std::move(work), desc, n);
 
     EigenMatrix invC =
@@ -760,6 +777,11 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
         work = st.scatter(L, n, n, desc);
     }
 
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::potri_lower(work.data(), desc, n)) {
+        return;
+    }
+#else
     int info = 0, one = 1;
     pdpotri_("L", &n, work.data(), &one, &one, desc, &info);
     if (info != 0) {
@@ -768,6 +790,7 @@ inline void cache_cholesky_inverse(const EigenMatrix& L)
         // reading, so leaving the cache empty fails closed.
         return;
     }
+#endif
     st.cache_inv(std::move(work), desc, n);
 }
 
