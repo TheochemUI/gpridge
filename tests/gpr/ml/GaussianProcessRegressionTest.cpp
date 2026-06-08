@@ -1756,10 +1756,18 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->evaluateDirectionalCurvature(
         this->x1_ind, this->x1, inputs.y, direction, hssvd_curvature));
 
+    double hssvd_geometry_curvature =
+        std::numeric_limits<double>::quiet_NaN();
+    ASSERT_TRUE(this->evaluateDirectionalCurvature(
+        this->x1_ind, this->x1, inputs.y, direction,
+        hssvd_geometry_curvature, &geom));
+
     const double curvature_scale =
         std::max(1.0, std::fabs(reference_curvature));
     EXPECT_LE(std::fabs(hssvd_curvature - reference_curvature),
               1.0e-6 * curvature_scale);
+    EXPECT_LE(std::fabs(hssvd_geometry_curvature - hssvd_curvature),
+              1.0e-12 * std::max(1.0, std::fabs(hssvd_curvature)));
 }
 
 TEST_F(GaussianProcessRegressionTest,
