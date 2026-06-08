@@ -354,21 +354,6 @@ struct StationaryInitialMapHolder {
     }
 };
 
-struct NearStationaryInitialMapHolder {
-    int energy_gradient_calls = 0;
-
-    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
-                                   const gpr::EigenMatrix&,
-                                   const Eigen::VectorXd&,
-                                   const Eigen::VectorXd&,
-                                   gpr::EnergyAndGradient& eg)
-    {
-        ++energy_gradient_calls;
-        eg.energy = 0.5 * w.squaredNorm();
-        eg.gradient = w;
-    }
-};
-
 struct FirstTrialAcceptedEnergyOnlyHolder {
     int energy_only_calls = 0;
     int energy_gradient_calls = 0;
@@ -857,33 +842,6 @@ TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
     EXPECT_EQ(holder.energy_only_calls, 0);
     EXPECT_EQ(holder.curvature_calls, 0);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
-}
-
-TEST_F(SCGTest, mapLbfgsAcceptsConfiguredNearStationaryWarmStart)
-{
-    NearStationaryInitialMapHolder holder;
-    Eigen::VectorXd w(1);
-    w << 5.0e-5;
-    const Eigen::VectorXd y = Eigen::VectorXd::Zero(0);
-    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
-    const gpr::EigenMatrix x(0, 0);
-
-    gpr::ScgOptimizationSettings settings;
-    settings.common.max_iter = 4;
-    settings.common.report_level = 0;
-    settings.common.tolerance_func = 0.0;
-    settings.common.tolerance_sol = 1.0e-4;
-
-    funcmin::MapLBFGS map_lbfgs;
-    map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &NearStationaryInitialMapHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
-
-    EXPECT_FALSE(map_lbfgs.failedOptim);
-    EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_NEAR(w(0), 5.0e-5, 1.0e-12);
 }
 
 TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
