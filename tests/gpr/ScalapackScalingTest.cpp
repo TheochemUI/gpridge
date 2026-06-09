@@ -2203,8 +2203,24 @@ TEST_F(ScalapackScalingTest,
     const Eigen::VectorXd b_ref = lower.solve(y_factor);
     const Eigen::VectorXd a_ref = lower.adjoint().solve(b_ref);
     const double logdet_ref = llt.matrixLLT().diagonal().array().log().sum();
+    const Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> eig(expected);
+    ASSERT_EQ(eig.info(), Eigen::Success);
+    const double matrix_condition =
+        eig.eigenvalues().cwiseAbs().maxCoeff() /
+        eig.eigenvalues().cwiseAbs().minCoeff();
 
     ASSERT_TRUE(gpr_model.decomposeCovarianceMatrix(x, x_ind));
+    gpr::EigenMatrix L_factor = st.gather(
+        st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
+        static_cast<int>(x.rows()));
+    L_factor =
+        L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
+    const auto factor_lower =
+        L_factor.template triangularView<Eigen::Lower>();
+    const Eigen::VectorXd b_factor_ref = factor_lower.solve(y_factor);
+    const Eigen::VectorXd a_factor_ref =
+        factor_lower.adjoint().solve(b_factor_ref);
+    const double logdet_factor_ref = L_factor.diagonal().array().log().sum();
     gpr_model.calculateMeanPrediction(y);
     gpr_model.calculatePosteriorMeanPrediction();
     const Eigen::VectorXd b_dist = gpr_model.meanSolveVectorForTesting();
@@ -2216,15 +2232,44 @@ TEST_F(ScalapackScalingTest,
     ASSERT_EQ(a_dist.size(), a_ref.size());
     const double b_rel = (b_dist - b_ref).norm() / std::max(1.0, b_ref.norm());
     const double a_rel = (a_dist - a_ref).norm() / std::max(1.0, a_ref.norm());
+    const double b_factor_rel =
+        (b_dist - b_factor_ref).norm() / std::max(1.0, b_factor_ref.norm());
+    const double a_factor_rel =
+        (a_dist - a_factor_ref).norm() / std::max(1.0, a_factor_ref.norm());
+    const double b_backward =
+        (L_factor * b_dist - y_factor).norm() /
+        std::max(1.0, L_factor.norm() * b_dist.norm() + y_factor.norm());
+    const double a_backward =
+        (L_factor.transpose() * a_dist - b_dist).norm() /
+        std::max(1.0, L_factor.norm() * a_dist.norm() + b_dist.norm());
+    EXPECT_LE(b_factor_rel, std::sqrt(std::numeric_limits<double>::epsilon()))
+        << "b_factor_rel=" << b_factor_rel
+        << " matrix_condition=" << matrix_condition;
+    EXPECT_LE(a_factor_rel, std::sqrt(std::numeric_limits<double>::epsilon()))
+        << "a_factor_rel=" << a_factor_rel
+        << " matrix_condition=" << matrix_condition;
+    EXPECT_LE(b_backward, std::numeric_limits<double>::epsilon())
+        << "b_backward=" << b_backward
+        << " matrix_condition=" << matrix_condition;
+    EXPECT_LE(a_backward, std::numeric_limits<double>::epsilon())
+        << "a_backward=" << a_backward
+        << " matrix_condition=" << matrix_condition;
+    EXPECT_NEAR(logdet_dist, logdet_factor_ref,
+                std::sqrt(std::numeric_limits<double>::epsilon()) *
+                    std::max(1.0, std::abs(logdet_factor_ref)))
+        << "logdet_dist=" << logdet_dist
+        << " logdet_factor_ref=" << logdet_factor_ref
+        << " matrix_condition=" << matrix_condition;
     EXPECT_LE(b_rel, std::sqrt(std::numeric_limits<double>::epsilon()))
-        << "b_rel=" << b_rel;
+        << "b_rel=" << b_rel << " matrix_condition=" << matrix_condition;
     EXPECT_LE(a_rel, std::sqrt(std::numeric_limits<double>::epsilon()))
-        << "a_rel=" << a_rel;
+        << "a_rel=" << a_rel << " matrix_condition=" << matrix_condition;
     EXPECT_NEAR(logdet_dist, logdet_ref,
                 std::sqrt(std::numeric_limits<double>::epsilon()) *
                     std::max(1.0, std::abs(logdet_ref)))
         << "logdet_dist=" << logdet_dist
-        << " logdet_ref=" << logdet_ref;
+        << " logdet_ref=" << logdet_ref
+        << " matrix_condition=" << matrix_condition;
 #endif
 }
 
