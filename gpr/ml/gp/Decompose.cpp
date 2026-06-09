@@ -447,21 +447,18 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     auto& st = linalg::ScalapackState::instance();
     st.initialize(static_cast<int>(repeat));
     if (st.nprocs() > 1) {
-        std::vector<double> kernel_dist;
-        int desc[9];
-        int nobs_dist = 0;
-        if (assembleHssvdDualTrainingKernelDistributed(x, x_ind, kernel_dist,
-                                                       desc, nobs_dist)) {
-            EigenMatrix gathered =
-                st.gather(kernel_dist.data(), desc, nobs_dist, nobs_dist);
-            kernel = hasTrainingPermutation()
-                         ? gpr::unpermuteSymmetricMatrix(gathered,
-                                                         training_permutation_)
-                         : std::move(gathered);
-            assembled_distributed =
-                kernel.rows() == nobs_dist && kernel.cols() == nobs_dist &&
-                kernel.allFinite();
-        }
+        // The HS-SVD rank cut is trajectory-sensitive, so production uses the
+        // same covariance contract as the dense path while distributing the
+        // block work through evaluateTrainingCovarianceMatrix.
+        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                         /*serial_per_rank=*/false);
+        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+            kernel.diagonal().array() -= lik_gaussian->getSigma2();
+        assembled_distributed = kernel.rows() == kernel.cols() &&
+                                kernel.rows() == x.rows() &&
+                                kernel.allFinite();
+        if (assembled_distributed)
+            ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
     }
     if (!assembled_distributed) {
         evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
