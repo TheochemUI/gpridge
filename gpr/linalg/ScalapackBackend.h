@@ -111,6 +111,34 @@ inline void ordered_sum_bcast(double* data, int count)
 #endif
 }
 
+/**
+ * Reduction for buffers whose per-rank contributions have DISJOINT
+ * support: every entry is nonzero on at most one rank and +0.0 (from
+ * setZero) everywhere else. IEEE-754 addition gives x + (+0.0) = x and
+ * (+0.0) + (+0.0) = +0.0 exactly, so MPI_SUM under any reduction tree
+ * returns the unique contributor bit-for-bit -- identical to
+ * ordered_sum_bcast and to the single-rank assembly, at
+ * MPI_Allreduce's O(log P) cost instead of the Gather(P * count) +
+ * root long-double sum + Bcast round-trip.
+ *
+ * Applies to the one-owner-per-block covariance assemblies
+ * (GPR_OWN_BLOCK gating writes each block and its transpose partner
+ * from exactly one rank via assignBlockToMatrix assignment, never
+ * accumulation). Overlapping partial sums (per-rank training-slice
+ * means, trace terms, scalar log-marginal contributions) MUST keep
+ * ordered_sum_bcast for cross-rank-count determinism.
+ */
+inline void disjoint_sum_bcast(double* data, int count)
+{
+    if (count <= 0) return;
+
+    auto& st = ScalapackState::instance();
+    if (st.nprocs() == 1) return;
+
+    MPI_Allreduce(MPI_IN_PLACE, data, count, MPI_DOUBLE, MPI_SUM,
+                  st.world_comm());
+}
+
 inline void cached_trsm_left_lower(int m, int ncols, double* b_buf,
                                    const int* desc_b, bool transpose,
                                    const char* fn)
