@@ -1046,6 +1046,16 @@ public:
     {
         return hssvd_dual_alpha_k_prepared_.valid;
     }
+    void resetDistributedHssvdDualKernelAssemblyCallsForTesting()
+        const noexcept
+    {
+        distributed_hssvd_dual_kernel_assemblies_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+    distributedHssvdDualKernelAssemblyCallsForTesting() const noexcept
+    {
+        return distributed_hssvd_dual_kernel_assemblies_for_testing_;
+    }
     [[nodiscard]] bool assembleHssvdDualEnergyCrossCovarianceForTesting(
         const EigenMatrix& positions, EigenMatrix& Kstar) const
     {
@@ -1057,6 +1067,24 @@ public:
         return assembleHssvdDualTrainingKernel(hssvd_train_qtil_,
                                                hssvd_train_jtil_, kernel);
     }
+#ifdef GPR_LINALG_SCALAPACK
+    [[nodiscard]] bool
+    assembleHssvdDualDistributedTrainingKernelForTesting(
+        EigenMatrix& kernel) const
+    {
+        std::vector<double> kernel_dist;
+        int desc[9];
+        int nobs = 0;
+        if (!assembleHssvdDualTrainingKernelDistributed(
+                hssvd_train_qtil_, hssvd_train_jtil_, kernel_dist, desc,
+                nobs)) {
+            return false;
+        }
+        kernel = linalg::ScalapackState::instance().gather(
+            kernel_dist.data(), desc, nobs, nobs);
+        return kernel.allFinite();
+    }
+#endif
     [[nodiscard]] Eigen::Index hssvdLastLocalActiveSetConfigCountForTesting()
         const noexcept
     {
@@ -2044,6 +2072,8 @@ private:
     bool hssvd_append_state_valid_ = false;
     mutable std::size_t hssvd_append_updates_for_testing_ = 0;
     mutable std::size_t hssvd_full_factorizations_for_testing_ = 0;
+    mutable std::size_t
+        distributed_hssvd_dual_kernel_assemblies_for_testing_ = 0;
     mutable std::size_t full_data_rebuilds_for_testing_ = 0;
     EigenMatrix hssvd_full_data_cache_x_;
     Eigen::VectorXd hssvd_full_data_cache_x_ind_;
@@ -2122,6 +2152,12 @@ private:
     [[nodiscard]] bool assembleHssvdDualTrainingKernel(
         const Eigen::MatrixXd& qtil,
         const std::vector<Eigen::MatrixXd>& jtil, EigenMatrix& kernel) const;
+#ifdef GPR_LINALG_SCALAPACK
+    [[nodiscard]] bool assembleHssvdDualTrainingKernelDistributed(
+        const Eigen::MatrixXd& qtil,
+        const std::vector<Eigen::MatrixXd>& jtil,
+        std::vector<double>& kernel_dist, int desc[9], int& nobs) const;
+#endif
     // One-shot (per process) diagnostic: when use_hssvd_backend_, print the
     // conditioning of the stable basis owned by the active HS-SVD posterior.
     void maybeDiagnoseHssvd();
