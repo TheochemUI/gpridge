@@ -185,6 +185,7 @@ public:
     using gpr::GaussianProcessRegression::prepareTrainingKernelGeometry;
     using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
     using gpr::GaussianProcessRegression::prepareTrainingPermutation;
+    using gpr::GaussianProcessRegression::permuteTrainingVector;
     using gpr::GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout;
 
     void setTrainingData(const gpr::EigenMatrix& x,
