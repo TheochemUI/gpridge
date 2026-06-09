@@ -28,6 +28,7 @@
 #include <memory>
 #include <random>
 #include <utility>
+#include <vector>
 
 namespace gpr {
 
@@ -445,49 +446,58 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             signal_cov.diagonal().array() -= total_sigma2;
             signal_cov = 0.5 * (signal_cov + signal_cov.transpose().eval());
 
-            StableBasisND objective_basis;
-            const char* hssvd_objective_driver = "eigen";
-            constexpr double objective_sv_rtol = 0.0;
-            constexpr double objective_sv_abs_tol = 0.0;
-            constexpr double objective_chop_tol = 0.0;
             // The objective contracts K + sigma^2 I from the signal-kernel
             // eigensystem K = Q diag(lambda) Q^T. The inverse/logdet
             // identities in scripts/derive_hssvd_signal_map_objective.py
             // keep Q orthonormal while the nugget is applied analytically.
-            if (hssvd_dual_lapack_rrr_ &&
-                objective_basis.factorizeKernelLapackRrr(
-                    signal_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol)) {
-                hssvd_objective_driver =
-                    objective_basis.usedLapackRrrValueRange()
-                        ? "lapack_rrr_range"
-                        : "lapack_rrr";
-            } else {
-                objective_basis.factorizeKernel(
-                    signal_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol);
-            }
-            if (objective_basis.numObs() == y.size()) {
-                const EigenMatrix& Q = objective_basis.leftSingularVectors();
-                const Eigen::ArrayXd lambda =
-                    objective_basis.singularValues().array().square();
+            Eigen::SelfAdjointEigenSolver<EigenMatrix> signal_es(signal_cov);
+            if (signal_es.info() == Eigen::Success &&
+                signal_es.eigenvalues().size() == y.size()) {
+                std::vector<Eigen::Index> kept_modes;
+                kept_modes.reserve(static_cast<std::size_t>(y.size()));
+                const Eigen::VectorXd evals_asc = signal_es.eigenvalues();
+                for (Eigen::Index i = evals_asc.size(); i-- > 0;) {
+                    if (evals_asc(i) + total_sigma2 > 0.0) {
+                        kept_modes.push_back(i);
+                    }
+                }
+                EigenMatrix Q(signal_cov.rows(),
+                              static_cast<Eigen::Index>(kept_modes.size()));
+                Eigen::VectorXd lambda(
+                    static_cast<Eigen::Index>(kept_modes.size()));
+                for (Eigen::Index j = 0; j < lambda.size(); ++j) {
+                    const Eigen::Index src =
+                        kept_modes[static_cast<std::size_t>(j)];
+                    Q.col(j) = signal_es.eigenvectors().col(src);
+                    lambda(j) = evals_asc(src);
+                }
+                const Eigen::ArrayXd noisy_lambda =
+                    lambda.array() + total_sigma2;
                 const Eigen::VectorXd shrink =
-                    (lambda / (lambda + total_sigma2)).matrix();
+                    (lambda.array() / noisy_lambda).matrix();
                 const bool permuted_factor_layout =
                     hasTrainingPermutation() &&
                     static_cast<Eigen::Index>(
                         training_permutation_.perm.size()) == y.size();
                 const Eigen::VectorXd y_factor =
                     permuted_factor_layout ? permuteTrainingVector(y) : y;
-                const StableBasisPosteriorWeights weights =
-                    objective_basis.noisyPosteriorWeights(y_factor,
-                                                          total_sigma2);
+                const Eigen::VectorXd z = Q.transpose() * y_factor;
+                const Eigen::VectorXd projected_alpha =
+                    Q * (z.array() / noisy_lambda).matrix();
+                const Eigen::VectorXd orthogonal_projected = Q * z;
+                const Eigen::VectorXd alpha_factor =
+                    projected_alpha +
+                    (1.0 / total_sigma2) *
+                        (y_factor - orthogonal_projected);
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
-                        ? gpr::unpermuteVector(weights.alpha,
+                        ? gpr::unpermuteVector(alpha_factor,
                                                training_permutation_)
-                        : weights.alpha;
-                const double logdet = objective_basis.logDetNoisy(total_sigma2);
+                        : alpha_factor;
+                const double logdet =
+                    noisy_lambda.log().sum() +
+                    static_cast<double>(y.size() - lambda.size()) *
+                        std::log(total_sigma2);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
                     const EigenMatrix Qshrink = Q * shrink.asDiagonal();
@@ -519,7 +529,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     const double edata =
                         0.5 * static_cast<double>(n) *
                             std::log(2.0 * M_PI) +
-                        0.5 * logdet + 0.5 * y_factor.dot(weights.alpha);
+                        0.5 * logdet + 0.5 * y_factor.dot(alpha_factor);
                     double eprior = 0.0;
                     if (const_cov_fun) {
                         eprior -= const_cov_fun->calculateLogPrior();
@@ -541,7 +551,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                     << covariance_seconds << "s hssvd="
                                     << hssvd_seconds << "s posterior=0s"
                                     << " rank=" << Q.cols() << " cond=1"
-                                    << " dual_driver=" << hssvd_objective_driver
+                                    << " dual_driver=eigen_signed_signal"
                                     << "\n";
                         }
                     }
