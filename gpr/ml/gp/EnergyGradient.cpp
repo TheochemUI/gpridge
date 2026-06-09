@@ -444,7 +444,6 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                 0.5 * (C + C.transpose().eval());
 
             StableBasisND objective_basis;
-            const char* hssvd_objective_driver = "eigen";
             constexpr double objective_sv_rtol = 0.0;
             constexpr double objective_sv_abs_tol = 0.0;
             constexpr double objective_chop_tol = 0.0;
@@ -453,19 +452,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             // inverse/logdet identities derived in
             // scripts/derive_hssvd_signal_map_objective.py and preserves
             // cond(Q)=1 for the gradient contractions.
-            if (hssvd_dual_lapack_rrr_ &&
-                objective_basis.factorizeKernelLapackRrr(
-                    objective_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol)) {
-                hssvd_objective_driver =
-                    objective_basis.usedLapackRrrValueRange()
-                        ? "lapack_rrr_range"
-                        : "lapack_rrr";
-            } else {
-                objective_basis.factorizeKernel(
-                    objective_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol);
-            }
+            objective_basis.factorizeKernel(objective_cov, objective_sv_rtol,
+                                            objective_sv_abs_tol,
+                                            objective_chop_tol);
             if (objective_basis.rank() == y.size() &&
                 objective_basis.numObs() == y.size()) {
                 const EigenMatrix& Q = objective_basis.leftSingularVectors();
@@ -540,8 +529,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                                         << covariance_seconds << "s hssvd="
                                         << hssvd_seconds << "s posterior=0s"
                                         << " rank=" << Q.cols() << " cond=1"
-                                        << " dual_driver="
-                                        << hssvd_objective_driver << "\n";
+                                        << " dual_driver=eigen\n";
                             }
                         }
                         return edata + eprior;
