@@ -2536,6 +2536,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
 
     ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setHssvdBackend(false);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -2752,6 +2753,7 @@ TEST_F(ScalapackScalingTest, PetmadTileGradientMatchesDenseLocalOracle)
 
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setHssvdBackend(false);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
@@ -2826,6 +2828,7 @@ TEST_F(ScalapackScalingTest,
 
     gpr::GaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
+    gpr_model.setHssvdBackend(false);
     gpr_model.setHyperparameters(obs_, cfg_);
 
     aux::AuxiliaryFunctionality aux;
