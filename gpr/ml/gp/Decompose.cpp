@@ -452,7 +452,12 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         int nobs_dist = 0;
         if (assembleHssvdDualTrainingKernelDistributed(x, x_ind, kernel_dist,
                                                        desc, nobs_dist)) {
-            kernel = st.gather(kernel_dist.data(), desc, nobs_dist, nobs_dist);
+            EigenMatrix gathered =
+                st.gather(kernel_dist.data(), desc, nobs_dist, nobs_dist);
+            kernel = hasTrainingPermutation()
+                         ? gpr::unpermuteSymmetricMatrix(gathered,
+                                                         training_permutation_)
+                         : std::move(gathered);
             assembled_distributed =
                 kernel.rows() == nobs_dist && kernel.cols() == nobs_dist &&
                 kernel.allFinite();
@@ -672,13 +677,84 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
         return false;
     if (x.rows() > std::numeric_limits<int>::max()) return false;
     nobs = static_cast<int>(x.rows());
-    if (nobs <= 0)
-        return false;
+    if (nobs <= 0) return false;
 
     auto& st = linalg::ScalapackState::instance();
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
     st.initialize(tile_size);
-    assembleCrossCovarianceDistributed(x, x, x_ind, x_ind, kernel_dist, desc);
+    prepareTrainingPermutation(x_ind);
+    if (!hasTrainingPermutation()) return false;
+    if (tile_size <= 0 || nobs % tile_size != 0) return false;
+
+    const EigenMatrix x_tiled = permuteTrainingRows(x);
+    const Eigen::VectorXd x_ind_tiled = permuteTrainingVector(x_ind);
+    const Eigen::VectorXd tile_ind = x_ind_tiled.head(tile_size);
+    Eigen::VectorXd tile_uDdim;
+    extractUniqueIndices(tile_ind, tile_uDdim);
+
+    st.make_desc(nobs, nobs, desc);
+    const int local_rows = st.local_rows(nobs);
+    const int local_cols = st.local_cols(nobs);
+    kernel_dist.assign(static_cast<std::size_t>(local_rows) *
+                           static_cast<std::size_t>(local_cols),
+                       0.0);
+
+    auto owns_any_entry = [&](const int row_start, const Index_t row_count,
+                              const int col_start, const Index_t col_count) {
+        for (Index_t local_j = 0; local_j < col_count; ++local_j) {
+            const int global_j = col_start + static_cast<int>(local_j);
+            for (Index_t local_i = 0; local_i < row_count; ++local_i) {
+                const int global_i = row_start + static_cast<int>(local_i);
+                if (st.owns_global_entry(global_i, global_j)) return true;
+            }
+        }
+        return false;
+    };
+
+    const Index_t n_tiles = static_cast<Index_t>(nobs / tile_size);
+    EigenMatrix tile_cov;
+    EigenMatrix tile_temp;
+    for (Index_t obs_i = 0; obs_i < n_tiles; ++obs_i) {
+        const int row_start = static_cast<int>(obs_i * tile_size);
+        const EigenMatrix x_tile_i = x_tiled.middleRows(row_start, tile_size);
+        for (Index_t obs_j = 0; obs_j < n_tiles; ++obs_j) {
+            const int col_start = static_cast<int>(obs_j * tile_size);
+            if (!owns_any_entry(row_start, tile_size, col_start, tile_size))
+                continue;
+
+            const EigenMatrix x_tile_j =
+                x_tiled.middleRows(col_start, tile_size);
+            tile_cov.resize(tile_size, tile_size);
+            tile_cov.setZero();
+
+            applyCrossCovarianceFunction(
+                x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
+                tile_uDdim, *sexpat_cov_func, tile_temp, false);
+            tile_cov.noalias() += tile_temp;
+            if (const_cov_fun != nullptr) {
+                applyCrossCovarianceFunction(
+                    x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
+                    tile_uDdim, *const_cov_fun, tile_temp, false);
+                tile_cov.noalias() += tile_temp;
+            }
+
+            for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
+                const int global_j = col_start + static_cast<int>(local_j);
+                for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
+                    const int global_i = row_start + static_cast<int>(local_i);
+                    if (!st.owns_global_entry(global_i, global_j)) continue;
+                    const int dist_i = st.local_index_for_global(
+                        global_i, st.block_size(), st.myrow(), st.nprow());
+                    const int dist_j = st.local_index_for_global(
+                        global_j, st.block_size(), st.mycol(), st.npcol());
+                    kernel_dist[static_cast<std::size_t>(dist_i) +
+                                static_cast<std::size_t>(dist_j) *
+                                    static_cast<std::size_t>(local_rows)] =
+                        tile_cov(local_i, local_j);
+                }
+            }
+        }
+    }
     const bool ok =
         !kernel_dist.empty() && desc[2] == nobs && desc[3] == nobs;
     const bool finite =
