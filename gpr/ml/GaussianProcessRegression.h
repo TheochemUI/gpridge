@@ -2007,14 +2007,13 @@ private:
     // system (setHutchinsonProbes); 0 keeps the exact dense-inverse trace.
     int hutch_num_probes_ = 0;
 
-    // HS-SVD eigen-form solver backend (#87): when use_hssvd_backend_ is set
-    // (config, setHssvdBackend), the training solve / log-det / posterior
-    // variance are computed from the stable-basis eigendecomposition
+    // HS-SVD eigen-form solver backend (#87): the training solve / log-det /
+    // posterior variance are computed from the stable-basis eigendecomposition
     // K = Psi diag(S^2) Psi^T instead of the Cholesky-of-C + jitter ladder,
     // making the regularized GP linear algebra O(1)-conditioned regardless of
-    // the nugget. Off by default (production path unchanged).
-    bool use_hssvd_backend_ = false;
-    bool use_hssvd_objective_contractions_ = false;
+    // the nugget. Cholesky baselines opt out through setHssvdBackend(false).
+    bool use_hssvd_backend_ = true;
+    bool use_hssvd_objective_contractions_ = true;
     double hssvd_dual_chop_tol_ = 0.0;
     int hssvd_dual_randomized_sketch_ = 0;
     bool hssvd_dual_lapack_rrr_ = false;
