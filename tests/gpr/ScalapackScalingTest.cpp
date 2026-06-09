@@ -1016,14 +1016,77 @@ TEST_F(ScalapackScalingTest,
     gpr_model.setHyperparameters(obs_, cfg_);
 
     gpr_model.resetDistributedTrainingCovarianceAssemblyCallsForTesting();
+    gpr_model.resetDistributedHssvdDualKernelAssemblyCallsForTesting();
     gpr_model.updateModelWithFullData(obs_);
 
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
     EXPECT_EQ(gpr_model.getL().rows(), 0);
-    EXPECT_GE(gpr_model.distributedTrainingCovarianceAssemblyCallsForTesting(),
+    EXPECT_EQ(gpr_model.distributedTrainingCovarianceAssemblyCallsForTesting(),
+              std::size_t{0});
+    EXPECT_GE(gpr_model.distributedHssvdDualKernelAssemblyCallsForTesting(),
               std::size_t{1});
     EXPECT_GT(gpr_model.hssvdBasisObservationCountForTesting(), 0);
     EXPECT_NEAR(gpr_model.hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
+       HssvdDualDistributedKernelMatchesReplicatedKernel)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(5);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHssvdBackend(true);
+    gpr_model.setHssvdDualLapackRrr(true);
+    gpr_model.setDisableOutputNormalization(true);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    gpr::EigenMatrix replicated;
+    ASSERT_TRUE(gpr_model.assembleHssvdDualTrainingKernelForTesting(replicated));
+    gpr::EigenMatrix distributed;
+    ASSERT_TRUE(
+        gpr_model.assembleHssvdDualDistributedTrainingKernelForTesting(
+            distributed));
+
+    ASSERT_EQ(distributed.rows(), replicated.rows());
+    ASSERT_EQ(distributed.cols(), replicated.cols());
+    const double scale = std::max(1.0, replicated.cwiseAbs().maxCoeff());
+    EXPECT_LE((distributed - replicated).cwiseAbs().maxCoeff(),
+              1.0e4 * DBL_EPSILON * scale);
 #endif
 }
 
