@@ -1078,8 +1078,12 @@ public:
                 R_matrix, R_indices, kernel_dist, desc, nobs)) {
             return false;
         }
-        kernel = linalg::ScalapackState::instance().gather(
+        EigenMatrix gathered = linalg::ScalapackState::instance().gather(
             kernel_dist.data(), desc, nobs, nobs);
+        kernel = hasTrainingPermutation()
+                     ? gpr::unpermuteSymmetricMatrix(gathered,
+                                                     training_permutation_)
+                     : std::move(gathered);
         return kernel.allFinite();
     }
 #endif
