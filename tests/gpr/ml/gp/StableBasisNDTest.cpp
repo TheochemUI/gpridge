@@ -1175,6 +1175,33 @@ TEST_CASE("StableBasisND: dual spectrum chop keeps posterior weights accurate",
     CHECK(alpha_rel < 1e-6);
 }
 
+TEST_CASE("StableBasisND: dual cutoff rejects roundoff-indistinct modes",
+          "[hssvd][dual][cutoff]")
+{
+    constexpr Eigen::Index n = 4;
+    constexpr double cutoff = 1.0e-6;
+    constexpr double neps =
+        static_cast<double>(n) * std::numeric_limits<double>::epsilon();
+    constexpr double gamma_n = neps / (1.0 - neps);
+    const double radius =
+        std::nextafter(gamma_n, std::numeric_limits<double>::infinity());
+
+    Eigen::MatrixXd K = Eigen::MatrixXd::Zero(n, n);
+    K(0, 0) = 1.0;
+    K(1, 1) = cutoff * cutoff + 0.25 * radius;
+    K(2, 2) = cutoff * cutoff + 4.0 * radius;
+    K(3, 3) = 0.0;
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, /*sv_rtol=*/0.0, cutoff);
+
+    CHECK(sb.rank() == 2);
+    REQUIRE(sb.singularValues().size() == 2);
+    CHECK(sb.singularValues()(0) == Catch::Approx(1.0).margin(1.0e-14));
+    CHECK(sb.singularValues()(1) > std::sqrt(cutoff * cutoff + radius));
+    CHECK(sb.conditionNumber() == Catch::Approx(1.0).margin(1.0e-12));
+}
+
 TEST_CASE("StableBasisND: randomized dual kernel eigenspace matches exact solve",
           "[hssvd][dual][randomized]")
 {

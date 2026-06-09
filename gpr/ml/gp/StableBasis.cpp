@@ -35,6 +35,45 @@ double singularCutoff(const Eigen::VectorXd& S, double sv_rtol,
     return std::max(sv_rtol * S(0), sv_abs_tol);
 }
 
+double symmetricInfinityNorm(const Eigen::MatrixXd& sym)
+{
+    double norm = 0.0;
+    for (Eigen::Index i = 0; i < sym.rows(); ++i) {
+        double row_sum = 0.0;
+        for (Eigen::Index j = 0; j < sym.cols(); ++j)
+            row_sum += std::abs(sym(i, j));
+        norm = std::max(norm, row_sum);
+    }
+    return norm;
+}
+
+double eigenvalueRoundoffRadius(const Eigen::MatrixXd& sym)
+{
+    const Eigen::Index n = sym.rows();
+    if (n <= 0 || sym.rows() != sym.cols()) return 0.0;
+    const double neps =
+        static_cast<double>(n) * std::numeric_limits<double>::epsilon();
+    if (!(neps < 1.0)) return std::numeric_limits<double>::infinity();
+    const double gamma_n = neps / (1.0 - neps);
+    const double radius = gamma_n * symmetricInfinityNorm(sym);
+    return std::nextafter(std::max(0.0, radius),
+                          std::numeric_limits<double>::infinity());
+}
+
+double roundoffStableSingularCutoff(const Eigen::MatrixXd& sym, double cutoff)
+{
+    if (!(cutoff > 0.0) || sym.rows() == 0 || sym.rows() != sym.cols())
+        return cutoff;
+    const double radius = eigenvalueRoundoffRadius(sym);
+    if (!std::isfinite(radius)) return std::numeric_limits<double>::infinity();
+    // Weyl perturbation bounds eigenvalue movement by ||E||_2; using the
+    // Higham gamma_n infinity-norm envelope rejects cutoff-near modes whose
+    // classification is not stable under distributed dense assembly roundoff.
+    // Reference: Accuracy and Stability of Numerical Algorithms, ch. 6,
+    // doi:10.1137/1.9780898718027.ch6.
+    return std::sqrt(cutoff * cutoff + radius);
+}
+
 Eigen::Index keptSingularRank(const Eigen::VectorXd& S, double cutoff)
 {
     Eigen::Index rank = 0;
@@ -535,8 +574,10 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
         S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
     }
 
-    rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+    const double cutoff = roundoffStableSingularCutoff(
+        sym, singularCutoff(S, sv_rtol, sv_abs_tol));
+    rank_ = static_cast<int>(
+        keptSingularRankWithChop(S, cutoff, sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -612,8 +653,10 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
     }
 
-    rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+    const double cutoff = roundoffStableSingularCutoff(
+        sym, singularCutoff(S, sv_rtol, sv_abs_tol));
+    rank_ = static_cast<int>(
+        keptSingularRankWithChop(S, cutoff, sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -699,8 +742,10 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
             Z.col(i) = evecs_asc.col(src);
         }
 
-        const Eigen::Index rk = keptSingularRankWithChop(
-            S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol);
+        const double cutoff = roundoffStableSingularCutoff(
+            sym, singularCutoff(S, sv_rtol, sv_abs_tol));
+        const Eigen::Index rk =
+            keptSingularRankWithChop(S, cutoff, sv_chop_tol);
         if (rk == l && l < n) {
             l = std::min<Eigen::Index>(2 * l, n);
             continue;
@@ -814,8 +859,10 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
         Z.col(i) = evecs_asc.col(src);
     }
 
-    rank_ = static_cast<int>(keptSingularRankWithChop(
-        Snew, singularCutoff(Snew, sv_rtol, sv_abs_tol), sv_chop_tol));
+    const double cutoff = roundoffStableSingularCutoff(
+        projected, singularCutoff(Snew, sv_rtol, sv_abs_tol));
+    rank_ = static_cast<int>(
+        keptSingularRankWithChop(Snew, cutoff, sv_chop_tol));
     Sr_ = Snew.head(rank_);
 
     Eigen::MatrixXd P = Eigen::MatrixXd::Zero(n_old + n_new, m_small);
