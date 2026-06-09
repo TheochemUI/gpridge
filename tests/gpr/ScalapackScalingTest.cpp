@@ -2273,6 +2273,109 @@ TEST_F(ScalapackScalingTest,
 #endif
 }
 
+TEST_F(ScalapackScalingTest,
+       DirectHssvdObjectiveContractionsMatchGeometryPath)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    ResetScalapackConfig reset_config;
+    st.configure(0, 0);
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(6);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+    params.scalapack_block_size.value = 4;
+    params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
+
+    auto configure_gp = [&](ExposedGaussianProcessRegression& gp) {
+        gp.initialize(params, cfg_);
+        st.initialize();
+        gp.setHssvdBackend(true);
+        gp.setHssvdObjectiveContractions(true);
+        gp.setHssvdDualLapackRrr(true);
+        gp.setHyperparameters(obs_, cfg_);
+    };
+
+    ExposedGaussianProcessRegression direct_gp;
+    configure_gp(direct_gp);
+    ExposedGaussianProcessRegression geometry_gp;
+    configure_gp(geometry_gp);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+    ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
+
+    const Eigen::VectorXd w =
+        direct_gp.getSexpAtCovarianceFunction().combineParameters();
+
+    double direct_energy = 0.0;
+    Eigen::VectorXd direct_gradient;
+    gpr::EnergyAndGradient direct_result(direct_energy, direct_gradient);
+    direct_gp.evaluateEnergyAndGradient(w, x, x_ind, y, direct_result);
+    ASSERT_TRUE(std::isfinite(direct_result.energy));
+    ASSERT_TRUE(direct_result.gradient.allFinite());
+    EXPECT_TRUE(direct_gp.hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(direct_gp.hssvdObjectiveConditionNumberForTesting(), 1.0,
+                1.0e-12);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(geometry_gp.prepareTrainingKernelGeometry(x, x_ind, geom));
+    double geometry_energy = 0.0;
+    Eigen::VectorXd geometry_gradient;
+    gpr::EnergyAndGradient geometry_result(geometry_energy,
+                                           geometry_gradient);
+    geometry_gp.evaluateEnergyAndGradientFromGeometry(w, geom, x, x_ind, y,
+                                                      geometry_result);
+    ASSERT_TRUE(std::isfinite(geometry_result.energy));
+    ASSERT_TRUE(geometry_result.gradient.allFinite());
+    ASSERT_TRUE(geometry_gp.hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(geometry_gp.hssvdObjectiveConditionNumberForTesting(), 1.0,
+                1.0e-12);
+
+    EXPECT_LE(std::abs(direct_result.energy - geometry_result.energy),
+              objectiveEnergyTolerance(geometry_result.energy));
+    EXPECT_TRUE(direct_result.gradient.isApprox(geometry_result.gradient,
+                                                1.0e-10))
+        << "max |gradient diff| = "
+        << (direct_result.gradient - geometry_result.gradient)
+               .cwiseAbs()
+               .maxCoeff()
+        << "\ndirect = " << direct_result.gradient.transpose()
+        << "\ngeometry = " << geometry_result.gradient.transpose();
+#endif
+}
+
 TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
 {
 #ifndef GPR_LINALG_SCALAPACK
