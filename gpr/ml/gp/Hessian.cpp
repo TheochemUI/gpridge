@@ -175,22 +175,24 @@ bool GaussianProcessRegression::assembleExactHessian(
     //   H_ij = ( (e_i+e_j)^T H (e_i+e_j) - H_ii - H_jj ) / 2.
     //
     // alpha = K^{-1} y and (in the Eigen backend) invC = K^{-1} are
-    // loop-invariants of the polarisation -- they depend on the
-    // training-set Cholesky, not on the probe direction. They are
-    // computed once at the top of this function and reused for every
-    // probe inside the inner loop. There is no across-call state;
-    // the entire Hessian is built from scratch each call.
-    //
-    // The INLA curvature defines the hyperparameter quadrature geometry.
-    // Keep this Hessian on the exact distributed Cholesky path even when
-    // prediction uses a structured backend.
+    // loop-invariants of the Cholesky polarisation path: they depend on
+    // the training-set factor, not on the probe direction. Structured
+    // HS-SVD objectives instead reuse evaluateDirectionalCurvature so the
+    // same Hessian probes are contracted through the orthonormal Psi basis.
     const int p = n_hyperparameters;
     H = Eigen::MatrixXd::Constant(p, p,
                                   std::numeric_limits<double>::quiet_NaN());
     if (p <= 0) return false;
     if (sexpat_cov_func == nullptr) return false;
     if (!is_decomposed_succesfully) return false;
-    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+    const bool use_hssvd_curvature =
+        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hssvd_objective_basis_valid_ &&
+        hssvd_objective_alpha_.size() == y.size() &&
+        hssvd_objective_trace_basis_.rows() == y.size() &&
+        hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
+        hssvd_objective_trace_basis_.cols() ==
+            hssvd_objective_trace_weighted_basis_.cols();
 
 #ifdef GPR_LINALG_SCALAPACK
     const int mpi_nprocs = linalg::ScalapackState::instance().nprocs();
@@ -199,15 +201,27 @@ bool GaussianProcessRegression::assembleExactHessian(
     constexpr bool use_solve_based_trace = false;
 #endif
 
-    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    Eigen::VectorXd alpha;
     EigenMatrix invC;
-    if (!use_solve_based_trace) {
-        invC = linalg::cholesky_inverse(L);
+    if (!use_hssvd_curvature) {
+        if (b.rows() != y.rows()) calculateMeanPrediction(y);
+        alpha = linalg::back_solve(L, b);
+        if (!use_solve_based_trace) {
+            invC = linalg::cholesky_inverse(L);
+        }
     }
     Eigen::VectorXd uDdim;
-    extractUniqueIndices(x_ind, uDdim);
+    if (!use_hssvd_curvature) extractUniqueIndices(x_ind, uDdim);
 
     auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        if (use_hssvd_curvature) {
+            double curvature = std::numeric_limits<double>::quiet_NaN();
+            return evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                curvature)
+                       ? curvature
+                       : std::numeric_limits<double>::quiet_NaN();
+        }
+
         EigenMatrix first, second;
         assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
                                                  first, second,
