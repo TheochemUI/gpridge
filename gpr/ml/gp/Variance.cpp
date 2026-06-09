@@ -63,6 +63,11 @@ bool subtractStableBasisProjectedCovariance(const StableBasisND& basis,
 
 void GaussianProcessRegression::calculateVariance(Observation& image1)
 {
+    if (canUseHssvdVariance()) {
+        calculateVarianceHssvd(image1);
+        return;
+    }
+
     // NOTE: C is a truncated covariance!
     Index_t n = image1.R.rows();
     EigenMatrix R_mod;
