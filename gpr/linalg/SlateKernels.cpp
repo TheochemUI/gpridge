@@ -7,6 +7,7 @@
 #ifdef GPR_LINALG_SLATE
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <dlfcn.h>
 #include <exception>
@@ -23,11 +24,25 @@ namespace slate_kernels {
 
 namespace {
 
-int descriptor_block_size(const int* desc)
+struct DescriptorGrid {
+    int nprow = 1;
+    int npcol = 1;
+};
+
+std::atomic<std::size_t> triangular_solve_calls{0};
+
+int descriptor_row_block_size(const int* desc)
 {
     return desc != nullptr && desc[4] > 0
                ? desc[4]
                : ScalapackState::instance().block_size();
+}
+
+int descriptor_col_block_size(const int* desc)
+{
+    return desc != nullptr && desc[5] > 0
+               ? desc[5]
+               : descriptor_row_block_size(desc);
 }
 
 int descriptor_leading_dim(const int* desc, int n)
@@ -35,6 +50,22 @@ int descriptor_leading_dim(const int* desc, int n)
     return desc != nullptr && desc[8] > 0
                ? desc[8]
                : std::max(1, ScalapackState::instance().local_rows(n));
+}
+
+DescriptorGrid descriptor_grid(const int* desc)
+{
+    DescriptorGrid grid;
+    if (desc != nullptr && desc[1] >= 0) {
+        int myrow = 0;
+        int mycol = 0;
+        Cblacs_gridinfo(desc[1], &grid.nprow, &grid.npcol, &myrow, &mycol);
+        if (grid.nprow > 0 && grid.npcol > 0) return grid;
+    }
+
+    auto& st = ScalapackState::instance();
+    grid.nprow = st.nprow();
+    grid.npcol = st.npcol();
+    return grid;
 }
 
 slate::Options host_task_options()
@@ -67,10 +98,11 @@ bool potrf_lower(double* local_a, const int* desc, int n)
     auto& st = ScalapackState::instance();
     try {
         configure_nested_blas_threading();
+        const DescriptorGrid grid = descriptor_grid(desc);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
-            descriptor_block_size(desc), slate::GridOrder::Row, st.nprow(),
-            st.npcol(), st.world_comm());
+            descriptor_row_block_size(desc), slate::GridOrder::Row,
+            grid.nprow, grid.npcol, st.world_comm());
         const int64_t info = slate::potrf(A, host_task_options());
         return info == 0;
     } catch (const std::exception& e) {
@@ -86,10 +118,11 @@ bool potri_lower(double* local_a, const int* desc, int n)
     auto& st = ScalapackState::instance();
     try {
         configure_nested_blas_threading();
+        const DescriptorGrid grid = descriptor_grid(desc);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
-            descriptor_block_size(desc), slate::GridOrder::Row, st.nprow(),
-            st.npcol(), st.world_comm());
+            descriptor_row_block_size(desc), slate::GridOrder::Row,
+            grid.nprow, grid.npcol, st.world_comm());
         slate::potri(A, host_task_options());
         return true;
     } catch (const std::exception& e) {
@@ -98,6 +131,51 @@ bool potri_lower(double* local_a, const int* desc, int n)
         }
         return false;
     }
+}
+
+bool trsm_left_lower(double* local_l, const int* desc_l, int n,
+                     double* local_b, const int* desc_b, int nrhs,
+                     bool transpose)
+{
+    auto& st = ScalapackState::instance();
+    try {
+        configure_nested_blas_threading();
+        const DescriptorGrid l_grid = descriptor_grid(desc_l);
+        const DescriptorGrid b_grid = descriptor_grid(desc_b);
+        auto L = slate::TriangularMatrix<double>::fromScaLAPACK(
+            slate::Uplo::Lower, slate::Diag::NonUnit, n, local_l,
+            descriptor_leading_dim(desc_l, n), descriptor_row_block_size(desc_l),
+            slate::GridOrder::Row, l_grid.nprow, l_grid.npcol,
+            st.world_comm());
+        auto B = slate::Matrix<double>::fromScaLAPACK(
+            n, nrhs, local_b, descriptor_leading_dim(desc_b, n),
+            descriptor_row_block_size(desc_b), descriptor_col_block_size(desc_b),
+            slate::GridOrder::Row, b_grid.nprow, b_grid.npcol,
+            st.world_comm());
+        if (transpose) {
+            auto Lt = slate::transpose(L);
+            slate::trsm(slate::Side::Left, 1.0, Lt, B, host_task_options());
+        } else {
+            slate::trsm(slate::Side::Left, 1.0, L, B, host_task_options());
+        }
+        ++triangular_solve_calls;
+        return true;
+    } catch (const std::exception& e) {
+        if (st.is_root()) {
+            std::fprintf(stderr, "[gpr::linalg::slate_trsm] %s\n", e.what());
+        }
+        return false;
+    }
+}
+
+void resetTriangularSolveCallsForTesting()
+{
+    triangular_solve_calls.store(0);
+}
+
+std::size_t triangularSolveCallsForTesting()
+{
+    return triangular_solve_calls.load();
 }
 
 }  // namespace slate_kernels
