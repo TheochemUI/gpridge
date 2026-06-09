@@ -206,6 +206,21 @@ public:
     {
         return C.rows();
     }
+
+    Eigen::VectorXd meanSolveVectorForTesting() const
+    {
+        return b;
+    }
+
+    Eigen::VectorXd posteriorMeanVectorInFactorLayoutForTesting() const
+    {
+        return a;
+    }
+
+    double trainingLogDetForTesting() const
+    {
+        return gpr::linalg::log_det_cholesky(L);
+    }
 };
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -2105,6 +2120,100 @@ TEST_F(ScalapackScalingTest,
         << " expected=" << expected(max_row, max_col)
         << " block_size=" << st.block_size() << " grid=" << st.nprow() << "x"
         << st.npcol();
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
+       ConfiguredBlockTriangularSolvesMatchDenseFactorLayout)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    ResetScalapackConfig reset_config;
+    st.configure(0, 0);
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(6);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+    params.scalapack_block_size.value = 4;
+    params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    st.initialize();
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+    ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
+
+    gpr::EigenMatrix dense_C;
+    gpr_model.evaluateTrainingCovarianceMatrix(
+        x, x_ind, dense_C, /*serial_per_rank=*/true);
+    dense_C.diagonal().array() += params.jitter_sigma2.value;
+    gpr_model.prepareTrainingPermutation(x_ind);
+    const gpr::EigenMatrix expected =
+        gpr_model.symmetricMatrixInTrainingFactorLayout(dense_C);
+    const Eigen::VectorXd y_factor = gpr_model.permuteTrainingVector(y);
+
+    Eigen::LLT<gpr::EigenMatrix> llt(expected);
+    ASSERT_EQ(llt.info(), Eigen::Success);
+    const auto lower = llt.matrixLLT().template triangularView<Eigen::Lower>();
+    const Eigen::VectorXd b_ref = lower.solve(y_factor);
+    const Eigen::VectorXd a_ref = lower.adjoint().solve(b_ref);
+    const double logdet_ref = llt.matrixLLT().diagonal().array().log().sum();
+
+    ASSERT_TRUE(gpr_model.decomposeCovarianceMatrix(x, x_ind));
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd b_dist = gpr_model.meanSolveVectorForTesting();
+    const Eigen::VectorXd a_dist =
+        gpr_model.posteriorMeanVectorInFactorLayoutForTesting();
+    const double logdet_dist = gpr_model.trainingLogDetForTesting();
+
+    ASSERT_EQ(b_dist.size(), b_ref.size());
+    ASSERT_EQ(a_dist.size(), a_ref.size());
+    const double b_rel = (b_dist - b_ref).norm() / std::max(1.0, b_ref.norm());
+    const double a_rel = (a_dist - a_ref).norm() / std::max(1.0, a_ref.norm());
+    EXPECT_LE(b_rel, std::sqrt(std::numeric_limits<double>::epsilon()))
+        << "b_rel=" << b_rel;
+    EXPECT_LE(a_rel, std::sqrt(std::numeric_limits<double>::epsilon()))
+        << "a_rel=" << a_rel;
+    EXPECT_NEAR(logdet_dist, logdet_ref,
+                std::sqrt(std::numeric_limits<double>::epsilon()) *
+                    std::max(1.0, std::abs(logdet_ref)))
+        << "logdet_dist=" << logdet_dist
+        << " logdet_ref=" << logdet_ref;
 #endif
 }
 
