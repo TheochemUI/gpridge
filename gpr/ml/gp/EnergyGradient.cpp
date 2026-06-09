@@ -48,6 +48,16 @@ void GaussianProcessRegression::evaluateEnergyAndGradient(
     const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y,
     EnergyAndGradient& energy_and_gradient)
 {
+    if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
+        TrainingKernelGeometry geom;
+        if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
+            evaluateEnergyAndGradientFromGeometry(w, geom, x, x_ind, y,
+                                                  energy_and_gradient);
+            return;
+        }
+    }
+
     setParameters(w);
 
     energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
