@@ -2246,13 +2246,13 @@ TEST_F(ScalapackScalingTest,
     gpr::EigenMatrix x;
     Eigen::VectorXd x_ind;
     aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    gpr_model.prepareTrainingPermutation(x_ind);
     ASSERT_EQ(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
 
     gpr::EigenMatrix dense_C;
     gpr_model.evaluateTrainingCovarianceMatrix(
         x, x_ind, dense_C, /*serial_per_rank=*/true);
     dense_C.diagonal().array() += params.jitter_sigma2.value;
-    gpr_model.prepareTrainingPermutation(x_ind);
     const gpr::EigenMatrix expected =
         gpr_model.symmetricMatrixInTrainingFactorLayout(dense_C);
 
