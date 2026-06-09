@@ -156,9 +156,9 @@ struct CliArgs {
     bool use_psis_deterministic = true;         // --use-psis-deterministic
     bool use_delta_method = false;              // --use-delta-method
     int rff_features = 0;                       // --rff-features
-    bool use_hssvd_solver = false;              // --gp-hssvd
+    bool use_hssvd_solver = true;               // --gp-hssvd
     bool use_hssvd_objective_contractions =
-        false;  // --gp-hssvd-objective-contractions
+        true;  // --gp-hssvd-objective-contractions
     double hssvd_dual_chop_tol = 0.0;           // --gp-hssvd-dual-chop-tol
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
     bool hssvd_dual_lapack_rrr = false;  // --gp-hssvd-dual-lapack-rrr
