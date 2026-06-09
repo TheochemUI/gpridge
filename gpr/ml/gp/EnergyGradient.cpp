@@ -448,7 +448,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             StableBasisND objective_basis;
             const char* hssvd_objective_driver = "eigen";
             constexpr double objective_sv_rtol = 0.0;
-            constexpr double objective_sv_abs_tol = 0.0;
+            const double objective_sv_abs_tol =
+                std::sqrt(std::numeric_limits<double>::epsilon() *
+                          total_sigma2);
             constexpr double objective_chop_tol = 0.0;
             // The objective contracts K + sigma^2 I from the signal-kernel
             // eigensystem K = Q diag(lambda) Q^T. The inverse/logdet
@@ -457,7 +459,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             if (hssvd_dual_lapack_rrr_ &&
                 objective_basis.factorizeKernelLapackRrr(
                     signal_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol)) {
+                    objective_chop_tol, /*allow_value_range=*/true)) {
                 hssvd_objective_driver =
                     objective_basis.usedLapackRrrValueRange()
                         ? "lapack_rrr_range"
