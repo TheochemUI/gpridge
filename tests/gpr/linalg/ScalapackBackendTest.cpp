@@ -7,7 +7,6 @@
 #include <cmath>
 #ifdef GPR_LINALG_SLATE
 #include <dlfcn.h>
-#include <omp.h>
 #endif
 
 #include "../../../gpr/capi/gpr_optim_c.h"
@@ -94,11 +93,16 @@ TEST(ScalapackBackendTest, SlateCholeskyUsesSingleThreadNestedOpenBlas)
 
 TEST(ScalapackBackendTest, SlateKernelsUseSingleOpenMpTeam)
 {
+    using GetThreads = int (*)();
+    auto* symbol = dlsym(RTLD_DEFAULT, "omp_get_max_threads");
+    ASSERT_NE(symbol, nullptr);
+    auto get_threads = reinterpret_cast<GetThreads>(symbol);
+
     gpr::EigenMatrix C = make_spd_3x3();
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 
-    EXPECT_EQ(omp_get_max_threads(), 1);
+    EXPECT_EQ(get_threads(), 1);
 }
 #endif
 

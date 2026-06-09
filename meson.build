@@ -78,7 +78,6 @@ elif linalg_backend == 'scalapack'
 elif linalg_backend == 'slate'
     gpr_optim_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
     gpr_optim_deps += dependency('mpi', language: 'c', required: true)
-    gpr_optim_deps += dependency('openmp', language: 'cpp', required: true)
     gpr_optim_deps += dependency('slate', method: 'cmake', required: true)
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
