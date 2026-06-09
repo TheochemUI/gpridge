@@ -2199,6 +2199,89 @@ TEST_F(ScalapackScalingTest,
 }
 
 TEST_F(ScalapackScalingTest,
+       DefaultTileBlockFactorReconstructsPermutedTrainingCovariance)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    ResetScalapackConfig reset_config;
+    st.configure(0, 0);
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(6);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHssvdBackend(false);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    ASSERT_EQ(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
+
+    gpr::EigenMatrix dense_C;
+    gpr_model.evaluateTrainingCovarianceMatrix(
+        x, x_ind, dense_C, /*serial_per_rank=*/true);
+    dense_C.diagonal().array() += params.jitter_sigma2.value;
+    gpr_model.prepareTrainingPermutation(x_ind);
+    const gpr::EigenMatrix expected =
+        gpr_model.symmetricMatrixInTrainingFactorLayout(dense_C);
+
+    ASSERT_TRUE(gpr_model.decomposeCovarianceMatrix(x, x_ind));
+    ASSERT_TRUE(st.has_cached_L());
+    ASSERT_EQ(st.cached_n(), x.rows());
+
+    gpr::EigenMatrix L_factor = st.gather(
+        st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
+        static_cast<int>(x.rows()));
+    L_factor =
+        L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
+    const gpr::EigenMatrix reconstructed = L_factor * L_factor.transpose();
+    const gpr::EigenMatrix diff = reconstructed - expected;
+    Eigen::Index max_row = 0;
+    Eigen::Index max_col = 0;
+    const double max_abs = diff.cwiseAbs().maxCoeff(&max_row, &max_col);
+    const double scale = std::max(1.0, expected.cwiseAbs().maxCoeff());
+    EXPECT_LE(max_abs,
+              std::sqrt(std::numeric_limits<double>::epsilon()) * scale)
+        << "max_abs=" << max_abs << " at (" << max_row << ", " << max_col
+        << ") reconstructed=" << reconstructed(max_row, max_col)
+        << " expected=" << expected(max_row, max_col)
+        << " block_size=" << st.block_size() << " grid=" << st.nprow() << "x"
+        << st.npcol();
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
        ConfiguredBlockTriangularSolvesMatchDenseFactorLayout)
 {
 #ifndef GPR_LINALG_SCALAPACK
