@@ -24,6 +24,7 @@
 #include "../../gpr/auxiliary/AdditionalFunctionality.h"
 #include "../../gpr/auxiliary/Distance.h"
 #include "../../gpr/ml/GaussianProcessRegression.h"
+#include "../../gpr/ml/LaplaceINLA.h"
 #include "../../gpr/ml/MapLBFGS.h"
 #include "../../structures/Structures.h"
 
@@ -214,6 +215,11 @@ public:
     Eigen::VectorXd meanSolveVectorForTesting() const
     {
         return b;
+    }
+
+    const Eigen::VectorXd& trainingTargetsForTesting() const
+    {
+        return energy_and_gradient;
     }
 
     Eigen::VectorXd posteriorMeanVectorInFactorLayoutForTesting() const
@@ -505,7 +511,7 @@ TEST_F(ScalapackScalingTest,
     params.fps_metric.value = DistanceMetricType::EMD;
     params.fps_history.value = 20;
 
-    gpr::GaussianProcessRegression gpr_model;
+    ExposedGaussianProcessRegression gpr_model;
     gpr_model.initialize(params, cfg_);
     gpr_model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
     gpr_model.setHyperparameters(obs_, cfg_);
@@ -528,6 +534,57 @@ TEST_F(ScalapackScalingTest,
     gpr_model.calculatePotentialDispatched(test_pt);
     EXPECT_EQ(gpr_model.laplacePosteriorSignatureBuildsForTesting(),
               std::size_t{0});
+}
+
+TEST_F(ScalapackScalingTest, HssvdLaplaceHessianBuildsCcdGrid)
+{
+    buildProblem(8);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "INLA_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 20;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
+    gpr_model.setHyperparameters(obs_, cfg_);
+    gpr_model.optimize(obs_);
+    gpr_model.updateModelWithFullData(obs_);
+
+    const Eigen::VectorXd theta = gpr_model.packInlaHyperparameters();
+    ASSERT_GT(theta.size(), 0);
+    Eigen::MatrixXd H;
+    ASSERT_TRUE(gpr_model.assembleExactHessian(
+        gpr_model.getRIndices(), gpr_model.getRMatrix(),
+        gpr_model.trainingTargetsForTesting(), static_cast<int>(theta.size()),
+        H));
+    ASSERT_EQ(H.rows(), theta.size());
+    ASSERT_EQ(H.cols(), theta.size());
+    H = 0.5 * (H + H.transpose());
+
+    gpr::LaplaceINLA inla;
+    ASSERT_NO_THROW({
+        inla.setTheta0(theta);
+        inla.setHessian(H);
+        inla.buildGrid(/*f0=*/-1.0, /*include_corners=*/false);
+    });
 }
 
 TEST_F(ScalapackScalingTest, LaplaceMeanDefaultPathMatchesFactorOwnerPartition)
