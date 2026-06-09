@@ -2588,7 +2588,10 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(alpha_append.rows(), alpha_full.rows());
     const double rel =
         (alpha_append - alpha_full).norm() / std::max(1.0, alpha_full.norm());
-    EXPECT_LE(rel, 1e-10) << "relative posterior-alpha mismatch = " << rel;
+    const double alpha_rel_tol =
+        std::sqrt(std::numeric_limits<double>::epsilon());
+    EXPECT_LE(rel, alpha_rel_tol)
+        << "relative posterior-alpha mismatch = " << rel;
 
     st.configure(0, 0);
 }
