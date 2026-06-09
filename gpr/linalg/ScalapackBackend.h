@@ -905,7 +905,7 @@ inline double trace_cached_inverse_times_symmetric_distributed(
         }
         std::abort();
     }
-    if (B_dist == nullptr || desc_b == nullptr) {
+    if (desc_b == nullptr) {
         if (st.is_root()) {
             std::fprintf(stderr,
                          "[gpr::linalg::trace_cached_inverse_times_"
@@ -915,6 +915,16 @@ inline double trace_cached_inverse_times_symmetric_distributed(
     }
 
     const int inv_local_rows = st.local_rows(n);
+    const int b_owned_rows = st.local_rows(n);
+    const int b_owned_cols = st.local_cols(n);
+    if (B_dist == nullptr && b_owned_rows > 0 && b_owned_cols > 0) {
+        if (st.is_root()) {
+            std::fprintf(stderr,
+                         "[gpr::linalg::trace_cached_inverse_times_"
+                         "symmetric_distributed] null non-empty local block\n");
+        }
+        std::abort();
+    }
     const int b_local_rows = std::max(1, desc_b[8]);
     const double* inv_dist = st.cached_inv();
 
