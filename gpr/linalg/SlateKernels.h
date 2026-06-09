@@ -13,6 +13,7 @@
 #include <exception>
 #include <mutex>
 
+#include <omp.h>
 #include <slate/slate.hh>
 
 #include "ScalapackState.h"
@@ -27,6 +28,9 @@ inline void configure_nested_blas_threading()
 {
     static std::once_flag once;
     std::call_once(once, [] {
+        omp_set_dynamic(0);
+        omp_set_num_threads(nested_blas_thread_team_size);
+
         using SetThreads = void (*)(int);
         auto* symbol = dlsym(RTLD_DEFAULT, "openblas_set_num_threads");
         if (symbol != nullptr) {
