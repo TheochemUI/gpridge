@@ -234,6 +234,15 @@ void expectScalapackLCacheUnchanged(const std::vector<double>& expected, int n)
     EXPECT_TRUE(std::equal(actual.begin(), actual.end(), expected.begin()));
 }
 
+struct ResetScalapackConfig {
+    ~ResetScalapackConfig()
+    {
+        auto& st = gpr::linalg::ScalapackState::instance();
+        st.configure(0, 0);
+        st.initialize();
+    }
+};
+
 }  // namespace
 
 TEST(ScalapackPDPotrfInverseTest, FactoriseSucceedsOnDistributedK)
@@ -474,6 +483,47 @@ TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
 
     EXPECT_NEAR(ld, ld_ref, kScalapackRelTol * std::fabs(ld_ref))
         << "rel err = " << std::fabs(ld - ld_ref) / std::fabs(ld_ref);
+}
+
+TEST(ScalapackPDPotrfInverseTest, ConfiguredTallGridMatchesDenseLLT)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.configure(0, 0);
+    st.initialize();
+    if (st.nprocs() < 2) {
+        GTEST_SKIP() << "configured tall-grid path requires multiple ranks";
+    }
+    ResetScalapackConfig reset_config;
+    st.configure(/*block_size=*/4, /*nprow=*/st.nprocs());
+    st.initialize();
+    ASSERT_EQ(st.block_size(), 4);
+    ASSERT_EQ(st.nprow(), st.nprocs());
+    ASSERT_EQ(st.npcol(), 1);
+
+    constexpr int n = 64;
+    const auto K = makeFixture(n);
+    const Eigen::VectorXd b = makeRhsVector(n, 103);
+    const gpr::EigenMatrix B = makeRhsMatrix(n, /*k=*/7, /*seed=*/107);
+
+    gpr::linalg::DenseLLTInverse ref;
+    ASSERT_TRUE(ref.factorise(K));
+
+    int desc[9];
+    auto K_dist = makeDistributedK(K, desc);
+    gpr::linalg::ScalapackPDPotrfInverse op;
+    ASSERT_TRUE(op.factorise(std::move(K_dist), desc, n));
+
+    const Eigen::VectorXd x = op.solve(b);
+    const Eigen::VectorXd x_ref = ref.solve(b);
+    EXPECT_LT((x - x_ref).norm() / x_ref.norm(), kScalapackRelTol);
+
+    const gpr::EigenMatrix X = op.solve_mat(B);
+    const gpr::EigenMatrix X_ref = ref.solve_mat(B);
+    EXPECT_LT((X - X_ref).norm() / X_ref.norm(), kScalapackRelTol);
+
+    const double ld = op.log_det();
+    const double ld_ref = ref.log_det();
+    EXPECT_NEAR(ld, ld_ref, kScalapackRelTol * std::fabs(ld_ref));
 }
 
 TEST(ScalapackPDPotrfInverseTest, MultiOperatorInterleavedNp4)
