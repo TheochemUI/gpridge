@@ -218,6 +218,12 @@ public:
         return a;
     }
 
+    Eigen::VectorXd trainingFactorVectorForTesting(
+        const Eigen::VectorXd& input) const
+    {
+        return permuteTrainingVector(input);
+    }
+
     double trainingLogDetForTesting() const
     {
         return gpr::linalg::log_det_cholesky(L);
@@ -2185,7 +2191,8 @@ TEST_F(ScalapackScalingTest,
     gpr_model.prepareTrainingPermutation(x_ind);
     const gpr::EigenMatrix expected =
         gpr_model.symmetricMatrixInTrainingFactorLayout(dense_C);
-    const Eigen::VectorXd y_factor = gpr_model.permuteTrainingVector(y);
+    const Eigen::VectorXd y_factor =
+        gpr_model.trainingFactorVectorForTesting(y);
 
     Eigen::LLT<gpr::EigenMatrix> llt(expected);
     ASSERT_EQ(llt.info(), Eigen::Success);
