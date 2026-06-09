@@ -10,6 +10,7 @@ cmake = import('cmake')
 gpr_optim_deps = []
 gpr_optim_args = []
 gpr_optim_extra_sources = []
+gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
 
@@ -77,14 +78,21 @@ elif linalg_backend == 'scalapack'
     gpr_optim_deps += scalapack_dep
 elif linalg_backend == 'slate'
     gpr_optim_args += ['-DGPR_LINALG_SLATE', '-DGPR_LINALG_SCALAPACK']
-    gpr_optim_deps += dependency('mpi', language: 'c', required: true)
-    gpr_optim_deps += dependency('slate', method: 'cmake', required: true)
+    slate_kernel_deps = []
+    mpi_dep = dependency('mpi', language: 'c', required: true)
+    slate_dep = dependency('slate', method: 'cmake', required: true)
+    gpr_optim_deps += [mpi_dep, slate_dep]
+    slate_kernel_deps += [mpi_dep, slate_dep]
     scalapack_dep = dependency('scalapack', method: 'cmake', required: false)
     if not scalapack_dep.found()
         scalapack_dep = cpp_compiler.find_library('scalapack',
                                                   required: true)
     endif
     gpr_optim_deps += scalapack_dep
+    slate_kernel_deps += [
+        scalapack_dep,
+        dependency('openmp', language: 'cpp', required: true),
+    ]
 endif
 
 if distributed_linalg_backend or linalg_backend == 'cusolver'
@@ -252,6 +260,18 @@ if distributed_linalg_backend
     gpr_optim_sources += files(
         'gpr/linalg/ScalapackPDPotrfInverse.cpp',
     )
+endif
+
+if linalg_backend == 'slate'
+    slate_kernels_lib = static_library(
+        'gpr_slate_kernels',
+        files('gpr/linalg/SlateKernels.cpp'),
+        include_directories: gpr_optim_incdirs,
+        dependencies: slate_kernel_deps,
+        cpp_args: gpr_optim_args,
+        install: false,
+    )
+    gpr_optim_link_with += slate_kernels_lib
 endif
 
 hwy_feature = get_option('use_highway')
@@ -463,6 +483,7 @@ libgpr_optim = library(
     gpr_optim_sources,
     dependencies: gpr_optim_deps,
     cpp_args: gpr_optim_args,
+    link_with: gpr_optim_link_with,
     link_language: 'cpp',
     install: get_option('do_install'),
 )
