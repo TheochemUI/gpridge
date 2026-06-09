@@ -1948,7 +1948,7 @@ TEST_F(ScalapackScalingTest,
 }
 
 TEST_F(ScalapackScalingTest,
-       ConfiguredBlockSizeFourUsesDistributedScalapackForTrainingGradientAndVariance)
+       ConfiguredBlockSizeFourUsesDistributedHssvdForTrainingGradientAndVariance)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -1987,10 +1987,17 @@ TEST_F(ScalapackScalingTest,
     params.scalapack_block_size.value = 4;
     params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
 
-    ExposedGaussianProcessRegression gpr_model;
-    gpr_model.initialize(params, cfg_);
-    st.initialize();
-    gpr_model.setHyperparameters(obs_, cfg_);
+    auto configure_gp = [&](ExposedGaussianProcessRegression& gp) {
+        gp.initialize(params, cfg_);
+        st.initialize();
+        gp.setHssvdDualLapackRrr(true);
+        gp.setHyperparameters(obs_, cfg_);
+    };
+
+    ExposedGaussianProcessRegression direct_gp;
+    configure_gp(direct_gp);
+    ExposedGaussianProcessRegression geometry_gp;
+    configure_gp(geometry_gp);
 
     aux::AuxiliaryFunctionality aux;
     gpr::EigenMatrix x;
@@ -2001,50 +2008,50 @@ TEST_F(ScalapackScalingTest,
     ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
 
     const Eigen::VectorXd w =
-        gpr_model.getSexpAtCovarianceFunction().combineParameters();
-    double distributed_energy = 0.0;
-    Eigen::VectorXd distributed_gradient;
-    gpr::EnergyAndGradient distributed(distributed_energy,
-                                       distributed_gradient);
+        direct_gp.getSexpAtCovarianceFunction().combineParameters();
+    double direct_energy = 0.0;
+    Eigen::VectorXd direct_gradient;
+    gpr::EnergyAndGradient direct(direct_energy, direct_gradient);
 
-    gpr_model.resetDistributedTrainingCovarianceAssemblyCallsForTesting();
-    gpr_model.evaluateEnergyAndGradient(w, x, x_ind, y, distributed);
+    direct_gp.evaluateEnergyAndGradient(w, x, x_ind, y, direct);
 
-    ASSERT_TRUE(std::isfinite(distributed.energy));
-    ASSERT_EQ(distributed.gradient.size(), w.size());
-    ASSERT_TRUE(distributed.gradient.allFinite());
-    EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
-    EXPECT_TRUE(st.has_cached_L());
-    EXPECT_EQ(st.cached_n(), x.rows());
-    EXPECT_GE(gpr_model.distributedTrainingCovarianceAssemblyCallsForTesting(),
-              std::size_t{1});
+    ASSERT_TRUE(std::isfinite(direct.energy));
+    ASSERT_EQ(direct.gradient.size(), w.size());
+    ASSERT_TRUE(direct.gradient.allFinite());
+    EXPECT_EQ(direct_gp.trainingCovarianceRows(), 0);
+    EXPECT_TRUE(direct_gp.hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(direct_gp.hssvdObjectiveConditionNumberForTesting(), 1.0,
+                1.0e-12);
 
-    double local_energy = 0.0;
-    Eigen::VectorXd local_gradient;
-    gpr::EnergyAndGradient local(local_energy, local_gradient);
-    gpr_model.evaluateEnergyAndGradientLocal(w, x, x_ind, y, local);
-    ASSERT_TRUE(std::isfinite(local.energy));
-    ASSERT_TRUE(local.gradient.allFinite());
-    EXPECT_LE(std::abs(distributed.energy - local.energy),
-              objectiveEnergyTolerance(local.energy));
-    EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1e-10))
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(geometry_gp.prepareTrainingKernelGeometry(x, x_ind, geom));
+    double geometry_energy = 0.0;
+    Eigen::VectorXd geometry_gradient;
+    gpr::EnergyAndGradient geometry(geometry_energy, geometry_gradient);
+    geometry_gp.evaluateEnergyAndGradientFromGeometry(w, geom, x, x_ind, y,
+                                                      geometry);
+    ASSERT_TRUE(std::isfinite(geometry.energy));
+    ASSERT_TRUE(geometry.gradient.allFinite());
+    ASSERT_TRUE(geometry_gp.hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(geometry_gp.hssvdObjectiveConditionNumberForTesting(), 1.0,
+                1.0e-12);
+
+    EXPECT_LE(std::abs(direct.energy - geometry.energy),
+              objectiveEnergyTolerance(geometry.energy));
+    EXPECT_TRUE(direct.gradient.isApprox(geometry.gradient, 1e-10))
         << "max |gradient diff| = "
-        << (distributed.gradient - local.gradient).cwiseAbs().maxCoeff()
-        << "\ndistributed = " << distributed.gradient.transpose()
-        << "\nlocal = " << local.gradient.transpose();
+        << (direct.gradient - geometry.gradient).cwiseAbs().maxCoeff()
+        << "\ndirect = " << direct.gradient.transpose()
+        << "\ngeometry = " << geometry.gradient.transpose();
 
-    gpr_model.calculateMeanPrediction(y);
-    gpr_model.calculatePosteriorMeanPrediction();
-    gpr_model.setTrainingData(x, x_ind);
+    direct_gp.updateModelWithFullData(obs_);
+    ASSERT_GT(direct_gp.hssvdBasisObservationCountForTesting(), 0);
 
     gpr::Observation probe;
     probe.R = obs_.R.topRows(2);
-    gpr_model.calculateVarianceDispatched(probe);
+    direct_gp.calculateVarianceDispatched(probe);
     ASSERT_TRUE(probe.E.allFinite());
     ASSERT_TRUE(probe.G.allFinite());
-    EXPECT_TRUE(st.has_cached_L());
-    EXPECT_EQ(st.cached_n(), x.rows());
-    EXPECT_FALSE(st.has_cached_inv());
 #endif
 }
 
