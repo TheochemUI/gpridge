@@ -92,7 +92,9 @@ public:
     /// MAP hyperparameters (log space if using the project's conventions).
     void setTheta0(const Eigen::VectorXd& theta_star);
 
-    /// p x p observed-information Hessian at theta*. Must be positive-definite.
+    /// p x p observed-information Hessian at theta*. The spectrum must contain
+    /// at least one positive finite curvature direction; mixed-curvature weak
+    /// directions are converted to a proper posterior precision by setHessian().
     void setHessian(const Eigen::MatrixXd& H);
 
     void setLikelihood(Likelihood lik)
@@ -216,10 +218,10 @@ public:
         return L_scale_;
     }
 
-    /// p x p inverse of the observed-information Hessian at theta*.
-    /// Assembled as L_scale * L_scale^T from the cached eigendecomposition
-    /// of H; cheaper than calling H_.inverse() and numerically stable
-    /// (eigenvalues are strictly positive by the PD guard in setHessian).
+    /// p x p inverse of the effective posterior precision at theta*.
+    /// Assembled as L_scale * L_scale^T from the cached eigendecomposition;
+    /// cheaper than calling inverse() and numerically stable because
+    /// setHessian() stores a strictly positive spectrum.
     /// Returns an empty matrix if setHessian was never called.
     [[nodiscard]] Eigen::MatrixXd hessianInverse() const
     {
