@@ -87,8 +87,19 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     auto& st = ScalapackState::instance();
     int desc_b[9];
     int ncols = 1;
-    int one = 1;
     std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                        work.data(), desc_b, ncols,
+                                        /*transpose=*/false) ||
+        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                        work.data(), desc_b, ncols,
+                                        /*transpose=*/true)) {
+        throw std::runtime_error(
+            "ScalapackPDPotrfInverse: SLATE triangular solve failed");
+    }
+#else
+    int one = 1;
     double alpha = 1.0;
     pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
             L_dist_.data(), &one, &one, L_desc_,
@@ -96,6 +107,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
             L_dist_.data(), &one, &one, L_desc_,
             work.data(), &one, &one, desc_b);
+#endif
     return st.gather_colvector_root(work.data(), desc_b, n_);
 }
 
@@ -110,8 +122,19 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     auto& st = ScalapackState::instance();
     int desc_b[9];
     int ncols = static_cast<int>(B.cols());
-    int one = 1;
     std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                        work.data(), desc_b, ncols,
+                                        /*transpose=*/false) ||
+        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                        work.data(), desc_b, ncols,
+                                        /*transpose=*/true)) {
+        throw std::runtime_error(
+            "ScalapackPDPotrfInverse: SLATE triangular solve failed");
+    }
+#else
+    int one = 1;
     double alpha = 1.0;
     pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
             L_dist_.data(), &one, &one, L_desc_,
@@ -119,6 +142,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
             L_dist_.data(), &one, &one, L_desc_,
             work.data(), &one, &one, desc_b);
+#endif
     return st.gather(work.data(), desc_b, n_, ncols);
 }
 
@@ -161,8 +185,19 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     auto& st = ScalapackState::instance();
     int desc_a[9];
     int ncols = static_cast<int>(A.cols());
-    int one = 1;
     std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                        work.data(), desc_a, ncols,
+                                        /*transpose=*/false) ||
+        !slate_kernels::trsm_left_lower(L_dist_.data(), L_desc_, n_,
+                                        work.data(), desc_a, ncols,
+                                        /*transpose=*/true)) {
+        throw std::runtime_error(
+            "ScalapackPDPotrfInverse: SLATE triangular solve failed");
+    }
+#else
+    int one = 1;
     double alpha = 1.0;
     pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
             L_dist_.data(), &one, &one, L_desc_,
@@ -170,6 +205,7 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
             L_dist_.data(), &one, &one, L_desc_,
             work.data(), &one, &one, desc_a);
+#endif
 
     const int diag_n = std::min(n_, ncols);
     const int local_rows = st.local_rows(n_);
