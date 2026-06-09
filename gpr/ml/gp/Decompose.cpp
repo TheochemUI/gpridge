@@ -1553,7 +1553,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
 
     const double total_sigma2 = lik_gaussian->getSigma2() + jitter_sigma2;
     Eigen::VectorXd projected =
-        hssvd_basis_.noisySelfQuadratic(Kstar, total_sigma2);
+        hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
     if (projected.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         if (energy_variance_valid) image1.E = energy_variance.E;
@@ -1748,7 +1748,7 @@ void GaussianProcessRegression::calculateEnergyVarianceHssvdDual(
     const double total_sigma2 =
         (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
     Eigen::VectorXd projected =
-        hssvd_basis_.noisySelfQuadratic(Kstar, total_sigma2);
+        hssvd_basis_.noisyRangeSelfQuadratic(Kstar, total_sigma2);
     if (projected.size() != N_im || !projected.allFinite()) {
         projected.resize(N_im);
         for (Eigen::Index i = 0; i < N_im; ++i) {
