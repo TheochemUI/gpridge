@@ -185,14 +185,30 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (p <= 0) return false;
     if (sexpat_cov_func == nullptr) return false;
     if (!is_decomposed_succesfully) return false;
-    const bool use_hssvd_curvature =
-        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hssvd_objective_basis_valid_ &&
-        hssvd_objective_alpha_.size() == y.size() &&
-        hssvd_objective_trace_basis_.rows() == y.size() &&
-        hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
-        hssvd_objective_trace_basis_.cols() ==
-            hssvd_objective_trace_weighted_basis_.cols();
+    auto hssvd_curvature_ready = [&]() {
+        return use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+               hssvd_objective_basis_valid_ &&
+               hssvd_objective_alpha_.size() == y.size() &&
+               hssvd_objective_trace_basis_.rows() == y.size() &&
+               hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
+               hssvd_objective_trace_basis_.cols() ==
+                   hssvd_objective_trace_weighted_basis_.cols();
+    };
+    bool use_hssvd_curvature = hssvd_curvature_ready();
+    if (!use_hssvd_curvature && use_hssvd_backend_ &&
+        use_hssvd_objective_contractions_) {
+        const Eigen::VectorXd theta_star = packInlaHyperparameters();
+        TrainingKernelGeometry geom;
+        if (theta_star.size() == p && theta_star.allFinite() &&
+            prepareTrainingKernelGeometry(x, x_ind, geom)) {
+            const double objective_energy =
+                evaluateEnergyFromGeometry(theta_star, geom, x, x_ind, y);
+            if (std::isfinite(objective_energy)) {
+                use_hssvd_curvature = hssvd_curvature_ready();
+            }
+        }
+        if (!use_hssvd_curvature) return false;
+    }
 
 #ifdef GPR_LINALG_SCALAPACK
     const int mpi_nprocs = linalg::ScalapackState::instance().nprocs();
