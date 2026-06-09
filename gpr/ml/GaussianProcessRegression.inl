@@ -172,9 +172,11 @@ void GaussianProcessRegression::applyCovarianceFunction(
         }
 
 #ifdef GPR_LINALG_SCALAPACK
+        // One owner per (block, transpose-partner) pair: disjoint
+        // support, so the Allreduce is exact (see disjoint_sum_bcast).
         if (do_reduce && !serial_per_rank && _mpi_np > 1)
-            linalg::ordered_sum_bcast(Ktemp.data(),
-                                      static_cast<int>(Ktemp.size()));
+            linalg::disjoint_sum_bcast(Ktemp.data(),
+                                       static_cast<int>(Ktemp.size()));
 #else
         (void)do_reduce;
 #endif
@@ -300,9 +302,11 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
+    // One owner per block: disjoint support, exact under Allreduce
+    // (see disjoint_sum_bcast).
     if (do_reduce && _mpi_np > 1)
-        linalg::ordered_sum_bcast(Ktemp.data(),
-                                  static_cast<int>(Ktemp.size()));
+        linalg::disjoint_sum_bcast(Ktemp.data(),
+                                   static_cast<int>(Ktemp.size()));
 #endif
 #undef GPR_OWN_BLOCK
 }
@@ -453,10 +457,13 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
 
 #ifdef GPR_LINALG_SCALAPACK
     if (do_reduce && mpi_np > 1) {
-        linalg::ordered_sum_bcast(block_contribs.data(),
-                                  static_cast<int>(block_contribs.size()));
+        // Each block_contribs row is written by exactly one owning
+        // rank: disjoint support, exact under Allreduce (see
+        // disjoint_sum_bcast).
+        linalg::disjoint_sum_bcast(block_contribs.data(),
+                                   static_cast<int>(block_contribs.size()));
     }
-    // ordered_sum_bcast makes block_contribs bit-identical on every rank.
+    // disjoint_sum_bcast makes block_contribs bit-identical on every rank.
     // block_cols is populated unconditionally per-rank at the top of the
     // block loop, so the output assembles identically without an extra
     // trailing MPI_Bcast(output) round-trip.

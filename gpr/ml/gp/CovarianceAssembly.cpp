@@ -123,9 +123,11 @@ namespace {
     }
 
 #ifdef GPR_LINALG_SCALAPACK
+    // One owner per (block, transpose-partner) pair: disjoint support,
+    // exact under Allreduce (see disjoint_sum_bcast).
     if (do_reduce && !serial_per_rank && mpi_np > 1) {
-        linalg::ordered_sum_bcast(Ktemp.data(),
-                                  static_cast<int>(Ktemp.size()));
+        linalg::disjoint_sum_bcast(Ktemp.data(),
+                                   static_cast<int>(Ktemp.size()));
     }
 #else
     (void)do_reduce;
@@ -588,21 +590,23 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         auto& _st = linalg::ScalapackState::instance();
         const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
         _st.initialize(tile_size);
-        if (_st.nprocs() <= 1 || _st.myrank() == 0) {
-            addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
-                                       cov_matrix);
-        }
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
                                 false /* no reduce */);
 
-        // Accumulate both partial results into the rank-local dense buffer.
-        cov_matrix.noalias() += Ktemp;
-
+        // Reduce the one-owner-per-block sexpat partials BEFORE the
+        // constant block and noise diagonal: every Ktemp entry then has
+        // exactly one contributor, so the disjoint Allreduce is exact
+        // and the subsequent rank-local const + lik adds reproduce the
+        // single-rank assembly order (const, sexpat, lik) bit-for-bit
+        // at every rank count.
         if (_st.nprocs() > 1) {
-            linalg::ordered_sum_bcast(cov_matrix.data(),
-                                      static_cast<int>(cov_matrix.size()));
+            linalg::disjoint_sum_bcast(Ktemp.data(),
+                                       static_cast<int>(Ktemp.size()));
             ++distributed_training_covariance_assemblies_for_testing_;
         }
+        addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
+                                   cov_matrix);
+        cov_matrix.noalias() += Ktemp;
         FieldMatrixd C_lik;
         lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
         cov_matrix += C_lik;
@@ -648,20 +652,21 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
     auto& _st = linalg::ScalapackState::instance();
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
     _st.initialize(tile_size);
-    if (serial_per_rank || _st.nprocs() <= 1 || _st.myrank() == 0) {
-        addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind,
-                                   cov_matrix);
-    }
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
                                        Ktemp, /*do_reduce=*/false,
                                        serial_per_rank)) {
         return false;
     }
-    cov_matrix.noalias() += Ktemp;
+    // Reduce the one-owner-per-block sexpat partials BEFORE the
+    // constant block and noise diagonal: disjoint support keeps the
+    // Allreduce exact, and the rank-local const + lik adds reproduce
+    // the single-rank assembly order bit-for-bit at every rank count.
     if (!serial_per_rank && _st.nprocs() > 1) {
-        linalg::ordered_sum_bcast(cov_matrix.data(),
-                                  static_cast<int>(cov_matrix.size()));
+        linalg::disjoint_sum_bcast(Ktemp.data(),
+                                   static_cast<int>(Ktemp.size()));
     }
+    addConstantCovarianceBlock(const_cov_fun.get(), x_ind, x_ind, cov_matrix);
+    cov_matrix.noalias() += Ktemp;
     FieldMatrixd C_lik;
     lik_gaussian->evaluateTrainingCovarianceMatrix(x, C_lik);
     cov_matrix += C_lik;

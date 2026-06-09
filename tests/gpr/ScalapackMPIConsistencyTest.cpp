@@ -11,12 +11,15 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 
 #include "../../gpr/AtomicDimer.h"
 #include "../../gpr/Enums.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
+#include "../../gpr/ml/GaussianProcessRegression.h"
 #include "../../gpr/neb/GPNEB.h"
 #include "../../gpr/potentials/PotentialWrapper.h"
+#include "../../managers/io/FileManager.h"
 #include "../../structures/Structures.h"
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -430,6 +433,101 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
     MPI_Allreduce(&ld, &ld_max, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
     EXPECT_NEAR(ld, ld_max, 1e-12)
         << "All ranks must compute the same log-det";
+#endif
+}
+
+// Bitwise parity contract of the distributed training-covariance
+// assembly: the one-owner-per-block partials reduced via
+// disjoint_sum_bcast, followed by rank-local constant-block and noise
+// adds, must reproduce the serial_per_rank (every-rank-full) assembly
+// bit-for-bit. Any block-ownership overlap or reduction rounding
+// divergence breaks exact equality.
+TEST(DisjointCovarianceReductionTest, DistributedMatchesSerialBitwise)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    gpr::linalg::ScalapackState::instance().initialize();
+#endif
+
+    gpr::GaussianProcessRegression model;
+    gpr::AtomsConfiguration conf_info;
+    gpr::io::FileManager io_manager;
+
+    gpr::EigenMatrix x1(14, 6);
+    Eigen::VectorXd x1_ind(14);
+    {
+        gpr::FieldMatrixd tmp_vec(14, 7);
+        io_manager.readFromPlainFile("tests/reference/gpr/ml/InputX1.dat",
+                                     tmp_vec);
+        gpr::EigenMatrix tmp_matrix = tmp_vec;
+        x1 = tmp_matrix.block(0, 0, 14, 6);
+        x1_ind = tmp_matrix.col(6);
+    }
+
+    conf_info.atoms_froz_active.positions.resize(1, 26 * 3);
+    conf_info.atoms_froz_active.type.resize(1, 26);
+    conf_info.atoms_mov.type.resize(1, 2);
+    conf_info.pairtype.resize(2, 2);
+    io_manager.readFromPlainFile(
+        "tests/reference/gpr/ml/ConfigurationFrozen.dat",
+        conf_info.atoms_froz_active.positions);
+    conf_info.atoms_mov.type.setConstant(0);
+    conf_info.atoms_froz_active.type.setConstant(1);
+    conf_info.pairtype(0, 0) = 0;
+    conf_info.pairtype(0, 1) = 1;
+    conf_info.pairtype(1, 0) = 1;
+    conf_info.pairtype(1, 1) = EMPTY;
+    conf_info.n_pt = 2;
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.;
+    model.setParameters(gpr_parameters);
+
+    auto& sexpat = model.getSexpAtCovarianceFunction();
+    sexpat.getLengthScaleRef().resize(1, 2);
+    sexpat.setMagnSigma2(6.93874748072254e-009);
+    sexpat.setLengthScale(888.953211438594e-006);
+    sexpat.setConfInfo(conf_info);
+    model.getConstantCovarianceFunction().setConstSigma2(1.);
+    model.getLikGaussian().setSigma2(10.0000000000000e-009);
+
+    gpr::EigenMatrix K_dist, K_serial;
+    model.evaluateTrainingCovarianceMatrix(x1, x1_ind, K_dist,
+                                           /*serial_per_rank=*/false);
+    model.evaluateTrainingCovarianceMatrix(x1, x1_ind, K_serial,
+                                           /*serial_per_rank=*/true);
+
+    ASSERT_EQ(K_dist.rows(), K_serial.rows());
+    ASSERT_EQ(K_dist.cols(), K_serial.cols());
+    EXPECT_EQ(0, std::memcmp(K_dist.data(), K_serial.data(),
+                             sizeof(double) * K_dist.size()))
+        << "Distributed training-cov assembly must equal the serial "
+           "assembly bit-for-bit";
+
+    // Same contract for the geometry-cached assembly path.
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(model.prepareTrainingKernelGeometry(x1, x1_ind, geom));
+
+    gpr::EigenMatrix Kg_dist, Kg_serial;
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, x1, x1_ind, Kg_dist, /*serial_per_rank=*/false));
+    ASSERT_TRUE(model.evaluateTrainingCovarianceMatrixFromGeometry(
+        geom, x1, x1_ind, Kg_serial, /*serial_per_rank=*/true));
+
+    ASSERT_EQ(Kg_dist.rows(), Kg_serial.rows());
+    ASSERT_EQ(Kg_dist.cols(), Kg_serial.cols());
+    EXPECT_EQ(0, std::memcmp(Kg_dist.data(), Kg_serial.data(),
+                             sizeof(double) * Kg_dist.size()))
+        << "Geometry-cached distributed assembly must equal the serial "
+           "assembly bit-for-bit";
+
+#ifdef GPR_LINALG_SCALAPACK
+    // Cross-rank agreement: every rank holds the identical reduced K.
+    gpr::EigenMatrix K_max = K_dist;
+    MPI_Allreduce(MPI_IN_PLACE, K_max.data(), static_cast<int>(K_max.size()),
+                  MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+    EXPECT_EQ(0, std::memcmp(K_dist.data(), K_max.data(),
+                             sizeof(double) * K_dist.size()))
+        << "All ranks must hold the identical training covariance";
 #endif
 }
 
