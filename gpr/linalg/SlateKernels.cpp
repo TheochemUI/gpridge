@@ -37,10 +37,10 @@ int descriptor_leading_dim(const int* desc, int n)
                : std::max(1, ScalapackState::instance().local_rows(n));
 }
 
-slate::Options host_task_options()
+slate::Options host_options()
 {
     return {
-        {slate::Option::Target, slate::Target::HostTask},
+        {slate::Option::Target, slate::Target::Host},
     };
 }
 
@@ -71,7 +71,7 @@ bool potrf_lower(double* local_a, const int* desc, int n)
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
             descriptor_block_size(desc), slate::GridOrder::Row, st.nprow(),
             st.npcol(), st.world_comm());
-        const int64_t info = slate::potrf(A, host_task_options());
+        const int64_t info = slate::potrf(A, host_options());
         return info == 0;
     } catch (const std::exception& e) {
         if (st.is_root()) {
@@ -90,7 +90,7 @@ bool potri_lower(double* local_a, const int* desc, int n)
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
             descriptor_block_size(desc), slate::GridOrder::Row, st.nprow(),
             st.npcol(), st.world_comm());
-        slate::potri(A, host_task_options());
+        slate::potri(A, host_options());
         return true;
     } catch (const std::exception& e) {
         if (st.is_root()) {
