@@ -111,6 +111,30 @@ inline void ordered_sum_bcast(double* data, int count)
 #endif
 }
 
+inline void cached_trsm_left_lower(int m, int ncols, double* b_buf,
+                                   const int* desc_b, bool transpose,
+                                   const char* fn)
+{
+    auto& st = ScalapackState::instance();
+#ifdef GPR_LINALG_SLATE
+    if (slate_kernels::trsm_left_lower(st.cached_L(), st.cached_L_desc(), m,
+                                       b_buf, desc_b, ncols, transpose)) {
+        return;
+    }
+    if (st.is_root()) {
+        std::fprintf(stderr,
+                     "[gpr::linalg::%s] SLATE triangular solve failed\n", fn);
+    }
+    std::abort();
+#else
+    int one = 1;
+    double alpha = 1.0;
+    const char* trans = transpose ? "T" : "N";
+    pdtrsm_("L", "L", trans, "N", &m, &ncols, &alpha, st.cached_L(), &one,
+            &one, st.cached_L_desc(), b_buf, &one, &one, desc_b);
+#endif
+}
+
 inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
 {
     auto& st = ScalapackState::instance();
@@ -170,11 +194,10 @@ inline EigenMatrix forward_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int desc_b[9], one = 1;
+    int desc_b[9];
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), desc_b,
+                           /*transpose=*/false, "forward_solve_mat");
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
@@ -388,12 +411,10 @@ inline EigenMatrix back_solve_mat(const EigenMatrix& L, const EigenMatrix& B)
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int desc_b[9], one = 1;
+    int desc_b[9];
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
-    double alpha = 1.0;
-    // Solve L^T X = B  (Left, Lower, Trans, NonUnit)
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), desc_b,
+                           /*transpose=*/true, "back_solve_mat");
     return st.gather(b_buf.data(), desc_b, m, ncols);
 }
 
@@ -412,11 +433,11 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm(
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int desc_b[9], one = 1;
+    int desc_b[9];
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), desc_b,
+                           /*transpose=*/false,
+                           "forward_solve_mat_colwise_squared_norm");
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
@@ -486,12 +507,11 @@ inline EigenMatrix forward_solve_mat_bilinear_distributed(
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int one = 1;
-    double alpha = 1.0;
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf.data(), &one, &one, local_desc_b);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
+                           /*transpose=*/false,
+                           "forward_solve_mat_bilinear_distributed");
 
     // Gather Y = L^{-1} KK back to a local EigenMatrix on every rank.
     // Y has shape (m, ncols); for typical training sizes (m ~ 100-500)
@@ -514,12 +534,11 @@ inline Eigen::VectorXd forward_solve_mat_colwise_squared_norm_distributed(
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int one = 1;
-    double alpha = 1.0;
     int local_desc_b[9];
     std::copy_n(desc_b, 9, local_desc_b);
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf.data(), &one, &one, local_desc_b);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), local_desc_b,
+                           /*transpose=*/false,
+                           "forward_solve_mat_colwise_squared_norm_distributed");
 
     const int local_rows = st.local_rows(m);
     const int local_cols = st.local_cols(ncols);
@@ -561,12 +580,11 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int desc_b[9], ncols = 1, one = 1;
+    int desc_b[9], ncols = 1;
     EigenMatrix B = b;
     std::vector<double> b_buf = st.scatter(B, m, ncols, desc_b);
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), b_buf.data(), &one, &one, desc_b);
+    cached_trsm_left_lower(m, ncols, b_buf.data(), desc_b,
+                           /*transpose=*/false, "forward_solve");
     EigenMatrix X = st.gather(b_buf.data(), desc_b, m, ncols);
     return X.col(0);
 }
@@ -584,12 +602,11 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int desc_b[9], ncols = 1, one = 1;
+    int desc_b[9], ncols = 1;
     EigenMatrix B = b;
     std::vector<double> x_buf = st.scatter(B, m, ncols, desc_b);
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), x_buf.data(), &one, &one, desc_b);
+    cached_trsm_left_lower(m, ncols, x_buf.data(), desc_b,
+                           /*transpose=*/true, "back_solve");
     EigenMatrix X = st.gather(x_buf.data(), desc_b, m, ncols);
     return X.col(0);
 }
@@ -608,16 +625,14 @@ inline double trace_cholesky_solve_scalapack(const EigenMatrix& L,
         st.cache_L(std::move(Lbuf), desc, m);
     }
 
-    int desc_b[9], one = 1;
+    int desc_b[9];
     std::vector<double> work = st.scatter(B, m, ncols, desc_b);
-    double alpha = 1.0;
-    // Evaluate trace(C^{-1} B) via the Cholesky factor C = L L^T without
-    // materializing C^{-1}: first solve L X = B, then L^T Y = X, so Y = C^{-1}
-    // B.
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), work.data(), &one, &one, desc_b);
+    cached_trsm_left_lower(m, ncols, work.data(), desc_b,
+                           /*transpose=*/false,
+                           "trace_cholesky_solve_scalapack");
+    cached_trsm_left_lower(m, ncols, work.data(), desc_b,
+                           /*transpose=*/true,
+                           "trace_cholesky_solve_scalapack");
 
     const int diag_n = std::min(m, ncols);
     const int local_rows = st.local_rows(m);
@@ -668,12 +683,12 @@ inline double trace_cholesky_solve_scalapack_distributed_local(
     std::vector<double> work(
         B_dist, B_dist + static_cast<size_t>(local_rows) * local_cols);
 
-    int one = 1;
-    double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &m, &ncols, &alpha, st.cached_L(), &one, &one,
-            st.cached_L_desc(), work.data(), &one, &one, desc_b);
+    cached_trsm_left_lower(m, ncols, work.data(), desc_b,
+                           /*transpose=*/false,
+                           "trace_cholesky_solve_scalapack_distributed_local");
+    cached_trsm_left_lower(m, ncols, work.data(), desc_b,
+                           /*transpose=*/true,
+                           "trace_cholesky_solve_scalapack_distributed_local");
 
     const int diag_n = std::min(m, ncols);
     double local_trace = 0.0;
