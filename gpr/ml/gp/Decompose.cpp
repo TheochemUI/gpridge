@@ -450,7 +450,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         std::vector<double> kernel_dist;
         int desc[9];
         int nobs_dist = 0;
-        if (assembleHssvdDualTrainingKernelDistributed(Q, jac, kernel_dist,
+        if (assembleHssvdDualTrainingKernelDistributed(x, x_ind, kernel_dist,
                                                        desc, nobs_dist)) {
             kernel = st.gather(kernel_dist.data(), desc, nobs_dist, nobs_dist);
             assembled_distributed =
@@ -458,12 +458,21 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                 kernel.allFinite();
         }
     }
-    if (!assembled_distributed &&
-        !assembleHssvdDualTrainingKernel(Q, jac, kernel))
-        return fail();
+    if (!assembled_distributed) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                         /*serial_per_rank=*/false);
+        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+            kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    }
 #else
-    if (!assembleHssvdDualTrainingKernel(Q, jac, kernel)) return fail();
+    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                     /*serial_per_rank=*/false);
+    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+        kernel.diagonal().array() -= lik_gaussian->getSigma2();
 #endif
+    if (kernel.rows() <= 0 || kernel.rows() != kernel.cols() ||
+        !kernel.allFinite())
+        return fail();
     clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
@@ -652,60 +661,29 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernel(
 
 #ifdef GPR_LINALG_SCALAPACK
 bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
-    const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
-    std::vector<double>& kernel_dist, int desc[9], int& nobs) const
+    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+    std::vector<double>& kernel_dist, int desc[9], int& nobs)
 {
     kernel_dist.clear();
     std::fill(desc, desc + 9, 0);
     nobs = 0;
-    if (sexpat_cov_func == nullptr || qtil.rows() <= 0 || qtil.cols() <= 0 ||
-        static_cast<Eigen::Index>(jtil.size()) != qtil.rows())
+    if (sexpat_cov_func == nullptr || x.rows() <= 0 || x.cols() <= 0 ||
+        x_ind.size() != x.rows())
         return false;
-
-    const Eigen::Index ntrain = qtil.rows();
-    const Eigen::Index dfeat = qtil.cols();
-    const Eigen::Index dof = jtil.empty() ? 0 : jtil.front().cols();
-    if (dof <= 0) return false;
-    for (const auto& J: jtil)
-        if (J.rows() != dfeat || J.cols() != dof) return false;
-
-    const Eigen::Index repeat = dof + 1;
-    const Eigen::Index nobs_eig = ntrain * repeat;
-    if (nobs_eig <= 0 || nobs_eig > std::numeric_limits<int>::max())
+    if (x.rows() > std::numeric_limits<int>::max()) return false;
+    nobs = static_cast<int>(x.rows());
+    if (nobs <= 0)
         return false;
-    nobs = static_cast<int>(nobs_eig);
 
     auto& st = linalg::ScalapackState::instance();
-    st.initialize(static_cast<int>(repeat));
-    st.make_desc(nobs, nobs, desc);
-    const int local_rows = st.local_rows(nobs);
-    const int local_cols = st.local_cols(nobs);
-    kernel_dist.assign(static_cast<std::size_t>(local_rows) *
-                           static_cast<std::size_t>(local_cols),
-                       0.0);
-
-    bool finite = true;
-    auto emit = [&](const Eigen::Index row, const Eigen::Index col,
-                    const double value) {
-        finite = finite && std::isfinite(value);
-        const int global_row = static_cast<int>(row);
-        const int global_col = static_cast<int>(col);
-        if (!st.owns_global_entry(global_row, global_col)) return;
-        const int local_row = st.local_index_for_global(
-            global_row, st.block_size(), st.myrow(), st.nprow());
-        const int local_col = st.local_index_for_global(
-            global_col, st.block_size(), st.mycol(), st.npcol());
-        kernel_dist[static_cast<std::size_t>(local_row) +
-                    static_cast<std::size_t>(local_col) *
-                        static_cast<std::size_t>(local_rows)] = value;
-    };
-
-    const bool ok = assembleHssvdDualKernelEntries(
-        qtil, jtil, sexpat_cov_func->getMagnSigma2(),
-        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0, emit);
-    finite =
-        finite && std::all_of(kernel_dist.begin(), kernel_dist.end(),
-                              [](double value) { return std::isfinite(value); });
+    const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+    st.initialize(tile_size);
+    assembleCrossCovarianceDistributed(x, x, x_ind, x_ind, kernel_dist, desc);
+    const bool ok =
+        !kernel_dist.empty() && desc[2] == nobs && desc[3] == nobs;
+    const bool finite =
+        std::all_of(kernel_dist.begin(), kernel_dist.end(),
+                    [](double value) { return std::isfinite(value); });
     if (ok && finite) ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
     return ok && finite;
 }

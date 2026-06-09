@@ -1069,15 +1069,13 @@ public:
     }
 #ifdef GPR_LINALG_SCALAPACK
     [[nodiscard]] bool
-    assembleHssvdDualDistributedTrainingKernelForTesting(
-        EigenMatrix& kernel) const
+    assembleHssvdDualDistributedTrainingKernelForTesting(EigenMatrix& kernel)
     {
         std::vector<double> kernel_dist;
         int desc[9];
         int nobs = 0;
         if (!assembleHssvdDualTrainingKernelDistributed(
-                hssvd_train_qtil_, hssvd_train_jtil_, kernel_dist, desc,
-                nobs)) {
+                R_matrix, R_indices, kernel_dist, desc, nobs)) {
             return false;
         }
         kernel = linalg::ScalapackState::instance().gather(
@@ -2154,9 +2152,8 @@ private:
         const std::vector<Eigen::MatrixXd>& jtil, EigenMatrix& kernel) const;
 #ifdef GPR_LINALG_SCALAPACK
     [[nodiscard]] bool assembleHssvdDualTrainingKernelDistributed(
-        const Eigen::MatrixXd& qtil,
-        const std::vector<Eigen::MatrixXd>& jtil,
-        std::vector<double>& kernel_dist, int desc[9], int& nobs) const;
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        std::vector<double>& kernel_dist, int desc[9], int& nobs);
 #endif
     // One-shot (per process) diagnostic: when use_hssvd_backend_, print the
     // conditioning of the stable basis owned by the active HS-SVD posterior.
