@@ -651,6 +651,12 @@ TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
     EXPECT_EQ(this->getCutlassPluginPath(), "/tmp/libgpr_cutlass_gemm.so");
 }
 
+TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
+{
+    EXPECT_TRUE(this->getHssvdBackend());
+    EXPECT_TRUE(this->getHssvdObjectiveContractions());
+}
+
 TEST_F(GaussianProcessRegressionTest,
        HssvdRankBlockAppendRefreshesObservationBasis)
 {
