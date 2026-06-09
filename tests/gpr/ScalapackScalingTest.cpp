@@ -1092,6 +1092,81 @@ TEST_F(ScalapackScalingTest,
 }
 
 TEST_F(ScalapackScalingTest,
+       HssvdDualDistributedKernelMatchesProductionPriorKernel)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(10, 14);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "MAP_LBFGS_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    gpr_model.setHssvdBackend(true);
+    gpr_model.setHssvdDualLapackRrr(true);
+    gpr_model.setDisableOutputNormalization(true);
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux::AuxiliaryFunctionality aux;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+    gpr_model.setTrainingData(x, x_ind);
+
+    gpr::EigenMatrix production;
+    gpr_model.evaluateTrainingCovarianceMatrix(
+        x, x_ind, production, /*serial_per_rank=*/true);
+    production.diagonal().array() -= gpr_model.getLikGaussian().getSigma2();
+
+    gpr::EigenMatrix distributed;
+    ASSERT_TRUE(
+        gpr_model.assembleHssvdDualDistributedTrainingKernelForTesting(
+            distributed));
+
+    ASSERT_EQ(distributed.rows(), production.rows());
+    ASSERT_EQ(distributed.cols(), production.cols());
+    const gpr::EigenMatrix diff = distributed - production;
+    Eigen::Index max_row = 0;
+    Eigen::Index max_col = 0;
+    const double max_abs = diff.cwiseAbs().maxCoeff(&max_row, &max_col);
+    const double scale = std::max(1.0, production.cwiseAbs().maxCoeff());
+    EXPECT_LE(max_abs, 1.0e4 * DBL_EPSILON * scale)
+        << "max_abs=" << max_abs << " at (" << max_row << ", " << max_col
+        << ")";
+#endif
+}
+
+TEST_F(ScalapackScalingTest,
        DistributedTrainingCovarianceMatchesSerialDenseAssembly)
 {
 #ifndef GPR_LINALG_SCALAPACK
