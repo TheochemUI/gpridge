@@ -197,14 +197,39 @@ bool GaussianProcessRegression::assembleExactHessian(
     bool use_hssvd_curvature = hssvd_curvature_ready();
     if (!use_hssvd_curvature && use_hssvd_backend_ &&
         use_hssvd_objective_contractions_) {
-        const Eigen::VectorXd theta_star = packInlaHyperparameters();
-        TrainingKernelGeometry geom;
-        if (theta_star.size() == p && theta_star.allFinite() &&
-            prepareTrainingKernelGeometry(x, x_ind, geom)) {
-            const double objective_energy =
-                evaluateEnergyFromGeometry(theta_star, geom, x, x_ind, y);
-            if (std::isfinite(objective_energy)) {
-                use_hssvd_curvature = hssvd_curvature_ready();
+        const double total_sigma2 =
+            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
+            jitter_sigma2;
+        if (hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
+            hssvd_basis_.numObs() == y.size() && total_sigma2 > 0.0) {
+            const StableBasisPosteriorWeights weights =
+                hssvd_basis_.noisyPosteriorWeights(y, total_sigma2);
+            const EigenMatrix& Q = hssvd_basis_.leftSingularVectors();
+            const Eigen::ArrayXd s2 =
+                hssvd_basis_.singularValues().array().square();
+            const Eigen::VectorXd shrink =
+                (s2 / (s2 + total_sigma2)).matrix();
+            hssvd_objective_trace_basis_ = Q;
+            hssvd_objective_trace_weighted_basis_ =
+                Q * shrink.asDiagonal();
+            hssvd_objective_alpha_ = weights.alpha;
+            hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
+            hssvd_objective_trace_direct_inverse_ = false;
+            hssvd_objective_basis_valid_ =
+                hssvd_objective_alpha_.size() == y.size() &&
+                hssvd_objective_alpha_.allFinite();
+            use_hssvd_curvature = hssvd_curvature_ready();
+        }
+        if (!use_hssvd_curvature) {
+            const Eigen::VectorXd theta_star = packInlaHyperparameters();
+            TrainingKernelGeometry geom;
+            if (theta_star.size() == p && theta_star.allFinite() &&
+                prepareTrainingKernelGeometry(x, x_ind, geom)) {
+                const double objective_energy =
+                    evaluateEnergyFromGeometry(theta_star, geom, x, x_ind, y);
+                if (std::isfinite(objective_energy)) {
+                    use_hssvd_curvature = hssvd_curvature_ready();
+                }
             }
         }
         if (!use_hssvd_curvature) return false;
