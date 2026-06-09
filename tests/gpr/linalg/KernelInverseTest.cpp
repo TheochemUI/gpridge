@@ -29,6 +29,9 @@
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../../gpr/linalg/ScalapackState.h"
+#ifdef GPR_LINALG_SLATE
+#include "../../../gpr/linalg/SlateKernels.h"
+#endif
 #endif
 
 namespace {
@@ -437,10 +440,17 @@ TEST(ScalapackPDPotrfInverseTest, SolveMatchesDenseLLTNp4)
     auto K_dist = makeDistributedK(K, desc);
     gpr::linalg::ScalapackPDPotrfInverse op;
     ASSERT_TRUE(op.factorise(std::move(K_dist), desc, kFixtureNp4));
+#ifdef GPR_LINALG_SLATE
+    gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
+#endif
     const Eigen::VectorXd x = op.solve(b);
 
     const double rel = (x - x_ref).norm() / x_ref.norm();
     EXPECT_LT(rel, kScalapackRelTol) << "rel L2 err = " << rel;
+#ifdef GPR_LINALG_SLATE
+    EXPECT_EQ(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
+              std::size_t{2});
+#endif
 }
 
 TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
