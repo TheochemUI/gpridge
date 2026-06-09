@@ -458,17 +458,11 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                 kernel.allFinite();
         }
     }
-    if (!assembled_distributed) {
-        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                         /*serial_per_rank=*/false);
-        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-            kernel.diagonal().array() -= lik_gaussian->getSigma2();
-    }
+    if (!assembled_distributed &&
+        !assembleHssvdDualTrainingKernel(Q, jac, kernel))
+        return fail();
 #else
-    evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
-                                     /*serial_per_rank=*/false);
-    if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
-        kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    if (!assembleHssvdDualTrainingKernel(Q, jac, kernel)) return fail();
 #endif
     clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
