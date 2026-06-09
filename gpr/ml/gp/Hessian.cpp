@@ -200,25 +200,97 @@ bool GaussianProcessRegression::assembleExactHessian(
         const double total_sigma2 =
             (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
             jitter_sigma2;
-        if (hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
-            hssvd_basis_.numObs() == y.size() && total_sigma2 > 0.0) {
-            const StableBasisPosteriorWeights weights =
-                hssvd_basis_.noisyPosteriorWeights(y, total_sigma2);
-            const EigenMatrix& Q = hssvd_basis_.leftSingularVectors();
-            const Eigen::ArrayXd s2 =
-                hssvd_basis_.singularValues().array().square();
-            const Eigen::VectorXd shrink =
-                (s2 / (s2 + total_sigma2)).matrix();
-            hssvd_objective_trace_basis_ = Q;
-            hssvd_objective_trace_weighted_basis_ =
-                Q * shrink.asDiagonal();
-            hssvd_objective_alpha_ = weights.alpha;
-            hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
-            hssvd_objective_trace_direct_inverse_ = false;
-            hssvd_objective_basis_valid_ =
-                hssvd_objective_alpha_.size() == y.size() &&
-                hssvd_objective_alpha_.allFinite();
-            use_hssvd_curvature = hssvd_curvature_ready();
+        auto install_noisy_hssvd_objective =
+            [&](const StableBasisND& basis, const Eigen::VectorXd& y_factor,
+                const bool unpermute_from_factor_layout) {
+                if (basis.rank() <= 0 || basis.numObs() != y.size() ||
+                    y_factor.size() != y.size() || !(total_sigma2 > 0.0)) {
+                    return false;
+                }
+                const StableBasisPosteriorWeights weights =
+                    basis.noisyPosteriorWeights(y_factor, total_sigma2);
+                const EigenMatrix& Q = basis.leftSingularVectors();
+                const Eigen::ArrayXd s2 =
+                    basis.singularValues().array().square();
+                const Eigen::VectorXd shrink =
+                    (s2 / (s2 + total_sigma2)).matrix();
+                const EigenMatrix Qshrink = Q * shrink.asDiagonal();
+                hssvd_objective_trace_basis_ =
+                    unpermute_from_factor_layout
+                        ? gpr::unpermuteMatrixRows(Q, training_permutation_)
+                        : Q;
+                hssvd_objective_trace_weighted_basis_ =
+                    unpermute_from_factor_layout
+                        ? gpr::unpermuteMatrixRows(Qshrink,
+                                                   training_permutation_)
+                        : Qshrink;
+                hssvd_objective_alpha_ =
+                    unpermute_from_factor_layout
+                        ? gpr::unpermuteVector(weights.alpha,
+                                               training_permutation_)
+                        : weights.alpha;
+                hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
+                hssvd_objective_trace_direct_inverse_ = false;
+                hssvd_objective_basis_valid_ =
+                    hssvd_objective_alpha_.size() == y.size() &&
+                    hssvd_objective_alpha_.allFinite();
+                return hssvd_curvature_ready();
+            };
+
+        if (total_sigma2 > 0.0) {
+            TrainingKernelGeometry geom;
+            if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
+                prepareTrainingPermutation(x_ind);
+                EigenMatrix noisy_cov;
+                if (evaluateTrainingCovarianceMatrixFromGeometry(
+                        geom, x, x_ind, noisy_cov,
+                        /*serial_per_rank=*/false)) {
+                    const bool permuted_factor_layout =
+                        hasTrainingPermutation() &&
+                        static_cast<Eigen::Index>(
+                            training_permutation_.perm.size()) == y.size();
+                    if (permuted_factor_layout) {
+                        noisy_cov = gpr::permuteSymmetricMatrix(
+                            noisy_cov, training_permutation_);
+                    }
+                    if (jitter_sigma2 > 0.0) {
+                        noisy_cov.diagonal().array() += jitter_sigma2;
+                    }
+                    if (use_correction_) {
+                        const double K_sum = noisy_cov.diagonal().sum();
+                        const Eigen::Index n_ind = noisy_cov.rows();
+                        const double denom =
+                            1.0 / correction_eps_ -
+                            static_cast<double>(n_ind * n_ind);
+                        if (std::abs(denom) > 1e-30) {
+                            const double corr = K_sum * K_sum / denom;
+                            noisy_cov.diagonal().array() += corr;
+                        }
+                    }
+
+                    EigenMatrix signal_cov = noisy_cov;
+                    signal_cov.diagonal().array() -= total_sigma2;
+                    signal_cov = 0.5 * (signal_cov + signal_cov.transpose());
+
+                    StableBasisND objective_basis;
+                    objective_basis.factorizeKernel(signal_cov,
+                                                     /*sv_rtol=*/0.0,
+                                                     /*sv_abs_tol=*/0.0,
+                                                     /*sv_chop_tol=*/0.0);
+                    const Eigen::VectorXd y_factor =
+                        permuted_factor_layout ? permuteTrainingVector(y) : y;
+                    use_hssvd_curvature = install_noisy_hssvd_objective(
+                        objective_basis, y_factor, permuted_factor_layout);
+                }
+            }
+        }
+        if (!use_hssvd_curvature && hssvd_basis_valid_ &&
+            hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size() &&
+            total_sigma2 > 0.0) {
+            use_hssvd_curvature =
+                install_noisy_hssvd_objective(hssvd_basis_, y,
+                                              /*unpermute_from_factor_layout=*/
+                                              false);
         }
         if (!use_hssvd_curvature) {
             const Eigen::VectorXd theta_star = packInlaHyperparameters();
