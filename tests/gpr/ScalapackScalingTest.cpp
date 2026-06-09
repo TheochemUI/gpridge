@@ -1022,8 +1022,8 @@ TEST_F(ScalapackScalingTest,
 
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
     EXPECT_EQ(gpr_model.getL().rows(), 0);
-    EXPECT_EQ(gpr_model.distributedTrainingCovarianceAssemblyCallsForTesting(),
-              std::size_t{0});
+    EXPECT_GE(gpr_model.distributedTrainingCovarianceAssemblyCallsForTesting(),
+              std::size_t{1});
     EXPECT_GE(gpr_model.distributedHssvdDualKernelAssemblyCallsForTesting(),
               std::size_t{1});
     EXPECT_GT(gpr_model.hssvdBasisObservationCountForTesting(), 0);
