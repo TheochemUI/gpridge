@@ -2173,18 +2173,21 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     const int delta_n = n - cached_n_int;
     if (delta_n <= 0) return false;
 
-    const Index_t tile_size = static_cast<Index_t>(st.block_size());
-    if (tile_size <= 0 || n % tile_size != 0 || cached_n_int % tile_size != 0) {
+    const Index_t obs_tile_size =
+        static_cast<Index_t>(x_ind_tiled.maxCoeff()) + 1;
+    if (obs_tile_size <= 0 || n % obs_tile_size != 0 ||
+        cached_n_int % obs_tile_size != 0) {
         return false;
     }
 
+    const int block_size = st.block_size();
     const int local_rows_n = st.local_rows(n);
     const int local_cols_n = st.local_cols(n);
     const int local_rows_cached = st.local_rows(cached_n_int);
     const int local_cols_cached = st.local_cols(cached_n_int);
 
-    const Index_t n_obs = static_cast<Index_t>(n) / tile_size;
-    const Eigen::VectorXd tile_ind = x_ind_tiled.head(tile_size);
+    const Index_t n_obs = static_cast<Index_t>(n) / obs_tile_size;
+    const Eigen::VectorXd tile_ind = x_ind_tiled.head(obs_tile_size);
     Eigen::VectorXd tile_uDdim;
     extractUniqueIndices(tile_ind, tile_uDdim);
 
@@ -2195,31 +2198,52 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
         static_cast<size_t>(local_rows_n) * static_cast<size_t>(local_cols_n),
         0.0);
 
+    auto owns_any_entry = [&](const int row_start, const Index_t row_count,
+                              const int col_start, const Index_t col_count) {
+        for (Index_t local_j = 0; local_j < col_count; ++local_j) {
+            const int global_j = col_start + static_cast<int>(local_j);
+            for (Index_t local_i = 0; local_i < row_count; ++local_i) {
+                const int global_i = row_start + static_cast<int>(local_i);
+                if (st.owns_global_entry(global_i, global_j)) return true;
+            }
+        }
+        return false;
+    };
+
     // Assemble the full K_new in block-cyclic layout, mirroring
     // build_distributed_covariance from decomposeCovarianceMatrixScalapack but
-    // restricted to tiles touching the new rows or columns. The cached top-left
-    // block is overwritten in the next step with the cached L, so its
-    // covariance values are not needed here.
+    // restricted to GP-observation tiles touching the appended rows or columns.
+    // The cached/appended cross block is also written into the top-right
+    // submatrix because pdtrsm consumes B in the [[A, B], [B^T, D]]
+    // partition; the bottom-left block is overwritten by pdtran after Y is
+    // solved.
     {
         EigenMatrix tile_cov;
         EigenMatrix tile_temp;
         FieldMatrixd C_lik;
         const Index_t cached_obs =
-            static_cast<Index_t>(cached_n_int) / tile_size;
+            static_cast<Index_t>(cached_n_int) / obs_tile_size;
 
         for (Index_t obs_i = 0; obs_i < n_obs; ++obs_i) {
-            const int row_start = static_cast<int>(obs_i * tile_size);
+            const int row_start = static_cast<int>(obs_i * obs_tile_size);
             const EigenMatrix x_tile_i =
-                x_tiled.middleRows(row_start, tile_size);
+                x_tiled.middleRows(row_start, obs_tile_size);
 
             for (Index_t obs_j = 0; obs_j <= obs_i; ++obs_j) {
                 if (obs_i < cached_obs && obs_j < cached_obs) continue;
-                const int col_start = static_cast<int>(obs_j * tile_size);
-                if (!st.owns_global_entry(row_start, col_start)) continue;
+                const int col_start = static_cast<int>(obs_j * obs_tile_size);
+                const bool cached_appended_cross =
+                    obs_i >= cached_obs && obs_j < cached_obs;
+                if (!owns_any_entry(row_start, obs_tile_size, col_start,
+                                    obs_tile_size) &&
+                    !(cached_appended_cross &&
+                      owns_any_entry(col_start, obs_tile_size, row_start,
+                                     obs_tile_size)))
+                    continue;
 
                 const EigenMatrix x_tile_j =
-                    x_tiled.middleRows(col_start, tile_size);
-                tile_cov.resize(tile_size, tile_size);
+                    x_tiled.middleRows(col_start, obs_tile_size);
+                tile_cov.resize(obs_tile_size, obs_tile_size);
                 tile_cov.setZero();
 
                 applyCrossCovarianceFunction(
@@ -2237,17 +2261,37 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
                     tile_cov += C_lik;
                 }
 
-                const int local_row_start = st.local_index_for_global(
-                    row_start, st.block_size(), st.myrow(), st.nprow());
-                const int local_col_start = st.local_index_for_global(
-                    col_start, st.block_size(), st.mycol(), st.npcol());
-                for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
-                    const size_t col_offset =
-                        static_cast<size_t>(local_col_start + local_j) *
-                        static_cast<size_t>(local_rows_n);
-                    for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
-                        K_dist[static_cast<size_t>(local_row_start + local_i) +
-                               col_offset] = tile_cov(local_i, local_j);
+                for (Index_t local_j = 0; local_j < obs_tile_size; ++local_j) {
+                    const int global_j = col_start + static_cast<int>(local_j);
+                    for (Index_t local_i = 0; local_i < obs_tile_size;
+                         ++local_i) {
+                        const int global_i =
+                            row_start + static_cast<int>(local_i);
+                        if (st.owns_global_entry(global_i, global_j)) {
+                            const int dist_i = st.local_index_for_global(
+                                global_i, block_size, st.myrow(),
+                                st.nprow());
+                            const int dist_j = st.local_index_for_global(
+                                global_j, block_size, st.mycol(),
+                                st.npcol());
+                            K_dist[static_cast<size_t>(dist_i) +
+                                   static_cast<size_t>(dist_j) *
+                                       static_cast<size_t>(local_rows_n)] =
+                                tile_cov(local_i, local_j);
+                        }
+                        if (cached_appended_cross &&
+                            st.owns_global_entry(global_j, global_i)) {
+                            const int dist_i = st.local_index_for_global(
+                                global_j, block_size, st.myrow(),
+                                st.nprow());
+                            const int dist_j = st.local_index_for_global(
+                                global_i, block_size, st.mycol(),
+                                st.npcol());
+                            K_dist[static_cast<size_t>(dist_i) +
+                                   static_cast<size_t>(dist_j) *
+                                       static_cast<size_t>(local_rows_n)] =
+                                tile_cov(local_i, local_j);
+                        }
                     }
                 }
             }
@@ -2256,16 +2300,17 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
 
     if (jitter_sigma2 > 0.0) {
         for (Index_t obs = 0; obs < n_obs; ++obs) {
-            const int start = static_cast<int>(obs * tile_size);
+            const int start = static_cast<int>(obs * obs_tile_size);
             if (start < cached_n_int) continue;
-            if (!st.owns_global_entry(start, start)) continue;
-            const int local_row_start = st.local_index_for_global(
-                start, st.block_size(), st.myrow(), st.nprow());
-            const int local_col_start = st.local_index_for_global(
-                start, st.block_size(), st.mycol(), st.npcol());
-            for (Index_t d = 0; d < tile_size; ++d) {
-                K_dist[static_cast<size_t>(local_row_start + d) +
-                       static_cast<size_t>(local_col_start + d) *
+            for (Index_t d = 0; d < obs_tile_size; ++d) {
+                const int global_i = start + static_cast<int>(d);
+                if (!st.owns_global_entry(global_i, global_i)) continue;
+                const int dist_i = st.local_index_for_global(
+                    global_i, block_size, st.myrow(), st.nprow());
+                const int dist_j = st.local_index_for_global(
+                    global_i, block_size, st.mycol(), st.npcol());
+                K_dist[static_cast<size_t>(dist_i) +
+                       static_cast<size_t>(dist_j) *
                            static_cast<size_t>(local_rows_n)] += jitter_sigma2;
             }
         }
@@ -2340,9 +2385,9 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     for (int gj = cached_n_int; gj < n; ++gj) {
         for (int gi = 0; gi < cached_n_int; ++gi) {
             if (!st.owns_global_entry(gi, gj)) continue;
-            const int li = st.local_index_for_global(gi, st.block_size(),
+            const int li = st.local_index_for_global(gi, block_size,
                                                      st.myrow(), st.nprow());
-            const int lj = st.local_index_for_global(gj, st.block_size(),
+            const int lj = st.local_index_for_global(gj, block_size,
                                                      st.mycol(), st.npcol());
             K_dist[static_cast<size_t>(li) +
                    static_cast<size_t>(lj) *
