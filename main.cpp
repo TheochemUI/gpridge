@@ -293,9 +293,9 @@ struct CliArgs {
     const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
     const char* hyperparameter_objective =
         nullptr;  // --hyperparameter-objective nlml|loo
-    bool use_hssvd = false;             // --gp-hssvd: stable-basis GP solver
+    bool use_hssvd = true;              // --gp-hssvd: stable-basis GP solver
     bool use_hssvd_objective_contractions =
-        false;  // --gp-hssvd-objective-contractions
+        true;  // --gp-hssvd-objective-contractions
     double hssvd_dual_chop_tol = 0.0;   // --gp-hssvd-dual-chop-tol <tol>
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
     bool hssvd_dual_lapack_rrr = false; // --gp-hssvd-dual-lapack-rrr
