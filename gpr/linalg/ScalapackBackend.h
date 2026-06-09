@@ -127,6 +127,7 @@ inline void cached_trsm_left_lower(int m, int ncols, double* b_buf,
     }
     std::abort();
 #else
+    (void)fn;
     int one = 1;
     double alpha = 1.0;
     const char* trans = transpose ? "T" : "N";
