@@ -31,6 +31,9 @@
 #include <mpi.h>
 
 #include "../../gpr/linalg/ScalapackState.h"
+#ifdef GPR_LINALG_SLATE
+#include "../../gpr/linalg/SlateKernels.h"
+#endif
 #endif
 
 namespace {
@@ -2222,6 +2225,74 @@ TEST_F(ScalapackScalingTest,
                     std::max(1.0, std::abs(logdet_ref)))
         << "logdet_dist=" << logdet_dist
         << " logdet_ref=" << logdet_ref;
+#endif
+}
+
+TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
+{
+#ifndef GPR_LINALG_SCALAPACK
+    GTEST_SKIP() << "ScaLAPACK backend not enabled";
+#elif !defined(GPR_LINALG_SLATE)
+    GTEST_SKIP() << "SLATE backend not enabled";
+#else
+    auto& st = gpr::linalg::ScalapackState::instance();
+    ResetScalapackConfig reset_config;
+    st.configure(0, 0);
+    st.initialize();
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size <= 1) {
+        GTEST_SKIP() << "multi-rank ScaLAPACK policy requires MPI";
+    }
+
+    buildProblem(6);
+
+    gpr::InputParameters params;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-6;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 0.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 2;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.report_level.value = 0;
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 8;
+    params.scalapack_block_size.value = 4;
+    params.scalapack_nprow.value = mpi_size % 4 == 0 ? 4 : 2;
+
+    ExposedGaussianProcessRegression gpr_model;
+    gpr_model.initialize(params, cfg_);
+    st.initialize();
+    gpr_model.setHyperparameters(obs_, cfg_);
+
+    aux::AuxiliaryFunctionality aux;
+    gpr::EigenMatrix x;
+    Eigen::VectorXd x_ind;
+    Eigen::VectorXd y;
+    aux.assembleMatrixOfRepetitiveCoordinates(obs_.R, x, x_ind);
+    aux.assembleVectorFromEnergyAndGradient(obs_, y);
+    ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
+
+    ASSERT_TRUE(gpr_model.decomposeCovarianceMatrix(x, x_ind));
+    gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
+    gpr_model.calculateMeanPrediction(y);
+    gpr_model.calculatePosteriorMeanPrediction();
+
+    EXPECT_GE(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
+              std::size_t{2});
+    EXPECT_TRUE(gpr_model.meanSolveVectorForTesting().allFinite());
+    EXPECT_TRUE(
+        gpr_model.posteriorMeanVectorInFactorLayoutForTesting().allFinite());
 #endif
 }
 
