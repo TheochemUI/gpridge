@@ -190,6 +190,13 @@ void applyProductionNebGPDefaults(gpr::InputParameters& params,
 }
 #endif
 
+TEST(GPNEBConfigTest, DefaultsUseHssvdStableObjective)
+{
+    const gpr::neb::GPNEBConfig cfg;
+    EXPECT_TRUE(cfg.use_hssvd_solver);
+    EXPECT_TRUE(cfg.use_hssvd_objective_contractions);
+}
+
 TEST(GPNEBTest, StandardNEB)
 {
     Eigen::VectorXd min1(2), min2(2);
