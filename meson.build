@@ -90,6 +90,7 @@ elif linalg_backend == 'slate'
     endif
     gpr_optim_deps += scalapack_dep
     slate_kernel_deps += [
+        eigen_dep,
         scalapack_dep,
         dependency('openmp', language: 'cpp', required: true),
     ]
