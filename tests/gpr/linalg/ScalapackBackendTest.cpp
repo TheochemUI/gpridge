@@ -4,7 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <vector>
 #ifdef GPR_LINALG_SLATE
 #include <dlfcn.h>
 #endif
@@ -103,6 +105,65 @@ TEST(ScalapackBackendTest, SlateKernelsUseSingleOpenMpTeam)
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
 
     EXPECT_EQ(get_threads(), 1);
+}
+
+TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.initialize();
+
+    const int n = 96;
+    gpr::EigenMatrix X(n, n);
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) {
+            const double row = static_cast<double>(i + 1);
+            const double col = static_cast<double>(j + 1);
+            X(i, j) = std::sin(0.013 * row * col) +
+                      0.25 * std::cos(0.017 * (row + col));
+        }
+    }
+    const gpr::EigenMatrix C =
+        X * X.transpose() + static_cast<double>(n) *
+                                gpr::EigenMatrix::Identity(n, n);
+
+    int desc_ref[9];
+    int desc_slate[9];
+    std::vector<double> ref = st.scatter(C, n, n, desc_ref);
+    std::vector<double> slate = st.scatter(C, n, n, desc_slate);
+
+    int info = 0;
+    int one = 1;
+    pdpotrf_("L", &n, ref.data(), &one, &one, desc_ref, &info);
+    ASSERT_EQ(info, 0);
+    ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(slate.data(),
+                                                        desc_slate, n));
+
+    gpr::EigenMatrix ref_factor = st.gather(ref.data(), desc_ref, n, n, true);
+    gpr::EigenMatrix slate_factor =
+        st.gather(slate.data(), desc_slate, n, n, true);
+    for (int j = 0; j < n; ++j) {
+        for (int i = j; i < n; ++i) {
+            const double scale = std::max(1.0, std::fabs(ref_factor(i, j)));
+            EXPECT_NEAR(slate_factor(i, j), ref_factor(i, j), 5e-12 * scale)
+                << "factor entry (" << i << ", " << j << ")";
+        }
+    }
+
+    pdpotri_("L", &n, ref.data(), &one, &one, desc_ref, &info);
+    ASSERT_EQ(info, 0);
+    ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(slate.data(),
+                                                        desc_slate, n));
+
+    gpr::EigenMatrix ref_inverse = st.gather(ref.data(), desc_ref, n, n, true);
+    gpr::EigenMatrix slate_inverse =
+        st.gather(slate.data(), desc_slate, n, n, true);
+    for (int j = 0; j < n; ++j) {
+        for (int i = j; i < n; ++i) {
+            const double scale = std::max(1.0, std::fabs(ref_inverse(i, j)));
+            EXPECT_NEAR(slate_inverse(i, j), ref_inverse(i, j), 5e-12 * scale)
+                << "inverse entry (" << i << ", " << j << ")";
+        }
+    }
 }
 #endif
 
