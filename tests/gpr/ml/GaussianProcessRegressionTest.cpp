@@ -144,6 +144,14 @@ protected:
     }
 };
 
+class ExposedRegression : public gpr::GaussianProcessRegression {
+public:
+    using gpr::GaussianProcessRegression::calculateMeanPrediction;
+    using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
+    using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
+    using gpr::GaussianProcessRegression::unpermuteTrainingVector;
+};
+
 double centralDifferenceEnergy(gpr::GaussianProcessRegression& model,
                                const Eigen::VectorXd& theta,
                                const gpr::EigenMatrix& x,
@@ -2567,7 +2575,7 @@ TEST_F(GaussianProcessRegressionTest,
     const Eigen::VectorXd alpha_append =
         this->unpermuteTrainingVector(this->getAlpha());
 
-    gpr::GaussianProcessRegression full_model;
+    ExposedRegression full_model;
     full_model.setScalapackBlockSize(1);
     full_model.setScalapackNprow(1);
     configureTrainingGeometryModel(full_model, conf_info);
