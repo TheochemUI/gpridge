@@ -623,8 +623,8 @@ public:
         return hutch_num_probes_;
     }
 
-    // Select the HS-SVD eigen-form solver backend (#87). Off by default (the
-    // Cholesky-of-C path). Routed from the config system, not an envvar.
+    // Select the HS-SVD eigen-form solver backend (#87). Cholesky baselines
+    // opt out explicitly; this is a runtime knob, not an envvar.
     void setHssvdBackend(bool enabled) noexcept { use_hssvd_backend_ = enabled; }
     [[nodiscard]] bool getHssvdBackend() const noexcept
     {

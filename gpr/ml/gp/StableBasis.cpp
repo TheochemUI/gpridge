@@ -1795,6 +1795,25 @@ Eigen::VectorXd StableBasisND::noisySelfQuadratic(const Eigen::MatrixXd& rhs,
     return quad;
 }
 
+Eigen::VectorXd StableBasisND::noisyRangeSelfQuadratic(
+    const Eigen::MatrixXd& rhs, double sigma2) const
+{
+    if (rhs.rows() != Psi_.rows() || Psi_.cols() != Sr_.size() ||
+        !(sigma2 > 0.0)) {
+        return Eigen::VectorXd();
+    }
+    if (rhs.cols() == 0) return Eigen::VectorXd();
+
+    const Eigen::MatrixXd z = Psi_.transpose() * rhs;
+    const Eigen::ArrayXd inv_projected =
+        (Sr_.array().square() + sigma2).inverse();
+    Eigen::VectorXd quad(rhs.cols());
+    for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
+        quad(j) = (z.col(j).array().square() * inv_projected).sum();
+    }
+    return quad;
+}
+
 Eigen::VectorXd StableBasisND::noisyInverseDiagonal(double sigma2) const
 {
     if (Psi_.rows() == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0)) {

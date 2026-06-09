@@ -262,6 +262,14 @@ public:
     // avoiding one dense solve per query while preserving cond(Psi)=1.
     Eigen::VectorXd noisySelfQuadratic(const Eigen::MatrixXd& rhs,
                                        double sigma2) const;
+    // Range-only diagonal quadratic forms:
+    //   q_j = z_j^T diag(1/(S^2+sigma2)) z_j, z_j = Psi^T y_j.
+    // Cross-covariance columns k(X,x*) are range vectors of the kernel
+    // operator represented by Psi diag(S^2) Psi^T; this contraction is the
+    // Schur-complement term for posterior covariance. It avoids treating
+    // floating-point range residual as an independent noise-space target.
+    Eigen::VectorXd noisyRangeSelfQuadratic(const Eigen::MatrixXd& rhs,
+                                            double sigma2) const;
     // Diagonal of (K + sigma2 I)^-1 in the HS-SVD observation basis:
     //   inv_diag_i = sigma2^-1 * (1 - sum_j Psi_ij^2 S_j^2/(S_j^2+sigma2)).
     // This is the exact inverse diagonal for the retained eigenspace plus
