@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "FactorizedLikelihood.h"
@@ -57,11 +58,15 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
         throw std::invalid_argument(
             "LaplaceINLA::setHessian: H dimension does not match theta*");
     }
+    if (!H.allFinite()) {
+        throw std::runtime_error("LaplaceINLA::setHessian: H is not finite");
+    }
     H_ = H;
 
-    // Eigendecompose H. H MUST be positive-definite (SCG converged at a
-    // minimum); we check and throw otherwise. NaN guard lets callers detect
-    // a non-converged SCG early.
+    // Eigendecompose the observed information. The posterior precision used
+    // for CCD must be proper even when weakly informed likelihood directions
+    // have mixed curvature, but a spectrum with no positive direction carries
+    // no local quadratic information to centre the approximation.
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(H_);
     if (solver.info() != Eigen::Success) {
         throw std::runtime_error("LaplaceINLA::setHessian: eigensolver failed");
@@ -69,31 +74,36 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     lambda_ = solver.eigenvalues();
     U_ = solver.eigenvectors();
 
-    // Relative PD floor + cond(H) warning. Absolute 1e-12 was too loose on
-    // problems where SCG leaves a near-flat hyperparameter direction; the
-    // relative floor catches the genuine non-PD case without false
-    // positives on well-scaled Hessians. cond(H) > 1e8 is flagged (not
-    // rejected) because the CCD grid still builds -- the grid just stretches
-    // into implausible theta regions along the flat direction.
     const double lambda_max = lambda_.maxCoeff();
-    const double lambda_min = lambda_.minCoeff();
-    if (!(lambda_max > 0.0)) {
+    if (!lambda_.allFinite() || !(lambda_max > 0.0)) {
         throw std::runtime_error(
             "LaplaceINLA::setHessian: all eigenvalues of H are non-positive");
     }
+
+    const double spectral_floor =
+        std::max(std::numeric_limits<double>::epsilon() * lambda_max,
+                 std::numeric_limits<double>::min());
+    for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
+        if (!(lambda_(i) > spectral_floor)) {
+            lambda_(i) = spectral_floor;
+        }
+    }
+
     // Precision-form regularization, applied ONLY when needed. Rue,
     // Martino, Chopin 2009; Martins, Simpson, Lindgren, Rue 2013
     // "Bayesian computing with INLA: new features" Section 3.4.
     //
-    // When H has flat directions (small / negative eigenvalues from a
-    // not-fully-converged SCG or genuinely uninformed hyperparameters
-    // with passenger pair types), naive CCD grid construction in the
-    // full p-dim z-space stretches arbitrarily along the flat axes
-    // (1/sqrt(lambda) blows up). The Bayesian fix adds a Gaussian
-    // prior on theta with precision tau * lambda_max * I:
-    //   Q_eff = H + tau * lambda_max * I
-    //   Lambda_eff(i) = Lambda(i) + tau * lambda_max
-    // bounded conditioning, no information lost, CCD grid finite.
+    // Weakly informed hyperparameters can give flat or mixed observed
+    // curvature. The eigenspace projection keeps positive observed
+    // directions, lifts non-positive directions by a backward-error-scale
+    // floor, and adds a Gaussian theta prior with precision
+    // tau * lambda_max * I:
+    //   Q_eff = U max(Lambda, eps * lambda_max I) U^T
+    //           + tau * lambda_max I
+    //   Lambda_eff(i) = max(Lambda(i), eps * lambda_max)
+    //                   + tau * lambda_max
+    // so the CCD grid has finite axes and the local precision remains
+    // anchored to the observed spectral scale.
     //
     // Conditional application is critical: the bump shifts the
     // eigenvalues uniformly, which moves moments. On well-conditioned
@@ -102,22 +112,10 @@ void LaplaceINLA::setHessian(const Eigen::MatrixXd& H)
     // Skip when lambda_min/lambda_max >= kPrior so the no-flat-
     // direction case stays bit-identical to the un-regularized form.
     //
-    // Reject indefinite H: lambda_min must be positive after the
-    // prior bump. If lambda_min < -prior_precision, the regularized
-    // eigenvalue is still negative, sqrt() returns NaN, and the NaN
-    // propagates through L_scale into every prediction. Throw early
-    // so the caller can fall back to MAP cleanly.
     constexpr double kPrior = 1e-2;
     const double prior_precision = kPrior * lambda_max;
+    const double lambda_min = lambda_.minCoeff();
     const bool needs_regularization = (lambda_min < prior_precision);
-    if (needs_regularization && (lambda_min + prior_precision <= 0.0)) {
-        throw std::runtime_error(
-            "LaplaceINLA::setHessian: H is indefinite even after "
-            "precision-form regularization (lambda_min = " +
-            std::to_string(lambda_min) +
-            ", prior_precision = " + std::to_string(prior_precision) +
-            "); SCG likely diverged. Caller should fall back to MAP.");
-    }
     if (needs_regularization) {
         for (Eigen::Index i = 0; i < lambda_.size(); ++i) {
             lambda_(i) += prior_precision;

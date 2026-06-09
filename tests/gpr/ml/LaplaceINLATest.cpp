@@ -175,14 +175,37 @@ TEST_F(LaplaceINLATest, PredictionIsFiniteAndMatchesBMAOrder)
     }
 }
 
-TEST_F(LaplaceINLATest, ThrowsOnNonPositiveDefiniteHessian)
+TEST_F(LaplaceINLATest, ThrowsOnHessianWithoutPositiveCurvature)
 {
     gpr::LaplaceINLA inla;
     inla.setTheta0(Eigen::Vector2d(0.0, -5.0));
     Eigen::Matrix2d H_bad;
-    // Indefinite: eigenvalues have opposite signs.
-    H_bad << 1.0, 2.0, 2.0, 1.0;
+    H_bad << -2.0, 0.0, 0.0, -1.0;
     EXPECT_THROW(inla.setHessian(H_bad), std::runtime_error);
+}
+
+TEST_F(LaplaceINLATest, MixedObservedInformationBuildsProperPrecision)
+{
+    gpr::LaplaceINLA inla;
+    inla.setTheta0(Eigen::Vector2d(0.0, -5.0));
+    Eigen::Matrix2d H_mixed;
+    H_mixed << 1.0, 2.0, 2.0, 1.0;
+
+    ASSERT_NO_THROW(inla.setHessian(H_mixed));
+    ASSERT_NO_THROW(inla.buildGrid());
+
+    const Eigen::MatrixXd precision = inla.precisionMatrix();
+    ASSERT_EQ(precision.rows(), 2);
+    ASSERT_EQ(precision.cols(), 2);
+    ASSERT_TRUE(precision.allFinite());
+
+    const Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> solver(precision);
+    ASSERT_EQ(solver.info(), Eigen::Success);
+    EXPECT_GT(solver.eigenvalues().minCoeff(), 0.0);
+
+    for (const auto& theta: inla.gridPoints()) {
+        EXPECT_TRUE(theta.allFinite());
+    }
 }
 
 }  // namespace tests
