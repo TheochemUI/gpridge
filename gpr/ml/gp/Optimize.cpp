@@ -697,7 +697,6 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         enterOptimizationObjectiveFrame(opt_energy_and_gradient,
                                         opt_observation.E.size(),
                                         &parameters_cf);
-    Eigen::VectorXd old_parameters_cf = parameters_cf;
     const double max_log_magnsigma2 = std::log(2.0);
 
     if (parameters_cf.size() > 0) {
@@ -705,29 +704,38 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
     }
 
-    // Lengthscale regularisation lives in SCG.inl as a half-Student-t(4, 1)
-    // prior on each log-lengthscale. Its heavy tails still let MAP collapse
-    // the length scale toward ~1e-4 on gradient-rich data, which leaves the
-    // posterior variance pinned at the prior. Floor the log-lengthscale at
-    // the data-driven descriptor scale seed_length_scale_ (set in
-    // setHyperparameters to the mean per-pairtype descriptor std -- the
-    // input-normalization scale in the kernel's own inverse-distance feature
-    // space). This is IMAGE-COUNT-FREE: the descriptor spread depends on the
-    // sampled geometries, not the NEB image count. The previous floor used
-    // range_x/(n_im-1), whose 1/n_im factor shrank the floor at high image
-    // count and diverged 36-image bands; that image-count coupling is gone.
-    // No magic constant (seed is a data statistic; the -1e-3 is a numerical
-    // interior-point margin). The incremental-jitter Cholesky rescue handles
-    // PD failures, so the floor is a variance-calibration bound only.
-    // No hard lower barrier. With the inputs standardized in descriptor space
-    // (length scale seeded at the per-pairtype descriptor std) the
-    // half-Student-t(4,1) prior in SCG.inl is correctly scaled and its
-    // -log(l) term already penalises l->0, so it prevents the length-scale
-    // collapse on its own. A hard interior-point floor placed AT the seed
-    // (gap ~1e-3) produced a huge barrier gradient (~barrier_strength/gap)
-    // that trapped SCG into max-retry steps (~minutes/outer); removing it
-    // restores fast SCG and keeps the regularisation in the (now correctly
-    // scaled) prior. Image-count-free and magic-free.
+    double log_lengthscale_lower =
+        -std::numeric_limits<double>::infinity();
+    if (opt_observation.R.rows() > 0 && opt_observation.R.cols() > 0) {
+        aux::Distance distance;
+        FieldMatrixd dist;
+        FieldMatrixd unit_lengthscale(1, 1);
+        unit_lengthscale.setConstant(1.0);
+        distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
+                         unit_lengthscale, dist);
+        if (dist.size() > 0 && dist.allFinite()) {
+            const double min_lengthscale =
+                std::max(1.0e-6, dist.maxCoeff() * 1.0e-3);
+            if (std::isfinite(min_lengthscale) && min_lengthscale > 0.0) {
+                log_lengthscale_lower = std::log(min_lengthscale);
+            }
+        }
+    }
+    const auto project_lengthscales_to_domain = [&](Eigen::VectorXd& theta) {
+        if (!std::isfinite(log_lengthscale_lower) || theta.size() <= 1) return;
+        const double interior_lower = std::nextafter(
+            log_lengthscale_lower, std::numeric_limits<double>::infinity());
+        for (Eigen::Index i = 1; i < theta.size(); ++i) {
+            if (!(theta(i) > log_lengthscale_lower)) theta(i) = interior_lower;
+        }
+    };
+    project_lengthscales_to_domain(parameters_cf);
+    Eigen::VectorXd old_parameters_cf = parameters_cf;
+
+    // The feasible log-lengthscale domain matches the INLA mode box.
+    // Projection keeps SCG/L-BFGS away from collapsed kernels without adding a
+    // reciprocal barrier term to the objective; the half-Student-t prior still
+    // supplies smooth regularisation inside the domain.
     scg_opt_settings.use_tail_lower_barrier = false;
     scg_opt_settings.tail_lower_barrier =
         -std::numeric_limits<double>::infinity();
@@ -841,6 +849,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
             },
             popt);
     }
+
+    project_lengthscales_to_domain(parameters_cf);
 
     const double skip_scg_threshold =
         objectiveStationaritySkipThreshold(parameters_cf);
