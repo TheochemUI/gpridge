@@ -79,6 +79,62 @@ void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
         }
     }
 }
+
+template <typename Emit>
+bool assembleHssvdDualKernelEntries(
+    const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
+    const double magn, const double const_sigma2, Emit&& emit)
+{
+    const Eigen::Index ntrain = qtil.rows();
+    const Eigen::Index dfeat = qtil.cols();
+    const Eigen::Index dof = jtil.empty() ? 0 : jtil.front().cols();
+    if (ntrain <= 0 || dfeat <= 0 || dof <= 0 ||
+        static_cast<Eigen::Index>(jtil.size()) != ntrain)
+        return false;
+    for (const auto& J: jtil)
+        if (J.rows() != dfeat || J.cols() != dof) return false;
+
+    for (Eigen::Index i = 0; i < ntrain; ++i) {
+        const Eigen::MatrixXd& Ji = jtil[static_cast<std::size_t>(i)];
+        for (Eigen::Index j = i; j < ntrain; ++j) {
+            const Eigen::MatrixXd& Jj = jtil[static_cast<std::size_t>(j)];
+            const Eigen::RowVectorXd r = qtil.row(i) - qtil.row(j);
+            const double k = magn * std::exp(-r.squaredNorm());
+            const double kee = const_sigma2 + k;
+            emit(i, j, kee);
+            emit(j, i, kee);
+
+            Eigen::VectorXd ri_dot(dof);
+            Eigen::VectorXd rj_dot(dof);
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                ri_dot(c) = r.dot(Ji.col(c));
+                rj_dot(c) = r.dot(Jj.col(c));
+
+                const Eigen::Index row_ic = ntrain + c * ntrain + i;
+                const Eigen::Index row_jc = ntrain + c * ntrain + j;
+                const double force_i_energy_j = -2.0 * k * ri_dot(c);
+                const double energy_i_force_j = 2.0 * k * rj_dot(c);
+                emit(row_ic, j, force_i_energy_j);
+                emit(j, row_ic, force_i_energy_j);
+                emit(i, row_jc, energy_i_force_j);
+                emit(row_jc, i, energy_i_force_j);
+            }
+
+            for (Eigen::Index c = 0; c < dof; ++c) {
+                const Eigen::Index row_ic = ntrain + c * ntrain + i;
+                for (Eigen::Index d = 0; d < dof; ++d) {
+                    const Eigen::Index row_jd = ntrain + d * ntrain + j;
+                    const double force_force =
+                        2.0 * k * Ji.col(c).dot(Jj.col(d)) -
+                        4.0 * k * ri_dot(c) * rj_dot(d);
+                    emit(row_ic, row_jd, force_force);
+                    emit(row_jd, row_ic, force_force);
+                }
+            }
+        }
+    }
+    return true;
+}
 }  // namespace
 
 void GaussianProcessRegression::clearHssvdBasisState()
@@ -385,14 +441,35 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return true;
     }
 
-    // Full-data HS-SVD refresh builds a process-wide dual kernel. In an MPI
-    // build the kernel uses the shared dense assembly contract so rank-owned
-    // covariance blocks are reduced once into the same matrix on every rank.
     EigenMatrix kernel;
+#ifdef GPR_LINALG_SCALAPACK
+    bool assembled_distributed = false;
+    auto& st = linalg::ScalapackState::instance();
+    st.initialize(static_cast<int>(repeat));
+    if (st.nprocs() > 1) {
+        std::vector<double> kernel_dist;
+        int desc[9];
+        int nobs_dist = 0;
+        if (assembleHssvdDualTrainingKernelDistributed(Q, jac, kernel_dist,
+                                                       desc, nobs_dist)) {
+            kernel = st.gather(kernel_dist.data(), desc, nobs_dist, nobs_dist);
+            assembled_distributed =
+                kernel.rows() == nobs_dist && kernel.cols() == nobs_dist &&
+                kernel.allFinite();
+        }
+    }
+    if (!assembled_distributed) {
+        evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
+                                         /*serial_per_rank=*/false);
+        if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
+            kernel.diagonal().array() -= lik_gaussian->getSigma2();
+    }
+#else
     evaluateTrainingCovarianceMatrix(x, x_ind, kernel,
                                      /*serial_per_rank=*/false);
     if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
         kernel.diagonal().array() -= lik_gaussian->getSigma2();
+#endif
     clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
     if (hssvd_dual_randomized_sketch_ > 0) {
@@ -571,51 +648,74 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernel(
     const Eigen::Index nobs = ntrain * repeat;
     kernel = EigenMatrix::Zero(nobs, nobs);
 
-    const double magn = sexpat_cov_func->getMagnSigma2();
-    const double const_sigma2 =
-        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
-
-    for (Eigen::Index i = 0; i < ntrain; ++i) {
-        const Eigen::MatrixXd& Ji = jtil[static_cast<std::size_t>(i)];
-        for (Eigen::Index j = i; j < ntrain; ++j) {
-            const Eigen::MatrixXd& Jj = jtil[static_cast<std::size_t>(j)];
-            const Eigen::RowVectorXd r = qtil.row(i) - qtil.row(j);
-            const double k = magn * std::exp(-r.squaredNorm());
-            const double kee = const_sigma2 + k;
-            kernel(i, j) = kee;
-            kernel(j, i) = kee;
-
-            Eigen::VectorXd ri_dot(dof);
-            Eigen::VectorXd rj_dot(dof);
-            for (Eigen::Index c = 0; c < dof; ++c) {
-                ri_dot(c) = r.dot(Ji.col(c));
-                rj_dot(c) = r.dot(Jj.col(c));
-
-                const Eigen::Index row_ic = ntrain + c * ntrain + i;
-                const Eigen::Index row_jc = ntrain + c * ntrain + j;
-                const double force_i_energy_j = -2.0 * k * ri_dot(c);
-                const double energy_i_force_j = 2.0 * k * rj_dot(c);
-                kernel(row_ic, j) = force_i_energy_j;
-                kernel(j, row_ic) = force_i_energy_j;
-                kernel(i, row_jc) = energy_i_force_j;
-                kernel(row_jc, i) = energy_i_force_j;
-            }
-
-            for (Eigen::Index c = 0; c < dof; ++c) {
-                const Eigen::Index row_ic = ntrain + c * ntrain + i;
-                for (Eigen::Index d = 0; d < dof; ++d) {
-                    const Eigen::Index row_jd = ntrain + d * ntrain + j;
-                    const double force_force =
-                        2.0 * k * Ji.col(c).dot(Jj.col(d)) -
-                        4.0 * k * ri_dot(c) * rj_dot(d);
-                    kernel(row_ic, row_jd) = force_force;
-                    kernel(row_jd, row_ic) = force_force;
-                }
-            }
-        }
-    }
-    return kernel.allFinite();
+    auto emit = [&](const Eigen::Index row, const Eigen::Index col,
+                    const double value) { kernel(row, col) = value; };
+    const bool ok = assembleHssvdDualKernelEntries(
+        qtil, jtil, sexpat_cov_func->getMagnSigma2(),
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0, emit);
+    return ok && kernel.allFinite();
 }
+
+#ifdef GPR_LINALG_SCALAPACK
+bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
+    const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
+    std::vector<double>& kernel_dist, int desc[9], int& nobs) const
+{
+    kernel_dist.clear();
+    std::fill(desc, desc + 9, 0);
+    nobs = 0;
+    if (sexpat_cov_func == nullptr || qtil.rows() <= 0 || qtil.cols() <= 0 ||
+        static_cast<Eigen::Index>(jtil.size()) != qtil.rows())
+        return false;
+
+    const Eigen::Index ntrain = qtil.rows();
+    const Eigen::Index dfeat = qtil.cols();
+    const Eigen::Index dof = jtil.empty() ? 0 : jtil.front().cols();
+    if (dof <= 0) return false;
+    for (const auto& J: jtil)
+        if (J.rows() != dfeat || J.cols() != dof) return false;
+
+    const Eigen::Index repeat = dof + 1;
+    const Eigen::Index nobs_eig = ntrain * repeat;
+    if (nobs_eig <= 0 || nobs_eig > std::numeric_limits<int>::max())
+        return false;
+    nobs = static_cast<int>(nobs_eig);
+
+    auto& st = linalg::ScalapackState::instance();
+    st.initialize(static_cast<int>(repeat));
+    st.make_desc(nobs, nobs, desc);
+    const int local_rows = st.local_rows(nobs);
+    const int local_cols = st.local_cols(nobs);
+    kernel_dist.assign(static_cast<std::size_t>(local_rows) *
+                           static_cast<std::size_t>(local_cols),
+                       0.0);
+
+    bool finite = true;
+    auto emit = [&](const Eigen::Index row, const Eigen::Index col,
+                    const double value) {
+        finite = finite && std::isfinite(value);
+        const int global_row = static_cast<int>(row);
+        const int global_col = static_cast<int>(col);
+        if (!st.owns_global_entry(global_row, global_col)) return;
+        const int local_row = st.local_index_for_global(
+            global_row, st.block_size(), st.myrow(), st.nprow());
+        const int local_col = st.local_index_for_global(
+            global_col, st.block_size(), st.mycol(), st.npcol());
+        kernel_dist[static_cast<std::size_t>(local_row) +
+                    static_cast<std::size_t>(local_col) *
+                        static_cast<std::size_t>(local_rows)] = value;
+    };
+
+    const bool ok = assembleHssvdDualKernelEntries(
+        qtil, jtil, sexpat_cov_func->getMagnSigma2(),
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0, emit);
+    finite =
+        finite && std::all_of(kernel_dist.begin(), kernel_dist.end(),
+                              [](double value) { return std::isfinite(value); });
+    if (ok && finite) ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
+    return ok && finite;
+}
+#endif
 
 bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
 {
