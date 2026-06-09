@@ -18,7 +18,7 @@ constexpr int nested_blas_thread_team_size = 1;
 void configure_nested_blas_threading();
 bool potrf_lower(double* local_a, const int* desc, int n);
 bool potri_lower(double* local_a, const int* desc, int n);
-bool trsm_left_lower(double* local_l, const int* desc_l, int n,
+bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose);
 void resetTriangularSolveCallsForTesting();

@@ -133,7 +133,7 @@ bool potri_lower(double* local_a, const int* desc, int n)
     }
 }
 
-bool trsm_left_lower(double* local_l, const int* desc_l, int n,
+bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose)
 {
@@ -143,7 +143,8 @@ bool trsm_left_lower(double* local_l, const int* desc_l, int n,
         const DescriptorGrid l_grid = descriptor_grid(desc_l);
         const DescriptorGrid b_grid = descriptor_grid(desc_b);
         auto L = slate::TriangularMatrix<double>::fromScaLAPACK(
-            slate::Uplo::Lower, slate::Diag::NonUnit, n, local_l,
+            slate::Uplo::Lower, slate::Diag::NonUnit, n,
+            const_cast<double*>(local_l),
             descriptor_leading_dim(desc_l, n), descriptor_row_block_size(desc_l),
             slate::GridOrder::Row, l_grid.nprow, l_grid.npcol,
             st.world_comm());
