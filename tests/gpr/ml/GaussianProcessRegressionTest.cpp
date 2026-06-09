@@ -176,7 +176,7 @@ struct TrainingGeometryInputs {
 };
 
 TrainingGeometryInputs configureTrainingGeometryModel(
-    gpr::tests::GaussianProcessRegressionTest& model,
+    gpr::GaussianProcessRegression& model,
     const gpr::AtomsConfiguration& conf_info)
 {
     TrainingGeometryInputs inputs;
@@ -2530,6 +2530,59 @@ TEST_F(GaussianProcessRegressionTest,
                 << ")";
         }
     }
+}
+#endif
+
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       IncrementalCholeskyAppendKeepsObservationTilesSeparateFromBlockSize)
+{
+    auto& st = gpr::linalg::ScalapackState::instance();
+    st.configure(0, 0);
+    this->setScalapackBlockSize(1);
+    this->setScalapackNprow(1);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    const Eigen::Index D = x1.cols();
+    const Eigen::Index n_obs = x1.rows() / (D + 1);
+    ASSERT_GE(n_obs, 2);
+    ASSERT_EQ(n_obs * (D + 1), x1.rows());
+
+    gpr::EigenMatrix x_prefix(D + 1, D);
+    Eigen::VectorXd x_prefix_ind(D + 1);
+    for (Eigen::Index d = 0; d <= D; ++d) {
+        const Eigen::Index source_row = d * n_obs;
+        x_prefix.row(d) = x1.row(source_row);
+        x_prefix_ind(d) = x1_ind(source_row);
+    }
+
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
+    this->resetIncrementalCholeskyCountersForTesting();
+    ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
+    ASSERT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+    this->calculateMeanPrediction(inputs.y);
+    this->calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd alpha_append =
+        this->unpermuteTrainingVector(this->getAlpha());
+
+    gpr::GaussianProcessRegression full_model;
+    full_model.setScalapackBlockSize(1);
+    full_model.setScalapackNprow(1);
+    configureTrainingGeometryModel(full_model, conf_info);
+    ASSERT_TRUE(full_model.decomposeCovarianceMatrix(x1, x1_ind));
+    full_model.calculateMeanPrediction(inputs.y);
+    full_model.calculatePosteriorMeanPrediction();
+    const Eigen::VectorXd alpha_full =
+        full_model.unpermuteTrainingVector(full_model.getAlpha());
+
+    ASSERT_EQ(alpha_append.rows(), alpha_full.rows());
+    const double rel =
+        (alpha_append - alpha_full).norm() / std::max(1.0, alpha_full.norm());
+    EXPECT_LE(rel, 1e-10) << "relative posterior-alpha mismatch = " << rel;
+
+    st.configure(0, 0);
 }
 #endif
 
