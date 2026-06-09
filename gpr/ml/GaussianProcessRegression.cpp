@@ -579,9 +579,7 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     // the Laplace/Cholesky path left the variance over-confident at
     // extrapolation (var ~ 0 where the band wandered far from data), letting the
     // band escape. Needs the serial cross-covariance; otherwise fall through.
-    if (use_hssvd_backend_ && hssvd_basis_valid_ &&
-        (hssvd_dual_kernel_ || hssvd_basis_.hasCrossCovariance()) &&
-        hssvd_basis_.rank() > 0) {
+    if (canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
         return;
     }

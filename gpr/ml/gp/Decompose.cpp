@@ -1505,6 +1505,13 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     return hessian_vector.allFinite();
 }
 
+bool GaussianProcessRegression::canUseHssvdVariance() const noexcept
+{
+    return use_hssvd_backend_ && hssvd_basis_valid_ &&
+           (hssvd_dual_kernel_ || hssvd_basis_.hasCrossCovariance()) &&
+           hssvd_basis_.rank() > 0;
+}
+
 void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
 {
     const Eigen::Index N_im = image1.R.rows();

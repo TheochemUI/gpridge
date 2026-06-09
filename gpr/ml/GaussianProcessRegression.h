@@ -2091,6 +2091,7 @@ private:
     void calculateEnergyVarianceHssvd(Observation& image1);
     void calculateEnergyVarianceHssvdDual(Observation& image1);
     void calculateVarianceHssvdDual(Observation& image1);
+    [[nodiscard]] bool canUseHssvdVariance() const noexcept;
     bool refreshFullDataPosteriorHssvd();
     bool calculateChainPosteriorCovarianceHssvd(const EigenMatrix& positions,
                                                 EigenMatrix& K_post);
