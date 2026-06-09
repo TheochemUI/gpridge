@@ -1482,6 +1482,34 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       DirectEnergyUsesHssvdObjectiveContractions)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    this->setHssvdBackend(false);
+    const double reference =
+        this->evaluateEnergy(inputs.w, this->x1, this->x1_ind, inputs.y);
+    ASSERT_TRUE(std::isfinite(reference));
+
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    const double hssvd_energy =
+        this->evaluateEnergy(inputs.w, this->x1, this->x1_ind, inputs.y);
+
+    ASSERT_TRUE(std::isfinite(hssvd_energy));
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0,
+                1.0e-8);
+    EXPECT_EQ(this->hssvdObjectiveTraceInvNoiseForTesting(), 0.0);
+    EXPECT_TRUE(this->hssvdObjectiveUsesDirectInverseForTesting());
+
+    const double energy_scale = std::max(1.0, std::fabs(reference));
+    EXPECT_LE(std::fabs(hssvd_energy - reference), 1.0e-6 * energy_scale);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryHssvdObjectiveGradientMatchesCholeskyForNearDuplicates)
 {
     TrainingGeometryInputs inputs =
