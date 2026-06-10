@@ -33,6 +33,7 @@ struct EndpointAlignResult {
     std::array<double, 9> rotation{1.0, 0.0, 0.0, 0.0, 1.0,
                                    0.0, 0.0, 0.0, 1.0};  //!< row-major R
     std::array<double, 3> translation{0.0, 0.0, 0.0};
+    const char* method = "none";  //!< "ira_match" or "cshda_svd"
 };
 
 //! Match the product endpoint onto the reactant frame.
@@ -48,6 +49,13 @@ struct EndpointAlignResult {
 //! sets identity=true and leaves `aligned` empty: consistently ordered
 //! inputs pass through without picking up floating-point noise from
 //! the rotation product.
+//!
+//! Collinear molecules (e.g. HCN) have no IRA rotation basis, so
+//! libira_match reports "no basis could be found"; the helper then
+//! falls back to libira_cshda_svd (geometric-center CShDA assignment +
+//! single-shot SVD), which resolves permutations and translations in
+//! an already rotation-consistent frame -- exactly the scrambled-order
+//! endpoint case.
 EndpointAlignResult alignProductToReactant(
     const Eigen::VectorXd& reactant_positions,
     const Eigen::VectorXd& product_positions,

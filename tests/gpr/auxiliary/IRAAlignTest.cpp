@@ -87,6 +87,45 @@ TEST(IRAAlignTest, PermutedProductIsReassigned)
             << "component " << k;
 }
 
+TEST(IRAAlignTest, CollinearMoleculeFallsBackToCshdaSvd)
+{
+    // Linear HCN: the IRA basis construction fails on collinear
+    // structures, so the helper must route through the cshda_svd
+    // fallback and still recover a scrambled ordering.
+    std::vector<int> types{6, 7, 1};
+    Eigen::VectorXd pos(9);
+    pos << 0.0, 0.0, -1.096,  // C
+        0.0, 0.0, 0.068,      // N
+        0.0, 0.0, 1.066;      // H
+    const std::vector<int> scramble{2, 0, 1};
+    std::vector<int> ptypes(3);
+    Eigen::VectorXd ppos(9);
+    for (int i = 0; i < 3; ++i) {
+        const int s = scramble[static_cast<size_t>(i)];
+        ptypes[static_cast<size_t>(i)] = types[static_cast<size_t>(s)];
+        ppos.segment<3>(3 * i) = pos.segment<3>(3 * s);
+    }
+
+    const auto res =
+        aux::alignProductToReactant(pos, ppos, types, ptypes, 1.8);
+    if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
+    ASSERT_EQ(res.error, 0);
+    ASSERT_TRUE(res.applied);
+    EXPECT_STREQ(res.method, "cshda_svd");
+    EXPECT_FALSE(res.identity);
+    ASSERT_EQ(res.aligned.size(), 9);
+    for (int k = 0; k < 9; ++k)
+        EXPECT_NEAR(res.aligned[k], pos[k], 1e-8) << "component " << k;
+
+    // Identity input must still come back as the bit-equal no-op
+    // through the fallback path.
+    const auto idres =
+        aux::alignProductToReactant(pos, pos, types, types, 1.8);
+    ASSERT_EQ(idres.error, 0);
+    EXPECT_TRUE(idres.identity);
+    EXPECT_EQ(idres.aligned.size(), 0);
+}
+
 TEST(IRAAlignTest, RotatedTranslatedPermutedProductMapsBack)
 {
     Fixture f;
