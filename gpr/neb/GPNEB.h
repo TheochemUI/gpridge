@@ -399,18 +399,10 @@ struct GPNEBConfig {
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
     bool use_adaptive_trust = true;
     double trust_radius = 0.5;
-    // Adaptive-trust EMD knobs. Negative = auto (scale-free): the
-    // threshold is derived from the chain image spacing in the trust
-    // metric (see gpOieTrustThreshold in GPNEB.cpp). A non-negative
-    // value is an explicit absolute EMD override (CLI). The auto form
-    // is scale invariant across reactions; the legacy absolute
-    // constants (A=1.3, floor=0.25, t_min=0.15, delta=0.35) are the
-    // override values a caller would set to reproduce the old fixed
-    // behaviour.
-    double trust_adaptive_A = -1.0;
-    double trust_adaptive_floor = -1.0;
-    double trust_t_min = -1.0;
-    double trust_delta_explore = -1.0;
+    double trust_adaptive_A = 1.3;
+    double trust_adaptive_floor = 0.25;
+    double trust_t_min = 0.15;
+    double trust_delta_explore = 0.35;
     int trust_half_life = 50;
     double trust_ratio_at_limit = 0.4;
 
