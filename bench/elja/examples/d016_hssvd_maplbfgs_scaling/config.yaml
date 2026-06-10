@@ -25,10 +25,15 @@ paths:
   pixi_env: scalapack
   results: results/d016_hssvd_maplbfgs_scaling
 
+# Record on the corrected lengthscale gradient: one trajectory at
+# 24 / 28 / 13 (endpoint -7.18349 eV) across np = 1..16, identical on
+# the ScaLAPACK and SLATE backends -- the gradient fix removed the
+# acquisition sensitivity that previously split trajectories by
+# backend rounding and BLACS grid shape.
 parity:
-  max_evals: 23
-  max_accurate_calls: 26
-  max_outer_iters: 12
+  max_evals: 24
+  max_accurate_calls: 28
+  max_outer_iters: 13
 
 ranks: [1, 2, 4, 8, 16]
 trials: 1
