@@ -1517,18 +1517,24 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
     DKff.push_back(K);
 
     if (lengthScale.size() == 1) {
-        // Isotropic case: DK_l = -K .* dist²
-        DK_l = (-K.array() * dist.array()).matrix();
+        // Isotropic case. K = magnSigma2 * exp(-0.5 * r^2 / l^2) and the
+        // packed parameter is log(l), so
+        //   dK/dlog(l) = K * (r^2 / l^2) = +K .* dist2
+        // (dist already stores the lengthscale-scaled squared distance).
+        // A 60-digit evaluation of the marginal-likelihood gradient on
+        // the petmad tile fixture pins the positive sign: the negated
+        // block makes the reported gradient the exact negative of the
+        // finite difference of the energy this class itself computes.
+        DK_l = (K.array() * dist.array()).matrix();
         DKff.push_back(std::move(DK_l));
     } else {
         dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-        // K already contains magnSigma2 * exp(-0.5 * dist²)
-        // DK_l[m] = -magnSigma2 * exp(-0.5 * dist²) .* dist_pt[m]
-        //         = -K .* dist_pt[m] (but K was truncated, use exp directly)
+        // Per-pairtype: dK/dlog(l_pt) = +K .* dist_pt[m] by the same
+        // chain rule (K truncated, use the exp form directly).
         auto exp_array = (-0.5 * dist.array()).exp();
         for (Index_t m = 0; m < conf_info.n_pt; ++m) {
-            DK_l = (-magnSigma2 * exp_array * dist_pt[m].array()).matrix();
+            DK_l = (magnSigma2 * exp_array * dist_pt[m].array()).matrix();
             DKff.push_back(std::move(DK_l));
         }
     }
