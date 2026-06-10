@@ -2013,7 +2013,11 @@ private:
     bool use_hssvd_objective_contractions_ = true;
     double hssvd_dual_chop_tol_ = 0.0;
     int hssvd_dual_randomized_sketch_ = 0;
-    bool hssvd_dual_lapack_rrr_ = false;
+    // Production default: the dual route eigendecomposes the
+    // nobs x nobs kernel instead of the full N x N primal (30
+    // percent of the np=1 NEB wall) at the same conditioning
+    // quality; the d016 record and both CLI binaries use it.
+    bool hssvd_dual_lapack_rrr_ = true;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
     Eigen::VectorXd hssvd_objective_alpha_;
     EigenMatrix hssvd_objective_trace_basis_;
