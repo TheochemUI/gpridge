@@ -882,14 +882,19 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
     const Eigen::MatrixXd Gdesc = hssvd_basis_.predictGradientAffine(
         Uq, Rq, hssvd_feature_basis_, hssvd_p_);  // N_im x dfeat
 
+    // Return STANDARDIZED predictions; calculatePotentialDispatched applies the
+    // single un-normalization E = y_scale_*E~ + y_mean_, grad = y_scale_*grad~.
+    // Applying y_scale_ here too double-counted it whenever output normalization
+    // was active (y_scale_ != 1), shrinking the predicted forces by a factor of
+    // y_scale_ and derailing the dimer step / trust geometry.
     for (Eigen::Index i = 0; i < N_im; ++i) {
-        image1.E(0, i) = y_scale_ * muE(i) + y_mean_;
+        image1.E(0, i) = muE(i);
         const Eigen::MatrixXd& Js = Jtil[static_cast<std::size_t>(i)];
         for (Eigen::Index c = 0; c < D; ++c) {
             double g = 0.0;
             for (Eigen::Index k = 0; k < dfeat; ++k)
                 g += Gdesc(i, k) * Js(k, c);
-            image1.G(i, c) = y_scale_ * g;
+            image1.G(i, c) = g;
         }
     }
     ++num_of_potential_calls;
@@ -927,14 +932,11 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
                 hssvd_dual_predict_weights_, mu_E_out, mu_G_out);
         }
 
+        // Standardized output; calculatePotentialDispatched un-normalizes once.
         image1.E.resize(1, N_im);
         image1.E = mu_E_out.transpose();
         image1.G.resize(N_im, D);
         image1.G = mu_G_out;
-        if (y_scale_ != 1.0 || y_mean_ != 0.0) {
-            image1.E.array() = y_scale_ * image1.E.array() + y_mean_;
-            image1.G.array() *= y_scale_;
-        }
         ++num_of_potential_calls;
         return;
     }
@@ -950,17 +952,13 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
     const Eigen::VectorXd EG_R =
         Kstar.transpose() * hssvd_dual_predict_weights_;
 
+    // Standardized output; calculatePotentialDispatched un-normalizes once.
     image1.E.resize(1, N_im);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(EG_R.data(), N_im);
     image1.G.resize(N_im, D);
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
                                               Eigen::Dynamic, Eigen::ColMajor>>(
         EG_R.data() + N_im, N_im, D);
-
-    if (y_scale_ != 1.0 || y_mean_ != 0.0) {
-        image1.E.array() = y_scale_ * image1.E.array() + y_mean_;
-        image1.G.array() *= y_scale_;
-    }
     ++num_of_potential_calls;
 }
 
