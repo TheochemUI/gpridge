@@ -100,14 +100,13 @@ struct GPNEBConfig {
     //                                ci_activation_factor * F0).
     // Defaults match eOn nebmmf's [Nudged Elastic Band] settings
     // ci_after = 0.5 and ci_after_rel = 0.8 used to generate the
-    // Baker24 neb_loose reference numbers. Earlier (much stricter)
-    // defaults of 0.1 and 0.2 forced CI activation 2-5 outer iters
-    // later than eOn on short-path low-barrier cells, since with
+    // Baker24 neb_loose reference numbers. Stricter
+    // values (for example 0.1 / 0.2) delay CI activation by 2-5 outer
+    // iters on short-path low-barrier cells, since with
     // climbing_image_converged_only = true the convergence criterion
-    // only collapses to the CI image's NEB force once CI is active.
-    // The previous defaults made AIE lose 2-5 outer iters per cell on
-    // exactly the Baker24 short-path cells (15_hocl, 24_h2cnh,
-    // 05_cyclopropyl, ...) which is where AIE was trailing eOn.
+    // only collapses to the CI image's NEB force once CI is active;
+    // the Baker24 short-path cells (15_hocl, 24_h2cnh,
+    // 05_cyclopropyl, ...) lose exactly those iters.
     double ci_activation_tol = 0.5;
     double ci_activation_factor = 0.8;
 

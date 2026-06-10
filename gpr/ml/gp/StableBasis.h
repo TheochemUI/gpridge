@@ -19,7 +19,7 @@
 // .py), evaluated via a stably-scaled Hermite recurrence (numpy hermval
 // overflows for the large n the flat regime needs).
 //
-// References (DOIs verified via ookcite):
+// References:
 //   Fasshauer & McCourt, "Stable Evaluation of Gaussian RBF Interpolants",
 //     SIAM J. Sci. Comput. 34(2):A737-A762, 2012.  doi:10.1137/110824784
 //   Fornberg, Larsson & Flyer, "Stable Computations with Gaussian RBF",

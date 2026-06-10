@@ -791,7 +791,7 @@ public:
     /// e_j on the principal axes of H^{-1}. Deterministic grid is
     /// np-reproducible; random IS retains MC variance per rank.
     /// Standard INLA Gaussian-mode quadrature (Rue 2009 sec 3.2,
-    /// GPstuff INLA mode 0). Vault note INLA_Delta_Design_2026_05.org.
+    /// GPstuff INLA mode 0).
     void setUsePsisDeterministicGrid(bool use) noexcept
     {
         psis_laplace_opts_.deterministic_axial_grid = use;
@@ -809,8 +809,7 @@ public:
     ///   g(x*)_j ~= k_cross^T dalpha/dtheta_j.
     /// SymPy proof D1-D7 in python/tests/test_sympy_inla_delta.py.
     /// Per-call cost O(p N n_q) (no per-call Cholesky); the slice/
-    /// PSIS sampling burst is skipped entirely. Vault note
-    /// INLA_Delta_Design_2026_05.org.
+    /// PSIS sampling burst is skipped entirely.
     void setUseDeltaMethod(bool use) noexcept
     {
         use_delta_method_ = use;
@@ -1861,8 +1860,7 @@ private:
     // OptimizationMode / --hyperparameter-mode scg for backwards
     // comparison and for systems where the BFGS Newton mode-finder
     // diverges (rare; falls back automatically on
-    // computeInlaPosteriorMode failure). Vault note
-    // INLA_Mode_Bench_Win_2026_05_10.org for the full bench.
+    // computeInlaPosteriorMode failure).
     HyperparameterOptimizationMode hyperparameter_optimization_mode_ =
         HyperparameterOptimizationMode::INLA;
     HyperparameterObjectiveMode hyperparameter_objective_mode_ =
@@ -1871,7 +1869,6 @@ private:
     bool theta_includes_likelihood_noise_ = false;
 
     // Warm-start trust update for SCG hyperparameter optimisation.
-    // Vault note Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org.
     // Once the first SCG fit succeeds we cap subsequent fits at
     // warm_start_max_iter_ NLML evaluations (typical 2-3); this is the
     // INLA-style bounded predictor step that exploits theta_*(t+1) ~
@@ -2261,8 +2258,7 @@ private:
     // per-call predict cost drops from O(N (D+1)) to O(D_rff D)
     // (constant in the training-set size). Used by
     // calculatePotentialRFF when the LAPLACE_SLICE arm is active and
-    // rff_features_ > 0; INLA-Delta variance is unchanged. Vault note
-    // RFF_LayeredPredict_2026_05.org.
+    // rff_features_ > 0; INLA-Delta variance is unchanged.
     RFFModel rff_model_;
     int rff_features_ = 0;  // 0 = exact GP (default; bit-identical to main)
     int rff_features_requested_ = 0;  // user-requested D_rff; rebuild trigger
