@@ -9,6 +9,7 @@
 // prediction.
 
 #include <gtest/gtest.h>
+#include <algorithm>
 
 #include <Eigen/Dense>
 #include <chrono>
@@ -210,53 +211,72 @@ TEST_F(CacheFreeFitCostTest, LaplacePredictRebuildsWhenTrainingTargetsChange)
 
 TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)
 {
+    // The flat-wall property: a hidden cross-call particle cache makes
+    // every call after the first much cheaper (ratio << 1), and a
+    // per-call cost regression makes them much dearer (ratio >> 1).
+    // A single round's ratio divides by ONE first-call wall, which a
+    // loaded machine perturbs at will (scheduler preemption, page
+    // faults), so the measurement runs fresh rounds and the MEDIAN
+    // round ratio carries the assertion; the bounds are unchanged.
     constexpr int N_CALLS = 8;
-    CacheFreeFixture data;
-    setupCacheFreeFixture(data);
-    data.model.setUncertaintyMode(UncertaintyMode::SVGD);
+    constexpr int N_ROUNDS = 3;
+    std::vector<double> round_ratios;
+    round_ratios.reserve(N_ROUNDS);
 
-    Observation img_template;
-    img_template.R = data.x.topRows(3);
+    for (int round = 0; round < N_ROUNDS; ++round) {
+        CacheFreeFixture data;
+        setupCacheFreeFixture(data);
+        data.model.setUncertaintyMode(UncertaintyMode::SVGD);
 
-    std::vector<double> walls;
-    walls.reserve(N_CALLS);
-    Observation img_first;
-    for (int i = 0; i < N_CALLS; ++i) {
-        Observation img = img_template;
-        const auto t0 = std::chrono::steady_clock::now();
-        data.model.calculatePotentialSVGD(img);
-        walls.push_back(secondsSince(t0));
-        if (i == 0) img_first = img;
+        Observation img_template;
+        img_template.R = data.x.topRows(3);
 
-        for (Eigen::Index e = 0; e < img.E.size(); ++e) {
-            ASSERT_TRUE(std::isfinite(img.E(e)))
-                << "SVGD call " << i << " produced non-finite E(" << e << ").";
-        }
-        // SVGD has a stochastic-ish particle init via CCD; the CCD
-        // pattern is deterministic, so successive calls on a frozen
-        // training state should produce the same particles and the
-        // same prediction. A cache that froze particles across calls
-        // gives the same answer too -- the wall-time check below is
-        // the discriminator.
-        if (i > 0) {
+        std::vector<double> walls;
+        walls.reserve(N_CALLS);
+        Observation img_first;
+        for (int i = 0; i < N_CALLS; ++i) {
+            Observation img = img_template;
+            const auto t0 = std::chrono::steady_clock::now();
+            data.model.calculatePotentialSVGD(img);
+            walls.push_back(secondsSince(t0));
+            if (i == 0) img_first = img;
+
             for (Eigen::Index e = 0; e < img.E.size(); ++e) {
-                EXPECT_NEAR(img.E(e), img_first.E(e), 1e-9)
-                    << "SVGD call " << i << " disagrees with call 0 at E("
-                    << e << ")";
+                ASSERT_TRUE(std::isfinite(img.E(e)))
+                    << "SVGD call " << i << " produced non-finite E(" << e
+                    << ").";
+            }
+            // SVGD has a stochastic-ish particle init via CCD; the CCD
+            // pattern is deterministic, so successive calls on a frozen
+            // training state should produce the same particles and the
+            // same prediction. A cache that froze particles across
+            // calls gives the same answer too -- the wall-time check
+            // below is the discriminator.
+            if (i > 0) {
+                for (Eigen::Index e = 0; e < img.E.size(); ++e) {
+                    EXPECT_NEAR(img.E(e), img_first.E(e), 1e-9)
+                        << "SVGD call " << i << " disagrees with call 0 at E("
+                        << e << ")";
+                }
             }
         }
+
+        std::vector<double> rest(walls.begin() + 1, walls.end());
+        std::nth_element(rest.begin(), rest.begin() + rest.size() / 2,
+                         rest.end());
+        const double median_rest = rest[rest.size() / 2];
+        round_ratios.push_back(median_rest / walls[0]);
     }
 
-    double mean_rest = 0.0;
-    for (int i = 1; i < N_CALLS; ++i) mean_rest += walls[i];
-    mean_rest /= (N_CALLS - 1);
-    const double ratio = mean_rest / walls[0];
+    std::nth_element(round_ratios.begin(),
+                     round_ratios.begin() + round_ratios.size() / 2,
+                     round_ratios.end());
+    const double ratio = round_ratios[round_ratios.size() / 2];
     EXPECT_GE(ratio, 0.5)
-        << "SVGD wall ratio " << ratio
-        << " < 0.5 -- a hidden particle cache appears active. Call walls (s): "
-        << walls[0] << " " << walls[1] << " ... " << walls[N_CALLS - 1];
+        << "SVGD median wall ratio " << ratio
+        << " < 0.5 -- a hidden particle cache appears active.";
     EXPECT_LE(ratio, 1.5)
-        << "SVGD wall ratio " << ratio
+        << "SVGD median wall ratio " << ratio
         << " > 1.5 -- per-call cost is regressing dramatically across calls.";
 }
 
