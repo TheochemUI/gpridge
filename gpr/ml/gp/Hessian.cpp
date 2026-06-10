@@ -56,6 +56,16 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     EigenMatrix first, second;
     bool derivatives_ready = false;
+    // Prefer the precomputed-geometry derivative assembly even when the caller
+    // did not pass a geometry: build one locally. The geometry and live-rebuild
+    // paths round the shared kernel differently, and the Q-form curvature
+    // amplifies that by 1/sigma^2; routing both through the geometry assembly
+    // makes the curvature path-invariant (geometry-passed vs not) to rounding.
+    TrainingKernelGeometry local_geom;
+    if (training_geom == nullptr &&
+        prepareTrainingKernelGeometry(x, x_ind, local_geom)) {
+        training_geom = &local_geom;
+    }
     if (training_geom != nullptr) {
         derivatives_ready = assembleDirectionalCovarianceDerivativesFromGeometry(
             *training_geom, x, x_ind, uDdim, direction, first, second,
