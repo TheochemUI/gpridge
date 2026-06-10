@@ -462,7 +462,8 @@ namespace detail {
 
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
-    int ci_candidate_idx);
+    int ci_candidate_idx,
+    const char* inner_exit);
 
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,

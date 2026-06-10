@@ -873,17 +873,25 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/true,
-                  /*ci_candidate_idx=*/4),
+                  /*ci_candidate_idx=*/4, /*inner_exit=*/"trust_cert"),
               4);
+    // CI confirmation only on a surrogate-converged band.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
-                  /*ci_candidate_idx=*/4),
+                  /*ci_candidate_idx=*/4, /*inner_exit=*/"converged"),
               7);
+    // Trust-certificate exit = information round: no chain priority,
+    // the oracle goes to the variance target (livelock guard).
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*inner_exit=*/"trust_cert"),
+              -1);
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
-                  /*ci_candidate_idx=*/4),
+                  /*ci_candidate_idx=*/4, /*inner_exit=*/"converged"),
               -1);
 }
 
