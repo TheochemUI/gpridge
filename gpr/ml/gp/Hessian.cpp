@@ -69,15 +69,9 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (first.size() == 0 || second.size() == 0) return false;
 
-    // When the objective drove the trace through the cached Cholesky factor,
-    // the directional curvature uses the same Cholesky path so it is
-    // bit-consistent with the Cholesky reference (and with the gradient). The
-    // orthonormal Q-form curvature applies only when the objective is in its
-    // Q-trace mode (distributed path without a cached dense factor).
     const bool use_hssvd_curvature =
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hssvd_objective_basis_valid_ &&
-        !hssvd_objective_trace_via_cholesky_ &&
         hssvd_objective_alpha_.size() == y.size() &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
@@ -194,6 +188,11 @@ bool GaussianProcessRegression::assembleExactHessian(
     auto hssvd_curvature_ready = [&]() {
         return use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
                hssvd_objective_basis_valid_ &&
+               // The Cholesky-trace SCG objective state caches a factor and an
+               // alpha tied to the last line-search theta; rebuild a clean
+               // self-contained Q-form objective for the exact-Hessian probes
+               // at theta* rather than reuse it.
+               !hssvd_objective_trace_via_cholesky_ &&
                hssvd_objective_alpha_.size() == y.size() &&
                hssvd_objective_trace_basis_.rows() == y.size() &&
                hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
@@ -237,13 +236,22 @@ bool GaussianProcessRegression::assembleExactHessian(
                         : weights.alpha;
                 hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
                 hssvd_objective_trace_direct_inverse_ = false;
+                // This install builds the orthonormal Q-form trace state with
+                // no cached Cholesky factor, so the curvature must use the
+                // Q-form, not the Cholesky path. Clear any stale via-cholesky
+                // flag left by a prior geometry objective evaluation.
+                hssvd_objective_trace_via_cholesky_ = false;
                 hssvd_objective_basis_valid_ =
                     hssvd_objective_alpha_.size() == y.size() &&
                     hssvd_objective_alpha_.allFinite();
                 return hssvd_curvature_ready();
             };
 
-        if (total_sigma2 > 0.0) {
+        // Rebuild a self-contained Q-form objective at theta* from the noisy
+        // kernel C (full spectrum mu_i = eig(C)). This leaves no Cholesky-trace
+        // flag or cached factor, so the Laplace mean path that follows is not
+        // perturbed, and the curvature is consistent at theta*.
+        if (!use_hssvd_curvature && total_sigma2 > 0.0) {
             TrainingKernelGeometry geom;
             if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
                 prepareTrainingPermutation(x_ind);
@@ -274,15 +282,15 @@ bool GaussianProcessRegression::assembleExactHessian(
                         }
                     }
 
-                    EigenMatrix signal_cov = noisy_cov;
-                    signal_cov.diagonal().array() -= total_sigma2;
-                    signal_cov = 0.5 * (signal_cov + signal_cov.transpose());
+                    noisy_cov = 0.5 * (noisy_cov + noisy_cov.transpose());
 
+                    // Factorize the noisy kernel directly (full spectrum
+                    // mu_i = eig(C)); the signal-kernel subtract-then-
+                    // eigendecompose path loses precision on an
+                    // ill-conditioned C and can flip the Hessian sign.
                     StableBasisND objective_basis;
-                    objective_basis.factorizeKernel(signal_cov,
-                                                     /*sv_rtol=*/0.0,
-                                                     /*sv_abs_tol=*/0.0,
-                                                     /*sv_chop_tol=*/0.0);
+                    objective_basis.factorizeNoisyKernel(noisy_cov,
+                                                         total_sigma2);
                     const Eigen::VectorXd y_factor =
                         permuted_factor_layout ? permuteTrainingVector(y) : y;
                     use_hssvd_curvature = install_noisy_hssvd_objective(
@@ -297,18 +305,6 @@ bool GaussianProcessRegression::assembleExactHessian(
                 install_noisy_hssvd_objective(hssvd_basis_, y,
                                               /*unpermute_from_factor_layout=*/
                                               false);
-        }
-        if (!use_hssvd_curvature) {
-            const Eigen::VectorXd theta_star = packInlaHyperparameters();
-            TrainingKernelGeometry geom;
-            if (theta_star.size() == p && theta_star.allFinite() &&
-                prepareTrainingKernelGeometry(x, x_ind, geom)) {
-                const double objective_energy =
-                    evaluateEnergyFromGeometry(theta_star, geom, x, x_ind, y);
-                if (std::isfinite(objective_energy)) {
-                    use_hssvd_curvature = hssvd_curvature_ready();
-                }
-            }
         }
         if (!use_hssvd_curvature) return false;
     }
@@ -453,6 +449,11 @@ bool GaussianProcessRegression::assembleExactHessian(
             H(j, i) = h_ij;
         }
     }
+
+    // The objective rebuild above may have left the Cholesky-trace flag and a
+    // cached factor; clear them so the subsequent Laplace mean / prediction
+    // path rebuilds its own state from the full data.
+    hssvd_objective_trace_via_cholesky_ = false;
 
     return true;
 }

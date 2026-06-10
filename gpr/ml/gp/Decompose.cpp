@@ -769,6 +769,12 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
         energy_and_gradient.size() != R_matrix.rows())
         return false;
 
+    // The full-data posterior refresh is a clean boundary after the SCG
+    // objective. Drop any Cholesky-trace objective state the objective left so
+    // the prediction / Laplace paths rebuild their own factors instead of
+    // reusing a stale SCG factor.
+    hssvd_objective_trace_via_cholesky_ = false;
+
     prepareTrainingPermutation(R_indices);
     const Eigen::VectorXd hssvd_signature = incrementalCholeskySignature();
     const bool basis_cache_matches = hssvdFullDataCacheMatches(
