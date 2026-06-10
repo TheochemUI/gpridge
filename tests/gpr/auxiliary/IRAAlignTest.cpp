@@ -46,7 +46,7 @@ struct Fixture {
 TEST(IRAAlignTest, IdenticalOrderingIsIdentityNoOp)
 {
     Fixture f;
-    const auto res = gpr::aux::alignProductToReactant(
+    const auto res = aux::alignProductToReactant(
         f.positions, f.positions, f.types, f.types, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
@@ -75,7 +75,7 @@ TEST(IRAAlignTest, PermutedProductIsReassigned)
                 f.positions[3 * scramble[static_cast<size_t>(i)] + d];
     }
 
-    const auto res = gpr::aux::alignProductToReactant(f.positions, ppos,
+    const auto res = aux::alignProductToReactant(f.positions, ppos,
                                                       f.types, ptypes, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
@@ -109,7 +109,7 @@ TEST(IRAAlignTest, RotatedTranslatedPermutedProductMapsBack)
         ppos.segment<3>(3 * i) = v;
     }
 
-    const auto res = gpr::aux::alignProductToReactant(f.positions, ppos,
+    const auto res = aux::alignProductToReactant(f.positions, ppos,
                                                       f.types, ptypes, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
@@ -222,7 +222,7 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
         EXPECT_NEAR(e, -1.25, 1e-12);
     }
 
-    const auto res = gpr::aux::alignProductToReactant(
+    const auto res = aux::alignProductToReactant(
         reactant.pos, product.pos, reactant.types, product.types, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
