@@ -361,6 +361,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
     hssvd_objective_trace_inv_noise_ = 0.0;
     hssvd_objective_trace_direct_inverse_ = false;
+    hssvd_objective_trace_via_cholesky_ = false;
     hssvd_trace_basis_ = nullptr;
     hssvd_trace_weighted_basis_ = nullptr;
     hssvd_trace_inv_noise_ = 0.0;
@@ -463,15 +464,26 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             } else {
                 objective_basis.factorizeNoisyKernel(C, total_sigma2);
             }
-            // SPD Cholesky of the same C drives the scalar objective + alpha.
-            // Eigen LLT on a rank-local copy: this is a small per-rank
-            // reduction for the marginal-likelihood scalar, never the
-            // distributed training factor (no ScalapackState side effects).
-            Eigen::LLT<EigenMatrix> llt_obj;
+            // The SPD Cholesky of the SAME C drives the scalar objective AND
+            // the hyperparameter gradient through the canonical distributed
+            // factor, so the marginal likelihood and its gradient are
+            // bit-consistent with the Cholesky backend (the reference). The
+            // orthonormal eigenbasis Q + shrink is retained as the objective
+            // trace state and validity marker, but the gradient trace runs on
+            // the cached Cholesky factor (hssvd_objective_trace_via_cholesky_)
+            // because the eigen-contraction and the Cholesky-solve reduction of
+            // an ill-conditioned C diverge by O(cond * eps); matching the
+            // reference requires the same reduction.
+            const Eigen::Index n_obs = objective_basis.numObs();
             bool chol_ok = false;
-            if (objective_basis.numObs() == y.size()) {
-                llt_obj.compute(0.5 * (C + C.transpose().eval()));
-                chol_ok = llt_obj.info() == Eigen::Success;
+            if (n_obs == y.size()) {
+#ifdef GPR_LINALG_SCALAPACK
+                auto& st_obj = linalg::ScalapackState::instance();
+                st_obj.invalidate_L();
+                st_obj.invalidate_inv();
+                training_cholesky_is_distributed_ = false;
+#endif
+                chol_ok = linalg::cholesky(C, L);
             }
             if (chol_ok) {
                 const EigenMatrix& Q = objective_basis.leftSingularVectors();
@@ -487,22 +499,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         training_permutation_.perm.size()) == y.size();
                 const Eigen::VectorXd y_factor =
                     permuted_factor_layout ? permuteTrainingVector(y) : y;
-                // alpha = C^{-1} y and the quadratic ||L^{-1} y||^2 from the
-                // Cholesky reduction (matches the Cholesky-backend objective,
-                // mirroring evaluateEnergyAndGradientLocal's reduction order).
-                const auto L_lower =
-                    llt_obj.matrixLLT().triangularView<Eigen::Lower>();
-                const Eigen::VectorXd b_obj = L_lower.solve(y_factor);
-                const Eigen::VectorXd alpha_factor =
-                    L_lower.adjoint().solve(b_obj);
+                // b = L^{-1} y, alpha = L^{-T} b, logdet = 2 sum log diag(L);
+                // identical reduction to the Cholesky-backend objective.
+                const Eigen::VectorXd b_obj = linalg::forward_solve(L, y_factor);
+                const Eigen::VectorXd alpha_factor = linalg::back_solve(L, b_obj);
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
                         ? gpr::unpermuteVector(alpha_factor,
                                                training_permutation_)
                         : alpha_factor;
                 const double quad = b_obj.dot(b_obj);
-                const double logdet =
-                    2.0 * llt_obj.matrixLLT().diagonal().array().log().sum();
+                const double logdet = 2.0 * linalg::log_det_cholesky(L);
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
                     const EigenMatrix Qshrink = Q * shrink.asDiagonal();
@@ -520,13 +527,17 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
                     hssvd_objective_trace_direct_inverse_ = false;
                     hssvd_objective_basis_valid_ = true;
-                    C.resize(0, 0);
-                    L.resize(0, 0);
-                    b.resize(0);
+                    // Drive the gradient trace from the cached Cholesky factor.
+                    hssvd_objective_trace_via_cholesky_ = true;
+                    b = b_obj;
+                    is_training_cov_matrix_evaluated = true;
 #ifdef GPR_LINALG_SCALAPACK
-                    training_cholesky_is_distributed_ = false;
-                    linalg::ScalapackState::instance().invalidate_L();
-                    linalg::ScalapackState::instance().invalidate_inv();
+                    if (chol_ok) {
+                        C.resize(0, 0);
+                        training_cholesky_is_distributed_ = true;
+                    }
+#else
+                    C.resize(0, 0);
 #endif
                     is_decomposed_succesfully = true;
 
@@ -683,6 +694,7 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     hssvd_objective_trace_weighted_basis_.resize(0, 0);
     hssvd_objective_trace_inv_noise_ = 0.0;
     hssvd_objective_trace_direct_inverse_ = false;
+    hssvd_objective_trace_via_cholesky_ = false;
 
     if (!use_hssvd_backend_ || !use_hssvd_objective_contractions_) {
         fail();
@@ -903,7 +915,13 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
     const double hssvd_total_sigma2 =
         hssvd_likelihood_sigma2 + jitter_sigma2;
-    const bool use_hssvd_gradient =
+    // The objective trace state can be active either as the orthonormal
+    // Q-form contraction (use_hssvd_gradient) or, when the objective kept the
+    // canonical Cholesky factor, through that factor exactly like the Cholesky
+    // backend (hssvd_objective_trace_via_cholesky_). The latter keeps the
+    // gradient bit-consistent with the reference; the eigenbasis markers stay
+    // valid for diagnostics either way.
+    const bool hssvd_objective_active =
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hssvd_objective_basis_valid_ &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
@@ -912,6 +930,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             hssvd_objective_trace_weighted_basis_.cols() &&
         hssvd_objective_alpha_.size() == y.size() &&
         hssvd_total_sigma2 > 0.0;
+    const bool use_hssvd_gradient =
+        hssvd_objective_active && !hssvd_objective_trace_via_cholesky_;
 
     if (!use_hssvd_gradient && b.rows() != y.rows()) {
         calculateMeanPrediction(y);

@@ -2024,6 +2024,12 @@ private:
     double hssvd_objective_trace_inv_noise_ = 0.0;
     bool hssvd_objective_trace_direct_inverse_ = false;
     bool hssvd_objective_basis_valid_ = false;
+    // When the objective kept the canonical Cholesky factor of C cached, the
+    // hyperparameter-gradient trace term tr(C^{-1} dK) runs on that factor
+    // (the same reduction as the Cholesky backend) rather than the orthonormal
+    // Q-form, so the gradient stays bit-consistent with the reference on
+    // ill-conditioned C.
+    bool hssvd_objective_trace_via_cholesky_ = false;
     mutable std::size_t leave_one_out_objective_evaluations_for_testing_ = 0;
     const EigenMatrix* hssvd_trace_basis_ = nullptr;
     const EigenMatrix* hssvd_trace_weighted_basis_ = nullptr;
