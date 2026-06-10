@@ -183,24 +183,33 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
 int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            bool ci_activation_needs_oracle,
                                            int ci_candidate_idx,
-                                           const char* inner_exit)
+                                           double ci_certificate_deficit,
+                                           double variance_certificate_deficit)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
-    // The climbing image confirms a surrogate-converged band. On
-    // rounds where the inner loop exits on the trust certificate the
-    // band is not surrogate-converged and the binding constraint is
-    // the global variance certificate, so the round is an information
-    // round: no chain priority, the selector falls through to the
-    // max-variance target. An unconditional CI priority starves the
-    // variance certificate -- the CI moves every inner relaxation,
-    // never carries data at its current geometry, and monopolizes the
-    // oracle while the max-variance image is never evaluated (observed
-    // as a timeout livelock with the CI force an order of magnitude
-    // under the force tolerance and the chain variance 25x over the
-    // uncertainty threshold for 170+ outer rounds).
-    const bool band_surrogate_converged =
-        inner_exit != nullptr && std::strcmp(inner_exit, "converged") == 0;
-    if (ci_active && band_surrogate_converged) return ci_idx;
+    // Serve the binding constraint. Termination requires BOTH the
+    // climbing-image certificate (force and variance at the saddle
+    // estimate) and the chain-variance certificate; each deficit is the
+    // scale-free ratio of its measured value to its threshold, so the
+    // larger deficit is the constraint that blocks termination harder.
+    // An unconditional CI priority starves the variance certificate
+    // (the CI moves every inner relaxation and monopolizes the oracle
+    // while the max-variance image is never evaluated); the symmetric
+    // rule -- CI only on surrogate-converged rounds -- starves the CI
+    // confirmation whenever the trust certificate dominates the inner
+    // exits. Comparing deficits serves whichever certificate is
+    // binding, with no schedule and no starvation in either regime.
+    if (!ci_active) return -1;
+    const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
+                          ci_certificate_deficit > 1.0;
+    const bool var_unmet = std::isfinite(variance_certificate_deficit) &&
+                           variance_certificate_deficit > 1.0;
+    if (ci_unmet &&
+        (!var_unmet ||
+         ci_certificate_deficit >= variance_certificate_deficit)) {
+        return ci_idx;
+    }
+    if (!ci_unmet && !var_unmet) return ci_idx;  // confirmation round
     return -1;
 }
 
@@ -2694,7 +2703,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
-                    ci_candidate_idx, inner_exit);
+                    ci_candidate_idx,
+                    [&]() -> double {
+                        // CI certificate deficit: worst of the force and
+                        // variance ratios at the climbing image.
+                        if (!(ci_idx > 0 && ci_idx < path.numImages() - 1))
+                            return 0.0;
+                        const double f_ratio =
+                            config.conv_tol > 0.0
+                                ? path.nebForce(ci_idx).norm() / config.conv_tol
+                                : 0.0;
+                        const double v_ratio =
+                            (uncertainty_threshold > 0.0 &&
+                             ci_idx < static_cast<int>(per_image_var.size()))
+                                ? per_image_var[ci_idx] / uncertainty_threshold
+                                : 0.0;
+                        return std::max(f_ratio, v_ratio);
+                    }(),
+                    uncertainty_threshold > 0.0
+                        ? max_chain_var / uncertainty_threshold
+                        : 0.0);
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
