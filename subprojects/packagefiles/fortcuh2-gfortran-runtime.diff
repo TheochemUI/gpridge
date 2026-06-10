@@ -1,7 +1,6 @@
---- a/meson.build
-+++ b/meson.build
-@@ -16,6 +16,17 @@ fc = meson.get_compiler('fortran')
- host_system = host_machine.system()
+--- a/meson.build	2026-06-10 12:53:41.035458062 -0500
++++ b/meson.build	2026-06-10 12:53:41.076875516 -0500
+@@ -16,6 +16,15 @@
  is_windows = host_system == 'windows'
  is_mingw = is_windows and fc.get_id() == 'gcc'
  
@@ -11,8 +10,7 @@
 +# its own DT_NEEDED, which is why only --default-library=static
 +# surfaces the missing _gfortran_* symbols).
 +if fc.get_id() == 'gcc'
-+  _gfortran_rt = fc.find_library('gfortran', required: true)
-+  _deps += _gfortran_rt
++  _deps += fc.find_library('gfortran', required: true)
 +endif
 +
  # Conditional arguments
