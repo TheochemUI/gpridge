@@ -1332,91 +1332,92 @@ bool isGpOieMode(NEBMode mode)
 // rows. Returns 0 when the band has no interior spacing to measure
 // (<= 2 images) or the metric is degenerate; the caller then falls
 // back to the legacy absolute constants.
-//
-// Scale-free adaptive trust threshold (EMD units), anchored on the total
-// reaction extent L = EMD(reactant, product).
-//
-// The threshold bounds how far the band may drift from the training set
-// before the surrogate is no longer trusted. The length scale it is built
-// from must be a property of the PROBLEM, never of the NEB discretization:
-// the saddle search is the same physics whether the path is sampled with 8
-// images or 80, so the accept/reject behavior must be inert to the image
-// count. The per-image spacing s = L / (n_images + 1) fails this -- an
-// 18-image chain would get a ~2.25x tighter envelope than an 8-image chain
-// for the SAME rearrangement, changing trajectories with a discretization
-// knob.
-//
-// L = EMD(reactant, product) is the image-count-invariant reaction extent:
-// fixed for the problem, zero discretization dependence, and positively
-// homogeneous (scaling every Cartesian coordinate by lambda scales L and
-// the measured drift by lambda together), so the scale-invariance argument
-// holds verbatim -- under coordinate scaling both the radius a*L and the
-// drift scale by lambda, leaving the accept/reject decision unchanged. The
-// first-step displacement of a freshly interpolated chain scales like the
-// per-image distance to the MEP, which is bounded by O(L) and NOT by s --
-// another reason L, not s, is the right unit for admitting the first step.
-//
-// The radius is a dimensionless fraction of L: start at a*L, relax toward
-// (a+b)*L as the training set fills in and the surrogate earns wider trust,
-// floored at c*L. The legacy A/sqrt(N_atoms) per-atom budget is dropped
-// from the auto path (it was an absolute-EMD construct that reintroduces an
-// atom-count scale orthogonal to L); trust_adaptive_A is honoured only as
-// an explicit override (d*L when auto via the fraction, or absolute when
-// the user sets it).
-//
-// An explicit positive trust_t_min / _delta / _floor in the config (CLI
-// override) is taken as an absolute EMD value and used verbatim; the
-// auto-sentinel is the negative default. reaction_extent <= 0 (un-
-// measurable endpoints) falls back to the absolute legacy constants.
-double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
-                           int n_atoms, double reaction_extent)
+double chainEmdSpacing(const NEBPath& path, gpr::TrustRadius& metric)
 {
-    (void)n_atoms;
+    const int n_im = path.numImages();
+    if (n_im < 2) return 0.0;
+    std::vector<double> gaps;
+    gaps.reserve(static_cast<size_t>(n_im - 1));
+    for (int i = 0; i + 1 < n_im; ++i) {
+        EigenMatrix anchor(1, path.image(i).positions.size());
+        anchor.row(0) = path.image(i).positions.transpose();
+        metric.setTrainingData(anchor);
+        const double d = metric.distanceToTraining(path.image(i + 1).positions);
+        if (std::isfinite(d) && d > 0.0) gaps.push_back(d);
+    }
+    if (gaps.empty()) return 0.0;
+    // Median is robust to the one or two long end-gaps a linear/IDPP
+    // interpolation can leave near the endpoints; the mean would let a
+    // single long gap inflate the trust scale.
+    std::sort(gaps.begin(), gaps.end());
+    const size_t m = gaps.size();
+    return (m % 2 == 1) ? gaps[m / 2]
+                        : 0.5 * (gaps[m / 2 - 1] + gaps[m / 2]);
+}
+
+// Scale-free adaptive trust threshold (EMD units).
+//
+// The threshold bounds how far the band may drift from the training
+// set before the surrogate is no longer trusted. EMD distance is
+// positively homogeneous: scaling every Cartesian coordinate by a
+// factor lambda scales both the measured drift and the chain spacing
+// by lambda. Expressing the threshold as a multiple of the chain
+// spacing therefore makes the accept/reject decision scale invariant,
+// whereas the legacy absolute constants (t_min = 0.15 EMD, etc.) bind
+// the decision to one particular reaction-displacement magnitude --
+// a no-op on large rearrangements and a relaxation choke on tight
+// saddles.
+//
+// Multiples are anchored to the legacy growth shape: legacy
+// t_min : delta = 0.15 : 0.35 = 3 : 7, and we saturate the explore
+// term at one image spacing (c_min + c_delta = 1), giving c_min = 0.3,
+// c_delta = 0.7. The legacy floor : t_min ratio 0.25 : 0.15 = 5/3 sets
+// c_floor = 0.5. The trust radius starts at ~0.3 spacings (conservative
+// when the training set is small) and relaxes to ~1.0 spacings as the
+// chain fills in, floored at 0.5 spacings.
+//
+// chain_spacing <= 0 (un-measurable band) falls back to the absolute
+// config constants. An explicit positive trust_t_min / _delta /
+// _floor in the config (CLI override) is taken as an absolute EMD
+// value and used verbatim; the auto-sentinel is a negative default.
+double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
+                           int n_atoms, double chain_spacing)
+{
     if (config.trust_metric == DistanceMetricType::MAX_1D_LOG) {
         return std::abs(std::log(config.trust_ratio_at_limit));
     }
     if (!config.use_adaptive_trust) return config.trust_radius;
 
-    // Dimensionless fractions of the reaction extent L (image-count
-    // invariant; see the function-level comment for the derivation). The
-    // radius must admit the first relaxation step of a freshly
-    // interpolated chain (a step is O(per-image distance to MEP), itself
-    // O(L)), so the start fraction is a sizeable fraction of L, not a
-    // sliver. Validated on 01_hcn map (8 and 18 images) and laplace.
-    constexpr double kAMin = 0.03;    // start radius fraction of L
-    constexpr double kBDelta = 0.04;  // explore growth (saturates at 0.07 L)
-    constexpr double kCFloor = 0.05;  // hard floor fraction of L
+    // Scale-free multiples of one chain image spacing.
+    constexpr double kCMin = 0.3;    // start trust radius (0.3 spacings)
+    constexpr double kCDelta = 0.7;  // explore growth (saturates at 1.0)
+    constexpr double kCFloor = 0.5;  // hard floor (0.5 spacings)
 
-    const double L = (reaction_extent > 0.0 && std::isfinite(reaction_extent))
-                         ? reaction_extent
-                         : 0.0;
-    const bool auto_scale = L > 0.0;
-
+    const bool auto_scale = chain_spacing > 0.0 && std::isfinite(chain_spacing);
     const double t_min = (config.trust_t_min >= 0.0)
                              ? config.trust_t_min
-                             : (auto_scale ? kAMin * L : 0.15);
+                             : (auto_scale ? kCMin * chain_spacing : 0.15);
     const double delta = (config.trust_delta_explore >= 0.0)
                              ? config.trust_delta_explore
-                             : (auto_scale ? kBDelta * L : 0.35);
+                             : (auto_scale ? kCDelta * chain_spacing : 0.35);
     const double floor = (config.trust_adaptive_floor >= 0.0)
                              ? config.trust_adaptive_floor
-                             : (auto_scale ? kCFloor * L : 0.25);
+                             : (auto_scale ? kCFloor * chain_spacing : 0.25);
 
     const double half_life =
         std::max(1.0, static_cast<double>(config.trust_half_life));
     const double n = std::max(0, n_training);
     const double adaptive =
         t_min + delta * (1.0 - std::exp(-std::log(2.0) * n / half_life));
-    // The A/sqrt(N_atoms) per-atom budget is an explicit-override-only
-    // construct now (auto path is L-anchored). When the user supplies
-    // trust_adaptive_A it still caps the adaptive growth as before.
-    if (config.trust_adaptive_A >= 0.0) {
-        const double physical_limit = std::max(
-            floor, config.trust_adaptive_A /
-                       std::sqrt(std::max(1.0, static_cast<double>(n_atoms))));
-        return std::min(adaptive, physical_limit);
-    }
-    return std::max(adaptive, floor);
+    // trust_adaptive_A keeps its A/sqrt(N_atoms) form (a per-atom EMD
+    // budget); when auto, A is itself scaled to the chain spacing so the
+    // large-system limit is one spacing per sqrt(atom-count).
+    const double A = (config.trust_adaptive_A >= 0.0)
+                         ? config.trust_adaptive_A
+                         : (auto_scale ? chain_spacing : 1.3);
+    const double physical_limit = std::max(
+        floor, A / std::sqrt(std::max(1.0, static_cast<double>(n_atoms))));
+    return std::min(adaptive, physical_limit);
 }
 
 }  // namespace
@@ -1761,25 +1762,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         trust.setAtomsConfiguration(atoms_config);
         trust.setDistanceMetric(config.trust_metric);
 
-        // Total reaction extent L = EMD(reactant, product) in the trust
-        // metric. The image-count-invariant length scale for the adaptive
-        // trust radius (see gpOieTrustThreshold): fixed for the problem,
-        // independent of how many images discretize the path. Computed once
-        // from the endpoints, which never move.
-        double reaction_extent = 0.0;
-        {
-            const Eigen::VectorXd& r_end = path.image(0).positions;
-            const Eigen::VectorXd& p_end =
-                path.image(path.numImages() - 1).positions;
-            if (r_end.size() > 0 && r_end.size() == p_end.size()) {
-                EigenMatrix r_anchor(1, r_end.size());
-                r_anchor.row(0) = r_end.transpose();
-                trust.setTrainingData(r_anchor);
-                const double d = trust.distanceToTraining(p_end);
-                if (std::isfinite(d) && d > 0.0) reaction_extent = d;
-            }
-        }
-
         // Per-image trust. The predictor at image i is its per-image
         // GP, fit on image i's own neighbourhood. Proposal
         // certification bounds image i to the same training set as the
@@ -1950,10 +1932,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();
+            // Chain image spacing in the trust metric (EMD by default) is
+            // the natural scale for the adaptive trust radius. Measured
+            // each outer iter from the current band so it tracks
+            // reparametrization and CI-driven bunching; `trust` is reused
+            // as the metric evaluator before its training set is (re)set
+            // below for the actual proposal checks.
+            const double chain_spacing = chainEmdSpacing(path, trust);
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
-                config.n_atoms, reaction_extent);
+                config.n_atoms, chain_spacing);
             // Refresh each intermediate image's local GP neighbourhood:
             // the EMD k-nearest global observations to that image's
             // current position. Recomputed every outer iteration so the
@@ -2457,53 +2446,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
                             training_obs, acquisition_var_idx);
-                    // Drift-exit guarantee: a trust-rejection exit must
-                    // feed the acquisition. The score-based selector above
-                    // can come back empty -- the variance over the frozen
-                    // training set is uniformly tiny (no candidate), or the
-                    // frontier image's frozen position is already in
-                    // training so the unobserved-proposal filter drops it.
-                    // When that happens the loop livelocks: inner=0
-                    // exit=drift every outer, the picker returns worst=-1,
-                    // no oracle fires, the training set never grows, and the
-                    // trust envelope never extends toward where the
-                    // relaxation wants to go. The uniform rule is to oracle
-                    // the trust-frontier image of the REJECTED proposal --
-                    // the image whose EMD-to-training was largest in the
-                    // rejected configuration (max_drift_image), at its
-                    // DRIFTED geometry. That extends the envelope exactly
-                    // along the relaxation direction the GP lacks. This is
-                    // not a special case layered on the picker: it is the
-                    // same "oracle the trust frontier of the rejected
-                    // proposal" intent the score path already encodes, made
-                    // unconditional on the drift exit so the envelope always
-                    // grows. Force-precision termination is untouched (the
-                    // new row is a true-PES sample like any other).
-                    const Eigen::Index drift_image_dof =
-                        band_objective.imageDof();
-                    if (drift_break && !rejected_proposal_acquisition &&
-                        max_drift_image > 0 && drift_image_dof > 0) {
-                        const Eigen::Index drift_offset =
-                            static_cast<Eigen::Index>(max_drift_image - 1) *
-                            drift_image_dof;
-                        if (drift_offset + drift_image_dof <=
-                            acquisition_positions.size()) {
-                            detail::ProposalAcquisitionTarget frontier;
-                            frontier.image_index = max_drift_image;
-                            frontier.positions = acquisition_positions.segment(
-                                drift_offset, drift_image_dof);
-                            // Only adopt the frontier target when its drifted
-                            // geometry is genuinely new; an EMD-coincident
-                            // frontier carries no conditioning information and
-                            // re-oracling it would not extend the envelope.
-                            if (frontier.positions.size() > 0 &&
-                                !detail::hasPosition(training_obs,
-                                                     frontier.positions)) {
-                                rejected_proposal_acquisition =
-                                    std::move(frontier);
-                            }
-                        }
-                    }
                     band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
