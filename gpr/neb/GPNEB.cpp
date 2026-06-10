@@ -1324,25 +1324,99 @@ bool isGpOieMode(NEBMode mode)
     return mode == NEBMode::GP_AIE || mode == NEBMode::GP_OIE;
 }
 
+// Median adjacent-image distance of the band, measured in the same
+// atomic metric (EMD by default) the trust check uses. This is the
+// natural EMD length scale of the reaction: the GP is trained on
+// observations sampled along the chain, so "one image spacing" is the
+// distance over which the surrogate interpolates between two training
+// rows. Returns 0 when the band has no interior spacing to measure
+// (<= 2 images) or the metric is degenerate; the caller then falls
+// back to the legacy absolute constants.
+double chainEmdSpacing(const NEBPath& path, gpr::TrustRadius& metric)
+{
+    const int n_im = path.numImages();
+    if (n_im < 2) return 0.0;
+    std::vector<double> gaps;
+    gaps.reserve(static_cast<size_t>(n_im - 1));
+    for (int i = 0; i + 1 < n_im; ++i) {
+        EigenMatrix anchor(1, path.image(i).positions.size());
+        anchor.row(0) = path.image(i).positions.transpose();
+        metric.setTrainingData(anchor);
+        const double d = metric.distanceToTraining(path.image(i + 1).positions);
+        if (std::isfinite(d) && d > 0.0) gaps.push_back(d);
+    }
+    if (gaps.empty()) return 0.0;
+    // Median is robust to the one or two long end-gaps a linear/IDPP
+    // interpolation can leave near the endpoints; the mean would let a
+    // single long gap inflate the trust scale.
+    std::sort(gaps.begin(), gaps.end());
+    const size_t m = gaps.size();
+    return (m % 2 == 1) ? gaps[m / 2]
+                        : 0.5 * (gaps[m / 2 - 1] + gaps[m / 2]);
+}
+
+// Scale-free adaptive trust threshold (EMD units).
+//
+// The threshold bounds how far the band may drift from the training
+// set before the surrogate is no longer trusted. EMD distance is
+// positively homogeneous: scaling every Cartesian coordinate by a
+// factor lambda scales both the measured drift and the chain spacing
+// by lambda. Expressing the threshold as a multiple of the chain
+// spacing therefore makes the accept/reject decision scale invariant,
+// whereas the legacy absolute constants (t_min = 0.15 EMD, etc.) bind
+// the decision to one particular reaction-displacement magnitude --
+// a no-op on large rearrangements and a relaxation choke on tight
+// saddles.
+//
+// Multiples are anchored to the legacy growth shape: legacy
+// t_min : delta = 0.15 : 0.35 = 3 : 7, and we saturate the explore
+// term at one image spacing (c_min + c_delta = 1), giving c_min = 0.3,
+// c_delta = 0.7. The legacy floor : t_min ratio 0.25 : 0.15 = 5/3 sets
+// c_floor = 0.5. The trust radius starts at ~0.3 spacings (conservative
+// when the training set is small) and relaxes to ~1.0 spacings as the
+// chain fills in, floored at 0.5 spacings.
+//
+// chain_spacing <= 0 (un-measurable band) falls back to the absolute
+// config constants. An explicit positive trust_t_min / _delta /
+// _floor in the config (CLI override) is taken as an absolute EMD
+// value and used verbatim; the auto-sentinel is a negative default.
 double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
-                           int n_atoms)
+                           int n_atoms, double chain_spacing)
 {
     if (config.trust_metric == DistanceMetricType::MAX_1D_LOG) {
         return std::abs(std::log(config.trust_ratio_at_limit));
     }
     if (!config.use_adaptive_trust) return config.trust_radius;
 
+    // Scale-free multiples of one chain image spacing.
+    constexpr double kCMin = 0.3;    // start trust radius (0.3 spacings)
+    constexpr double kCDelta = 0.7;  // explore growth (saturates at 1.0)
+    constexpr double kCFloor = 0.5;  // hard floor (0.5 spacings)
+
+    const bool auto_scale = chain_spacing > 0.0 && std::isfinite(chain_spacing);
+    const double t_min = (config.trust_t_min >= 0.0)
+                             ? config.trust_t_min
+                             : (auto_scale ? kCMin * chain_spacing : 0.15);
+    const double delta = (config.trust_delta_explore >= 0.0)
+                             ? config.trust_delta_explore
+                             : (auto_scale ? kCDelta * chain_spacing : 0.35);
+    const double floor = (config.trust_adaptive_floor >= 0.0)
+                             ? config.trust_adaptive_floor
+                             : (auto_scale ? kCFloor * chain_spacing : 0.25);
+
     const double half_life =
         std::max(1.0, static_cast<double>(config.trust_half_life));
     const double n = std::max(0, n_training);
     const double adaptive =
-        config.trust_t_min +
-        config.trust_delta_explore *
-            (1.0 - std::exp(-std::log(2.0) * n / half_life));
-    const double physical_limit =
-        std::max(config.trust_adaptive_floor,
-                 config.trust_adaptive_A /
-                     std::sqrt(std::max(1.0, static_cast<double>(n_atoms))));
+        t_min + delta * (1.0 - std::exp(-std::log(2.0) * n / half_life));
+    // trust_adaptive_A keeps its A/sqrt(N_atoms) form (a per-atom EMD
+    // budget); when auto, A is itself scaled to the chain spacing so the
+    // large-system limit is one spacing per sqrt(atom-count).
+    const double A = (config.trust_adaptive_A >= 0.0)
+                         ? config.trust_adaptive_A
+                         : (auto_scale ? chain_spacing : 1.3);
+    const double physical_limit = std::max(
+        floor, A / std::sqrt(std::max(1.0, static_cast<double>(n_atoms))));
     return std::min(adaptive, physical_limit);
 }
 
@@ -1858,10 +1932,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();
+            // Chain image spacing in the trust metric (EMD by default) is
+            // the natural scale for the adaptive trust radius. Measured
+            // each outer iter from the current band so it tracks
+            // reparametrization and CI-driven bunching; `trust` is reused
+            // as the metric evaluator before its training set is (re)set
+            // below for the actual proposal checks.
+            const double chain_spacing = chainEmdSpacing(path, trust);
             trust.setTrainingData(training_obs.R);
             const double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
-                config.n_atoms);
+                config.n_atoms, chain_spacing);
             // Refresh each intermediate image's local GP neighbourhood:
             // the EMD k-nearest global observations to that image's
             // current position. Recomputed every outer iteration so the
