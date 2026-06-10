@@ -2021,6 +2021,33 @@ private:
     double hssvd_objective_trace_inv_noise_ = 0.0;
     bool hssvd_objective_trace_direct_inverse_ = false;
     bool hssvd_objective_basis_valid_ = false;
+    // Identity stamp of the installed objective state: the combined
+    // kernel hyperparameters (and noise) the basis was built at. A bare
+    // validity bool lets any consumer pick up state another call path
+    // installed at a DIFFERENT theta (the directional-curvature /
+    // finite-difference probes evaluate at perturbed theta and must not
+    // see the unperturbed basis). Consumers check the stamp against the
+    // live parameters via hssvdObjectiveStampMatches(); installers write
+    // it alongside basis_valid_.
+    Eigen::VectorXd hssvd_objective_theta_stamp_;
+    double hssvd_objective_sigma2_stamp_ =
+        std::numeric_limits<double>::quiet_NaN();
+    bool hssvdObjectiveStampMatches() const
+    {
+        if (!hssvd_objective_basis_valid_ || sexpat_cov_func == nullptr)
+            return false;
+        const Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
+        return hssvd_objective_theta_stamp_.size() == theta.size() &&
+               hssvd_objective_theta_stamp_ == theta &&
+               hssvd_objective_sigma2_stamp_ == sigma2;
+    }
+    void stampHssvdObjective()
+    {
+        hssvd_objective_theta_stamp_ =
+            sexpat_cov_func != nullptr ? sexpat_cov_func->combineParameters()
+                                       : Eigen::VectorXd();
+        hssvd_objective_sigma2_stamp_ = sigma2;
+    }
     // When the objective kept the canonical Cholesky factor of C cached, the
     // hyperparameter-gradient trace term tr(C^{-1} dK) runs on that factor
     // (the same reduction as the Cholesky backend) rather than the orthonormal

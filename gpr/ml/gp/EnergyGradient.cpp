@@ -538,6 +538,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
                     hssvd_objective_trace_direct_inverse_ = false;
                     hssvd_objective_basis_valid_ = true;
+                    stampHssvdObjective();
                     // Drive the gradient trace from the cached Cholesky factor.
                     hssvd_objective_trace_via_cholesky_ = true;
                     b = b_obj;
@@ -797,6 +798,7 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
     hssvd_objective_trace_direct_inverse_ = false;
     hssvd_objective_basis_valid_ = true;
+    stampHssvdObjective();
 
     const Eigen::Index n = y.size();
     const double loo_data =
@@ -943,7 +945,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     // valid for diagnostics either way.
     const bool hssvd_objective_active =
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hssvd_objective_basis_valid_ &&
+        hssvdObjectiveStampMatches() &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
         hssvd_objective_trace_basis_.cols() ==
