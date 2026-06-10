@@ -2,4 +2,4 @@
 url = https://github.com/OmniPotentRPC/rgpot.git
 revision = main
 depth = 1
-diff_files = rgpot/lj-cuttoffu-init.patch
+diff_files = rgpot/lj-cuttoffu-init.patch, rgpot/metatomic-tf32-off.patch
