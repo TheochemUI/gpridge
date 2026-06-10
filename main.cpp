@@ -323,9 +323,16 @@ struct CliArgs {
     // ChemPhysChem, arxiv 2510.06030 -- the published method for this
     // repo). Default true: production runs cap n_obs at Msub <= 30 via
     // farthest-point-sampling on the Wasserstein-1 atom-pair distance,
-    // bounding the per-call Cholesky cost as observations accumulate.
-    // --use-prune false to disable (e.g. for unpruned-baseline benches).
-    bool use_prune = true;  // --use-prune {true|false}
+    // Observation pruning drops the rows with the largest gradient
+    // magnitudes above prune_threshold. On a structure far from any
+    // stationary point every oracle correction carries a large
+    // gradient, so the policy deletes each new observation as it
+    // arrives and the surrogate never learns the landscape (596 of
+    // ~600 corrections discarded on the Sella doublet/001 cell while
+    // the true force grew 6.1 -> 13.7 eV/A). The solver stack no
+    // longer needs the cost relief at bench-scale N, so the safe
+    // default is off; --use-prune true opts back in for large runs.
+    bool use_prune = false;  // --use-prune {true|false}
 
     // PSIS-Laplace switch for the LAPLACE_SLICE arm. Default false:
     // production stays on the validated slice path. Set true to use
