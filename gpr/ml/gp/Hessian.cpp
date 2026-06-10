@@ -79,7 +79,19 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (first.size() == 0 || second.size() == 0) return false;
 
-    const bool use_hssvd_curvature =
+    // Curvature must differentiate the SAME objective the gradient
+    // reports. The gradient rides the Cholesky reduction of the noisy
+    // kernel whenever a factor exists (it always does here:
+    // is_decomposed_succesfully gates entry), so the curvature uses the
+    // Williams-Rasmussen closed form on that factor below. The Q-form
+    // contraction is NOT a valid curvature route on ill-conditioned
+    // fixtures: its inv_noise = 1/sigma2 prefactors square inside
+    // tr(ADAD), amplifying the Q-basis orthogonality error by
+    // 1/sigma2^2 (~1e16 at sigma2 ~ 1e-8) and flipping the sign of the
+    // curvature outright on the multi-pairtype petmad tile, while the
+    // factor-based form matches the Richardson finite difference of the
+    // gradient to the derivative-consistency tolerance.
+    const bool use_hssvd_curvature = false &&
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hssvdObjectiveStampMatches() &&
         hssvd_objective_alpha_.size() == y.size() &&
