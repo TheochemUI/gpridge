@@ -194,7 +194,12 @@ struct CliArgs {
     bool theta_shift_skip_auto = false;         // --theta-shift-skip-auto
     int gp_warm_start_max_iter = 3;             // --gp-warm-start-max-iter
     std::string trust_metric = "emd";           // --trust-metric
-    bool use_adaptive_trust = true;             // --use-adaptive-trust
+    // Published fixed-EMD certificate by default: the adaptive trust
+    // machinery strangled the inner relaxation to 1-2 GP steps per
+    // round (112 vs 29 oracle calls on the Baker 01_hcn probe at the
+    // same barrier). The library default agrees; this CLI default is
+    // the one that reaches the config.
+    bool use_adaptive_trust = false;            // --use-adaptive-trust
     double trust_radius = 0.5;                  // --trust-radius
     double trust_adaptive_A = 1.3;              // --trust-adaptive-A
     double trust_adaptive_floor = 0.25;         // --trust-adaptive-floor
