@@ -530,6 +530,91 @@ if get_option('use_capnp')
 endif
 
 if get_option('with_tests')
+    # IRA (Iterative Rotations and Assignments): Fortran library used by
+    # gprn for endpoint pre-assignment (product permuted + rotated +
+    # translated onto the reactant frame before interpolation). Mirrors
+    # eOn's client/meson.build wiring: the meson Fortran scanner chokes
+    # on IRA's sources, so the subproject is built via cmake at configure
+    # time and the resulting libira is linked as a plain library.
+    ira_enabled = false
+    ira_libdir_used = ''
+    if get_option('with_ira')
+        fs = import('fs')
+        ira_dep = dependency('ira', required: false)
+        if not ira_dep.found()
+            ira_libdir = get_option('ira_libdir')
+            ira_incdir = get_option('ira_includedir')
+            if ira_libdir == '' or ira_incdir == ''
+                ira_src = meson.project_source_root() / 'subprojects' / 'ira'
+                if not fs.is_dir(ira_src / 'src')
+                    # wrap-git checkout (subprojects/ira.wrap); meson only
+                    # fetches wraps through subproject(), which the Fortran
+                    # scanner workaround bypasses, so download explicitly.
+                    run_command('meson', 'subprojects', 'download', 'ira',
+                        check: true)
+                endif
+                ira_bld = meson.project_build_root() / 'subprojects' / '_ira_cmake_build'
+                message('IRA: building subproject via cmake (meson Fortran scanner workaround)')
+                run_command('cmake', '-S', ira_src, '-B', ira_bld,
+                    '-DCMAKE_BUILD_TYPE=Release',
+                    check: true)
+                run_command('cmake', '--build', ira_bld, '--parallel', '4',
+                    check: true)
+                ira_includes = ['-I' + ira_src / 'interface']
+                ira_candidates = [ira_bld / 'src', ira_src / 'lib']
+                ira_lib = disabler()
+                foreach candidate : ira_candidates
+                    ira_lib = cpp_compiler.find_library(
+                        'ira',
+                        dirs: [candidate],
+                        required: false,
+                    )
+                    if ira_lib.found()
+                        ira_libdir_used = candidate
+                        break
+                    endif
+                endforeach
+                if not ira_lib.found()
+                    error('with_ira=true but libira was not found in the built or vendored library directories')
+                endif
+            else
+                ira_includes = ['-I' + ira_incdir]
+                ira_lib = cpp_compiler.find_library(
+                    'ira',
+                    dirs: [ira_libdir],
+                    required: false,
+                )
+                if not ira_lib.found()
+                    error('with_ira=true but libira was not found in ira_libdir=' + ira_libdir)
+                endif
+                ira_libdir_used = ira_libdir
+            endif
+            ira_dep = declare_dependency(
+                dependencies: ira_lib,
+                compile_args: ira_includes,
+            )
+        endif
+        ira_enabled = true
+    endif
+
+    # IRAAlign compiles in both configurations: without WITH_IRA it
+    # returns available=false and gprn skips endpoint assignment with a
+    # warning.
+    ira_align_args = gpr_optim_args
+    ira_align_deps = []
+    if ira_enabled
+        ira_align_args += ['-DWITH_IRA']
+        ira_align_deps += [ira_dep]
+    endif
+    ira_align_lib = static_library(
+        'gpr_ira_align',
+        files('gpr/auxiliary/IRAAlign.cpp', 'gpr/auxiliary/ChainRealign.cpp'),
+        include_directories: gpr_optim_incdirs,
+        dependencies: [eigen_dep] + ira_align_deps,
+        cpp_args: ira_align_args,
+        install: false,
+    )
+
     subdir('tests')
 
     gprd_extra_deps = []
@@ -553,14 +638,19 @@ if get_option('with_tests')
 
     # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
     # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
-    # atmd::AtomicDimer::execute. See main_neb.cpp.
+    # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
+    # (endpoint pre-assignment) links in always; libira itself only when
+    # with_ira built it, with an rpath onto the cmake-built libira.so.
+    gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
     executable(
         'gprn',
         'main_neb.cpp',
-        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
-        link_with: gprd_link_with,
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
+        link_with: gprd_link_with + [ira_align_lib],
         cpp_args: gpr_optim_args,
         link_language: 'cpp',
+        build_rpath: gprn_rpath,
+        install_rpath: gprn_rpath,
         install: true,
     )
 

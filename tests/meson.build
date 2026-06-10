@@ -276,6 +276,25 @@ if get_option('use_highway').allowed() and hwy_dep.found()
     endforeach
 endif
 
+# gprn endpoint pre-assignment helper. Links the IRAAlign static
+# library built in the root meson.build; when with_ira=false the helper
+# compiles without WITH_IRA and the tests skip themselves at runtime.
+test(
+    'test_ira_align',
+    executable(
+        'test_ira_align',
+        sources: [files('gpr/auxiliary/IRAAlignTest.cpp')],
+        dependencies: [test_deps] + ira_align_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: [libgpr_optim, ira_align_lib],
+        cpp_args: test_args,
+        link_language: 'cpp',
+        build_rpath: ira_libdir_used,
+    ),
+    workdir: meson.project_source_root(),
+    env: test_env,
+)
+
 test(
     'test_rgpot_wrapper',
     executable(
