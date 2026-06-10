@@ -182,10 +182,25 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
 
 int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            bool ci_activation_needs_oracle,
-                                           int ci_candidate_idx)
+                                           int ci_candidate_idx,
+                                           const char* inner_exit)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
-    if (ci_active) return ci_idx;
+    // The climbing image confirms a surrogate-converged band. On
+    // rounds where the inner loop exits on the trust certificate the
+    // band is not surrogate-converged and the binding constraint is
+    // the global variance certificate, so the round is an information
+    // round: no chain priority, the selector falls through to the
+    // max-variance target. An unconditional CI priority starves the
+    // variance certificate -- the CI moves every inner relaxation,
+    // never carries data at its current geometry, and monopolizes the
+    // oracle while the max-variance image is never evaluated (observed
+    // as a timeout livelock with the CI force an order of magnitude
+    // under the force tolerance and the chain variance 25x over the
+    // uncertainty threshold for 170+ outer rounds).
+    const bool band_surrogate_converged =
+        inner_exit != nullptr && std::strcmp(inner_exit, "converged") == 0;
+    if (ci_active && band_surrogate_converged) return ci_idx;
     return -1;
 }
 
@@ -2679,7 +2694,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
-                    ci_candidate_idx);
+                    ci_candidate_idx, inner_exit);
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
