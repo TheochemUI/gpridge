@@ -32,7 +32,7 @@ parity:
   max_accurate_calls: 26
   max_outer_iters: 12
 
-ranks: [1, 2, 4]
+ranks: [1, 2, 4, 8, 16]
 trials: 1
 
 restrict_configs:
