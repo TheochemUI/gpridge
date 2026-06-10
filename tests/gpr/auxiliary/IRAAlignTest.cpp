@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// Gates for the gprn endpoint pre-assignment helper (IRAAlign):
+//  - identical-ordering inputs produce the identity assignment and the
+//    caller-visible contract is bit-equal pass-through (aligned stays
+//    empty, identity == true);
+//  - a permuted product is recovered (the permutation maps reactant
+//    slot i onto the matching product atom);
+//  - a rotated + translated + permuted product maps back onto the
+//    reactant frame within tight tolerance.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Dense>
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "../../../gpr/auxiliary/IRAAlign.h"
+
+#ifdef USE_READCON
+#include "readcon-core.h"
+#endif
+
+namespace {
+
+// Asymmetric 5-atom fixture (a bent HCN + 2 He markers) so the match is
+// unique: no internal symmetry, all pair distances distinct.
+struct Fixture {
+    std::vector<int> types{1, 6, 7, 2, 2};
+    Eigen::VectorXd positions;
+    Fixture()
+    {
+        positions.resize(15);
+        positions << 0.0, 0.0, 0.0,    // H
+            1.07, 0.0, 0.0,            // C
+            2.22, 0.31, 0.0,           // N
+            0.5, 2.0, 0.7,             // He
+            -1.3, -0.4, 1.9;           // He
+    }
+};
+
+TEST(IRAAlignTest, IdenticalOrderingIsIdentityNoOp)
+{
+    Fixture f;
+    const auto res = gpr::aux::alignProductToReactant(
+        f.positions, f.positions, f.types, f.types, 1.8);
+    if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
+    ASSERT_EQ(res.error, 0);
+    ASSERT_TRUE(res.applied);
+    EXPECT_TRUE(res.identity);
+    // Contract: identity leaves `aligned` empty; the caller keeps the
+    // original buffer untouched, which is bit-equal by construction.
+    EXPECT_EQ(res.aligned.size(), 0);
+    for (size_t i = 0; i < res.permutation.size(); ++i)
+        EXPECT_EQ(res.permutation[i], static_cast<int>(i));
+}
+
+TEST(IRAAlignTest, PermutedProductIsReassigned)
+{
+    Fixture f;
+    // Scramble: product order {N, He2, H, C, He1} of the reactant atoms
+    // {H, C, N, He1, He2}.
+    const std::vector<int> scramble{2, 4, 0, 1, 3};
+    std::vector<int> ptypes(5);
+    Eigen::VectorXd ppos(15);
+    for (int i = 0; i < 5; ++i) {
+        ptypes[static_cast<size_t>(i)] =
+            f.types[static_cast<size_t>(scramble[static_cast<size_t>(i)])];
+        for (int d = 0; d < 3; ++d)
+            ppos[3 * i + d] =
+                f.positions[3 * scramble[static_cast<size_t>(i)] + d];
+    }
+
+    const auto res = gpr::aux::alignProductToReactant(f.positions, ppos,
+                                                      f.types, ptypes, 1.8);
+    if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
+    ASSERT_EQ(res.error, 0);
+    ASSERT_TRUE(res.applied);
+    EXPECT_FALSE(res.identity);
+    ASSERT_EQ(res.aligned.size(), 15);
+    for (int k = 0; k < 15; ++k)
+        EXPECT_NEAR(res.aligned[k], f.positions[k], 1e-8)
+            << "component " << k;
+}
+
+TEST(IRAAlignTest, RotatedTranslatedPermutedProductMapsBack)
+{
+    Fixture f;
+    // Rotation about z by 40 degrees, then a translation, then the same
+    // scramble as above.
+    const double th = 40.0 * M_PI / 180.0;
+    Eigen::Matrix3d R;
+    R << std::cos(th), -std::sin(th), 0.0,  //
+        std::sin(th), std::cos(th), 0.0,    //
+        0.0, 0.0, 1.0;
+    const Eigen::Vector3d t(0.7, -1.1, 2.3);
+
+    const std::vector<int> scramble{2, 4, 0, 1, 3};
+    std::vector<int> ptypes(5);
+    Eigen::VectorXd ppos(15);
+    for (int i = 0; i < 5; ++i) {
+        const int s = scramble[static_cast<size_t>(i)];
+        ptypes[static_cast<size_t>(i)] = f.types[static_cast<size_t>(s)];
+        const Eigen::Vector3d v = R * f.positions.segment<3>(3 * s) + t;
+        ppos.segment<3>(3 * i) = v;
+    }
+
+    const auto res = gpr::aux::alignProductToReactant(f.positions, ppos,
+                                                      f.types, ptypes, 1.8);
+    if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
+    ASSERT_EQ(res.error, 0);
+    ASSERT_TRUE(res.applied);
+    EXPECT_FALSE(res.identity);
+    ASSERT_EQ(res.aligned.size(), 15);
+    EXPECT_LT(res.hausdorff, 1e-6);
+    for (int k = 0; k < 15; ++k)
+        EXPECT_NEAR(res.aligned[k], f.positions[k], 1e-6)
+            << "component " << k;
+}
+
+#ifdef USE_READCON
+
+// Spec-v2 round trip: a scrambled product .con goes through the IRA
+// assignment, the tracked atom ids follow their atoms through the
+// permutation, the chain writer emits the tracked ids plus a JSON
+// metadata line, and reading the file back restores the original
+// file's atom identities and the per-frame energy.
+TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
+{
+    Fixture f;
+    const std::string dir = ::testing::TempDir();
+    const std::string reactant_path = dir + "/ira_reactant.con";
+    const std::string product_path = dir + "/ira_product_scrambled.con";
+    const std::string out_path = dir + "/ira_out.con";
+
+    const double cell[3] = {25.0, 25.0, 25.0};
+    const double angles[3] = {90.0, 90.0, 90.0};
+    const char* symbols[5] = {"H", "C", "N", "He", "He"};
+    const double masses[5] = {1.008, 12.011, 14.007, 4.0026, 4.0026};
+
+    auto write_frame = [&](const std::string& path,
+                           const std::vector<int>& order,
+                           const char* meta) {
+        readcon::RKRConFrameWriter* writer =
+            readcon::create_writer_from_path_c(path.c_str());
+        ASSERT_NE(writer, nullptr);
+        readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
+            cell, angles, "IRAAlignTest", meta, "", "");
+        ASSERT_NE(builder, nullptr);
+        for (size_t i = 0; i < order.size(); ++i) {
+            const int s = order[i];
+            // ids follow the atoms: slot i carries original index s.
+            ASSERT_EQ(readcon::rkr_frame_add_atom(
+                          builder, symbols[s], f.positions[3 * s],
+                          f.positions[3 * s + 1], f.positions[3 * s + 2],
+                          false, static_cast<uint64_t>(s), masses[s]),
+                      0);
+        }
+        readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
+        ASSERT_NE(frame, nullptr);
+        const readcon::RKRConFrame* frames[] = {frame};
+        ASSERT_EQ(readcon::rkr_writer_extend(writer, frames, 1), 0);
+        readcon::free_rkr_frame(frame);
+        readcon::free_rkr_writer(writer);
+    };
+
+    write_frame(reactant_path, {0, 1, 2, 3, 4}, "");
+    write_frame(product_path, {2, 4, 0, 1, 3},
+                "{\"energy\": -1.25, \"units\": \"eV\"}");
+
+    // Read both back the way gprn's loadCon does.
+    struct Loaded {
+        Eigen::VectorXd pos;
+        std::vector<int> types;
+        std::vector<uint64_t> ids;
+    };
+    auto load = [](const std::string& path) {
+        Loaded out;
+        readcon::RKRConFrame* frame =
+            readcon::rkr_read_first_frame(path.c_str());
+        EXPECT_NE(frame, nullptr);
+        readcon::CFrame* cf = readcon::rkr_frame_to_c_frame(frame);
+        EXPECT_NE(cf, nullptr);
+        const int n = static_cast<int>(cf->num_atoms);
+        out.pos.resize(3 * n);
+        out.types.resize(static_cast<size_t>(n));
+        out.ids.resize(static_cast<size_t>(n));
+        for (int i = 0; i < n; ++i) {
+            out.pos[3 * i] = cf->atoms[i].x;
+            out.pos[3 * i + 1] = cf->atoms[i].y;
+            out.pos[3 * i + 2] = cf->atoms[i].z;
+            out.types[static_cast<size_t>(i)] =
+                static_cast<int>(cf->atoms[i].atomic_number);
+            out.ids[static_cast<size_t>(i)] = cf->atoms[i].atom_id;
+        }
+        readcon::free_c_frame(cf);
+        readcon::free_rkr_frame(frame);
+        return out;
+    };
+
+    const auto reactant = load(reactant_path);
+    const auto product = load(product_path);
+
+    // The scrambled product must carry the ids that followed the atoms.
+    // Caution: the readcon builder groups atoms by element symbol in
+    // encounter order, so the on-disk order is the type-grouped version
+    // of the scramble; the id column preserves the original identity.
+    ASSERT_EQ(product.ids.size(), 5u);
+
+    // The product-frame metadata energy survives the writer (readcon-core
+    // regenerates line 2 from builder metadata).
+    {
+        readcon::RKRConFrame* frame =
+            readcon::rkr_read_first_frame(product_path.c_str());
+        ASSERT_NE(frame, nullptr);
+        const double e = readcon::rkr_frame_energy(frame);
+        readcon::free_rkr_frame(frame);
+        EXPECT_NEAR(e, -1.25, 1e-12);
+    }
+
+    const auto res = gpr::aux::alignProductToReactant(
+        reactant.pos, product.pos, reactant.types, product.types, 1.8);
+    if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
+    ASSERT_EQ(res.error, 0);
+    ASSERT_TRUE(res.applied);
+    ASSERT_FALSE(res.identity);
+
+    // Ids follow atoms through the assignment: reactant slot i takes
+    // product atom permutation[i], so the permuted product ids must
+    // equal the reactant's ids (both files label atoms identically).
+    std::vector<uint64_t> assigned_ids(5);
+    for (size_t i = 0; i < 5; ++i)
+        assigned_ids[i] =
+            product.ids[static_cast<size_t>(res.permutation[i])];
+    EXPECT_EQ(assigned_ids, reactant.ids);
+
+    // Write the aligned product with the tracked ids + energy metadata
+    // (what gprn's writePathCon does per image) and read it back.
+    {
+        readcon::RKRConFrameWriter* writer =
+            readcon::create_writer_from_path_c(out_path.c_str());
+        ASSERT_NE(writer, nullptr);
+        readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
+            cell, angles, "Generated by gprn",
+            "{\"energy\": -2.5, \"units\": \"eV\", \"neb_band\": 0, "
+            "\"neb_bead\": 7}",
+            "", "");
+        ASSERT_NE(builder, nullptr);
+        for (size_t i = 0; i < 5; ++i) {
+            const int t = reactant.types[i];
+            const char* sym = (t == 1) ? "H"
+                              : (t == 6) ? "C"
+                              : (t == 7) ? "N"
+                                         : "He";
+            ASSERT_EQ(readcon::rkr_frame_add_atom(
+                          builder, sym, res.aligned[3 * i],
+                          res.aligned[3 * i + 1], res.aligned[3 * i + 2],
+                          false, assigned_ids[i], masses[assigned_ids[i]]),
+                      0);
+        }
+        readcon::RKRConFrame* frame =
+            readcon::rkr_frame_builder_build(builder);
+        ASSERT_NE(frame, nullptr);
+        const readcon::RKRConFrame* frames[] = {frame};
+        ASSERT_EQ(readcon::rkr_writer_extend(writer, frames, 1), 0);
+        readcon::free_rkr_frame(frame);
+        readcon::free_rkr_writer(writer);
+    }
+
+    const auto round = load(out_path);
+    EXPECT_EQ(round.ids, reactant.ids);
+    EXPECT_EQ(round.types, reactant.types);
+    for (int k = 0; k < 15; ++k)
+        EXPECT_NEAR(round.pos[k], reactant.pos[k], 1e-6);
+    {
+        readcon::RKRConFrame* frame =
+            readcon::rkr_read_first_frame(out_path.c_str());
+        ASSERT_NE(frame, nullptr);
+        EXPECT_NEAR(readcon::rkr_frame_energy(frame), -2.5, 1e-12);
+        EXPECT_EQ(readcon::rkr_frame_spec_version(frame), 2u);
+        readcon::free_rkr_frame(frame);
+    }
+}
+
+#endif  // USE_READCON
+
+}  // namespace
