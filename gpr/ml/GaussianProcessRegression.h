@@ -2035,6 +2035,13 @@ private:
     const EigenMatrix* hssvd_trace_weighted_basis_ = nullptr;
     double hssvd_trace_inv_noise_ = 0.0;
     bool hssvd_trace_direct_inverse_ = false;
+    // Geometry handle the virtual evaluateEnergy(x, x_ind, y) routes through
+    // when set, so the precomputed-geometry objective fast path stays behind
+    // the overridable virtual energy. A subclass that overrides evaluateEnergy
+    // (e.g. to inject a non-finite energy) therefore intercepts the geometry
+    // path too, instead of being silently bypassed.
+    const TrainingKernelGeometry* active_training_geom_ = nullptr;
+    const Eigen::VectorXd* active_training_w_ = nullptr;
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;

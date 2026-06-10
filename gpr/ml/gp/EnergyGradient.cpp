@@ -252,6 +252,17 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& x_ind,
                                                  const Eigen::VectorXd& y)
 {
+    // Precomputed-geometry objective fast path, kept behind this virtual so a
+    // subclass that overrides evaluateEnergy intercepts it. active_training_geom_
+    // and active_training_w_ are set by the geometry objective entry points
+    // around their virtual call (and cleared right after).
+    if (active_training_geom_ != nullptr && active_training_w_ != nullptr) {
+        const TrainingKernelGeometry* geom = active_training_geom_;
+        const Eigen::VectorXd* w = active_training_w_;
+        active_training_geom_ = nullptr;
+        active_training_w_ = nullptr;
+        return evaluateEnergyFromGeometry(*w, *geom, x, x_ind, y);
+    }
     const bool profile_energy_split = profile_energy_split_;
     auto reduce_max_seconds = [&](const double local_seconds) {
 #ifdef GPR_LINALG_SCALAPACK
@@ -646,8 +657,17 @@ void GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
-    energy_and_gradient.energy =
-        evaluateEnergyFromGeometry(w, geom, x, x_ind, y);
+    // Route the scalar energy through the virtual evaluateEnergy so a subclass
+    // that overrides it (e.g. forcing a non-finite energy to exercise the
+    // optimizer rollback) intercepts the geometry fast path. setParameters is
+    // applied inside the geometry path; pre-set it here so the virtual sees the
+    // active hyperparameters.
+    setParameters(w);
+    active_training_geom_ = &geom;
+    active_training_w_ = &w;
+    energy_and_gradient.energy = evaluateEnergy(x, x_ind, y);
+    active_training_geom_ = nullptr;
+    active_training_w_ = nullptr;
     if (!std::isfinite(energy_and_gradient.energy)) {
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
