@@ -276,6 +276,7 @@ scripts/bench_compare
 # Meson wrap subprojects (track .wrap files, ignore downloaded sources)
 subprojects/*/
 !subprojects/packagefiles/
+!subprojects/packagefiles/**
 subprojects/packagecache/
 # Auto-generated wrap-redirects from transitive subproject deps
 subprojects/fortcuh2.wrap
