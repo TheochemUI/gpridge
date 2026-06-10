@@ -397,7 +397,14 @@ struct GPNEBConfig {
     int nprune_vals = 1;             // attempt to drop this many per call
     double prune_threshold = 100.0;  // eV/A: gradient magnitude cutoff
     DistanceMetricType trust_metric = DistanceMetricType::EMD;
-    bool use_adaptive_trust = true;
+    // The adaptive trust machinery strangles the inner relaxation: on
+    // the Baker 01_hcn probe it broke 98 of 101 rounds after 1-2 GP
+    // steps (112 oracle calls to converge) where the published
+    // fixed-EMD certificate lets the surrogate relax the band fully
+    // (15 of 18 rounds reach surrogate convergence, 29 calls, same
+    // barrier to 1 meV). Off by default; the calibrated fixed radius
+    // below is the certificate.
+    bool use_adaptive_trust = false;
     double trust_radius = 0.5;
     double trust_adaptive_A = 1.3;
     double trust_adaptive_floor = 0.25;
