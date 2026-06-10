@@ -597,25 +597,22 @@ if get_option('with_tests')
         ira_enabled = true
     endif
 
-    # IRAAlign compiles in both configurations: without WITH_IRA it
-    # returns available=false and gprn skips endpoint assignment with a
-    # warning.
-    ira_align_args = gpr_optim_args
+    # IRAAlign / ChainRealign compile in both configurations: without
+    # WITH_IRA the helper returns available=false and gprn skips
+    # endpoint assignment with a warning. The sources compile directly
+    # into each consumer (no intermediate static library: readcon's
+    # cargo-built archive in gpr_optim_deps breaks meson's thin-archive
+    # ar invocation for static_library targets).
+    ira_align_sources = files(
+        'gpr/auxiliary/ChainRealign.cpp',
+        'gpr/auxiliary/IRAAlign.cpp',
+    )
+    ira_align_args = []
     ira_align_deps = []
     if ira_enabled
         ira_align_args += ['-DWITH_IRA']
         ira_align_deps += [ira_dep]
     endif
-    ira_align_lib = static_library(
-        'gpr_ira_align',
-        files('gpr/auxiliary/IRAAlign.cpp', 'gpr/auxiliary/ChainRealign.cpp'),
-        include_directories: gpr_optim_incdirs,
-        # ChainRealign.cpp pulls NEBPath.h, whose include chain needs the
-        # same compile flags (MPI headers etc.) as the main library.
-        dependencies: gpr_optim_deps + ira_align_deps,
-        cpp_args: ira_align_args,
-        install: false,
-    )
 
     subdir('tests')
 
@@ -646,10 +643,10 @@ if get_option('with_tests')
     gprn_rpath = ira_libdir_used != '' ? ira_libdir_used : ''
     executable(
         'gprn',
-        'main_neb.cpp',
+        ['main_neb.cpp'] + ira_align_sources,
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
-        link_with: gprd_link_with + [ira_align_lib],
-        cpp_args: gpr_optim_args,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args + ira_align_args,
         link_language: 'cpp',
         build_rpath: gprn_rpath,
         install_rpath: gprn_rpath,

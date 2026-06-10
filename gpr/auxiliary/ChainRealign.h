@@ -29,6 +29,7 @@ namespace gpr {
 namespace neb {
 class NEBPath;
 }  // namespace neb
+}  // namespace gpr
 
 namespace aux {
 
@@ -58,6 +59,5 @@ ChainRealignStats realignChainToPredecessors(
     std::vector<std::vector<uint64_t>>* image_ids, double kmax_factor = 1.8);
 
 }  // namespace aux
-}  // namespace gpr
 
 #endif  // GPR_AUXILIARY_CHAINREALIGN_H_

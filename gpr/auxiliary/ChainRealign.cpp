@@ -7,7 +7,6 @@
 #include "../neb/NEBPath.h"
 #include "IRAAlign.h"
 
-namespace gpr {
 namespace aux {
 
 ChainRealignStats realignChainToPredecessors(
@@ -72,4 +71,3 @@ ChainRealignStats realignChainToPredecessors(
 }
 
 }  // namespace aux
-}  // namespace gpr

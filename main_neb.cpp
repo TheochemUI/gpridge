@@ -942,7 +942,7 @@ int main(int argc, char** argv)
     // yields a physical initial chain. Consistently ordered endpoints
     // produce the identity assignment and pass through bit-equal.
     if (cli.endpoint_assign) {
-        const auto assign = gpr::aux::alignProductToReactant(
+        const auto assign = aux::alignProductToReactant(
             reactant.positions, product.positions, reactant.atomic_numbers,
             product.atomic_numbers, cli.endpoint_assign_kmax);
         if (!assign.available) {
@@ -1172,7 +1172,7 @@ int main(int argc, char** argv)
                        bool& /*converged*/, bool /*trap_detected*/) {
                 if (outer_iter % realign_period != 0) return;
                 ensure_image_ids(path.numImages());
-                const auto stats = gpr::aux::realignChainToPredecessors(
+                const auto stats = aux::realignChainToPredecessors(
                     path, atom_z, image_ids.get(), kmax);
                 if (log_rank == 0 &&
                     (stats.images_realigned > 0 || stats.images_failed > 0))

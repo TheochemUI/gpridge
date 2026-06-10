@@ -16,7 +16,6 @@
 #include <array>
 #include <vector>
 
-namespace gpr {
 namespace aux {
 
 struct EndpointAlignResult {
@@ -56,6 +55,5 @@ EndpointAlignResult alignProductToReactant(
     const std::vector<int>& product_types, double kmax_factor = 1.8);
 
 }  // namespace aux
-}  // namespace gpr
 
 #endif  // GPR_AUXILIARY_IRAALIGN_H_

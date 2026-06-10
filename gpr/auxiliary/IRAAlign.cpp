@@ -13,7 +13,6 @@ extern "C" {
 }
 #endif
 
-namespace gpr {
 namespace aux {
 
 EndpointAlignResult alignProductToReactant(
@@ -143,4 +142,3 @@ EndpointAlignResult alignProductToReactant(
 }
 
 }  // namespace aux
-}  // namespace gpr
