@@ -190,14 +190,11 @@ struct CliArgs {
     std::string trust_metric = "emd";           // --trust-metric
     bool use_adaptive_trust = true;             // --use-adaptive-trust
     double trust_radius = 0.5;                  // --trust-radius
-    // Negative = auto (scale-free from chain EMD spacing); an explicit
-    // flag value is an absolute EMD override. Legacy fixed defaults
-    // were A=1.3, floor=0.25, t_min=0.15, delta=0.35.
-    double trust_adaptive_A = -1.0;             // --trust-adaptive-A
-    double trust_adaptive_floor = -1.0;         // --trust-adaptive-floor
-    double trust_t_min = -1.0;                  // --trust-t-min
+    double trust_adaptive_A = 1.3;              // --trust-adaptive-A
+    double trust_adaptive_floor = 0.25;         // --trust-adaptive-floor
+    double trust_t_min = 0.15;                  // --trust-t-min
     double inner_unc_relative = 0.5;            // --inner-unc-relative
-    double trust_delta_explore = -1.0;          // --trust-delta-explore
+    double trust_delta_explore = 0.35;          // --trust-delta-explore
     int trust_half_life = 50;                   // --trust-half-life
     double trust_ratio_at_limit = 0.4;          // --trust-ratio-at-limit
     bool use_prune = true;                      // --use-prune (forwarded
