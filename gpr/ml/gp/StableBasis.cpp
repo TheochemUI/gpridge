@@ -509,6 +509,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     sqrt_lam_.resize(0);
     W_.resize(0, 0);
     A_train_.resize(0, 0);
+    noisy_eigvals_.resize(0);
 
     if (kernel.rows() == 0 || kernel.rows() != kernel.cols()) {
         rank_ = 0;
@@ -562,6 +563,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     sqrt_lam_.resize(0);
     W_.resize(0, 0);
     A_train_.resize(0, 0);
+    noisy_eigvals_.resize(0);
 
     if (kernel.rows() == 0 || kernel.rows() != kernel.cols()) {
         rank_ = 0;
@@ -622,6 +624,119 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     }
     lapack_rrr_value_range_used_ = used_value_range;
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
+    return true;
+}
+
+namespace {
+
+// Shared finalization for the noisy-objective factorizations. evals_asc /
+// evecs_asc hold the ascending eigensystem of C = K + sigma2 I; this stores
+// the descending noisy eigenvalues mu_i, the orthonormal eigenbasis Psi, and
+// the signal singular values Sr_(i) = sqrt(max(0, mu_i - sigma2)) used only by
+// the shrink / predict paths. No eigenpair is dropped: the objective needs the
+// full spectrum so the logdet and quadratic form are exact eigen-contractions.
+void finalizeNoisyKernel(const Eigen::VectorXd& evals_asc,
+                         const Eigen::MatrixXd& evecs_asc, double sigma2,
+                         int& rank_out, Eigen::MatrixXd& Psi_out,
+                         Eigen::VectorXd& Sr_out, Eigen::VectorXd& mu_out,
+                         double& condition_number_out)
+{
+    const Eigen::Index n = evals_asc.size();
+    Psi_out.resize(evecs_asc.rows(), n);
+    Sr_out.resize(n);
+    mu_out.resize(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const Eigen::Index src = n - 1 - i;  // descending
+        const double mu = std::max(sigma2, evals_asc(src));
+        mu_out(i) = mu;
+        Sr_out(i) = std::sqrt(std::max(0.0, mu - sigma2));
+        Psi_out.col(i) = evecs_asc.col(src);
+    }
+    rank_out = static_cast<int>(n);
+    condition_number_out = n > 0 ? 1.0 : 0.0;
+}
+
+}  // namespace
+
+void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
+                                         double sigma2)
+{
+    lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
+    dim_ = 0;
+    M_ = static_cast<int>(noisy_kernel.rows());
+    max_degree_ = 0;
+    gradient_enhanced_ = true;
+    affine_full_dim_ = 0;
+    midx_.resize(0, 0);
+    sqrt_lam_.resize(0);
+    W_.resize(0, 0);
+    A_train_.resize(0, 0);
+    noisy_eigvals_.resize(0);
+
+    if (noisy_kernel.rows() == 0 ||
+        noisy_kernel.rows() != noisy_kernel.cols()) {
+        rank_ = 0;
+        Psi_.resize(noisy_kernel.rows(), 0);
+        Sr_.resize(0);
+        return;
+    }
+
+    const Eigen::MatrixXd sym =
+        0.5 * (noisy_kernel + noisy_kernel.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+    if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
+        rank_ = 0;
+        Psi_.resize(noisy_kernel.rows(), 0);
+        Sr_.resize(0);
+        return;
+    }
+    finalizeNoisyKernel(es.eigenvalues(), es.eigenvectors(), sigma2, rank_,
+                        Psi_, Sr_, noisy_eigvals_, condition_number_);
+}
+
+bool StableBasisND::factorizeNoisyKernelLapackRrr(
+    const Eigen::MatrixXd& noisy_kernel, double sigma2)
+{
+    lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
+    dim_ = 0;
+    M_ = static_cast<int>(noisy_kernel.rows());
+    max_degree_ = 0;
+    gradient_enhanced_ = true;
+    affine_full_dim_ = 0;
+    midx_.resize(0, 0);
+    sqrt_lam_.resize(0);
+    W_.resize(0, 0);
+    A_train_.resize(0, 0);
+    noisy_eigvals_.resize(0);
+
+    if (noisy_kernel.rows() == 0 ||
+        noisy_kernel.rows() != noisy_kernel.cols()) {
+        rank_ = 0;
+        Psi_.resize(noisy_kernel.rows(), 0);
+        Sr_.resize(0);
+        return noisy_kernel.rows() == noisy_kernel.cols();
+    }
+
+    const Eigen::MatrixXd sym =
+        0.5 * (noisy_kernel + noisy_kernel.transpose());
+    Eigen::VectorXd evals_asc;
+    Eigen::MatrixXd evecs_asc;
+    if (!LapackRrrLib::instance().allEigenpairs(sym, evals_asc, evecs_asc)) {
+        rank_ = 0;
+        Psi_.resize(noisy_kernel.rows(), 0);
+        Sr_.resize(0);
+        return false;
+    }
+    if (evals_asc.size() == 0) {
+        rank_ = 0;
+        Psi_.resize(noisy_kernel.rows(), 0);
+        Sr_.resize(0);
+        return true;
+    }
+    finalizeNoisyKernel(evals_asc, evecs_asc, sigma2, rank_, Psi_, Sr_,
+                        noisy_eigvals_, condition_number_);
     return true;
 }
 
@@ -1749,15 +1864,21 @@ StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
     const Eigen::VectorXd& y, double sigma2) const
 {
     const Eigen::VectorXd z = Psi_.transpose() * y;
-    const Eigen::ArrayXd s2 = Sr_.array().square();
-    const Eigen::VectorXd noisy_projected =
-        Psi_ * (z.array() / (s2 + sigma2)).matrix();
+    // mu_i = S_i^2 + sigma2, the eigenvalues of K + sigma2 I. When the basis
+    // was built from the noisy kernel directly (factorizeNoisyKernel), use the
+    // stored mu_i so the inverse never re-forms the cancelling sum S_i^2 +
+    // sigma2 (the signal S_i^2 = mu_i - sigma2 lost digits at assembly).
+    const Eigen::ArrayXd mu =
+        hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
+                              : Eigen::ArrayXd(Sr_.array().square() + sigma2);
+    const Eigen::ArrayXd s2 = mu - sigma2;
+    const Eigen::VectorXd noisy_projected = Psi_ * (z.array() / mu).matrix();
     const Eigen::VectorXd orthogonal_projected = Psi_ * z;
 
     StableBasisPosteriorWeights weights;
     weights.alpha =
         noisy_projected + (1.0 / sigma2) * (y - orthogonal_projected);
-    weights.reduced = ((s2 / (s2 + sigma2)) * z.array()).matrix();
+    weights.reduced = ((s2 / mu) * z.array()).matrix();
     return weights;
 }
 
@@ -1766,8 +1887,13 @@ Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
 {
     // (K + sigma2 I)^{-1} y with K = Psi diag(S^2) Psi^T (Psi orthonormal):
     //   = Psi diag(1/(S^2+sigma2)) (Psi^T y) + (1/sigma2)(y - Psi (Psi^T y)).
+    // mu_i = S_i^2 + sigma2; the noisy-objective path stores mu_i directly so
+    // the inverse avoids the cancelling sum S_i^2 + sigma2.
     const Eigen::VectorXd p = Psi_.transpose() * y;  // rank
-    const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
+    const Eigen::ArrayXd mu =
+        hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
+                              : Eigen::ArrayXd(Sr_.array().square() + sigma2);
+    const Eigen::ArrayXd d = mu.inverse();
     return Psi_ * (d.matrix().asDiagonal() * p) +
            (1.0 / sigma2) * (y - Psi_ * p);
 }
@@ -1919,7 +2045,10 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensityDirectionalDerivati
 double StableBasisND::logDetNoisy(double sigma2) const
 {
     // eigenvalues of K+sigma2 I: S_i^2+sigma2 (i<rank), sigma2 (the rest).
+    // The noisy-objective path stores mu_i = eig(K+sigma2 I) directly (no mode
+    // dropped, rank == nobs), so sum log(mu_i) is the exact log-determinant.
     const Eigen::Index nobs = Psi_.rows();
+    if (hasNoisyEigenvalues()) return noisy_eigvals_.array().log().sum();
     double ld = (Sr_.array().square() + sigma2).log().sum();
     ld += static_cast<double>(nobs - rank_) * std::log(sigma2);
     return ld;
