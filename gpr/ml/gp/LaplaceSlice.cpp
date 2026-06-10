@@ -856,9 +856,22 @@ bool GaussianProcessRegression::ensureLaplaceDeltaCache()
         return false;
     }
     if (b.size() != energy_and_gradient.size() || L.rows() == 0) {
+        // The hssvd fit path leaves no Cholesky factor (its solves run
+        // through the stable basis), and the linalg backends abort by
+        // contract when a consumed factor is absent. This state needs
+        // the MAP factor, so create it here from the current training
+        // set -- the refresh the factor-consumption contract names --
+        // before populating b.
+        if (L.rows() == 0 && R_matrix.rows() > 0) {
+            (void)decomposeCovarianceMatrix(R_matrix, R_indices);
+        }
+        if (!is_decomposed_succesfully) {
+            slice_laplace_state_.reset();
+            return false;
+        }
         calculateMeanPrediction(energy_and_gradient);
     }
-    if (b.size() == 0 || L.rows() == 0) {
+    if (b.size() == 0 || !is_decomposed_succesfully) {
         slice_laplace_state_.reset();
         return false;
     }

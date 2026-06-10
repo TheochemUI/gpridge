@@ -145,7 +145,18 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
     const double prior_curvature =
         -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
 
-    if (b.rows() != y.rows()) calculateMeanPrediction(y);
+    if (b.rows() != y.rows() || L.rows() == 0) {
+        // A stable-basis or scoped-sample fit can consume the shared
+        // factor cache and leave the dense mirror empty while the
+        // decomposed flag still reads true; the mean solve aborts by
+        // contract on a consumed factor, so re-create it from the
+        // current training state first.
+        if (L.rows() == 0 && x.rows() > 0) {
+            (void)decomposeCovarianceMatrix(x, x_ind);
+            if (!is_decomposed_succesfully) return false;
+        }
+        calculateMeanPrediction(y);
+    }
 
     Eigen::VectorXd alpha = linalg::back_solve(L, b);
     EigenMatrix solve_first =
@@ -330,7 +341,18 @@ bool GaussianProcessRegression::assembleExactHessian(
     Eigen::VectorXd alpha;
     EigenMatrix invC;
     if (!use_hssvd_curvature) {
-        if (b.rows() != y.rows()) calculateMeanPrediction(y);
+        if (b.rows() != y.rows() || L.rows() == 0) {
+        // A stable-basis or scoped-sample fit can consume the shared
+        // factor cache and leave the dense mirror empty while the
+        // decomposed flag still reads true; the mean solve aborts by
+        // contract on a consumed factor, so re-create it from the
+        // current training state first.
+        if (L.rows() == 0 && x.rows() > 0) {
+            (void)decomposeCovarianceMatrix(x, x_ind);
+            if (!is_decomposed_succesfully) return false;
+        }
+        calculateMeanPrediction(y);
+    }
         alpha = linalg::back_solve(L, b);
         if (!use_solve_based_trace) {
             invC = linalg::cholesky_inverse(L);
