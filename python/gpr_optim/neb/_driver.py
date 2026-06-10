@@ -228,32 +228,32 @@ class GPNEB:
         cfg.verbose = self.verbose
         cfg.theta_shift_skip_tol = self.theta_shift_skip_tol
         cfg.theta_shift_skip_auto = self.theta_shift_skip_auto
-        # Map acquisition string -> enum. Late import to avoid a hard
-        # dependency on the nanobind module at construction time.
-        try:
-            from gpr_optim._core import AcquisitionType
+        # Map acquisition string -> enum. AcquisitionType ships with the
+        # in-tree _core module; a stale compiled extension raises here
+        # rather than silently ignoring the requested acquisition.
+        from gpr_optim._core import AcquisitionType
 
-            _acq_map = {
-                "ucb": AcquisitionType.UCB,
-                "maxvar": AcquisitionType.MaxVariance,
-                "max-variance": AcquisitionType.MaxVariance,
-                "max_variance": AcquisitionType.MaxVariance,
-                "maxforce": AcquisitionType.MaxForce,
-                "max-force": AcquisitionType.MaxForce,
-                "max_force": AcquisitionType.MaxForce,
-                "ts": AcquisitionType.ThompsonSampling,
-                "thompson": AcquisitionType.ThompsonSampling,
-                "thompson_sampling": AcquisitionType.ThompsonSampling,
-                "ei": AcquisitionType.ExpectedImprovement,
-                "expected_improvement": AcquisitionType.ExpectedImprovement,
-                "imspe": AcquisitionType.IMSPE,
-            }
-            if self.acquisition in _acq_map:
-                cfg.acquisition = _acq_map[self.acquisition]
-        except (ImportError, AttributeError):
-            # Older binding without AcquisitionType -> leave default
-            # (UCB on the C++ side).
-            pass
+        _acq_map = {
+            "ucb": AcquisitionType.UCB,
+            "maxvar": AcquisitionType.MaxVariance,
+            "max-variance": AcquisitionType.MaxVariance,
+            "max_variance": AcquisitionType.MaxVariance,
+            "maxforce": AcquisitionType.MaxForce,
+            "max-force": AcquisitionType.MaxForce,
+            "max_force": AcquisitionType.MaxForce,
+            "ts": AcquisitionType.ThompsonSampling,
+            "thompson": AcquisitionType.ThompsonSampling,
+            "thompson_sampling": AcquisitionType.ThompsonSampling,
+            "ei": AcquisitionType.ExpectedImprovement,
+            "expected_improvement": AcquisitionType.ExpectedImprovement,
+            "imspe": AcquisitionType.IMSPE,
+        }
+        if self.acquisition not in _acq_map:
+            raise ValueError(
+                f"unknown acquisition {self.acquisition!r}; "
+                f"expected one of {sorted(_acq_map)}"
+            )
+        cfg.acquisition = _acq_map[self.acquisition]
         self.gp.chain._apply_to_neb_config(cfg)
 
         R_initial = self.images[0].get_positions().reshape(-1).astype(np.float64)

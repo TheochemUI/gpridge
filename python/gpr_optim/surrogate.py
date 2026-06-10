@@ -159,12 +159,11 @@ class Surrogate:
         cfg.use_psis_deterministic = self.use_psis_deterministic
         cfg.use_delta_method = self.use_delta_method
         cfg.rff_features = self.rff_features
-        if hasattr(cfg, "use_hssvd_solver"):
-            cfg.use_hssvd_solver = self.use_hssvd_backend
-        if hasattr(cfg, "disable_output_normalization"):
-            cfg.disable_output_normalization = (
-                self.disable_output_normalization
-            )
+        # These fields ship with the in-tree _core module; a missing
+        # attribute means a stale compiled extension whose silent
+        # acceptance would drop the requested solver configuration.
+        cfg.use_hssvd_solver = self.use_hssvd_backend
+        cfg.disable_output_normalization = self.disable_output_normalization
         cfg.hyperparameter_mode = hopt_map[self.hyperparameter_mode]
 
     def _apply_to_gpr_model(self, gp) -> None:
@@ -174,16 +173,13 @@ class Surrogate:
         gp.set_use_psis_laplace(self.use_psis_laplace)
         gp.set_use_psis_deterministic_grid(self.use_psis_deterministic)
         gp.set_use_delta_method(self.use_delta_method)
-        # DELTA robustness knobs only meaningful when DELTA itself is
-        # enabled; old binaries without these setters silently no-op.
+        # DELTA robustness knobs only carry meaning when DELTA itself
+        # is enabled. The setters ship with the in-tree _core module;
+        # a stale compiled extension raises AttributeError here rather
+        # than silently dropping the guard configuration.
         if self.use_delta_method:
-            for attr, value in (
-                ("set_delta_uh_min_diag", self.delta_uh_min_diag),
-                ("set_delta_max_ratio", self.delta_max_ratio),
-            ):
-                setter = getattr(gp, attr, None)
-                if setter is not None:
-                    setter(value)
+            gp.set_delta_uh_min_diag(self.delta_uh_min_diag)
+            gp.set_delta_max_ratio(self.delta_max_ratio)
         gp.set_rff_features_requested(self.rff_features)
         gp.set_hssvd_backend(self.use_hssvd_backend)
         gp.set_disable_output_normalization(
