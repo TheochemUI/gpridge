@@ -298,7 +298,13 @@ struct CliArgs {
         true;  // --gp-hssvd-objective-contractions
     double hssvd_dual_chop_tol = 0.0;   // --gp-hssvd-dual-chop-tol <tol>
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
-    bool hssvd_dual_lapack_rrr = false; // --gp-hssvd-dual-lapack-rrr
+    // Dual-route eigendecomposition by default: the stable-basis
+    // factorization otherwise eigendecomposes the full N x N kernel
+    // every outer iteration (30 percent of the np=1 NEB wall on the
+    // Baker probes); the dual operates on the nobs x nobs kernel at
+    // identical conditioning quality and is the production-record
+    // configuration.
+    bool hssvd_dual_lapack_rrr = true; // --gp-hssvd-dual-lapack-rrr
     int hssvd_local_active_set_size = 0; // --gp-hssvd-local-active-set-size
     int hssvd_local_posterior_active_set_size =
         0; // --gp-hssvd-local-posterior-active-set-size
