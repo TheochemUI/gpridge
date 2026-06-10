@@ -323,16 +323,6 @@ struct CliArgs {
     // ChemPhysChem, arxiv 2510.06030 -- the published method for this
     // repo). Default true: production runs cap n_obs at Msub <= 30 via
     // farthest-point-sampling on the Wasserstein-1 atom-pair distance,
-    // Observation pruning drops the rows with the largest gradient
-    // magnitudes above prune_threshold. On a structure far from any
-    // stationary point every oracle correction carries a large
-    // gradient, so the policy deletes each new observation as it
-    // arrives and the surrogate never learns the landscape (596 of
-    // ~600 corrections discarded on the Sella doublet/001 cell while
-    // the true force grew 6.1 -> 13.7 eV/A). The solver stack no
-    // longer needs the cost relief at bench-scale N, so the safe
-    // default is off; --use-prune true opts back in for large runs.
-    bool use_prune = false;  // --use-prune {true|false}
 
     // PSIS-Laplace switch for the LAPLACE_SLICE arm. Default false:
     // production stays on the validated slice path. Set true to use
@@ -459,14 +449,7 @@ CliArgs parseCli(int argc, char** argv)
                  std::strcmp(argv[i + 1], "0") == 0))
                 args.dimer_hssvd_analytic_curvature = (++i, 0);
         }
-        else if (std::strcmp(argv[i], "--use-prune") == 0 && i + 1 < argc) {
-            const char* v = argv[++i];
-            args.use_prune =
-                !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
-                  std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
-        } else if (std::strcmp(argv[i], "--no-prune") == 0) {
-            args.use_prune = false;
-        } else if (std::strcmp(argv[i], "--eval-image1-each-phase") == 0 &&
+        else if (std::strcmp(argv[i], "--eval-image1-each-phase") == 0 &&
                    i + 1 < argc) {
             const char* v = argv[++i];
             args.eval_image1_each_phase =
@@ -790,10 +773,6 @@ int main(int argc, char** argv)
         // 2026 ChemPhysChem, arxiv 2510.06030); production default is
         // on, --no-prune / --use-prune false disables for unpruned
         // baseline benches.
-        parameters.use_prune.value = cli.use_prune;
-        parameters.start_prune_at.value = 10;
-        parameters.nprune_vals.value = 4;
-        parameters.prune_threshold.value = 0.5;
         parameters.rotation_removal_projection_threshold.value = 50000;
 
 #ifndef USE_CAPNP

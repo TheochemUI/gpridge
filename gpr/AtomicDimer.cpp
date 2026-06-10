@@ -1590,68 +1590,6 @@ gpr::Coord AtomicDimer::estimateLowestModeFromGP(
     return estimateLowestModeAndCurvatureFromGP(R, seed_orient).first;
 }
 
-void AtomicDimer::pruneObservedData()
-{
-    if (use_prune == true) {
-        // Grow the pruning window geometrically and tighten the weight cutoff.
-        if (all_obs.E.size() > start_prune_at * 2) {
-            log_man << "Reached twice pruning size at " << start_prune_at * 2
-                    << "\n";
-            prune_threshold = prune_threshold / 10;
-            log_man << "Reduced prune threshold to " << prune_threshold << "\n";
-            start_prune_at = start_prune_at * 2;
-            log_man << "Updated pruning start point " << start_prune_at << "\n";
-        }
-        if (all_obs.E.size() > start_prune_at) {
-            log_man << "Dropping values (max " << nprune_vals << ")\n";
-            std::vector<double> allMax;
-            allMax.resize(all_obs.E.size());
-            for (gpr::Index_t i = 0; i < all_obs.E.size(); ++i) {
-                allMax[i] = all_obs.G.row(i).cwiseAbs().maxCoeff();
-            }
-            // Learning-loop invariant: the newest observation is the
-            // correction the oracle was just paid for; deleting it
-            // before the surrogate ever conditions on it turns the
-            // outer loop into a refutation livelock. Exempt it from
-            // pruning unconditionally.
-            if (!allMax.empty()) {
-                allMax.back() = 0.0;
-            }
-            for (gpr::Index_t i = 0; i < nprune_vals; ++i) {
-                auto k = std::max_element(allMax.begin(), allMax.end() - 1);
-                if (all_obs.G
-                        .row((gpr::Index_t)std::distance(allMax.begin(), k))
-                        .cwiseAbs()
-                        .maxCoeff() > prune_threshold) {
-                    log_man << "Size is " << all_obs.E.size() << "\n";
-                    log_man << all_obs.G
-                                   .row((gpr::Index_t)std::distance(
-                                       allMax.begin(), k))
-                                   .cwiseAbs()
-                                   .maxCoeff()
-                            << " at " << std::distance(allMax.begin(), k)
-                            << " is bad; dropping\n";
-                    gpr::field::deleteRow(
-                        all_obs.E,
-                        (gpr::Index_t)std::distance(allMax.begin(), k));
-                    gpr::field::deleteRow(
-                        all_obs.R,
-                        (gpr::Index_t)std::distance(allMax.begin(), k));
-                    gpr::field::deleteRow(
-                        all_obs.G,
-                        (gpr::Index_t)std::distance(allMax.begin(), k));
-                    markObservedDataChanged();
-                    allMax.erase(k);
-                } else {
-                    log_man << all_obs.G.row(i).cwiseAbs().maxCoeff() << " for "
-                            << i << " is good; keeping\n";
-                    log_man << "Size is now " << all_obs.E.size() << "\n";
-                }
-            }
-        }
-    }
-}
-
 void AtomicDimer::callGeneralPotentialFromEON(
     const gpr::vector3_reg (&cell_dimensions)[3], gpr::Observation& mid_point,
     pot::PotentialWrapper& potential)
@@ -2416,8 +2354,6 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
 
     for (outer_iter = 0; outer_iter < max_iter_new_pairs.outer; ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
-
-        pruneObservedData();
 
         const bool reinitialize_hyperparameters =
             outer_iter < num_bigiter_initparam ||
