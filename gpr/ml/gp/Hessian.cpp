@@ -81,7 +81,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     const bool use_hssvd_curvature =
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        hssvd_objective_basis_valid_ &&
+        hssvdObjectiveStampMatches() &&
         hssvd_objective_alpha_.size() == y.size() &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
@@ -197,7 +197,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     if (!is_decomposed_succesfully) return false;
     auto hssvd_curvature_ready = [&]() {
         return use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-               hssvd_objective_basis_valid_ &&
+               hssvdObjectiveStampMatches() &&
                // The Cholesky-trace SCG objective state caches a factor and an
                // alpha tied to the last line-search theta; rebuild a clean
                // self-contained Q-form objective for the exact-Hessian probes
@@ -254,6 +254,7 @@ bool GaussianProcessRegression::assembleExactHessian(
                 hssvd_objective_basis_valid_ =
                     hssvd_objective_alpha_.size() == y.size() &&
                     hssvd_objective_alpha_.allFinite();
+                stampHssvdObjective();
                 return hssvd_curvature_ready();
             };
 
