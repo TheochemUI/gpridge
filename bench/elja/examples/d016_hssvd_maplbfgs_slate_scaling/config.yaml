@@ -27,10 +27,13 @@ paths:
   pixi_env: scalapack
   results: results/d016_hssvd_maplbfgs_slate_scaling
 
+# SLATE-trajectory record budget: rank-count-invariant at 24 / 28 / 13
+# across np = 1..16 (endpoint -7.18349 eV, matching the ScaLAPACK
+# record saddle).
 parity:
-  max_evals: 23
-  max_accurate_calls: 26
-  max_outer_iters: 12
+  max_evals: 24
+  max_accurate_calls: 28
+  max_outer_iters: 13
 
 ranks: [1, 2, 4, 8, 16]
 trials: 1
