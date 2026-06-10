@@ -159,7 +159,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 
 | Option                       | Default | Effect                                                          |
 |------------------------------+---------+-----------------------------------------------------------------|
-| =linalg_backend=             | eigen   | =eigen= / =scalapack= / =cusolver= / =kokkos= / =stdpar=. Distributed runs need =scalapack=. |
+| =linalg_backend=             | eigen   | =eigen= / =scalapack= / =slate= / =cusolver= / =kokkos= / =stdpar=. Distributed runs need =scalapack= or =slate=. |
 | =deterministic_reductions=   | true    | =true= forces Gather + long-double + Bcast for every cross-rank sum (bit-identical at any rank count). =false= falls back to =MPI_Allreduce=, faster but lets reduction-order drift produce the super-linear convergence reported in the paper. |
 | =use_openmp=                 | false   | Thread-level parallelism in distance and covariance loops.       |
 | =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with =scalapack=. |
@@ -261,8 +261,9 @@ reference host:
 - Distributed rank-block Cholesky append (=logRankBlockCholesky=true=): fires once per
   outer iteration; the inner self-consistent hyperparameter sweep
   invalidates the cache 5-7 times per outer iter, so per-saddle wall
-  reduction is <1%. The append is most useful with =--hyperparameter-mode
-  fixed=.
+  reduction is <1%. The append is most useful in fixed-hyperparameter
+  regimes (for example the IMSPE fixed-theta refresh path), where the
+  inner sweep does not invalidate the factor.
 - Geometry-handle for inner hyperparameter sweep: the
   =assembleMatrixOfRepetitiveCoordinates= layout makes the per-pairtype
   distance tensor identical across all 946 derivative-dim blocks. The K

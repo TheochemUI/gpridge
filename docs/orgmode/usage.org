@@ -23,7 +23,7 @@ atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
 atoms.calc = EMT()
 
 gp = GaussianProcess(
-    uncertainty="laplace",     # "map", "laplace", "bma", "eb", or "svgd"
+    uncertainty="laplace",     # "map", "laplace", "laplace-slice", "bma", "eb", or "svgd"
     psis=True,                 # PSIS correction inside the Laplace-slice path
     psis_deterministic=True,   # reproducible axial-grid PSIS sampler
     use_delta=True,            # analytical INLA-Delta variance
