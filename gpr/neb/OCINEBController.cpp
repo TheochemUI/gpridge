@@ -773,13 +773,21 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int bursts_fired = 0;
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
+    // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
+    // chain re-alignment): it runs first, then the MMF controller sees
+    // the updated path.
+    auto caller_hook = neb_config.outer_iter_hook;
     neb_cfg_with_hook.outer_iter_hook = [controller, &oracle, &neb_config,
-                                         &total_oracle_calls, &bursts_fired](
+                                         &total_oracle_calls, &bursts_fired,
+                                         caller_hook](
                                             NEBPath& path, int ci_image_idx,
-                                            int /*outer_iter*/,
+                                            int outer_iter,
                                             ActiveLearningSession& sess,
                                             bool& converged,
                                             bool trap_detected) {
+        if (caller_hook)
+            caller_hook(path, ci_image_idx, outer_iter, sess, converged,
+                        trap_detected);
         path.computeNEBForces();
         const double conv_force = path.nebForce(ci_image_idx).norm();
 

@@ -25,6 +25,8 @@
 #include <vector>
 
 #include "gpr/Enums.h"
+#include "gpr/auxiliary/ChainRealign.h"
+#include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
@@ -127,6 +129,16 @@ struct CliArgs {
     double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
     bool mmf_keep_improving = true;     // --mmf-keep-improving (keep
                                         // partial burst when force drops)
+    bool endpoint_assign = true;        // --endpoint-assign (IRA match of
+                                        // product onto the reactant frame
+                                        // before any interpolation)
+    double endpoint_assign_kmax = 1.8;  // --endpoint-assign-kmax
+                                        // (libira_match km_factor)
+    bool midrun_realign = false;        // --midrun-realign (IRA-align
+                                        // each image onto its
+                                        // predecessor at the reparam
+                                        // cadence; GP-transparent, see
+                                        // gpr/auxiliary/ChainRealign.h)
     bool use_idpp = true;               // --idpp
     bool use_sidpp = false;             // --sidpp (sequential IDPP)
     double sidpp_alpha = 0.33;          // --sidpp-alpha
@@ -309,6 +321,12 @@ CliArgs parseCli(int argc, char** argv)
             a.mmf_perturb = std::atof(next("--mmf-perturb"));
         else if (std::strcmp(argv[i], "--mmf-keep-improving") == 0)
             a.mmf_keep_improving = bopt(next("--mmf-keep-improving"));
+        else if (std::strcmp(argv[i], "--endpoint-assign") == 0)
+            a.endpoint_assign = bopt(next("--endpoint-assign"));
+        else if (std::strcmp(argv[i], "--endpoint-assign-kmax") == 0)
+            a.endpoint_assign_kmax = std::atof(next("--endpoint-assign-kmax"));
+        else if (std::strcmp(argv[i], "--midrun-realign") == 0)
+            a.midrun_realign = bopt(next("--midrun-realign"));
         else if (std::strcmp(argv[i], "--idpp") == 0)
             a.use_idpp = bopt(next("--idpp"));
         else if (std::strcmp(argv[i], "--sidpp") == 0)
@@ -456,9 +474,14 @@ CliArgs parseCli(int argc, char** argv)
 // ---- .con loader -----------------------------------------------------
 
 struct LoadedFrame {
-    Eigen::VectorXd positions;        // flat 3*N
-    std::vector<int> atomic_numbers;  // length N
-    std::array<double, 9> box{};      // row-major 3x3
+    Eigen::VectorXd positions;          // flat 3*N
+    std::vector<int> atomic_numbers;    // length N
+    std::vector<uint64_t> atom_ids;     // readcon spec-v2 column 5: the
+                                        // original atom index of each
+                                        // slot; follows the atom through
+                                        // every permutation we apply
+    bool any_fixed = false;             // frame carries fixed atoms
+    std::array<double, 9> box{};        // row-major 3x3
 };
 
 #ifdef USE_READCON
@@ -495,14 +518,34 @@ LoadedFrame loadCon(const char* path)
         out.atomic_numbers[static_cast<size_t>(i)] =
             static_cast<int>(atoms_config.atomicNrs(0, i));
 
-    // CFrame.cell is the orthogonal-cell diagonal in Angstrom; angles
-    // are degrees (assumed 90 for the dimer + NEB prep paths). Fall back
+    out.atom_ids.resize(static_cast<size_t>(n_atoms));
+    for (Eigen::Index i = 0; i < n_atoms; ++i) {
+        const auto& atom = cf->atoms[static_cast<size_t>(i)];
+        out.atom_ids[static_cast<size_t>(i)] = atom.atom_id;
+        if (atom.is_fixed) out.any_fixed = true;
+    }
+
+    // CFrame.cell carries the .con lengths in Angstrom and CFrame.angles
+    // the alpha/beta/gamma in degrees. Exactly-90-degree cells keep the
+    // bit-exact diagonal box; anything else expands to the full
+    // triclinic 3x3 (row-major lattice vectors) so the oracle sees the
+    // declared cell instead of a silently orthogonalized one. Fall back
     // to the 25 A^3 box (Hermes ZBL eOn gh-188 workaround) when the .con
     // omits the cell.
     bool got_cell =
         (cf->cell[0] > 0.0) && (cf->cell[1] > 0.0) && (cf->cell[2] > 0.0);
-    for (int d = 0; d < 3; ++d) {
-        out.box[3 * d + d] = got_cell ? cf->cell[d] : 25.0;
+    const bool orthogonal = (cf->angles[0] == 90.0) &&
+                            (cf->angles[1] == 90.0) &&
+                            (cf->angles[2] == 90.0);
+    if (got_cell && !orthogonal) {
+        out.box = gpr::io::cellMatrixFromLengthsAndAngles(
+            {cf->cell[0], cf->cell[1], cf->cell[2]},
+            {cf->angles[0], cf->angles[1], cf->angles[2]});
+    }
+    else {
+        for (int d = 0; d < 3; ++d) {
+            out.box[3 * d + d] = got_cell ? cf->cell[d] : 25.0;
+        }
     }
 
     readcon::free_c_frame(cf);
@@ -760,7 +803,8 @@ constexpr const char* kElementSymbols[] = {
 // readcon consumers (the bench aggregation, chemparseplot) recover the
 // band profile without touching the HDF5.
 void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
-                  const char* reactant_path)
+                  const char* reactant_path,
+                  const std::vector<std::vector<uint64_t>>& image_ids)
 {
     if (!result.path || path == nullptr) return;
 
@@ -813,15 +857,26 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
             ok = false;
             break;
         }
+        // Tracked spec-v2 atom ids: image_ids carries the original
+        // per-atom identity through the endpoint assignment and any
+        // mid-run realignment, so the written file restores the
+        // user's original ordering/identity exactly. Falls back to
+        // the template's ids when no tracked row exists.
+        const std::vector<uint64_t>* ids_row =
+            (static_cast<int>(image_ids.size()) == n_images &&
+             image_ids[static_cast<size_t>(i)].size() == n_atoms)
+                ? &image_ids[static_cast<size_t>(i)]
+                : nullptr;
         for (std::size_t a = 0; a < n_atoms && ok; ++a) {
             const auto& atom = tmpl->atoms[a];
             const auto z = atom.atomic_number;
             const char* symbol =
                 (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
+            const uint64_t atom_id = ids_row ? (*ids_row)[a] : atom.atom_id;
             if (readcon::rkr_frame_add_atom(
                     builder, symbol, im.positions[3 * a],
                     im.positions[3 * a + 1], im.positions[3 * a + 2],
-                    atom.is_fixed, atom.atom_id, atom.mass) != 0) {
+                    atom.is_fixed, atom_id, atom.mass) != 0) {
                 ok = false;
             }
         }
@@ -869,6 +924,76 @@ int main(int argc, char** argv)
                   << reactant.positions.size() / 3 << " vs "
                   << product.positions.size() / 3 << ")\n";
         return 1;
+    }
+
+    int log_rank = 0;
+#ifdef GPR_LINALG_SCALAPACK
+    {
+        int mpi_up = 0;
+        MPI_Initialized(&mpi_up);
+        if (mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
+    }
+#endif
+
+    // Endpoint pre-assignment (default ON): an IRA shape match maps the
+    // product onto the reactant frame (permutation + rotation +
+    // translation) before any interpolation, so a product .con with a
+    // different atom ordering or a rotated / translated frame still
+    // yields a physical initial chain. Consistently ordered endpoints
+    // produce the identity assignment and pass through bit-equal.
+    if (cli.endpoint_assign) {
+        const auto assign = gpr::aux::alignProductToReactant(
+            reactant.positions, product.positions, reactant.atomic_numbers,
+            product.atomic_numbers, cli.endpoint_assign_kmax);
+        if (!assign.available) {
+            if (log_rank == 0)
+                std::cerr << "endpoint-assign: built without IRA "
+                             "(-Dwith_ira=true); skipping endpoint "
+                             "assignment\n";
+        }
+        else if (!assign.applied) {
+            if (log_rank == 0)
+                std::cerr << "endpoint-assign: IRA match failed (error="
+                          << assign.error
+                          << "); continuing with the endpoints as given\n";
+        }
+        else if (assign.identity) {
+            if (log_rank == 0)
+                std::cout << "Endpoint assignment: identity (endpoints "
+                             "consistently ordered; no-op)\n";
+        }
+        else if (reactant.any_fixed || product.any_fixed) {
+            // A non-identity rigid motion would move fixed atoms, which
+            // the .con declared immobile. Refuse rather than silently
+            // break the constraint.
+            if (log_rank == 0)
+                std::cerr << "endpoint-assign: non-identity IRA match on a "
+                             "frame with fixed atoms; refusing to move "
+                             "fixed atoms, continuing with the endpoints "
+                             "as given\n";
+        }
+        else {
+            product.positions = assign.aligned;
+            // The aligned product is in reactant atom order now; the
+            // spec-v2 atom ids follow their atoms through the
+            // permutation so write-out can restore the original
+            // identities.
+            product.atomic_numbers = reactant.atomic_numbers;
+            std::vector<uint64_t> permuted_ids(product.atom_ids.size());
+            for (size_t i = 0; i < assign.permutation.size(); ++i)
+                permuted_ids[i] = product.atom_ids[static_cast<size_t>(
+                    assign.permutation[i])];
+            product.atom_ids = std::move(permuted_ids);
+            int n_permuted = 0;
+            for (size_t i = 0; i < assign.permutation.size(); ++i)
+                if (assign.permutation[i] != static_cast<int>(i)) ++n_permuted;
+            if (log_rank == 0)
+                std::cout << "Endpoint assignment: product mapped onto the "
+                             "reactant frame ("
+                          << n_permuted << "/" << assign.permutation.size()
+                          << " atoms re-indexed, Hausdorff distance "
+                          << assign.hausdorff << " A)\n";
+        }
     }
 
     int oracle_calls = 0;
@@ -1003,6 +1128,61 @@ int main(int argc, char** argv)
                         cli.scalapack_block_size, cli.scalapack_nprow);
     }
 
+    // Per-image atom-id tracking (readcon spec-v2 column 5). Every
+    // image starts in reactant slot order (the interpolation runs
+    // between the assigned endpoints); the product row carries its own
+    // ids as permuted by the endpoint assignment. Mid-run realignment
+    // permutes rows alongside the atoms it moves.
+    auto image_ids = std::make_shared<std::vector<std::vector<uint64_t>>>();
+    auto ensure_image_ids = [image_ids, &reactant, &product](int n) {
+        if (static_cast<int>(image_ids->size()) == n) return;
+        image_ids->assign(static_cast<size_t>(n), reactant.atom_ids);
+        if (n > 0) image_ids->back() = product.atom_ids;
+    };
+
+    // Mid-run chain re-alignment (--midrun-realign, default off):
+    // IRA-align each interior image onto its predecessor at the
+    // reparametrization cadence (every reparam_period outers; period 1
+    // when periodic reparametrization is disabled), installed on the
+    // per-outer-iteration hook GPNEB exposes (the same extension point
+    // the OCINEB MMF controller chains onto, which fires once the
+    // climbing image is active -- exactly the regime where large CI
+    // moves and MMF bursts can introduce rigid drift). Uniform cadence,
+    // no conditional triggers; the identity gate inside IRAAlign makes
+    // a drift-free sweep a bit-equal no-op. GP-transparent by
+    // construction: see gpr/auxiliary/ChainRealign.h for the
+    // invariance argument.
+    bool midrun_realign = cli.midrun_realign;
+    if (midrun_realign && (reactant.any_fixed || product.any_fixed)) {
+        if (log_rank == 0)
+            std::cerr << "midrun-realign: frame has fixed atoms; rigid "
+                         "re-alignment would move them, disabled\n";
+        midrun_realign = false;
+    }
+    if (midrun_realign) {
+        const int realign_period =
+            config.reparam_period > 0 ? config.reparam_period : 1;
+        const double kmax = cli.endpoint_assign_kmax;
+        const std::vector<int> atom_z = reactant.atomic_numbers;
+        config.outer_iter_hook =
+            [ensure_image_ids, image_ids, atom_z, realign_period, kmax,
+             log_rank](gpr::neb::NEBPath& path, int /*ci_image_idx*/,
+                       int outer_iter,
+                       gpr::neb::ActiveLearningSession& /*sess*/,
+                       bool& /*converged*/, bool /*trap_detected*/) {
+                if (outer_iter % realign_period != 0) return;
+                ensure_image_ids(path.numImages());
+                const auto stats = gpr::aux::realignChainToPredecessors(
+                    path, atom_z, image_ids.get(), kmax);
+                if (log_rank == 0 &&
+                    (stats.images_realigned > 0 || stats.images_failed > 0))
+                    std::cout << "Mid-run realign (outer " << outer_iter
+                              << "): " << stats.images_realigned
+                              << " images re-aligned, " << stats.images_failed
+                              << " failed\n";
+            };
+    }
+
     auto t_start = std::chrono::steady_clock::now();
 
     // OCINEB controller: NEB + optional dimer refinement on the
@@ -1118,7 +1298,8 @@ int main(int argc, char** argv)
     if (writer_rank == 0) std::cout << "(WITH_HDF5 not set; no .h5 output)\n";
 #endif
     if (writer_rank == 0 && cli.con_output != nullptr) {
-        writePathCon(cli.con_output, result, cli.reactant_file);
+        if (result.path) ensure_image_ids(result.path->numImages());
+        writePathCon(cli.con_output, result, cli.reactant_file, *image_ids);
         std::cout << "Con path written to: " << cli.con_output << "\n";
     }
 #ifdef GPR_LINALG_SCALAPACK

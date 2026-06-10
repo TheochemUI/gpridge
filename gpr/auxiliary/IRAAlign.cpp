@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "IRAAlign.h"
+
+#include <cmath>
+#include <cstdlib>
+
+#ifdef WITH_IRA
+extern "C" {
+#include "iralib_interf.h"
+}
+#endif
+
+namespace gpr {
+namespace aux {
+
+EndpointAlignResult alignProductToReactant(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions,
+    const std::vector<int>& reactant_types,
+    const std::vector<int>& product_types, double kmax_factor)
+{
+    EndpointAlignResult res;
+#ifdef WITH_IRA
+    res.available = true;
+    const int nat = static_cast<int>(reactant_types.size());
+    if (static_cast<int>(product_types.size()) != nat ||
+        reactant_positions.size() != 3 * nat ||
+        product_positions.size() != 3 * nat || nat == 0) {
+        res.error = -2;  // shape mismatch; not a libira failure
+        return res;
+    }
+
+    // libira takes non-const pointers; work on copies. The flat xyzxyz
+    // layout is the (3, nat) column-major array Fortran expects.
+    std::vector<int> typ1(reactant_types), typ2(product_types);
+    std::vector<double> c1(reactant_positions.data(),
+                           reactant_positions.data() + 3 * nat);
+    std::vector<double> c2(product_positions.data(),
+                           product_positions.data() + 3 * nat);
+
+    // Candidate central atoms: -1 in slot 0 means "use the geometric
+    // center as origin", the equal-atom-count convention eOn's
+    // IRACompare::match uses (indices are F-style otherwise).
+    std::vector<int> cand1(static_cast<size_t>(nat), 0);
+    std::vector<int> cand2(static_cast<size_t>(nat), 0);
+    cand1[0] = -1;
+    cand2[0] = -1;
+
+    std::vector<double> rmat_buf(9, 0.0);
+    std::vector<double> tr_buf(3, 0.0);
+    std::vector<int> perm_buf(static_cast<size_t>(nat), 0);
+    double hd = 0.0;
+    int ierr = 0;
+    double* rmat = rmat_buf.data();
+    double* tr = tr_buf.data();
+    int* perm = perm_buf.data();
+
+    libira_match(nat, typ1.data(), c1.data(), cand1.data(), nat, typ2.data(),
+                 c2.data(), cand2.data(), kmax_factor, &rmat, &tr, &perm, &hd,
+                 &ierr);
+
+    res.error = ierr;
+    if (ierr == 0) {
+        res.hausdorff = hd;
+        res.permutation.assign(perm, perm + nat);
+
+        // Type consistency: the assignment must map like onto like.
+        for (int i = 0; i < nat; ++i) {
+            const int p = res.permutation[static_cast<size_t>(i)];
+            if (p < 0 || p >= nat || typ2[static_cast<size_t>(p)] != typ1[static_cast<size_t>(i)]) {
+                res.error = -3;
+                break;
+            }
+        }
+    }
+
+    if (res.error == 0) {
+        res.applied = true;
+        for (int k = 0; k < 9; ++k)
+            res.rotation[static_cast<size_t>(k)] = rmat[k];
+        for (int d = 0; d < 3; ++d)
+            res.translation[static_cast<size_t>(d)] = tr[d];
+
+        // Identity gate: consistently ordered inputs must pass through
+        // bit-equal, so detect the identity assignment and skip the
+        // floating-point transform entirely. The returned rmat is in C
+        // row-major order (rmat[3*i + j] = R(i, j)) after libira's
+        // final transpose; the SVD rotation carries ~1e-15 noise for
+        // identical structures, hence the 1e-9 gate.
+        bool perm_identity = true;
+        for (int i = 0; i < nat; ++i) {
+            if (res.permutation[static_cast<size_t>(i)] != i) {
+                perm_identity = false;
+                break;
+            }
+        }
+        double dev = 0.0;
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) {
+                const double ident = (i == j) ? 1.0 : 0.0;
+                dev = std::max(dev, std::fabs(rmat[3 * i + j] - ident));
+            }
+            dev = std::max(dev, std::fabs(tr[i]));
+        }
+
+        if (perm_identity && dev < 1e-9) {
+            res.identity = true;
+        }
+        else {
+            // Apply the match exactly as documented by libira_match:
+            //   coords2_new(:, i) = R * coords2(:, perm(i)) + tr
+            res.aligned.resize(3 * nat);
+            for (int i = 0; i < nat; ++i) {
+                const int p = res.permutation[static_cast<size_t>(i)];
+                for (int d = 0; d < 3; ++d) {
+                    res.aligned[3 * i + d] = rmat[3 * d + 0] * c2[3 * p + 0] +
+                                             rmat[3 * d + 1] * c2[3 * p + 1] +
+                                             rmat[3 * d + 2] * c2[3 * p + 2] +
+                                             tr[d];
+                }
+            }
+        }
+    }
+
+    // libira's wrapper fills the caller buffers in place, but guard the
+    // reallocation path the same way eOn does: replacement buffers come
+    // from c_malloc on the Fortran side, so std::free matches.
+    if (rmat != rmat_buf.data()) std::free(rmat);
+    if (tr != tr_buf.data()) std::free(tr);
+    if (perm != perm_buf.data()) std::free(perm);
+#else
+    (void)reactant_positions;
+    (void)product_positions;
+    (void)reactant_types;
+    (void)product_types;
+    (void)kmax_factor;
+    res.error = -1;
+#endif
+    return res;
+}
+
+}  // namespace aux
+}  // namespace gpr
