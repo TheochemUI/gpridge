@@ -527,7 +527,6 @@ private:
                    const std::string& addl_group, const size_t& idx);
 #endif
 
-    void pruneObservedData();
     void markObservedDataChanged() noexcept
     {
         ++all_obs_revision_;
@@ -724,10 +723,8 @@ private:
     /**
      * Parameters for Prune
      */
-    bool use_prune;
     gpr::Index_t start_prune_at;
     gpr::Index_t nprune_vals;
-    double prune_threshold;
 
     /**
      * Object for logging
