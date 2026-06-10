@@ -385,9 +385,16 @@ if get_option('use_hdf5')
     # HighFive: its CMake config hardcoded the HDF5::HDF5 target it was built
     # against, which SONAME-pinned the final binary to whatever HDF5 shipped
     # in that feedstock -- defeating EESSI-module HDF5 at link time.
-    hdf5_dep = dependency('hdf5', language: 'c', required: false)
+    # pkg-config first: it honours the active environment's
+    # PKG_CONFIG_PATH (pixi/conda), so headers and the linked library
+    # come from the same HDF5. The generic detector probes h5cc and
+    # system CMake configs, which can resolve to the distribution's
+    # HDF5 while the compile includes come from the environment --
+    # H5check_version then aborts at runtime on the version mismatch.
+    hdf5_dep = dependency('hdf5', language: 'c', method: 'pkg-config',
+                          required: false)
     if not hdf5_dep.found()
-        hdf5_dep = dependency('hdf5', method: 'pkg-config', required: true)
+        hdf5_dep = dependency('hdf5', language: 'c', required: true)
     endif
     gpr_optim_deps += hdf5_dep
     gpr_optim_sources += files('managers/io/H5Dump.cpp')
