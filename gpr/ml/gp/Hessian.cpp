@@ -460,9 +460,14 @@ bool GaussianProcessRegression::assembleExactHessian(
         }
     }
 
-    // The objective rebuild above may have left the Cholesky-trace flag and a
-    // cached factor; clear them so the subsequent Laplace mean / prediction
-    // path rebuilds its own state from the full data.
+    // The exact-Hessian assembly builds a self-contained objective basis for
+    // its directional probes. Drop it on exit so it is not a cross-call cache:
+    // each Laplace/SVGD fit (which re-runs assembleExactHessian) pays the same
+    // objective build, keeping the per-call SVGD wall flat instead of cheap
+    // after a one-time install. The Laplace predict path has its own posterior
+    // cache (ensureLaplacePosterior) and is unaffected; the MAP path assembles
+    // the Hessian once per fit, so no reuse is lost.
+    hssvd_objective_basis_valid_ = false;
     hssvd_objective_trace_via_cholesky_ = false;
 
     return true;
