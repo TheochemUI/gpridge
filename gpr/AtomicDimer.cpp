@@ -1609,6 +1609,14 @@ void AtomicDimer::pruneObservedData()
             for (gpr::Index_t i = 0; i < all_obs.E.size(); ++i) {
                 allMax[i] = all_obs.G.row(i).cwiseAbs().maxCoeff();
             }
+            // Learning-loop invariant: the newest observation is the
+            // correction the oracle was just paid for; deleting it
+            // before the surrogate ever conditions on it turns the
+            // outer loop into a refutation livelock. Exempt it from
+            // pruning unconditionally.
+            if (!allMax.empty()) {
+                allMax.back() = 0.0;
+            }
             for (gpr::Index_t i = 0; i < nprune_vals; ++i) {
                 auto k = std::max_element(allMax.begin(), allMax.end() - 1);
                 if (all_obs.G
