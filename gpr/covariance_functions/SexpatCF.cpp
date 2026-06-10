@@ -910,10 +910,13 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
     K_truncated =
         (shared_kernel.array().abs() > DBL_EPSILON).select(shared_kernel, 0.0);
 
-    // The scalar-length legacy branch contracts one combined squared-distance
-    // field and returns DK_l = -K * dist_sq. The ARD branch keeps one
-    // pairtype column per length scale and follows the pairtype-vector
-    // convention DK_pt = -K * dist_pt_actual, where dist_pt_actual is negative.
+    // dK/dlog(l) = +K * (r^2 / l^2). shared_distance_neg_per_pt stores
+    // the NEGATION of dist_at_vec's output, and dist_at_vec itself
+    // returns negated squared distances, so the stored field is the
+    // POSITIVE squared distance: the scalar branch contracts it with a
+    // positive sign (the live calculateGradOfCovMatrix isotropic branch
+    // and the energy's Richardson finite difference pin this sign), and
+    // the ARD branch keeps the positive product it already forms.
     if (scalar_length) {
         const double inv_length_sq = std::exp(-2.0 * theta(1));
         FieldMatrixd dist_sq = FieldMatrixd::Zero(rows, cols);
@@ -922,7 +925,7 @@ bool SexpatCF::calculateGradOfCovMatrixFromGeometry(
                 shared_distance_neg_per_pt[static_cast<std::size_t>(pt)];
         }
         DKff[1] =
-            (-K_truncated.array() * inv_length_sq * dist_sq.array()).matrix();
+            (K_truncated.array() * inv_length_sq * dist_sq.array()).matrix();
     } else {
         for (Eigen::Index pt = 0; pt < n_pt; ++pt) {
             const double inv_length_sq = std::exp(-2.0 * theta(1 + pt));
