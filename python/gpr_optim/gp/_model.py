@@ -63,7 +63,7 @@ class GaussianProcess(_CALC_BASE):
     chain : Surrogate, optional
         Layered-chain configuration. Defaults to ``Surrogate.map()``.
         Direct ``uncertainty=`` options cover the common ASE workflow.
-    uncertainty : {"map", "laplace", "bma", "eb", "svgd"}, optional
+    uncertainty : {"map", "laplace", "laplace-slice", "bma", "eb", "svgd"}, optional
         Posterior estimator for user-facing ASE workflows. ``"laplace"``
         selects the production Laplace-slice path.
     use_delta : bool, default False
