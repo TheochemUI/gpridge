@@ -69,9 +69,15 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
     if (first.size() == 0 || second.size() == 0) return false;
 
+    // When the objective drove the trace through the cached Cholesky factor,
+    // the directional curvature uses the same Cholesky path so it is
+    // bit-consistent with the Cholesky reference (and with the gradient). The
+    // orthonormal Q-form curvature applies only when the objective is in its
+    // Q-trace mode (distributed path without a cached dense factor).
     const bool use_hssvd_curvature =
         use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hssvd_objective_basis_valid_ &&
+        !hssvd_objective_trace_via_cholesky_ &&
         hssvd_objective_alpha_.size() == y.size() &&
         hssvd_objective_trace_basis_.rows() == y.size() &&
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
