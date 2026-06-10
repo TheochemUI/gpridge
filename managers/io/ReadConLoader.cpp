@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iostream>
 #include <map>
 #include <stdexcept>
 
@@ -81,12 +82,10 @@ void initializeAtomsConfiguration(
     atoms_config.seedNearestNeighbourFromActive();
 }
 
-void setCellDimensionsFromLengthsAndAngles(
-    const std::array<double, 3>& cell, const std::array<double, 3>& angles,
-    gpr::InputParameters& parameters)
+std::array<double, 9> cellMatrixFromLengthsAndAngles(
+    const std::array<double, 3>& cell, const std::array<double, 3>& angles)
 {
-    std::fill(std::begin(parameters.cell_dimensions.value),
-              std::end(parameters.cell_dimensions.value), 0.0);
+    std::array<double, 9> m{};
 
     const double alpha = angles[0] * M_PI / 180.0;
     const double beta = angles[1] * M_PI / 180.0;
@@ -97,27 +96,34 @@ void setCellDimensionsFromLengthsAndAngles(
     const double cos_gamma = std::cos(gamma);
     const double sin_gamma = std::sin(gamma);
 
-    parameters.cell_dimensions.value[0] = cell[0];
+    m[0] = cell[0];
 
-    parameters.cell_dimensions.value[3] = cell[1] * cos_gamma;
-    parameters.cell_dimensions.value[4] = cell[1] * sin_gamma;
+    m[3] = cell[1] * cos_gamma;
+    m[4] = cell[1] * sin_gamma;
 
-    parameters.cell_dimensions.value[6] = cell[2] * cos_beta;
+    m[6] = cell[2] * cos_beta;
 
     if (std::abs(sin_gamma) < 1e-12) {
-        parameters.cell_dimensions.value[7] = 0.0;
-        parameters.cell_dimensions.value[8] = cell[2] * sin(beta);
-        return;
+        m[7] = 0.0;
+        m[8] = cell[2] * sin(beta);
+        return m;
     }
 
-    parameters.cell_dimensions.value[7] =
-        cell[2] * (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
+    m[7] = cell[2] * (cos_alpha - cos_beta * cos_gamma) / sin_gamma;
 
-    const double cz_sq =
-        cell[2] * cell[2] -
-        parameters.cell_dimensions.value[6] * parameters.cell_dimensions.value[6] -
-        parameters.cell_dimensions.value[7] * parameters.cell_dimensions.value[7];
-    parameters.cell_dimensions.value[8] = std::sqrt(std::max(0.0, cz_sq));
+    const double cz_sq = cell[2] * cell[2] - m[6] * m[6] - m[7] * m[7];
+    m[8] = std::sqrt(std::max(0.0, cz_sq));
+    return m;
+}
+
+void setCellDimensionsFromLengthsAndAngles(
+    const std::array<double, 3>& cell, const std::array<double, 3>& angles,
+    gpr::InputParameters& parameters)
+{
+    const std::array<double, 9> m =
+        cellMatrixFromLengthsAndAngles(cell, angles);
+    std::copy(m.begin(), m.end(),
+              std::begin(parameters.cell_dimensions.value));
 }
 
 #ifdef USE_READCON
@@ -147,18 +153,40 @@ void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,
         }
     }
 
+    int n_partially_fixed = 0;
     for (int i = 0; i < n_atoms; ++i) {
         atoms_config.positions(0, 3 * i) = frame.atoms[i].x;
         atoms_config.positions(0, 3 * i + 1) = frame.atoms[i].y;
         atoms_config.positions(0, 3 * i + 2) = frame.atoms[i].z;
+        // CAtom.is_fixed is true when ANY axis is fixed; gpr's
+        // is_frozen is all-or-nothing, so a partially fixed atom
+        // becomes fully frozen here. Count and warn below rather than
+        // silently over-constraining.
         atoms_config.is_frozen(0, i) =
             frame.atoms[i].is_fixed ? FROZEN_ATOM : MOVING_ATOM;
+        if (frame.atoms[i].is_fixed &&
+            !(frame.atoms[i].fixed_x && frame.atoms[i].fixed_y &&
+              frame.atoms[i].fixed_z))
+            ++n_partially_fixed;
         atoms_config.id(0, i) =
             static_cast<gpr::Index_t>(frame.atoms[i].atom_id);
         atoms_config.atomicNrs(0, i) =
             static_cast<gpr::Index_t>(frame.atoms[i].atomic_number);
         atoms_config.type(0, i) = z_to_type.at(frame.atoms[i].atomic_number);
     }
+    if (n_partially_fixed > 0)
+        std::cerr << "ReadConLoader: " << n_partially_fixed
+                  << " atom(s) carry per-axis fixed flags; gpr supports "
+                     "only fully frozen atoms and treats them as frozen "
+                     "on all axes\n";
+    if (frame.has_velocities)
+        std::cerr << "ReadConLoader: frame declares a velocities section; "
+                     "the GP drivers are static (dimer / NEB) and the "
+                     "velocity data is not used\n";
+    if (frame.has_forces)
+        std::cerr << "ReadConLoader: frame declares a forces section; the "
+                     "stored forces are not used (the oracle re-evaluates "
+                     "every geometry)\n";
 
     R_init = atoms_config.positions;
     setCellDimensionsFromLengthsAndAngles(
