@@ -2,3 +2,8 @@
 url = https://github.com/lode-org/readcon-core.git
 revision = head
 depth = 1
+# Routes the rkr_frame_new prebox1 JSON line into builder metadata so the
+# writer round-trips per-frame energy / neb_band / neb_bead instead of
+# silently regenerating line 2 from empty metadata. Applied in-tree as
+# well; this diff covers fresh wrap checkouts.
+diff_files = readcon-core/prebox1-json-metadata.patch
