@@ -225,7 +225,11 @@ typedef struct {
     int divisor_T_dimer_gp;    /**< Adaptive GP threshold divisor (0=off). Default: 0 */
 
     /* Pruning */
-    int use_prune;             /**< 0=off, 1=on. Default: 0 */
+    int use_prune;             /**< Deprecated: the observation-pruning
+                                    policy was removed (it discarded the
+                                    newest oracle corrections on high-force
+                                    landscapes); the field is accepted and
+                                    ignored. */
     int start_prune_at;        /**< Begin pruning after N obs. Default: 10 */
     int nprune_vals;           /**< Number to prune per round. Default: 3 */
     double prune_threshold;    /**< Prune if weight below this. Default: 0.5 */
