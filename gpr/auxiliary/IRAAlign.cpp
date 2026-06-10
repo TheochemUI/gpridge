@@ -4,6 +4,7 @@
 
 #include "IRAAlign.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 
@@ -60,6 +61,28 @@ EndpointAlignResult alignProductToReactant(
     libira_match(nat, typ1.data(), c1.data(), cand1.data(), nat, typ2.data(),
                  c2.data(), cand2.data(), kmax_factor, &rmat, &tr, &perm, &hd,
                  &ierr);
+    res.method = "ira_match";
+
+    if (ierr != 0) {
+        // Collinear structures (no IRA rotation basis) land here.
+        // CShDA on geometric-center-recentered coordinates + a
+        // single-shot SVD resolves permutation + translation for
+        // endpoints that already share a rotational frame.
+        std::vector<double> dists_buf(static_cast<size_t>(nat), 0.0);
+        double* dists = dists_buf.data();
+        int svd_err = 0;
+        libira_cshda_svd(nat, typ1.data(), c1.data(), nat, typ2.data(),
+                         c2.data(), /*dthr=*/999.9, /*recenter=*/1, &perm,
+                         &dists, &rmat, &tr, &svd_err);
+        if (svd_err == 0) {
+            ierr = 0;
+            hd = 0.0;
+            for (int i = 0; i < nat; ++i)
+                hd = std::max(hd, dists[i]);
+            res.method = "cshda_svd";
+        }
+        if (dists != dists_buf.data()) std::free(dists);
+    }
 
     res.error = ierr;
     if (ierr == 0) {
