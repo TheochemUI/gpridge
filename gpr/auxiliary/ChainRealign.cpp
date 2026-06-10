@@ -4,6 +4,7 @@
 
 #include "ChainRealign.h"
 
+#include "../neb/NEBPath.h"
 #include "IRAAlign.h"
 
 namespace gpr {

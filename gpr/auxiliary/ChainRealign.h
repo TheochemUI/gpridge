@@ -25,9 +25,11 @@
 #include <cstdint>
 #include <vector>
 
-#include "../neb/NEBPath.h"
-
 namespace gpr {
+namespace neb {
+class NEBPath;
+}  // namespace neb
+
 namespace aux {
 
 struct ChainRealignStats {
