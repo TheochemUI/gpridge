@@ -440,56 +440,69 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             jitter_sigma2;
         if (total_sigma2 > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
-            EigenMatrix signal_cov =
-                0.5 * (C + C.transpose().eval());
-            signal_cov.diagonal().array() -= total_sigma2;
-            signal_cov = 0.5 * (signal_cov + signal_cov.transpose().eval());
 
             StableBasisND objective_basis;
             const char* hssvd_objective_driver = "eigen";
-            constexpr double objective_sv_rtol = 0.0;
-            const double objective_sv_abs_tol =
-                std::sqrt(std::numeric_limits<double>::epsilon() *
-                          total_sigma2);
-            constexpr double objective_chop_tol = 0.0;
-            // The objective contracts K + sigma^2 I from the signal-kernel
-            // eigensystem K = Q diag(lambda) Q^T. The inverse/logdet
-            // identities in scripts/derive_hssvd_signal_map_objective.py
-            // keep Q orthonormal while the nugget is applied analytically.
+            // The objective keeps the orthonormal eigensystem C = Q diag(mu) Q^T
+            // (mu_i = lambda_i + sigma2) for the gradient trace contraction
+            // tr((K+sigma2 I)^{-1} dK), which the Q-form evaluates in O(N^2 r)
+            // without forming the dense inverse. factorizeNoisyKernel retains
+            // the full noisy spectrum mu_i so shrink_i = 1 - sigma2/mu_i is
+            // cancellation-free. The scalar marginal-likelihood (logdet, the
+            // quadratic, and alpha) is computed below from the SPD Cholesky
+            // factor of the SAME C: at finite precision the eigen-contraction
+            // and the triangular-solve reduction of an ill-conditioned C
+            // diverge by O(cond * eps), so the energy/alpha must come from the
+            // Cholesky reduction to stay bit-consistent with the Cholesky
+            // backend (the marginal-likelihood reference). Both factorizations
+            // run every evaluation -- this is a uniform path, not a fallback.
             if (hssvd_dual_lapack_rrr_ &&
-                objective_basis.factorizeKernelLapackRrr(
-                    signal_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol, /*allow_value_range=*/true)) {
-                hssvd_objective_driver =
-                    objective_basis.usedLapackRrrValueRange()
-                        ? "lapack_rrr_range"
-                        : "lapack_rrr";
+                objective_basis.factorizeNoisyKernelLapackRrr(C,
+                                                              total_sigma2)) {
+                hssvd_objective_driver = "lapack_rrr";
             } else {
-                objective_basis.factorizeKernel(
-                    signal_cov, objective_sv_rtol, objective_sv_abs_tol,
-                    objective_chop_tol);
+                objective_basis.factorizeNoisyKernel(C, total_sigma2);
             }
+            // SPD Cholesky of the same C drives the scalar objective + alpha.
+            // Eigen LLT on a rank-local copy: this is a small per-rank
+            // reduction for the marginal-likelihood scalar, never the
+            // distributed training factor (no ScalapackState side effects).
+            Eigen::LLT<EigenMatrix> llt_obj;
+            bool chol_ok = false;
             if (objective_basis.numObs() == y.size()) {
+                llt_obj.compute(0.5 * (C + C.transpose().eval()));
+                chol_ok = llt_obj.info() == Eigen::Success;
+            }
+            if (chol_ok) {
                 const EigenMatrix& Q = objective_basis.leftSingularVectors();
-                const Eigen::ArrayXd lambda =
-                    objective_basis.singularValues().array().square();
+                // shrink_i = lambda_i/(lambda_i+sigma2) = 1 - sigma2/mu_i,
+                // computed from mu_i directly (no cancellation).
+                const Eigen::ArrayXd mu =
+                    objective_basis.noisyEigenvalues().array();
                 const Eigen::VectorXd shrink =
-                    (lambda / (lambda + total_sigma2)).matrix();
+                    (1.0 - total_sigma2 / mu).matrix();
                 const bool permuted_factor_layout =
                     hasTrainingPermutation() &&
                     static_cast<Eigen::Index>(
                         training_permutation_.perm.size()) == y.size();
                 const Eigen::VectorXd y_factor =
                     permuted_factor_layout ? permuteTrainingVector(y) : y;
-                const StableBasisPosteriorWeights weights =
-                    objective_basis.noisyPosteriorWeights(y_factor,
-                                                          total_sigma2);
+                // alpha = C^{-1} y and the quadratic ||L^{-1} y||^2 from the
+                // Cholesky reduction (matches the Cholesky-backend objective,
+                // mirroring evaluateEnergyAndGradientLocal's reduction order).
+                const auto L_lower =
+                    llt_obj.matrixLLT().triangularView<Eigen::Lower>();
+                const Eigen::VectorXd b_obj = L_lower.solve(y_factor);
+                const Eigen::VectorXd alpha_factor =
+                    L_lower.adjoint().solve(b_obj);
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
-                        ? gpr::unpermuteVector(weights.alpha,
+                        ? gpr::unpermuteVector(alpha_factor,
                                                training_permutation_)
-                        : weights.alpha;
-                const double logdet = objective_basis.logDetNoisy(total_sigma2);
+                        : alpha_factor;
+                const double quad = b_obj.dot(b_obj);
+                const double logdet =
+                    2.0 * llt_obj.matrixLLT().diagonal().array().log().sum();
                 if (alpha.size() == y.size() && std::isfinite(logdet) &&
                     alpha.allFinite()) {
                     const EigenMatrix Qshrink = Q * shrink.asDiagonal();
@@ -521,7 +534,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     const double edata =
                         0.5 * static_cast<double>(n) *
                             std::log(2.0 * M_PI) +
-                        0.5 * logdet + 0.5 * y_factor.dot(weights.alpha);
+                        0.5 * logdet + 0.5 * quad;
                     double eprior = 0.0;
                     if (const_cov_fun) {
                         eprior -= const_cov_fun->calculateLogPrior();

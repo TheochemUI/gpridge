@@ -189,6 +189,23 @@ public:
                                   double sv_abs_tol = 0.0,
                                   double sv_chop_tol = 0.0,
                                   bool allow_value_range = false);
+    // Objective factorization from the ALREADY-noisy kernel C = K + sigma2 I.
+    // Eigendecomposes C directly and retains the full noisy spectrum
+    // mu_i = eig(C)_i (>= sigma2 for a PSD signal kernel). The signal singular
+    // values Sr_(i) = sqrt(max(0, mu_i - sigma2)) and Psi columns are stored
+    // for the shrink/predict paths, but logDetNoisy / noisyPosteriorWeights /
+    // solveNoisy use mu_i directly so the marginal-likelihood logdet and
+    // quadratic form never form the cancelling difference mu_i - sigma2. This
+    // is the precision-preserving path the hyperparameter objective needs to
+    // match the Cholesky reference on ill-conditioned (near-duplicate) C.
+    // No mode is dropped: the full orthonormal eigenbasis of C is retained, so
+    // the quadratic form and logdet are exact eigen-contractions.
+    void factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
+                              double sigma2);
+    // LAPACK RRR variant of factorizeNoisyKernel; returns false when the
+    // runtime symbol is unavailable so callers keep the Eigen fallback.
+    bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
+                                       double sigma2);
     // Randomized Rayleigh-Ritz dual-kernel factorization for PSD K
     // (Halko-Martinsson-Tropp randomized range finding, doi:10.1137/090771806):
     // draw an observation-space range Q, diagonalize T=Q^T K Q, and lift the
@@ -403,6 +420,16 @@ public:
     {
         return Sr_;
     }
+    // Noisy eigenvalues mu_i = eig(K + sigma2 I) when factorized via
+    // factorizeNoisyKernel; empty otherwise. Aligned with Psi_ columns / Sr_.
+    const Eigen::VectorXd& noisyEigenvalues() const
+    {
+        return noisy_eigvals_;
+    }
+    bool hasNoisyEigenvalues() const
+    {
+        return noisy_eigvals_.size() == Sr_.size() && noisy_eigvals_.size() > 0;
+    }
     // Reorder observation rows after an algebraic update. source_for_target[i]
     // gives the source row copied into target row i.
     bool permuteObservationRows(const Eigen::VectorXi& source_for_target);
@@ -472,6 +499,11 @@ private:
     Eigen::MatrixXd W_;         // V S^{-1}, N x rank
     Eigen::MatrixXd Psi_;       // A_full W, nobs x rank (= U[:, kept])
     Eigen::VectorXd Sr_;  // retained singular values of A_full, length rank
+    // Noisy eigenvalues mu_i = eig(K + sigma2 I), populated only by
+    // factorizeNoisyKernel. When set, logDetNoisy / noisyPosteriorWeights /
+    // solveNoisy contract with mu_i directly (no sigma2 re-addition), avoiding
+    // the cancelling subtraction mu_i - sigma2 in the objective.
+    Eigen::VectorXd noisy_eigvals_;
     Eigen::MatrixXd A_train_;  // training design A_full, nobs x N (for k*)
     Eigen::Index affine_full_dim_ = 0;
     double overall_scale_ = 1.0;
