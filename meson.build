@@ -610,7 +610,9 @@ if get_option('with_tests')
         'gpr_ira_align',
         files('gpr/auxiliary/IRAAlign.cpp', 'gpr/auxiliary/ChainRealign.cpp'),
         include_directories: gpr_optim_incdirs,
-        dependencies: [eigen_dep] + ira_align_deps,
+        # ChainRealign.cpp pulls NEBPath.h, whose include chain needs the
+        # same compile flags (MPI headers etc.) as the main library.
+        dependencies: gpr_optim_deps + ira_align_deps,
         cpp_args: ira_align_args,
         install: false,
     )
