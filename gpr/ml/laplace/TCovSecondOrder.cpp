@@ -343,8 +343,8 @@ bool TCovSecondOrder::compute(const GaussianProcessRegression& gpr,
         }
     }
 
-    // Keep the legacy partial-scope beta_ for any callers still reading
-    // it; populate beta_[0..n_ls] as (0, d) pairs to match the old API.
+    // Keep the partial-scope beta_ for callers that read it; populate
+    // beta_[0..n_ls] as (0, d) pairs per its API contract.
     beta_.clear();
     beta_.reserve(p_eff);
     for (std::size_t d = 0; d < p_eff; ++d) {

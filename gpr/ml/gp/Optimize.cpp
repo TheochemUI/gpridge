@@ -338,8 +338,7 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // to O(D_rff D), constant in N. Skipped when D_rff <= 0
     // (default; bit-identical to main). The LaplacePosteriorStamp
     // policy invalidates the slice/PSIS cache on the same boundary
-    // so RFF stays in sync with the variance arm. Vault note
-    // RFF_LayeredPredict_2026_05.org.
+    // so RFF stays in sync with the variance arm.
     if (rff_features_requested_ > 0 && is_decomposed_succesfully &&
         observation.E.size() > 0) {
         // Overdetermined-BLR guard: the RFF design matrix has

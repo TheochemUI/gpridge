@@ -46,8 +46,7 @@ bool GaussianProcessRegression::ensureSliceLaplacePosterior()
     // Same cache, same downstream predict, different sampler. The
     // PSIS path produces the same SliceLaplaceState shape (theta /
     // alpha / L per sample) plus the per-sample importance weights
-    // and the Pareto k_hat diagnostic. Vault note
-    // PSIS_Laplace_Design_2026_05.org.
+    // and the Pareto k_hat diagnostic.
     if (use_psis_laplace_) return ensurePsisLaplacePosterior();
 
     // Reuse the LAPLACE-CCD arm's stamp/signature so the slice cache and
@@ -1110,9 +1109,9 @@ bool GaussianProcessRegression::fitLaplaceFromScratch(LaplaceINLA& out)
         out.setHessian(H);
         // Axial-only CCD grid (1 + 2p points = 9 at p = 4) instead of
         // the full 1 + 2p + 2^p (= 25) grid. Drops 16 of the 25
-        // per-call Cholesky factorisations the LAPLACE-mixture predict
-        // path used to do, at the cost of the off-diagonal covariance
-        // information the corner points carry.
+        // per-call Cholesky factorisations of the full-grid
+        // LAPLACE-mixture predict path, at the cost of the off-diagonal
+        // covariance information the corner points carry.
         out.buildGrid(/*f0=*/-1.0, /*include_corners=*/false);
         // fit() needs a KernelBuilder + y; the predict-site does that
         // step so the closure captures the right training data at call
