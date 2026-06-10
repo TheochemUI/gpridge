@@ -1530,11 +1530,15 @@ void SexpatCF::calculateGradOfCovMatrix(const Coord& x1, Coord& x2,
     } else {
         dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
 
-        // Per-pairtype: dK/dlog(l_pt) = +K .* dist_pt[m] by the same
-        // chain rule (K truncated, use the exp form directly).
+        // Per-pairtype: dK/dlog(l_pt) = +K .* (r_pt^2 / l_pt^2). Unlike
+        // dist_at_cached_sq above (positive squared distances),
+        // dist_at_vec returns the NEGATED per-pairtype squared
+        // distances, so the leading minus restores the positive
+        // derivative (K truncated, use the exp form directly); the
+        // MATLAB reference values pin the positive sign.
         auto exp_array = (-0.5 * dist.array()).exp();
         for (Index_t m = 0; m < conf_info.n_pt; ++m) {
-            DK_l = (magnSigma2 * exp_array * dist_pt[m].array()).matrix();
+            DK_l = (-magnSigma2 * exp_array * dist_pt[m].array()).matrix();
             DKff.push_back(std::move(DK_l));
         }
     }
