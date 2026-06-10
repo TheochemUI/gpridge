@@ -1074,9 +1074,8 @@ int gpr_dimer_search(
         // Auto-enable the variance gate at the bench-validated value
         // of 1e-5 whenever a laplace-slice arm with a calibrated
         // variance estimator is selected (PSIS importance sampling
-        // OR the analytical delta-method). PET-MAD d016 np=1 bench
-        // (2026-05-17): LSLICE+DELTA hits 0.75x MAP+SCG wall at this
-        // gate threshold; PSIS arm gets the same gate by parity.
+        // OR the analytical delta-method); the PSIS arm gets the same
+        // gate by parity with the delta arm.
         // Caller opts out by setting variance_accept_tau_relative to
         // a small positive number (e.g. 1e-12) to leave the gate
         // numerically off.

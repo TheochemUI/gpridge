@@ -43,7 +43,7 @@
  * 2023); the legacy scalar L-BFGS H0 enters as the same gamma so the
  * sketched H0 strictly extends the scalar default.
  *
- * Citations validated via ookcite 2026-05-25:
+ * References:
  *   - Frangella, Tropp, Udell. SIMAX 44, 718 (2023).
  *     doi:10.1137/21M1466244 -- the Nystrom precond. used here.
  *   - Wilson-Decius-Cross. Molecular Vibrations. Dover 1980.

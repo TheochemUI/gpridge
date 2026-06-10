@@ -408,10 +408,11 @@ void Distance::dist_at(const gpr::Coord& x1, const gpr::Coord& x2,
 
     // Replace gpr::coord::at(x, row, col) chains -- which return
     // Eigen::Vector3d by value and run through Eigen's expression
-    // templates -- with raw pointer arithmetic. The .norm() chain in
-    // the original was a hot path: cachegrind on np=1 d016 INLA showed
-    // 19.4 % of all instructions inside Distance.cpp, with the bulk
-    // attributable to EigenHelpers.h + DenseCoeffsBase.h indexing
+    // templates -- with raw pointer arithmetic. The Eigen .norm()
+    // expression chain is the hot path here: cachegrind on a dense
+    // molecular fixture attributes 19.4 % of all instructions to
+    // Distance.cpp, with the bulk in EigenHelpers.h +
+    // DenseCoeffsBase.h indexing
     // overhead. Direct pointer access skips the Vector3d construction
     // and operator- expression-template machinery; the math is
     // identical (dx=p2j[0]-p2i[0]; dy=...; dz=...; norm = sqrt(dx*dx +

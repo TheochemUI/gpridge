@@ -51,7 +51,7 @@
  * Page-McIver "reaction path Hamiltonian" parametrization
  * (J. Chem. Phys. 88, 922 (1988), doi:10.1063/1.454172).
  *
- * Citations validated via ookcite 2026-05-25:
+ * References:
  *   - Ishida-Morokuma-Komornicki 1977 -- predictor-corrector IRC
  *   - Page-McIver 1988 -- reaction-path Hamiltonian, MW coordinates
  *   - Wilson-Decius-Cross 1980 (Dover reprint) -- F-G matrix used for

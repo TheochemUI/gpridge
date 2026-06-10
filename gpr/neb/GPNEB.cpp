@@ -3352,8 +3352,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         result.outer_iterations = outer + 1;
     }
 
-    // Find barrier (forward convention: E_saddle - E_reactant; see
-    // 3548db40 / saddle-validator vault note for rationale).
+    // Find barrier (forward convention: E_saddle - E_reactant, matching
+    // the eOn results.dat extremum convention consumed downstream).
     result.max_energy_image = path.highestEnergyImageIndex();
     result.barrier_energy = path.image(result.max_energy_image).energy -
                             path.image(0).energy;

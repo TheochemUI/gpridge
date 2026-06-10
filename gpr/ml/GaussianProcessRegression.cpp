@@ -705,8 +705,7 @@ double GaussianProcessRegression::evaluateEnergyLocalOnly(
 
     // Stash the L factor so a subsequent same-theta alpha_fn call
     // (slice sampler's accept path) can skip its own Cholesky. Cleared
-    // on any LLT failure above. Vault note
-    // Cheap_Mean_Bounded_INLA_Adaptive_Quadrature_2026_05.org.
+    // on any LLT failure above.
     local_llt_cached_theta_ = w;
     local_llt_cached_L_ = matrix_llt.template triangularView<Eigen::Lower>();
     local_llt_cache_valid_ = true;
