@@ -22,6 +22,12 @@ void initializeAtomsConfiguration(
     const std::unordered_map<std::string, gpr::Index_t>& atomtypes,
     gpr::AtomsConfiguration& atoms_config);
 
+//! Full 3x3 cell matrix (row-major; rows are the lattice vectors a, b,
+//! c) from .con lengths + angles (degrees, order alpha, beta, gamma).
+//! Lower-triangular convention: a along x, b in the xy plane.
+std::array<double, 9> cellMatrixFromLengthsAndAngles(
+    const std::array<double, 3>& cell, const std::array<double, 3>& angles);
+
 void setCellDimensionsFromLengthsAndAngles(
     const std::array<double, 3>& cell, const std::array<double, 3>& angles,
     gpr::InputParameters& parameters);
