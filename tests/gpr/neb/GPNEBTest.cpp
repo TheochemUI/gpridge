@@ -870,28 +870,41 @@ TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
 
 TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
 {
+    // Activation override wins regardless of deficits.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/true,
-                  /*ci_candidate_idx=*/4, /*inner_exit=*/"trust_cert"),
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/0.0,
+                  /*var_deficit=*/0.0),
               4);
-    // CI confirmation only on a surrogate-converged band.
+    // CI certificate is the binding constraint: CI gets the oracle.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
-                  /*ci_candidate_idx=*/4, /*inner_exit=*/"converged"),
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/10.0,
+                  /*var_deficit=*/2.0),
               7);
-    // Trust-certificate exit = information round: no chain priority,
-    // the oracle goes to the variance target (livelock guard).
+    // Variance certificate binds harder (the observed livelock: CI
+    // force met, chain variance 25x over): information round.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
-                  /*ci_candidate_idx=*/4, /*inner_exit=*/"trust_cert"),
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/0.6,
+                  /*var_deficit=*/25.0),
               -1);
+    // Both certificates met: confirmation round at the CI.
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
+                  /*var_deficit=*/0.5),
+              7);
+    // Climbing inactive, no activation need: no chain priority.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
-                  /*ci_candidate_idx=*/4, /*inner_exit=*/"converged"),
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/5.0,
+                  /*var_deficit=*/0.2),
               -1);
 }
 
