@@ -86,11 +86,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
     if (convForce <= cfg.force_tolerance) return false;
+    if (trap_detected && !trap_backoff_active) return true;
     if (ciStabilityCounter < cfg.ci_stability_count) return false;
 
     const bool threshold_trigger =
         convForce < current_threshold || convForce < cfg.trigger_force;
-    if (trap_detected && !trap_backoff_active) return true;
     return threshold_trigger;
 }
 
