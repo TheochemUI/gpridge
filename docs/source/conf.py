@@ -7,8 +7,8 @@ import sys
 sys.path.insert(0, os.path.abspath("../../subprojects/doxyrest/sphinx"))
 
 # -- Project information -----------------------------------------------------
-project = "gproptim"
-copyright = "2022--present, gproptim developers"
+project = "gpridge"
+copyright = "2022--present, gpridge developers"
 author = "Rohit Goswami, Maxim Masterov, Satish Kamath"
 
 # -- General configuration ---------------------------------------------------
@@ -51,6 +51,9 @@ html_theme_options = {
     "accent_color": "teal",
     "dark_code": True,
     "globaltoc_expand_depth": 1,
+    "light_logo": "_static/logo-light.svg",
+    "dark_logo": "_static/logo-dark.svg",
+    "og_image_url": "https://gpridge.rgoswami.me/_static/og-image.png",
     "nav_links": [
         {
             "title": "Ecosystem",
@@ -86,4 +89,4 @@ html_sidebars = {
     ],
 }
 
-html_baseurl = "https://gproptim.rgoswami.me/"
+html_baseurl = "https://gpridge.rgoswami.me/"
