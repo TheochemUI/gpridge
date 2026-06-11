@@ -158,7 +158,7 @@ configure_build() {
     if [[ -n "${TORCH_LIBRARY_PATH_ADD}" ]]; then
         meson_args+=(--native-file "${TORCH_NATIVE_FILE}")
     fi
-    local extra_meson_args=("-Duse_highway=true")
+    local extra_meson_args=("-Duse_highway=enabled")
     if [[ -n "${GPR_SCALAPACK_EXTRA_MESON_ARGS:-}" ]]; then
         local _user_extra=()
         read -r -a _user_extra <<< "${GPR_SCALAPACK_EXTRA_MESON_ARGS}"
