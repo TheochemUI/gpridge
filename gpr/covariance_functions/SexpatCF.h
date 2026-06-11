@@ -547,6 +547,7 @@ public:
     inline void setParameters(const Eigen::VectorXd& w);
 
     inline double getMagnSigma2();
+    inline double getMagnSigma2() const { return magnSigma2; }
 
     inline FieldMatrixd& getLengthScaleRef();
     inline const FieldMatrixd& getLengthScaleRef() const;
