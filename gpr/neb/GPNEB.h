@@ -93,6 +93,11 @@ struct GPNEBConfig {
     // exactly). Certificates, trust geometry, and the convergence
     // test stay Cartesian; only the optimizer's step geometry moves.
     bool band_space_fingerprint = false;
+    // Uncertainty-aware oblique tangent projection (Yu-Wang UA-NEB):
+    // the parallel/perpendicular force split runs in the
+    // diagonal-covariance metric of the GP's per-component force
+    // variance, refreshed once per outer iteration after the refit.
+    bool ua_projection = false;
     bool climbing_image = true;
     // Once climbing-image activates, restrict the convergence
     // criterion to the climbing-image NEB force only. Matches eOn's
