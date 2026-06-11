@@ -2022,6 +2022,10 @@ private:
     // percent of the np=1 NEB wall) at the same conditioning
     // quality; the d016 record and both CLI binaries use it.
     bool hssvd_dual_lapack_rrr_ = true;
+    /// Whether the data-anchored lengthscale prior installed by the
+    /// optimizer owns the hierarchical prior slot (a caller-installed
+    /// anchor, e.g. the per-image global-theta prior, takes precedence).
+    bool data_anchored_prior_active_ = false;
     mutable std::size_t hssvd_hessian_vector_calls_for_testing_ = 0;
     Eigen::VectorXd hssvd_objective_alpha_;
     EigenMatrix hssvd_objective_trace_basis_;
