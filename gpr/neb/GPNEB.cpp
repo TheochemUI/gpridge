@@ -2179,33 +2179,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // EMD equivalent of Koistinen 2017's max-1d-log cumulative
             // stopping criterion, using the threshold already
             // calibrated for the EMD metric.
-            // UA oblique projection weights: per-image force variance
-            // from the dispatched variance (energy + per-component
-            // gradient channels), refreshed once per outer on the
-            // fresh fit. Failures clear the image's weights, falling
-            // back to the Euclidean split.
-            if (config.ua_projection) {
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    gpr::Observation var_obs;
-                    var_obs.R.resize(1, path.image(i).positions.size());
-                    var_obs.R.row(0) = path.image(i).positions.transpose();
-                    bool ok = true;
-                    try {
-                        gp.calculateVarianceDispatched(var_obs);
-                    } catch (...) {
-                        ok = false;
-                    }
-                    if (ok && var_obs.G.rows() == 1 &&
-                        var_obs.G.cols() ==
-                            path.image(i).positions.size() &&
-                        var_obs.G.row(0).allFinite()) {
-                        path.setForceVariance(
-                            i, var_obs.G.row(0).transpose());
-                    } else {
-                        path.setForceVariance(i, Eigen::VectorXd());
-                    }
-                }
-            }
             const std::vector<Eigen::VectorXd> outer_start_image_positions = [&]{
                 std::vector<Eigen::VectorXd> v(path.numImages());
                 for (int i = 0; i < path.numImages(); ++i) {

@@ -63,22 +63,6 @@ public:
     NEBPath(const EigenMatrix& image_positions, double spring_constant = 0.1);
 
     /**
-     * @brief Per-image force-variance vector for the uncertainty-aware
-     * oblique projection (one entry per Cartesian component).
-     *
-     * When set, the tangent decomposition in the force assembly uses
-     * the diagonal-covariance metric W = 1/(sigma2 + mean(sigma2)):
-     * uncertain force components influence the parallel/perpendicular
-     * split less, following the uncertainty-aware NEB construction of
-     * Yu and Wang (oblique normal projection). The mean-shift
-     * regulariser keeps the weights bounded and scale-free without a
-     * new constant. Pass an empty vector to clear an image's weights;
-     * unset images fall back to the Euclidean projection.
-     */
-    void setForceVariance(int i, const Eigen::VectorXd& sigma2);
-    void clearForceVariances();
-
-    /**
      * @brief Initialize from IDPP (image dependent pair potential) interpolation.
      *
      * Better initial path than linear interpolation for molecular systems.
@@ -237,7 +221,6 @@ public:
 private:
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;
-    std::vector<Eigen::VectorXd> force_variance_;
     double spring_constant_;     // k_max for the energy-weighted spring
     double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
                                          // to 0.1 * spring_constant_
