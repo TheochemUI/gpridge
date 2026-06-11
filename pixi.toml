@@ -101,12 +101,8 @@ depends-on = ["mkrst", "doxybuild"]
 cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
 
 [feature.docs.tasks.docbld]
+description = "Full docs build (org export + Doxygen + Sphinx)"
 depends-on = ["mkrst", "doxybuild", "sphinxbld"]
-
-[feature.docs.tasks.site]
-depends-on = ["mkrst", "doxybuild", "sphinxbld"]
-cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
-description = "Full docs build (org + doxygen + sphinx) like rsx-rs"
 
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"
