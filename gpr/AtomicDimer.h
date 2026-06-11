@@ -1008,6 +1008,13 @@ private:
     // region rather than a distinct training location; the structural
     // image-1 companion bypasses this midpoint filter by construction.
     double emd_dedup_threshold_ = 0.0;
+    /// Effective admission threshold: the larger of the geometric
+    /// stencil bound above and the information-resolution limit
+    /// d_min = l_min * sqrt(sigma2 / magnSigma2) / 2 derived from the
+    /// live hyperparameters (observations spaced closer than d_min
+    /// carry no saddle-curvature information at the prevailing noise
+    /// level, so admitting them only degrades conditioning).
+    [[nodiscard]] double effectiveEmdDedupThreshold() const;
     gpr::Index_t dedup_rejected_observations_ = 0;
     // Consecutive EMD-degenerate (deduped) burst probes. Reset to zero
     // whenever a probe contributes a distinct row. When it reaches
