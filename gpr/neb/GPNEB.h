@@ -86,13 +86,6 @@ struct GPNEBConfig {
                                         // spring. Negative => derive
                                         // as 0.1 * spring_constant
                                         // at NEBPath construction.
-    // Relax the band in lengthscale-whitened inverse-distance
-    // coordinates (the kernel's own metric, where the
-    // squared-exponential kernel is isotropic with unit lengthscale
-    // and the transfer-analysis constants apply per coordinate
-    // exactly). Certificates, trust geometry, and the convergence
-    // test stay Cartesian; only the optimizer's step geometry moves.
-    bool band_space_fingerprint = false;
     bool climbing_image = true;
     // Once climbing-image activates, restrict the convergence
     // criterion to the climbing-image NEB force only. Matches eOn's
