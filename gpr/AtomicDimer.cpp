@@ -1806,6 +1806,35 @@ bool AtomicDimer::maybeSoftSkipViaImspe(const gpr::Coord& R_query)
     return false;
 }
 
+double AtomicDimer::effectiveEmdDedupThreshold() const
+{
+    // Geometric floor: a midpoint inside the dimer finite-difference
+    // stencil re-samples the local region rather than visiting a
+    // distinct training location.
+    double threshold = emd_dedup_threshold_;
+    if (gpr_model == nullptr) return threshold;
+    // Information floor: the resolution limit of the gradient GP. The
+    // posterior saddle curvature recoverable from observations spaced
+    // d apart halves at d = l * sigma_rel / 2 (model-problem law,
+    // verified over six decades of noise), so rows closer than that
+    // carry no curvature information at the live noise level and only
+    // degrade conditioning. Both floors derive from the run's own
+    // state; whichever binds, applies.
+    const auto& cov = gpr_model->getSexpAtCovarianceFunction();
+    const double magn = cov.getMagnSigma2();
+    const double noise = gpr_model->getSigma2();
+    const auto& ls = cov.getLengthScaleRef();
+    if (ls.size() > 0 && std::isfinite(magn) && magn > 0.0 &&
+        std::isfinite(noise) && noise > 0.0) {
+        const double l_min = ls.minCoeff();
+        if (std::isfinite(l_min) && l_min > 0.0) {
+            const double d_min = 0.5 * l_min * std::sqrt(noise / magn);
+            if (std::isfinite(d_min)) threshold = std::max(threshold, d_min);
+        }
+    }
+    return threshold;
+}
+
 bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
 {
     if (gpr_model == nullptr || R_query.rows() != 1 || all_obs.R.rows() == 0)
@@ -1816,7 +1845,7 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     distance.dist_emd(R_query, all_obs.R, atoms_config, dist);
     if (dist.size() == 0) return false;
     const double min_emd = dist.minCoeff();
-    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_ ||
+    if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold() ||
         min_emd <= exactEmdDuplicateThreshold(R_query))
         return false;
 
@@ -1843,7 +1872,7 @@ bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
     ++consecutive_degenerate_probes_;
     recordImspeQueryHistory(R_query);
     log_man << "IMSPE admission: skipped EMD-gray oracle (min EMD "
-            << min_emd << " < " << emd_dedup_threshold_
+            << min_emd << " < " << effectiveEmdDedupThreshold()
             << ", score " << exact_score << " <= noise " << sigma_n2
             << ", relative gain " << exact_relative_gain << ").\n";
     return true;
@@ -1861,7 +1890,7 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
     if (dist.size() == 0) return false;
 
     const double min_emd = dist.minCoeff();
-    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_)
+    if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold())
         return false;
 
     const double candidate_force = forceNormForConvergence(obs);
@@ -1870,7 +1899,7 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
         log_man << "EMD admission: keeping midpoint oracle for new best "
                    "force candidate (force "
                 << candidate_force << " < " << best_force << ", min EMD "
-                << min_emd << " < " << emd_dedup_threshold_ << ").\n";
+                << min_emd << " < " << effectiveEmdDedupThreshold() << ").\n";
         return false;
     }
 
@@ -1884,7 +1913,7 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
                    "convergence candidate (force "
                 << mean_force << " < " << stop_citeria_dimer.force
                 << ", min EMD " << min_emd << " < "
-                << emd_dedup_threshold_ << ").\n";
+                << effectiveEmdDedupThreshold() << ").\n";
         return false;
     }
 
@@ -1892,7 +1921,7 @@ bool AtomicDimer::shouldSkipMidpointOracleByEmdNear(
     ++consecutive_degenerate_probes_;
     recordImspeQueryHistory(R_query);
     log_man << "EMD admission: skipped midpoint oracle (min EMD " << min_emd
-            << " < " << emd_dedup_threshold_
+            << " < " << effectiveEmdDedupThreshold()
             << "); consecutive degenerate probes "
             << consecutive_degenerate_probes_ << ".\n";
     return true;
@@ -2024,7 +2053,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     const double min_emd =
         (dist.size() > 0) ? dist.minCoeff()
                           : std::numeric_limits<double>::infinity();
-    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_) {
+    if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold()) {
         all_obs.append(obs);
         markObservedDataChanged();
         recordImspeQueryHistory(obs.R);
@@ -2065,7 +2094,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         ++consecutive_degenerate_probes_;
         recordImspeQueryHistory(obs.R);
         log_man << "IMSPE admission: rejected EMD-near observation (min EMD "
-                << min_emd << " < " << emd_dedup_threshold_ << ", score "
+                << min_emd << " < " << effectiveEmdDedupThreshold() << ", score "
                 << exact_score << ", noise " << sigma_n2
                 << ", relative gain " << exact_relative_gain
                 << "); consecutive degenerate probes "
@@ -2079,7 +2108,7 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     ++imspe_admitted_near_duplicate_observations_;
     consecutive_degenerate_probes_ = 0;
     log_man << "IMSPE admission: accepted EMD-gray observation (min EMD "
-            << min_emd << " < " << emd_dedup_threshold_ << ", score "
+            << min_emd << " < " << effectiveEmdDedupThreshold() << ", score "
             << exact_score << " > noise " << sigma_n2
             << ", relative gain " << exact_relative_gain << ").\n";
     return true;
@@ -2102,7 +2131,7 @@ bool AtomicDimer::coalesceObservationIntoNearestEmdRepresentative(
     Eigen::Index min_row = 0;
     Eigen::Index min_col = 0;
     const double min_emd = dist.minCoeff(&min_row, &min_col);
-    if (!std::isfinite(min_emd) || min_emd >= emd_dedup_threshold_ ||
+    if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold() ||
         min_emd <= exactEmdDuplicateThreshold(obs.R))
         return false;
 
@@ -2118,7 +2147,7 @@ bool AtomicDimer::coalesceObservationIntoNearestEmdRepresentative(
     consecutive_degenerate_probes_ = 0;
     log_man << "EMD admission: coalesced near-duplicate observation into "
                "nearest representative (min EMD "
-            << min_emd << " < " << emd_dedup_threshold_ << ").\n";
+            << min_emd << " < " << effectiveEmdDedupThreshold() << ").\n";
     return true;
 }
 
