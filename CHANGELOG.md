@@ -37,7 +37,7 @@ changelog management.
 
 ### Added
 
-- Data-anchored lengthscale prior: anchors the log-space prior at `log(4 * d_med)` where
+- Evaluated and reverted: a symmetric data-anchored lengthscale prior (faithful-band location anchor) cost 48 vs 29 oracle calls on the HCN probe; the one-sided lengthscale floor remains the open design.
   `d_med` is the median nearest-neighbor EMD over the fit's own rows, derived from the
   saddle-curvature transfer bound `u <= 1/4`. Closes the lengthscale-collapse pathway;
   caller-installed hierarchical priors take precedence.
