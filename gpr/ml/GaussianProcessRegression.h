@@ -1208,6 +1208,10 @@ public:
     [[nodiscard]] inline SexpatCF& getSexpAtCovarianceFunction();
     [[nodiscard]] inline const SexpatCF& getSexpAtCovarianceFunction() const;
 
+    /// Live noise variance of the fitted model (the value the
+    /// resolution-limit admission threshold derives from).
+    [[nodiscard]] double getSigma2() const noexcept { return sigma2; }
+
     [[nodiscard]] inline ConstantCF& getConstantCovarianceFunction();
     [[nodiscard]] inline const ConstantCF& getConstantCovarianceFunction()
         const;
