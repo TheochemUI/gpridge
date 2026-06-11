@@ -713,44 +713,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
                          unit_lengthscale, dist);
         if (dist.size() > 0 && dist.allFinite()) {
-            // One-sided lengthscale floor from the saddle-curvature
-            // transfer bound: the gradient GP reproduces curvature
-            // faithfully only for training spacing within a quarter
-            // lengthscale (u <= 1/4), so lengthscales below
-            // 4 * d_med -- with d_med the median nearest-neighbor
-            // distance of the fit's rows in the kernel's own metric --
-            // put the data outside the faithful band and admit
-            // collapse. The floor excludes that region without biasing
-            // the optimum above it (a symmetric prior anchor at the
-            // same scale cost 48 vs 29 oracle calls on the HCN probe
-            // and was reverted). The 1e-6 absolute guard keeps the
-            // domain nonempty on degenerate single-cluster data; the
-            // span-fraction bound remains only as the fallback when no
-            // finite nearest-neighbor median exists.
-            double d_med = std::numeric_limits<double>::quiet_NaN();
-            const Eigen::Index n_rows = dist.rows();
-            if (n_rows > 2 && dist.cols() == n_rows) {
-                std::vector<double> nn;
-                nn.reserve(static_cast<std::size_t>(n_rows));
-                for (Eigen::Index i = 0; i < n_rows; ++i) {
-                    double best = std::numeric_limits<double>::infinity();
-                    for (Eigen::Index j = 0; j < n_rows; ++j) {
-                        if (i == j) continue;
-                        const double d = dist(i, j);
-                        if (std::isfinite(d) && d > 0.0 && d < best) best = d;
-                    }
-                    if (std::isfinite(best)) nn.push_back(best);
-                }
-                if (nn.size() > 2) {
-                    std::nth_element(nn.begin(),
-                                     nn.begin() + nn.size() / 2, nn.end());
-                    d_med = nn[nn.size() / 2];
-                }
-            }
             const double min_lengthscale =
-                std::isfinite(d_med) && d_med > 0.0
-                    ? std::max(1.0e-6, 4.0 * d_med)
-                    : std::max(1.0e-6, dist.maxCoeff() * 1.0e-3);
+                std::max(1.0e-6, dist.maxCoeff() * 1.0e-3);
             if (std::isfinite(min_lengthscale) && min_lengthscale > 0.0) {
                 log_lengthscale_lower = std::log(min_lengthscale);
             }
