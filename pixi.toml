@@ -82,16 +82,13 @@ description = "Clone doxyrest into subprojects"
 cmd = "test -d subprojects/doxyrest || (mkdir -p subprojects && git clone --depth 1 --single-branch https://github.com/vovkos/doxyrest subprojects/doxyrest)"
 
 [feature.docs.tasks.patch-doxyrest]
-description = "Apply doxyrest patches for Sphinx 8+"
+description = "Patch doxyrest sphinx extension + Shibuya CSS"
 depends-on = ["setup-doxyrest"]
-cmd = """
-cp scripts/patches/doxyrest/doxyrest.py subprojects/doxyrest/sphinx/doxyrest.py &&
-patch -p1 -N -s < scripts/patches/doxyrest/enum_class_fix.patch || true
-"""
+cmd = "cp scripts/patches/doxyrest/doxyrest.py subprojects/doxyrest/sphinx/doxyrest.py && cp scripts/patches/doxyrest/doxyrest-shibuya.css subprojects/doxyrest/sphinx/css/doxyrest-shibuya.css && patch -p1 -N -s < scripts/patches/doxyrest/enum_class_fix.patch || true"
 
 [feature.docs.tasks.mkrst]
-cwd = "docs"
-cmd = "emacs --batch --load export.el"
+cmd = "emacs --batch --load docs/export.el"
+description = "Export orgmode docs to RST"
 
 [feature.docs.tasks.doxybuild]
 description = "Doxygen XML -> doxyrest RST"
@@ -105,6 +102,11 @@ cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
 
 [feature.docs.tasks.docbld]
 depends-on = ["mkrst", "doxybuild", "sphinxbld"]
+
+[feature.docs.tasks.site]
+depends-on = ["mkrst", "doxybuild", "sphinxbld"]
+cmd = "sphinx-build -d docs/doctrees docs/source/ docs/build"
+description = "Full docs build (org + doxygen + sphinx) like rsx-rs"
 
 [feature.python.dependencies]
 nanobind = ">=2.10.2,<3"

@@ -208,18 +208,34 @@ dmypy.json
 *~
 html/
 
-# Doxyrest generated outputs
-docs/source/xml/
-docs/source/api/
-docs/doctrees/
-docs/build/
-# Generated RST from org-mode (tracked in orgmode/)
-docs/source/*.rst
-docs/source/contributing/
-docs/source/design/
-docs/source/explanation/
-docs/source/howto/
-docs/source/tutorials/
+# Docs pipeline (aligned exactly to rsx-rs style)
+#
+# - docs/orgmode/ is the single source of truth for prose/docs content.
+# - `pixi run -e docs mkrst` (emacs + export.el) exports .org → .rst into docs/source/.
+# - Doxygen (Doxyfile_*.cfg) + doxyrest produces the C++ API docs (xml/ + api/).
+# - Sphinx build outputs go to build/ and doctrees/.
+#
+# Only hand-maintained files under docs/source/ are tracked:
+#   conf.py, _static/ (branding logos etc.), _templates/, and the Doxy*/doxyrest config files.
+# Everything else under docs/source/ is generated and must not be added accidentally.
+
+ /docs/build/
+ /docs/_build/
+ /docs/doctrees/
+ /docs/source/**
+
+# Re-include the real configuration and assets under docs/source/
+ !/docs/source/conf.py
+ !/docs/source/_static/
+ !/docs/source/_static/**
+ !/docs/source/_templates/
+ !/docs/source/_templates/**
+ !/docs/source/Doxyfile*.cfg
+ !/docs/source/doxyrest-config.lua
+
+# Explicitly ignore the large generated trees (Doxygen + doxyrest output)
+ /docs/source/xml/
+ /docs/source/api/
 
 # Coq build artifacts
 proofs/*.vo
@@ -230,6 +246,9 @@ proofs/*.glob
 # Claude config
 CLAUDE.md
 .claude/
+
+# Visual Companion / superpowers brainstorming sessions (generated)
+.superpowers/
 
 # VS-code files
 .vscode/
