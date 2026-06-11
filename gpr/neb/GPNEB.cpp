@@ -2165,8 +2165,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     relax_objective.setPositions(x0_band - eps * v);
                     relax_objective.refresh(false);
                     Eigen::VectorXd f_minus = relax_objective.force();
-                    band_objective.setPositions(x0_band);
-                    band_objective.refresh(false);
+                    relax_objective.setPositions(x0_band);
+                    relax_objective.refresh(false);
                     return -(f_plus - f_minus) / (2.0 * eps);
                 };
                 band_optimizer.rebuildSketchedH0(
