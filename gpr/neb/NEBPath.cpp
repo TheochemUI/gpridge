@@ -112,20 +112,6 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms, double alpha)
     }
 }
 
-void NEBPath::setForceVariance(int i, const Eigen::VectorXd& sigma2)
-{
-    if (i < 0 || i >= static_cast<int>(images_.size())) return;
-    if (force_variance_.size() != images_.size()) {
-        force_variance_.assign(images_.size(), Eigen::VectorXd());
-    }
-    force_variance_[static_cast<std::size_t>(i)] = sigma2;
-}
-
-void NEBPath::clearForceVariances()
-{
-    force_variance_.clear();
-}
-
 Eigen::VectorXd NEBPath::tangent(int i) const
 {
     // Improved tangent estimate (Henkelman & Jonsson, JCP 113, 2000)
@@ -234,44 +220,14 @@ void NEBPath::computeNEBForces()
         Eigen::VectorXd tau = tangent(i);
         const Eigen::VectorXd& grad = images_[i].gradient;
 
-        // Uncertainty-aware oblique projection: when a per-component
-        // force variance is set for this image, the parallel
-        // coefficient is computed in the diagonal-covariance metric
-        // W = 1/(sigma2 + mean(sigma2)) so uncertain components steer
-        // the split less; the mean shift bounds the weights without a
-        // tunable constant. Unset images keep the Euclidean split.
-        const bool has_w =
-            static_cast<int>(force_variance_.size()) == n &&
-            force_variance_[static_cast<std::size_t>(i)].size() ==
-                tau.size();
-        Eigen::VectorXd w;
-        if (has_w) {
-            const Eigen::VectorXd& s2 =
-                force_variance_[static_cast<std::size_t>(i)];
-            const double shift = s2.mean();
-            if (std::isfinite(shift) && shift > 0.0 && s2.minCoeff() >= 0.0) {
-                w = (s2.array() + shift).inverse().matrix();
-            }
-        }
-        const auto wdot = [&](const Eigen::VectorXd& a,
-                              const Eigen::VectorXd& b) -> double {
-            return w.size() == a.size() ? a.cwiseProduct(w).dot(b)
-                                        : a.dot(b);
-        };
-        const double tau_w_norm2 = wdot(tau, tau);
-
         if (images_[i].is_climbing) {
             // Climbing image: invert parallel component
-            // F_CI = -grad + 2*(grad . tau)_W / (tau . tau)_W * tau
-            double grad_parallel =
-                tau_w_norm2 > 0.0 ? wdot(grad, tau) / tau_w_norm2
-                                  : grad.dot(tau);
+            // F_CI = -grad + 2*(grad . tau)*tau
+            double grad_parallel = grad.dot(tau);
             neb_forces_[i] = -grad + 2.0 * grad_parallel * tau;
         } else {
             // Standard NEB: perpendicular true force + parallel spring force
-            double grad_parallel =
-                tau_w_norm2 > 0.0 ? wdot(grad, tau) / tau_w_norm2
-                                  : grad.dot(tau);
+            double grad_parallel = grad.dot(tau);
             Eigen::VectorXd F_perp = -grad + grad_parallel * tau;
 
             const double d_plus =
