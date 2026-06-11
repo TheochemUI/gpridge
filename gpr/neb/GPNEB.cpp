@@ -250,6 +250,18 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
            oracle_force > conv_tol;
 }
 
+bool shouldFlagTrustStuck(bool ci_active, const char* inner_exit,
+                          int accepted_inner_steps, double ci_force,
+                          double conv_tol)
+{
+    if (!ci_active || inner_exit == nullptr) return false;
+    if (accepted_inner_steps != 0) return false;
+    if (!(std::isfinite(ci_force) && std::isfinite(conv_tol))) return false;
+    if (!(conv_tol >= 0.0) || !(ci_force > conv_tol)) return false;
+    return std::strcmp(inner_exit, "trust_cert") == 0 ||
+           std::strcmp(inner_exit, "drift") == 0;
+}
+
 double oieGpInnerTolerance(const GPNEBConfig& config,
                            double smallest_oracle_force)
 {
@@ -2954,6 +2966,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             oracle_target_force,
                                             config.conv_tol,
                                             config.inner_conv_tol);
+            const bool ci_trust_stuck =
+                detail::shouldFlagTrustStuck(ci_active, inner_exit,
+                                             accepted_inner_steps, ci_force_now,
+                                             config.conv_tol);
             // eOn climbing_image_converged_only parity. eOn's
             // convergenceForce() (NudgedElasticBand.cpp): when
             // nebClimbingImageConvergedOnly is set and the CI is active, it
@@ -3053,7 +3069,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 hook_ci_idx < path.numImages() - 1) {
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
-                                       hook_converged, ci_gp_min_trap);
+                                       hook_converged,
+                                       ci_gp_min_trap || ci_trust_stuck);
                 if (hook_converged) {
                     result.converged = true;
                     break;
