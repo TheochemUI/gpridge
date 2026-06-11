@@ -32,7 +32,7 @@ Key struct hierarchy:
 | ~IterationControl~ | Outer/inner iteration limits |
 | ~HyperparameterOptimization~ | SCG or ADAM optimizer settings (union) |
 | ~EarlyStopping~ | Distance metric thresholds |
-| ~Pruning~ | Observation pruning configuration |
+| ~Pruning~ | Removed; struct accepted for compat, ignored |
 | ~Debug~ | Output file paths and verbosity |
 
 ** Generating Binary Parameters

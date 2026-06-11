@@ -721,7 +721,9 @@ private:
     gpr::TransitionParameters transition_param;
 
     /**
-     * Parameters for Prune
+     * Legacy pruning fields; the observation-pruning policy was removed
+     * from AtomicDimer. These members are kept for input-file compatibility
+     * and are not used by any current code path.
      */
     gpr::Index_t start_prune_at;
     gpr::Index_t nprune_vals;

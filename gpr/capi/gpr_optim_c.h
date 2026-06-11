@@ -230,9 +230,9 @@ typedef struct {
                                     newest oracle corrections on high-force
                                     landscapes); the field is accepted and
                                     ignored. */
-    int start_prune_at;        /**< Begin pruning after N obs. Default: 10 */
-    int nprune_vals;           /**< Number to prune per round. Default: 3 */
-    double prune_threshold;    /**< Prune if weight below this. Default: 0.5 */
+    int start_prune_at;        /**< Deprecated: accepted for file compat, ignored. Default: 10 */
+    int nprune_vals;           /**< Deprecated: accepted for file compat, ignored. Default: 3 */
+    double prune_threshold;    /**< Deprecated: accepted for file compat, ignored. Default: 0.5 */
 
     /* Cell (3x3 row-major, zeros for non-periodic) */
     double cell[9];
@@ -416,7 +416,7 @@ typedef struct {
 
     /* GPRD/ChemGP-style atomic trust region for GP inner steps. */
     gpr_distance_metric_t trust_metric;          /**< Default: GPR_DIST_EMD */
-    int use_adaptive_trust;                      /**< 0=fixed, 1=adaptive. Default: 1 */
+    int use_adaptive_trust;                      /**< 0=fixed, 1=adaptive. C API default: 1 (backward compat); the native C++ and gprn CLI default is 0 (fixed-EMD certificate). */
     double trust_radius;                         /**< Fixed radius. Default: 0.5 */
     double trust_adaptive_A;                     /**< A/sqrt(N) cap. Default: 1.3 */
     double trust_adaptive_floor;                 /**< Cap floor. Default: 0.25 */
