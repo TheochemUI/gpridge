@@ -232,6 +232,40 @@ lean-build = { cmd = "bash scripts/build_lean_proofs.sh", depends-on = ["install
 [feature.scalapack]
 platforms = ["linux-64"]
 
+[feature.scalapack.tasks.build-slate-prefix]
+# Tagged SLATE release into ~/.cache/gpr_optim/slate/prefix-<tag>.
+cmd = "python scripts/build_slate_prefix.py"
+
+[feature.scalapack.tasks.build-slate]
+# SLATE-backed gprd/gprn: the full build contract in one task --
+# torch/metatensor/vesin link paths via the native-file generator,
+# SLATE and torch located through CMAKE_PREFIX_PATH, identical on
+# every host (workstation, cluster sbatch, reproducer).
+depends-on = ["build-slate-prefix"]
+cmd = '''bash -c '
+  set -eu
+  python scripts/write_torch_native_file.py --require-metatomic .slate-native.ini
+  SLATE_ROOT=$(ls -d "$HOME"/.cache/gpr_optim/slate/prefix-v* | head -1)
+  TORCH_CMAKE=$(python -c "import torch; print(torch.utils.cmake_prefix_path)")
+  export CMAKE_PREFIX_PATH="$SLATE_ROOT:$TORCH_CMAKE:${CMAKE_PREFIX_PATH:-}"
+  meson setup build-slate-real --buildtype release \
+    --native-file .slate-native.ini \
+    -Duse_capnp=true -Dwith_tests=true -Dlinalg_backend=slate \
+    -Duse_highway=enabled -Duse_readcon=true -Duse_rgpot_metatomic=true \
+    -Ddeterministic_reductions=true -Dwith_ira=true
+  ninja -C build-slate-real
+' '''
+
+[feature.scalapack.tasks.build-scalapack]
+# ScaLAPACK parity build through the same staging script the bench
+# uses; env library path fronted for clusters whose system libstdc++
+# predates the env's numpy/torch.
+cmd = '''bash -c '
+  set -eu
+  export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  bash scripts/bench_scalapack_real_scaling.sh --self
+' '''
+
 [feature.scalapack.dependencies]
 openmpi = ">=5.0,<6"
 # zlib dev symlink (libz.so): the HDF5 link line carries -lz and the
