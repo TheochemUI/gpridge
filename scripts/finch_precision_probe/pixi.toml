@@ -1,0 +1,18 @@
+# Reproducible Finch.jl probe for structured sparsity in the GP
+# precision matrix. `pixi run probe <matrix.txt>` loads a dumped
+# covariance (the test-side arbiter format: "rows cols" header then
+# whitespace floats), forms the precision via Cholesky, thresholds at
+# machine-meaningful levels, reports block sparsity, and -- when
+# structure exists -- benchmarks Finch-compiled SpMV/solve
+# representations against dense BLAS.
+[project]
+name = "finch-precision-probe"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+julia = ">=1.10,<1.12"
+
+[tasks]
+setup = "julia --project=. -e 'import Pkg; Pkg.add(\"Finch\"); Pkg.add(\"LinearAlgebra\"); Pkg.add(\"Printf\")'"
+probe = "julia --project=. probe.jl"
