@@ -63,7 +63,7 @@ Some things that will increase the chance that your pull request is accepted:
 | Build      | `pixi run -e python build`    | `python`    | Build Python bindings            |
 | Test       | `pixi run -e python test`     | `python`    | Run pytest suite                 |
 | Bench      | `pixi run -e python bench`    | `python`    | A/B benchmark comparison vs main |
-| Docs       | `pixi run -e docs mkdoxydoc`  | `docs`      | Generate Doxygen API docs        |
+| Docs       | `pixi run -e docs doxybuild`  | `docs`      | Generate Doxygen XML + doxyrest RST |
 | Sphinx     | `pixi run -e docs sphinxbld`  | `docs`      | Build Sphinx user docs           |
 | Serve docs | `pixi run -e docs srv_docs`   | `docs`      | Build and serve docs locally     |
 
@@ -142,5 +142,5 @@ cd docs && emacs --batch --load export.el
 pixi run -e docs sphinxbld
 
 # Build C++ API docs
-pixi run -e docs mkdoxydoc
+pixi run -e docs doxybuild
 ```
