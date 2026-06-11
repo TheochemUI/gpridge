@@ -1178,13 +1178,12 @@ void appendObservation(gpr::Observation& obs, const Eigen::VectorXd& positions,
 }
 
 // Drop high-force training points so the active-learning loop does not
-// poison the GP fit with crashed geometries. Mirror of
-// AtomicDimer.cpp::pruneObservedData: once the training set exceeds
+// poison the GP fit with crashed geometries. Once the training set exceeds
 // start_prune_at, attempt to drop up to nprune_vals points whose max
 // gradient component exceeds prune_threshold, picking the worst first.
 // The threshold halves (geometrically) each time the set doubles past
 // start_prune_at, so the prune gets tighter as the active set grows.
-// Mutates training_obs in place.
+// Mutates training_obs in place. Disabled by default (use_prune=false).
 void pruneTrainingObservations(gpr::Observation& training_obs,
                                const gpr::neb::GPNEBConfig& config,
                                int& start_prune_at, double& prune_threshold)
@@ -2804,8 +2803,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Drop high-gradient training points before retraining.
             // Without this the variance-driven worst-image picker can
             // pile crashed geometries onto the training set, poisoning
-            // the GP fit. Mirrors AtomicDimer::pruneObservedData (the
-            // dimer applies prune before every retrain).
+            // the GP fit. NEB-local policy; AtomicDimer removed its
+            // pruning (it discarded fresh oracle corrections on
+            // high-force landscapes).
             if (oracle_performed) {
                 pruneTrainingObservations(training_obs, config,
                                           start_prune_at_state,

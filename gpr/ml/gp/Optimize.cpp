@@ -1021,11 +1021,13 @@ bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
 //     auto threshold tolerance_sol*(1+||theta||) is never met) and the append
 //     stays gated -> 15 full factorizations, 0 appends.
 //   * Even if the skip fired, the append wins only a ~1.3-1.6x constant factor
-//     on the eigensolve (flat spectrum -> rank ~ N -> the projected block is
-//     still ~N x N; gpgradpy/Marchildon-Zingg + de Roos Kronecker do not
-//     reduce this -- the per-config descriptor->cartesian Jacobian blocks the
-//     Kronecker form). The eigensolve is only ~9% of wall, so the ceiling is
-//     small and the predicate overhead dominates it.
+//     on the eigensolve (derivative-augmented kernel spectrum: rank ~40 of 215
+//     at 99.9% energy under the production chop=1e-6, but the Kronecker
+//     projected block does not exploit this -- the per-config
+//     descriptor->cartesian Jacobian blocks the Kronecker form, keeping the
+//     effective block ~N x N; gpgradpy/Marchildon-Zingg + de Roos do not
+//     transfer). The eigensolve is only ~9% of wall, so the ceiling is small
+//     and the predicate overhead dominates it.
 // Net: theta-skip is a wall loss here. Real levers are elsewhere (oracle/force
 // calls, descriptor rsqrt, assembly construction). See the GPOptim survey note.
 double GaussianProcessRegression::objectiveStationaritySkipThreshold(

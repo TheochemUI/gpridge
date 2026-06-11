@@ -162,6 +162,8 @@ params.update({
     "sigma2":          1e-8,
     "prior_nu":        20,
     "prior_s2":        1,
+    # Pruning fields accepted for file compatibility; the observation-pruning
+    # policy was removed -- these values are silently ignored.
     "start_prune_at":  8,
     "nprune_vals":     3,
     "prune_threshold": 0.3,
