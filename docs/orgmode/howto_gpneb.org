@@ -109,11 +109,20 @@ uncertainty).
 between oracle calls. Each inner step is accepted only when every
 intermediate image remains inside the atomic trust set measured against
 the oracle-evaluated training geometries. The default metric is
-permutation-aware EMD, matching the GPRD/ChemGP trust-region path.
+permutation-aware EMD with a fixed certificate radius (=--trust-radius
+0.5=); this fixed-EMD path is the production default. The adaptive
+schedule is opt-in: on the Baker 01_hcn probe it broke 98 of 101 inner
+relaxations (112 oracle calls vs 29 with the fixed-EMD certificate).
 
 The =gprn= CLI exposes the trust knobs directly:
 
 #+BEGIN_SRC bash
+# Default: fixed-EMD certificate.
+bld-gprn/gprn --reactant reactant.con --product product.con \
+    --nimages 7 --potential lj --nebmode gp_oie \
+    --trust-metric emd
+
+# Opt-in: adaptive schedule (not the default).
 bld-gprn/gprn --reactant reactant.con --product product.con \
     --nimages 7 --potential lj --nebmode gp_oie \
     --trust-metric emd \

@@ -38,9 +38,7 @@ changelog management.
 ### Added
 
 - Evaluated and reverted: a symmetric data-anchored lengthscale prior (faithful-band location anchor) cost 48 vs 29 oracle calls on the HCN probe; the one-sided lengthscale floor remains the open design.
-  `d_med` is the median nearest-neighbor EMD over the fit's own rows, derived from the
-  saddle-curvature transfer bound `u <= 1/4`. Closes the lengthscale-collapse pathway;
-  caller-installed hierarchical priors take precedence.
+- Evaluated and reverted: uncertainty-aware oblique projection (--ua-projection) and whitened-fingerprint band relaxation (FingerprintBand, --band-space) -- both measured against the fixed-EMD certificate on the Baker probes and rejected; source files removed.
 - Resolution-limit admission gate for the dimer: the effective EMD deduplication
   threshold takes the larger of the geometric stencil bound and the information floor
   `d_min = l_min * sqrt(sigma2/magnSigma2) / 2` (model-problem resolution law verified
@@ -50,9 +48,7 @@ changelog management.
   before chain interpolation. Mid-run realignment hook (`--midrun-realign`, default off).
   The per-pairtype inverse-distance descriptor is invariant under these rigid-motion +
   same-element-permutation operations.
-- Scale-free adaptive trust radius from chain EMD spacing: threshold multiples anchor to
-  the legacy growth shape (c_min=0.3, c_delta=0.7 of the median adjacent-image EMD);
-  scale-invariant under coordinate scaling.
+- Evaluated and reverted: scale-free adaptive trust radius from chain EMD spacing (threshold multiples anchored to the legacy growth shape, c_min=0.3, c_delta=0.7 of the median adjacent-image EMD) -- reverted to the fixed-EMD certificate default.
 - IRA vendored as a wrap subproject (cmake, built at configure time); with_ira defaults
   true inside the with_tests block that builds gprn.
 - `readcon` cell-matrix helper exposed; warning on dropped .con sections.
