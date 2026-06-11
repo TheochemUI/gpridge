@@ -245,64 +245,6 @@ void GaussianProcessRegression::optimize(const Observation& observation)
         Observation optimization_observation =
             selectOptimizationSubset(observation);
 
-        // Data-anchored lengthscale prior. The saddle-curvature transfer
-        // analysis shows the gradient GP stays faithful only for
-        // training spacing within a quarter lengthscale (u <= 1/4), so
-        // the log-space prior anchors every lengthscale at
-        // log(4 * d_med), where d_med is the median nearest-neighbor
-        // EMD over the fit's own rows and 4 is the inverted band bound,
-        // not a tuning constant. The magnitude entry keeps its current
-        // value (unanchored) and the configured sqrt-t prior spread
-        // supplies s2_log, so no new parameter enters. The anchor
-        // closes the collapse pathway: the prior cannot prefer
-        // lengthscales below what the data spacing supports. A
-        // hierarchical prior installed by a caller (the per-image GP's
-        // global-theta anchor) takes precedence and is left untouched.
-        if (sexpat_cov_func != nullptr &&
-            optimization_observation.R.rows() > 2 &&
-            (!sexpat_cov_func->hasHierarchicalPrior() ||
-             data_anchored_prior_active_)) {
-            aux::Distance anchor_distance;
-            gpr::Coord anchor_rows;
-            anchor_rows.resize(optimization_observation.R.rows(),
-                               optimization_observation.R.cols());
-            anchor_rows = optimization_observation.R;
-            gpr::FieldMatrixd anchor_d;
-            anchor_distance.dist_emd(anchor_rows, anchor_rows,
-                                     this->atoms_config, anchor_d);
-            const Eigen::Index n_anchor = anchor_d.rows();
-            if (anchor_d.cols() == n_anchor && n_anchor > 2) {
-                std::vector<double> nn;
-                nn.reserve(static_cast<std::size_t>(n_anchor));
-                for (Eigen::Index i = 0; i < n_anchor; ++i) {
-                    double best = std::numeric_limits<double>::infinity();
-                    for (Eigen::Index j = 0; j < n_anchor; ++j) {
-                        if (i == j) continue;
-                        const double d = anchor_d(i, j);
-                        if (std::isfinite(d) && d > 0.0 && d < best) best = d;
-                    }
-                    if (std::isfinite(best)) nn.push_back(best);
-                }
-                if (nn.size() > 2) {
-                    std::nth_element(nn.begin(),
-                                     nn.begin() + nn.size() / 2, nn.end());
-                    const double d_med = nn[nn.size() / 2];
-                    const double s2_log =
-                        sexpat_cov_func->getPriorParametersSqrtt().getS2();
-                    if (std::isfinite(d_med) && d_med > 0.0 &&
-                        std::isfinite(s2_log) && s2_log > 0.0) {
-                        Eigen::VectorXd mu_log =
-                            sexpat_cov_func->combineParameters();
-                        for (Eigen::Index k = 1; k < mu_log.size(); ++k) {
-                            mu_log(k) = std::log(4.0 * d_med);
-                        }
-                        sexpat_cov_func->setHierarchicalPrior(mu_log, s2_log);
-                        data_anchored_prior_active_ = true;
-                    }
-                }
-            }
-        }
-
         // 2. Run the numerical optimization on the subset.
         // Pre-cache inverse distances: positions are fixed during optimization,
         // only lengthscales change.  This avoids redundant coordinate
