@@ -28,7 +28,7 @@ same endpoint is reached.
 * Prerequisites on Elja
 
 1. Clone the repo to =$HOME/gpr_optim= (matches =config.paths.repo=).
-2. Build =gprd= once: =pixi run -e scalapack ninja -C build-scalapack-real gprd=.
+2. Build the benchmark binaries once: =pixi run -e scalapack ninja -C build-slate-real gprd gprn=.
 3. Stage =bench_data/petmad/= (pos, orient, params, model) per the
    =Elja_Bench_Infrastructure_2026_05_10= vault note.
 4. Install this orchestrator's pixi env: =cd bench/elja && pixi install=.

@@ -116,8 +116,8 @@ paths:
   # Repo root on the compute node; the bench wrapper cds here before running
   # gprd so all relative paths resolve.
   repo: "/users/home/rog32/gpr_optim"
-  # Build directory inside the repo. Must contain build/gprd already built.
-  build_dir: "build-scalapack-real"
+  # Build directory inside the repo. Must contain gprd and gprn already built.
+  build_dir: "build-slate-real"
   # Where Snakemake writes per-trial outputs (raw log + parsed json) and the
   # aggregated summary.
   results: "results"
