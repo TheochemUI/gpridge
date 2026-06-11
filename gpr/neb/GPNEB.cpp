@@ -3,6 +3,9 @@
 // See LICENSE for details.
 
 #include "GPNEB.h"
+#include "FingerprintBand.h"
+
+#include <memory>
 
 #include "IDPP.h"
 
@@ -2069,6 +2072,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }, force_global_only);
             };
             detail::NEBBandObjective band_objective(path, refreshAllGpPath);
+            // Optional whitened-fingerprint step geometry. The decorator
+            // owns no state beyond the lengthscale whitening, so it is
+            // rebuilt per outer with the live fitted lengthscales; the
+            // Cartesian band_objective remains the source of proposal
+            // positions and every trust/drift read.
+            std::unique_ptr<detail::FingerprintBandObjective> fp_objective;
+            if (config.band_space_fingerprint) {
+                const auto& ls_field =
+                    gp.getSexpAtCovarianceFunction().getLengthScaleRef();
+                Eigen::VectorXd ls(ls_field.size());
+                for (Eigen::Index k = 0; k < ls.size(); ++k) {
+                    ls(k) = *(ls_field.data() + k);
+                }
+                if (ls.size() > 0 && ls.allFinite() && ls.minCoeff() > 0.0) {
+                    fp_objective =
+                        std::make_unique<detail::FingerprintBandObjective>(
+                            band_objective, atoms_config, ls);
+                }
+            }
+            detail::GlobalLBFGSObjective& relax_objective =
+                fp_objective ? static_cast<detail::GlobalLBFGSObjective&>(
+                                   *fp_objective)
+                             : band_objective;
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
@@ -2126,19 +2152,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // steps; with k = 16 and 8-image Baker chains the total
             // HvP work is sub-millisecond per outer iter.
             if (config.lbfgs_sketch_h0_rank > 0 &&
-                band_objective.positions().size() > 0) {
-                const Eigen::VectorXd x0_band = band_objective.positions();
+                relax_objective.positions().size() > 0) {
+                const Eigen::VectorXd x0_band = relax_objective.positions();
                 const double eps = config.lbfgs_sketch_h0_eps > 0.0
                                        ? config.lbfgs_sketch_h0_eps
                                        : 1e-3;
-                auto hvp = [&band_objective, &x0_band,
+                auto hvp = [&relax_objective, &x0_band,
                             eps](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-                    band_objective.setPositions(x0_band + eps * v);
-                    band_objective.refresh(false);
-                    Eigen::VectorXd f_plus = band_objective.force();
-                    band_objective.setPositions(x0_band - eps * v);
-                    band_objective.refresh(false);
-                    Eigen::VectorXd f_minus = band_objective.force();
+                    relax_objective.setPositions(x0_band + eps * v);
+                    relax_objective.refresh(false);
+                    Eigen::VectorXd f_plus = relax_objective.force();
+                    relax_objective.setPositions(x0_band - eps * v);
+                    relax_objective.refresh(false);
+                    Eigen::VectorXd f_minus = relax_objective.force();
                     band_objective.setPositions(x0_band);
                     band_objective.refresh(false);
                     return -(f_plus - f_minus) / (2.0 * eps);
@@ -2197,8 +2223,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     break;
                 }
                 const Eigen::VectorXd accepted_positions =
-                    band_objective.positions();
-                if (!band_optimizer.step(band_objective, band_max_step)) {
+                    relax_objective.positions();
+                if (!band_optimizer.step(relax_objective, band_max_step)) {
                     inner = config.max_inner_iter_gp;
                     break;
                 }

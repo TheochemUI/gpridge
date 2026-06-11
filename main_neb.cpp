@@ -204,6 +204,7 @@ struct CliArgs {
     // same barrier). The library default agrees; this CLI default is
     // the one that reaches the config.
     bool use_adaptive_trust = false;            // --use-adaptive-trust
+    bool band_space_fingerprint = false;        // --band-space fingerprint
     double trust_radius = 0.5;                  // --trust-radius
     double trust_adaptive_A = 1.3;              // --trust-adaptive-A
     double trust_adaptive_floor = 0.25;         // --trust-adaptive-floor
@@ -452,6 +453,9 @@ CliArgs parseCli(int argc, char** argv)
             a.trust_t_min = std::atof(next("--trust-t-min"));
         else if (std::strcmp(argv[i], "--inner-unc-relative") == 0)
             a.inner_unc_relative = std::atof(next("--inner-unc-relative"));
+        else if (std::strcmp(argv[i], "--band-space") == 0)
+            a.band_space_fingerprint =
+                std::strcmp(next("--band-space"), "fingerprint") == 0;
         else if (std::strcmp(argv[i], "--trust-delta-explore") == 0)
             a.trust_delta_explore = std::atof(next("--trust-delta-explore"));
         else if (std::strcmp(argv[i], "--trust-half-life") == 0)
@@ -1141,6 +1145,7 @@ int main(int argc, char** argv)
     config.trust_adaptive_floor = cli.trust_adaptive_floor;
     config.trust_t_min = cli.trust_t_min;
     config.inner_unc_relative = cli.inner_unc_relative;
+    config.band_space_fingerprint = cli.band_space_fingerprint;
     config.trust_delta_explore = cli.trust_delta_explore;
     config.trust_half_life = cli.trust_half_life;
     config.trust_ratio_at_limit = cli.trust_ratio_at_limit;
