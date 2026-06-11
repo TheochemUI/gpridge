@@ -36,7 +36,7 @@
 -   GPR-accelerated dimer method for saddle point searches
 -   Standalone `GaussianProcessRegression` for joint energy/force prediction
 -   Pluggable linear algebra backends (Eigen, OpenBLAS, KokkosKernels, cuSOLVER,
-    C++17 parallel STL)
+    C++17 parallel STL, ScaLAPACK/MPI, SLATE/MPI)
 -   Python bindings via [nanobind](https://github.com/wjakob/nanobind) with
     [ASE](https://wiki.fysik.dtu.dk/ase/) calculator integration
 -   HDF5 output via [HighFive](https://github.com/BlueBrain/HighFive)
@@ -142,10 +142,12 @@ trace-product, log-determinant) are abstracted behind `gpr::linalg` free
 functions so that different backends can be compared without modifying the GPR
 core.  Select one at configure time:
 
-    meson setup builddir -Dlinalg_backend=eigen      # default — Eigen (+ OpenBLAS via -Duse_openblas=true)
+    meson setup builddir -Dlinalg_backend=eigen      # default -- Eigen (+ OpenBLAS via -Duse_openblas=true)
     meson setup builddir -Dlinalg_backend=stdpar      # direct CBLAS/LAPACKE + C++17 parallel STL (needs TBB)
-    meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels — portable CPU/GPU
-    meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS — NVIDIA GPU
+    meson setup builddir -Dlinalg_backend=kokkos      # KokkosKernels -- portable CPU/GPU
+    meson setup builddir -Dlinalg_backend=cusolver    # cuSOLVER/cuBLAS -- NVIDIA GPU
+    meson setup builddir -Dlinalg_backend=scalapack   # ScaLAPACK + MPI -- distributed CPU
+    meson setup builddir -Dlinalg_backend=slate       # SLATE tile DAG + MPI -- distributed CPU/GPU
 
 <table border="2" cellspacing="0" cellpadding="6" rules="groups" frame="hsides">
 
@@ -188,11 +190,25 @@ core.  Select one at configure time:
 <td class="org-left"><code>CusolverBackend.h</code></td>
 <td class="org-left">CUDA runtime + cuSOLVER</td>
 </tr>
+
+<tr>
+<td class="org-left"><code>scalapack</code></td>
+<td class="org-left"><code>ScalapackBackend.h</code></td>
+<td class="org-left">MPI + ScaLAPACK (runtime dlopen)</td>
+</tr>
+
+<tr>
+<td class="org-left"><code>slate</code></td>
+<td class="org-left"><code>SlateBackend.h</code></td>
+<td class="org-left">MPI + SLATE tile DAG</td>
+</tr>
 </tbody>
 </table>
 
 All backends operate on the existing `EigenMatrix` (ColMajor) data type.  GPU
-backends copy data to device, compute, and copy back.
+backends copy data to device, compute, and copy back.  The distributed backends
+(`scalapack`, `slate`) activate MPI automatically (`-Duse_mpi=true`) and each
+rank sets BLAS to one thread by default.
 
 
 <a id="sec:docs"></a>
