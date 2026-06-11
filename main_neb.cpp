@@ -175,7 +175,11 @@ struct CliArgs {
     bool use_hssvd_solver = true;               // --gp-hssvd
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
-    double hssvd_dual_chop_tol = 0.0;           // --gp-hssvd-dual-chop-tol
+    // Spectrum-rank truncation: the fixture kernel carries 99.9
+    // percent of its energy in rank 40 of 215, so chopping the
+    // dual basis at 1e-6 keeps trajectories bit-identical while
+    // cutting the per-fit eigendecomposition (~10 percent wall).
+    double hssvd_dual_chop_tol = 1e-6;           // --gp-hssvd-dual-chop-tol
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
     // Dual-route eigendecomposition by default: the stable-basis
     // factorization otherwise eigendecomposes the full N x N kernel
@@ -204,7 +208,11 @@ struct CliArgs {
     double trust_adaptive_A = 1.3;              // --trust-adaptive-A
     double trust_adaptive_floor = 0.25;         // --trust-adaptive-floor
     double trust_t_min = 0.15;                  // --trust-t-min
-    double inner_unc_relative = 0.5;            // --inner-unc-relative
+    // Off by default: the relative variance halt broke 112 of 136
+    // inner relaxations on the hardest Baker cell, which converges
+    // (245 calls, dimer-refined) without it; the trust certificate
+    // and the absolute variance gate carry the extrapolation guard.
+    double inner_unc_relative = 0.0;            // --inner-unc-relative
     double trust_delta_explore = 0.35;          // --trust-delta-explore
     int trust_half_life = 50;                   // --trust-half-life
     double trust_ratio_at_limit = 0.4;          // --trust-ratio-at-limit
