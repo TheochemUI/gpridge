@@ -1,4 +1,13 @@
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/branding/gpridge-logo-dark.svg">
+    <img src="assets/branding/gpridge-logo.svg" alt="gpridge" width="420">
+  </picture>
+</p>
+
+**gpridge** — Gaussian process ridge walking for saddle point searches on potential energy surfaces
+
 # Table of Contents
 
 1.  [About](#sec:about)
