@@ -1,18 +1,19 @@
-#+TITLE: GPR Optimisation Library
+#+TITLE: gpridge
 #+AUTHOR: [[https://rgoswami.me][Rohit Goswami]]
 #+OPTIONS: toc:nil todo:nil num:nil author:nil title:nil
 
 #+begin_export rst
-============
-``gproptim``
-============
+========
+gpridge
+========
 
 :Author: `Rohit Goswami <https://rgoswami.me>`_, Maxim Masterov, Satish Kamath
 #+end_export
 
 * Overview
-~gproptim~ is a Gaussian Process Regression library for accelerated saddle
-point searches on potential energy surfaces.  It provides:
+~gpridge~ is a Gaussian Process Regression library for accelerated saddle
+point searches on potential energy surfaces (display/branding name for the
+gpr_optim project).  It provides:
 
 - Squared-exponential atom-type (SexpatCF) covariance functions designed for
   atomic configurations
