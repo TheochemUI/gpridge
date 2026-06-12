@@ -204,7 +204,8 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            double ci_certificate_deficit,
                                            double non_ci_force_deficit,
                                            double variance_certificate_deficit,
-                                           bool saddle_handoff_needs_ci_oracle)
+                                           bool saddle_handoff_needs_ci_oracle,
+                                           bool convergence_uses_ci_only)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
     // Serve the binding constraint. Termination requires BOTH the
@@ -223,6 +224,7 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     if (saddle_handoff_needs_ci_oracle) return ci_idx;
     const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
                           ci_certificate_deficit > 1.0;
+    if (convergence_uses_ci_only) return ci_idx;
     double chain_certificate_deficit = 0.0;
     if (std::isfinite(non_ci_force_deficit)) {
         chain_certificate_deficit =
@@ -2983,7 +2985,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     uncertainty_threshold > 0.0
                         ? max_chain_var / uncertainty_threshold
                         : 0.0,
-                    saddle_handoff_needs_ci_oracle);
+                    saddle_handoff_needs_ci_oracle,
+                    config.climbing_image_converged_only);
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,

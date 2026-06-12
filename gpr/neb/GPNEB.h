@@ -480,7 +480,8 @@ namespace detail {
     int ci_candidate_idx, double ci_certificate_deficit,
     double non_ci_force_certificate_deficit,
     double variance_certificate_deficit,
-    bool saddle_handoff_needs_ci_oracle = false);
+    bool saddle_handoff_needs_ci_oracle = false,
+    bool convergence_uses_ci_only = false);
 
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
