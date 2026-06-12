@@ -508,6 +508,11 @@ namespace detail {
     bool frozen_sweep, bool rejected_proposal,
     bool oracle_updates_current_path);
 
+[[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
+    bool ci_active, int hook_ci_idx, int oracle_idx,
+    bool oracle_updates_current_path, int n_images,
+    bool hook_ci_evaluated);
+
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
 
