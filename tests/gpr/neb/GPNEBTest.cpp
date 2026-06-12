@@ -1225,17 +1225,40 @@ TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
         /*restart_factor=*/2.0));
 }
 
-TEST(GPNEBTest, BestPathRestartKeepsCurrentCiCorrections)
+TEST(GPNEBTest, BestPathRestartUsesClimbingPhaseMerit)
 {
-    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/20.0,
-        /*restart_factor=*/2.0,
-        /*last_oracle_was_current_ci=*/true));
+    const double climb_reference =
+        gpr::neb::detail::oieRestartReferenceForce(
+            /*ci_active=*/true, /*have_best_climb_positions=*/true,
+            /*best_path_force=*/5.0, /*best_climb_force=*/20.0);
 
+    EXPECT_DOUBLE_EQ(climb_reference, 20.0);
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/climb_reference, /*current_force=*/20.0,
+        /*restart_factor=*/2.0));
     EXPECT_TRUE(gpr::neb::detail::shouldUseBestPathRestart(
-        /*best_force=*/5.0, /*current_force=*/20.0,
-        /*restart_factor=*/2.0,
-        /*last_oracle_was_current_ci=*/false));
+        /*best_force=*/climb_reference, /*current_force=*/50.0,
+        /*restart_factor=*/2.0));
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieRestartReferenceForce(
+                         /*ci_active=*/false,
+                         /*have_best_climb_positions=*/true,
+                         /*best_path_force=*/5.0,
+                         /*best_climb_force=*/20.0),
+                     5.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieRestartReferenceForce(
+                         /*ci_active=*/true,
+                         /*have_best_climb_positions=*/false,
+                         /*best_path_force=*/5.0,
+                         /*best_climb_force=*/20.0),
+                     5.0);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieRestartReferenceForce(
+                         /*ci_active=*/true,
+                         /*have_best_climb_positions=*/true,
+                         /*best_path_force=*/5.0,
+                         /*best_climb_force=*/
+                         std::numeric_limits<double>::infinity()),
+                     5.0);
 }
 
 TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
