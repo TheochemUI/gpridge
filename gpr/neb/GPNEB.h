@@ -483,6 +483,10 @@ namespace detail {
     bool saddle_handoff_needs_ci_oracle = false,
     bool convergence_uses_ci_only = false);
 
+[[nodiscard]] bool shouldOieCurrentPriorityPreemptRejectedProposal(
+    bool use_three_phase_picker, bool ci_active,
+    bool saddle_handoff_needs_ci_oracle);
+
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
                                                   int accepted_inner_steps,
