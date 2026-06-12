@@ -657,7 +657,8 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
-    bool current_priority_preempts_rejected = false);
+    bool current_priority_preempts_rejected = false,
+    bool* selected_by_rejected_proposal = nullptr);
 
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
@@ -668,7 +669,8 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
-    bool current_priority_preempts_rejected = false);
+    bool current_priority_preempts_rejected = false,
+    bool* selected_by_rejected_proposal = nullptr);
 
 [[nodiscard]] ProposalAcquisitionTarget
 selectRejectedProposalAcquisitionTarget(

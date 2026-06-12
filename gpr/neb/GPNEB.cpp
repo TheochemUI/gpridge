@@ -1006,14 +1006,16 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, bool current_priority_preempts_rejected)
+    int current_chain_priority_idx, bool current_priority_preempts_rejected,
+    bool* selected_by_rejected_proposal)
 {
     const std::vector<char> no_posterior_certificate;
     return selectOieOracleTarget(
         n_images, frozen_sweep, ci_active, ci_idx, image_evaluated,
         image_observed_current, no_posterior_certificate, per_image_var,
         rejected_proposal_acquisition, variance_exceeded, max_var_idx,
-        current_chain_priority_idx, current_priority_preempts_rejected);
+        current_chain_priority_idx, current_priority_preempts_rejected,
+        selected_by_rejected_proposal);
 }
 
 int selectOieOracleTarget(
@@ -1024,8 +1026,17 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, bool current_priority_preempts_rejected)
+    int current_chain_priority_idx, bool current_priority_preempts_rejected,
+    bool* selected_by_rejected_proposal)
 {
+    // Which arm selected the target decides WHERE the oracle is paid.
+    // The rejected-proposal (drift / trust-cert) arm samples the
+    // proposal position; every other arm samples the image's current
+    // chain position, the certification currency. Reporting the arm
+    // here keeps the caller from inferring it by index equality, which
+    // collides when the climbing image is also the drift image and
+    // silently starves the chain-position certificate.
+    if (selected_by_rejected_proposal) *selected_by_rejected_proposal = false;
     const auto isInterior = [n_images](int idx) {
         return idx > 0 && idx < n_images - 1;
     };
@@ -1085,6 +1096,9 @@ int selectOieOracleTarget(
     }
     if (rejected_proposal_acquisition &&
         isInterior(rejected_proposal_acquisition.image_index)) {
+        if (selected_by_rejected_proposal) {
+            *selected_by_rejected_proposal = true;
+        }
         return rejected_proposal_acquisition.image_index;
     }
     if (isInterior(current_chain_priority_idx) &&
@@ -3205,6 +3219,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         : 0.0,
                     saddle_handoff_needs_ci_oracle,
                     config.climbing_image_converged_only);
+            bool oracle_target_from_rejected_arm = false;
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
@@ -3213,7 +3228,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 current_chain_priority_idx,
                 detail::shouldOieCurrentPriorityPreemptRejectedProposal(
                     config.use_three_phase_picker, ci_active,
-                    saddle_handoff_needs_ci_oracle));
+                    saddle_handoff_needs_ci_oracle),
+                &oracle_target_from_rejected_arm);
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
@@ -3241,8 +3257,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // The energy-weighted variable-spring chain propagates
             // the new oracle data to neighbours over subsequent
             // inner relaxations.
+            // The proposal position is sampled only when the
+            // rejected-proposal arm itself made the selection. A
+            // certification arm (saddle-handoff preempt, current-chain
+            // priority) that lands on the same image index needs the
+            // image's CHAIN position: the saddle handoff, the MMF hook,
+            // and every convergence gate trade in chain-position
+            // certificates, and a proposal-position row cannot mark the
+            // image evaluated.
             const bool oracle_uses_rejected_proposal =
                 oracle_performed &&
+                oracle_target_from_rejected_arm &&
                 rejected_proposal_acquisition &&
                 worst_idx == rejected_proposal_acquisition.image_index;
             bool oracle_updates_current_path = false;
