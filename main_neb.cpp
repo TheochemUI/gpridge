@@ -56,6 +56,8 @@
 #include "readcon-core.h"
 #endif
 
+#include "thirdparty/argum.h"
+
 namespace gpr {
 // Defined in gpr/ml/gp/CovarianceAssembly.cpp: cumulative geometry-rebuild
 // wall, surfaced in the end-of-run telemetry for attribution.
@@ -67,6 +69,11 @@ extern double g_max_abs_alpha;
 }  // namespace gpr
 
 namespace {
+
+using Argum::BasicColorizer;
+using Argum::ColorScheme;
+constexpr auto colorScheme = Argum::defaultColorScheme();
+BasicColorizer<char> colorizer(colorScheme);
 
 #ifdef RGPOT_HAS_METATOMIC
 void configureMetatomicTorchThreads()
