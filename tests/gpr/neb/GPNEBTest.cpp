@@ -1883,6 +1883,34 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/true));
 }
 
+TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    cfg.trigger_factor = 0.31;
+    cfg.ci_stability_count = 2;
+    gpr::neb::OCINEBController controller(cfg);
+
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/1.0, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/10, /*outerIter=*/0));
+
+    controller.initBaseline(1.0);
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.50, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/10, /*outerIter=*/1));
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.20, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/10, /*outerIter=*/2));
+
+    const long stability_after_first_outer2 = controller.stabilityCount();
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/0.20, /*ci_active=*/true, /*climbingImage=*/3,
+        /*numImages=*/10, /*outerIter=*/2));
+    EXPECT_EQ(controller.stabilityCount(), stability_after_first_outer2);
+}
+
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
 {
     gpr::neb::OCINEBConfig cfg;
