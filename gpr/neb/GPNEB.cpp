@@ -199,7 +199,8 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            int ci_candidate_idx,
                                            double ci_certificate_deficit,
                                            double non_ci_force_deficit,
-                                           double variance_certificate_deficit)
+                                           double variance_certificate_deficit,
+                                           bool saddle_handoff_needs_ci_oracle)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
     // Serve the binding constraint. Termination requires BOTH the
@@ -227,6 +228,7 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
             std::max(chain_certificate_deficit, variance_certificate_deficit);
     }
     const bool chain_unmet = chain_certificate_deficit > 1.0;
+    if (saddle_handoff_needs_ci_oracle && ci_unmet) return ci_idx;
     if (ci_unmet &&
         (!chain_unmet ||
          ci_certificate_deficit >= chain_certificate_deficit)) {
@@ -1489,7 +1491,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     result.oracle_calls = 0;
     std::mt19937 rng(config.seed);
     bool ci_active = false;
-    int ci_image_idx = -1;  // latched at Phase 1->2 transition
 
     // Evaluate endpoints (always needed) - parallelized to avoid replication
     {
@@ -2746,10 +2747,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // to rank highest -- on baker_01_hcn that is image 1, next
             // to the reactant, so the climb never reaches the real
             // saddle. Reassign every Phase-2 iteration so the
-            // is_climbing marker and ci_image_idx track the
-            // highest-energy image.
+            // is_climbing marker tracks the highest-energy image.
             if (ci_active) {
-                ci_image_idx = path.highestEnergyImageIndex();
                 path.enableClimbingImage();
             }
 
@@ -2857,7 +2856,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }(),
                     uncertainty_threshold > 0.0
                         ? max_chain_var / uncertainty_threshold
-                        : 0.0);
+                        : 0.0,
+                    config.outer_iter_hook != nullptr);
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
@@ -2987,6 +2987,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Force gates use the refit posterior for unevaluated images
             // while retaining oracle data installed on the accepted band.
             (void)refreshGpPath(/*preserve_evaluated=*/true);
+            if (ci_active) path.enableClimbingImage();
 
             // ---- Convergence check (Acq. 2: variance + force) -----------
             //
@@ -3188,9 +3189,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // reassignment above keeps on the highest-energy image.
             // The controller owns the relative adaptive trigger; the
             // GP-NEB layer only provides the climbing-image callback.
-            const int hook_ci_idx = (ci_active && ci_image_idx > 0)
-                                        ? ci_image_idx
-                                        : path.highestEnergyImageIndex();
+            const int hook_ci_idx = conv_ci_idx;
             const bool hook_ci_evaluated =
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
                 path.image(hook_ci_idx).evaluated;
