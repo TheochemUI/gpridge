@@ -1373,6 +1373,39 @@ TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
         /*oracle_idx=*/7, /*ci_idx=*/8, /*max_force_idx=*/8));
 }
 
+TEST(GPNEBTest, ClimbingMeritUsesCurrentCiForceForCiOnlyConvergence)
+{
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieClimbMeritForce(
+                         /*ci_active=*/true,
+                         /*oracle_updates_current_path=*/true,
+                         /*oracle_idx=*/8, /*ci_idx=*/8,
+                         /*ci_force=*/1.25, /*whole_band_force=*/35.0,
+                         /*whole_band_force_idx=*/5,
+                         /*convergence_uses_ci_only=*/true),
+                     1.25);
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieClimbMeritForce(
+                         /*ci_active=*/true,
+                         /*oracle_updates_current_path=*/true,
+                         /*oracle_idx=*/8, /*ci_idx=*/8,
+                         /*ci_force=*/1.25, /*whole_band_force=*/35.0,
+                         /*whole_band_force_idx=*/8,
+                         /*convergence_uses_ci_only=*/false),
+                     35.0);
+
+    EXPECT_FALSE(std::isfinite(gpr::neb::detail::oieClimbMeritForce(
+        /*ci_active=*/true, /*oracle_updates_current_path=*/true,
+        /*oracle_idx=*/8, /*ci_idx=*/8, /*ci_force=*/1.25,
+        /*whole_band_force=*/35.0, /*whole_band_force_idx=*/5,
+        /*convergence_uses_ci_only=*/false)));
+
+    EXPECT_FALSE(std::isfinite(gpr::neb::detail::oieClimbMeritForce(
+        /*ci_active=*/true, /*oracle_updates_current_path=*/false,
+        /*oracle_idx=*/8, /*ci_idx=*/8, /*ci_force=*/1.25,
+        /*whole_band_force=*/35.0, /*whole_band_force_idx=*/5,
+        /*convergence_uses_ci_only=*/true)));
+}
+
 TEST(GPNEBTest, OieRefreshAssignsClimbingMarkerFromCurrentEnergies)
 {
     Eigen::VectorXd init(1), final_state(1);
