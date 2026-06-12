@@ -264,6 +264,10 @@ public:
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
                        long numImages, bool trap_detected = false) const;
 
+    /// Record that retained MMF observations have refactorized the GP
+    /// posterior used by the trap decision.
+    void recordMmfPosteriorUpdate();
+
     /// True iff the GP-NEB picker should spend its current oracle on the
     /// climbing image so the MMF hook can run with a true CI force.
     bool wantsCurrentCiOracle(double convForce, bool ci_active,

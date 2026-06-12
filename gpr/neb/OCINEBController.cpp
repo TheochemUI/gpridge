@@ -324,6 +324,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trap_backoff_active_, trap_surface_updated_);
 }
 
+void OCINEBController::recordMmfPosteriorUpdate()
+{
+    trap_surface_updated_ = true;
+}
+
 bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
                                             long climbingImage, long numImages,
                                             int outerIter, bool trap_detected)
@@ -331,8 +336,9 @@ bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
     if (!baselineSet()) return true;
+    const bool trap_retry_needs_oracle = trap_surface_updated_;
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
-                         trap_detected);
+                         trap_detected || trap_retry_needs_oracle);
 }
 
 void OCINEBController::updateStability(long climbingImage)
@@ -722,7 +728,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     if (session.training_obs.R.rows() > observation_count_before) {
         session.refreshCovarianceCache();
-        trap_surface_updated_ = true;
+        recordMmfPosteriorUpdate();
     }
 
     if (isRank0()) {
