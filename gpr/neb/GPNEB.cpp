@@ -567,6 +567,74 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image)
     return true;
 }
 
+BatchedImagePrediction packRequiredImagePositions(
+    const NEBPath& path, const std::vector<char>& required)
+{
+    BatchedImagePrediction batch;
+    const int n_images = path.numImages();
+    for (int i = 1; i < n_images - 1; ++i) {
+        if (i >= static_cast<int>(required.size()) || required[i] == 0) {
+            continue;
+        }
+        batch.image_indices.push_back(i);
+    }
+    if (batch.image_indices.empty()) return batch;
+
+    const Eigen::Index n_batch =
+        static_cast<Eigen::Index>(batch.image_indices.size());
+    const Eigen::Index dof =
+        path.image(batch.image_indices.front()).positions.size();
+    batch.observation.R.resize(n_batch, dof);
+    for (Eigen::Index row = 0; row < n_batch; ++row) {
+        const int image_index =
+            batch.image_indices[static_cast<std::size_t>(row)];
+        batch.observation.R.row(row) =
+            path.image(image_index).positions.transpose();
+    }
+    return batch;
+}
+
+void scatterBatchedImagePrediction(
+    const BatchedImagePrediction& batch,
+    std::vector<gpr::Observation>& image_observations, int n_images)
+{
+    image_observations.clear();
+    image_observations.resize(n_images);
+    const Eigen::Index n_batch =
+        static_cast<Eigen::Index>(batch.image_indices.size());
+    if (n_batch == 0 || batch.observation.R.rows() != n_batch) return;
+
+    const Eigen::Index dof = batch.observation.R.cols();
+    const bool has_row_energy =
+        batch.observation.E.rows() == n_batch && batch.observation.E.cols() > 0;
+    const bool has_column_energy =
+        batch.observation.E.rows() == 1 &&
+        batch.observation.E.cols() >= n_batch;
+    const bool has_gradient =
+        batch.observation.G.rows() == n_batch &&
+        batch.observation.G.cols() == dof;
+    for (Eigen::Index row = 0; row < n_batch; ++row) {
+        const int image_index =
+            batch.image_indices[static_cast<std::size_t>(row)];
+        if (image_index < 0 || image_index >= n_images) continue;
+        gpr::Observation& target = image_observations[image_index];
+        target.R.resize(1, dof);
+        target.R.row(0) = batch.observation.R.row(row);
+        target.E.resize(1, 1);
+        target.E(0, 0) = std::numeric_limits<double>::quiet_NaN();
+        if (has_column_energy) {
+            target.E(0, 0) = batch.observation.E(0, row);
+        } else if (has_row_energy) {
+            target.E(0, 0) = batch.observation.E(row, 0);
+        }
+        target.G.resize(1, dof);
+        target.G.setConstant(std::numeric_limits<double>::quiet_NaN());
+        if (has_gradient) {
+            target.G.row(0) = batch.observation.G.row(row);
+        }
+    }
+}
+
 bool posteriorCertifiesCurrentImage(bool ci_active, int ci_idx, int image_idx,
                                     double neb_force, double variance,
                                     double variance_threshold,
@@ -1578,29 +1646,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         auto computeGlobalPotentials =
             [&](const std::vector<char>& required,
                 std::vector<gpr::Observation>& global_potential) {
-                const int n_im = path.numImages();
-                global_potential.clear();
-                global_potential.resize(n_im);
-                bool any_required = false;
-                for (int i = 1; i < n_im - 1; ++i) {
-                    any_required = any_required || required[i] != 0;
+                auto batch =
+                    detail::packRequiredImagePositions(path, required);
+                if (batch.image_indices.empty()) {
+                    global_potential.clear();
+                    global_potential.resize(path.numImages());
+                    return;
                 }
-                if (!any_required) return;
                 if (session) {
                     auto model = session->acquireGlobalModel();
-                    for (int i = 1; i < n_im - 1; ++i) {
-                        if (!required[i]) continue;
-                        global_potential[i] = makeProbe(i);
-                        model.gp().calculatePotentialDispatched(
-                            global_potential[i]);
-                    }
+                    model.gp().calculatePotentialDispatched(batch.observation);
                 } else {
-                    for (int i = 1; i < n_im - 1; ++i) {
-                        if (!required[i]) continue;
-                        global_potential[i] = makeProbe(i);
-                        gp.calculatePotentialDispatched(global_potential[i]);
-                    }
+                    gp.calculatePotentialDispatched(batch.observation);
                 }
+                detail::scatterBatchedImagePrediction(
+                    batch, global_potential, path.numImages());
             };
         auto computeGlobalVariances =
             [&](const std::vector<char>& required,
@@ -1610,18 +1670,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const double nan =
                     std::numeric_limits<double>::quiet_NaN();
                 global_variance.assign(n_im, 0.0);
-                bool any_required = false;
-                for (int i = 1; i < n_im - 1; ++i) {
-                    any_required = any_required || required[i] != 0;
-                }
-                if (!any_required) return;
+                auto batch =
+                    detail::packRequiredImagePositions(path, required);
+                if (batch.image_indices.empty()) return;
                 auto compute_with = [&](gpr::GaussianProcessRegression& model) {
-                    for (int i = 1; i < n_im - 1; ++i) {
-                        if (!required[i]) continue;
-                        gpr::Observation probe = makeProbe(i);
-                        model.calculateEnergyVarianceDispatched(probe);
-                        const double score = scoreVariance(probe);
-                        global_variance[i] = score > 0.0 ? score : nan;
+                    model.calculateEnergyVarianceDispatched(batch.observation);
+                    std::vector<gpr::Observation> per_image_variance;
+                    detail::scatterBatchedImagePrediction(
+                        batch, per_image_variance, n_im);
+                    for (int image_index: batch.image_indices) {
+                        const double score =
+                            scoreVariance(per_image_variance[image_index]);
+                        global_variance[image_index] =
+                            score > 0.0 ? score : nan;
                     }
                 };
                 if (session) {
