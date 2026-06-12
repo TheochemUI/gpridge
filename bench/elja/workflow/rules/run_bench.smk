@@ -85,6 +85,10 @@ def _bin_name(wc):
     return "gprn" if s.get("kind") == "neb" else "gprd"
 
 
+def _suite_slot(wc, kind):
+    return suite_slot(config, wc.system, kind)
+
+
 rule run_one_trial:
     """One sbatch job: mpirun -np {ranks} {gprd|gprn} <flags>; parse log; write json.
 
@@ -119,6 +123,8 @@ rule run_one_trial:
         nodes=1,
         mem_mb=config["resources"]["default_mem_mb"],
         runtime=config["resources"]["default_runtime"],
+        dimer_slots=lambda wc: _suite_slot(wc, "dimer"),
+        neb_slots=lambda wc: _suite_slot(wc, "neb"),
         slurm_partition="any_cpu",
     shell:
         # The wrapper handles LD_LIBRARY_PATH (torch/metatensor/vesin),
