@@ -1818,6 +1818,35 @@ TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
     EXPECT_EQ(params.eval_image1.value, 0);
 }
 
+TEST(OCINEBControllerTest, GpOieDoesNotInstallMmfHook)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.mode = gpr::neb::NEBMode::GP_OIE;
+    neb_cfg.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        (void)atoms;
+        params = makeTwoAtomGPParams();
+    };
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+
+    EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+
+    neb_cfg.mode = gpr::neb::NEBMode::GP_AIE;
+    EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+
+    neb_cfg.mode = gpr::neb::NEBMode::OIE;
+    EXPECT_TRUE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+
+    cfg.use_mmf = false;
+    EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+
+    cfg.use_mmf = true;
+    neb_cfg.gp_setup = nullptr;
+    EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+}
+
 TEST(OCINEBControllerTest, HssvdDimerVarianceGateIsExplicit)
 {
     gpr::neb::GPNEBConfig neb_cfg;
