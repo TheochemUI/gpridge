@@ -285,6 +285,11 @@ bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
            max_force_idx == ci_idx;
 }
 
+void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
+{
+    if (ci_active) path.enableClimbingImage();
+}
+
 double updateInitialForceBaseline(double current_baseline,
                                   double oracle_force, bool ci_active)
 {
@@ -1999,7 +2004,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 restorePathPositions(use_latest_equal ? latest_equal_positions
                                                       : best_path_positions);
             }
-            if (ci_active) path.enableClimbingImage();
             // Arc-length reparametrization: redistributes images
             // uniformly when the band spacing has drifted (e.g. after
             // a sequence of trap-fallback nudges that move only the
@@ -2109,6 +2113,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         return false;
                     }
                 }
+                detail::refreshOieClimbingImageMarker(ci_active, path);
                 path.computeNEBForces();
                 max_inner = 0.0;
                 for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -2853,8 +2858,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
                 path.numImages(), 0);
-            detail::restoreObservedImagesAndRefreshForces(
-                training_obs, path, image_observed_current, image_evaluated);
+            const bool restored_observed_current =
+                detail::restoreObservedImagesAndRefreshForces(
+                    training_obs, path, image_observed_current,
+                    image_evaluated);
+            if (restored_observed_current && ci_active) {
+                detail::refreshOieClimbingImageMarker(ci_active, path);
+                path.computeNEBForces();
+            }
             for (int i = 0; i < path.numImages(); ++i) {
                 const double variance =
                     i < static_cast<int>(per_image_var.size())
