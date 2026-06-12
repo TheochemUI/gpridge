@@ -206,6 +206,8 @@ struct GPNEBConfig {
     bool hssvd_dual_lapack_rrr = false;
     int hssvd_local_active_set_size = 0;
     int hssvd_local_posterior_active_set_size = 0;
+    int per_image_min_train = 3;
+    int per_image_knn = 10;
     int scalapack_block_size = 0;
     int scalapack_nprow = 0;
     // Scale-free MAP stationarity gate for fixed-theta posterior refresh:
