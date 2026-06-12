@@ -123,3 +123,18 @@ def test_generated_baker_and_hermes_restrictions_are_union():
         "hermes_singlet_001",
         "hermes_doublet_000",
     ]
+
+
+def test_suite_slots_distinguish_dimer_and_neb_jobs():
+    history = _load_benchmark_history()
+    cfg = {
+        "systems": {
+            "baker_02_hcch": {"kind": "neb"},
+            "hermes_singlet_000": {"kind": "dimer"},
+        }
+    }
+
+    assert history.suite_slot(cfg, "baker_02_hcch", "neb") == 1
+    assert history.suite_slot(cfg, "baker_02_hcch", "dimer") == 0
+    assert history.suite_slot(cfg, "hermes_singlet_000", "dimer") == 1
+    assert history.suite_slot(cfg, "hermes_singlet_000", "neb") == 0

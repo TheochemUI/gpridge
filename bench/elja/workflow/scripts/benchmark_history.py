@@ -32,6 +32,7 @@ if str(WORKFLOW_DIR) not in sys.path:
 from materialize_systems import (  # noqa: E402
     materialize_generated_baker_systems,
     materialize_generated_hermes_systems,
+    suite_slot,
 )
 
 

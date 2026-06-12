@@ -27,6 +27,11 @@ def _extend_restrict_systems(cfg: MutableMapping[str, Any], generated: list[str]
     cfg["restrict_systems"] = merged
 
 
+def suite_slot(cfg: MutableMapping[str, Any], system: str, kind: str) -> int:
+    system_kind = cfg["systems"][system].get("kind", "dimer")
+    return 1 if system_kind == kind else 0
+
+
 def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[str]:
     """Expand compact Baker NEB matrix declarations into systems."""
     spec = cfg.get("generated_baker_systems")
