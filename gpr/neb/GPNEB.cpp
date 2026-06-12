@@ -291,6 +291,27 @@ bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
            max_force_idx == ci_idx;
 }
 
+double oieClimbMeritForce(bool ci_active, bool oracle_updates_current_path,
+                          int oracle_idx, int ci_idx, double ci_force,
+                          double whole_band_force, int whole_band_force_idx,
+                          bool convergence_uses_ci_only)
+{
+    if (!(ci_active && oracle_updates_current_path && oracle_idx == ci_idx)) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (convergence_uses_ci_only) {
+        return (std::isfinite(ci_force) && ci_force > 0.0)
+                   ? ci_force
+                   : std::numeric_limits<double>::infinity();
+    }
+    if (whole_band_force_idx != ci_idx) {
+        return std::numeric_limits<double>::infinity();
+    }
+    return (std::isfinite(whole_band_force) && whole_band_force > 0.0)
+               ? whole_band_force
+               : std::numeric_limits<double>::infinity();
+}
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
 {
     if (!ci_active) return;
@@ -3184,14 +3205,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
                 last_outer_oracle_force = max_oracle_force;
             }
-            const bool current_ci_force_anchor =
-                detail::isOieCurrentCiForceAnchor(
+            const double current_ci_merit_force =
+                detail::oieClimbMeritForce(
                     ci_active, oracle_updates_current_path, worst_idx, ci_idx,
-                    max_oracle_force_idx);
-            if (current_ci_force_anchor &&
-                std::isfinite(max_oracle_force) && max_oracle_force > 0.0 &&
-                max_oracle_force < best_climb_oracle_force) {
-                best_climb_oracle_force = max_oracle_force;
+                    oracle_target_force, max_oracle_force,
+                    max_oracle_force_idx,
+                    config.climbing_image_converged_only);
+            if (std::isfinite(current_ci_merit_force) &&
+                current_ci_merit_force > 0.0 &&
+                current_ci_merit_force < best_climb_oracle_force) {
+                best_climb_oracle_force = current_ci_merit_force;
                 best_climb_positions = snapshotPathPositions();
                 have_best_climb_positions = true;
             }
@@ -3377,15 +3400,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 latest_climb_positions = snapshotPathPositions();
                 have_latest_climb_positions = true;
-                const bool hook_ci_force_anchor =
-                    detail::isOieCurrentCiForceAnchor(
-                        ci_active, oracle_updates_current_path, hook_ci_idx,
-                        hook_ci_idx, max_oracle_force_idx);
-                if (hook_ci_force_anchor &&
-                    std::isfinite(max_oracle_force) &&
-                    max_oracle_force > 0.0 &&
-                    max_oracle_force < best_climb_oracle_force) {
-                    best_climb_oracle_force = max_oracle_force;
+                const double hook_ci_force =
+                    (hook_ci_idx > 0 && hook_ci_idx < n_imgs - 1)
+                        ? path.nebForce(hook_ci_idx).norm()
+                        : std::numeric_limits<double>::infinity();
+                const double hook_ci_merit_force =
+                    detail::oieClimbMeritForce(
+                        ci_active, /*oracle_updates_current_path=*/true,
+                        hook_ci_idx, hook_ci_idx, hook_ci_force,
+                        max_oracle_force, max_oracle_force_idx,
+                        config.climbing_image_converged_only);
+                if (std::isfinite(hook_ci_merit_force) &&
+                    hook_ci_merit_force > 0.0 &&
+                    hook_ci_merit_force < best_climb_oracle_force) {
+                    best_climb_oracle_force = hook_ci_merit_force;
                     best_climb_positions = snapshotPathPositions();
                     have_best_climb_positions = true;
                 }
