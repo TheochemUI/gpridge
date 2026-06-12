@@ -104,6 +104,14 @@ double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
     return 0.0;
 }
 
+bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
+                             const OCINEBConfig& oci_config)
+{
+    if (!oci_config.use_mmf || !neb_config.gp_setup) return false;
+    return neb_config.mode != NEBMode::GP_OIE &&
+           neb_config.mode != NEBMode::GP_AIE;
+}
+
 class ScopedImageState {
 public:
     ScopedImageState(NEBPath& path, int image_idx)
@@ -694,7 +702,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 {
     OCINEBResult result;
 
-    if (!oci_config_in.use_mmf || !neb_config.gp_setup) {
+    if (!detail::shouldInstallOciMmfHook(neb_config, oci_config_in)) {
         result.neb_result =
             gpNEB(oracle, initial, final_state, n_images, neb_config, &session);
         result.barrier_energy = result.neb_result.barrier_energy;
