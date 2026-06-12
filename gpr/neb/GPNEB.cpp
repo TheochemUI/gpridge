@@ -829,6 +829,10 @@ int selectOieOracleTarget(
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
 
+    if (rejected_proposal_acquisition &&
+        isInterior(rejected_proposal_acquisition.image_index)) {
+        return rejected_proposal_acquisition.image_index;
+    }
     if (isInterior(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx)) {
         return current_chain_priority_idx;
@@ -861,10 +865,6 @@ int selectOieOracleTarget(
         return variance_target;
     }
     if (ci_needs_current_data) return ci_idx;
-    if (rejected_proposal_acquisition &&
-        isInterior(rejected_proposal_acquisition.image_index)) {
-        return rejected_proposal_acquisition.image_index;
-    }
     if (isInterior(variance_target)) return variance_target;
     return firstUnobservedInterior();
 }
