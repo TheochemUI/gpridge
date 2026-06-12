@@ -2093,6 +2093,17 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
         exact_score > sigma_n2;
 
     if (!exact_informative) {
+        // The oracle call is already paid for. A low IMSPE score says the
+        // row's *location* adds no posterior-variance reduction, but its
+        // observed energy/gradient can still contradict the model -- and
+        // a GP that never receives the residual at the point where it is
+        // wrong relaxes to the same wrong point every phase. Fold the row
+        // into the nearest EMD representative (same mechanism as the
+        // nonterminal convergence certificate) so the residual conditions
+        // the model without adding a rank-poor row.
+        if (coalesceObservationIntoNearestEmdRepresentative(obs)) {
+            return true;
+        }
         ++dedup_rejected_observations_;
         ++consecutive_degenerate_probes_;
         recordImspeQueryHistory(obs.R);
@@ -2493,13 +2504,14 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // vanishes on a flat / over-smoothed surrogate, so the rotation
         // "converges" (omega < T_anglerot) onto its starting axis
         // without ever rotating. Spend one true evaluation at image 1 so
-        // the next phase's rotation has a real curvature sample; the
-        // image-1 companion is structural (never EMD-deduped) and so
-        // always enriches the GP, and the new off-axis gradient
-        // observation steers SCG away from the degenerate
-        // hyperparameters that produced the flat surrogate. Confined to
-        // the OCI-NEB burst context (alignment_abort_tol_ > 0) so the
-        // standalone dimer path is bit-identical.
+        // the next phase's rotation has a real curvature sample. The
+        // image-1 row goes through the same EMD/IMSPE admission as every
+        // steady-state oracle row: an EMD-distinct companion appends, an
+        // EMD-near one folds its residual into the nearest
+        // representative. An unconditional append here re-samples the
+        // stuck region, grows the training set with rank-poor rows, and
+        // resets the degenerate-probe counter that the burst handback
+        // needs to fire.
         if (evaluate_image1_each_phase_ || rotation_uninformative ||
             degenerate_midpoint_probe) {
             if (degenerate_midpoint_probe) {
@@ -2511,9 +2523,7 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             if (must_oracle_structural_image1 ||
                 !maybeSkipAccurateViaVariance(
                     image1, DimerOracleProbeRole::StructuralImage1)) {
-                // Structural image-1 companion: never EMD-deduped.
-                evaluateAccurateEnergyAndForce(image1, potential,
-                                               /*apply_emd_dedup=*/false);
+                evaluateAccurateEnergyAndForce(image1, potential);
             }
         }
         if (rotation_uninformative) {
