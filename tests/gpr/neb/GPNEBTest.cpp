@@ -1909,6 +1909,10 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
         /*convForce=*/0.20, /*ci_active=*/true, /*climbingImage=*/3,
         /*numImages=*/10, /*outerIter=*/2));
     EXPECT_EQ(controller.stabilityCount(), stability_after_first_outer2);
+
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/4.0, /*ci_active=*/true, /*climbingImage=*/4,
+        /*numImages=*/10, /*outerIter=*/3));
 }
 
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
