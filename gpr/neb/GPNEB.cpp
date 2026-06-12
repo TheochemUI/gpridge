@@ -381,8 +381,10 @@ bool acceptTrustCertifiedProposal(
     GlobalLBFGSObjective& objective,
     const Eigen::VectorXd& accepted_positions,
     const std::function<bool()>& trust_at_current, int max_bisections,
-    Eigen::VectorXd* rejected_positions)
+    Eigen::VectorXd* rejected_positions,
+    const std::function<bool(Eigen::VectorXd&)>& project_to_trust)
 {
+    (void)project_to_trust;
     if (rejected_positions) rejected_positions->resize(0);
     auto certified = [&]() {
         // Inner-loop certification guards against extrapolation by

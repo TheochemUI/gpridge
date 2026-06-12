@@ -543,7 +543,8 @@ class GlobalLBFGSObjective;
     GlobalLBFGSObjective& objective,
     const Eigen::VectorXd& accepted_positions,
     const std::function<bool()>& trust_at_current, int max_bisections = 12,
-    Eigen::VectorXd* rejected_positions = nullptr);
+    Eigen::VectorXd* rejected_positions = nullptr,
+    const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {});
 
 [[nodiscard]] int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,

@@ -2138,6 +2138,34 @@ TEST(GPNEBTest, TrustLimitedBandProposalBacktracksAlongStep)
               (accepted - proposed).norm());
 }
 
+TEST(GPNEBTest, TrustRejectedProposalAcceptsProjectedStep)
+{
+    Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
+    accepted << 0.0, 0.0;
+    proposed << 2.0, 0.0;
+    stiffness << 1.0, 1.0;
+    Eigen::VectorXd projected(2);
+    projected << 0.5, 0.0;
+    QuadraticBandObjective objective(accepted, stiffness, 2);
+    objective.setPositions(proposed);
+    auto trusted = [&]() {
+        return objective.positions().squaredNorm() <= 0.25;
+    };
+    auto project_to_trust = [](Eigen::VectorXd& positions) {
+        positions(0) = 0.5;
+        positions(1) = 0.0;
+        return true;
+    };
+    Eigen::VectorXd rejected_positions;
+
+    EXPECT_TRUE(gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trusted, /*max_bisections=*/0,
+        &rejected_positions, project_to_trust));
+
+    EXPECT_EQ(rejected_positions.size(), 0);
+    EXPECT_TRUE(objective.positions().isApprox(projected, 1e-12));
+}
+
 TEST(GPNEBTest, TrustCertificationReportsAcceptedBandWhenAcceptedIsUntrusted)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
