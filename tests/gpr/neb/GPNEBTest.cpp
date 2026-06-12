@@ -1490,10 +1490,11 @@ TEST(GPNEBTest, OieBayesianSelectorKeepsLatchedArmAgainstUncertainGpSpike)
     variance[1] = 0.01;
     variance[2] = 100.0;
     variance[3] = 0.01;
+    const double one_sigma_width = 1.0;
 
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path, variance,
-                  /*confidence_width=*/1.0),
+                  /*confidence_width=*/one_sigma_width),
               1);
 }
 
@@ -1512,10 +1513,11 @@ TEST(GPNEBTest, OieBayesianSelectorSwitchesOnPosteriorDominance)
     variance[1] = 0.01;
     variance[2] = 0.04;
     variance[3] = 0.0001;
+    const double one_sigma_width = 1.0;
 
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path, variance,
-                  /*confidence_width=*/1.0),
+                  /*confidence_width=*/one_sigma_width),
               3);
 }
 

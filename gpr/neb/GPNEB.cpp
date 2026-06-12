@@ -318,6 +318,133 @@ bool shouldUseCiOnlyClimbMerit(bool mmf_handoff_snapshot,
     return mmf_handoff_snapshot && convergence_uses_ci_only;
 }
 
+int activeClimbingMarkerIndex(const NEBPath& path)
+{
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (path.image(i).is_climbing) return i;
+    }
+    return -1;
+}
+
+int highestEvaluatedInteriorImageIndex(const NEBPath& path)
+{
+    int best = -1;
+    double best_e = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const auto& image = path.image(i);
+        if (!image.evaluated || !std::isfinite(image.energy)) continue;
+        if (best < 0 || image.energy > best_e) {
+            best = i;
+            best_e = image.energy;
+        }
+    }
+    return best;
+}
+
+struct OieClimbingArmEvidence {
+    int index = -1;
+    double mean = std::numeric_limits<double>::quiet_NaN();
+    double lower = -std::numeric_limits<double>::infinity();
+    double upper = std::numeric_limits<double>::infinity();
+
+    [[nodiscard]] bool valid() const { return index > 0 && std::isfinite(mean); }
+};
+
+double oieSelectorVariance(const Image& image,
+                           const std::vector<double>& posterior_variance,
+                           int index)
+{
+    if (image.evaluated) return 0.0;
+    if (index >= 0 &&
+        index < static_cast<int>(posterior_variance.size())) {
+        const double variance = posterior_variance[index];
+        if (variance >= 0.0 && std::isfinite(variance)) return variance;
+    }
+    return std::numeric_limits<double>::infinity();
+}
+
+OieClimbingArmEvidence oieClimbingArmEvidence(
+    const NEBPath& path, const std::vector<double>& posterior_energy_variance,
+    int index, double confidence_width)
+{
+    OieClimbingArmEvidence evidence;
+    if (index <= 0 || index >= path.numImages() - 1) return evidence;
+    const auto& image = path.image(index);
+    if (!std::isfinite(image.energy)) return evidence;
+
+    evidence.index = index;
+    evidence.mean = image.energy;
+    const double variance =
+        oieSelectorVariance(image, posterior_energy_variance, index);
+    const double width =
+        (confidence_width > 0.0 && std::isfinite(confidence_width))
+            ? confidence_width
+            : 0.0;
+    if (!std::isfinite(variance)) {
+        evidence.lower = -std::numeric_limits<double>::infinity();
+        evidence.upper = std::numeric_limits<double>::infinity();
+        return evidence;
+    }
+    const double sigma = std::sqrt(std::max(0.0, variance));
+    evidence.lower = evidence.mean - width * sigma;
+    evidence.upper = evidence.mean + width * sigma;
+    return evidence;
+}
+
+double oieSelectorSwitchTolerance(double lhs, double rhs)
+{
+    const double scale =
+        std::max({1.0, std::abs(lhs), std::abs(rhs)});
+    return std::numeric_limits<double>::epsilon() * scale;
+}
+
+int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
+{
+    return selectOieClimbingImageIndex(
+        ci_active, path, std::vector<double>{},
+        /*confidence_width=*/0.0);
+}
+
+int selectOieClimbingImageIndex(
+    bool ci_active, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width)
+{
+    const int fallback = path.highestEnergyImageIndex();
+    if (!ci_active) return fallback;
+
+    const int latched = activeClimbingMarkerIndex(path);
+    if (latched <= 0) {
+        const int evaluated = highestEvaluatedInteriorImageIndex(path);
+        return evaluated > 0 ? evaluated : fallback;
+    }
+
+    const OieClimbingArmEvidence incumbent =
+        oieClimbingArmEvidence(path, posterior_energy_variance, latched,
+                               confidence_width);
+    if (!incumbent.valid()) return fallback;
+
+    int best = latched;
+    OieClimbingArmEvidence best_evidence = incumbent;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i == latched) continue;
+        const OieClimbingArmEvidence candidate =
+            oieClimbingArmEvidence(path, posterior_energy_variance, i,
+                                   confidence_width);
+        if (!candidate.valid()) continue;
+        const double dominance_tol =
+            oieSelectorSwitchTolerance(candidate.lower, incumbent.upper);
+        if (!(candidate.lower > incumbent.upper + dominance_tol)) continue;
+        const double tie_tol =
+            oieSelectorSwitchTolerance(candidate.lower, best_evidence.lower);
+        if (best == latched || candidate.lower > best_evidence.lower + tie_tol) {
+            best = i;
+            best_evidence = candidate;
+        }
+    }
+    return best;
+}
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
 {
     if (!ci_active) return;
@@ -330,33 +457,20 @@ void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
     }
 }
 
-int activeClimbingMarkerIndex(const NEBPath& path)
+void refreshOieClimbingImageMarker(
+    bool ci_active, NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width)
 {
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        if (path.image(i).is_climbing) return i;
+    if (!ci_active) return;
+    const int ci_idx = selectOieClimbingImageIndex(
+        ci_active, path, posterior_energy_variance, confidence_width);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).is_climbing = false;
     }
-    return -1;
-}
-
-int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
-{
-    const int fallback = path.highestEnergyImageIndex();
-    if (!ci_active) return fallback;
-
-    const int latched = activeClimbingMarkerIndex(path);
-    if (latched > 0) return latched;
-
-    int best = -1;
-    double best_e = -std::numeric_limits<double>::infinity();
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        const auto& image = path.image(i);
-        if (!image.evaluated || !std::isfinite(image.energy)) continue;
-        if (best < 0 || image.energy > best_e) {
-            best = i;
-            best_e = image.energy;
-        }
+    if (ci_idx > 0 && ci_idx < path.numImages() - 1) {
+        path.image(ci_idx).is_climbing = true;
     }
-    return best > 0 ? best : fallback;
 }
 
 bool restoreOiePathPositions(NEBPath& path,
@@ -2879,13 +2993,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             // Phase 1 -> Phase 2 (CI activation): before activation the
             // GP-energy maximum is the CI candidate. During active CI
-            // refinement, oracle-grade interior energies define the
-            // climbing image when any current evaluated interior exists;
-            // the GP-energy maximum is only a fallback. This keeps a
-            // high-uncertainty energy spike from moving the saddle target
-            // before an oracle confirms it.
+            // refinement, a candidate image must posterior-dominate the
+            // latched arm before it becomes the climbing image.
             const int ci_candidate_idx =
-                detail::selectOieClimbingImageIndex(ci_active, path);
+                detail::selectOieClimbingImageIndex(
+                    ci_active, path, per_image_var, config.ucb_kappa);
             const double ci_candidate_gp_force =
                 (ci_candidate_idx > 0 &&
                  ci_candidate_idx < path.numImages() - 1)
@@ -2911,7 +3023,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // falls back to the GP-energy maximum while the active chain
             // has no current evaluated interior.
             if (ci_active) {
-                detail::refreshOieClimbingImageMarker(ci_active, path);
+                detail::refreshOieClimbingImageMarker(
+                    ci_active, path, per_image_var, config.ucb_kappa);
             }
 
             // Acquisition. worst_idx is chosen from the frozen sweep,
@@ -2956,7 +3069,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // sweep.
             int secondary_idx = -1;  // canonical OIE: one oracle per round
             const int ci_idx =
-                detail::selectOieClimbingImageIndex(ci_active, path);
+                detail::selectOieClimbingImageIndex(
+                    ci_active, path, per_image_var, config.ucb_kappa);
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
@@ -2966,7 +3080,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     training_obs, path, image_observed_current,
                     image_evaluated);
             if (restored_observed_current && ci_active) {
-                detail::refreshOieClimbingImageMarker(ci_active, path);
+                detail::refreshOieClimbingImageMarker(
+                    ci_active, path, per_image_var, config.ucb_kappa);
                 path.computeNEBForces();
             }
             for (int i = 0; i < path.numImages(); ++i) {
