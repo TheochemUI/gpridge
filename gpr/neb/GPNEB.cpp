@@ -245,6 +245,14 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     return -1;
 }
 
+bool shouldOieCurrentPriorityPreemptRejectedProposal(
+    bool use_three_phase_picker, bool ci_active,
+    bool saddle_handoff_needs_ci_oracle)
+{
+    return use_three_phase_picker && ci_active &&
+           saddle_handoff_needs_ci_oracle;
+}
+
 bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
                                     int accepted_inner_steps,
                                     double relaxed_gp_force)
@@ -3205,7 +3213,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 image_posterior_certified_current, per_image_var,
                 rejected_proposal_acquisition, variance_exceeded, max_var_idx,
                 current_chain_priority_idx,
-                config.use_three_phase_picker && ci_active);
+                detail::shouldOieCurrentPriorityPreemptRejectedProposal(
+                    config.use_three_phase_picker, ci_active,
+                    saddle_handoff_needs_ci_oracle));
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
