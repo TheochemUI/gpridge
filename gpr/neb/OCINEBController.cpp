@@ -298,7 +298,9 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force)
         initBaseline(handoff_force);
         return;
     }
-    if (!mmf_attempted_ && handoff_force < baseline_force_) {
+    const bool ci_scale_pending = previousClimbingImage_ < 0 ||
+                                  ciStabilityCounter_ < cfg_.ci_stability_count;
+    if (!mmf_attempted_ && ci_scale_pending && handoff_force < baseline_force_) {
         initBaseline(handoff_force);
     }
 }
