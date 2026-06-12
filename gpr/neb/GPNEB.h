@@ -97,10 +97,8 @@ struct GPNEBConfig {
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
     // CI activation controls. Standard true-force NEB follows eOn's
-    // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE
-    // requires the current whole-band force to satisfy both the relative
-    // baseline decrease and ci_activation_tol before the climbing-image
-    // force inversion is allowed to dominate the band relaxation.
+    // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE uses
+    // the same threshold shape with a current whole-band force certificate.
     // Defaults match eOn nebmmf's [Nudged Elastic Band] settings
     // ci_after = 0.5 and ci_after_rel = 0.8 used to generate the
     // Baker24 neb_loose reference numbers.
