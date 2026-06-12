@@ -1297,6 +1297,29 @@ TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
         /*oracle_idx=*/7, /*ci_idx=*/8, /*max_force_idx=*/8));
 }
 
+TEST(GPNEBTest, OieRefreshAssignsClimbingMarkerFromCurrentEnergies)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+    }
+    path.image(1).energy = 10.0;
+    path.enableClimbingImage();
+    ASSERT_TRUE(path.image(1).is_climbing);
+
+    path.image(1).energy = 1.0;
+    path.image(3).energy = 12.0;
+    gpr::neb::detail::refreshOieClimbingImageMarker(
+        /*ci_active=*/true, path);
+
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_TRUE(path.image(3).is_climbing);
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
 {
     gpr::neb::GPNEBConfig cfg;
