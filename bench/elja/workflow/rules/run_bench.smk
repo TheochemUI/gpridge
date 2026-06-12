@@ -2,6 +2,8 @@
 """Per-trial bench rule: runs gprd once for a (system, config, ranks, trial)
 tuple and writes the parsed result to a JSON record."""
 
+import os
+
 def _cfg_flags(wc):
     """Compose the gprd CLI flags for a config name. Values must be free of
     shell metacharacters; the wrapper word-splits on whitespace."""
@@ -85,6 +87,17 @@ def _bin_name(wc):
     return "gprn" if s.get("kind") == "neb" else "gprd"
 
 
+def _bin_path(wc):
+    return os.path.join(config["paths"]["repo"],
+                        config["paths"]["build_dir"],
+                        _bin_name(wc))
+
+
+def _tracked_bin_input(wc):
+    path = _bin_path(wc)
+    return path if os.path.exists(path) else []
+
+
 def _suite_slot(wc, kind):
     return suite_slot(config, wc.system, kind)
 
@@ -101,6 +114,9 @@ rule run_one_trial:
             + "/{system}/{cfg}/np{ranks}/trial{trial}/run.log",
         json=config["paths"]["results"]
             + "/{system}/{cfg}/np{ranks}/trial{trial}/run.json",
+    input:
+        runner="workflow/scripts/run_one.sh",
+        binary=_tracked_bin_input,
     params:
         cfg_flags=_cfg_flags,
         parity_flags=_parity_flags,
@@ -130,7 +146,7 @@ rule run_one_trial:
         # The wrapper handles LD_LIBRARY_PATH (torch/metatensor/vesin),
         # OMP_NUM_THREADS pinning, mpirun launch, log parsing.
         r"""
-        bash workflow/scripts/run_one.sh \
+        bash {input.runner} \
             --repo {params.repo} \
             --build-dir {params.build_dir} \
             --pixi-env {params.pixi_env} \
