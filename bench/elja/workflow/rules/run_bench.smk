@@ -42,6 +42,8 @@ def _parity_flags(wc):
         value = str(parity["max_internal_wall_s"])
         float(value)
         parts.extend(["--max-internal-wall-s", value])
+    if bool(parity.get("require_nonnegative_barriers", False)):
+        parts.append("--require-nonnegative-barriers")
     return " ".join(parts)
 
 
