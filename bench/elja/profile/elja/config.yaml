@@ -3,7 +3,7 @@
 # fill in fields the rule does not set.
 executor: slurm
 jobs: 30                   # max concurrent sbatch jobs in the queue
-latency-wait: 10           # NFS metadata cache settle (Elja /users/home)
+latency-wait: 60           # NFS metadata cache settle (Elja /users/home)
 restart-times: 1           # retry once on transient slurm/NFS failures
 rerun-incomplete: true
 printshellcmds: true
