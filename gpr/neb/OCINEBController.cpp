@@ -261,6 +261,7 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.baseline_force = baseline_force_;
     state.trap_backoff_active = trap_backoff_active_;
     state.has_cached_mode = has_cached_mode_;
+    state.mmf_attempted = mmf_attempted_;
     state.cached_mode = cached_mode_;
 }
 
@@ -272,6 +273,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         baseline_force_ = -1.0;
         trap_backoff_active_ = false;
         has_cached_mode_ = false;
+        mmf_attempted_ = false;
         cached_mode_.resize(0);
         return;
     }
@@ -279,6 +281,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     baseline_force_ = it->second.baseline_force;
     trap_backoff_active_ = it->second.trap_backoff_active;
     has_cached_mode_ = it->second.has_cached_mode;
+    mmf_attempted_ = it->second.mmf_attempted;
     cached_mode_ = it->second.cached_mode;
 }
 
@@ -286,6 +289,18 @@ void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
     current_threshold_ = baseline_force_ * cfg_.trigger_factor;
+}
+
+void OCINEBController::recordMmfHandoffForce(double handoff_force)
+{
+    if (!std::isfinite(handoff_force) || handoff_force <= 0.0) return;
+    if (!baselineSet()) {
+        initBaseline(handoff_force);
+        return;
+    }
+    if (!mmf_attempted_ && handoff_force < baseline_force_) {
+        initBaseline(handoff_force);
+    }
 }
 
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
@@ -446,6 +461,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         dimer.initialize(parameters, init_observations, middle_point,
                          init_orient_coord, session.atoms_config);
         ++mmf_bursts_fired_;
+        mmf_attempted_ = true;
         // OCI-NEB alignment-governed termination. The dimer axis stays
         // aligned with the tangent that seeds the burst; the phase budget
         // is a safety cap.
@@ -810,11 +826,7 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         controller->updateStabilityForOuter(static_cast<long>(ci_image_idx),
                                             outer_iter);
 
-        // Seed adaptive threshold on the first valid call.
-        if (!controller->baselineSet() && std::isfinite(conv_force) &&
-            conv_force > 0.0) {
-            controller->initBaseline(conv_force);
-        }
+        controller->recordMmfHandoffForce(conv_force);
 
         if (!controller->shouldTrigger(
                 conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
