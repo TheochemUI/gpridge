@@ -436,7 +436,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
         gpr::AtomsConfiguration tmp;
         gpr::InputParameters parameters =
-            buildDimerParameters(neb_config, cfg_, tmp);
+            detail::buildDimerParameters(neb_config, cfg_, tmp);
 
         // The lease owns the attached GP handle for the full dimer
         // execution. AtomicDimer may refit theta against its burst
