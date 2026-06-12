@@ -269,6 +269,13 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
     return ci_active && hook_ran && !hook_converged;
 }
 
+bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
+                               int oracle_idx, int ci_idx, int max_force_idx)
+{
+    return ci_active && oracle_updates_current_path && oracle_idx == ci_idx &&
+           max_force_idx == ci_idx;
+}
+
 double updateInitialForceBaseline(double current_baseline,
                                   double oracle_force, bool ci_active)
 {
@@ -3039,15 +3046,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //      one-image gate at worst_idx admits false convergence
             //      whenever the acquisition picks a low-force image
             //      for information rather than for residual gradient.
-            path.computeNEBForces();
             const int n_imgs = path.numImages();
-            double max_oracle_force = 0.0;
-            for (int i = 1; i < n_imgs - 1; ++i) {
-                const double fi = path.nebForce(i).norm();
-                if (std::isfinite(fi) && fi > max_oracle_force) {
-                    max_oracle_force = fi;
+            auto wholeBandMaxNebForce = [&]() {
+                path.computeNEBForces();
+                double max_force = 0.0;
+                int max_force_idx = -1;
+                for (int i = 1; i < n_imgs - 1; ++i) {
+                    const double fi = path.nebForce(i).norm();
+                    if (std::isfinite(fi) && fi > max_force) {
+                        max_force = fi;
+                        max_force_idx = i;
+                    }
                 }
-            }
+                return std::make_pair(max_force, max_force_idx);
+            };
+            auto [max_oracle_force, max_oracle_force_idx] =
+                wholeBandMaxNebForce();
             const double oracle_target_force =
                 oracle_updates_current_path
                     ? path.nebForce(worst_idx).norm()
@@ -3087,7 +3101,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 last_outer_oracle_force = max_oracle_force;
             }
             last_outer_oracle_was_current_ci =
-                ci_active && oracle_updates_current_path && worst_idx == ci_idx;
+                detail::isOieCurrentCiForceAnchor(
+                    ci_active, oracle_updates_current_path, worst_idx, ci_idx,
+                    max_oracle_force_idx);
             result.outer_iterations = outer + 1;
 
             // Canonical OIE convergence + sweep control (Koistinen 2017 /
@@ -3253,9 +3269,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             if (detail::shouldRetainOieHookRestartSnapshot(ci_active, hook_ran,
                                                            hook_converged)) {
+                auto [hook_max_force, hook_max_force_idx] =
+                    wholeBandMaxNebForce();
+                max_oracle_force = hook_max_force;
+                max_oracle_force_idx = hook_max_force_idx;
+                if (std::isfinite(max_oracle_force) &&
+                    max_oracle_force > 0.0 &&
+                    max_oracle_force < best_oracle_force) {
+                    best_oracle_force = max_oracle_force;
+                    best_path_positions = snapshotPathPositions();
+                }
+                if (std::isfinite(max_oracle_force) &&
+                    max_oracle_force > 0.0) {
+                    last_outer_oracle_force = max_oracle_force;
+                }
                 latest_climb_positions = snapshotPathPositions();
                 have_latest_climb_positions = true;
-                last_outer_oracle_was_current_ci = true;
+                last_outer_oracle_was_current_ci =
+                    detail::isOieCurrentCiForceAnchor(
+                        ci_active, oracle_updates_current_path, hook_ci_idx,
+                        hook_ci_idx, max_oracle_force_idx);
             }
 
             int log_rank = 0;
