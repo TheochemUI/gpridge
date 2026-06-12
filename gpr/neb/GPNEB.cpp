@@ -333,12 +333,13 @@ bool shouldInvalidateOieClimbRestartSnapshot(
 }
 
 double oieGpInnerTolerance(const GPNEBConfig& config,
-                           double smallest_oracle_force)
+                           double smallest_oracle_force, bool ci_active)
 {
     const double floor_tol =
         (config.inner_conv_tol > 0.0 && std::isfinite(config.inner_conv_tol))
             ? config.inner_conv_tol
             : std::max(0.0, config.conv_tol);
+    if (ci_active && config.climbing_image_converged_only) return floor_tol;
     if (!(config.gp_tol_divisor > 0.0) ||
         !std::isfinite(smallest_oracle_force) ||
         !(smallest_oracle_force > 0.0) || !(config.conv_tol > 0.0)) {
@@ -351,6 +352,16 @@ double oieGpInnerTolerance(const GPNEBConfig& config,
     const double divisor = 2.0 + t * (config.gp_tol_divisor - 2.0);
     if (!(divisor > 0.0) || !std::isfinite(divisor)) return floor_tol;
     return std::max(floor_tol, smallest_oracle_force / divisor);
+}
+
+double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
+                            double chain_force, double ci_force)
+{
+    if (ci_active && config.climbing_image_converged_only &&
+        std::isfinite(ci_force) && ci_force >= 0.0) {
+        return ci_force;
+    }
+    return chain_force;
 }
 
 bool clipImageToOuterTrust(Eigen::VectorXd& positions,
@@ -2063,8 +2074,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // cycle a per-image first-order method falls into.
             int inner = 0;
             double max_inner = std::numeric_limits<double>::infinity();
+            double relaxation_inner = std::numeric_limits<double>::infinity();
             const double effective_inner_conv_tol =
-                detail::oieGpInnerTolerance(config, smallest_oracle_force);
+                detail::oieGpInnerTolerance(config, smallest_oracle_force,
+                                            ci_active);
             auto refreshGpPath = [&](bool preserve_evaluated) {
                 const int n_im = path.numImages();
                 std::vector<char> local_required(n_im, 0);
@@ -2118,9 +2131,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::refreshOieClimbingImageMarker(ci_active, path);
                 path.computeNEBForces();
                 max_inner = 0.0;
+                double ci_inner =
+                    std::numeric_limits<double>::infinity();
+                const int ci_inner_idx = path.highestEnergyImageIndex();
                 for (int i = 1; i < path.numImages() - 1; ++i) {
-                    max_inner = std::max(max_inner, path.nebForce(i).norm());
+                    const double force_i = path.nebForce(i).norm();
+                    max_inner = std::max(max_inner, force_i);
+                    if (i == ci_inner_idx) ci_inner = force_i;
                 }
+                relaxation_inner = detail::oieGpRelaxationForce(
+                    config, ci_active, max_inner, ci_inner);
                 return true;
             };
             auto refreshAllGpPath = [&]() {
@@ -2376,7 +2396,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     inner_exit = "refresh_fail";
                     break;
                 }
-                if (max_inner < effective_inner_conv_tol) {
+                if (relaxation_inner < effective_inner_conv_tol) {
                     inner_exit = "converged";
                     break;
                 }
@@ -2589,7 +2609,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // post-retrain jump. Stale (carried from the prior round)
             // during a frozen sweep, where the inner loop is skipped and
             // this value is not consulted.
-            const double relaxed_gp_force = max_inner;
+            const double relaxed_gp_force = relaxation_inner;
             const bool retain_restart_snapshot =
                 detail::shouldRetainOieRestartSnapshot(
                     ci_active, inner_exit, accepted_inner_steps,
