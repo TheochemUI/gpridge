@@ -285,6 +285,10 @@ void OCINEBController::updateStability(long climbingImage)
     if (climbingImage == previousClimbingImage_) {
         ++ciStabilityCounter_;
     } else {
+        if (previousClimbingImage_ >= 0) {
+            baseline_force_ = -1.0;
+            current_threshold_ = -1.0;
+        }
         ciStabilityCounter_ = 0;
         previousClimbingImage_ = climbingImage;
         has_cached_mode_ = false;
