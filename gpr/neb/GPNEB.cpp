@@ -263,6 +263,16 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
            oracle_force > conv_tol;
 }
 
+bool shouldInvalidateOieClimbRestartSnapshot(
+    bool ci_active, bool oracle_updates_current_path, int oracle_idx,
+    int ci_idx, double gp_force, double oracle_force, double conv_tol,
+    double inner_conv_tol)
+{
+    return ci_active && oracle_updates_current_path && oracle_idx == ci_idx &&
+           shouldFlagGpMinTrap(gp_force, oracle_force, conv_tol,
+                               inner_conv_tol);
+}
+
 double oieGpInnerTolerance(const GPNEBConfig& config,
                            double smallest_oracle_force)
 {
@@ -3054,6 +3064,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             oracle_target_force,
                                             config.conv_tol,
                                             config.inner_conv_tol);
+            if (detail::shouldInvalidateOieClimbRestartSnapshot(
+                    ci_active, oracle_updates_current_path, worst_idx,
+                    ci_candidate_idx, ci_candidate_gp_force,
+                    oracle_target_force, config.conv_tol,
+                    config.inner_conv_tol)) {
+                have_latest_climb_positions = false;
+            }
             // eOn climbing_image_converged_only parity. eOn's
             // convergenceForce() (NudgedElasticBand.cpp): when
             // nebClimbingImageConvergedOnly is set and the CI is active, it
