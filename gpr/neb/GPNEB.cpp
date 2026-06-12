@@ -343,6 +343,7 @@ int highestEvaluatedInteriorImageIndex(const NEBPath& path)
 
 struct OieClimbingArmEvidence {
     int index = -1;
+    bool current_exact = false;
     double mean = std::numeric_limits<double>::quiet_NaN();
     double variance = std::numeric_limits<double>::infinity();
     double lower = -std::numeric_limits<double>::infinity();
@@ -374,6 +375,7 @@ OieClimbingArmEvidence oieClimbingArmEvidence(
     if (!std::isfinite(image.energy)) return evidence;
 
     evidence.index = index;
+    evidence.current_exact = image.evaluated;
     evidence.mean = image.energy;
     const double variance =
         oieSelectorVariance(image, posterior_energy_variance, index);
@@ -406,6 +408,7 @@ bool oieCandidateVarianceCertified(const OieClimbingArmEvidence& evidence,
     if (!(variance_ceiling > 0.0) || !std::isfinite(variance_ceiling)) {
         return true;
     }
+    if (!evidence.current_exact) return false;
     return evidence.variance >= 0.0 && std::isfinite(evidence.variance) &&
            evidence.variance <= variance_ceiling;
 }
