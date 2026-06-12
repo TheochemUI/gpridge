@@ -1905,6 +1905,13 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_surface_updated=*/true));
 
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/0.105088, /*ci_active=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/0,
+        retry_threshold, /*trap_detected=*/true,
+        /*trap_backoff_active=*/true,
+        /*trap_surface_updated=*/true));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.073, /*ci_active=*/true,
         /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
         retry_threshold, /*trap_detected=*/true,
