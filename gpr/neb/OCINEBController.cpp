@@ -269,6 +269,17 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         trap_backoff_active_);
 }
 
+bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
+                                            long climbingImage, long numImages,
+                                            int outerIter, bool trap_detected)
+{
+    if (!cfg_.use_mmf || !ci_active) return false;
+    updateStabilityForOuter(climbingImage, outerIter);
+    if (!baselineSet()) return true;
+    return shouldTrigger(convForce, ci_active, climbingImage, numImages,
+                         trap_detected);
+}
+
 void OCINEBController::updateStability(long climbingImage)
 {
     if (climbingImage == previousClimbingImage_) {
@@ -279,6 +290,14 @@ void OCINEBController::updateStability(long climbingImage)
         has_cached_mode_ = false;
         trap_backoff_active_ = false;
     }
+}
+
+void OCINEBController::updateStabilityForOuter(long climbingImage,
+                                               int outerIter)
+{
+    if (outerIter == lastStabilityOuter_) return;
+    updateStability(climbingImage);
+    lastStabilityOuter_ = outerIter;
 }
 
 void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
@@ -727,6 +746,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     int bursts_fired = 0;
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
+    neb_cfg_with_hook.current_ci_oracle_priority =
+        [controller](const NEBPath& path, int ci_image_idx, int outer_iter,
+                     double ci_force) {
+            return controller->wantsCurrentCiOracle(
+                ci_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
+                static_cast<long>(path.numImages() - 2), outer_iter);
+        };
     // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
     // chain re-alignment): it runs first, then the MMF controller sees
     // the updated path.
@@ -746,7 +772,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         const double conv_force = path.nebForce(ci_image_idx).norm();
 
         // Track stability (mirrors eOn).
-        controller->updateStability(static_cast<long>(ci_image_idx));
+        controller->updateStabilityForOuter(static_cast<long>(ci_image_idx),
+                                            outer_iter);
 
         // Seed adaptive threshold on the first valid call.
         if (!controller->baselineSet() && std::isfinite(conv_force) &&

@@ -261,10 +261,19 @@ public:
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
                        long numImages, bool trap_detected = false) const;
 
+    /// True iff the GP-NEB picker should spend its current oracle on the
+    /// climbing image so the MMF hook can run with a true CI force.
+    bool wantsCurrentCiOracle(double convForce, bool ci_active,
+                              long climbingImage, long numImages,
+                              int outerIter, bool trap_detected = false);
+
     /// Update the stability counter for the current climbing
     /// image. Reset on CI-index change; also invalidates the
     /// cached mode in that case.
     void updateStability(long climbingImage);
+
+    /// Idempotent stability update keyed by GP-NEB outer iteration.
+    void updateStabilityForOuter(long climbingImage, int outerIter);
 
     /// Run one MMF burst on the CI image: kick along the seed
     /// mode, instantiate AtomicDimer, execute up to max_steps,
@@ -295,6 +304,7 @@ private:
     // Stability counter.
     long previousClimbingImage_ = -1;
     long ciStabilityCounter_ = 0;
+    int lastStabilityOuter_ = -1;
     long mmf_iterations_used_ = 0;
     long mmf_bursts_fired_ = 0;
     bool trap_backoff_active_ = false;
