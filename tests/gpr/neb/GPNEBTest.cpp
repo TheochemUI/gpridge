@@ -1936,6 +1936,51 @@ TEST(GPNEBTest,
               2);
 }
 
+TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
+{
+    // The climbing image (2) is simultaneously the drift image carried
+    // by the rejected-proposal arm. With the saddle-handoff preempt
+    // active, the certification arm selects index 2 and must report
+    // that the rejected-proposal arm did NOT make the selection: the
+    // oracle then samples the chain position (the certification
+    // currency), not the drift proposal. Inferring the arm by index
+    // equality misroutes every such oracle to the proposal position,
+    // the image never becomes evaluated, and the saddle handoff and
+    // MMF hook starve while the oracle re-samples a region the GP
+    // already predicts exactly.
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    rejected.image_index = 2;
+    rejected.positions = Eigen::VectorXd::Ones(2);
+
+    bool from_rejected_arm = true;
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/false,
+                  /*max_var_idx=*/3,
+                  /*current_chain_priority_idx=*/2,
+                  /*current_priority_preempts_rejected=*/true,
+                  &from_rejected_arm),
+              2);
+    EXPECT_FALSE(from_rejected_arm);
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/false,
+                  /*max_var_idx=*/3,
+                  /*current_chain_priority_idx=*/2,
+                  /*current_priority_preempts_rejected=*/false,
+                  &from_rejected_arm),
+              2);
+    EXPECT_TRUE(from_rejected_arm);
+}
+
 TEST(GPNEBTest,
      OieOracleTargetKeepsRejectedProposalAfterCurrentCertificatesAreServed)
 {
