@@ -312,6 +312,12 @@ double oieClimbMeritForce(bool ci_active, bool oracle_updates_current_path,
                : std::numeric_limits<double>::infinity();
 }
 
+bool shouldUseCiOnlyClimbMerit(bool mmf_handoff_snapshot,
+                               bool convergence_uses_ci_only)
+{
+    return mmf_handoff_snapshot && convergence_uses_ci_only;
+}
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
 {
     if (!ci_active) return;
@@ -3210,7 +3216,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_active, oracle_updates_current_path, worst_idx, ci_idx,
                     oracle_target_force, max_oracle_force,
                     max_oracle_force_idx,
-                    config.climbing_image_converged_only);
+                    detail::shouldUseCiOnlyClimbMerit(
+                        /*mmf_handoff_snapshot=*/false,
+                        config.climbing_image_converged_only));
             if (std::isfinite(current_ci_merit_force) &&
                 current_ci_merit_force > 0.0 &&
                 current_ci_merit_force < best_climb_oracle_force) {
@@ -3409,7 +3417,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         ci_active, /*oracle_updates_current_path=*/true,
                         hook_ci_idx, hook_ci_idx, hook_ci_force,
                         max_oracle_force, max_oracle_force_idx,
-                        config.climbing_image_converged_only);
+                        detail::shouldUseCiOnlyClimbMerit(
+                            /*mmf_handoff_snapshot=*/true,
+                            config.climbing_image_converged_only));
                 if (std::isfinite(hook_ci_merit_force) &&
                     hook_ci_merit_force > 0.0 &&
                     hook_ci_merit_force < best_climb_oracle_force) {
