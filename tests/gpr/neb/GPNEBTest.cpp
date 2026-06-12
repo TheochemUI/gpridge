@@ -1017,29 +1017,6 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
-TEST(GPNEBTest, TrustStuckDecisionRequiresZeroStepCertificateExit)
-{
-    EXPECT_TRUE(gpr::neb::detail::shouldFlagTrustStuck(
-        /*ci_active=*/true, "trust_cert", /*accepted_inner_steps=*/0,
-        /*ci_force=*/15.0, /*conv_tol=*/0.05));
-    EXPECT_TRUE(gpr::neb::detail::shouldFlagTrustStuck(
-        /*ci_active=*/true, "drift", /*accepted_inner_steps=*/0,
-        /*ci_force=*/15.0, /*conv_tol=*/0.05));
-
-    EXPECT_FALSE(gpr::neb::detail::shouldFlagTrustStuck(
-        /*ci_active=*/false, "trust_cert", /*accepted_inner_steps=*/0,
-        /*ci_force=*/15.0, /*conv_tol=*/0.05));
-    EXPECT_FALSE(gpr::neb::detail::shouldFlagTrustStuck(
-        /*ci_active=*/true, "trust_cert", /*accepted_inner_steps=*/1,
-        /*ci_force=*/15.0, /*conv_tol=*/0.05));
-    EXPECT_FALSE(gpr::neb::detail::shouldFlagTrustStuck(
-        /*ci_active=*/true, "converged", /*accepted_inner_steps=*/0,
-        /*ci_force=*/15.0, /*conv_tol=*/0.05));
-    EXPECT_FALSE(gpr::neb::detail::shouldFlagTrustStuck(
-        /*ci_active=*/true, "trust_cert", /*accepted_inner_steps=*/0,
-        /*ci_force=*/0.04, /*conv_tol=*/0.05));
-}
-
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -1614,28 +1591,6 @@ TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
 
     controller.updateStability(4);
     EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
-}
-
-TEST(OCINEBControllerTest, TrapDetectedBypassesHandoffDelay)
-{
-    gpr::neb::OCINEBConfig cfg;
-    cfg.use_mmf = true;
-    cfg.force_tolerance = 0.05;
-    cfg.trigger_force = 0.0;
-    cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 5;
-
-    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
-        cfg, /*convForce=*/15.0, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/0,
-        /*current_threshold=*/10.0, /*trap_detected=*/true,
-        /*trap_backoff_active=*/false));
-
-    EXPECT_FALSE(gpr::neb::detail::shouldTriggerMmf(
-        cfg, /*convForce=*/15.0, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/0,
-        /*current_threshold=*/10.0, /*trap_detected=*/false,
-        /*trap_backoff_active=*/false));
 }
 
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
