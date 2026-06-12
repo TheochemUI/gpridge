@@ -1171,9 +1171,9 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
 
     const auto rows_before =
         dimer.getEnergyForAllObservationPointsRef().rows();
-    ASSERT_FALSE(appendObservationIfInformativeForTest(certificate));
+    ASSERT_TRUE(appendObservationIfInformativeForTest(certificate));
     ASSERT_EQ(consecutiveDegenerateProbesForTest(),
-              static_cast<gpr::Index_t>(1));
+              static_cast<gpr::Index_t>(0));
 
     appendConvergenceCertificateObservationForTest(certificate);
 
@@ -1197,6 +1197,104 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), certificate.G(0, 5));
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
               static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    // A paid oracle row: EMD-near the z=3.5 representative and below the
+    // IMSPE information floor, yet its true gradient contradicts the
+    // harmonic model the GP was fitted on. Dropping it freezes the GP at
+    // exactly the point where it is wrong; the residual must reach the
+    // training set through the nearest representative.
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.31;
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.06;
+    probe.G(0, 5) = -0.06;
+
+    const auto rows_before =
+        dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_TRUE(appendObservationIfInformativeForTest(probe));
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
+              rows_before);
+
+    const gpr::Coord& observed =
+        dimer.getMidPointCoordForAllObservationPointsRef();
+    const gpr::FieldMatrixd& energies =
+        dimer.getEnergyForAllObservationPointsRef();
+    const gpr::FieldMatrixd& gradients =
+        dimer.getGradientForAllObservationPointsRef();
+    bool found_coalesced_row = false;
+    gpr::Index_t coalesced_row = 0;
+    for (gpr::Index_t row = 0; row < observed.rows(); ++row) {
+        if (std::abs(observed(row, 5) - probe.R(0, 5)) < 1e-12) {
+            coalesced_row = row;
+            found_coalesced_row = true;
+            break;
+        }
+    }
+    ASSERT_TRUE(found_coalesced_row);
+    EXPECT_DOUBLE_EQ(energies(coalesced_row, 0), probe.E(0, 0));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), probe.G(0, 2));
+    EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), probe.G(0, 5));
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, ExactDuplicateOracleRowRemainsRejected)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    setObservedDataAndFitGPR(observed_data);
+
+    // An exact re-observation of an existing training location carries
+    // no residual (the oracle is deterministic): it must stay rejected
+    // and advance the degenerate-probe counter.
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.5 * (3.5 - 2.9) * (3.5 - 2.9);
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 3.5 - 2.9;
+    probe.G(0, 5) = -(3.5 - 2.9);
+
+    const auto rows_before =
+        dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_FALSE(appendObservationIfInformativeForTest(probe));
+    EXPECT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
+              rows_before);
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(1));
 }
 
 TEST_F(AtomicDimerTest, AdaptiveEMDTrustUsesConfiguredSchedule)
