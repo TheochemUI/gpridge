@@ -1096,6 +1096,29 @@ TEST(GPNEBTest, ThreePhaseActiveCiPreemptsRejectedNonCiProposal)
               3);
 }
 
+TEST(GPNEBTest, ThreePhasePreemptsRejectedOnlyForSaddleHandoff)
+{
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
+            /*use_three_phase_picker=*/true, /*ci_active=*/true,
+            /*saddle_handoff_needs_ci_oracle=*/false));
+
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
+            /*use_three_phase_picker=*/true, /*ci_active=*/true,
+            /*saddle_handoff_needs_ci_oracle=*/true));
+
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
+            /*use_three_phase_picker=*/false, /*ci_active=*/true,
+            /*saddle_handoff_needs_ci_oracle=*/true));
+
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
+            /*use_three_phase_picker=*/true, /*ci_active=*/false,
+            /*saddle_handoff_needs_ci_oracle=*/true));
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
