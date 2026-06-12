@@ -954,6 +954,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/true,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.0,
+                  /*non_ci_force_deficit=*/0.0,
                   /*var_deficit=*/0.0),
               4);
     // CI certificate is the binding constraint: CI gets the oracle.
@@ -961,21 +962,32 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/10.0,
+                  /*non_ci_force_deficit=*/2.0,
                   /*var_deficit=*/2.0),
               7);
-    // Variance certificate binds harder (the observed livelock: CI
-    // force met, chain variance 25x over): information round.
+    // Chain variance binds harder than the CI certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.6,
+                  /*non_ci_force_deficit=*/0.5,
                   /*var_deficit=*/25.0),
+              -1);
+    // A non-CI force explosion blocks convergence harder than the CI
+    // certificate even when the variance deficit is slightly smaller.
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
+                  /*non_ci_force_deficit=*/1000.0,
+                  /*var_deficit=*/2.8),
               -1);
     // Both certificates met: confirmation round at the CI.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
+                  /*non_ci_force_deficit=*/0.5,
                   /*var_deficit=*/0.5),
               7);
     // Climbing inactive, no activation need: no chain priority.
@@ -983,6 +995,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/5.0,
+                  /*non_ci_force_deficit=*/20.0,
                   /*var_deficit=*/0.2),
               -1);
 }
