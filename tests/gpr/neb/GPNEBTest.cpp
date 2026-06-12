@@ -1843,7 +1843,7 @@ TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
     EXPECT_EQ(params.eval_image1.value, 0);
 }
 
-TEST(OCINEBControllerTest, GpOieDoesNotInstallMmfHook)
+TEST(OCINEBControllerTest, GpOieInstallsMmfHookWhenExplicitlyEnabled)
 {
     gpr::neb::GPNEBConfig neb_cfg;
     neb_cfg.mode = gpr::neb::NEBMode::GP_OIE;
@@ -1856,10 +1856,10 @@ TEST(OCINEBControllerTest, GpOieDoesNotInstallMmfHook)
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
 
-    EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+    EXPECT_TRUE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
 
     neb_cfg.mode = gpr::neb::NEBMode::GP_AIE;
-    EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+    EXPECT_TRUE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
 
     neb_cfg.mode = gpr::neb::NEBMode::OIE;
     EXPECT_TRUE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
