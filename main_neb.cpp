@@ -195,6 +195,9 @@ struct CliArgs {
     bool disable_output_norm = false;           // --gp-no-output-norm
     int scalapack_block_size = 0;               // --scalapack-block-size
     int scalapack_nprow = 0;                    // --scalapack-nprow
+    bool profile_predict_mean = false;          // --profile-predict-mean
+    bool profile_energy_split = false;          // --profile-energy-split
+    bool profile_gradient_split = false;        // --profile-gradient-split
     double theta_shift_skip_tol = 0.0;          // --theta-shift-skip-tol
     bool theta_shift_skip_auto = false;         // --theta-shift-skip-auto
     int gp_warm_start_max_iter = 3;             // --gp-warm-start-max-iter
@@ -430,6 +433,13 @@ CliArgs parseCli(int argc, char** argv)
                 std::atoi(next("--scalapack-block-size"));
         else if (std::strcmp(argv[i], "--scalapack-nprow") == 0)
             a.scalapack_nprow = std::atoi(next("--scalapack-nprow"));
+        else if (std::strcmp(argv[i], "--profile-predict-mean") == 0)
+            a.profile_predict_mean = bopt(next("--profile-predict-mean"));
+        else if (std::strcmp(argv[i], "--profile-energy-split") == 0)
+            a.profile_energy_split = bopt(next("--profile-energy-split"));
+        else if (std::strcmp(argv[i], "--profile-gradient-split") == 0)
+            a.profile_gradient_split =
+                bopt(next("--profile-gradient-split"));
         else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0)
             a.theta_shift_skip_tol =
                 std::atof(next("--theta-shift-skip-tol"));
@@ -680,9 +690,13 @@ DistanceMetricType parseTrustMetric(const std::string& s)
 #ifdef USE_READCON
 std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
 makeGpSetup(const char* reactant_path, bool use_prune,
-            int scalapack_block_size, int scalapack_nprow)
+            int scalapack_block_size, int scalapack_nprow,
+            bool profile_predict_mean, bool profile_energy_split,
+            bool profile_gradient_split)
 {
-    return [reactant_path, use_prune, scalapack_block_size, scalapack_nprow](
+    return [reactant_path, use_prune, scalapack_block_size, scalapack_nprow,
+            profile_predict_mean, profile_energy_split,
+            profile_gradient_split](
                gpr::InputParameters& params, gpr::AtomsConfiguration& atoms) {
         readcon::RKRConFrame* frame =
             readcon::rkr_read_first_frame(reactant_path);
@@ -736,6 +750,9 @@ makeGpSetup(const char* reactant_path, bool use_prune,
         params.check_derivative.value = "false";
         params.scalapack_block_size.value = scalapack_block_size;
         params.scalapack_nprow.value = scalapack_nprow;
+        params.profile_predict_mean.value = profile_predict_mean;
+        params.profile_energy_split.value = profile_energy_split;
+        params.profile_gradient_split.value = profile_gradient_split;
     };
 }
 #endif
@@ -1148,7 +1165,10 @@ int main(int argc, char** argv)
         config.mode == gpr::neb::NEBMode::GP_OIE) {
         config.gp_setup =
             makeGpSetup(cli.reactant_file, cli.use_prune,
-                        cli.scalapack_block_size, cli.scalapack_nprow);
+                        cli.scalapack_block_size, cli.scalapack_nprow,
+                        cli.profile_predict_mean,
+                        cli.profile_energy_split,
+                        cli.profile_gradient_split);
     }
 
     // Per-image atom-id tracking (readcon spec-v2 column 5). Every
