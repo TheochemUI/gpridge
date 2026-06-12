@@ -314,6 +314,12 @@ void OCINEBController::updateStability(long climbingImage)
     if (climbingImage == previousClimbingImage_) {
         ++ciStabilityCounter_;
     } else {
+        if (previousClimbingImage_ < 0) {
+            ciStabilityCounter_ = 0;
+            previousClimbingImage_ = climbingImage;
+            saveAdaptiveState(climbingImage);
+            return;
+        }
         saveAdaptiveState(previousClimbingImage_);
         ciStabilityCounter_ = 0;
         previousClimbingImage_ = climbingImage;
