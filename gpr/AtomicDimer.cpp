@@ -2383,6 +2383,9 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
     double curvature = 0.;
 
     orient_init_gpr = orient;
+    gpr::Coord alignment_reference = orient_init_gpr;
+    bool use_first_hssvd_mode_as_alignment_reference =
+        use_hssvd_analytic_curvature_;
 
     for (outer_iter = 0; outer_iter < max_iter_new_pairs.outer; ++outer_iter) {
         log_man << "Outer relaxation iteration: " << outer_iter << "\n";
@@ -2421,6 +2424,11 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
+        if (use_first_hssvd_mode_as_alignment_reference && orient.size() > 0 &&
+            orient.allFinite()) {
+            alignment_reference = orient;
+            use_first_hssvd_mode_as_alignment_reference = false;
+        }
 
         // Oracle the midpoint of this phase. A variance-gated skip is
         // not a degenerate probe (no oracle call was made), so it does
@@ -2551,15 +2559,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         }
 
         // OCI-NEB alignment-governed termination. The dimer axis stays
-        // aligned with the tangent that initializes the burst; a low
-        // alignment means the burst is following a different mode.
+        // aligned with the active alignment reference; a low alignment
+        // means the burst is following a different mode.
         if (alignment_abort_tol_ > 0.0 && orient.cols() > 0 &&
-            orient.cols() == orient_init_gpr.cols()) {
+            orient.cols() == alignment_reference.cols()) {
             double dot = 0.0, na = 0.0, nb = 0.0;
             for (Eigen::Index j = 0; j < orient.cols(); ++j) {
-                dot += orient(0, j) * orient_init_gpr(0, j);
+                dot += orient(0, j) * alignment_reference(0, j);
                 na += orient(0, j) * orient(0, j);
-                nb += orient_init_gpr(0, j) * orient_init_gpr(0, j);
+                nb += alignment_reference(0, j) * alignment_reference(0, j);
             }
             const double align = (na > 0.0 && nb > 0.0)
                                      ? std::abs(dot) / std::sqrt(na * nb)
