@@ -506,6 +506,11 @@ namespace detail {
                                              int oracle_idx, int ci_idx,
                                              int max_force_idx);
 
+[[nodiscard]] double oieClimbMeritForce(
+    bool ci_active, bool oracle_updates_current_path, int oracle_idx,
+    int ci_idx, double ci_force, double whole_band_force,
+    int whole_band_force_idx, bool convergence_uses_ci_only);
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
