@@ -166,10 +166,10 @@ latest_gp_oie_outer_iters() {
 
 latest_evals() {
     local value
-    value=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
+    value=$(grep -aoE 'Oracle calls:[[:space:]]*[0-9]+' "$LOG" \
             | tail -1 | grep -aoE '[0-9]+' || true)
     if [[ -z "${value:-}" ]]; then
-        value=$(grep -aoE 'Oracle calls:[[:space:]]*[0-9]+' "$LOG" \
+        value=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
                 | tail -1 | grep -aoE '[0-9]+' || true)
     fi
     [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
