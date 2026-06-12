@@ -344,6 +344,7 @@ int highestEvaluatedInteriorImageIndex(const NEBPath& path)
 struct OieClimbingArmEvidence {
     int index = -1;
     double mean = std::numeric_limits<double>::quiet_NaN();
+    double variance = std::numeric_limits<double>::infinity();
     double lower = -std::numeric_limits<double>::infinity();
     double upper = std::numeric_limits<double>::infinity();
 
@@ -376,6 +377,7 @@ OieClimbingArmEvidence oieClimbingArmEvidence(
     evidence.mean = image.energy;
     const double variance =
         oieSelectorVariance(image, posterior_energy_variance, index);
+    evidence.variance = variance;
     const double width =
         (confidence_width > 0.0 && std::isfinite(confidence_width))
             ? confidence_width
@@ -398,6 +400,16 @@ double oieSelectorSwitchTolerance(double lhs, double rhs)
     return std::numeric_limits<double>::epsilon() * scale;
 }
 
+bool oieCandidateVarianceCertified(const OieClimbingArmEvidence& evidence,
+                                   double variance_ceiling)
+{
+    if (!(variance_ceiling > 0.0) || !std::isfinite(variance_ceiling)) {
+        return true;
+    }
+    return evidence.variance >= 0.0 && std::isfinite(evidence.variance) &&
+           evidence.variance <= variance_ceiling;
+}
+
 int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
 {
     return selectOieClimbingImageIndex(
@@ -409,6 +421,16 @@ int selectOieClimbingImageIndex(
     bool ci_active, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width)
+{
+    return selectOieClimbingImageIndex(
+        ci_active, path, posterior_energy_variance, confidence_width,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity());
+}
+
+int selectOieClimbingImageIndex(
+    bool ci_active, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling)
 {
     const int fallback = path.highestEnergyImageIndex();
     if (!ci_active) return fallback;
@@ -432,6 +454,9 @@ int selectOieClimbingImageIndex(
             oieClimbingArmEvidence(path, posterior_energy_variance, i,
                                    confidence_width);
         if (!candidate.valid()) continue;
+        if (!oieCandidateVarianceCertified(candidate, variance_ceiling)) {
+            continue;
+        }
         const double dominance_tol =
             oieSelectorSwitchTolerance(candidate.lower, incumbent.upper);
         if (!(candidate.lower > incumbent.upper + dominance_tol)) continue;
@@ -462,9 +487,20 @@ void refreshOieClimbingImageMarker(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width)
 {
+    refreshOieClimbingImageMarker(
+        ci_active, path, posterior_energy_variance, confidence_width,
+        /*variance_ceiling=*/std::numeric_limits<double>::infinity());
+}
+
+void refreshOieClimbingImageMarker(
+    bool ci_active, NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling)
+{
     if (!ci_active) return;
     const int ci_idx = selectOieClimbingImageIndex(
-        ci_active, path, posterior_energy_variance, confidence_width);
+        ci_active, path, posterior_energy_variance, confidence_width,
+        variance_ceiling);
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).is_climbing = false;
     }
@@ -2997,7 +3033,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // latched arm before it becomes the climbing image.
             const int ci_candidate_idx =
                 detail::selectOieClimbingImageIndex(
-                    ci_active, path, per_image_var, config.ucb_kappa);
+                    ci_active, path, per_image_var, config.ucb_kappa,
+                    uncertainty_threshold);
             const double ci_candidate_gp_force =
                 (ci_candidate_idx > 0 &&
                  ci_candidate_idx < path.numImages() - 1)
@@ -3024,7 +3061,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // has no current evaluated interior.
             if (ci_active) {
                 detail::refreshOieClimbingImageMarker(
-                    ci_active, path, per_image_var, config.ucb_kappa);
+                    ci_active, path, per_image_var, config.ucb_kappa,
+                    uncertainty_threshold);
             }
 
             // Acquisition. worst_idx is chosen from the frozen sweep,
@@ -3070,7 +3108,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             int secondary_idx = -1;  // canonical OIE: one oracle per round
             const int ci_idx =
                 detail::selectOieClimbingImageIndex(
-                    ci_active, path, per_image_var, config.ucb_kappa);
+                    ci_active, path, per_image_var, config.ucb_kappa,
+                    uncertainty_threshold);
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
@@ -3081,7 +3120,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     image_evaluated);
             if (restored_observed_current && ci_active) {
                 detail::refreshOieClimbingImageMarker(
-                    ci_active, path, per_image_var, config.ucb_kappa);
+                    ci_active, path, per_image_var, config.ucb_kappa,
+                    uncertainty_threshold);
                 path.computeNEBForces();
             }
             for (int i = 0; i < path.numImages(); ++i) {
