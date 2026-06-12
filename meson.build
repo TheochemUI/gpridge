@@ -639,6 +639,7 @@ if get_option('with_tests')
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args,
+        override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
         install: true,
     )
@@ -655,6 +656,7 @@ if get_option('with_tests')
         dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps + ira_align_deps,
         link_with: gprd_link_with,
         cpp_args: gpr_optim_args + ira_align_args,
+        override_options: ['cpp_std=c++20'],
         link_language: 'cpp',
         build_rpath: gprn_rpath,
         install_rpath: gprn_rpath,
