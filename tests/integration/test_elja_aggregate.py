@@ -7,10 +7,22 @@ from types import ModuleType
 
 ROOT = Path(__file__).resolve().parents[2]
 AGGREGATE = ROOT / "bench/elja/workflow/scripts/aggregate.py"
+BENCHMARK_HISTORY = ROOT / "bench/elja/workflow/scripts/benchmark_history.py"
 
 
 def _load_aggregate() -> ModuleType:
     spec = importlib.util.spec_from_file_location("elja_aggregate", AGGREGATE)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_benchmark_history() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "elja_benchmark_history", BENCHMARK_HISTORY
+    )
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -85,3 +97,29 @@ def test_aggregate_runs_with_snakemake_script_prelude(tmp_path):
 
     assert "d016,arm,1,1" in out_csv.read_text()
     assert "| 1 | `arm` | 1/1 accepted | 2.500" in out_md.read_text()
+
+
+def test_generated_baker_and_hermes_restrictions_are_union():
+    history = _load_benchmark_history()
+    cfg = {
+        "systems": {},
+        "generated_baker_systems": {
+            "labels": ["02_hcch", "03_h2co"],
+            "restrict_systems": True,
+        },
+        "generated_hermes_systems": {
+            "spin_counts": {"singlet": 2, "doublet": 1},
+            "restrict_systems": True,
+        },
+    }
+
+    history.materialize_generated_baker_systems(cfg)
+    history.materialize_generated_hermes_systems(cfg)
+
+    assert cfg["restrict_systems"] == [
+        "baker_02_hcch",
+        "baker_03_h2co",
+        "hermes_singlet_000",
+        "hermes_singlet_001",
+        "hermes_doublet_000",
+    ]
