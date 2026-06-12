@@ -516,10 +516,6 @@ namespace detail {
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
 
-[[nodiscard]] bool shouldFlagTrustStuck(bool ci_active, const char* inner_exit,
-                                        int accepted_inner_steps,
-                                        double ci_force, double conv_tol);
-
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force);
 
