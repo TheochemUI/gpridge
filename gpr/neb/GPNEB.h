@@ -492,6 +492,10 @@ namespace detail {
                                                   int accepted_inner_steps,
                                                   double relaxed_gp_force);
 
+[[nodiscard]] bool shouldUseBestPathRestart(double best_force,
+                                            double current_force,
+                                            double restart_factor);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
