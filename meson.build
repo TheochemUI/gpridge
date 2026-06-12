@@ -13,6 +13,10 @@ gpr_optim_extra_sources = []
 gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
+dl_dep = cpp_compiler.find_library('dl', required: false)
+if dl_dep.found()
+    gpr_optim_deps += dl_dep
+endif
 
 # Handle Eigen dependencies gracefully
 eigen = dependency(
@@ -94,13 +98,6 @@ elif linalg_backend == 'slate'
         scalapack_dep,
         dependency('openmp', language: 'cpp', required: true),
     ]
-endif
-
-if distributed_linalg_backend or linalg_backend == 'cusolver'
-    dl_dep = cpp_compiler.find_library('dl', required: false)
-    if dl_dep.found()
-        gpr_optim_deps += dl_dep
-    endif
 endif
 
 if get_option('use_cutlass')
