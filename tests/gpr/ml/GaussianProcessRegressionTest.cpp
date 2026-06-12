@@ -3267,5 +3267,25 @@ TEST_F(GaussianProcessRegressionTest, TrainingGradientAlphaKMatchesDenseRef)
                            "with dense directional derivative reference";
 }
 
+TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
+{
+    // Collapse guard alone: diameter/1000 with a 1e-6 absolute minimum.
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0, 0.0), 0.01);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(1e-6, 0, 0.0), 1.0e-6);
+
+    // Chain-spacing floor binds when the band has images: the surrogate
+    // cannot resolve PES structure finer than diameter/(n_images-1).
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 18, 0.0),
+                     10.0 / 17.0);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 1, 0.0), 0.01);
+
+    // Absolute resolution floor (the dimer stencil diameter) binds when
+    // it exceeds the relative floors.
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0, 0.02), 0.02);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 18, 0.02),
+                     10.0 / 17.0);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0, -1.0), 0.01);
+}
+
 } /* namespace tests */
 } /* namespace gpr */

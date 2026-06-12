@@ -1199,6 +1199,17 @@ TEST_F(AtomicDimerTest, FailedCertificateCoalescesEmdNearRepresentative)
               static_cast<gpr::Index_t>(0));
 }
 
+TEST_F(AtomicDimerTest, SelfOwnedGpTakesStencilLengthscaleFloor)
+{
+    // initializeDimerForFirstStepTrustTest configures dimer_sep = 0.01;
+    // the stencil diameter (2 * dimer_sep) bounds the finest PES
+    // structure the dimer's sampling resolves, so the self-owned GP's
+    // MAP projection must not admit a shorter kernel length scale.
+    initializeDimerForFirstStepTrustTest(dimer);
+    ASSERT_NE(dimer.getGPRModel(), nullptr);
+    EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getLengthscaleFloor(), 0.02);
+}
+
 TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
 {
     initializeDimerForFirstStepTrustTest(dimer);
