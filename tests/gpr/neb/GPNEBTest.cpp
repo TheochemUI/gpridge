@@ -1233,6 +1233,53 @@ TEST(GPNEBTest, RestoreObservedImageIfPresentRejectsGradientShapeMismatch)
     EXPECT_TRUE(image.gradient.isApprox(Eigen::VectorXd::Zero(2)));
 }
 
+TEST(GPNEBTest, BatchedImagePredictionScattersNonContiguousImages)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 4.0, 8.0;
+    gpr::neb::NEBPath path(initial, final_state, 4);
+
+    std::vector<char> required(path.numImages(), 0);
+    required[1] = 1;
+    required[3] = 1;
+
+    auto batch =
+        gpr::neb::detail::packRequiredImagePositions(path, required);
+
+    ASSERT_EQ(batch.observation.R.rows(), 2);
+    ASSERT_EQ(batch.observation.R.cols(), 2);
+    ASSERT_EQ(batch.image_indices.size(), 2);
+    EXPECT_EQ(batch.image_indices[0], 1);
+    EXPECT_EQ(batch.image_indices[1], 3);
+    EXPECT_TRUE(batch.observation.R.row(0).isApprox(
+        path.image(1).positions.transpose()));
+    EXPECT_TRUE(batch.observation.R.row(1).isApprox(
+        path.image(3).positions.transpose()));
+
+    batch.observation.E.resize(1, 2);
+    batch.observation.G.resize(2, 2);
+    batch.observation.E << 10.0, 30.0;
+    batch.observation.G << 1.0, 2.0, 3.0, 4.0;
+
+    std::vector<gpr::Observation> scattered;
+    gpr::neb::detail::scatterBatchedImagePrediction(
+        batch, scattered, path.numImages());
+
+    ASSERT_EQ(scattered.size(), static_cast<std::size_t>(path.numImages()));
+    EXPECT_EQ(scattered[2].R.rows(), 0);
+    ASSERT_EQ(scattered[1].R.rows(), 1);
+    ASSERT_EQ(scattered[3].R.rows(), 1);
+    EXPECT_TRUE(scattered[1].R.row(0).isApprox(
+        path.image(1).positions.transpose()));
+    EXPECT_TRUE(scattered[3].R.row(0).isApprox(
+        path.image(3).positions.transpose()));
+    EXPECT_DOUBLE_EQ(scattered[1].E(0, 0), 10.0);
+    EXPECT_DOUBLE_EQ(scattered[3].E(0, 0), 30.0);
+    EXPECT_TRUE(scattered[1].G.row(0).isApprox(Eigen::RowVector2d(1.0, 2.0)));
+    EXPECT_TRUE(scattered[3].G.row(0).isApprox(Eigen::RowVector2d(3.0, 4.0)));
+}
+
 TEST(GPNEBTest, TerminalSweepStartsWhenGpAndObservedForcesAreConverged)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldStartTerminalSweep(
