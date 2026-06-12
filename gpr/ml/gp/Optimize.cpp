@@ -713,8 +713,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
         distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
                          unit_lengthscale, dist);
         if (dist.size() > 0 && dist.allFinite()) {
-            const double min_lengthscale =
-                std::max(1.0e-6, dist.maxCoeff() * 1.0e-3);
+            const double min_lengthscale = lengthscaleProjectionFloor(
+                dist.maxCoeff(), chain_image_count_, lengthscale_floor_);
             if (std::isfinite(min_lengthscale) && min_lengthscale > 0.0) {
                 log_lengthscale_lower = std::log(min_lengthscale);
             }
