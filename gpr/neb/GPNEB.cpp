@@ -2818,6 +2818,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
                     config, ci_active, outer, last_true_force, f0_baseline);
+            const bool saddle_handoff_needs_ci_oracle = [&]() {
+                if (!ci_active ||
+                    !(ci_idx > 0 && ci_idx < path.numImages() - 1)) {
+                    return false;
+                }
+                if (config.current_ci_oracle_priority) {
+                    const double ci_force = path.nebForce(ci_idx).norm();
+                    return config.current_ci_oracle_priority(path, ci_idx,
+                                                             outer, ci_force);
+                }
+                return config.outer_iter_hook != nullptr;
+            }();
             const int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
@@ -2857,7 +2869,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     uncertainty_threshold > 0.0
                         ? max_chain_var / uncertainty_threshold
                         : 0.0,
-                    config.outer_iter_hook != nullptr);
+                    saddle_handoff_needs_ci_oracle);
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
