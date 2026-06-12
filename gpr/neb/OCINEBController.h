@@ -300,6 +300,7 @@ private:
     struct CiAdaptiveState {
         double current_threshold = -1.0;
         double baseline_force = -1.0;
+        long ci_stability_counter = 0;
         bool trap_backoff_active = false;
         bool has_cached_mode = false;
         bool mmf_attempted = false;
