@@ -102,6 +102,9 @@ namespace detail {
 [[nodiscard]] bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
                                            const OCINEBConfig& oci_config);
 
+[[nodiscard]] bool shouldUseHssvdAnalyticDimerCurvature(
+    const GPNEBConfig& neb_config);
+
 [[nodiscard]] gpr::InputParameters buildDimerParameters(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config,
     gpr::AtomsConfiguration& tmp);
