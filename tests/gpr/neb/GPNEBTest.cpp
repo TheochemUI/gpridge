@@ -1119,6 +1119,24 @@ TEST(GPNEBTest, ThreePhasePreemptsRejectedOnlyForSaddleHandoff)
             /*saddle_handoff_needs_ci_oracle=*/true));
 }
 
+TEST(GPNEBTest, TruePesSaddleEnergyRejectsNegativeEndpointBarriers)
+{
+    EXPECT_FALSE(gpr::neb::detail::isTruePesSaddleEnergyCandidate(
+        /*saddle_energy=*/-0.590321, /*reactant_energy=*/-0.584145,
+        /*product_energy=*/-0.281186));
+}
+
+TEST(GPNEBTest, TruePesSaddleEnergyAllowsRoundoffEquality)
+{
+    const double reactant = -1.25;
+    const double product = -1.0;
+    const double saddle =
+        product - std::numeric_limits<double>::epsilon();
+
+    EXPECT_TRUE(gpr::neb::detail::isTruePesSaddleEnergyCandidate(
+        saddle, reactant, product));
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
