@@ -135,54 +135,59 @@ bool allInteriorImagesObserved(const NEBPath& path,
 }
 
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
-                                int outer, double true_force, double f0);
+                                int outer, double band_force, double f0);
 
 bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
-                                 int outer, double true_force, double f0,
+                                 int outer, double band_force, double f0,
                                  double ci_candidate_variance)
 {
-    // Adaptive activation (the paper's relative-baseline design). The
-    // climbing image turns on once the latest true NEB force falls
-    // below a fraction ci_activation_factor of the initial-path
-    // baseline F0: a loosely-relaxed band, not a converged one. A
-    // static absolute threshold does not transfer across systems and
-    // can switch the climbing image on prematurely, latching it onto
-    // the highest image in the unrelaxed band instead of the saddle.
-    // Variance can request an oracle at the CI candidate through
-    // shouldEvaluateClimbingImageCandidate; it does not block the
-    // force-baseline activation predicate.
+    // Adaptive activation uses the current whole-band force. The
+    // relative baseline confirms the band has relaxed from the initial
+    // interpolation; ci_activation_tol prevents the climbing-image
+    // force inversion from taking over while off-saddle images still
+    // carry a large NEB force. Candidate variance can request an
+    // oracle through shouldEvaluateClimbingImageCandidate; it does not
+    // block a force-certified activation.
     (void)ci_candidate_variance;
-    return ciActivationForceGateReady(config, ci_active, outer, true_force,
+    return ciActivationForceGateReady(config, ci_active, outer, band_force,
                                       f0);
 }
 
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
-                                int outer, double true_force, double f0)
+                                int outer, double band_force, double f0)
 {
-    return config.climbing_image && !ci_active &&
-           outer >= config.phase1_min_iter &&
-           config.ci_activation_factor > 0.0 && f0 > 0.0 &&
-           true_force > 0.0 && std::isfinite(true_force) &&
-           std::isfinite(f0) &&
-           true_force < config.ci_activation_factor * f0;
+    if (!config.climbing_image || ci_active ||
+        outer < config.phase1_min_iter ||
+        config.ci_activation_factor <= 0.0 || f0 <= 0.0 ||
+        !std::isfinite(f0) || band_force <= 0.0 ||
+        !std::isfinite(band_force)) {
+        return false;
+    }
+    if (!(band_force < config.ci_activation_factor * f0)) return false;
+    if (config.ci_activation_tol > 0.0 &&
+        std::isfinite(config.ci_activation_tol) &&
+        !(band_force < config.ci_activation_tol)) {
+        return false;
+    }
+    return true;
 }
 
 bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
                                           bool ci_active, int outer,
-                                          double true_force, double f0,
+                                          double band_force, double f0,
                                           double ci_candidate_variance,
                                           std::optional<double> signal_variance)
 {
     const double threshold =
         effectivePosteriorVarianceThreshold(config, signal_variance);
-    return ciActivationForceGateReady(config, ci_active, outer, true_force,
+    return ciActivationForceGateReady(config, ci_active, outer, band_force,
                                       f0) &&
            posteriorVarianceExceedsTolerance(ci_candidate_variance, threshold);
 }
 
 bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
                                              bool ci_active, int outer,
-                                             double true_force, double f0)
+                                             double band_force, double f0)
 {
     if (!config.climbing_image || ci_active ||
         outer < config.phase1_min_iter ||
@@ -190,8 +195,11 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
         return false;
     }
     if (f0 <= 0.0 || !std::isfinite(f0)) return true;
-    if (true_force <= 0.0 || !std::isfinite(true_force)) return true;
-    return true_force >= config.ci_activation_factor * f0;
+    if (band_force <= 0.0 || !std::isfinite(band_force)) return true;
+    if (band_force >= config.ci_activation_factor * f0) return true;
+    return config.ci_activation_tol > 0.0 &&
+           std::isfinite(config.ci_activation_tol) &&
+           band_force >= config.ci_activation_tol;
 }
 
 int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
@@ -1848,13 +1856,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // needed to get a true-PES barrier.
         int converged_worst_idx = -1;
         double smallest_oracle_force = std::numeric_limits<double>::infinity();
-        // Initial-path baseline F0 (running max true NEB force seen
-        // before the climbing image activates) and the latest true
-        // (oracle) NEB force. Climbing-image activation is adaptive: it
-        // fires once last_true_force drops below ci_activation_factor
-        // times f0_baseline (see shouldActivateClimbingImage).
+        // Initial-path baseline F0 is the running max whole-band NEB force
+        // seen before the climbing image activates. The activation force is
+        // the latest whole-band oracle merit, so the relative criterion and
+        // the absolute ci_activation_tol gate use the same force scale.
         double f0_baseline = 0.0;
-        double last_true_force = std::numeric_limits<double>::infinity();
         auto snapshotPathPositions = [&]() {
             std::vector<Eigen::VectorXd> positions(path.numImages());
             for (int i = 0; i < path.numImages(); ++i) {
@@ -2789,12 +2795,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ? per_image_var[ci_candidate_idx]
                     : std::numeric_limits<double>::infinity();
             // Adaptive climbing-image activation: fires once the latest
-            // true NEB force drops below ci_activation_factor times the
-            // initial-path baseline F0 and the candidate CI image is
-            // posterior-confident. Non-CI variance is serviced by the
-            // secondary acquisition path while the CI is refined.
+            // whole-band NEB force drops below the relative baseline and
+            // ci_activation_tol. Non-CI variance is serviced by the secondary
+            // acquisition path while the CI is refined.
             if (detail::shouldActivateClimbingImage(
-                    config, ci_active, outer, last_true_force,
+                    config, ci_active, outer, last_outer_oracle_force,
                     f0_baseline, ci_candidate_variance)) {
                 ci_active = true;
             }
@@ -2883,7 +2888,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
-                    config, ci_active, outer, last_true_force, f0_baseline);
+                    config, ci_active, outer, last_outer_oracle_force,
+                    f0_baseline);
             const bool saddle_handoff_needs_ci_oracle = [&]() {
                 if (!ci_active ||
                     !(ci_idx > 0 && ci_idx < path.numImages() - 1)) {
@@ -3106,15 +3112,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::min(smallest_oracle_force, oracle_target_force);
             }
             result.max_force_history.push_back(max_oracle_force);
-            if (std::isfinite(oracle_target_force) &&
-                oracle_target_force > 0.0) {
-                // Latest true oracle-target force; and, until the
-                // climbing image activates, the first oracle-target
-                // force as the initial-path baseline F0.
-                last_true_force = oracle_target_force;
-                f0_baseline = detail::updateInitialForceBaseline(
-                    f0_baseline, oracle_target_force, ci_active);
-            }
+            f0_baseline = detail::updateInitialForceBaseline(
+                f0_baseline, max_oracle_force, ci_active);
             // Best-path tracking (CatLearn ML-NEB; see best_path_positions
             // decl above). Snapshot the band whenever this outer's WHOLE-BAND
             // max NEB force (max over every intermediate image, true gradient
