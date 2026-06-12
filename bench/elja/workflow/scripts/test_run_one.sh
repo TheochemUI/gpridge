@@ -57,6 +57,14 @@ mkdir -p "$REPO/build"
     printf '    printf "Converged: no\\n"\n'
     printf '    exit 2\n'
     printf '    ;;\n'
+    printf '  negativebarrier)\n'
+    printf '    printf "Elapsed time: 2.25s\\n"\n'
+    printf '    printf "Oracle calls: 6 (neb=6, dimer=0)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 3\\n"\n'
+    printf '    printf "Barrier energy (eV): -0.04\\n"\n'
+    printf '    printf "Reverse barrier (eV): -0.31\\n"\n'
+    printf '    printf "Converged: yes\\n"\n'
+    printf '    ;;\n'
     printf '  overparity)\n'
     printf '    printf "Accurate potential: 1.50s across 27 calls\\n"\n'
     printf '    printf "Oracle calls: 25 (neb=25, dimer=0)\\n"\n'
@@ -179,6 +187,26 @@ grep -q '"evals":4' "$NONCONV_JSON"
 grep -q '"endpoint_eV":3.05' "$NONCONV_JSON"
 grep -q '"converged":"no"' "$NONCONV_JSON"
 grep -q '"outer_iters":2' "$NONCONV_JSON"
+
+NEGATIVE_BARRIER_LOG="$TMP/negative-barrier/run.log"
+NEGATIVE_BARRIER_JSON="$TMP/negative-barrier/run.json"
+FAKE_RUN_MODE=negativebarrier MPI_RUN="$FAKE_MPI" "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_14_vinyl_alcohol \
+    --cfg map_scg \
+    --trial 1 \
+    --log "$NEGATIVE_BARRIER_LOG" \
+    --json "$NEGATIVE_BARRIER_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+    --require-nonnegative-barriers
+grep -q '"rc":125' "$NEGATIVE_BARRIER_JSON"
+grep -q '"endpoint_eV":-0.04' "$NEGATIVE_BARRIER_JSON"
+grep -q '"parity_reason":"negative_barrier' "$NEGATIVE_BARRIER_JSON"
 
 FAIL_LOG="$TMP/fail.log"
 FAIL_JSON="$TMP/fail.json"
