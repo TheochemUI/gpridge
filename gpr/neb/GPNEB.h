@@ -519,6 +519,10 @@ void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
 
+[[nodiscard]] bool restoreOiePathPositions(
+    NEBPath& path, const std::vector<Eigen::VectorXd>& positions,
+    bool preserve_climbing_marker);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 

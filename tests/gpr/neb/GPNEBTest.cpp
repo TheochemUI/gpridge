@@ -1419,7 +1419,7 @@ TEST(GPNEBTest, CiOnlyClimbMeritIsLimitedToMmfHandoffSnapshots)
         /*convergence_uses_ci_only=*/false));
 }
 
-TEST(GPNEBTest, OieRefreshAssignsClimbingMarkerFromCurrentEnergies)
+TEST(GPNEBTest, OieRefreshKeepsActiveClimbingMarkerLatched)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -1438,8 +1438,8 @@ TEST(GPNEBTest, OieRefreshAssignsClimbingMarkerFromCurrentEnergies)
     gpr::neb::detail::refreshOieClimbingImageMarker(
         /*ci_active=*/true, path);
 
-    EXPECT_FALSE(path.image(1).is_climbing);
-    EXPECT_TRUE(path.image(3).is_climbing);
+    EXPECT_TRUE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
 }
 
 TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
@@ -1472,7 +1472,36 @@ TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
     path.image(3).evaluated = false;
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path),
-              2);
+              3);
+}
+
+TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    std::vector<Eigen::VectorXd> positions(path.numImages());
+    for (int i = 0; i < path.numImages(); ++i) {
+        positions[i].resize(1);
+        positions[i] << static_cast<double>(i) + 0.25;
+        path.image(i).is_climbing = false;
+    }
+    path.image(2).is_climbing = true;
+
+    ASSERT_TRUE(gpr::neb::detail::restoreOiePathPositions(
+        path, positions, /*preserve_climbing_marker=*/true));
+    EXPECT_TRUE(path.image(2).is_climbing);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(0), 2.25);
+    EXPECT_FALSE(path.image(2).evaluated);
+
+    path.image(2).is_climbing = true;
+    ASSERT_TRUE(gpr::neb::detail::restoreOiePathPositions(
+        path, positions, /*preserve_climbing_marker=*/false));
+    EXPECT_FALSE(path.image(2).is_climbing);
 }
 
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
