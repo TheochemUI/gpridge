@@ -93,7 +93,8 @@ namespace detail {
                                     long numImages, long ciStabilityCounter,
                                     double current_threshold,
                                     bool trap_detected,
-                                    bool trap_backoff_active);
+                                    bool trap_backoff_active,
+                                    bool trap_surface_updated = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -302,6 +303,7 @@ private:
         double baseline_force = -1.0;
         long ci_stability_counter = 0;
         bool trap_backoff_active = false;
+        bool trap_surface_updated = false;
         bool has_cached_mode = false;
         bool mmf_attempted = false;
         Eigen::VectorXd cached_mode;
@@ -321,6 +323,7 @@ private:
     long mmf_bursts_fired_ = 0;
     bool mmf_attempted_ = false;
     bool trap_backoff_active_ = false;
+    bool trap_surface_updated_ = false;
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI

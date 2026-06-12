@@ -80,7 +80,8 @@ double mmfThresholdForce(double neb_force, double raw_force)
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       long ciStabilityCounter, double current_threshold,
-                      bool trap_detected, bool trap_backoff_active)
+                      bool trap_detected, bool trap_backoff_active,
+                      bool trap_surface_updated)
 {
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
@@ -90,7 +91,9 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
 
     const bool threshold_trigger =
         convForce < current_threshold || convForce < cfg.trigger_force;
-    if (trap_detected && !trap_backoff_active) return true;
+    if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
+        return true;
+    }
     return threshold_trigger;
 }
 
@@ -261,6 +264,7 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     state.baseline_force = baseline_force_;
     state.ci_stability_counter = ciStabilityCounter_;
     state.trap_backoff_active = trap_backoff_active_;
+    state.trap_surface_updated = trap_surface_updated_;
     state.has_cached_mode = has_cached_mode_;
     state.mmf_attempted = mmf_attempted_;
     state.cached_mode = cached_mode_;
@@ -274,6 +278,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
         baseline_force_ = -1.0;
         ciStabilityCounter_ = 0;
         trap_backoff_active_ = false;
+        trap_surface_updated_ = false;
         has_cached_mode_ = false;
         mmf_attempted_ = false;
         cached_mode_.resize(0);
@@ -283,6 +288,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     baseline_force_ = it->second.baseline_force;
     ciStabilityCounter_ = it->second.ci_stability_counter;
     trap_backoff_active_ = it->second.trap_backoff_active;
+    trap_surface_updated_ = it->second.trap_surface_updated;
     has_cached_mode_ = it->second.has_cached_mode;
     mmf_attempted_ = it->second.mmf_attempted;
     cached_mode_ = it->second.cached_mode;
@@ -315,7 +321,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ciStabilityCounter_, current_threshold_, trap_detected,
-        trap_backoff_active_);
+        trap_backoff_active_, trap_surface_updated_);
 }
 
 bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
@@ -361,6 +367,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
     current_threshold_ =
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
     trap_backoff_active_ = false;
+    trap_surface_updated_ = false;
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
@@ -377,6 +384,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                    ActiveLearningSession& session)
 {
     MMFRunResult result;
+    trap_surface_updated_ = false;
     std::vector<StagedDimerObservation> staged_dimer_observations;
     bool commit_burst_observations = false;
 
@@ -714,6 +722,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
     if (session.training_obs.R.rows() > observation_count_before) {
         session.refreshCovarianceCache();
+        trap_surface_updated_ = true;
     }
 
     if (isRank0()) {
