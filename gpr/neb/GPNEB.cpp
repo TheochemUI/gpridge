@@ -141,13 +141,11 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double band_force, double f0,
                                  double ci_candidate_variance)
 {
-    // Adaptive activation uses the current whole-band force. The
-    // relative baseline confirms the band has relaxed from the initial
-    // interpolation; ci_activation_tol prevents the climbing-image
-    // force inversion from taking over while off-saddle images still
-    // carry a large NEB force. Candidate variance can request an
-    // oracle through shouldEvaluateClimbingImageCandidate; it does not
-    // block a force-certified activation.
+    // Adaptive activation uses the current whole-band force. The threshold is
+    // the eOn-style maximum of the absolute and relative gates, while the force
+    // input is the GP-OIE whole-band certificate. Candidate variance can
+    // request an oracle through shouldEvaluateClimbingImageCandidate; it does
+    // not block a force-certified activation.
     (void)ci_candidate_variance;
     return ciActivationForceGateReady(config, ci_active, outer, band_force,
                                       f0);
@@ -157,19 +155,21 @@ bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
                                 int outer, double band_force, double f0)
 {
     if (!config.climbing_image || ci_active ||
-        outer < config.phase1_min_iter ||
-        config.ci_activation_factor <= 0.0 || f0 <= 0.0 ||
+        outer < config.phase1_min_iter || f0 <= 0.0 ||
         !std::isfinite(f0) || band_force <= 0.0 ||
         !std::isfinite(band_force)) {
         return false;
     }
-    if (!(band_force < config.ci_activation_factor * f0)) return false;
+    double threshold = 0.0;
     if (config.ci_activation_tol > 0.0 &&
-        std::isfinite(config.ci_activation_tol) &&
-        !(band_force < config.ci_activation_tol)) {
-        return false;
+        std::isfinite(config.ci_activation_tol)) {
+        threshold = std::max(threshold, config.ci_activation_tol);
     }
-    return true;
+    if (config.ci_activation_factor > 0.0 &&
+        std::isfinite(config.ci_activation_factor)) {
+        threshold = std::max(threshold, config.ci_activation_factor * f0);
+    }
+    return threshold > 0.0 && band_force < threshold;
 }
 
 bool shouldEvaluateClimbingImageCandidate(const GPNEBConfig& config,
@@ -190,16 +190,12 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
                                              double band_force, double f0)
 {
     if (!config.climbing_image || ci_active ||
-        outer < config.phase1_min_iter ||
-        config.ci_activation_factor <= 0.0) {
+        outer < config.phase1_min_iter) {
         return false;
     }
     if (f0 <= 0.0 || !std::isfinite(f0)) return true;
     if (band_force <= 0.0 || !std::isfinite(band_force)) return true;
-    if (band_force >= config.ci_activation_factor * f0) return true;
-    return config.ci_activation_tol > 0.0 &&
-           std::isfinite(config.ci_activation_tol) &&
-           band_force >= config.ci_activation_tol;
+    return false;
 }
 
 int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
@@ -2795,9 +2791,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ? per_image_var[ci_candidate_idx]
                     : std::numeric_limits<double>::infinity();
             // Adaptive climbing-image activation: fires once the latest
-            // whole-band NEB force drops below the relative baseline and
-            // ci_activation_tol. Non-CI variance is serviced by the secondary
-            // acquisition path while the CI is refined.
+            // whole-band NEB force drops below the eOn-style absolute/relative
+            // threshold. Non-CI variance is serviced by the acquisition path
+            // while the CI is refined.
             if (detail::shouldActivateClimbingImage(
                     config, ci_active, outer, last_outer_oracle_force,
                     f0_baseline, ci_candidate_variance)) {
