@@ -14,7 +14,7 @@ Usage: $0 --repo PATH --build-dir DIR --pixi-env NAME \\
           --log PATH --json PATH \\
           --sys-args "<...>" --cfg-flags "<...>" \\
           [--max-evals N] [--max-accurate-calls N] [--max-outer-iters N] \\
-          [--max-internal-wall-s SECONDS]
+          [--max-internal-wall-s SECONDS] [--require-nonnegative-barriers]
 EOF
     exit 2
 }
@@ -23,6 +23,7 @@ REPO="" BUILD_DIR="" PIXI_ENV="" BIN_NAME="gprd" RANKS="" SYSTEM="" CFG="" TRIAL
 LOG="" JSON="" SYS_ARGS="" CFG_FLAGS=""
 MAX_EVALS="" MAX_ACCURATE_CALLS="" MAX_OUTER_ITERS=""
 MAX_INTERNAL_WALL_S=""
+REQUIRE_NONNEGATIVE_BARRIERS=0
 PARITY_RC=125
 PARITY_REASON=""
 
@@ -44,6 +45,7 @@ while [[ $# -gt 0 ]]; do
         --max-accurate-calls) MAX_ACCURATE_CALLS=$2; shift 2 ;;
         --max-outer-iters) MAX_OUTER_ITERS=$2; shift 2 ;;
         --max-internal-wall-s) MAX_INTERNAL_WALL_S=$2; shift 2 ;;
+        --require-nonnegative-barriers) REQUIRE_NONNEGATIVE_BARRIERS=1; shift ;;
         *) usage ;;
     esac
 done
@@ -233,6 +235,13 @@ latest_endpoint() {
     [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
 }
 
+latest_reverse_barrier() {
+    local value
+    value=$(grep -aoE 'Reverse barrier \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
+            | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
+    [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
+}
+
 latest_converged() {
     grep -aoE 'Converged: (yes|no)' "$LOG" \
         | tail -1 | awk '{print $2}' || true
@@ -255,6 +264,7 @@ latest_outer_iters() {
 parity_violation_reason() {
     local phase=${1:-final}
     local evals accurate_calls outer_iters internal_wall external_wall
+    local barrier reverse_barrier
     if [[ -n "$MAX_EVALS" ]]; then
         evals=$(latest_evals)
         if [[ "$evals" != "null" && "$evals" -gt "$MAX_EVALS" ]]; then
@@ -292,6 +302,24 @@ parity_violation_reason() {
                     "$external_wall" "$MAX_INTERNAL_WALL_S"
                 return 0
             fi
+        fi
+    fi
+    if [[ "$REQUIRE_NONNEGATIVE_BARRIERS" -eq 1 &&
+          "$BIN_NAME" == "gprn" && "$phase" == "final" &&
+          "$(latest_converged)" == "yes" ]]; then
+        barrier=$(latest_endpoint)
+        reverse_barrier=$(latest_reverse_barrier)
+        if [[ "$barrier" != "null" ]] &&
+           awk -v v="$barrier" 'BEGIN { exit !(v < 0.0) }'; then
+            printf 'negative_barrier forward_eV=%s reverse_eV=%s' \
+                "$barrier" "$reverse_barrier"
+            return 0
+        fi
+        if [[ "$reverse_barrier" != "null" ]] &&
+           awk -v v="$reverse_barrier" 'BEGIN { exit !(v < 0.0) }'; then
+            printf 'negative_barrier forward_eV=%s reverse_eV=%s' \
+                "$barrier" "$reverse_barrier"
+            return 0
         fi
     fi
     return 1
