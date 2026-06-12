@@ -99,11 +99,12 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(bool ci_active, int hook_ci_idx,
                                         int n_images,
                                         bool hook_ci_evaluated)
 {
+    (void)oracle_idx;
+    (void)oracle_updates_current_path;
     if (!ci_active) return false;
-    if (!oracle_updates_current_path) return false;
     if (!hook_ci_evaluated) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
-    return oracle_idx == hook_ci_idx;
+    return true;
 }
 
 double observationEnergyVariance(const gpr::Observation& variance)
