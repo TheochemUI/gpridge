@@ -93,6 +93,19 @@ bool shouldUseFixedThetaRefreshFromImspe(
            relative_gain < config.imspe_refit_skip_relative_tol;
 }
 
+bool shouldRunOciMmfHookOnCurrentTrueCi(bool ci_active, int hook_ci_idx,
+                                        int oracle_idx,
+                                        bool oracle_updates_current_path,
+                                        int n_images,
+                                        bool hook_ci_evaluated)
+{
+    if (!ci_active) return false;
+    if (!oracle_updates_current_path) return false;
+    if (!hook_ci_evaluated) return false;
+    if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
+    return oracle_idx == hook_ci_idx;
+}
+
 double observationEnergyVariance(const gpr::Observation& variance)
 {
     if (variance.E.rows() > 0 && variance.E.cols() > 0) {
@@ -3115,9 +3128,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int hook_ci_idx = (ci_active && ci_image_idx > 0)
                                         ? ci_image_idx
                                         : path.highestEnergyImageIndex();
-            if (config.outer_iter_hook && session && ci_active &&
-                oracle_updates_current_path && hook_ci_idx > 0 &&
-                hook_ci_idx < path.numImages() - 1) {
+            const bool hook_ci_evaluated =
+                hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
+                path.image(hook_ci_idx).evaluated;
+            if (config.outer_iter_hook && session &&
+                detail::shouldRunOciMmfHookOnCurrentTrueCi(
+                    ci_active, hook_ci_idx, worst_idx,
+                    oracle_updates_current_path, path.numImages(),
+                    hook_ci_evaluated)) {
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
