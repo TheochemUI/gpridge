@@ -253,6 +253,14 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
+bool shouldUseBestPathRestart(double best_force, double current_force,
+                              double restart_factor)
+{
+    return restart_factor > 1.0 && std::isfinite(best_force) &&
+           std::isfinite(current_force) && best_force > 0.0 &&
+           current_force > restart_factor * best_force;
+}
+
 double updateInitialForceBaseline(double current_baseline,
                                   double oracle_force, bool ci_active)
 {
@@ -1864,6 +1872,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool have_latest_equal_positions = false;
         bool have_latest_climb_positions = false;
         double best_oracle_force = std::numeric_limits<double>::infinity();
+        double last_outer_oracle_force =
+            std::numeric_limits<double>::infinity();
 
         // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
         // Koistinen 2019 JCTC 10.1021/acs.jctc.9b00692 atomic_GP_NEB_OIE.m;
@@ -1932,13 +1942,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // next outer's starting geometry, where it would compound. The
             // L-BFGS history is reset below regardless, so curvature pairs
             // never carry across the restart.
+            const bool use_best_restart = detail::shouldUseBestPathRestart(
+                best_oracle_force, last_outer_oracle_force,
+                config.best_path_restart_factor);
             const bool use_latest_climb =
-                ci_active && have_latest_climb_positions;
+                !use_best_restart && ci_active && have_latest_climb_positions;
             const bool use_latest_equal =
                 !use_latest_climb &&
                 ci_active && have_latest_equal_positions &&
                 outer >= config.phase1_min_iter;
-            if (use_latest_climb) {
+            if (use_best_restart) {
+                restorePathPositions(best_path_positions);
+            } else if (use_latest_climb) {
                 restorePathPositions(latest_climb_positions);
             } else {
                 restorePathPositions(use_latest_equal ? latest_equal_positions
@@ -3057,6 +3072,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_oracle_force < best_oracle_force) {
                 best_oracle_force = max_oracle_force;
                 best_path_positions = snapshotPathPositions();
+            }
+            if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
+                last_outer_oracle_force = max_oracle_force;
             }
             result.outer_iterations = outer + 1;
 
