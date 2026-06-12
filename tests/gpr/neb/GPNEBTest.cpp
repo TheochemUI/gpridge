@@ -1545,6 +1545,39 @@ TEST(GPNEBTest, OieBayesianSelectorRequiresVarianceCertifiedCandidate)
               1);
 }
 
+TEST(GPNEBTest, OieBayesianSelectorRequiresCurrentEvidenceForArmSwitch)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    path.image(1).energy = 5.0;
+    path.image(1).evaluated = true;
+    path.image(1).is_climbing = true;
+    path.image(2).energy = 7.0;
+    path.image(2).evaluated = false;
+    path.image(3).energy = 4.0;
+    path.image(3).evaluated = true;
+    std::vector<double> variance(path.numImages(), 0.0);
+    variance[1] = 0.0;
+    variance[2] = 0.01;
+    variance[3] = 0.0;
+    const double one_sigma_width = 1.0;
+    const double variance_ceiling = 1.0;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path, variance,
+                  /*confidence_width=*/one_sigma_width, variance_ceiling),
+              1);
+
+    path.image(2).evaluated = true;
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path, variance,
+                  /*confidence_width=*/one_sigma_width, variance_ceiling),
+              2);
+}
+
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
