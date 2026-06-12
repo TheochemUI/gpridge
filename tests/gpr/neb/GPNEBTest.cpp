@@ -1225,6 +1225,19 @@ TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
         /*restart_factor=*/2.0));
 }
 
+TEST(GPNEBTest, BestPathRestartKeepsCurrentCiCorrections)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0, /*current_force=*/20.0,
+        /*restart_factor=*/2.0,
+        /*last_oracle_was_current_ci=*/true));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0, /*current_force=*/20.0,
+        /*restart_factor=*/2.0,
+        /*last_oracle_was_current_ci=*/false));
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
 {
     gpr::neb::GPNEBConfig cfg;
