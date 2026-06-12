@@ -1943,6 +1943,29 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
         /*numImages=*/10, /*outerIter=*/3));
 }
 
+TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksTrapPosteriorUpdate)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+    cfg.trigger_factor = 0.31;
+    cfg.ci_stability_count = 1;
+    gpr::neb::OCINEBController controller(cfg);
+
+    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
+    controller.initBaseline(10.0);
+    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/1);
+
+    EXPECT_FALSE(controller.wantsCurrentCiOracle(
+        /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
+        /*numImages=*/18, /*outerIter=*/2));
+
+    controller.recordMmfPosteriorUpdate();
+    EXPECT_TRUE(controller.wantsCurrentCiOracle(
+        /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
+        /*numImages=*/18, /*outerIter=*/3));
+}
+
 TEST(OCINEBControllerTest, AdaptiveThresholdStateIsPerClimbingImage)
 {
     gpr::neb::OCINEBConfig cfg;
