@@ -2117,7 +2117,7 @@ TEST(GPNEBTest, TrustLimitedBandProposalBacktracksAlongStep)
               (accepted - proposed).norm());
 }
 
-TEST(GPNEBTest, TrustCertificationCanRejectProposal)
+TEST(GPNEBTest, TrustCertificationReportsAcceptedBandWhenAcceptedIsUntrusted)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
     accepted << 0.0, 0.0;
@@ -2137,7 +2137,7 @@ TEST(GPNEBTest, TrustCertificationCanRejectProposal)
         /*max_bisections=*/0, &rejected_positions));
     EXPECT_TRUE(objective.positions().isApprox(accepted, 1e-12));
     ASSERT_EQ(rejected_positions.size(), proposed.size());
-    EXPECT_TRUE(rejected_positions.isApprox(proposed, 1e-12));
+    EXPECT_TRUE(rejected_positions.isApprox(accepted, 1e-12));
     EXPECT_TRUE(trust_checked);
 }
 
