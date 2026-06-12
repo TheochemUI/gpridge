@@ -259,6 +259,7 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     CiAdaptiveState& state = ci_adaptive_state_[climbingImage];
     state.current_threshold = current_threshold_;
     state.baseline_force = baseline_force_;
+    state.ci_stability_counter = ciStabilityCounter_;
     state.trap_backoff_active = trap_backoff_active_;
     state.has_cached_mode = has_cached_mode_;
     state.mmf_attempted = mmf_attempted_;
@@ -271,6 +272,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     if (it == ci_adaptive_state_.end()) {
         current_threshold_ = -1.0;
         baseline_force_ = -1.0;
+        ciStabilityCounter_ = 0;
         trap_backoff_active_ = false;
         has_cached_mode_ = false;
         mmf_attempted_ = false;
@@ -279,6 +281,7 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     }
     current_threshold_ = it->second.current_threshold;
     baseline_force_ = it->second.baseline_force;
+    ciStabilityCounter_ = it->second.ci_stability_counter;
     trap_backoff_active_ = it->second.trap_backoff_active;
     has_cached_mode_ = it->second.has_cached_mode;
     mmf_attempted_ = it->second.mmf_attempted;
