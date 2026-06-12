@@ -580,6 +580,29 @@ bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image)
     return true;
 }
 
+bool restoreObservedImagesAndRefreshForces(
+    const gpr::Observation& obs, NEBPath& path,
+    std::vector<char>& image_observed_current,
+    std::vector<char>& image_evaluated)
+{
+    const int n_images = path.numImages();
+    image_observed_current.assign(n_images, 0);
+    image_evaluated.assign(n_images, 0);
+
+    bool restored_any = false;
+    for (int i = 0; i < n_images; ++i) {
+        if (restoreObservedImageIfPresent(obs, path.image(i))) {
+            image_observed_current[i] = 1;
+            restored_any = true;
+        }
+        image_evaluated[i] = path.image(i).evaluated ? 1 : 0;
+    }
+    if (restored_any) {
+        path.computeNEBForces();
+    }
+    return restored_any;
+}
+
 bool posteriorCertifiesCurrentImage(bool ci_active, int ci_idx, int image_idx,
                                     double neb_force, double variance,
                                     double variance_threshold,
@@ -2756,12 +2779,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
                 path.numImages(), 0);
+            detail::restoreObservedImagesAndRefreshForces(
+                training_obs, path, image_observed_current, image_evaluated);
             for (int i = 0; i < path.numImages(); ++i) {
-                if (detail::restoreObservedImageIfPresent(
-                        training_obs, path.image(i))) {
-                    image_observed_current[i] = 1;
-                }
-                image_evaluated[i] = path.image(i).evaluated ? 1 : 0;
                 const double variance =
                     i < static_cast<int>(per_image_var.size())
                         ? per_image_var[i]

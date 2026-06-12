@@ -1051,6 +1051,41 @@ TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
         /*ci_candidate_variance=*/12.0, std::optional<double>{200.0}));
 }
 
+TEST(GPNEBTest, RestoredObservedImagesRefreshCachedNebForces)
+{
+    Eigen::VectorXd initial(2), final_state(2);
+    initial << 0.0, 0.0;
+    final_state << 2.0, 0.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+    path.computeNEBForces();
+    ASSERT_NEAR(path.nebForce(1).norm(), 0.0, 1e-15);
+
+    gpr::Observation obs;
+    obs.R.resize(1, 2);
+    obs.R.row(0) = path.image(1).positions.transpose();
+    obs.E.resize(1, 1);
+    obs.E(0, 0) = 0.0;
+    obs.G.resize(1, 2);
+    obs.G << 0.0, 5.0;
+
+    std::vector<char> observed;
+    std::vector<char> evaluated;
+    EXPECT_TRUE(gpr::neb::detail::restoreObservedImagesAndRefreshForces(
+        obs, path, observed, evaluated));
+
+    ASSERT_EQ(observed.size(), static_cast<size_t>(path.numImages()));
+    ASSERT_EQ(evaluated.size(), static_cast<size_t>(path.numImages()));
+    EXPECT_EQ(observed[1], 1);
+    EXPECT_EQ(evaluated[1], 1);
+    EXPECT_NEAR(path.nebForce(1)(0), 0.0, 1e-15);
+    EXPECT_NEAR(path.nebForce(1)(1), -5.0, 1e-15);
+}
+
 TEST(GPNEBTest, InitialForceBaselineDoesNotGrowOnLaterExcursions)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::updateInitialForceBaseline(
