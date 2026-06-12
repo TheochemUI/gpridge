@@ -18,6 +18,9 @@ paths:
 ranks: [1]
 trials: 1
 
+parity:
+  require_nonnegative_barriers: true
+
 restrict_configs: [map_scg_hssvd_nonorm]
 
 generated_baker_systems:

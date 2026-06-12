@@ -11,6 +11,7 @@ paths:
 
 parity:
   max_internal_wall_s: 90
+  require_nonnegative_barriers: true
 
 ranks: [1]
 trials: 1

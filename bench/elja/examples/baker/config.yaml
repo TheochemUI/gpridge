@@ -30,6 +30,9 @@ configs:
 ranks: [8]
 trials: 1
 
+parity:
+  require_nonnegative_barriers: true
+
 # Scope the matrix to a single config and the Baker systems. Without
 # these the deep-merged base config/config.yaml would pull in all 5
 # configs and the d016 system too.
