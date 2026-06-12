@@ -197,6 +197,7 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            bool ci_activation_needs_oracle,
                                            int ci_candidate_idx,
                                            double ci_certificate_deficit,
+                                           double non_ci_force_deficit,
                                            double variance_certificate_deficit)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
@@ -215,14 +216,22 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     if (!ci_active) return -1;
     const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
                           ci_certificate_deficit > 1.0;
-    const bool var_unmet = std::isfinite(variance_certificate_deficit) &&
-                           variance_certificate_deficit > 1.0;
+    double chain_certificate_deficit = 0.0;
+    if (std::isfinite(non_ci_force_deficit)) {
+        chain_certificate_deficit =
+            std::max(chain_certificate_deficit, non_ci_force_deficit);
+    }
+    if (std::isfinite(variance_certificate_deficit)) {
+        chain_certificate_deficit =
+            std::max(chain_certificate_deficit, variance_certificate_deficit);
+    }
+    const bool chain_unmet = chain_certificate_deficit > 1.0;
     if (ci_unmet &&
-        (!var_unmet ||
-         ci_certificate_deficit >= variance_certificate_deficit)) {
+        (!chain_unmet ||
+         ci_certificate_deficit >= chain_certificate_deficit)) {
         return ci_idx;
     }
-    if (!ci_unmet && !var_unmet) return ci_idx;  // confirmation round
+    if (!ci_unmet && !chain_unmet) return ci_idx;  // confirmation round
     return -1;
 }
 
@@ -2828,6 +2837,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 ? per_image_var[ci_idx] / uncertainty_threshold
                                 : 0.0;
                         return std::max(f_ratio, v_ratio);
+                    }(),
+                    [&]() -> double {
+                        if (!(config.conv_tol > 0.0) ||
+                            !std::isfinite(config.conv_tol)) {
+                            return 0.0;
+                        }
+                        double deficit = 0.0;
+                        for (int i = 1; i < path.numImages() - 1; ++i) {
+                            if (ci_active && i == ci_idx) continue;
+                            const double force = path.nebForce(i).norm();
+                            if (std::isfinite(force) && force >= 0.0) {
+                                deficit =
+                                    std::max(deficit, force / config.conv_tol);
+                            }
+                        }
+                        return deficit;
                     }(),
                     uncertainty_threshold > 0.0
                         ? max_chain_var / uncertainty_threshold
