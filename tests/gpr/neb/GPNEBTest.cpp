@@ -1353,12 +1353,48 @@ TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
     cfg.gp_tol_divisor = 3.0;
 
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
-                         cfg, std::numeric_limits<double>::infinity()),
+                         cfg, std::numeric_limits<double>::infinity(),
+                         /*ci_active=*/false),
                      0.05);
-    EXPECT_NEAR(gpr::neb::detail::oieGpInnerTolerance(cfg, 5.0), 2.5,
-                1e-12);
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(cfg, 0.05),
+    EXPECT_NEAR(gpr::neb::detail::oieGpInnerTolerance(
+                    cfg, 5.0, /*ci_active=*/false),
+                2.5, 1e-12);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
+                         cfg, 0.05, /*ci_active=*/false),
                      0.05);
+}
+
+TEST(GPNEBTest, OieGpInnerToleranceUsesOuterToleranceInClimbPhase)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.conv_tol = 0.05;
+    cfg.inner_conv_tol = 0.05;
+    cfg.gp_tol_divisor = 3.0;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
+                         cfg, 5.0, /*ci_active=*/true),
+                     0.05);
+}
+
+TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image_converged_only = true;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
+                         cfg, /*ci_active=*/true, /*chain_force=*/20.0,
+                         /*ci_force=*/0.04),
+                     0.04);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
+                         cfg, /*ci_active=*/false, /*chain_force=*/20.0,
+                         /*ci_force=*/0.04),
+                     20.0);
+
+    cfg.climbing_image_converged_only = false;
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
+                         cfg, /*ci_active=*/true, /*chain_force=*/20.0,
+                         /*ci_force=*/0.04),
+                     20.0);
 }
 
 TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
