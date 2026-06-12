@@ -1397,6 +1397,26 @@ TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
                      20.0);
 }
 
+TEST(GPNEBTest, OieCumulativeDriftBreakYieldsToClimbOnlyCertificate)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.eon_inner_mode = false;
+    cfg.climbing_image_converged_only = true;
+
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieCumulativeDriftBreak(
+        cfg, /*ci_active=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieCumulativeDriftBreak(
+        cfg, /*ci_active=*/true));
+
+    cfg.climbing_image_converged_only = false;
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieCumulativeDriftBreak(
+        cfg, /*ci_active=*/true));
+
+    cfg.eon_inner_mode = true;
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieCumulativeDriftBreak(
+        cfg, /*ci_active=*/false));
+}
+
 TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
 {
     EXPECT_TRUE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
