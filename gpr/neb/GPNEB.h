@@ -518,6 +518,10 @@ namespace detail {
 [[nodiscard]] bool shouldUseCiOnlyClimbMerit(bool mmf_handoff_snapshot,
                                              bool convergence_uses_ci_only);
 
+[[nodiscard]] bool isTruePesSaddleEnergyCandidate(double saddle_energy,
+                                                  double reactant_energy,
+                                                  double product_energy);
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
 void refreshOieClimbingImageMarker(
