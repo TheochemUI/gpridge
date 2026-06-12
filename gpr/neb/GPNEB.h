@@ -560,6 +560,9 @@ void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
                                           double chain_force,
                                           double ci_force);
 
+[[nodiscard]] bool shouldUseOieCumulativeDriftBreak(
+    const GPNEBConfig& config, bool ci_active);
+
 [[nodiscard]] bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                                          const gpr::Observation& training_obs,
                                          const gpr::TrustRadius& trust,

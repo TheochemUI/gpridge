@@ -364,6 +364,13 @@ double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
     return chain_force;
 }
 
+bool shouldUseOieCumulativeDriftBreak(const GPNEBConfig& config,
+                                      bool ci_active)
+{
+    if (config.eon_inner_mode) return false;
+    return !(ci_active && config.climbing_image_converged_only);
+}
+
 bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                            const gpr::Observation& training_obs,
                            const gpr::TrustRadius& trust,
@@ -2443,7 +2450,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
                 const bool drift_break =
-                    !config.eon_inner_mode &&
+                    detail::shouldUseOieCumulativeDriftBreak(config,
+                                                             ci_active) &&
                     trust_threshold > 0.0 &&
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
