@@ -192,6 +192,8 @@ struct CliArgs {
     int hssvd_local_active_set_size = 0;  // --gp-hssvd-local-active-set-size
     int hssvd_local_posterior_active_set_size =
         0; // --gp-hssvd-local-posterior-active-set-size
+    int per_image_min_train = 3;          // --neb-per-image-min-train
+    int per_image_knn = 10;               // --neb-per-image-knn
     bool disable_output_norm = false;           // --gp-no-output-norm
     int scalapack_block_size = 0;               // --scalapack-block-size
     int scalapack_nprow = 0;                    // --scalapack-nprow
@@ -426,6 +428,11 @@ CliArgs parseCli(int argc, char** argv)
                      "--gp-hssvd-local-posterior-active-set-size") == 0)
             a.hssvd_local_posterior_active_set_size = std::atoi(
                 next("--gp-hssvd-local-posterior-active-set-size"));
+        else if (std::strcmp(argv[i], "--neb-per-image-min-train") == 0)
+            a.per_image_min_train =
+                std::atoi(next("--neb-per-image-min-train"));
+        else if (std::strcmp(argv[i], "--neb-per-image-knn") == 0)
+            a.per_image_knn = std::atoi(next("--neb-per-image-knn"));
         else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0)
             a.disable_output_norm = bopt(next("--gp-no-output-norm"));
         else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
@@ -1137,6 +1144,8 @@ int main(int argc, char** argv)
     config.hssvd_local_active_set_size = cli.hssvd_local_active_set_size;
     config.hssvd_local_posterior_active_set_size =
         cli.hssvd_local_posterior_active_set_size;
+    config.per_image_min_train = cli.per_image_min_train;
+    config.per_image_knn = cli.per_image_knn;
     config.disable_output_normalization = cli.disable_output_norm;
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
