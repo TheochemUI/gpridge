@@ -17,12 +17,22 @@ import argparse
 import csv
 import math
 import re
+import sys
 from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 from typing import Any
 
 import yaml
+
+WORKFLOW_DIR = Path(__file__).resolve().parents[1]
+if str(WORKFLOW_DIR) not in sys.path:
+    sys.path.insert(0, str(WORKFLOW_DIR))
+
+from materialize_systems import (  # noqa: E402
+    materialize_generated_baker_systems,
+    materialize_generated_hermes_systems,
+)
 
 
 DOI_RE = re.compile(r"10\.\d{4,9}/[-._;()/:A-Z0-9]+", re.IGNORECASE)
@@ -61,63 +71,6 @@ def load_yaml(path: Path) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError(f"{path} does not contain a YAML mapping")
     return data
-
-
-def materialize_generated_baker_systems(cfg: dict[str, Any]) -> None:
-    spec = cfg.get("generated_baker_systems")
-    if not isinstance(spec, dict):
-        return
-
-    systems = cfg.setdefault("systems", {})
-    potential = spec.get("potential", "metatomic")
-    model = spec.get("model", "bench_data/petmad/pet-mad-xs-v1.5.0.pt")
-    generated: list[str] = []
-    for label in spec.get("labels", []):
-        sysname = f"baker_{label}"
-        systems[sysname] = {
-            "kind": "neb",
-            "reactant": f"../baker_neb_fixtures/{label}/reactant.con",
-            "product": f"../baker_neb_fixtures/{label}/product.con",
-            "nimages": int(spec.get("nimages", 18)),
-            "converged_force": float(spec.get("converged_force", 0.0514221)),
-            "max_iterations": int(spec.get("max_iterations", 1000)),
-            "idpp": bool(spec.get("idpp", True)),
-            "use_mmf": bool(spec.get("use_mmf", True)),
-            "potential": potential,
-            "model": model,
-        }
-        generated.append(sysname)
-    if spec.get("restrict_systems", True):
-        cfg["restrict_systems"] = generated
-
-
-def materialize_generated_hermes_systems(cfg: dict[str, Any]) -> None:
-    spec = cfg.get("generated_hermes_systems")
-    if not isinstance(spec, dict):
-        return
-
-    systems = cfg.setdefault("systems", {})
-    model = spec.get("model", "bench_data/petmad/pet-mad-s-v1.5.0.pt")
-    potential = spec.get("potential", "metatomic")
-    spin_counts = spec.get("spin_counts", {})
-    generated: list[str] = []
-
-    for spin in ("singlet", "doublet"):
-        count = int(spin_counts.get(spin, spec.get(spin, 0)))
-        for i in range(count):
-            idx = f"{i:03d}"
-            sysname = f"hermes_{spin}_{idx}"
-            systems[sysname] = {
-                "kind": "dimer",
-                "pos": f"../hermes_dimer_fixtures/{spin}/{idx}/pos.con",
-                "orient": f"../hermes_dimer_fixtures/{spin}/{idx}/direction.dat",
-                "config_bin": f"../hermes_dimer_fixtures/{spin}/{idx}/params.bin",
-                "potential": potential,
-                "model": model,
-            }
-            generated.append(sysname)
-    if spec.get("restrict_systems", True):
-        cfg["restrict_systems"] = generated
 
 
 def suite_name(bench_dir: Path, config_path: Path) -> str:

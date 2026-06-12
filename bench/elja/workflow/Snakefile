@@ -25,71 +25,14 @@ Generated layout under results/:
 
 configfile: "config/config.yaml"
 
-
-def materialize_generated_hermes_systems():
-    """Expand compact Hermes dimer matrix declarations into systems."""
-    spec = config.get("generated_hermes_systems")
-    if not spec:
-        return
-
-    systems = config.setdefault("systems", {})
-    model = spec.get("model", "bench_data/petmad/pet-mad-s-v1.5.0.pt")
-    potential = spec.get("potential", "metatomic")
-    spin_counts = spec.get("spin_counts", {})
-    generated = []
-
-    for spin in ("singlet", "doublet"):
-        count = int(spin_counts.get(spin, spec.get(spin, 0)))
-        for i in range(count):
-            idx = f"{i:03d}"
-            sysname = f"hermes_{spin}_{idx}"
-            systems[sysname] = {
-                "kind": "dimer",
-                "pos": f"../hermes_dimer_fixtures/{spin}/{idx}/pos.con",
-                "orient": f"../hermes_dimer_fixtures/{spin}/{idx}/direction.dat",
-                "config_bin": f"../hermes_dimer_fixtures/{spin}/{idx}/params.bin",
-                "potential": potential,
-                "model": model,
-            }
-            generated.append(sysname)
-
-    if spec.get("restrict_systems", True):
-        config["restrict_systems"] = generated
+from materialize_systems import (
+    materialize_generated_baker_systems,
+    materialize_generated_hermes_systems,
+)
 
 
-def materialize_generated_baker_systems():
-    """Expand compact Baker NEB matrix declarations into systems."""
-    spec = config.get("generated_baker_systems")
-    if not spec:
-        return
-
-    systems = config.setdefault("systems", {})
-    potential = spec.get("potential", "metatomic")
-    model = spec.get("model", "bench_data/petmad/pet-mad-xs-v1.5.0.pt")
-    generated = []
-
-    for label in spec.get("labels", []):
-        sysname = f"baker_{label}"
-        systems[sysname] = {
-            "kind": "neb",
-            "reactant": f"../baker_neb_fixtures/{label}/reactant.con",
-            "product": f"../baker_neb_fixtures/{label}/product.con",
-            "nimages": int(spec.get("nimages", 18)),
-            "converged_force": float(spec.get("converged_force", 0.0514221)),
-            "max_iterations": int(spec.get("max_iterations", 1000)),
-            "idpp": bool(spec.get("idpp", True)),
-            "use_mmf": bool(spec.get("use_mmf", True)),
-            "potential": potential,
-            "model": model,
-        }
-        generated.append(sysname)
-
-    if spec.get("restrict_systems", True):
-        config["restrict_systems"] = generated
-
-
-materialize_generated_baker_systems()
-materialize_generated_hermes_systems()
+materialize_generated_baker_systems(config)
+materialize_generated_hermes_systems(config)
 
 
 include: "rules/run_bench.smk"
