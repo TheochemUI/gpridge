@@ -330,10 +330,21 @@ void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
     }
 }
 
+int activeClimbingMarkerIndex(const NEBPath& path)
+{
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (path.image(i).is_climbing) return i;
+    }
+    return -1;
+}
+
 int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
 {
     const int fallback = path.highestEnergyImageIndex();
     if (!ci_active) return fallback;
+
+    const int latched = activeClimbingMarkerIndex(path);
+    if (latched > 0) return latched;
 
     int best = -1;
     double best_e = -std::numeric_limits<double>::infinity();
@@ -346,6 +357,28 @@ int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
         }
     }
     return best > 0 ? best : fallback;
+}
+
+bool restoreOiePathPositions(NEBPath& path,
+                             const std::vector<Eigen::VectorXd>& positions,
+                             bool preserve_climbing_marker)
+{
+    if (positions.size() != static_cast<size_t>(path.numImages())) {
+        return false;
+    }
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (positions[i].size() != path.image(i).positions.size()) {
+            return false;
+        }
+    }
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const bool keep_marker =
+            preserve_climbing_marker && path.image(i).is_climbing;
+        path.image(i).positions = positions[i];
+        path.image(i).evaluated = false;
+        path.image(i).is_climbing = keep_marker;
+    }
+    return true;
 }
 
 double updateInitialForceBaseline(double current_baseline,
@@ -1936,20 +1969,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         };
         auto restorePathPositions =
             [&](const std::vector<Eigen::VectorXd>& positions) {
-                if (positions.size() !=
-                    static_cast<size_t>(path.numImages())) {
-                    return;
-                }
-                for (int i = 0; i < path.numImages(); ++i) {
-                    if (positions[i].size() != path.image(i).positions.size()) {
-                        return;
-                    }
-                }
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    path.image(i).positions = positions[i];
-                    path.image(i).evaluated = false;
-                    path.image(i).is_climbing = false;
-                }
+                (void)detail::restoreOiePathPositions(
+                    path, positions,
+                    /*preserve_climbing_marker=*/ci_active);
             };
         const std::vector<Eigen::VectorXd> initial_relaxation_positions =
             snapshotPathPositions();
