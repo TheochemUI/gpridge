@@ -982,6 +982,16 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*non_ci_force_deficit=*/1000.0,
                   /*var_deficit=*/2.8),
               -1);
+    // With an installed saddle handoff, the CI certificate supplies the true
+    // force needed by the MMF controller.
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
+                  /*non_ci_force_deficit=*/1000.0,
+                  /*var_deficit=*/2.8,
+                  /*saddle_handoff_needs_ci_oracle=*/true),
+              7);
     // Both certificates met: confirmation round at the CI.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
