@@ -759,14 +759,14 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx)
+    int current_chain_priority_idx, bool current_priority_preempts_rejected)
 {
     const std::vector<char> no_posterior_certificate;
     return selectOieOracleTarget(
         n_images, frozen_sweep, ci_active, ci_idx, image_evaluated,
         image_observed_current, no_posterior_certificate, per_image_var,
         rejected_proposal_acquisition, variance_exceeded, max_var_idx,
-        current_chain_priority_idx);
+        current_chain_priority_idx, current_priority_preempts_rejected);
 }
 
 int selectOieOracleTarget(
@@ -777,7 +777,7 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx)
+    int current_chain_priority_idx, bool current_priority_preempts_rejected)
 {
     const auto isInterior = [n_images](int idx) {
         return idx > 0 && idx < n_images - 1;
@@ -831,6 +831,11 @@ int selectOieOracleTarget(
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
 
+    if (current_priority_preempts_rejected &&
+        isInterior(current_chain_priority_idx) &&
+        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+        return current_chain_priority_idx;
+    }
     if (rejected_proposal_acquisition &&
         isInterior(rejected_proposal_acquisition.image_index)) {
         return rejected_proposal_acquisition.image_index;
@@ -2992,7 +2997,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
                 rejected_proposal_acquisition, variance_exceeded, max_var_idx,
-                current_chain_priority_idx);
+                current_chain_priority_idx,
+                config.use_three_phase_picker && ci_active);
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
