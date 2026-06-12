@@ -892,9 +892,6 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     if (current_positions.size() > 0) {
         target.image_index = current_idx;
         target.positions = std::move(current_positions);
-        target.score =
-            current_idx < n ? scores[current_idx]
-                            : -std::numeric_limits<double>::infinity();
         return target;
     }
 
@@ -907,7 +904,6 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
             best_score = scores[i];
             target.image_index = i;
             target.positions = std::move(positions);
-            target.score = scores[i];
         }
     }
     return target;
@@ -1010,16 +1006,14 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, bool current_priority_preempts_rejected,
-    double current_chain_priority_score, double variance_target_score)
+    int current_chain_priority_idx, bool current_priority_preempts_rejected)
 {
     const std::vector<char> no_posterior_certificate;
     return selectOieOracleTarget(
         n_images, frozen_sweep, ci_active, ci_idx, image_evaluated,
         image_observed_current, no_posterior_certificate, per_image_var,
         rejected_proposal_acquisition, variance_exceeded, max_var_idx,
-        current_chain_priority_idx, current_priority_preempts_rejected,
-        current_chain_priority_score, variance_target_score);
+        current_chain_priority_idx, current_priority_preempts_rejected);
 }
 
 int selectOieOracleTarget(
@@ -1030,8 +1024,7 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, bool current_priority_preempts_rejected,
-    double current_chain_priority_score, double variance_target_score)
+    int current_chain_priority_idx, bool current_priority_preempts_rejected)
 {
     const auto isInterior = [n_images](int idx) {
         return idx > 0 && idx < n_images - 1;
@@ -1085,61 +1078,6 @@ int selectOieOracleTarget(
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
 
-    const auto rankableScore = [](double score) {
-        return !std::isnan(score) &&
-               score > -std::numeric_limits<double>::infinity();
-    };
-    const auto scoreTieTolerance = [](double lhs, double rhs) {
-        const double scale =
-            std::max({1.0, std::abs(lhs), std::abs(rhs)});
-        return std::numeric_limits<double>::epsilon() * scale;
-    };
-    const int variance_target = bestVarianceTarget();
-    const bool has_ranked_arm =
-        rankableScore(current_chain_priority_score) ||
-        rankableScore(rejected_proposal_acquisition.score) ||
-        rankableScore(variance_target_score);
-
-    if (!frozen_sweep && has_ranked_arm) {
-        int best_idx = -1;
-        double best_score = -std::numeric_limits<double>::infinity();
-        const auto consider = [&](int idx, double score) {
-            if (!isInterior(idx)) return;
-            if (!rankableScore(score)) return;
-            if (best_idx < 0) {
-                best_idx = idx;
-                best_score = score;
-                return;
-            }
-            if (!std::isfinite(score) || !std::isfinite(best_score)) {
-                if (score > best_score) {
-                    best_idx = idx;
-                    best_score = score;
-                }
-                return;
-            }
-            const double tol = scoreTieTolerance(score, best_score);
-            if (score > best_score + tol) {
-                best_idx = idx;
-                best_score = score;
-            }
-        };
-
-        if (isInterior(current_chain_priority_idx) &&
-            !hasTrueCurrentOracleData(current_chain_priority_idx)) {
-            consider(current_chain_priority_idx, current_chain_priority_score);
-        }
-        if (rejected_proposal_acquisition &&
-            isInterior(rejected_proposal_acquisition.image_index)) {
-            consider(rejected_proposal_acquisition.image_index,
-                     rejected_proposal_acquisition.score);
-        }
-        if (variance_exceeded && isInterior(variance_target)) {
-            consider(variance_target, variance_target_score);
-        }
-        if (isInterior(best_idx)) return best_idx;
-    }
-
     if (current_priority_preempts_rejected &&
         isInterior(current_chain_priority_idx) &&
         !hasTrueCurrentOracleData(current_chain_priority_idx)) {
@@ -1176,6 +1114,7 @@ int selectOieOracleTarget(
 
     const bool ci_needs_current_data =
         ci_active && isInterior(ci_idx) && !hasTrueCurrentOracleData(ci_idx);
+    const int variance_target = bestVarianceTarget();
     if (variance_exceeded && isInterior(variance_target)) {
         return variance_target;
     }
@@ -3253,60 +3192,56 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return config.outer_iter_hook != nullptr;
             }();
-            const double ci_certificate_deficit = [&]() -> double {
-                if (!(ci_idx > 0 && ci_idx < path.numImages() - 1))
-                    return 0.0;
-                const double f_ratio =
-                    config.conv_tol > 0.0
-                        ? path.nebForce(ci_idx).norm() / config.conv_tol
-                        : 0.0;
-                const double v_ratio =
-                    (uncertainty_threshold > 0.0 &&
-                     ci_idx < static_cast<int>(per_image_var.size()))
-                        ? per_image_var[ci_idx] / uncertainty_threshold
-                        : 0.0;
-                return std::max(f_ratio, v_ratio);
-            }();
-            const double non_ci_force_certificate_deficit =
-                [&]() -> double {
-                if (!(config.conv_tol > 0.0) ||
-                    !std::isfinite(config.conv_tol)) {
-                    return 0.0;
-                }
-                double deficit = 0.0;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    if (ci_active && i == ci_idx) continue;
-                    const double force = path.nebForce(i).norm();
-                    if (std::isfinite(force) && force >= 0.0) {
-                        deficit =
-                            std::max(deficit, force / config.conv_tol);
-                    }
-                }
-                return deficit;
-            }();
-            const double variance_certificate_deficit =
-                uncertainty_threshold > 0.0
-                    ? max_chain_var / uncertainty_threshold
-                    : 0.0;
             const int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
-                    ci_candidate_idx, ci_certificate_deficit,
-                    non_ci_force_certificate_deficit,
-                    variance_certificate_deficit,
+                    ci_candidate_idx,
+                    [&]() -> double {
+                        // CI certificate deficit: worst of the force and
+                        // variance ratios at the climbing image.
+                        if (!(ci_idx > 0 && ci_idx < path.numImages() - 1))
+                            return 0.0;
+                        const double f_ratio =
+                            config.conv_tol > 0.0
+                                ? path.nebForce(ci_idx).norm() / config.conv_tol
+                                : 0.0;
+                        const double v_ratio =
+                            (uncertainty_threshold > 0.0 &&
+                             ci_idx < static_cast<int>(per_image_var.size()))
+                                ? per_image_var[ci_idx] / uncertainty_threshold
+                                : 0.0;
+                        return std::max(f_ratio, v_ratio);
+                    }(),
+                    [&]() -> double {
+                        if (!(config.conv_tol > 0.0) ||
+                            !std::isfinite(config.conv_tol)) {
+                            return 0.0;
+                        }
+                        double deficit = 0.0;
+                        for (int i = 1; i < path.numImages() - 1; ++i) {
+                            if (ci_active && i == ci_idx) continue;
+                            const double force = path.nebForce(i).norm();
+                            if (std::isfinite(force) && force >= 0.0) {
+                                deficit =
+                                    std::max(deficit, force / config.conv_tol);
+                            }
+                        }
+                        return deficit;
+                    }(),
+                    uncertainty_threshold > 0.0
+                        ? max_chain_var / uncertainty_threshold
+                        : 0.0,
                     saddle_handoff_needs_ci_oracle,
                     config.climbing_image_converged_only);
-            const double current_chain_priority_score =
-                current_chain_priority_idx == ci_idx ? ci_certificate_deficit
-                                                     : 0.0;
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
                 rejected_proposal_acquisition, variance_exceeded, max_var_idx,
                 current_chain_priority_idx,
-                /*current_priority_preempts_rejected=*/false,
-                current_chain_priority_score, variance_certificate_deficit);
+                detail::shouldOieCurrentPriorityPreemptRejectedProposal(
+                    config.use_three_phase_picker, ci_active,
+                    saddle_handoff_needs_ci_oracle));
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
