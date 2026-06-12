@@ -23,10 +23,12 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
                              double acceptance_force_threshold,
-                             bool keep_force_improving_burst)
+                             bool keep_force_improving_burst,
+                             bool keeps_climbing_image)
 {
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
         return false;
+    if (!keeps_climbing_image) return false;
     if (!(recovery_force < pre_force)) return false;
     if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
         std::isfinite(acceptance_force_threshold) &&
@@ -689,10 +691,24 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             path.computeNEBForces();
             return path.nebForce(ci_image_idx).norm();
         }();
+        const bool recovery_keeps_climbing_image = [&]() {
+            if (best_pos.size() != savedPositions.size()) return false;
+            const double recovery_energy = best.energy + e0;
+            if (!std::isfinite(recovery_energy)) return false;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                if (i == ci_image_idx) continue;
+                const auto& image = path.image(i);
+                if (!image.evaluated || !std::isfinite(image.energy)) {
+                    continue;
+                }
+                if (image.energy > recovery_energy) return false;
+            }
+            return true;
+        }();
         const bool accept_recovery = detail::shouldAcceptMmfRecovery(
             pre_neb_force, recovery_neb_force, recov_disp,
             cfg_.max_burst_displacement, current_threshold_,
-            cfg_.keep_force_improving_burst);
+            cfg_.keep_force_improving_burst, recovery_keeps_climbing_image);
         has_cached_mode_ = false;
         result.status =
             hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
