@@ -27,9 +27,10 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
         return false;
     if (!(recovery_force < pre_force)) return false;
+    const double force_reduction = pre_force - recovery_force;
     if (acceptance_force_threshold > 0.0 &&
         std::isfinite(acceptance_force_threshold) &&
-        !(recovery_force < acceptance_force_threshold)) {
+        !(force_reduction > acceptance_force_threshold)) {
         return false;
     }
     if (max_displacement > 0.0 &&

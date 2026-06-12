@@ -680,8 +680,7 @@ int selectOieOracleTarget(
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
 
-    if (isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+    if (isInterior(current_chain_priority_idx)) {
         return current_chain_priority_idx;
     }
     if (frozen_sweep) {
@@ -2708,10 +2707,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     image_posterior_certified_current[i] = 1;
                 }
             }
+            const auto has_true_current_oracle_data = [&](int idx) {
+                return idx >= 0 && idx < path.numImages() &&
+                       ((idx < static_cast<int>(image_evaluated.size()) &&
+                         image_evaluated[idx] != 0) ||
+                        (idx < static_cast<int>(image_observed_current.size()) &&
+                         image_observed_current[idx] != 0));
+            };
+            const double ci_force_for_priority =
+                (ci_idx > 0 && ci_idx < path.numImages() - 1)
+                    ? path.nebForce(ci_idx).norm()
+                    : std::numeric_limits<double>::infinity();
+            const bool ci_trust_stuck_for_priority =
+                detail::shouldFlagTrustStuck(ci_active, inner_exit,
+                                             accepted_inner_steps,
+                                             ci_force_for_priority,
+                                             config.conv_tol);
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
                     config, ci_active, outer, last_true_force, f0_baseline);
-            const int current_chain_priority_idx =
+            int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
                     ci_candidate_idx,
@@ -2734,13 +2749,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     uncertainty_threshold > 0.0
                         ? max_chain_var / uncertainty_threshold
                         : 0.0);
+            if (ci_trust_stuck_for_priority &&
+                has_true_current_oracle_data(ci_idx)) {
+                current_chain_priority_idx = ci_idx;
+            } else if (has_true_current_oracle_data(
+                           current_chain_priority_idx)) {
+                current_chain_priority_idx = -1;
+            }
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
                 rejected_proposal_acquisition, variance_exceeded, max_var_idx,
                 current_chain_priority_idx);
-            const bool oracle_performed = worst_idx >= 0;
+            const bool oracle_target_has_true_data =
+                has_true_current_oracle_data(worst_idx);
+            const bool oracle_performed =
+                worst_idx >= 0 && !oracle_target_has_true_data;
             if (config.verbose) {
                 int log_rank_dbg = 0;
 #ifdef GPR_HAVE_MPI
@@ -3065,7 +3090,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                         ? ci_image_idx
                                         : path.highestEnergyImageIndex();
             if (config.outer_iter_hook && session && ci_active &&
-                oracle_updates_current_path && hook_ci_idx > 0 &&
+                (oracle_updates_current_path ||
+                 (ci_trust_stuck && has_true_current_oracle_data(hook_ci_idx))) &&
+                hook_ci_idx > 0 &&
                 hook_ci_idx < path.numImages() - 1) {
                 bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
