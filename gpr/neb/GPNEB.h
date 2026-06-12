@@ -96,17 +96,14 @@ struct GPNEBConfig {
     // band must meet conv_tol, which is the academic textbook
     // convergence but ~2x more outer iters than eOn reports.
     bool climbing_image_converged_only = true;
-    // CI activation threshold = max(ci_activation_tol,
-    //                                ci_activation_factor * F0).
+    // CI activation controls. Standard true-force NEB follows eOn's
+    // max(ci_activation_tol, ci_activation_factor * F0) rule. GP-OIE
+    // requires the current whole-band force to satisfy both the relative
+    // baseline decrease and ci_activation_tol before the climbing-image
+    // force inversion is allowed to dominate the band relaxation.
     // Defaults match eOn nebmmf's [Nudged Elastic Band] settings
     // ci_after = 0.5 and ci_after_rel = 0.8 used to generate the
-    // Baker24 neb_loose reference numbers. Stricter
-    // values (for example 0.1 / 0.2) delay CI activation by 2-5 outer
-    // iters on short-path low-barrier cells, since with
-    // climbing_image_converged_only = true the convergence criterion
-    // only collapses to the CI image's NEB force once CI is active;
-    // the Baker24 short-path cells (15_hocl, 24_h2cnh,
-    // 05_cyclopropyl, ...) lose exactly those iters.
+    // Baker24 neb_loose reference numbers.
     double ci_activation_tol = 0.5;
     double ci_activation_factor = 0.8;
 
@@ -468,16 +465,16 @@ namespace detail {
 
 [[nodiscard]] bool shouldActivateClimbingImage(const GPNEBConfig& config,
                                                bool ci_active, int outer,
-                                               double true_force, double f0,
+                                               double band_force, double f0,
                                                double ci_candidate_variance);
 
 [[nodiscard]] bool shouldEvaluateClimbingImageCandidate(
-    const GPNEBConfig& config, bool ci_active, int outer, double true_force,
+    const GPNEBConfig& config, bool ci_active, int outer, double band_force,
     double f0, double ci_candidate_variance,
     std::optional<double> signal_variance);
 
 [[nodiscard]] bool shouldSampleCurrentChainForCiActivation(
-    const GPNEBConfig& config, bool ci_active, int outer, double true_force,
+    const GPNEBConfig& config, bool ci_active, int outer, double band_force,
     double f0);
 
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
