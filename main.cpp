@@ -49,7 +49,14 @@
 #include "readcon-core.h"
 #endif
 
+#include "thirdparty/argum.h"
+
 namespace {
+
+using Argum::BasicColorizer;
+using Argum::ColorScheme;
+constexpr auto colorScheme = Argum::defaultColorScheme();
+BasicColorizer<char> colorizer(colorScheme);
 
 bool shouldReportProcessStatus()
 {
