@@ -523,6 +523,11 @@ namespace detail {
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol);
 
+[[nodiscard]] bool shouldInvalidateOieClimbRestartSnapshot(
+    bool ci_active, bool oracle_updates_current_path, int oracle_idx,
+    int ci_idx, double gp_force, double oracle_force, double conv_tol,
+    double inner_conv_tol);
+
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force);
 
