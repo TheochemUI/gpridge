@@ -1475,6 +1475,50 @@ TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
               3);
 }
 
+TEST(GPNEBTest, OieBayesianSelectorKeepsLatchedArmAgainstUncertainGpSpike)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    path.image(1).energy = 5.0;
+    path.image(1).is_climbing = true;
+    path.image(2).energy = 12.0;
+    path.image(3).energy = 4.0;
+    std::vector<double> variance(path.numImages(), 0.0);
+    variance[1] = 0.01;
+    variance[2] = 100.0;
+    variance[3] = 0.01;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path, variance,
+                  /*confidence_width=*/1.0),
+              1);
+}
+
+TEST(GPNEBTest, OieBayesianSelectorSwitchesOnPosteriorDominance)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    path.image(1).energy = 5.0;
+    path.image(1).is_climbing = true;
+    path.image(2).energy = 5.5;
+    path.image(3).energy = 6.0;
+    std::vector<double> variance(path.numImages(), 0.0);
+    variance[1] = 0.01;
+    variance[2] = 0.04;
+    variance[3] = 0.0001;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path, variance,
+                  /*confidence_width=*/1.0),
+              3);
+}
+
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
