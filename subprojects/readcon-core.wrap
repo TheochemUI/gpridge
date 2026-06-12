@@ -1,7 +1,11 @@
 [wrap-git]
 url = https://github.com/lode-org/readcon-core.git
-revision = head
-depth = 1
+# Pinned: an unpinned head checkout pulls v0.7.3 (180a49d), whose
+# metadata handling breaks the pre-frame JSON energy round-trip that
+# writePathCon depends on (rkr_frame_energy returns NaN;
+# IRAAlignTest.ScrambledConRoundTripRestoresAtomIdsAndEnergy catches
+# it). 35007b8a is the verified revision the Elja campaign builds use.
+revision = 35007b8a9adb54f946af3cb203751159af08d75c
 # Routes the rkr_frame_new prebox1 JSON line into builder metadata so the
 # writer round-trips per-frame energy / neb_band / neb_bead instead of
 # silently regenerating line 2 from empty metadata. Applied in-tree as
