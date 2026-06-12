@@ -108,8 +108,7 @@ bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
                              const OCINEBConfig& oci_config)
 {
     if (!oci_config.use_mmf || !neb_config.gp_setup) return false;
-    return neb_config.mode != NEBMode::GP_OIE &&
-           neb_config.mode != NEBMode::GP_AIE;
+    return true;
 }
 
 class ScopedImageState {
