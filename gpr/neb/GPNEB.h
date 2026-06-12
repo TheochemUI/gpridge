@@ -510,6 +510,8 @@ namespace detail {
                                              int oracle_idx, int ci_idx,
                                              int max_force_idx);
 
+void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
