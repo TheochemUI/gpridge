@@ -1704,6 +1704,78 @@ TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)
     EXPECT_EQ(cfg.dimer_max_rot_iter, 10);
 }
 
+TEST(OCINEBControllerTest, DimerParametersPreserveGpSetupControls)
+{
+    gpr::neb::GPNEBConfig neb_cfg;
+    neb_cfg.gp_setup = [](gpr::InputParameters& params,
+                          gpr::AtomsConfiguration& atoms) {
+        (void)atoms;
+        params.dimer_sep.value = 0.123;
+        params.method_rot.value = "CG_alg";
+        params.method_trans.value = "CG_alg";
+        params.param_trans.value[0] = 0.24;
+        params.param_trans.value[1] = 0.18;
+        params.T_anglerot_init.value = 0.2;
+        params.T_anglerot_gp.value = 0.03;
+        params.initrot_nogp.value = 0;
+        params.num_iter_initrot.value = 7;
+        params.divisor_T_dimer_gp.value = 4;
+        params.disp_max.value = 0.77;
+        params.ratio_at_limit.value = 0.42;
+        params.actdist_fro.value = 2.2;
+        params.islarge_num_iter.value = 6;
+        params.es_threshold.value = 0.91;
+        params.fps_history.value = 13;
+        params.rot_opt.value = "bb";
+        params.use_prune.value = true;
+        params.start_prune_at.value = 8;
+        params.nprune_vals.value = 3;
+        params.prune_threshold.value = 0.12;
+        params.rotation_removal_projection_threshold.value = 1234.0;
+    };
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.force_tolerance = 0.0514221;
+    cfg.dimer_max_phases = 19;
+    cfg.dimer_max_inner_iter = 23;
+    cfg.dimer_max_rot_iter = 5;
+    cfg.dimer_eval_image1 = false;
+
+    gpr::AtomsConfiguration atoms;
+    const gpr::InputParameters params =
+        gpr::neb::detail::buildDimerParameters(neb_cfg, cfg, atoms);
+
+    EXPECT_DOUBLE_EQ(params.dimer_sep.value, 0.123);
+    EXPECT_EQ(params.method_rot.value, "CG_alg");
+    EXPECT_EQ(params.method_trans.value, "CG_alg");
+    EXPECT_DOUBLE_EQ(params.param_trans.value[0], 0.24);
+    EXPECT_DOUBLE_EQ(params.param_trans.value[1], 0.18);
+    EXPECT_DOUBLE_EQ(params.T_anglerot_init.value, 0.2);
+    EXPECT_DOUBLE_EQ(params.T_anglerot_gp.value, 0.03);
+    EXPECT_EQ(params.initrot_nogp.value, 0);
+    EXPECT_EQ(params.num_iter_initrot.value, 7);
+    EXPECT_EQ(params.divisor_T_dimer_gp.value, 4);
+    EXPECT_DOUBLE_EQ(params.disp_max.value, 0.77);
+    EXPECT_DOUBLE_EQ(params.ratio_at_limit.value, 0.42);
+    EXPECT_DOUBLE_EQ(params.actdist_fro.value, 2.2);
+    EXPECT_EQ(params.islarge_num_iter.value, 6);
+    EXPECT_DOUBLE_EQ(params.es_threshold.value, 0.91);
+    EXPECT_EQ(params.fps_history.value, 13);
+    EXPECT_EQ(params.rot_opt.value, "bb");
+    EXPECT_TRUE(params.use_prune.value);
+    EXPECT_EQ(params.start_prune_at.value, 8);
+    EXPECT_EQ(params.nprune_vals.value, 3);
+    EXPECT_DOUBLE_EQ(params.prune_threshold.value, 0.12);
+    EXPECT_DOUBLE_EQ(params.rotation_removal_projection_threshold.value,
+                     1234.0);
+
+    EXPECT_DOUBLE_EQ(params.T_dimer.value, cfg.force_tolerance);
+    EXPECT_EQ(params.num_bigiter.value, cfg.dimer_max_phases);
+    EXPECT_EQ(params.num_iter.value, cfg.dimer_max_inner_iter);
+    EXPECT_EQ(params.num_iter_rot_gp.value, cfg.dimer_max_rot_iter);
+    EXPECT_EQ(params.eval_image1.value, 0);
+}
+
 TEST(OCINEBControllerTest, HssvdDimerVarianceGateIsExplicit)
 {
     gpr::neb::GPNEBConfig neb_cfg;
