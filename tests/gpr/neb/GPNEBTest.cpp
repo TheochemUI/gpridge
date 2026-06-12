@@ -458,6 +458,8 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
     cfg.hssvd_dual_chop_tol = 1.0e-5;
     cfg.hssvd_local_active_set_size = 7;
     cfg.hssvd_local_posterior_active_set_size = 11;
+    cfg.per_image_min_train = 5;
+    cfg.per_image_knn = 13;
     cfg.disable_output_normalization = true;
     cfg.gp_warm_start_max_iter = 1;
 
@@ -468,6 +470,8 @@ TEST(GPNEBTest, GpOieFourteenImageSessionClonesHssvdConfigPerImage)
                           /*n_images=*/12, cfg, &session);
 
     ASSERT_EQ(session.image_models.size(), 14U);
+    EXPECT_EQ(session.min_per_image_n_train, 5);
+    EXPECT_EQ(session.per_image_knn, 13);
     EXPECT_TRUE(session.gp.getHssvdBackend());
     EXPECT_TRUE(session.gp.getHssvdDualLapackRrr());
     EXPECT_DOUBLE_EQ(session.gp.getHssvdDualChopTolerance(), 1.0e-5);
