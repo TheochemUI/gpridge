@@ -529,6 +529,11 @@ void refreshOieClimbingImageMarker(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width);
 
+[[nodiscard]] int selectOieClimbingImageIndex(
+    bool ci_active, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling);
+
 [[nodiscard]] bool restoreOiePathPositions(
     NEBPath& path, const std::vector<Eigen::VectorXd>& positions,
     bool preserve_climbing_marker);
