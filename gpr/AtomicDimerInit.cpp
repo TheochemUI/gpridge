@@ -117,6 +117,17 @@ void AtomicDimer::initialize(const gpr::InputParameters& parameters,
             ? 2.0 * dimer_sep
             : std::sqrt(std::numeric_limits<double>::epsilon());
 
+    // The stencil diameter is also the finest PES structure the dimer's
+    // sampling resolves: floor the kernel length scale there so the MAP
+    // projection cannot keep a collapsed delta-comb fit whose relaxation
+    // endpoints scatter into EMD-distinct probes every phase. Only the
+    // self-owned GP takes the dimer's floor; an attached session GP
+    // carries the chain-derived controls of its owner.
+    if (!uses_external_gp_ && gpr_model != nullptr &&
+        std::isfinite(dimer_sep) && dimer_sep > 0.0) {
+        gpr_model->setLengthscaleFloor(emd_dedup_threshold_);
+    }
+
     early_params._use_adaptive_threshold =
         parameters.es_use_adaptive_threshold.value;
     early_params._adaptive_A = parameters.es_adaptive_A.value;
