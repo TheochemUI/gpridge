@@ -494,9 +494,12 @@ namespace detail {
 
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force,
-                                            double restart_factor,
-                                            bool last_oracle_was_current_ci =
-                                                false);
+                                            double restart_factor);
+
+[[nodiscard]] double oieRestartReferenceForce(bool ci_active,
+                                              bool have_best_climb_positions,
+                                              double best_path_force,
+                                              double best_climb_force);
 
 [[nodiscard]] bool shouldRetainOieHookRestartSnapshot(bool ci_active,
                                                       bool hook_ran,
