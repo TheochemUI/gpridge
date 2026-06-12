@@ -552,7 +552,13 @@ void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
     double inner_conv_tol, const char* inner_exit = nullptr);
 
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
-                                         double smallest_oracle_force);
+                                         double smallest_oracle_force,
+                                         bool ci_active);
+
+[[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config,
+                                          bool ci_active,
+                                          double chain_force,
+                                          double ci_force);
 
 [[nodiscard]] bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                                          const gpr::Observation& training_obs,
