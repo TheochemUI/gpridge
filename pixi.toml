@@ -240,6 +240,7 @@ cmd = "python scripts/build_slate_prefix.py"
 depends-on = ["build-slate-prefix"]
 cmd = '''bash -c '
   set -eu
+  export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
   python scripts/write_torch_native_file.py --require-metatomic .slate-native.ini
   SLATE_ROOT=$(ls -d "$HOME"/.cache/gpr_optim/slate/prefix-v* | head -1)
   TORCH_CMAKE=$(python -c "import torch; print(torch.utils.cmake_prefix_path)")
