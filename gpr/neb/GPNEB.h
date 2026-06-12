@@ -511,6 +511,9 @@ namespace detail {
     int ci_idx, double ci_force, double whole_band_force,
     int whole_band_force_idx, bool convergence_uses_ci_only);
 
+[[nodiscard]] bool shouldUseCiOnlyClimbMerit(bool mmf_handoff_snapshot,
+                                             bool convergence_uses_ci_only);
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
