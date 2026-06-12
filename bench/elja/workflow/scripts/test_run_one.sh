@@ -43,6 +43,7 @@ mkdir -p "$REPO/build"
     printf '  dimerrefined)\n'
     printf '    printf "Elapsed time: 3.50s\\n"\n'
     printf '    printf "Final convergence obtained after 1 relaxation phases (total number of image evaluations: 15).\\n"\n'
+    printf '    printf -- "-0.590321\\n"\n'
     printf '    printf "Oracle calls: 41 (neb=37, dimer=4)\\n"\n'
     printf '    printf "Outer relaxation iteration: 18\\n"\n'
     printf '    printf "Barrier energy (eV): 2.41\\n"\n'
