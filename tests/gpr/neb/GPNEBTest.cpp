@@ -1342,6 +1342,25 @@ TEST(GPNEBTest, OieOracleTargetHonorsExplicitObservedCiPriority)
               2);
 }
 
+TEST(GPNEBTest, ObservedCiTrapPriorityReleasesAfterNoopHook)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldHoldObservedCiTrapPriority(
+        /*ci_trust_stuck=*/true, /*has_current_true_data=*/true,
+        /*has_hook=*/true, /*release_after_noop_hook=*/false));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldHoldObservedCiTrapPriority(
+        /*ci_trust_stuck=*/true, /*has_current_true_data=*/true,
+        /*has_hook=*/true, /*release_after_noop_hook=*/true));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldHoldObservedCiTrapPriority(
+        /*ci_trust_stuck=*/true, /*has_current_true_data=*/true,
+        /*has_hook=*/false, /*release_after_noop_hook=*/false));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldHoldObservedCiTrapPriority(
+        /*ci_trust_stuck=*/false, /*has_current_true_data=*/true,
+        /*has_hook=*/true, /*release_after_noop_hook=*/false));
+}
+
 TEST(GPNEBTest, OieOracleTargetReturnsNoTargetWhenCurrentChainAlreadyObserved)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
