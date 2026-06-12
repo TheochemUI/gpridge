@@ -165,6 +165,29 @@ struct TrainingKernelGeometry {
     }
 };
 
+/// Lower edge of the feasible kernel length-scale domain for the MAP
+/// projection in optimize(). Three floors compose: a numerical
+/// collapse guard relative to the data diameter, the NEB chain-spacing
+/// floor (diameter/(n_images-1): the band cannot resolve PES structure
+/// finer than its image spacing), and an absolute caller-set
+/// resolution floor (the dimer sets its finite-difference stencil
+/// diameter). A length scale below the sampling resolution fits
+/// sub-stencil noise as signal: the kernel degenerates into a delta
+/// comb whose relaxation endpoints scatter into EMD-distinct probes.
+[[nodiscard]] inline double lengthscaleProjectionFloor(
+    double max_pair_distance, int chain_image_count, double absolute_floor)
+{
+    double floor = std::max(1.0e-6, max_pair_distance * 1.0e-3);
+    if (chain_image_count > 1 && std::isfinite(max_pair_distance) &&
+        max_pair_distance > 0.0) {
+        floor = std::max(floor, max_pair_distance / (chain_image_count - 1));
+    }
+    if (std::isfinite(absolute_floor) && absolute_floor > 0.0) {
+        floor = std::max(floor, absolute_floor);
+    }
+    return floor;
+}
+
 /**
  * @brief Gaussian Process Regression algorithm.
  */
@@ -1196,6 +1219,19 @@ public:
     /// Set the NEB chain image count so optimize() can apply
     /// image-count-adaptive length-scale controls where configured.
     inline void setChainImageCount(int n) { chain_image_count_ = n; }
+
+    /// Absolute kernel length-scale floor for the MAP projection
+    /// domain. Callers set it to the finest PES structure their
+    /// sampling stencil resolves (the dimer sets its finite-difference
+    /// stencil diameter); 0 disables the floor.
+    inline void setLengthscaleFloor(double floor)
+    {
+        lengthscale_floor_ = floor;
+    }
+    [[nodiscard]] inline double getLengthscaleFloor() const noexcept
+    {
+        return lengthscale_floor_;
+    }
 
     /**
      * @brief Set parameters of the GPR model.
@@ -2247,6 +2283,9 @@ private:
     // Number of NEB chain images, set by the driver. Some GP-NEB controls use
     // it to scale path-local criteria by the image count.
     int chain_image_count_ = 0;
+    // Absolute kernel length-scale floor for the MAP projection domain;
+    // 0 disables it. See setLengthscaleFloor.
+    double lengthscale_floor_ = 0.0;
     uint8_t optimization_alg;
     uint8_t report_level;
 
