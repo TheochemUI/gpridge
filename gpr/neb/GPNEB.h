@@ -478,7 +478,8 @@ namespace detail {
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx, double ci_certificate_deficit,
     double non_ci_force_certificate_deficit,
-    double variance_certificate_deficit);
+    double variance_certificate_deficit,
+    bool saddle_handoff_needs_ci_oracle = false);
 
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
