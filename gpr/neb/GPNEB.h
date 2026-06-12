@@ -642,6 +642,7 @@ class GlobalLBFGSObjective;
 struct ProposalAcquisitionTarget {
     int image_index = -1;
     Eigen::VectorXd positions;
+    double score = -std::numeric_limits<double>::infinity();
 
     [[nodiscard]] explicit operator bool() const
     {
@@ -657,7 +658,10 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
-    bool current_priority_preempts_rejected = false);
+    bool current_priority_preempts_rejected = false,
+    double current_chain_priority_score =
+        -std::numeric_limits<double>::infinity(),
+    double variance_target_score = -std::numeric_limits<double>::infinity());
 
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
@@ -668,7 +672,10 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
-    bool current_priority_preempts_rejected = false);
+    bool current_priority_preempts_rejected = false,
+    double current_chain_priority_score =
+        -std::numeric_limits<double>::infinity(),
+    double variance_target_score = -std::numeric_limits<double>::infinity());
 
 [[nodiscard]] ProposalAcquisitionTarget
 selectRejectedProposalAcquisitionTarget(
