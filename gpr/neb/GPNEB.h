@@ -591,18 +591,6 @@ selectRejectedProposalAcquisitionTarget(
 
 bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
 
-struct BatchedImagePrediction {
-    gpr::Observation observation;
-    std::vector<int> image_indices;
-};
-
-[[nodiscard]] BatchedImagePrediction packRequiredImagePositions(
-    const NEBPath& path, const std::vector<char>& required);
-
-void scatterBatchedImagePrediction(
-    const BatchedImagePrediction& batch,
-    std::vector<gpr::Observation>& image_observations, int n_images);
-
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
     bool has_true_force_eval, double max_true_force_eval, double conv_tol,
