@@ -871,9 +871,10 @@ TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
     cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
 
-    // F0 = 5.0 -> threshold 0.2 * 5.0 = 1.0; true force 0.9 is below it.
+    // F0 = 5.0 -> relative threshold 0.2 * 5.0 = 1.0; the
+    // current band force must also satisfy ci_activation_tol.
     EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.01));
 }
 
@@ -899,20 +900,44 @@ TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 10, /*true_force=*/0.9, /*f0=*/0.0,
         /*ci_candidate_variance=*/0.01));
+    // The relative threshold alone is insufficient while the band
+    // force remains above ci_activation_tol.
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        /*ci_candidate_variance=*/0.01));
     // High candidate variance is handled by shouldEvaluateClimbingImageCandidate,
     // not by the activation predicate.
     EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.08));
     // Climbing image already active.
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, true, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, true, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.01));
 
     cfg.climbing_image = false;
     EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.01));
+}
+
+TEST(GPNEBTest, AdaptiveActivationRequiresBandForceTolerance)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.phase1_min_iter = 10;
+    cfg.ci_activation_factor = 0.8;
+    cfg.ci_activation_tol = 0.5;
+
+    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, false, 27, /*true_force=*/65.0, /*f0=*/247.0,
+        /*ci_candidate_variance=*/0.01));
+    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, false, 27, /*true_force=*/0.4, /*f0=*/247.0,
+        /*ci_candidate_variance=*/0.01));
+    EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
+        cfg, false, 27, /*true_force=*/65.0, /*f0=*/247.0,
+        /*ci_candidate_variance=*/1.0, std::nullopt));
 }
 
 TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
@@ -928,10 +953,12 @@ TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
     EXPECT_TRUE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
         cfg, false, 10, /*true_force=*/1.2, /*f0=*/5.0));
     EXPECT_TRUE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
+        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
         cfg, false, 10, /*true_force=*/0.0, /*f0=*/0.0));
 
     EXPECT_FALSE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0));
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0));
     EXPECT_FALSE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
         cfg, false, 9, /*true_force=*/std::numeric_limits<double>::infinity(),
         /*f0=*/5.0));
@@ -1029,11 +1056,11 @@ TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
     cfg.unc_convergence = 0.05;
 
     EXPECT_TRUE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.08, std::nullopt));
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.01, std::nullopt));
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
@@ -1041,7 +1068,7 @@ TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
         /*ci_candidate_variance=*/0.08, std::nullopt));
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
-        cfg, true, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, true, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.08, std::nullopt));
 }
 
@@ -1077,10 +1104,10 @@ TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
     cfg.unc_convergence = 0.05;
 
     EXPECT_FALSE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.08, std::optional<double>{200.0}));
     EXPECT_TRUE(gpr::neb::detail::shouldEvaluateClimbingImageCandidate(
-        cfg, false, 10, /*true_force=*/0.9, /*f0=*/5.0,
+        cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0,
         /*ci_candidate_variance=*/12.0, std::optional<double>{200.0}));
 }
 
