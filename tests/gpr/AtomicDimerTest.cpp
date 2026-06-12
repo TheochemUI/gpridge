@@ -2203,6 +2203,122 @@ TEST_F(AtomicDimerTest, AnalyticHssvdPureStepUsesModeDespiteAlignedStencil)
     EXPECT_GT(hvp_calls, 0u);
 }
 
+TEST_F(AtomicDimerTest, AnalyticHssvdAlignmentTracksCertifiedModeAfterSeed)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    gpr::Coord start = reference;
+    start(0, 1) += 0.35;
+    start(0, 4) -= 0.15;
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    gpr::InputParameters params;
+    params.dimer_sep.value = 0.01;
+    params.num_iter.value = 2;
+    params.num_bigiter.value = 3;
+    params.num_iter_rot_gp.value = 0;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+    params.T_dimer.value = 1.0e-8;
+    params.T_anglerot_gp.value = 0.01;
+    params.gp_sigma2.value = 1e-8;
+    params.jitter_sigma2.value = 1e-8;
+    params.sigma2.value = 1e-8;
+    params.magnSigma2.value = 1.0;
+    params.constSigma2.value = 0.0;
+    params.prior_mu.value = 0;
+    params.prior_nu.value = 20;
+    params.prior_s2.value = 1;
+    params.optimization_alg.value = "SCG_opt";
+    params.max_iter.value = 5;
+    params.tolerance_func.value = 1e-4;
+    params.tolerance_sol.value = 1e-4;
+    params.lambda_limit.value = 1e20;
+    params.lambda.value = 10.0;
+    params.check_derivative.value = "false";
+    params.es_dist_metric.value = DistanceMetricType::EMD;
+    params.es_threshold.value = 1e-14;
+    params.fps_metric.value = DistanceMetricType::EMD;
+    params.fps_history.value = 5;
+    params.use_prune.value = false;
+
+    gpr::AtomsConfiguration config = makeTriatomicConfig(start);
+    gpr::Observation init_mid;
+    init_mid.R = start;
+
+    gpr::Coord provisional_seed(1, reference.cols());
+    provisional_seed.setZero();
+    provisional_seed(0, 3) = 1.0;
+    provisional_seed(0, 6) = -1.0;
+    provisional_seed /= provisional_seed.norm();
+    dimer.initialize(params, observed_data, init_mid, provisional_seed, config);
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+
+    const gpr::Coord mode = estimateLowestModeFromGP(start);
+    ASSERT_EQ(mode.rows(), 1);
+    ASSERT_EQ(mode.cols(), reference.cols());
+    Eigen::VectorXd seed_vec = Eigen::VectorXd::Unit(reference.cols(), 0);
+    const Eigen::VectorXd mode_vec = mode.row(0).transpose();
+    seed_vec -= mode_vec.dot(seed_vec) * mode_vec;
+    if (seed_vec.norm() < 1e-12) {
+        seed_vec = Eigen::VectorXd::Unit(reference.cols(), 1);
+        seed_vec -= mode_vec.dot(seed_vec) * mode_vec;
+    }
+    seed_vec.normalize();
+    gpr::Coord seed(1, reference.cols());
+    seed.row(0) = seed_vec.transpose();
+    ASSERT_LT(std::abs(gpr::field::flatDot(seed, mode)), 0.85);
+
+    dimer.initialize(params, observed_data, init_mid, seed, config);
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    dimer.setUseHssvdAnalyticCurvature(true);
+    dimer.setAlignmentAbortTol(0.85);
+
+    const Eigen::VectorXd curvature =
+        (Eigen::VectorXd(reference.cols()) << -1.7, 0.8, 1.2, 1.9, -0.6,
+         0.7, 0.5, 1.4, -0.9)
+            .finished();
+    pot::PotentialWrapper quadratic(
+        [reference, curvature](long N, const double* R,
+                               const int* /*atomicNrs*/, double* F,
+                               double* U, double* /*variance*/,
+                               const double* /*box*/) {
+            const Eigen::Map<const Eigen::VectorXd> x(R, 3 * N);
+            const Eigen::VectorXd displacement =
+                x - reference.row(0).transpose();
+            const Eigen::VectorXd gradient =
+                curvature.cwiseProduct(displacement);
+            U[0] = 0.5 * displacement.dot(gradient);
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = gradient(i);
+        });
+
+    dimer.execute(quadratic);
+
+    EXPECT_GT(dimer.getPhaseHistory().size(), static_cast<std::size_t>(1));
+}
+
 TEST_F(AtomicDimerTest, PureStepRefreshesApproximationForNearlyAlignedHssvdMode)
 {
     gpr::Coord reference(1, 9);
