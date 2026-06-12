@@ -326,6 +326,32 @@ bool shouldUseCiOnlyClimbMerit(bool mmf_handoff_snapshot,
     return mmf_handoff_snapshot && convergence_uses_ci_only;
 }
 
+bool isTruePesSaddleEnergyCandidate(double saddle_energy,
+                                    double reactant_energy,
+                                    double product_energy)
+{
+    if (!std::isfinite(saddle_energy) || !std::isfinite(reactant_energy) ||
+        !std::isfinite(product_energy)) {
+        return false;
+    }
+    const double saddle_ulp_above =
+        std::nextafter(saddle_energy, std::numeric_limits<double>::infinity());
+    return saddle_ulp_above >= reactant_energy &&
+           saddle_ulp_above >= product_energy;
+}
+
+bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index)
+{
+    if (saddle_index <= 0 || saddle_index >= path.numImages() - 1) {
+        return false;
+    }
+    const auto& saddle = path.image(saddle_index);
+    if (!saddle.evaluated) return false;
+    return isTruePesSaddleEnergyCandidate(
+        saddle.energy, path.image(0).energy,
+        path.image(path.numImages() - 1).energy);
+}
+
 int activeClimbingMarkerIndex(const NEBPath& path)
 {
     for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -3485,9 +3511,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // force above it, Converged:no at the outer cap). The CI must carry
             // a true gradient (be evaluated this outer) for ci_force_now to be
             // a true-PES quantity.
+            const bool ci_true_saddle_energy_ok =
+                detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx);
             if (ci_active && config.climbing_image_converged_only &&
-                conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
-                path.image(conv_ci_idx).evaluated &&
+                ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
                 ci_force_now < config.conv_tol) {
                 result.converged = true;
@@ -3502,7 +3529,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const bool mep_ok = max_oracle_force < config.conv_tol;
                 const bool ci_ok =
                     !ci_active || ci_force_now < config.conv_tol;
-                if (mep_ok && ci_ok) {
+                if (mep_ok && ci_ok &&
+                    (!ci_active || ci_true_saddle_energy_ok)) {
                     result.converged = true;
                     converged_worst_idx =
                         (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
@@ -3575,8 +3603,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
                 hook_ran = true;
-                if (hook_converged) {
+                if (hook_converged &&
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              hook_ci_idx)) {
                     result.converged = true;
+                    converged_worst_idx = hook_ci_idx;
                     break;
                 }
             }
