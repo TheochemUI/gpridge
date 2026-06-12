@@ -598,6 +598,11 @@ selectRejectedProposalAcquisitionTarget(
 
 bool restoreObservedImageIfPresent(const gpr::Observation& obs, Image& image);
 
+bool restoreObservedImagesAndRefreshForces(
+    const gpr::Observation& obs, NEBPath& path,
+    std::vector<char>& image_observed_current,
+    std::vector<char>& image_evaluated);
+
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
     bool has_true_force_eval, double max_true_force_eval, double conv_tol,
