@@ -267,23 +267,28 @@ double updateInitialForceBaseline(double current_baseline,
 }
 
 bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
-                         double conv_tol, double inner_conv_tol)
+                         double conv_tol, double inner_conv_tol,
+                         const char* inner_exit)
 {
-    return inner_conv_tol > 0.0 && conv_tol >= 0.0 &&
-           std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
-           std::isfinite(conv_tol) && std::isfinite(inner_conv_tol) &&
-           max_gp_force >= 0.0 && max_gp_force < inner_conv_tol &&
+    const bool gp_force_fixed =
+        inner_conv_tol > 0.0 && std::isfinite(inner_conv_tol) &&
+        std::isfinite(max_gp_force) && max_gp_force >= 0.0 &&
+        max_gp_force < inner_conv_tol;
+    const bool trust_fixed =
+        inner_exit != nullptr && std::strcmp(inner_exit, "trust_cert") == 0;
+    return conv_tol >= 0.0 && std::isfinite(oracle_force) &&
+           std::isfinite(conv_tol) && (gp_force_fixed || trust_fixed) &&
            oracle_force > conv_tol;
 }
 
 bool shouldInvalidateOieClimbRestartSnapshot(
     bool ci_active, bool oracle_updates_current_path, int oracle_idx,
     int ci_idx, double gp_force, double oracle_force, double conv_tol,
-    double inner_conv_tol)
+    double inner_conv_tol, const char* inner_exit)
 {
     return ci_active && oracle_updates_current_path && oracle_idx == ci_idx &&
            shouldFlagGpMinTrap(gp_force, oracle_force, conv_tol,
-                               inner_conv_tol);
+                               inner_conv_tol, inner_exit);
 }
 
 double oieGpInnerTolerance(const GPNEBConfig& config,
@@ -3103,12 +3108,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldFlagGpMinTrap(ci_candidate_gp_force,
                                             oracle_target_force,
                                             config.conv_tol,
-                                            config.inner_conv_tol);
+                                            config.inner_conv_tol,
+                                            inner_exit);
             if (detail::shouldInvalidateOieClimbRestartSnapshot(
                     ci_active, oracle_updates_current_path, worst_idx,
                     ci_candidate_idx, ci_candidate_gp_force,
                     oracle_target_force, config.conv_tol,
-                    config.inner_conv_tol)) {
+                    config.inner_conv_tol, inner_exit)) {
                 have_latest_climb_positions = false;
             }
             // eOn climbing_image_converged_only parity. eOn's
