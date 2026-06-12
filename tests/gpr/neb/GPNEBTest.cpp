@@ -1205,6 +1205,26 @@ TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
         /*inner_conv_tol=*/0.05));
 }
 
+TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0, /*current_force=*/20.0,
+        /*restart_factor=*/1.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0, /*current_force=*/10.0,
+        /*restart_factor=*/2.0));
+    EXPECT_TRUE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0, /*current_force=*/10.1,
+        /*restart_factor=*/2.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/0.0, /*current_force=*/10.1,
+        /*restart_factor=*/2.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
+        /*best_force=*/5.0,
+        /*current_force=*/std::numeric_limits<double>::infinity(),
+        /*restart_factor=*/2.0));
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
 {
     gpr::neb::GPNEBConfig cfg;
