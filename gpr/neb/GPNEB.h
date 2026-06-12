@@ -516,6 +516,11 @@ namespace detail {
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
+void refreshOieClimbingImageMarker(
+    bool ci_active, NEBPath& path,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width);
+
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
 
