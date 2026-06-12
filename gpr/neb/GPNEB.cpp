@@ -1106,6 +1106,10 @@ int selectOieOracleTarget(
         return current_chain_priority_idx;
     }
     if (frozen_sweep) {
+        // The sweep anchors convergence in true-PES data: posterior
+        // certification (a surrogate statement) spares oracle calls in
+        // the exploring arms but cannot substitute for the confirmation
+        // oracle here, so the sweep scans on true current data only.
         if (ci_active && isInterior(ci_idx) &&
             !hasTrueCurrentOracleData(ci_idx)) {
             return ci_idx;
@@ -1113,7 +1117,7 @@ int selectOieOracleTarget(
         double best = -std::numeric_limits<double>::infinity();
         int best_idx = -1;
         for (int i = 1; i < n_images - 1; ++i) {
-            if (hasCurrentOracleData(i)) continue;
+            if (hasTrueCurrentOracleData(i)) continue;
             const double variance =
                 i < static_cast<int>(per_image_var.size())
                     ? per_image_var[i]
@@ -1123,7 +1127,11 @@ int selectOieOracleTarget(
                 best_idx = i;
             }
         }
-        return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
+        if (isInterior(best_idx)) return best_idx;
+        for (int i = 1; i < n_images - 1; ++i) {
+            if (!hasTrueCurrentOracleData(i)) return i;
+        }
+        return -1;
     }
 
     const bool ci_needs_current_data =
@@ -3443,28 +3451,29 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
             // Canonical OIE convergence + sweep control (Koistinen 2017 /
             // 2019 atomic_GP_NEB_OIE.m N_uneval==0 gate). Count the
-            // intermediate images that still lack oracle-grade data at their
-            // current geometry. The CI image requires a true oracle
-            // evaluation; ordinary images may use a posterior certificate
-            // only when their GP force is already below conv_tol and their
-            // variance is below the configured uncertainty threshold.
+            // intermediate images that still lack TRUE oracle data at
+            // their current geometry. Posterior certification spares
+            // oracle calls in the exploring arms, but a convergence
+            // claim is a statement about the true PES: an image whose
+            // only evidence is the surrogate's own confidence does not
+            // count as confirmed, otherwise a smooth seed GP certifies
+            // the whole band and the N_uneval==0 gate accepts an
+            // unrelaxed chain with a surrogate barrier.
             int n_uneval = 0;
             double max_true_force_eval = 0.0;
             bool has_true_force_eval = false;
             for (int i = 1; i < n_imgs - 1; ++i) {
-                const bool posterior_certified_current =
-                    i < static_cast<int>(
-                            image_posterior_certified_current.size()) &&
-                    image_posterior_certified_current[i] != 0;
-                if (!path.image(i).evaluated &&
-                    !posterior_certified_current) {
+                const bool observed_current_i =
+                    i < static_cast<int>(image_observed_current.size()) &&
+                    image_observed_current[i] != 0;
+                if (!path.image(i).evaluated && !observed_current_i) {
                     ++n_uneval;
                 } else {
                     const double fi = path.nebForce(i).norm();
                     if (std::isfinite(fi) && fi > max_true_force_eval) {
                         max_true_force_eval = fi;
                     }
-                    if (path.image(i).evaluated && std::isfinite(fi)) {
+                    if (std::isfinite(fi)) {
                         has_true_force_eval = true;
                     }
                 }
