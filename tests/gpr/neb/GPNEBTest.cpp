@@ -1238,6 +1238,22 @@ TEST(GPNEBTest, BestPathRestartKeepsCurrentCiCorrections)
         /*last_oracle_was_current_ci=*/false));
 }
 
+TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieHookRestartSnapshot(
+        /*ci_active=*/true, /*hook_ran=*/true,
+        /*hook_converged=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieHookRestartSnapshot(
+        /*ci_active=*/false, /*hook_ran=*/true,
+        /*hook_converged=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieHookRestartSnapshot(
+        /*ci_active=*/true, /*hook_ran=*/false,
+        /*hook_converged=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieHookRestartSnapshot(
+        /*ci_active=*/true, /*hook_ran=*/true,
+        /*hook_converged=*/true));
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
 {
     gpr::neb::GPNEBConfig cfg;
