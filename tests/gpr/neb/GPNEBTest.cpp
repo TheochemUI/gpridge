@@ -1056,6 +1056,46 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
               -1);
 }
 
+TEST(GPNEBTest, ThreePhaseActiveCiPreemptsRejectedNonCiProposal)
+{
+    const int n_images = 5;
+    const int ci_idx = 2;
+    std::vector<char> evaluated(n_images, 0);
+    std::vector<char> observed_current(n_images, 0);
+    std::vector<char> posterior_certified(n_images, 0);
+    std::vector<double> variance(n_images, 0.0);
+    variance[3] = 100.0;
+
+    gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    rejected.image_index = 3;
+    rejected.positions = Eigen::VectorXd::Ones(3);
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
+                  ci_idx, evaluated, observed_current, posterior_certified,
+                  variance, rejected, /*variance_exceeded=*/true,
+                  /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
+                  /*current_priority_preempts_rejected=*/true),
+              ci_idx);
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
+                  ci_idx, evaluated, observed_current, posterior_certified,
+                  variance, rejected, /*variance_exceeded=*/true,
+                  /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
+                  /*current_priority_preempts_rejected=*/false),
+              3);
+
+    evaluated[ci_idx] = 1;
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
+                  ci_idx, evaluated, observed_current, posterior_certified,
+                  variance, rejected, /*variance_exceeded=*/true,
+                  /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
+                  /*current_priority_preempts_rejected=*/true),
+              3);
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
