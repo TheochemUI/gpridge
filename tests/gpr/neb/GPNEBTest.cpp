@@ -1137,6 +1137,39 @@ TEST(GPNEBTest, TruePesSaddleEnergyAllowsRoundoffEquality)
         saddle, reactant, product));
 }
 
+TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 2.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 1.0);
+    path.image(0).energy = -1.0;
+    path.image(1).energy = 0.2;
+    path.image(2).energy = -0.5;
+
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
+
+    path.image(1).evaluated = true;
+    EXPECT_TRUE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
+}
+
+TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 2.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 1.0);
+    path.image(0).energy = -0.584145;
+    path.image(1).energy = -0.590321;
+    path.image(1).evaluated = true;
+    path.image(2).energy = -0.281186;
+
+    EXPECT_FALSE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
