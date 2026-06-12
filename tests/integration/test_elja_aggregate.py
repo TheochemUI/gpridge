@@ -1,8 +1,13 @@
 import importlib.util
+import os
+import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
+
+import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -138,3 +143,86 @@ def test_suite_slots_distinguish_dimer_and_neb_jobs():
     assert history.suite_slot(cfg, "baker_02_hcch", "dimer") == 0
     assert history.suite_slot(cfg, "hermes_singlet_000", "dimer") == 1
     assert history.suite_slot(cfg, "hermes_singlet_000", "neb") == 0
+
+
+def test_run_one_trial_tracks_newer_binary_as_input(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    repo = tmp_path / "repo"
+    build = repo / "build"
+    build.mkdir(parents=True)
+    binary = build / "gprd"
+    binary.write_text("#!/usr/bin/env bash\nexit 0\n")
+    binary.chmod(0o755)
+
+    trial_dir = tmp_path / "results/d016/map_scg/np1/trial1"
+    trial_dir.mkdir(parents=True)
+    run_log = trial_dir / "run.log"
+    run_json = trial_dir / "run.json"
+    run_log.write_text("old log\n")
+    run_json.write_text('{"rc": 0}\n')
+
+    output_mtime = max(
+        time.time(),
+        (ROOT / "bench/elja/workflow/scripts/run_one.sh").stat().st_mtime,
+    ) + 60
+    binary_mtime = output_mtime + 60
+    os.utime(run_log, (output_mtime, output_mtime))
+    os.utime(run_json, (output_mtime, output_mtime))
+    os.utime(binary, (binary_mtime, binary_mtime))
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"""
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+paths:
+  repo: "{repo}"
+  build_dir: "build"
+  results: "{tmp_path / "results"}"
+  pixi_env: scalapack
+ranks: [1]
+trials: 1
+restrict_configs: [map_scg]
+restrict_systems: [d016]
+systems:
+  d016:
+    kind: dimer
+    pos: pos.con
+    orient: direction.dat
+    config_bin: params.bin
+    potential: metatomic
+    model: model.pt
+resources:
+  default_runtime: 90
+  default_mem_mb: 120000
+"""
+    )
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "--configfile",
+            str(config),
+            "--cores",
+            "1",
+            "--dry-run",
+            str(run_json),
+            "--rerun-triggers",
+            "mtime",
+        ],
+        cwd=ROOT / "bench/elja",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "rule run_one_trial" in output
