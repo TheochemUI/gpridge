@@ -408,6 +408,13 @@ bool acceptTrustCertifiedProposal(
         return false;
     }
 
+    objective.setPositions(accepted_positions);
+    (void)objective.refresh(false);
+    if (!certified()) {
+        recordRejectedPositions(accepted_positions);
+        return false;
+    }
+
     double lo = 0.0;
     double hi = 1.0;
     Eigen::VectorXd best_positions = accepted_positions;
