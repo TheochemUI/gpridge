@@ -494,7 +494,13 @@ namespace detail {
 
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force,
-                                            double restart_factor);
+                                            double restart_factor,
+                                            bool last_oracle_was_current_ci =
+                                                false);
+
+[[nodiscard]] bool shouldRetainOieHookRestartSnapshot(bool ci_active,
+                                                      bool hook_ran,
+                                                      bool hook_converged);
 
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
