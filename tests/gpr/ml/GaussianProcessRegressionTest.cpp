@@ -3285,6 +3285,12 @@ TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
     EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 18, 0.02),
                      10.0 / 17.0);
     EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0, -1.0), 0.01);
+
+    // The resolution floor guards sub-resolution collapse only: when
+    // the data spans less than the stencil (two-row bootstrap at
+    // dimer_sep), the floor is capped at the data diameter so the
+    // projection never forbids fits at the scale of the data itself.
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(0.01, 0, 0.02), 0.01);
 }
 
 } /* namespace tests */

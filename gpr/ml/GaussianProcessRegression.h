@@ -174,6 +174,10 @@ struct TrainingKernelGeometry {
 /// diameter). A length scale below the sampling resolution fits
 /// sub-stencil noise as signal: the kernel degenerates into a delta
 /// comb whose relaxation endpoints scatter into EMD-distinct probes.
+/// The resolution floor guards against sub-resolution collapse only:
+/// when the training data spans less than the stencil (the two-row
+/// bootstrap), it is capped at the data diameter so the projection
+/// never forbids fits at the scale of the data itself.
 [[nodiscard]] inline double lengthscaleProjectionFloor(
     double max_pair_distance, int chain_image_count, double absolute_floor)
 {
@@ -182,8 +186,9 @@ struct TrainingKernelGeometry {
         max_pair_distance > 0.0) {
         floor = std::max(floor, max_pair_distance / (chain_image_count - 1));
     }
-    if (std::isfinite(absolute_floor) && absolute_floor > 0.0) {
-        floor = std::max(floor, absolute_floor);
+    if (std::isfinite(absolute_floor) && absolute_floor > 0.0 &&
+        std::isfinite(max_pair_distance) && max_pair_distance > 0.0) {
+        floor = std::max(floor, std::min(absolute_floor, max_pair_distance));
     }
     return floor;
 }
