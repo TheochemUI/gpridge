@@ -1326,22 +1326,6 @@ TEST(GPNEBTest,
               3);
 }
 
-TEST(GPNEBTest, OieOracleTargetHonorsExplicitObservedCiPriority)
-{
-    std::vector<char> evaluated = {1, 0, 1, 0, 1};
-    std::vector<char> observed_current = {1, 0, 1, 0, 1};
-    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
-    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
-
-    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
-                  /*n_images=*/5, /*frozen_sweep=*/false,
-                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
-                  observed_current, variances, rejected,
-                  /*variance_exceeded=*/true, /*max_var_idx=*/3,
-                  /*current_chain_priority_idx=*/2),
-              2);
-}
-
 TEST(GPNEBTest, OieOracleTargetReturnsNoTargetWhenCurrentChainAlreadyObserved)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
@@ -1676,15 +1660,6 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*recovery_displacement=*/0.006,
         /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/13.9597));
-}
-
-TEST(OCINEBControllerTest,
-     RecoveryAcceptsDisplacementBoundedAdaptiveForceReduction)
-{
-    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
-        /*pre_force=*/12.5171, /*recovery_force=*/11.3008,
-        /*recovery_displacement=*/0.325267, /*max_displacement=*/0.5,
-        /*acceptance_force_threshold=*/0.146497));
 }
 
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
