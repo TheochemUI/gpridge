@@ -217,6 +217,14 @@ latest_phase_calls() {
 
 latest_endpoint() {
     local value
+    if [[ "$BIN_NAME" == "gprn" ]]; then
+        value=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
+                | tail -1 | grep -aoE '\-?[0-9]+\.[0-9]+' || true)
+        if [[ -n "${value:-}" ]]; then
+            printf '%s\n' "$value"
+            return
+        fi
+    fi
     value=$(grep -aoE '^-[0-9]+\.[0-9]+' "$LOG" | head -1 || true)
     if [[ -z "${value:-}" ]]; then
         value=$(grep -aoE 'Barrier energy \(eV\):[[:space:]]*-?[0-9.]+' "$LOG" \
