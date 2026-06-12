@@ -288,7 +288,7 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
 
     const Eigen::VectorXd nearest_position =
         training_obs.R.row(nearest.front()).transpose();
-    const double scale = 0.95 * trust_threshold / dist;
+    const double scale = std::nextafter(trust_threshold, 0.0) / dist;
     positions = nearest_position + scale * (positions - nearest_position);
     return true;
 }
@@ -384,7 +384,6 @@ bool acceptTrustCertifiedProposal(
     Eigen::VectorXd* rejected_positions,
     const std::function<bool(Eigen::VectorXd&)>& project_to_trust)
 {
-    (void)project_to_trust;
     if (rejected_positions) rejected_positions->resize(0);
     auto certified = [&]() {
         // Inner-loop certification guards against extrapolation by
@@ -446,6 +445,18 @@ bool acceptTrustCertifiedProposal(
         objective.setPositions(best_positions);
         (void)objective.refresh(false);
         return true;
+    }
+    if (project_to_trust) {
+        Eigen::VectorXd projected_positions = proposed_positions;
+        if (project_to_trust(projected_positions) &&
+            projected_positions.size() == proposed_positions.size() &&
+            !projected_positions.isApprox(accepted_positions)) {
+            objective.setPositions(projected_positions);
+            if (objective.refresh(false) && certified()) {
+                return true;
+            }
+            recordRejectedPositions(projected_positions);
+        }
     }
     recordRejectedPositions(proposed_positions);
     objective.setPositions(accepted_positions);
@@ -2109,6 +2120,45 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return true;
             };
+            auto projectProposalToOuterTrust =
+                [&](Eigen::VectorXd& positions) {
+                    const Eigen::Index image_dof =
+                        band_objective.imageDof();
+                    if (image_dof <= 0) return false;
+                    const int n_im = path.numImages();
+                    const Eigen::Index expected_size =
+                        static_cast<Eigen::Index>(n_im - 2) * image_dof;
+                    if (positions.size() != expected_size) return false;
+                    bool clipped = false;
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const Eigen::Index offset =
+                            static_cast<Eigen::Index>(i - 1) * image_dof;
+                        Eigen::VectorXd image_positions =
+                            positions.segment(offset, image_dof);
+                        const gpr::Observation* trust_obs = &training_obs;
+                        const gpr::TrustRadius* trust_model = &trust;
+                        if (session && localEligible(i) &&
+                            i < static_cast<int>(
+                                    session->image_models.size())) {
+                            const auto& image_obs =
+                                session->image_models[i].observations();
+                            if (image_obs.R.rows() > 0) {
+                                image_trust.setTrainingData(image_obs.R);
+                                trust_obs = &image_obs;
+                                trust_model = &image_trust;
+                            }
+                        }
+                        if (trust_obs->R.rows() == 0) return false;
+                        if (detail::clipImageToOuterTrust(
+                                image_positions, *trust_obs, *trust_model,
+                                trust_threshold)) {
+                            positions.segment(offset, image_dof) =
+                                image_positions;
+                            clipped = true;
+                        }
+                    }
+                    return clipped;
+                };
             // Surrogate-relaxation step budget per outer iteration
             // (CatLearn ml_steps analog). The force tolerance and the
             // geometric trust region are the primary stops; this caps
@@ -2309,7 +2359,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                          band_objective, accepted_positions,
                          proposalTrustCertified,
                          /*max_bisections=*/12,
-                         &rejected_certification_positions));
+                         &rejected_certification_positions,
+                         projectProposalToOuterTrust));
                 if (!certified) {
                     // drift_break: oracle the high-drift chain image
                     // directly (the bisected certifier output is only
