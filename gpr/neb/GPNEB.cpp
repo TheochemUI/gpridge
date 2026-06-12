@@ -2090,37 +2090,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         band_options.sketch_seed = config.lbfgs_sketch_seed;
         band_options.sketch_h0_rank = config.lbfgs_sketch_h0_rank;
         detail::GlobalLBFGSOptimizer band_optimizer(band_options);
-        // Trust-region maximum step. Initialised from the
-        // lbfgs_max_move config, then adapted per inner step. The L-BFGS
-        // band step is the Newton step on a quasi-potential whose
-        // gradient is -F_NEB; ratio-of-reductions is not directly
-        // computable without a proper Phi-value. The practical
-        // adaptation used here (Conn-Gould-Toint 2000 Sec 17.4.3 for
-        // gradient-only quasi-Newton TR) compares pre-step and post-step
-        // residual force norms:
-        //   ||F_post|| < ||F_pre||           : accept; on-boundary
-        //                                      grows Delta by 2
-        //   ||F_post|| >= ||F_pre||          : accept; shrink Delta by
-        //                                      0.5 (next step is
-        //                                      restricted but L-BFGS
-        //                                      keeps its curvature
-        //                                      pairs, which are still
-        //                                      informative about the
-        //                                      local model)
-        // No hard rejection: rejecting + clearing L-BFGS history loops
-        // forever on rough GP surfaces because the next iter rebuilds
-        // the same step from H0=I. Constants 0.5 and 2 are textbook.
-        double band_max_step = config.lbfgs_max_move;
-        // Floor lowered to 1e-6 (was max(1e-4, lbfgs_max_move*1e-3)). The
-        // inner relaxation must reach max NEB force < inner_conv_tol; with
-        // GP-mean curvature kappa ~ 1.8e3 eV/Ang^2 the residual force at a
-        // clipped step is kappa * band_max_step, so the floor must satisfy
-        // band_max_step_floor <= inner_conv_tol / kappa ~ 1e-5. A 1e-4 floor
-        // plateaus the band at ~0.18 eV/Ang, above conv_tol (SymPy
-        // derivation, hpc-saddle-point-analyst).
-        const double band_max_step_floor = 1e-6;
-        const double band_max_step_ceiling =
-            10.0 * config.lbfgs_max_move;
+        // Maximum L-BFGS band step. A fixed cap, not an adaptive trust
+        // radius: the NEB force (spring + tangent projection) is
+        // non-conservative, so no merit function exists to drive a
+        // grow/shrink schedule, and force-norm-based adaptation freezes
+        // the band on rough GP surfaces (see the no-rejection rationale
+        // at the step-acceptance site below). The geometric trust
+        // certifier bounds how far the band may leave the training data.
+        const double band_max_step = config.lbfgs_max_move;
 
         TrustRadius trust;
         trust.setAtomsConfiguration(atoms_config);
@@ -2221,11 +2198,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool frozen_sweep = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            // Reset the trust-region radius each outer iter. The
-            // surrogate changes after every oracle eval + retrain,
-            // so the previous outer's shrunk-down Delta is not the
-            // right starting trust for the new model.
-            band_max_step = config.lbfgs_max_move;
             // The terminal confirmation sweep (frozen_sweep) holds the band
             // geometry fixed and oracles one un-evaluated image per outer
             // until every intermediate image carries a true gradient
