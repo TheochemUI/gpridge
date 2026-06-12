@@ -185,6 +185,10 @@ double emdDistance(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
     return dist(0, 0);
 }
 
+}  // namespace
+
+namespace detail {
+
 /// Construct an InputParameters tuned for one MMF burst on a CI
 /// image. Mirrors the gprd binary's setUpProblemFromCon defaults
 /// (main.cpp:525-590) plus the burst-size overrides from the
@@ -263,6 +267,10 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.rotation_removal_projection_threshold.value = 50000;
     return parameters;
 }
+
+}  // namespace detail
+
+namespace {
 
 bool isRank0()
 {
