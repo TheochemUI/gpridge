@@ -117,6 +117,13 @@ bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
     return true;
 }
 
+bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config)
+{
+    return neb_config.use_hssvd_solver ||
+           neb_config.hyperparameter_objective ==
+               gpr::HyperparameterObjectiveMode::LOO;
+}
+
 class ScopedImageState {
 public:
     ScopedImageState(NEBPath& path, int image_idx)
@@ -216,7 +223,14 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
-    parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;
+    if (shouldUseHssvdAnalyticDimerCurvature(neb_config)) {
+        parameters.initrot_nogp.value = 1;
+        parameters.num_iter_initrot.value = 0;
+        parameters.num_iter_rot_gp.value = 0;
+        parameters.eval_image1.value = 0;
+    } else {
+        parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;
+    }
     return parameters;
 }
 
@@ -482,6 +496,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         dimer.attachExternalGP(&model.gp());
         dimer.initialize(parameters, init_observations, middle_point,
                          init_orient_coord, session.atoms_config);
+        dimer.setUseHssvdAnalyticCurvature(
+            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
         // OCI-NEB alignment-governed termination. The dimer axis stays

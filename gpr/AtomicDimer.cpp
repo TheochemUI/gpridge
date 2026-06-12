@@ -1230,8 +1230,11 @@ double AtomicDimer::performRotationAndTranslationPure(
     double hssvd_ritz_curvature =
         std::numeric_limits<double>::quiet_NaN();
 
+    const bool hssvd_analytic_mode_required =
+        use_hssvd_analytic_curvature_ && gpr_model != nullptr &&
+        gpr_model->hasReusableHssvdPosterior();
     const bool finite_stencil_rotated =
-        max_iter_relax_rot.inner <= 0 &&
+        !hssvd_analytic_mode_required && max_iter_relax_rot.inner <= 0 &&
         isApproximateRotationalConvergenceReached(
             orient, approx_obs, stop_citeria_gpr.angle_rotation);
 
