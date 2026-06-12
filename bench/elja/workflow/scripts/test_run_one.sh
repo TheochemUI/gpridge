@@ -76,6 +76,15 @@ mkdir -p "$REPO/build"
     printf '    printf "total number of image evaluations: 23\\n"\n'
     printf '    printf "Outer relaxation iteration: 12\\n"\n'
     printf '    ;;\n'
+    printf '  livewalloverparity)\n'
+    printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
+    printf '    sleep 60\n'
+    printf '    ;;\n'
+    printf '  staleelapsedoverparity)\n'
+    printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
+    printf '    printf "Elapsed time: 0.27s\\n"\n'
+    printf '    sleep 60\n'
+    printf '    ;;\n'
     printf '  sleep)\n'
     printf '    printf "[gp_oie] outer=3 ntrain=6\\n"\n'
     printf '    sleep 60\n'
@@ -305,3 +314,45 @@ grep -q '"accurate_calls":26' "$WALL_PARITY_JSON"
 grep -q '"outer_iters":12' "$WALL_PARITY_JSON"
 grep -q '"parity_reason":"internal_wall_s=6.00 exceeds max_internal_wall_s=5.10591"' "$WALL_PARITY_JSON"
 grep -q 'parity guard:' "$WALL_PARITY_LOG"
+
+LIVE_WALL_PARITY_LOG="$TMP/live-wall-parity.log"
+LIVE_WALL_PARITY_JSON="$TMP/live-wall-parity.json"
+FAKE_RUN_MODE=livewalloverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_02_hcch \
+    --cfg map_scg \
+    --trial 1 \
+    --log "$LIVE_WALL_PARITY_LOG" \
+    --json "$LIVE_WALL_PARITY_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+    --max-internal-wall-s 0.25
+grep -q '"rc":125' "$LIVE_WALL_PARITY_JSON"
+grep -q '"outer_iters":4' "$LIVE_WALL_PARITY_JSON"
+grep -q '"parity_reason":"wall_external_s=.* exceeds max_internal_wall_s=0.25"' "$LIVE_WALL_PARITY_JSON"
+grep -q 'parity guard:' "$LIVE_WALL_PARITY_LOG"
+
+STALE_WALL_PARITY_LOG="$TMP/stale-wall-parity.log"
+STALE_WALL_PARITY_JSON="$TMP/stale-wall-parity.json"
+FAKE_RUN_MODE=staleelapsedoverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprn \
+    --ranks 1 \
+    --system baker_02_hcch \
+    --cfg map_scg \
+    --trial 1 \
+    --log "$STALE_WALL_PARITY_LOG" \
+    --json "$STALE_WALL_PARITY_JSON" \
+    --sys-args "--reactant r --product p" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+    --max-internal-wall-s 0.75
+grep -q '"rc":125' "$STALE_WALL_PARITY_JSON"
+grep -q '"outer_iters":4' "$STALE_WALL_PARITY_JSON"
+grep -q '"parity_reason":"wall_external_s=.* exceeds max_internal_wall_s=0.75"' "$STALE_WALL_PARITY_JSON"
+grep -q 'parity guard:' "$STALE_WALL_PARITY_LOG"
