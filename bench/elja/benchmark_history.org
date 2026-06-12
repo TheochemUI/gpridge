@@ -16,6 +16,7 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:baker14_compare_0c2a0daf_p90 | baker14_no_mmf | 1 | =map_scg_hssvd_nonorm= | screened | 0/1/0/1 |  |  |  |  |  |  |  |  | negative_barrier forward_eV=-0.00617599 reverse_eV=-0.309135 |
 | examples:baker14_compare_8d19938c_p90 | baker14_ocineb | 1 | =map_scg_hssvd_nonorm= | record | 1/0/0/1 | 11.852 |  |  |  |  | 49.0 |  | 2.36819 | Saddle-certified controller keeps OCINEB accepted with one fewer oracle call than the prior barrier-gated fixture. |
 | examples:baker14_compare_8d19938c_p90 | baker14_no_mmf | 1 | =map_scg_hssvd_nonorm= | screened | 0/1/0/1 |  |  |  |  |  |  |  |  | wall_external_s=90.70 exceeds max_internal_wall_s=90 |
+| examples:baker14_no_mmf_eon_inner_8d19938c_p90 | baker14_no_mmf | 1 | =map_scg_hssvd_nonorm_eon_inner= | screened | 0/1/0/1 |  |  |  |  |  |  |  |  | eOn-style inner relaxation does not fix the no-MMF path; it hits the parity wall with inner itercap loops and large forces. |
 | examples:baker_hssvd_mapscg | baker_02_hcch | 1 | =map_scg_hssvd_nonorm= | record | 1/0/0/1 | 15.418 |  |  |  |  | 89.0 |  | -0.05576 | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:baker_mapscg | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (24) | 1 | =map_scg= | record | planned 1 |  |  |  |  |  |  |  |  | Conservative NEB default. |
 | examples:baker_per_image_smoke | baker_02_hcch | 8 | =lslice_delta_no_mmf= | record | planned 1 |  |  |  |  |  |  |  |  | LSLICE+DELTA with OCINEB MMF burst disabled (per-image GP smoke). |
