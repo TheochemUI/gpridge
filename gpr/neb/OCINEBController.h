@@ -251,6 +251,7 @@ public:
     {
         return baseline_force_ > 0.0;
     }
+    void recordMmfHandoffForce(double handoff_force);
 
     /// True iff the trigger conditions are met for the current
     /// NEB state.
@@ -301,6 +302,7 @@ private:
         double baseline_force = -1.0;
         bool trap_backoff_active = false;
         bool has_cached_mode = false;
+        bool mmf_attempted = false;
         Eigen::VectorXd cached_mode;
     };
 
@@ -316,6 +318,7 @@ private:
     int lastStabilityOuter_ = -1;
     long mmf_iterations_used_ = 0;
     long mmf_bursts_fired_ = 0;
+    bool mmf_attempted_ = false;
     bool trap_backoff_active_ = false;
 
     // Mode caching: previous burst's converged eigenvector seeds
