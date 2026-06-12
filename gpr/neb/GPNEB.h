@@ -454,8 +454,14 @@ struct GPNEBConfig {
                            bool trap_detected)>;
     OuterIterHook outer_iter_hook;
 
-    /// MMF activation is owned by the installed controller hook. GP-NEB
-    /// only provides the climbing-image callback point.
+    /// Optional pre-oracle request for hooks that require a true climbing-image
+    /// force before they can run. The callback sees the current GP-relaxed
+    /// climbing-image force and returns true only when the hook is eligible to
+    /// consume a current true CI oracle.
+    using CurrentCiOraclePriority =
+        std::function<bool(const NEBPath& path, int ci_image_idx,
+                           int outer_iter, double ci_force)>;
+    CurrentCiOraclePriority current_ci_oracle_priority;
 };
 
 namespace detail {
