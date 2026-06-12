@@ -1527,6 +1527,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (!session->gp_setup) session->gp_setup = config.gp_setup;
             session->initialise();
             applyConfigToGP(config, gp);
+            session->min_per_image_n_train = config.per_image_min_train;
+            session->per_image_knn = config.per_image_knn;
             // Allocate per-image local GPs aligned with the NEB chain
             // length. The session bookkeeping is idempotent across
             // calls -- only the first hit allocates -- so callers that
