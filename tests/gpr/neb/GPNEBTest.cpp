@@ -992,6 +992,16 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*var_deficit=*/2.8,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               7);
+    // Handoff requests need the current true CI force even when the GP-side
+    // CI certificate is already below its force/variance threshold.
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
+                  /*non_ci_force_deficit=*/1000.0,
+                  /*var_deficit=*/2.8,
+                  /*saddle_handoff_needs_ci_oracle=*/true),
+              7);
     // Both certificates met: confirmation round at the CI.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
