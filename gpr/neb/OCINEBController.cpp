@@ -253,6 +253,35 @@ bool shouldRetainMmfObservation(const Eigen::VectorXd& positions,
 
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
 
+void OCINEBController::saveAdaptiveState(long climbingImage)
+{
+    if (climbingImage < 0) return;
+    CiAdaptiveState& state = ci_adaptive_state_[climbingImage];
+    state.current_threshold = current_threshold_;
+    state.baseline_force = baseline_force_;
+    state.trap_backoff_active = trap_backoff_active_;
+    state.has_cached_mode = has_cached_mode_;
+    state.cached_mode = cached_mode_;
+}
+
+void OCINEBController::loadAdaptiveState(long climbingImage)
+{
+    const auto it = ci_adaptive_state_.find(climbingImage);
+    if (it == ci_adaptive_state_.end()) {
+        current_threshold_ = -1.0;
+        baseline_force_ = -1.0;
+        trap_backoff_active_ = false;
+        has_cached_mode_ = false;
+        cached_mode_.resize(0);
+        return;
+    }
+    current_threshold_ = it->second.current_threshold;
+    baseline_force_ = it->second.baseline_force;
+    trap_backoff_active_ = it->second.trap_backoff_active;
+    has_cached_mode_ = it->second.has_cached_mode;
+    cached_mode_ = it->second.cached_mode;
+}
+
 void OCINEBController::initBaseline(double baseline_force)
 {
     baseline_force_ = baseline_force;
@@ -285,14 +314,10 @@ void OCINEBController::updateStability(long climbingImage)
     if (climbingImage == previousClimbingImage_) {
         ++ciStabilityCounter_;
     } else {
-        if (previousClimbingImage_ >= 0) {
-            baseline_force_ = -1.0;
-            current_threshold_ = -1.0;
-        }
+        saveAdaptiveState(previousClimbingImage_);
         ciStabilityCounter_ = 0;
         previousClimbingImage_ = climbingImage;
-        has_cached_mode_ = false;
-        trap_backoff_active_ = false;
+        loadAdaptiveState(climbingImage);
     }
 }
 

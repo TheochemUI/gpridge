@@ -28,6 +28,7 @@
 #include <Eigen/Dense>
 
 #include <limits>
+#include <unordered_map>
 
 #include "GPNEB.h"
 #include "Session.h"
@@ -295,6 +296,14 @@ public:
     }
 
 private:
+    struct CiAdaptiveState {
+        double current_threshold = -1.0;
+        double baseline_force = -1.0;
+        bool trap_backoff_active = false;
+        bool has_cached_mode = false;
+        Eigen::VectorXd cached_mode;
+    };
+
     OCINEBConfig cfg_;
 
     // Adaptive trigger state (matches eOn members).
@@ -314,7 +323,10 @@ private:
     // image is moving along a stable reaction coordinate.
     bool has_cached_mode_ = false;
     Eigen::VectorXd cached_mode_;
+    std::unordered_map<long, CiAdaptiveState> ci_adaptive_state_;
 
+    void saveAdaptiveState(long climbingImage);
+    void loadAdaptiveState(long climbingImage);
     void updateThresholdSuccess(double convForce, double newForce);
     void updateThresholdBackoff(double convForce);
 };
