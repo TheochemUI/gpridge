@@ -1345,6 +1345,39 @@ TEST(GPNEBTest, OieRefreshAssignsClimbingMarkerFromCurrentEnergies)
     EXPECT_TRUE(path.image(3).is_climbing);
 }
 
+TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    path.image(1).energy = 2.0;
+    path.image(1).evaluated = true;
+    path.image(2).energy = 100.0;
+    path.image(2).evaluated = false;
+    path.image(3).energy = 3.0;
+    path.image(3).evaluated = true;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/false, path),
+              2);
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path),
+              3);
+
+    gpr::neb::detail::refreshOieClimbingImageMarker(
+        /*ci_active=*/true, path);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    EXPECT_TRUE(path.image(3).is_climbing);
+
+    path.image(1).evaluated = false;
+    path.image(3).evaluated = false;
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path),
+              2);
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
 {
     gpr::neb::GPNEBConfig cfg;
