@@ -1693,7 +1693,7 @@ TEST(GPNEBTest,
 }
 
 TEST(GPNEBTest,
-     OieOracleTargetConfirmsCurrentClimbingImageBeforeRejectedProposal)
+     OieOracleTargetServesRejectedProposalBeforeCurrentClimbingImage)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -1709,10 +1709,10 @@ TEST(GPNEBTest,
                   /*variance_exceeded=*/false,
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/-1),
-              2);
+              1);
 }
 
-TEST(GPNEBTest, OieOracleTargetChecksCurrentChainPriorityBeforeRejectedProposal)
+TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforePreCiPriority)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
@@ -1728,7 +1728,7 @@ TEST(GPNEBTest, OieOracleTargetChecksCurrentChainPriorityBeforeRejectedProposal)
                   /*variance_exceeded=*/true,
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/2),
-              2);
+              1);
 }
 
 TEST(GPNEBTest, OieOracleTargetFallsBackToVarianceWhenClimbingImageEvaluated)
@@ -1748,7 +1748,7 @@ TEST(GPNEBTest, OieOracleTargetFallsBackToVarianceWhenClimbingImageEvaluated)
 }
 
 TEST(GPNEBTest,
-     OieOracleTargetServicesCurrentVarianceBeforeRejectedProposalWhenCiObserved)
+     OieOracleTargetServesRejectedProposalBeforeCurrentVariance)
 {
     std::vector<char> evaluated = {1, 0, 0, 1, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 0, 0, 1};
@@ -1765,7 +1765,7 @@ TEST(GPNEBTest,
                   rejected, /*variance_exceeded=*/true,
                   /*max_var_idx=*/5,
                   /*current_chain_priority_idx=*/3),
-              5);
+              1);
 }
 
 TEST(GPNEBTest,
