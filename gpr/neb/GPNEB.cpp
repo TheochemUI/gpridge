@@ -254,11 +254,19 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
 }
 
 bool shouldUseBestPathRestart(double best_force, double current_force,
-                              double restart_factor)
+                              double restart_factor,
+                              bool last_oracle_was_current_ci)
 {
+    if (last_oracle_was_current_ci) return false;
     return restart_factor > 1.0 && std::isfinite(best_force) &&
            std::isfinite(current_force) && best_force > 0.0 &&
            current_force > restart_factor * best_force;
+}
+
+bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
+                                        bool hook_converged)
+{
+    return ci_active && hook_ran && !hook_converged;
 }
 
 double updateInitialForceBaseline(double current_baseline,
@@ -1874,6 +1882,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         double best_oracle_force = std::numeric_limits<double>::infinity();
         double last_outer_oracle_force =
             std::numeric_limits<double>::infinity();
+        bool last_outer_oracle_was_current_ci = false;
 
         // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
         // Koistinen 2019 JCTC 10.1021/acs.jctc.9b00692 atomic_GP_NEB_OIE.m;
@@ -1944,7 +1953,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // never carry across the restart.
             const bool use_best_restart = detail::shouldUseBestPathRestart(
                 best_oracle_force, last_outer_oracle_force,
-                config.best_path_restart_factor);
+                config.best_path_restart_factor,
+                last_outer_oracle_was_current_ci);
             const bool use_latest_climb =
                 !use_best_restart && ci_active && have_latest_climb_positions;
             const bool use_latest_equal =
@@ -3076,6 +3086,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
                 last_outer_oracle_force = max_oracle_force;
             }
+            last_outer_oracle_was_current_ci =
+                ci_active && oracle_updates_current_path && worst_idx == ci_idx;
             result.outer_iterations = outer + 1;
 
             // Canonical OIE convergence + sweep control (Koistinen 2017 /
@@ -3224,18 +3236,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool hook_ci_evaluated =
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
                 path.image(hook_ci_idx).evaluated;
+            bool hook_ran = false;
+            bool hook_converged = false;
             if (config.outer_iter_hook && session &&
                 detail::shouldRunOciMmfHookOnCurrentTrueCi(
                     ci_active, hook_ci_idx, worst_idx,
                     oracle_updates_current_path, path.numImages(),
                     hook_ci_evaluated)) {
-                bool hook_converged = false;
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
+                hook_ran = true;
                 if (hook_converged) {
                     result.converged = true;
                     break;
                 }
+            }
+            if (detail::shouldRetainOieHookRestartSnapshot(ci_active, hook_ran,
+                                                           hook_converged)) {
+                latest_climb_positions = snapshotPathPositions();
+                have_latest_climb_positions = true;
+                last_outer_oracle_was_current_ci = true;
             }
 
             int log_rank = 0;
