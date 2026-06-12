@@ -40,6 +40,14 @@ mkdir -p "$REPO/build"
     printf '    printf "Barrier energy (eV): 2.26\\n"\n'
     printf '    printf "Converged: yes\\n"\n'
     printf '    ;;\n'
+    printf '  dimerrefined)\n'
+    printf '    printf "Elapsed time: 3.50s\\n"\n'
+    printf '    printf "Final convergence obtained after 1 relaxation phases (total number of image evaluations: 15).\\n"\n'
+    printf '    printf "Oracle calls: 41 (neb=37, dimer=4)\\n"\n'
+    printf '    printf "Outer relaxation iteration: 18\\n"\n'
+    printf '    printf "Barrier energy (eV): 2.41\\n"\n'
+    printf '    printf "Converged: yes (dimer-refined)\\n"\n'
+    printf '    ;;\n'
     printf '  nonconverged)\n'
     printf '    printf "Elapsed time: 2.00s\\n"\n'
     printf '    printf "Oracle calls: 4 (neb=4, dimer=0)\\n"\n'
@@ -143,6 +151,15 @@ grep -q "metatomic/torch/torch-2.8/lib" "$SUCCESS_LOG"
 ! grep -q "torch-2.10/lib" "$SUCCESS_LOG"
 [[ -f "$TMP/success/work/gpr_optim_out.h5" ]]
 [[ ! -f "$REPO/gpr_optim_out.h5" ]]
+
+DIMER_REFINED_LOG="$TMP/dimer-refined/run.log"
+DIMER_REFINED_JSON="$TMP/dimer-refined/run.json"
+run_wrapper dimerrefined "$DIMER_REFINED_LOG" "$DIMER_REFINED_JSON"
+grep -q '"rc":0' "$DIMER_REFINED_JSON"
+grep -q '"evals":41' "$DIMER_REFINED_JSON"
+grep -q '"endpoint_eV":2.41' "$DIMER_REFINED_JSON"
+grep -q '"converged":"yes"' "$DIMER_REFINED_JSON"
+grep -q '"outer_iters":18' "$DIMER_REFINED_JSON"
 
 NONCONV_LOG="$TMP/nonconverged.log"
 NONCONV_JSON="$TMP/nonconverged.json"
