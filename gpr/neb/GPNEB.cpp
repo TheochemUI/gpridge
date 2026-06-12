@@ -780,19 +780,13 @@ int selectOieOracleTarget(
     const bool ci_needs_current_data =
         ci_active && isInterior(ci_idx) && !hasTrueCurrentOracleData(ci_idx);
     const int variance_target = bestVarianceTarget();
-    if (!ci_needs_current_data && variance_exceeded &&
-        isInterior(variance_target)) {
+    if (variance_exceeded && isInterior(variance_target)) {
         return variance_target;
     }
+    if (ci_needs_current_data) return ci_idx;
     if (rejected_proposal_acquisition &&
         isInterior(rejected_proposal_acquisition.image_index)) {
         return rejected_proposal_acquisition.image_index;
-    }
-    if (ci_needs_current_data) {
-        return ci_idx;
-    }
-    if (variance_exceeded && isInterior(variance_target)) {
-        return variance_target;
     }
     if (isInterior(variance_target)) return variance_target;
     return firstUnobservedInterior();
