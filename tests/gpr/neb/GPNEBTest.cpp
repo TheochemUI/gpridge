@@ -1177,6 +1177,11 @@ TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
         /*oracle_idx=*/8, /*ci_idx=*/8, /*gp_force=*/0.01,
         /*oracle_force=*/0.2, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05));
+    EXPECT_TRUE(gpr::neb::detail::shouldInvalidateOieClimbRestartSnapshot(
+        /*ci_active=*/true, /*oracle_updates_current_path=*/true,
+        /*oracle_idx=*/8, /*ci_idx=*/8, /*gp_force=*/0.08,
+        /*oracle_force=*/0.2, /*conv_tol=*/0.05,
+        /*inner_conv_tol=*/0.05, /*inner_exit=*/"trust_cert"));
 
     EXPECT_FALSE(gpr::neb::detail::shouldInvalidateOieClimbRestartSnapshot(
         /*ci_active=*/false, /*oracle_updates_current_path=*/true,
