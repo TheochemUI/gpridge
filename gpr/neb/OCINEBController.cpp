@@ -189,10 +189,9 @@ double emdDistance(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
 
 namespace detail {
 
-/// Construct an InputParameters tuned for one MMF burst on a CI
-/// image. Mirrors the gprd binary's setUpProblemFromCon defaults
-/// (main.cpp:525-590) plus the burst-size overrides from the
-/// controller config.
+/// Construct InputParameters for one MMF burst on a CI image. The
+/// GP setup owns AtomicDimer defaults; OCINEB supplies only the
+/// burst-level convergence tolerance and iteration budget.
 gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
                                           const OCINEBConfig& oci_config,
                                           gpr::AtomsConfiguration& tmp)
@@ -200,71 +199,11 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
     gpr::InputParameters parameters;
     neb_config.gp_setup(parameters, tmp);
 
-    parameters.dimer_sep.value = 0.01;
-    parameters.method_rot.value = "LBFGS_alg";
-    parameters.method_trans.value = "LBFGS_alg";
-    parameters.param_trans.value[0] = 0.1;
-    parameters.param_trans.value[1] = 0.05;
     parameters.T_dimer.value = oci_config.force_tolerance;
-    parameters.T_anglerot_init.value = 0.0873;
-    parameters.T_anglerot_gp.value = 0.01;
-    // OCINEB refinement: skip the initial-rotation phase. That
-    // phase is designed for from-scratch saddle searches where
-    // the initial dimer axis is just an educated guess; here the
-    // axis is the path tangent (or cached mode), which is
-    // already aligned with the reaction coordinate. Running
-    // initial rotations from this seed can flip the mode into a
-    // perpendicular direction and walk the dimer off the saddle.
-    parameters.initrot_nogp.value = 1;
-    parameters.num_iter_initrot.value = 0;
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
-    parameters.divisor_T_dimer_gp.value = 10;
-    // Tight translation cap for MMF bursts. The standalone dimer
-    // uses disp_max = 0.5 A on a from-scratch saddle search; an
-    // OCINEB burst is meant to *refine* a near-saddle CI image,
-    // not start a new saddle search, so the cap shrinks by ~10x
-    // to keep the dimer near the chain's CI position. Similarly
-    // tighten actdist_fro (the "active distance for FRO" trigger
-    // used by the early-stop gate) -- the standalone 30.3 lets
-    // the dimer wander dozens of Angstroms; for OCINEB we cap at
-    // 1 A so any rotation/translation that runs that far away
-    // triggers an early stop.
-    parameters.disp_max.value = 0.05;
-    parameters.ratio_at_limit.value = 0.666666666666667;
-    parameters.actdist_fro.value = 1.0;
     parameters.num_bigiter.value = oci_config.dimer_max_phases;
     parameters.num_iter.value = oci_config.dimer_max_inner_iter;
-    parameters.islarge_num_iter.value = 2;
     parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;
-    parameters.load_file.value = "none";
-    parameters.save_file.value = "none";
-    parameters.debug_level.value = 0;
-    parameters.report_level.value = 1;
-    parameters.debug_output_dir.value = "output";
-    parameters.debug_output_file_R.value = "position";
-    parameters.debug_output_file_E.value = "energy";
-    parameters.debug_output_file_G.value = "gradient";
-    parameters.debug_output_file_extension.value = "dat";
-    parameters.debug_offset_from_mid_point.value = 3.0;
-    parameters.debug_dy.value = 0.1;
-    parameters.debug_dz.value = 0.1;
-    parameters.check_derivative.value = "false";
-    parameters.i_dist.value = 0;
-    parameters.i_run.value = 0;
-    parameters.dist_sp.value[0] = 0.02;
-    // Early-stop threshold tightened too: the eOn standalone
-    // dimer uses 1.2 (in EMD units) but OCINEB bursts should
-    // stay tight on the CI image; 0.3 EMD ~ a localized refine.
-    parameters.es_threshold.value = 0.3;
-    parameters.es_dist_metric.value = DistanceMetricType::EMD;
-    parameters.fps_metric.value = DistanceMetricType::EMD;
-    parameters.fps_history.value = 10;
-    parameters.rot_opt.value = "lbfgs";
-    parameters.use_prune.value = false;
-    parameters.start_prune_at.value = 10;
-    parameters.nprune_vals.value = 4;
-    parameters.prune_threshold.value = 0.5;
-    parameters.rotation_removal_projection_threshold.value = 50000;
     return parameters;
 }
 

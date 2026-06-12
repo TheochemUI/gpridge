@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "gpr/Enums.h"
+#include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/neb/GPNEB.h"
@@ -702,8 +703,12 @@ makeGpSetup(const char* reactant_path, bool use_prune,
         readcon::free_c_frame(cf);
         readcon::free_rkr_frame(frame);
 
-        // Canonical GP defaults (mirror main.cpp setUpProblemFromCon
-        // block at lines 487-549). These are the same hyperparameter
+        gpr::CanonicalDimerDefaultOptions dimer_defaults;
+        dimer_defaults.report_level = 0;
+        dimer_defaults.use_prune = use_prune;
+        gpr::applyCanonicalReadconDimerDefaults(params, dimer_defaults);
+
+        // Canonical GP defaults. These are the same hyperparameter
         // priors / SCG settings the dimer uses; the gprn binary
         // re-uses them so the layered chain has the same numerical
         // baseline as gprd.
@@ -729,15 +734,6 @@ makeGpSetup(const char* reactant_path, bool use_prune,
         params.lambda.value = 100.0;
         params.curvature_mode.value = "exact";
         params.check_derivative.value = "false";
-        params.report_level.value = 0;
-        params.es_dist_metric.value = DistanceMetricType::EMD;
-        params.fps_metric.value = DistanceMetricType::EMD;
-        params.fps_history.value = 10;
-        params.use_prune.value = use_prune;
-        params.start_prune_at.value = 10;
-        params.nprune_vals.value = 4;
-        params.prune_threshold.value = 0.5;
-        params.rotation_removal_projection_threshold.value = 50000;
         params.scalapack_block_size.value = scalapack_block_size;
         params.scalapack_nprow.value = scalapack_nprow;
     };

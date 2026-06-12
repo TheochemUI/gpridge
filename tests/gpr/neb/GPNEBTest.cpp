@@ -14,6 +14,7 @@
 
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
 #include "../../../managers/io/ReadConLoader.h"
@@ -195,6 +196,47 @@ TEST(GPNEBConfigTest, DefaultsUseHssvdStableObjective)
     const gpr::neb::GPNEBConfig cfg;
     EXPECT_TRUE(cfg.use_hssvd_solver);
     EXPECT_TRUE(cfg.use_hssvd_objective_contractions);
+}
+
+TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
+{
+    gpr::InputParameters params;
+    gpr::CanonicalDimerDefaultOptions options;
+    options.report_level = 4;
+    options.actdist_fro = 17.25;
+    options.use_prune = true;
+    options.fps_history = 11;
+
+    gpr::applyCanonicalReadconDimerDefaults(params, options);
+
+    EXPECT_DOUBLE_EQ(params.dimer_sep.value, 0.01);
+    EXPECT_EQ(params.method_rot.value, "LBFGS_alg");
+    EXPECT_EQ(params.method_trans.value, "LBFGS_alg");
+    EXPECT_DOUBLE_EQ(params.param_trans.value[0], 0.1);
+    EXPECT_DOUBLE_EQ(params.param_trans.value[1], 0.05);
+    EXPECT_DOUBLE_EQ(params.T_dimer.value, 0.1);
+    EXPECT_DOUBLE_EQ(params.T_anglerot_init.value, 0.0873);
+    EXPECT_EQ(params.num_iter_initrot.value, 6);
+    EXPECT_DOUBLE_EQ(params.T_anglerot_gp.value, 0.01);
+    EXPECT_EQ(params.divisor_T_dimer_gp.value, 10);
+    EXPECT_DOUBLE_EQ(params.disp_max.value, 0.5);
+    EXPECT_DOUBLE_EQ(params.ratio_at_limit.value, 2.0 / 3.0);
+    EXPECT_EQ(params.num_bigiter.value, 300);
+    EXPECT_EQ(params.num_iter.value, 200);
+    EXPECT_EQ(params.islarge_num_iter.value, 2);
+    EXPECT_DOUBLE_EQ(params.dist_sp.value[0], 0.02);
+    EXPECT_EQ(params.report_level.value, options.report_level);
+    EXPECT_DOUBLE_EQ(params.actdist_fro.value, options.actdist_fro);
+    EXPECT_EQ(params.es_dist_metric.value, DistanceMetricType::EMD);
+    EXPECT_EQ(params.fps_metric.value, DistanceMetricType::EMD);
+    EXPECT_EQ(params.fps_history.value, options.fps_history);
+    EXPECT_EQ(params.rot_opt.value, "lbfgs");
+    EXPECT_TRUE(params.use_prune.value);
+    EXPECT_EQ(params.start_prune_at.value, 10);
+    EXPECT_EQ(params.nprune_vals.value, 4);
+    EXPECT_DOUBLE_EQ(params.prune_threshold.value, 0.5);
+    EXPECT_DOUBLE_EQ(params.rotation_removal_projection_threshold.value,
+                     50000.0);
 }
 
 TEST(GPNEBTest, StandardNEB)

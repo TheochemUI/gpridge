@@ -16,6 +16,7 @@
 #include "gpr/AtomicDimer.h"
 #include "gpr/AtomicDimerExitStatus.h"
 #include "gpr/Enums.h"
+#include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/ProblemSetUp.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/FileManager.h"
@@ -714,37 +715,13 @@ int main(int argc, char** argv)
     if (cli.pos_file) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
-        // Defaults matching gprd_zbl/runs/manual/oxad/config.ini
-        parameters.dimer_sep.value = 0.01;
-        parameters.method_rot.value = "LBFGS_alg";
-        parameters.method_trans.value = "LBFGS_alg";
-        parameters.param_trans.value[0] = 0.1;
-        parameters.param_trans.value[1] = 0.05;
-        parameters.T_dimer.value = 0.1;
-        parameters.T_anglerot_init.value = 0.0873;
-        parameters.T_anglerot_gp.value = 0.01;
-        parameters.initrot_nogp.value = 0;  // USE GP for initial rotations
-        parameters.num_iter_initrot.value = 6;
-        parameters.num_iter_rot_gp.value = 10;
-        parameters.divisor_T_dimer_gp.value = 10;
-        parameters.disp_max.value = 0.5;
-        parameters.ratio_at_limit.value = 0.666666666666667;
-        parameters.num_bigiter.value = 300;
-        parameters.num_iter.value = 200;
-        parameters.islarge_num_iter.value = 2;
-        parameters.eval_image1.value = 0;
-        parameters.load_file.value = "none";
-        parameters.save_file.value = "none";
-        parameters.debug_level.value = 0;
-        parameters.report_level.value = cli.report_level;
-        parameters.debug_output_dir.value = "output";
-        parameters.debug_output_file_R.value = "position";
-        parameters.debug_output_file_E.value = "energy";
-        parameters.debug_output_file_G.value = "gradient";
-        parameters.debug_output_file_extension.value = "dat";
-        parameters.debug_offset_from_mid_point.value = 3.0;
-        parameters.debug_dy.value = 0.1;
-        parameters.debug_dz.value = 0.1;
+        gpr::CanonicalDimerDefaultOptions dimer_defaults;
+        dimer_defaults.report_level = cli.report_level;
+        dimer_defaults.actdist_fro = cli.actdist_fro;
+        dimer_defaults.evict_frozen = cli.evict_frozen ? 1 : 0;
+        dimer_defaults.nn_frozen = cli.nn_frozen;
+        dimer_defaults.nn_auto = cli.nn_auto ? 1 : 0;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, dimer_defaults);
         parameters.gp_sigma2.value = 1e-5;
         // Principled bounded nugget (was 0.0 + data-dependent rescue ladder,
         // which floated cond(K) -> max|alpha| over 1e5-1e8). Outputs are
@@ -767,23 +744,10 @@ int main(int argc, char** argv)
         if (cli.curvature_mode) {
             parameters.curvature_mode.value = cli.curvature_mode;
         }
-        parameters.i_dist.value = 0;
-        parameters.i_run.value = 0;
-        parameters.dist_sp.value[0] = 0.02;
-        parameters.actdist_fro.value = cli.actdist_fro;
-        parameters.evict_frozen.value = cli.evict_frozen ? 1 : 0;
-        parameters.nn_frozen.value = cli.nn_frozen;
-        parameters.nn_auto.value = cli.nn_auto ? 1 : 0;
-        parameters.es_threshold.value = 1.2;
-        parameters.es_dist_metric.value = DistanceMetricType::EMD;
-        parameters.fps_metric.value = DistanceMetricType::EMD;
-        parameters.fps_history.value = 10;
-        parameters.rot_opt.value = "lbfgs";
         // FPS-EMD pruning is the published method (Goswami & Jonsson
         // 2026 ChemPhysChem, arxiv 2510.06030); production default is
         // on, --no-prune / --use-prune false disables for unpruned
         // baseline benches.
-        parameters.rotation_removal_projection_threshold.value = 50000;
 
 #ifndef USE_CAPNP
         if (hasBinaryConfigExtension(cli.config_file)) {

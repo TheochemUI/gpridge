@@ -255,7 +255,7 @@ struct InputParameters {
     /**
      * Activation distance for moving+frozen atom pairs (inf if all active).
      */
-    KeyValuePair<int> actdist_fro = {"actdist_fro", 5};
+    KeyValuePair<double> actdist_fro = {"actdist_fro", 5.0};
     KeyValuePair<int> evict_frozen = {"evict_frozen", 0};
     KeyValuePair<int> nn_frozen = {"nn_frozen", 0};
     KeyValuePair<int> nn_auto = {"nn_auto", 1};

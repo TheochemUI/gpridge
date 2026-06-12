@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifndef GPR_PARAMETER_DEFAULTS_H_
+#define GPR_PARAMETER_DEFAULTS_H_
+
+#include "structures/Structures.h"
+
+namespace gpr {
+
+struct CanonicalDimerDefaultOptions {
+    int report_level = 1;
+    double actdist_fro = 30.3;
+    int evict_frozen = 0;
+    int nn_frozen = 0;
+    int nn_auto = 1;
+    bool use_prune = false;
+    int fps_history = 10;
+};
+
+void applyCanonicalReadconDimerDefaults(
+    InputParameters& parameters,
+    const CanonicalDimerDefaultOptions& options = {});
+
+}  // namespace gpr
+
+#endif  // GPR_PARAMETER_DEFAULTS_H_
