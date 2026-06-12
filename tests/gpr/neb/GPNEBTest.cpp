@@ -1254,6 +1254,26 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
         /*hook_converged=*/true));
 }
 
+TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
+{
+    EXPECT_TRUE(gpr::neb::detail::isOieCurrentCiForceAnchor(
+        /*ci_active=*/true, /*oracle_updates_current_path=*/true,
+        /*oracle_idx=*/8, /*ci_idx=*/8, /*max_force_idx=*/8));
+
+    EXPECT_FALSE(gpr::neb::detail::isOieCurrentCiForceAnchor(
+        /*ci_active=*/true, /*oracle_updates_current_path=*/true,
+        /*oracle_idx=*/8, /*ci_idx=*/8, /*max_force_idx=*/5));
+    EXPECT_FALSE(gpr::neb::detail::isOieCurrentCiForceAnchor(
+        /*ci_active=*/true, /*oracle_updates_current_path=*/false,
+        /*oracle_idx=*/8, /*ci_idx=*/8, /*max_force_idx=*/8));
+    EXPECT_FALSE(gpr::neb::detail::isOieCurrentCiForceAnchor(
+        /*ci_active=*/false, /*oracle_updates_current_path=*/true,
+        /*oracle_idx=*/8, /*ci_idx=*/8, /*max_force_idx=*/8));
+    EXPECT_FALSE(gpr::neb::detail::isOieCurrentCiForceAnchor(
+        /*ci_active=*/true, /*oracle_updates_current_path=*/true,
+        /*oracle_idx=*/7, /*ci_idx=*/8, /*max_force_idx=*/8));
+}
+
 TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
 {
     gpr::neb::GPNEBConfig cfg;
