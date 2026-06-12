@@ -291,7 +291,32 @@ bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
 {
-    if (ci_active) path.enableClimbingImage();
+    if (!ci_active) return;
+    const int ci_idx = selectOieClimbingImageIndex(ci_active, path);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).is_climbing = false;
+    }
+    if (ci_idx > 0 && ci_idx < path.numImages() - 1) {
+        path.image(ci_idx).is_climbing = true;
+    }
+}
+
+int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
+{
+    const int fallback = path.highestEnergyImageIndex();
+    if (!ci_active) return fallback;
+
+    int best = -1;
+    double best_e = -std::numeric_limits<double>::infinity();
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const auto& image = path.image(i);
+        if (!image.evaluated || !std::isfinite(image.energy)) continue;
+        if (best < 0 || image.energy > best_e) {
+            best = i;
+            best_e = image.energy;
+        }
+    }
+    return best > 0 ? best : fallback;
 }
 
 double updateInitialForceBaseline(double current_baseline,
@@ -2133,7 +2158,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 max_inner = 0.0;
                 double ci_inner =
                     std::numeric_limits<double>::infinity();
-                const int ci_inner_idx = path.highestEnergyImageIndex();
+                const int ci_inner_idx =
+                    detail::selectOieClimbingImageIndex(ci_active, path);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const double force_i = path.nebForce(i).norm();
                     max_inner = std::max(max_inner, force_i);
@@ -2795,12 +2821,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     selected_imspe_score = acquisition_score[max_var_idx];
                 }
             }
-            // Phase 1 -> Phase 2 (CI activation): the current
-            // highest-energy image is the climbing-image candidate.
-            // OCI-NEB handoff is governed by the candidate CI force,
-            // while non-CI band images can still carry larger forces
-            // as the path redistributes around the saddle.
-            const int ci_candidate_idx = path.highestEnergyImageIndex();
+            // Phase 1 -> Phase 2 (CI activation): before activation the
+            // GP-energy maximum is the CI candidate. During active CI
+            // refinement, oracle-grade interior energies define the
+            // climbing image when any current evaluated interior exists;
+            // the GP-energy maximum is only a fallback. This keeps a
+            // high-uncertainty energy spike from moving the saddle target
+            // before an oracle confirms it.
+            const int ci_candidate_idx =
+                detail::selectOieClimbingImageIndex(ci_active, path);
             const double ci_candidate_gp_force =
                 (ci_candidate_idx > 0 &&
                  ci_candidate_idx < path.numImages() - 1)
@@ -2819,18 +2848,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     f0_baseline, ci_candidate_variance)) {
                 ci_active = true;
             }
-            // Climbing-image reassignment. Standard CI-NEB keeps the
-            // climbing image on the *current* highest-energy image and
-            // moves it as the chain redistributes around the saddle;
-            // the eOn / Rust / MATLAB references all reassign every
-            // iteration. Latching it at the Phase-1 candidate strands
-            // the climb on whichever image the crude early GP happened
-            // to rank highest -- on baker_01_hcn that is image 1, next
-            // to the reactant, so the climb never reaches the real
-            // saddle. Reassign every Phase-2 iteration so the
-            // is_climbing marker tracks the highest-energy image.
+            // Climbing-image reassignment. Standard CI-NEB tracks the
+            // current highest-energy true-PES image. In OIE, only a
+            // subset of current images carries oracle-grade energies, so
+            // active CI follows the highest evaluated interior image and
+            // falls back to the GP-energy maximum while the active chain
+            // has no current evaluated interior.
             if (ci_active) {
-                path.enableClimbingImage();
+                detail::refreshOieClimbingImageMarker(ci_active, path);
             }
 
             // Acquisition. worst_idx is chosen from the frozen sweep,
@@ -2874,7 +2899,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // scale-free force/variance certificate used by the terminal
             // sweep.
             int secondary_idx = -1;  // canonical OIE: one oracle per round
-            const int ci_idx = path.highestEnergyImageIndex();
+            const int ci_idx =
+                detail::selectOieClimbingImageIndex(ci_active, path);
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
@@ -3087,7 +3113,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Force gates use the refit posterior for unevaluated images
             // while retaining oracle data installed on the accepted band.
             (void)refreshGpPath(/*preserve_evaluated=*/true);
-            if (ci_active) path.enableClimbingImage();
+            detail::refreshOieClimbingImageMarker(ci_active, path);
 
             // ---- Convergence check (Acq. 2: variance + force) -----------
             //
@@ -3190,7 +3216,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
             }
-            const int conv_ci_idx = path.highestEnergyImageIndex();
+            const int conv_ci_idx =
+                detail::selectOieClimbingImageIndex(ci_active, path);
             const double ci_force_now =
                 (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
                     ? path.nebForce(conv_ci_idx).norm()
@@ -3362,7 +3389,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (log_mpi_up) MPI_Comm_rank(MPI_COMM_WORLD, &log_rank);
 #endif
             if (config.verbose && log_rank == 0) {
-                int hi = path.highestEnergyImageIndex();
+                int hi = detail::selectOieClimbingImageIndex(ci_active, path);
                 double bar = path.image(hi).energy -
                              std::min(path.image(0).energy,
                                       path.image(path.numImages() - 1).energy);
@@ -3407,7 +3434,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // for a best-effort advisory barrier.
         path.computeNEBForces();
         if (result.converged) {
-            const int gp_max_idx = path.highestEnergyImageIndex();
+            const int gp_max_idx =
+                detail::selectOieClimbingImageIndex(ci_active, path);
             if (converged_worst_idx >= 0 && gp_max_idx == converged_worst_idx) {
                 // Saddle already carries true-PES energy from the gate.
                 result.max_energy_image = converged_worst_idx;
