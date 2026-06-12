@@ -502,6 +502,11 @@ namespace detail {
                                                       bool hook_ran,
                                                       bool hook_converged);
 
+[[nodiscard]] bool isOieCurrentCiForceAnchor(bool ci_active,
+                                             bool oracle_updates_current_path,
+                                             int oracle_idx, int ci_idx,
+                                             int max_force_idx);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
