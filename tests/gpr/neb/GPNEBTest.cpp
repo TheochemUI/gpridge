@@ -2178,33 +2178,46 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
         /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
         /*acceptance_force_threshold=*/-1.0,
-        /*keep_force_improving_burst=*/true));
+        /*keep_force_improving_burst=*/true,
+        /*keeps_climbing_image=*/true));
 
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/6.4,
         /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
         /*acceptance_force_threshold=*/-1.0,
-        /*keep_force_improving_burst=*/true));
+        /*keep_force_improving_burst=*/true,
+        /*keeps_climbing_image=*/true));
 
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
         /*recovery_displacement=*/0.7, /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/-1.0,
-        /*keep_force_improving_burst=*/true));
+        /*keep_force_improving_burst=*/true,
+        /*keeps_climbing_image=*/true));
 
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/227.098, /*recovery_force=*/226.86,
         /*recovery_displacement=*/0.006,
         /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/13.9597,
-        /*keep_force_improving_burst=*/false));
+        /*keep_force_improving_burst=*/false,
+        /*keeps_climbing_image=*/true));
 
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/4.26118, /*recovery_force=*/1.26463,
         /*recovery_displacement=*/0.277276,
         /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/0.436382,
-        /*keep_force_improving_burst=*/true));
+        /*keep_force_improving_burst=*/true,
+        /*keeps_climbing_image=*/true));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/8.55764, /*recovery_force=*/2.33858,
+        /*recovery_displacement=*/0.277276,
+        /*max_displacement=*/0.5,
+        /*acceptance_force_threshold=*/0.541888,
+        /*keep_force_improving_burst=*/true,
+        /*keeps_climbing_image=*/false));
 }
 
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
