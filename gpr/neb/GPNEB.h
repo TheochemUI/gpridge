@@ -507,6 +507,9 @@ namespace detail {
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
+[[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
+                                              const NEBPath& path);
+
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
