@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// Tests for the runtime-dlopen'd cuSOLVER syevd eigensolver (CusolverEigh).
+//
+// This wrapper GPU-accelerates the rank-N dual-kernel HS-SVD eigensolve, the
+// per-outer campaign bottleneck (gpr_optim-13rv). It is dlopen-based: where the
+// CUDA runtime + a device are present (build-gpu-scalapack on an A100 node)
+// available() is true and allEigenpairs() runs on the GPU; on a CPU-only host
+// (CI / cosmolab without a device) available() is false and allEigenpairs()
+// returns false so the caller falls through to LAPACK MRRR / Eigen.
+//
+// The numeric correctness assertions (eigenvalues + eigenvectors vs Eigen
+// SelfAdjointEigenSolver to 1e-9) run only where available() is true; on a
+// CPU-only host the test asserts the clean-unavailability contract instead, so
+// the suite stays green in both regimes while still proving the GPU path on
+// hardware that has it.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Eigenvalues>
+#include <cmath>
+#include <random>
+
+#include "../../../gpr/linalg/CusolverEigh.h"
+
+namespace {
+
+// Symmetric fixture K = A A^T + jitter I, mt19937(7) -- deterministic so a
+// regression shows up as a numeric mismatch, not a reseed.
+Eigen::MatrixXd makeSymFixture(int n)
+{
+    std::mt19937 rng(7);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd A(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) A(i, j) = nd(rng);
+    Eigen::MatrixXd K = A * A.transpose();
+    K.diagonal().array() += 1e-2;
+    return 0.5 * (K + K.transpose());
+}
+
+// Compares a computed ascending eigendecomposition against Eigen's, invariant
+// to per-eigenvector sign (eigenvector sign is arbitrary). Reconstructing
+// sym = V diag(w) V^T sidesteps the sign ambiguity entirely.
+void expectMatchesReference(const Eigen::MatrixXd& sym,
+                            const Eigen::VectorXd& evals,
+                            const Eigen::MatrixXd& evecs, double tol)
+{
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> ref(sym);
+    ASSERT_EQ(ref.info(), Eigen::Success);
+    ASSERT_EQ(evals.size(), ref.eigenvalues().size());
+    ASSERT_EQ(evecs.rows(), sym.rows());
+    ASSERT_EQ(evecs.cols(), sym.rows());
+
+    // Ascending eigenvalues match elementwise.
+    for (Eigen::Index i = 0; i < evals.size(); ++i)
+        EXPECT_NEAR(evals(i), ref.eigenvalues()(i), tol)
+            << "eigenvalue " << i;
+
+    // Reconstruction is sign-invariant and orthogonality-aware.
+    const Eigen::MatrixXd recon =
+        evecs * evals.asDiagonal() * evecs.transpose();
+    EXPECT_LT((recon - sym).norm(), tol * std::max(1.0, sym.norm()));
+
+    // Columns are orthonormal.
+    const Eigen::MatrixXd gram = evecs.transpose() * evecs;
+    EXPECT_LT((gram - Eigen::MatrixXd::Identity(gram.rows(), gram.cols()))
+                  .norm(),
+              tol * std::sqrt(static_cast<double>(gram.rows())));
+}
+
+TEST(CusolverEighTest, InstanceDoesNotCrash)
+{
+    // Constructing the singleton dlopens libcudart / libcusolver (or fails
+    // cleanly). available() must return without throwing in both regimes.
+    auto& lib = gpr::linalg::CusolverEighLib::instance();
+    const bool avail = lib.available();
+    SUCCEED() << "CusolverEighLib available() = " << (avail ? "true" : "false");
+}
+
+TEST(CusolverEighTest, EmptyMatrix)
+{
+    auto& lib = gpr::linalg::CusolverEighLib::instance();
+    if (!lib.available()) {
+        GTEST_SKIP() << "no CUDA device; CPU fallback path covered elsewhere";
+    }
+    Eigen::MatrixXd sym(0, 0);
+    Eigen::VectorXd evals;
+    Eigen::MatrixXd evecs;
+    EXPECT_TRUE(lib.allEigenpairs(sym, evals, evecs));
+    EXPECT_EQ(evals.size(), 0);
+    EXPECT_EQ(evecs.size(), 0);
+}
+
+TEST(CusolverEighTest, UnavailableReturnsFalse)
+{
+    auto& lib = gpr::linalg::CusolverEighLib::instance();
+    if (lib.available()) {
+        GTEST_SKIP() << "CUDA device present; GPU correctness covered by "
+                        "MatchesEigenReference";
+    }
+    // Clean-unavailability contract: no GPU -> allEigenpairs returns false so
+    // the StableBasis caller falls through to the CPU eigensolve.
+    const Eigen::MatrixXd sym = makeSymFixture(16);
+    Eigen::VectorXd evals;
+    Eigen::MatrixXd evecs;
+    EXPECT_FALSE(lib.allEigenpairs(sym, evals, evecs));
+}
+
+TEST(CusolverEighTest, MatchesEigenReference)
+{
+    auto& lib = gpr::linalg::CusolverEighLib::instance();
+    if (!lib.available()) {
+        GTEST_SKIP() << "no CUDA device; GPU eigensolve not exercisable here";
+    }
+    for (int n: {4, 32, 128}) {
+        const Eigen::MatrixXd sym = makeSymFixture(n);
+        Eigen::VectorXd evals;
+        Eigen::MatrixXd evecs;
+        ASSERT_TRUE(lib.allEigenpairs(sym, evals, evecs)) << "n=" << n;
+        expectMatchesReference(sym, evals, evecs, 1e-9);
+    }
+}
+
+}  // namespace
