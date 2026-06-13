@@ -469,42 +469,30 @@ int selectOieClimbingImageIndex(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling)
 {
+    // eOn parity: the climbing image is the highest-energy interior
+    // image, reassigned every outer iteration
+    // (NEBForceProjection::climbingImageForce climbs the energy
+    // maximum, not a confidence-ranked arm). Before the climbing image
+    // activates, the GP posterior mean maximum is the candidate. Once
+    // active, the marker follows the highest-energy interior image that
+    // carries an oracle energy, so an un-evaluated GP posterior spike
+    // cannot capture it; it falls back to the GP energy maximum only
+    // while no interior image is evaluated yet. OIE acquisition still
+    // ranks oracle calls by utility (the variance arguments serve that
+    // path) but no longer steers which image climbs.
+    (void)posterior_energy_variance;
+    (void)confidence_width;
+    (void)variance_ceiling;
     const int fallback = path.highestEnergyImageIndex();
     if (!ci_active) return fallback;
-
+    const int evaluated = highestEvaluatedInteriorImageIndex(path);
+    if (evaluated > 0) return evaluated;
+    // No interior image carries an oracle energy this iteration: hold
+    // the latched marker rather than chase an un-evaluated GP posterior
+    // spike, falling back to the GP energy maximum only when nothing is
+    // latched yet.
     const int latched = activeClimbingMarkerIndex(path);
-    if (latched <= 0) {
-        const int evaluated = highestEvaluatedInteriorImageIndex(path);
-        return evaluated > 0 ? evaluated : fallback;
-    }
-
-    const OieClimbingArmEvidence incumbent =
-        oieClimbingArmEvidence(path, posterior_energy_variance, latched,
-                               confidence_width);
-    if (!incumbent.valid()) return fallback;
-
-    int best = latched;
-    OieClimbingArmEvidence best_evidence = incumbent;
-    for (int i = 1; i < path.numImages() - 1; ++i) {
-        if (i == latched) continue;
-        const OieClimbingArmEvidence candidate =
-            oieClimbingArmEvidence(path, posterior_energy_variance, i,
-                                   confidence_width);
-        if (!candidate.valid()) continue;
-        if (!oieCandidateVarianceCertified(candidate, variance_ceiling)) {
-            continue;
-        }
-        const double dominance_tol =
-            oieSelectorSwitchTolerance(candidate.lower, incumbent.upper);
-        if (!(candidate.lower > incumbent.upper + dominance_tol)) continue;
-        const double tie_tol =
-            oieSelectorSwitchTolerance(candidate.lower, best_evidence.lower);
-        if (best == latched || candidate.lower > best_evidence.lower + tie_tol) {
-            best = i;
-            best_evidence = candidate;
-        }
-    }
-    return best;
+    return latched > 0 ? latched : fallback;
 }
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
