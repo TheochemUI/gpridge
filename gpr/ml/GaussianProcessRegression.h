@@ -166,26 +166,25 @@ struct TrainingKernelGeometry {
 };
 
 /// Lower edge of the feasible kernel length-scale domain for the MAP
-/// projection in optimize(). Three floors compose: a numerical
-/// collapse guard relative to the data diameter, the NEB chain-spacing
-/// floor (diameter/(n_images-1): the band cannot resolve PES structure
-/// finer than its image spacing), and an absolute caller-set
+/// projection in optimize(). Two floors compose: a numerical collapse
+/// guard relative to the data diameter, and an absolute caller-set
 /// resolution floor (the dimer sets its finite-difference stencil
-/// diameter). A length scale below the sampling resolution fits
-/// sub-stencil noise as signal: the kernel degenerates into a delta
-/// comb whose relaxation endpoints scatter into EMD-distinct probes.
-/// The resolution floor guards against sub-resolution collapse only:
-/// when the training data spans less than the stencil (the two-row
-/// bootstrap), it is capped at the data diameter so the projection
-/// never forbids fits at the scale of the data itself.
+/// diameter on its self-owned GP). A length scale below the sampling
+/// resolution fits sub-stencil noise as signal: the kernel degenerates
+/// into a delta comb whose relaxation endpoints scatter into
+/// EMD-distinct probes. The resolution floor guards against
+/// sub-resolution collapse only: when the training data spans less
+/// than the stencil (the two-row bootstrap), it is capped at the data
+/// diameter so the projection never forbids fits at the scale of the
+/// data itself. A chain-spacing floor (diameter/(n_images-1)) is
+/// deliberately NOT part of this domain: forcing the NEB session GP
+/// above chain spacing over-smooths the surrogate and moves the
+/// converged saddle (Baker14 anchor: 2.36819 eV at free length scales,
+/// 3.7772 eV with the chain bound; single-node A/B at 31b415ab).
 [[nodiscard]] inline double lengthscaleProjectionFloor(
-    double max_pair_distance, int chain_image_count, double absolute_floor)
+    double max_pair_distance, double absolute_floor)
 {
     double floor = std::max(1.0e-6, max_pair_distance * 1.0e-3);
-    if (chain_image_count > 1 && std::isfinite(max_pair_distance) &&
-        max_pair_distance > 0.0) {
-        floor = std::max(floor, max_pair_distance / (chain_image_count - 1));
-    }
     if (std::isfinite(absolute_floor) && absolute_floor > 0.0 &&
         std::isfinite(max_pair_distance) && max_pair_distance > 0.0) {
         floor = std::max(floor, std::min(absolute_floor, max_pair_distance));
