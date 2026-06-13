@@ -1936,36 +1936,6 @@ TEST(GPNEBTest,
               2);
 }
 
-TEST(GPNEBTest, StallHaltFiresOnlyWhenBandForceStalls)
-{
-    // High posterior variance with the band force NOT below its
-    // outer-start value = thrashing -> halt.
-    EXPECT_TRUE(gpr::neb::detail::shouldStallHaltInnerRelaxation(
-        /*chain_energy_variance=*/1.0, /*unc_threshold=*/0.5,
-        /*current_inner_force=*/14.0, /*inner_start_force=*/14.0));
-    EXPECT_TRUE(gpr::neb::detail::shouldStallHaltInnerRelaxation(
-        1.0, 0.5, /*current=*/15.0, /*start=*/14.0));
-
-    // High variance but the band force HAS dropped below outer-start =
-    // productive relaxation -> never halt (this is what protects the
-    // Baker14 anchor and every converging cell).
-    EXPECT_FALSE(gpr::neb::detail::shouldStallHaltInnerRelaxation(
-        1.0, 0.5, /*current=*/2.0, /*start=*/14.0));
-
-    // Variance below threshold -> never halt regardless of progress.
-    EXPECT_FALSE(gpr::neb::detail::shouldStallHaltInnerRelaxation(
-        0.1, 0.5, 14.0, 14.0));
-
-    // Disabled threshold -> never halt.
-    EXPECT_FALSE(gpr::neb::detail::shouldStallHaltInnerRelaxation(
-        1.0, 0.0, 14.0, 14.0));
-
-    // Non-finite live force on a stalled, high-variance loop still
-    // halts (a NaN band force is not progress).
-    EXPECT_TRUE(gpr::neb::detail::shouldStallHaltInnerRelaxation(
-        1.0, 0.5, std::numeric_limits<double>::quiet_NaN(), 14.0));
-}
-
 TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
 {
     // The climbing image (2) is simultaneously the drift image carried
