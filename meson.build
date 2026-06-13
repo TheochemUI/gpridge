@@ -198,6 +198,7 @@ gpr_optim_sources = files(
     'gpr/dimer/Dimer.cpp',
     'gpr/irc/IRCDriver.cpp',
     'gpr/linalg/DenseLLTInverse.cpp',
+    'gpr/linalg/CusolverInverse.cpp',
     'gpr/linalg/ProbeExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
