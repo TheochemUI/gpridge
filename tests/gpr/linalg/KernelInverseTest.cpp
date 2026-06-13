@@ -22,6 +22,7 @@
 #include <random>
 #include <stdexcept>
 
+#include "../../../gpr/linalg/CusolverInverse.h"
 #include "../../../gpr/linalg/DenseLLTInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <vector>
@@ -175,6 +176,96 @@ TEST(DenseLLTInverseTest, ThrowsBeforeFactorise)
     gpr::linalg::DenseLLTInverse op;
     // Wrap each [[nodiscard]] op call in a lambda so the EXPECT_THROW
     // macro discards the returned proxy without a -Wunused-result warn.
+    EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
+    EXPECT_THROW({ (void)op.log_det(); }, std::logic_error);
+    EXPECT_THROW({ (void)op.trace_inv_times(gpr::EigenMatrix::Zero(2, 2)); },
+                 std::logic_error);
+}
+
+// CusolverInverse routes K^{-1} through the compile-time linalg backend
+// free functions (Backend.h). Under the default Eigen backend (this test
+// binary) it runs on the CPU and must match the Eigen LLT reference on the
+// shared PSD fixture; under -Dlinalg_backend=cusolver the same operator
+// runs the factor+solves on the GPU. The two-step trsm route differs from
+// a direct LLT solve only at round-off, so 1e-9 rel tol.
+namespace {
+constexpr double kCusolverRelTol = 1e-9;
+}
+
+TEST(CusolverInverseTest, FactoriseSucceedsOnPSD)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+    EXPECT_EQ(op.kind(), gpr::linalg::KernelInverse::Kind::RankLocal);
+}
+
+TEST(CusolverInverseTest, SolveMatchesEigenLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const Eigen::VectorXd b = makeRhsVector(kFixtureN, 7);
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    const Eigen::VectorXd x = op.solve(b);
+    const Eigen::VectorXd x_ref = ref.solve(b);
+    const double rel = (x - x_ref).norm() / x_ref.norm();
+    EXPECT_LT(rel, kCusolverRelTol) << "rel L2 err = " << rel;
+}
+
+TEST(CusolverInverseTest, SolveMatMatchesEigenLLT)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const gpr::EigenMatrix B = makeRhsMatrix(kFixtureN, 5, 11);
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    const gpr::EigenMatrix X = op.solve_mat(B);
+    const gpr::EigenMatrix X_ref = ref.solve(B);
+    const double rel = (X - X_ref).norm() / X_ref.norm();
+    EXPECT_LT(rel, kCusolverRelTol) << "rel Frobenius err = " << rel;
+}
+
+TEST(CusolverInverseTest, LogDetMatchesDirect)
+{
+    const auto K = makeFixture(kFixtureN);
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const double ref_logdet =
+        2.0 * ref.matrixL().toDenseMatrix().diagonal().array().log().sum();
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    EXPECT_NEAR(op.log_det(), ref_logdet,
+                kCusolverRelTol * std::fabs(ref_logdet));
+}
+
+TEST(CusolverInverseTest, TraceInvTimesMatchesDirect)
+{
+    const auto K = makeFixture(kFixtureN);
+    gpr::EigenMatrix A = makeRhsMatrix(kFixtureN, kFixtureN, 13);
+    A = 0.5 * (A + A.transpose());
+
+    Eigen::LLT<gpr::EigenMatrix> ref(K);
+    const double t_ref = ref.solve(A).trace();
+
+    gpr::linalg::CusolverInverse op;
+    ASSERT_TRUE(op.factorise(K));
+
+    EXPECT_NEAR(op.trace_inv_times(A), t_ref,
+                kCusolverRelTol * std::fabs(t_ref));
+}
+
+TEST(CusolverInverseTest, ThrowsBeforeFactorise)
+{
+    gpr::linalg::CusolverInverse op;
     EXPECT_THROW({ (void)op.solve(Eigen::VectorXd::Zero(2)); },
                  std::logic_error);
     EXPECT_THROW({ (void)op.solve_mat(gpr::EigenMatrix::Zero(2, 2)); },
