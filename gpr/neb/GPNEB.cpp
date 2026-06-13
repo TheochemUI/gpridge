@@ -3919,6 +3919,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 result.oracle_calls += static_cast<int>(pts.size());
                 result.oracle_calls_outer += static_cast<int>(pts.size());
+                // OCINEB MMF on the climbing image, true-potential dimer.
+                // Standard/AIE relax the band but otherwise never run the
+                // minimum-mode-following step, so they were plain CI-NEB and
+                // climbed a higher saddle than the eOn OCINEB reference. Drive
+                // the SAME outer_iter_hook the GP-OIE branch uses (the OCINEB
+                // controller): it gates triggering via stability + adaptive
+                // threshold and writes the dimer-refined saddle back to the CI.
+                if (config.outer_iter_hook && session && ci_active) {
+                    const int hook_ci_idx = path.highestEnergyImageIndex();
+                    if (hook_ci_idx > 0 &&
+                        hook_ci_idx < path.numImages() - 1) {
+                        path.computeNEBForces();
+                        bool hook_converged = false;
+                        config.outer_iter_hook(path, hook_ci_idx, outer,
+                                               *session, hook_converged,
+                                               /*trap_detected=*/false);
+                        if (hook_converged) result.converged = true;
+                    }
+                }
                 break;
             }
 
