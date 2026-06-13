@@ -1827,14 +1827,29 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
     const double magn = cov.getMagnSigma2();
     const double noise = gpr_model->getSigma2();
     const auto& ls = cov.getLengthScaleRef();
+    double d_min = -1.0;
     if (ls.size() > 0 && std::isfinite(magn) && magn > 0.0 &&
         std::isfinite(noise) && noise > 0.0) {
         const double l_min = ls.minCoeff();
         if (std::isfinite(l_min) && l_min > 0.0) {
-            const double d_min = 0.5 * l_min * std::sqrt(noise / magn);
-            if (std::isfinite(d_min)) threshold = std::max(threshold, d_min);
+            const double d = 0.5 * l_min * std::sqrt(noise / magn);
+            if (std::isfinite(d) && d > 0.0) d_min = d;
         }
     }
+    // The geometric floor exists to keep a dense (Cholesky) backend out of the
+    // near-duplicate-row regime that destroys its conditioning. The HS-SVD
+    // stable basis solves that conditioning directly (cond(Psi)=1 throughout),
+    // so under the HS-SVD backend the geometric floor serves no purpose and
+    // only blocks the sub-stencil witnesses the terminal regime needs: near a
+    // saddle the converging steps fall inside the 2*dimer_sep ball, get
+    // coalesced into one representative, and the force-zero-crossing structure
+    // living inside that ball can never be resolved (gpr_optim-u0jw). With
+    // conditioning handled, the information floor d_min = l/2 * sqrt(noise/magn)
+    // -- the GP's own resolution limit -- is the principled and only needed
+    // bound, and it is orders of magnitude below the stencil, so the saddle
+    // localizes below tolerance. Non-HS-SVD runs keep whichever floor binds.
+    if (gpr_model->getHssvdBackend() && d_min > 0.0) return d_min;
+    if (d_min > 0.0) threshold = std::max(threshold, d_min);
     return threshold;
 }
 
