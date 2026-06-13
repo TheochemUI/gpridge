@@ -573,6 +573,15 @@ GaussianProcessRegression::currentLaplacePosteriorSignature() const
 
 void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
 {
+    // RFF-replace path: above the design cutoff the exact dual-kernel
+    // eigensolve was skipped (rff_replaces_exact_), so the RFF Bayesian
+    // linear-regression posterior is the only model -- take the variance
+    // from it. Gated on rff_replaces_exact_ so below-cutoff systems fall
+    // through to the exact dispatch unchanged.
+    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
+        calculateVarianceRFF(image1);
+        return;
+    }
     // When the HS-SVD stable basis supplies the mean, take the variance from
     // the SAME factorization so it stays consistent and well-conditioned.
     // Routing the mean through the stable basis while the variance came from
