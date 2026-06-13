@@ -102,10 +102,12 @@ struct CliArgs {
     double ci_activation_factor = 0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
     double converged_force = 0.05;        // --converged-force eV/A
     int max_iterations = 200;             // --max-iterations
-    double spring_constant = 0.1;         // --spring-constant (k_max)
+    double spring_constant = 9.72;        // --spring-constant (k_max)
+                                          // eOn nebmmf energy-weighted ew_ksp_max
     double spring_constant_min = -1.0;    // --spring-constant-min
                                           // (k_min for variable spring;
-                                          //  < 0 = derive 0.1 * k_max)
+                                          //  < 0 = derive 0.1 * k_max -> 0.972,
+                                          //  matching eOn ew_ksp_min)
     int neb_max_inner_iter = 10000;       // --neb-max-inner-iter
     double lbfgs_max_move = 0.1;          // --neb-lbfgs-max-move (eOn nebmmf parity)
     int lbfgs_memory = 20;                // --neb-lbfgs-memory
@@ -147,8 +149,8 @@ struct CliArgs {
                                         // predecessor at the reparam
                                         // cadence; GP-transparent, see
                                         // gpr/auxiliary/ChainRealign.h)
-    bool use_idpp = true;               // --idpp
-    bool use_sidpp = false;             // --sidpp (sequential IDPP)
+    bool use_idpp = false;              // --idpp
+    bool use_sidpp = true;              // --sidpp (sequential IDPP; eOn default)
     double sidpp_alpha = 0.33;          // --sidpp-alpha
     bool sidpp_geodesic = false;        // --sidpp-geodesic (inverse-
                                         // distance interp, Zhu-
