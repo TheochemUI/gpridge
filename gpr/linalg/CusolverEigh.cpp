@@ -7,6 +7,8 @@
 #include <dlfcn.h>
 
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <limits>
 
 namespace gpr {
@@ -231,6 +233,20 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
             break;
         ok = true;
     } while (false);
+
+    // Opt-in confirmation that the GPU eigensolve actually ran (campaign +
+    // validation diagnostic; default-off so it never touches the hot path
+    // output). Printed once per process on first success.
+    if (ok) {
+        static bool announced = false;
+        if (!announced && std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr) {
+            announced = true;
+            std::fprintf(stderr,
+                         "[CusolverEigh] cuSOLVER syevd active on GPU "
+                         "(first solve n=%d)\n",
+                         n);
+        }
+    }
 
     cleanup();
     return ok;
