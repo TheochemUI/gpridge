@@ -12,6 +12,7 @@
 
 #include "NEBOraclePotential.h"
 #include "gpr/AtomicDimer.h"
+#include "gpr/ParameterDefaults.h"
 #include "gpr/auxiliary/Distance.h"
 
 namespace gpr {
@@ -231,7 +232,33 @@ gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
                                           gpr::AtomsConfiguration& tmp)
 {
     gpr::InputParameters parameters;
-    neb_config.gp_setup(parameters, tmp);
+    if (neb_config.gp_setup) {
+        neb_config.gp_setup(parameters, tmp);
+    } else {
+        // No-GP (Standard/AIE) validation path: gp_setup is unset, so apply
+        // the canonical AtomicDimer defaults directly (the same bounded-nugget
+        // GP/dimer parameters gprd uses). The dimer still builds its own
+        // surrogate; running it against the true potential here "eats" the GP
+        // speedup, so this is a parity-validation path only -- the production
+        // GP-OIE path inherits the local image NEB GP via attachExternalGP.
+        gpr::CanonicalDimerDefaultOptions dd;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, dd);
+        parameters.gp_sigma2.value = 1e-5;
+        parameters.jitter_sigma2.value = 1e-4;
+        parameters.sigma2.value = 1e-7;
+        parameters.magnSigma2.value = 0.0;
+        parameters.constSigma2.value = 0.0;
+        parameters.prior_mu.value = 0;
+        parameters.prior_nu.value = 20;
+        parameters.prior_s2.value = 1;
+        parameters.optimization_alg.value = "SCG_opt";
+        parameters.max_iter.value = 400;
+        parameters.tolerance_func.value = 1e-3;
+        parameters.tolerance_sol.value = 1e-3;
+        parameters.lambda_limit.value = 1e16;
+        parameters.lambda.value = 100.0;
+        parameters.check_derivative.value = "false";
+    }
 
     parameters.T_dimer.value = oci_config.force_tolerance;
     parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
