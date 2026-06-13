@@ -2075,11 +2075,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // seeds from data statistics. With a session that already
         // has fitted hyperparams from a previous phase, warm-start
         // instead.
-        // Tell the GP the chain image count so optimize() floors the SCG
-        // length scale at the chain spacing (range_x/(n_im-1)) instead of
-        // the endpoint-range seed. Image-count-adaptive; prevents both the
-        // length-scale collapse (variance pin) and the seed-floor
-        // over-smoothing of the saddle.
+        // Tell the GP the chain image count for image-count-adaptive
+        // controls. The count is NOT a length-scale floor: binding the
+        // SCG length scale at the chain spacing over-smooths the
+        // surrogate and moves the converged saddle (Baker14 anchor
+        // 2.36819 eV at free length scales vs 3.7772 eV with the chain
+        // bound; single-node A/B). The MAP projection domain keeps only
+        // the collapse guard and the dimer stencil resolution floor.
         gp.setChainImageCount(path.numImages());
         if (session) session->gp.setChainImageCount(path.numImages());
 
