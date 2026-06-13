@@ -303,12 +303,14 @@ bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
                      fail_step ? fail_step : "?", fail_rc, n);
     }
 
-    // Opt-in confirmation that the GPU eigensolve actually ran (campaign +
-    // validation diagnostic; default-off so it never touches the hot path
-    // output). Printed once per process on first success.
+    // One-time confirmation that the GPU eigensolve actually ran. Printed
+    // unconditionally (once per process) so every GPU run -- campaign cell or
+    // validation -- self-documents that the dual-kernel eigensolve engaged the
+    // A100 rather than the CPU fallback, without depending on an env var being
+    // forwarded through mpirun.
     if (ok) {
         static bool announced = false;
-        if (!announced && std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr) {
+        if (!announced) {
             announced = true;
             std::fprintf(stderr,
                          "[CusolverEigh] cuSOLVER syevd active on GPU "
