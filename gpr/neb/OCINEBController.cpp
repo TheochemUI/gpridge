@@ -91,8 +91,12 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (!std::isfinite(convForce)) return false;
     if (convForce <= cfg.force_tolerance) return false;
     const bool posterior_updated_trap = trap_detected && trap_surface_updated;
+    // eOn NEBOcinebController gates MMF on ciStabilityCounter <= ci_stability_count
+    // (fire only once the climbing image has been stable for STRICTLY MORE than
+    // the stability count). gprn used '<', firing one outer early and locking
+    // the dimer onto a less-settled CI geometry; match eOn's '<='.
     if (!posterior_updated_trap &&
-        ciStabilityCounter < cfg.ci_stability_count)
+        ciStabilityCounter <= cfg.ci_stability_count)
         return false;
 
     const bool threshold_trigger =
