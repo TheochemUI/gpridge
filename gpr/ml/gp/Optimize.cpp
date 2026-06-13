@@ -339,8 +339,13 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // (default; bit-identical to main). The LaplacePosteriorStamp
     // policy invalidates the slice/PSIS cache on the same boundary
     // so RFF stays in sync with the variance arm.
+    // Skip the layered build when updateModelWithFullData already replaced
+    // the exact solve with RFF (rff_replaces_exact_): the model is built
+    // and the eigensolve was skipped, so rebuilding here would be pure
+    // redundant work. The layered path remains for the below-cutoff case
+    // where the exact decompose ran and RFF only accelerates the mean.
     if (rff_features_requested_ > 0 && is_decomposed_succesfully &&
-        observation.E.size() > 0) {
+        observation.E.size() > 0 && !rff_replaces_exact_) {
         // Overdetermined-BLR guard: the RFF design matrix has
         // n_obs * (1 + D) rows and D_rff columns. The Bayesian linear
         // regression needs the system to be at least 2x overdetermined
@@ -1356,6 +1361,46 @@ void GaussianProcessRegression::updateModelWithFullData(
     // detects the mismatch and rebuilds on next use. Keeping the old H around
     // is required for the Laplace-driven skip-SCG predicate, which uses the
     // old H to estimate the Newton-step magnitude under the new data.
+
+    // RFF scale cutoff. Above n_design >= 2*D_rff the exact dual-kernel
+    // eigensolve (O(rank^3) per outer; the rank-6000 hermes_123
+    // bottleneck, gpr_optim-13rv) is replaced by the RFF Bayesian linear
+    // regression (O(N D D_rff + D_rff^3), self-contained on the raw
+    // targets via its own BLR precision). The RFF model then supplies
+    // BOTH the predict mean and variance, so the eigensolve is skipped
+    // entirely. Below the cutoff (small-rank systems) this branch is
+    // never taken and the exact path below runs bit-identically -- the
+    // artifact-free guarantee. The 2x-overdetermined guard keeps the BLR
+    // posterior well-conditioned (matches the layered-RFF gate). RFF
+    // build failure falls through to the exact decompose.
+    rff_replaces_exact_ = false;
+    if (rff_features_requested_ > 0 && full_observation.E.size() > 0) {
+        const Eigen::Index n_design =
+            full_observation.R.rows() * (1 + full_observation.R.cols());
+        if (n_design >= 2 * static_cast<Eigen::Index>(rff_features_requested_)) {
+            try {
+                buildRFFModel(full_observation, rff_features_requested_);
+                rff_replaces_exact_ = true;
+                is_decomposed_succesfully = true;
+                if (this->report_level >= 2) {
+                    log_man << "Full-data rebuild: RFF replaces exact solve "
+                               "(n_design="
+                            << n_design << " >= 2*D_rff="
+                            << 2 * rff_features_requested_ << ", D_rff="
+                            << rff_features_requested_
+                            << "); dual-kernel eigensolve skipped.\n";
+                }
+                return;
+            } catch (const std::exception& ex) {
+                rff_replaces_exact_ = false;
+                rff_features_ = 0;
+                if (this->report_level >= 1) {
+                    log_man << "RFF replace build failed: " << ex.what()
+                            << "; falling back to exact decompose.\n";
+                }
+            }
+        }
+    }
 
     // Re-decompose the covariance matrix with new hyperparameters and full data
     if (this->report_level >= 2) {

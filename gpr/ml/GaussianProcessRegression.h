@@ -2340,6 +2340,16 @@ private:
     RFFModel rff_model_;
     int rff_features_ = 0;  // 0 = exact GP (default; bit-identical to main)
     int rff_features_requested_ = 0;  // user-requested D_rff; rebuild trigger
+    // Set in updateModelWithFullData when the design crosses the RFF
+    // cutoff (n_design >= 2*D_rff): the exact dual-kernel eigensolve is
+    // replaced by the RFF Bayesian-linear-regression model, which then
+    // supplies BOTH the predict mean and variance (the dispatchers
+    // intercept on this flag). False below the cutoff, so small-rank
+    // systems keep the exact path bit-identical -- the artifact-free
+    // guarantee the cutoff buys (gpr_optim-13rv). Reset every
+    // updateModelWithFullData so a system that drops back below the
+    // cutoff reverts to exact.
+    bool rff_replaces_exact_ = false;
 
 protected:
     EigenMatrix C;      // Auxiliary matrix

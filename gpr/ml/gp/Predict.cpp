@@ -535,6 +535,17 @@ void GaussianProcessRegression::calculatePotentialDispatched(
     // dispatch: E = y_scale_*E~ + y_mean_, grad = y_scale_*grad~ (derived in
     // scripts/derive_gp_normalization.py). Variance is un-normalized in
     // calculateVarianceDispatched (* y_scale_^2).
+    //
+    // RFF-replace path: above the design cutoff the exact dual-kernel
+    // eigensolve was skipped (rff_replaces_exact_), so the RFF model is
+    // the only fitted model -- route the mean through it regardless of
+    // uncertainty_mode_. Below the cutoff this is false and the
+    // mode-specific dispatch below runs unchanged (the LAPLACE_SLICE arm
+    // keeps its own layered-RFF fast path).
+    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
+        calculatePotentialRFF(image1);
+        return;
+    }
     switch (uncertainty_mode_) {
         case UncertaintyMode::LAPLACE:
             calculatePotentialLaplace(image1);
