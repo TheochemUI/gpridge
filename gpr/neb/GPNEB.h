@@ -511,7 +511,7 @@ namespace detail {
 /// baker_14 (productive) without any per-system constant.
 [[nodiscard]] bool shouldStallHaltInnerRelaxation(
     double chain_energy_variance, double unc_threshold,
-    double current_inner_force, double inner_start_force);
+    double current_inner_force, double reference_force);
 
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
