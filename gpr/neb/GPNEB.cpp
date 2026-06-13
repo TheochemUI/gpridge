@@ -267,27 +267,6 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
-bool shouldStallHaltInnerRelaxation(double chain_energy_variance,
-                                    double unc_threshold,
-                                    double current_inner_force,
-                                    double inner_start_force)
-{
-    if (!(unc_threshold > 0.0)) return false;
-    if (!std::isfinite(chain_energy_variance)) return false;
-    if (chain_energy_variance <= unc_threshold) return false;
-    // No-net-progress gate: the inner relaxation has not driven the
-    // band force below where it started this outer. A productive
-    // relaxation does (force decreasing), so it never trips here; only
-    // a stalled / thrashing loop -- high posterior variance with the
-    // band force stuck at or above its outer-start value -- halts and
-    // hands an oracle back to the picker.
-    if (!std::isfinite(current_inner_force) ||
-        !std::isfinite(inner_start_force)) {
-        return true;
-    }
-    return current_inner_force >= inner_start_force;
-}
-
 bool shouldUseBestPathRestart(double best_force, double current_force,
                               double restart_factor)
 {
@@ -2661,22 +2640,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // flags persist across sweep rounds.
             const char* inner_exit = "itercap";
             int accepted_inner_steps = 0;
-            // Band force at the start of this outer's inner relaxation.
-            // The stall-gated uncertainty halt compares the live force
-            // against this to tell a productive relaxation (force
-            // dropping) from a stuck one (force pinned while the GP
-            // saddle oscillates) without any per-system constant.
-            const double inner_start_force = relaxation_inner;
-            // Always-on stall halt threshold: sigma_f^2-relative
-            // (image-count-invariant, self-calibrating per system), so
-            // the gate has a live threshold even when the CLI leaves
-            // the unconditional CatLearn halt off (inner_unc_relative=0).
-            const double stall_unc_threshold = [&]() -> double {
-                const double s2 =
-                    gp.getSexpAtCovarianceFunction().getMagnSigma2();
-                if (std::isfinite(s2) && s2 > 0.0) return 0.5 * s2;
-                return 0.0;
-            }();
             // Condition-aware inner halt threshold, scale-relative to the GP
             // signal variance (so it self-calibrates per system). Computed once
             // per outer; theta is fixed across the inner loop.
@@ -2773,8 +2736,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // takes N image leases that may refit local GPs).
                 // The bound on chain wandering remains within stride
                 // x lbfgs_max_move per probe interval.
-                const bool stall_halt_active = stall_unc_threshold > 0.0;
-                if ((inner_unc_threshold > 0.0 || stall_halt_active) &&
+                if (inner_unc_threshold > 0.0 &&
                     (config.unc_probe_stride <= 1 ||
                      inner % config.unc_probe_stride == 0)) {
                     std::vector<double> proposal_per_image_energy_var;
@@ -2782,25 +2744,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         probeChainEnergyVariance(
                             &proposal_per_image_energy_var,
                             /*force_global_only=*/true);
-                    const double chain_energy_variance =
-                        proposal_energy_variance_probe.first;
-                    // Unconditional CatLearn halt (only when the CLI
-                    // enables it): bound chain wandering by absolute
-                    // energy variance regardless of band-force progress.
-                    if (inner_unc_threshold > 0.0 &&
-                        std::isfinite(chain_energy_variance) &&
-                        chain_energy_variance > inner_unc_threshold) {
+                    if (std::isfinite(
+                            proposal_energy_variance_probe.first) &&
+                        proposal_energy_variance_probe.first >
+                            inner_unc_threshold) {
                         inner_exit = "unc_halt";
-                        break;
-                    }
-                    // Stall-gated halt (always on): only fires when the
-                    // band force has made no net progress this outer, so
-                    // it is a no-op for productive relaxations and breaks
-                    // only genuinely stuck inner loops.
-                    if (detail::shouldStallHaltInnerRelaxation(
-                            chain_energy_variance, stall_unc_threshold,
-                            relaxation_inner, inner_start_force)) {
-                        inner_exit = "stall_halt";
                         break;
                     }
                 }
