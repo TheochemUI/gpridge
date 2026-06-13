@@ -77,20 +77,43 @@ struct CusolverEighLib::Impl {
 
     void load()
     {
+        const bool verbose =
+            std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr;
+
+        // RTLD_LAZY (not RTLD_NOW): inside a host process that has already
+        // loaded another CUDA runtime (e.g. the metatomic/torch oracle's
+        // bundled libs), eager resolution of libcusolver against an
+        // incompatible pre-loaded libcublasLt/libcublas/libnvJitLink can make
+        // dlopen fail outright. Lazy binding defers symbol resolution to call
+        // time, and pre-loading the direct dependencies below (RTLD_GLOBAL)
+        // gives the loader the matching versions from the conda env first.
+        const int flags = RTLD_LAZY | RTLD_GLOBAL;
+        const char* deps[] = {"libnvJitLink.so.12", "libnvJitLink.so",
+                              "libcublas.so.12",     "libcublas.so",
+                              "libcublasLt.so.12",   "libcublasLt.so", nullptr};
+        for (int i = 0; deps[i] != nullptr; ++i) dlopen(deps[i], flags);
+
         const char* cudart_libs[] = {"libcudart.so", "libcudart.so.12",
                                      "libcudart.so.11.0", "libcudart.so.11",
                                      nullptr};
         for (int i = 0; cudart_libs[i] != nullptr; ++i) {
-            cudart_handle = dlopen(cudart_libs[i], RTLD_NOW | RTLD_GLOBAL);
+            cudart_handle = dlopen(cudart_libs[i], flags);
             if (cudart_handle != nullptr) break;
         }
         const char* cusolver_libs[] = {"libcusolver.so", "libcusolver.so.11",
                                        "libcusolver.so.12", nullptr};
         for (int i = 0; cusolver_libs[i] != nullptr; ++i) {
-            cusolver_handle = dlopen(cusolver_libs[i], RTLD_NOW | RTLD_GLOBAL);
+            cusolver_handle = dlopen(cusolver_libs[i], flags);
             if (cusolver_handle != nullptr) break;
         }
-        if (cudart_handle == nullptr || cusolver_handle == nullptr) return;
+        if (cudart_handle == nullptr || cusolver_handle == nullptr) {
+            if (verbose)
+                std::fprintf(stderr,
+                             "[CusolverEigh] dlopen failed (cudart=%p "
+                             "cusolver=%p): %s -> CPU fallback\n",
+                             cudart_handle, cusolver_handle, dlerror());
+            return;
+        }
 
         cudaMalloc = sym<cudaMalloc_t>(cudart_handle, "cudaMalloc");
         cudaFree = sym<cudaFree_t>(cudart_handle, "cudaFree");
@@ -114,8 +137,6 @@ struct CusolverEighLib::Impl {
                          cudaDeviceSynchronize && cudaGetDeviceCount &&
                          cusolverDnCreate && cusolverDnDestroy &&
                          cusolverDnDsyevd_bufferSize && cusolverDnDsyevd;
-        const bool verbose =
-            std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr;
         if (!symbols_loaded) {
             if (verbose)
                 std::fprintf(stderr,
