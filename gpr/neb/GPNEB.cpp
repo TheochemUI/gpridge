@@ -221,10 +221,19 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     // exits. Comparing deficits serves whichever certificate is
     // binding, with no schedule and no starvation in either regime.
     if (!ci_active) return -1;
+    // The saddle handoff feeds the climbing image itself (the marker) to
+    // the dimer, so it oracles the marker. Every other CI-progress branch
+    // oracles the candidate -- the GP-predicted saddle image -- because
+    // confirming that prediction on the true PES is what advances the
+    // climbing image toward the saddle: once the predicted peak carries an
+    // oracle energy the marker climbs it. On a flat saddle region the
+    // marker can sit in a lower-energy evaluated image while the true peak
+    // stays confidently predicted but unconfirmed; oracling the candidate
+    // closes that gap, where re-oracling the marker would not.
     if (saddle_handoff_needs_ci_oracle) return ci_idx;
     const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
                           ci_certificate_deficit > 1.0;
-    if (convergence_uses_ci_only) return ci_idx;
+    if (convergence_uses_ci_only) return ci_candidate_idx;
     double chain_certificate_deficit = 0.0;
     if (std::isfinite(non_ci_force_deficit)) {
         chain_certificate_deficit =
@@ -239,9 +248,9 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     if (ci_unmet &&
         (!chain_unmet ||
          ci_certificate_deficit >= chain_certificate_deficit)) {
-        return ci_idx;
+        return ci_candidate_idx;
     }
-    if (!ci_unmet && !chain_unmet) return ci_idx;  // confirmation round
+    if (!ci_unmet && !chain_unmet) return ci_candidate_idx;  // confirmation
     return -1;
 }
 
@@ -480,22 +489,27 @@ int selectOieClimbingImageIndex(
     // while no interior image is evaluated yet. OIE acquisition still
     // ranks oracle calls by utility (the variance arguments serve that
     // path) but no longer steers which image climbs.
-    (void)ci_active;
     (void)posterior_energy_variance;
     (void)confidence_width;
     (void)variance_ceiling;
-    // The climbing image is the highest-energy interior image on the
-    // current surface. On the GP surface that is the GP posterior-mean
-    // maximum (the predicted saddle image). The marker must agree with
-    // the OIE oracle target, which evaluates this same energy maximum
-    // every outer iteration, so an over-predicted (phantom) maximum is
-    // confirmed on the true PES and the GP corrects on the next round.
-    // Restricting the marker to already-evaluated images instead lags
-    // the true peak: at climbing-image activation no interior image near
-    // the saddle has been oracled yet, so the marker would latch onto a
-    // confident low-energy image, climb it, and collapse the band into
-    // the reactant basin.
-    return path.highestEnergyImageIndex();
+    // The climbing marker is the highest-energy interior image that
+    // carries an oracle energy. eOn's CI-NEB climbs the energy maximum
+    // with every image evaluated on the true PES; on the GP surface only
+    // a subset is evaluated, so the marker is restricted to that subset.
+    // Climbing an un-evaluated GP posterior-mean maximum instead drives a
+    // positive feedback divergence: the climbing force drags the image
+    // along the (possibly over-predicted) GP gradient into an off-path
+    // region, the oracle then confirms a high energy there, the GP learns
+    // that off-path region is high, and the band distorts further. The
+    // GP posterior maximum is the candidate the acquisition confirms on
+    // the true PES (selectCurrentChainPriorityForOieOracle), so once that
+    // predicted saddle is evaluated it enters this set and the marker
+    // climbs it. Before any interior image is evaluated the GP energy
+    // maximum is the only available candidate.
+    const int fallback = path.highestEnergyImageIndex();
+    if (!ci_active) return fallback;
+    const int evaluated = highestEvaluatedInteriorImageIndex(path);
+    return evaluated > 0 ? evaluated : fallback;
 }
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
@@ -3060,10 +3074,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // GP-energy maximum is the CI candidate. During active CI
             // refinement, a candidate image must posterior-dominate the
             // latched arm before it becomes the climbing image.
-            const int ci_candidate_idx =
-                detail::selectOieClimbingImageIndex(
-                    ci_active, path, per_image_var, config.ucb_kappa,
-                    uncertainty_threshold);
+            // The climbing-image candidate is the GP posterior-mean energy
+            // maximum: the predicted saddle image. The acquisition
+            // confirms it on the true PES every outer iteration; once
+            // confirmed it enters the evaluated set and the climbing
+            // marker (highest evaluated energy) climbs it. Keeping the
+            // candidate on the predicted peak (rather than on the
+            // evaluated-energy marker) is what feeds the saddle estimate
+            // into the oracle data on a flat saddle region, where the
+            // marker would otherwise lag in a lower-energy evaluated
+            // image and the peak would stay confidently predicted but
+            // never confirmed.
+            const int ci_candidate_idx = path.highestEnergyImageIndex();
             const double ci_candidate_gp_force =
                 (ci_candidate_idx > 0 &&
                  ci_candidate_idx < path.numImages() - 1)
