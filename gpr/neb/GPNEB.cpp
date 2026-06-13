@@ -480,19 +480,22 @@ int selectOieClimbingImageIndex(
     // while no interior image is evaluated yet. OIE acquisition still
     // ranks oracle calls by utility (the variance arguments serve that
     // path) but no longer steers which image climbs.
+    (void)ci_active;
     (void)posterior_energy_variance;
     (void)confidence_width;
     (void)variance_ceiling;
-    const int fallback = path.highestEnergyImageIndex();
-    if (!ci_active) return fallback;
-    const int evaluated = highestEvaluatedInteriorImageIndex(path);
-    if (evaluated > 0) return evaluated;
-    // No interior image carries an oracle energy this iteration: hold
-    // the latched marker rather than chase an un-evaluated GP posterior
-    // spike, falling back to the GP energy maximum only when nothing is
-    // latched yet.
-    const int latched = activeClimbingMarkerIndex(path);
-    return latched > 0 ? latched : fallback;
+    // The climbing image is the highest-energy interior image on the
+    // current surface. On the GP surface that is the GP posterior-mean
+    // maximum (the predicted saddle image). The marker must agree with
+    // the OIE oracle target, which evaluates this same energy maximum
+    // every outer iteration, so an over-predicted (phantom) maximum is
+    // confirmed on the true PES and the GP corrects on the next round.
+    // Restricting the marker to already-evaluated images instead lags
+    // the true peak: at climbing-image activation no interior image near
+    // the saddle has been oracled yet, so the marker would latch onto a
+    // confident low-energy image, climb it, and collapse the band into
+    // the reactant basin.
+    return path.highestEnergyImageIndex();
 }
 
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
