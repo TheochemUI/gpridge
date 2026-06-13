@@ -34,7 +34,7 @@ generated_baker_systems:
   idpp: true
   use_mmf: true
   potential: metatomic
-  model: bench_data/petmad/pet-mad-xs-v1.5.0.pt
+  model: bench_data/petmad/pet-mad-s-v1.5.0.pt
   restrict_systems: true
 
 systems:

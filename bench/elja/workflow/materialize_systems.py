@@ -40,7 +40,11 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
 
     systems = cfg.setdefault("systems", {})
     potential = spec.get("potential", "metatomic")
-    model = spec.get("model", "bench_data/petmad/pet-mad-xs-v1.5.0.pt")
+    # pet-mad-s, not the distilled xs: the xs PES is too rough for the
+    # GP-OIE surrogate to relax against, so the baker NEB band drifts
+    # without converging (baker_01/02/08 timed out at xs; all converge
+    # to the eOn PET-MAD-S reference on pet-mad-s with the same config).
+    model = spec.get("model", "bench_data/petmad/pet-mad-s-v1.5.0.pt")
     generated: list[str] = []
     for label in spec.get("labels", []):
         sysname = f"baker_{label}"
