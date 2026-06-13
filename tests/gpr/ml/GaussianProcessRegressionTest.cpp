@@ -3270,27 +3270,19 @@ TEST_F(GaussianProcessRegressionTest, TrainingGradientAlphaKMatchesDenseRef)
 TEST_F(GaussianProcessRegressionTest, LengthscaleProjectionFloorComposesLaws)
 {
     // Collapse guard alone: diameter/1000 with a 1e-6 absolute minimum.
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0, 0.0), 0.01);
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(1e-6, 0, 0.0), 1.0e-6);
-
-    // Chain-spacing floor binds when the band has images: the surrogate
-    // cannot resolve PES structure finer than diameter/(n_images-1).
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 18, 0.0),
-                     10.0 / 17.0);
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 1, 0.0), 0.01);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0.0), 0.01);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(1e-6, 0.0), 1.0e-6);
 
     // Absolute resolution floor (the dimer stencil diameter) binds when
-    // it exceeds the relative floors.
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0, 0.02), 0.02);
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 18, 0.02),
-                     10.0 / 17.0);
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0, -1.0), 0.01);
+    // it exceeds the collapse guard.
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, 0.02), 0.02);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(10.0, -1.0), 0.01);
 
     // The resolution floor guards sub-resolution collapse only: when
     // the data spans less than the stencil (two-row bootstrap at
     // dimer_sep), the floor is capped at the data diameter so the
     // projection never forbids fits at the scale of the data itself.
-    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(0.01, 0, 0.02), 0.01);
+    EXPECT_DOUBLE_EQ(gpr::lengthscaleProjectionFloor(0.01, 0.02), 0.01);
 }
 
 } /* namespace tests */
