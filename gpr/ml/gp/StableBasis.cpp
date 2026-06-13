@@ -10,6 +10,8 @@
 
 #include <dlfcn.h>
 
+#include "../../linalg/CusolverEigh.h"
+
 #include <Eigen/Eigenvalues>
 #include <Eigen/QR>
 #include <Eigen/SVD>
@@ -209,6 +211,53 @@ private:
         }
     }
 };
+
+// Full ascending eigendecomposition for the rank-N dual-kernel eigensolve --
+// the per-outer HS-SVD bottleneck (gpr_optim-13rv). Tries the dlopen'd cuSOLVER
+// syevd first (GPU, present in build-gpu-scalapack on A100 nodes), then LAPACK
+// MRRR, then the Eigen caller-side fallback. All three return the same
+// ascending all-eigenpairs decomposition; eigenvector signs are arbitrary and
+// cancel in the K = Psi diag Psi^T reconstruction downstream.
+bool fastAllEigenpairs(const Eigen::MatrixXd& sym, Eigen::VectorXd& evals,
+                       Eigen::MatrixXd& evecs)
+{
+    auto& cusolver = linalg::CusolverEighLib::instance();
+    if (cusolver.available() && cusolver.allEigenpairs(sym, evals, evecs))
+        return true;
+    return LapackRrrLib::instance().allEigenpairs(sym, evals, evecs);
+}
+
+// Eigenpairs with eigenvalue > min_eval, ascending. cuSOLVER syevd computes the
+// full spectrum, so this matches the LAPACK dsyevr range='V' half-open (vl, vu]
+// semantics by filtering the full ascending decomposition with the same strict
+// lower bound. Falls back to MRRR range='V' when the GPU path is unavailable.
+bool fastEigenpairsAbove(const Eigen::MatrixXd& sym, double min_eval,
+                         Eigen::VectorXd& evals, Eigen::MatrixXd& evecs)
+{
+    auto& cusolver = linalg::CusolverEighLib::instance();
+    if (cusolver.available()) {
+        Eigen::VectorXd all_evals;
+        Eigen::MatrixXd all_evecs;
+        if (cusolver.allEigenpairs(sym, all_evals, all_evecs)) {
+            Eigen::Index keep = 0;
+            for (Eigen::Index i = 0; i < all_evals.size(); ++i)
+                if (all_evals(i) > min_eval) ++keep;
+            evals.resize(keep);
+            evecs.resize(all_evecs.rows(), keep);
+            Eigen::Index c = 0;
+            for (Eigen::Index i = 0; i < all_evals.size(); ++i) {
+                if (all_evals(i) > min_eval) {
+                    evals(c) = all_evals(i);
+                    evecs.col(c) = all_evecs.col(i);
+                    ++c;
+                }
+            }
+            return true;
+        }
+    }
+    return LapackRrrLib::instance().eigenpairsAbove(sym, min_eval, evals,
+                                                    evecs);
+}
 
 }  // namespace
 
@@ -587,13 +636,13 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
         const double upper_singular = std::sqrt(std::max(0.0, upper_eval));
         if (std::isfinite(upper_singular) &&
             sv_abs_tol >= sv_rtol * upper_singular &&
-            LapackRrrLib::instance().eigenpairsAbove(
-                sym, sv_abs_tol * sv_abs_tol, evals_asc, evecs_asc)) {
+            fastEigenpairsAbove(sym, sv_abs_tol * sv_abs_tol, evals_asc,
+                                evecs_asc)) {
             used_value_range = true;
         }
     }
     if (!used_value_range &&
-        !LapackRrrLib::instance().allEigenpairs(sym, evals_asc, evecs_asc)) {
+        !fastAllEigenpairs(sym, evals_asc, evecs_asc)) {
         rank_ = 0;
         Psi_.resize(kernel.rows(), 0);
         Sr_.resize(0);
@@ -684,6 +733,20 @@ void StableBasisND::factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
 
     const Eigen::MatrixXd sym =
         0.5 * (noisy_kernel + noisy_kernel.transpose());
+    // cuSOLVER syevd is divide-and-conquer -- the GPU equivalent of Eigen's
+    // SelfAdjointEigenSolver -- so it is the faithful accelerator for this
+    // (non-RRR) path. The flag's MRRR algorithm choice is preserved on the
+    // CPU fallback below.
+    auto& cusolver = linalg::CusolverEighLib::instance();
+    Eigen::VectorXd evals_gpu;
+    Eigen::MatrixXd evecs_gpu;
+    if (cusolver.available() &&
+        cusolver.allEigenpairs(sym, evals_gpu, evecs_gpu) &&
+        evals_gpu.size() > 0) {
+        finalizeNoisyKernel(evals_gpu, evecs_gpu, sigma2, rank_, Psi_, Sr_,
+                            noisy_eigvals_, condition_number_);
+        return;
+    }
     Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
     if (es.info() != Eigen::Success || es.eigenvalues().size() == 0) {
         rank_ = 0;
@@ -723,7 +786,7 @@ bool StableBasisND::factorizeNoisyKernelLapackRrr(
         0.5 * (noisy_kernel + noisy_kernel.transpose());
     Eigen::VectorXd evals_asc;
     Eigen::MatrixXd evecs_asc;
-    if (!LapackRrrLib::instance().allEigenpairs(sym, evals_asc, evecs_asc)) {
+    if (!fastAllEigenpairs(sym, evals_asc, evecs_asc)) {
         rank_ = 0;
         Psi_.resize(noisy_kernel.rows(), 0);
         Sr_.resize(0);

@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file CusolverEigh.h
+ * @brief Runtime-dlopen'd cuSOLVER dense symmetric eigensolver (syevd).
+ *
+ * This is a drop-in GPU accelerator for the dense symmetric eigendecomposition
+ * on the GPR critical path: the rank-N dual-kernel HS-SVD eigensolve that
+ * StableBasisND runs once per outer iteration. For the large-molecule cells
+ * (dim ~ 60, design rows ~ 7000, rank ~ 6000) that eigensolve is the campaign
+ * bottleneck (gpr_optim-13rv) and dominates wall time; cusolverDnDsyevd moves
+ * it onto the A100 with no change to the math (same all-eigenpairs ascending
+ * decomposition as Eigen SelfAdjointEigenSolver / LAPACK dsyevr range 'A').
+ *
+ * Deliberately NOT wired through the compile-time linalg_backend macro
+ * (Backend.h): the production campaign build is GPR_LINALG_SCALAPACK, which is
+ * mutually exclusive with GPR_LINALG_CUSOLVER. Instead this mirrors the
+ * LapackRrrLib dlopen pattern in StableBasis.cpp -- libcusolver / libcudart are
+ * loaded at runtime, so the same binary GPU-accelerates where the CUDA runtime
+ * is present (build-gpu-scalapack on A100 nodes) and transparently falls back
+ * to LAPACK MRRR / Eigen where it is not (CPU-only builds link nothing CUDA).
+ *
+ * available() reports whether the cuSOLVER + CUDA runtime symbols loaded AND a
+ * CUDA device is usable. allEigenpairs() returns false on any device error so
+ * the caller falls through to the CPU eigensolve; it never aborts.
+ */
+
+#ifndef GPR_LINALG_CUSOLVER_EIGH_H_
+#define GPR_LINALG_CUSOLVER_EIGH_H_
+
+#include <Eigen/Dense>
+
+namespace gpr {
+namespace linalg {
+
+class CusolverEighLib {
+public:
+    static CusolverEighLib& instance();
+
+    /// True if the cuSOLVER + cudart symbols loaded and a CUDA device is
+    /// usable. When false, allEigenpairs() always returns false.
+    [[nodiscard]] bool available() const noexcept;
+
+    /// Full symmetric eigendecomposition via cusolverDnDsyevd.
+    ///
+    /// On success @p evals holds all eigenvalues in ASCENDING order and
+    /// @p evecs the corresponding orthonormal eigenvectors as columns
+    /// (matching Eigen::SelfAdjointEigenSolver and LAPACK dsyevr range 'A').
+    /// @p sym must be square; only its lower triangle is read. Returns false
+    /// on any device/solver error (the caller falls back to the CPU path).
+    [[nodiscard]] bool allEigenpairs(const Eigen::MatrixXd& sym,
+                                     Eigen::VectorXd& evals,
+                                     Eigen::MatrixXd& evecs) const;
+
+private:
+    CusolverEighLib();
+    ~CusolverEighLib();
+    CusolverEighLib(const CusolverEighLib&) = delete;
+    CusolverEighLib& operator=(const CusolverEighLib&) = delete;
+
+    struct Impl;
+    Impl* impl_;
+};
+
+}  // namespace linalg
+}  // namespace gpr
+
+#endif  // GPR_LINALG_CUSOLVER_EIGH_H_
