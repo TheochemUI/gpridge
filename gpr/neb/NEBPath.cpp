@@ -92,9 +92,16 @@ void NEBPath::initializeSIDPP(int n_atoms, double alpha)
 {
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
+    // The IDPP interpolation relaxes on the image-dependent-pair-potential
+    // surface, whose spring is in normalized pair-distance units -- NOT the
+    // physical NEB spring constant (eV/A). Feeding the NEB k_max (energy-
+    // weighted, up to ~9.72) over-stiffens the IDPP relaxation and produces a
+    // distorted initial path that drops the band into a higher-saddle basin.
+    // Use the standard unit IDPP spring, decoupled from the NEB spring.
+    constexpr double kIdppSpring = 1.0;
     auto new_positions = sidppInterpolation(
         images_[0].positions, images_.back().positions,
-        n_int, n_atoms, spring_constant_, alpha);
+        n_int, n_atoms, kIdppSpring, alpha);
     for (int i = 0; i < n_int; ++i) {
         images_[i + 1].positions = new_positions[i];
     }
