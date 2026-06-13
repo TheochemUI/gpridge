@@ -1707,8 +1707,13 @@ void applyConfigToGP(const GPNEBConfig& config,
         gp.setUsePsisLaplace(config.use_psis_laplace);
         gp.setUsePsisDeterministicGrid(config.use_psis_deterministic);
         gp.setUseDeltaMethod(config.use_delta_method);
-        gp.setRFFFeaturesRequested(config.rff_features);
     }
+    // RFF request is uncertainty-mode-agnostic: the cutoff-gated
+    // RFF-replace path (updateModelWithFullData) serves mean AND variance
+    // from the RFF posterior for every mode (MAP included), so enable it
+    // unconditionally. Above the design cutoff it replaces the exact
+    // dual-kernel eigensolve; below it, it is dormant (bit-identical).
+    gp.setRFFFeaturesRequested(config.rff_features);
 }
 
 // Pick the oracle-eval target. The GP variance dispatcher provides a

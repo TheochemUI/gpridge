@@ -395,170 +395,280 @@ struct CliArgs {
 CliArgs parseCli(int argc, char** argv)
 {
     CliArgs args;
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--pos") == 0 && i + 1 < argc)
-            args.pos_file = argv[++i];
-        else if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc)
-            args.config_file = argv[++i];
-        else if (std::strcmp(argv[i], "--orient") == 0 && i + 1 < argc)
-            args.orient_file = argv[++i];
-        else if (std::strcmp(argv[i], "--model") == 0 && i + 1 < argc)
-            args.model_path = argv[++i];
-        else if (std::strcmp(argv[i], "--potential") == 0 && i + 1 < argc)
-            args.potential = argv[++i];
-        else if (std::strcmp(argv[i], "--device") == 0 && i + 1 < argc)
-            args.device = argv[++i];
-        else if (std::strcmp(argv[i], "--curvature-mode") == 0 && i + 1 < argc)
-            args.curvature_mode = argv[++i];
-        else if (std::strcmp(argv[i], "--actdist-fro") == 0 && i + 1 < argc)
-            args.actdist_fro = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--evict-frozen") == 0)
-            args.evict_frozen = true;
-        else if (std::strcmp(argv[i], "--nn-frozen") == 0 && i + 1 < argc)
-            args.nn_frozen = std::atoi(argv[++i]);
-        else if (std::strcmp(argv[i], "--radius-only") == 0)
-            args.nn_auto = false;
-        else if (std::strcmp(argv[i], "--uncertainty-mode") == 0 && i + 1 < argc)
-            args.uncertainty_mode = argv[++i];
-        else if (std::strcmp(argv[i], "--hyperparameter-mode") == 0 &&
-                 i + 1 < argc)
-            args.hyperparameter_mode = argv[++i];
-        else if (std::strcmp(argv[i], "--hyperparameter-objective") == 0 &&
-                 i + 1 < argc)
-            args.hyperparameter_objective = argv[++i];
-        else if (std::strcmp(argv[i], "--variance-accept-tau") == 0 &&
-                 i + 1 < argc)
-            args.variance_accept_tau = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--variance-accept-tau-relative") == 0 &&
-                 i + 1 < argc)
-            args.variance_accept_tau_relative = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--theta-shift-skip-tol") == 0 &&
-                 i + 1 < argc)
-            args.theta_shift_skip_tol = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--theta-shift-skip-auto") == 0) {
-            args.theta_shift_skip_auto = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.theta_shift_skip_auto = (++i, false);
-        }
-        else if (std::strcmp(argv[i], "--report-level") == 0 &&
-                 i + 1 < argc)
-            args.report_level = std::max(0, std::atoi(argv[++i]));
-        else if (std::strcmp(argv[i], "--dimer-imspe-soft-threshold") == 0 &&
-                 i + 1 < argc)
-            args.dimer_imspe_soft_threshold = std::atof(argv[++i]);
-        else if (std::strcmp(argv[i], "--dimer-imspe-history-size") == 0 &&
-                 i + 1 < argc)
-            args.dimer_imspe_history_size = std::atoi(argv[++i]);
-        else if (std::strcmp(argv[i], "--dimer-pre-oracle-emd-near-skip") ==
-                 0) {
-            args.dimer_pre_oracle_emd_near_skip = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.dimer_pre_oracle_emd_near_skip = (++i, false);
-        }
-        else if (std::strcmp(argv[i], "--dimer-hssvd-analytic-curvature") ==
-                 0) {
-            args.dimer_hssvd_analytic_curvature = 1;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.dimer_hssvd_analytic_curvature = (++i, 0);
-        }
-        else if (std::strcmp(argv[i], "--eval-image1-each-phase") == 0 &&
-                   i + 1 < argc) {
-            const char* v = argv[++i];
-            args.eval_image1_each_phase =
-                (std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
-                 std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0)
-                    ? 0
-                    : 1;
-        } else if (std::strcmp(argv[i], "--gp-hssvd") == 0) {
-            // Bare or value form: --gp-hssvd [true|false].
-            args.use_hssvd = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.use_hssvd = (++i, false);
-        } else if (std::strcmp(argv[i],
-                               "--gp-hssvd-objective-contractions") == 0) {
-            args.use_hssvd_objective_contractions = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.use_hssvd_objective_contractions = (++i, false);
-        } else if (std::strcmp(argv[i], "--gp-hssvd-dual-chop-tol") == 0 &&
-                   i + 1 < argc) {
-            args.hssvd_dual_chop_tol = std::atof(argv[++i]);
-        } else if (std::strcmp(argv[i],
-                               "--gp-hssvd-dual-randomized-sketch") == 0 &&
-                   i + 1 < argc) {
-            args.hssvd_dual_randomized_sketch = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--gp-hssvd-dual-lapack-rrr") == 0) {
-            args.hssvd_dual_lapack_rrr = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.hssvd_dual_lapack_rrr = (++i, false);
-        } else if (std::strcmp(argv[i], "--gp-hssvd-local-active-set-size") ==
-                       0 &&
-                   i + 1 < argc) {
-            args.hssvd_local_active_set_size = std::atoi(argv[++i]);
-        } else if (std::strcmp(
-                       argv[i],
-                       "--gp-hssvd-local-posterior-active-set-size") == 0 &&
-                   i + 1 < argc) {
-            args.hssvd_local_posterior_active_set_size =
-                std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0) {
-            args.disable_output_norm = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.disable_output_norm = (++i, false);
-        } else if (std::strcmp(argv[i], "--use-psis-laplace") == 0 &&
-                   i + 1 < argc) {
-            const char* v = argv[++i];
-            args.use_psis_laplace =
-                (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
-                 std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
-        } else if (std::strcmp(argv[i], "--use-psis-deterministic") == 0 &&
-                   i + 1 < argc) {
-            const char* v = argv[++i];
-            args.use_psis_deterministic =
-                !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
-                  std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
-        } else if (std::strcmp(argv[i], "--use-delta-method") == 0 &&
-                   i + 1 < argc) {
-            const char* v = argv[++i];
-            args.use_delta_method =
-                (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
-                 std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
-        } else if (std::strcmp(argv[i], "--rff-features") == 0 &&
-                   i + 1 < argc) {
-            args.rff_features = std::atoi(argv[++i]);
-        } else if (std::strcmp(argv[i], "--profile-dimer-times") == 0) {
-            args.profile_dimer_times = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.profile_dimer_times = (++i, false);
-        } else if (std::strcmp(argv[i], "--profile-energy-split") == 0) {
-            args.profile_energy_split = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.profile_energy_split = (++i, false);
-        } else if (std::strcmp(argv[i], "--profile-gradient-split") == 0) {
-            args.profile_gradient_split = true;
-            if (i + 1 < argc &&
-                (std::strcmp(argv[i + 1], "false") == 0 ||
-                 std::strcmp(argv[i + 1], "0") == 0))
-                args.profile_gradient_split = (++i, false);
-        }
+    const char *progname = (argc ? argv[0] : "gprd");
+
+    using namespace Argum;
+    Parser parser;
+
+    parser.add(Option("--help")
+                   .help("show this help message and exit")
+                   .handler([&]() {
+                       auto helpText = parser.formatHelp(progname);
+                       std::cout << colorizer.heading("gprd - Help") << "\n\n";
+                       std::cout << helpText;
+                       std::exit(0);
+                   }));
+
+    parser.add(Option("--version")
+                   .help("print version information")
+                   .handler([&]() {
+                       std::cout << colorizer.heading("gprd") << " (gpr_optim)\n";
+                       std::exit(0);
+                   }));
+
+    parser.add(Option("--pos")
+                   .argName("FILE")
+                   .help("input positions file")
+                   .handler([&](std::string_view value) { args.pos_file = value.data(); }));
+    parser.add(Option("--config")
+                   .argName("FILE")
+                   .help("config/parameters file (.bin etc)")
+                   .handler([&](std::string_view value) { args.config_file = value.data(); }));
+    parser.add(Option("--orient")
+                   .argName("FILE")
+                   .help("orientation file")
+                   .handler([&](std::string_view value) { args.orient_file = value.data(); }));
+    parser.add(Option("--model")
+                   .argName("PATH")
+                   .help("model path (for metatomic)")
+                   .handler([&](std::string_view value) { args.model_path = value.data(); }));
+
+    parser.add(Option("--potential")
+                   .argName("NAME")
+                   .help("potential: xtb|gfn2|gfnff|lj|cuh2|metatomic")
+                   .handler([&](std::string_view value) { args.potential = value; }));
+    parser.add(Option("--device")
+                   .argName("DEV")
+                   .help("device cpu|cuda")
+                   .handler([&](std::string_view value) { args.device = value; }));
+    parser.add(Option("--curvature-mode")
+                   .argName("MODE")
+                   .help("curvature-mode exact|finite_difference")
+                   .handler([&](std::string_view value) { args.curvature_mode = value.data(); }));
+    parser.add(Option("--actdist-fro")
+                   .argName("A")
+                   .help("frozen-atom activation radius")
+                   .handler([&](std::string_view value) { args.actdist_fro = std::atof(value.data()); }));
+    parser.add(Option("--evict-frozen")
+                   .help("evict-frozen")
+                   .handler([&]() { args.evict_frozen = true; }));
+    parser.add(Option("--nn-frozen")
+                   .argName("N")
+                   .help("nn-frozen count")
+                   .handler([&](std::string_view value) { args.nn_frozen = std::atoi(value.data()); }));
+    parser.add(Option("--radius-only")
+                   .help("radius-only (disables nn_auto)")
+                   .handler([&]() { args.nn_auto = false; }));
+    parser.add(Option("--uncertainty-mode")
+                   .argName("MODE")
+                   .help("uncertainty-mode map|bma|laplace|eb|svgd")
+                   .handler([&](std::string_view value) { args.uncertainty_mode = value.data(); }));
+    parser.add(Option("--hyperparameter-mode")
+                   .argName("MODE")
+                   .help("hyperparameter-mode scg|inla")
+                   .handler([&](std::string_view value) { args.hyperparameter_mode = value.data(); }));
+    parser.add(Option("--hyperparameter-objective")
+                   .argName("OBJ")
+                   .help("hyperparameter-objective nlml|loo")
+                   .handler([&](std::string_view value) { args.hyperparameter_objective = value.data(); }));
+
+    parser.add(Option("--variance-accept-tau")
+                   .argName("TAU")
+                   .help("variance-accept-tau")
+                   .handler([&](std::string_view value) { args.variance_accept_tau = std::atof(value.data()); }));
+    parser.add(Option("--variance-accept-tau-relative")
+                   .argName("TAU")
+                   .help("variance-accept-tau-relative")
+                   .handler([&](std::string_view value) { args.variance_accept_tau_relative = std::atof(value.data()); }));
+    parser.add(Option("--theta-shift-skip-tol")
+                   .argName("TOL")
+                   .help("theta-shift-skip-tol")
+                   .handler([&](std::string_view value) { args.theta_shift_skip_tol = std::atof(value.data()); }));
+    parser.add(Option("--theta-shift-skip-auto")
+                   .argName("[BOOL]")
+                   .help("theta-shift-skip-auto [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.theta_shift_skip_auto = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.theta_shift_skip_auto = false;
+                       }
+                   }));
+    parser.add(Option("--report-level")
+                   .argName("N")
+                   .help("report-level")
+                   .handler([&](std::string_view value) { args.report_level = std::max(0, std::atoi(value.data())); }));
+
+    parser.add(Option("--dimer-imspe-soft-threshold")
+                   .argName("TH")
+                   .help("dimer-imspe-soft-threshold")
+                   .handler([&](std::string_view value) { args.dimer_imspe_soft_threshold = std::atof(value.data()); }));
+    parser.add(Option("--dimer-imspe-history-size")
+                   .argName("SZ")
+                   .help("dimer-imspe-history-size")
+                   .handler([&](std::string_view value) { args.dimer_imspe_history_size = std::atoi(value.data()); }));
+    parser.add(Option("--dimer-pre-oracle-emd-near-skip")
+                   .argName("[BOOL]")
+                   .help("dimer-pre-oracle-emd-near-skip [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.dimer_pre_oracle_emd_near_skip = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.dimer_pre_oracle_emd_near_skip = false;
+                       }
+                   }));
+    parser.add(Option("--dimer-hssvd-analytic-curvature")
+                   .argName("[BOOL]")
+                   .help("dimer-hssvd-analytic-curvature [true|false] (bare=1)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.dimer_hssvd_analytic_curvature = 1;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.dimer_hssvd_analytic_curvature = 0;
+                       }
+                   }));
+
+    parser.add(Option("--eval-image1-each-phase")
+                   .argName("BOOL")
+                   .help("eval-image1-each-phase {true|false}")
+                   .handler([&](std::string_view value) {
+                       const char* v = value.data();
+                       args.eval_image1_each_phase =
+                           (std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
+                            std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0)
+                               ? 0
+                               : 1;
+                   }));
+
+    parser.add(Option("--gp-hssvd")
+                   .argName("[BOOL]")
+                   .help("gp-hssvd (stable-basis GP solver); bare or [true|false]")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.use_hssvd = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.use_hssvd = false;
+                       }
+                   }));
+    parser.add(Option("--gp-hssvd-objective-contractions")
+                   .argName("[BOOL]")
+                   .help("gp-hssvd-objective-contractions [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.use_hssvd_objective_contractions = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.use_hssvd_objective_contractions = false;
+                       }
+                   }));
+    parser.add(Option("--gp-hssvd-dual-chop-tol")
+                   .argName("TOL")
+                   .help("gp-hssvd-dual-chop-tol")
+                   .handler([&](std::string_view value) { args.hssvd_dual_chop_tol = std::atof(value.data()); }));
+    parser.add(Option("--gp-hssvd-dual-randomized-sketch")
+                   .argName("N")
+                   .help("gp-hssvd-dual-randomized-sketch")
+                   .handler([&](std::string_view value) { args.hssvd_dual_randomized_sketch = std::atoi(value.data()); }));
+    parser.add(Option("--gp-hssvd-dual-lapack-rrr")
+                   .argName("[BOOL]")
+                   .help("gp-hssvd-dual-lapack-rrr [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.hssvd_dual_lapack_rrr = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.hssvd_dual_lapack_rrr = false;
+                       }
+                   }));
+    parser.add(Option("--gp-hssvd-local-active-set-size")
+                   .argName("N")
+                   .help("gp-hssvd-local-active-set-size")
+                   .handler([&](std::string_view value) { args.hssvd_local_active_set_size = std::atoi(value.data()); }));
+    parser.add(Option("--gp-hssvd-local-posterior-active-set-size")
+                   .argName("N")
+                   .help("gp-hssvd-local-posterior-active-set-size")
+                   .handler([&](std::string_view value) { args.hssvd_local_posterior_active_set_size = std::atoi(value.data()); }));
+    parser.add(Option("--gp-no-output-norm")
+                   .argName("[BOOL]")
+                   .help("gp-no-output-norm [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.disable_output_norm = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.disable_output_norm = false;
+                       }
+                   }));
+
+    parser.add(Option("--use-psis-laplace")
+                   .argName("BOOL")
+                   .help("use-psis-laplace {true|false}")
+                   .handler([&](std::string_view value) {
+                       const char* v = value.data();
+                       args.use_psis_laplace =
+                           (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
+                            std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+                   }));
+    parser.add(Option("--use-psis-deterministic")
+                   .argName("BOOL")
+                   .help("use-psis-deterministic {true|false}")
+                   .handler([&](std::string_view value) {
+                       const char* v = value.data();
+                       args.use_psis_deterministic =
+                           !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
+                             std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
+                   }));
+    parser.add(Option("--use-delta-method")
+                   .argName("BOOL")
+                   .help("use-delta-method {true|false}")
+                   .handler([&](std::string_view value) {
+                       const char* v = value.data();
+                       args.use_delta_method =
+                           (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
+                            std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+                   }));
+
+    parser.add(Option("--rff-features")
+                   .argName("D")
+                   .help("rff-features <D_rff>")
+                   .handler([&](std::string_view value) { args.rff_features = std::atoi(value.data()); }));
+
+    parser.add(Option("--profile-dimer-times")
+                   .argName("[BOOL]")
+                   .help("profile-dimer-times [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.profile_dimer_times = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.profile_dimer_times = false;
+                       }
+                   }));
+    parser.add(Option("--profile-energy-split")
+                   .argName("[BOOL]")
+                   .help("profile-energy-split [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.profile_energy_split = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.profile_energy_split = false;
+                       }
+                   }));
+    parser.add(Option("--profile-gradient-split")
+                   .argName("[BOOL]")
+                   .help("profile-gradient-split [true|false] (bare=true)")
+                   .handler([&](std::optional<std::string_view> v) {
+                       args.profile_gradient_split = true;
+                       if (v.has_value()) {
+                           auto s = *v;
+                           if (s == "false" || s == "0") args.profile_gradient_split = false;
+                       }
+                   }));
+
+    try {
+        parser.parse(argc, argv);
+    } catch (const ParsingException &ex) {
+        std::cerr << colorizer.error(ex.message()) << '\n';
+        std::cerr << colorizer.warning(parser.formatUsage(progname)) << '\n';
+        std::exit(1);
     }
+
     return args;
 }
 
@@ -608,7 +718,6 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
             gp->setUsePsisLaplace(cli.use_psis_laplace);
             gp->setUsePsisDeterministicGrid(cli.use_psis_deterministic);
             gp->setUseDeltaMethod(cli.use_delta_method);
-            gp->setRFFFeaturesRequested(cli.rff_features);
         } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
             gp->setUncertaintyMode(gpr::UncertaintyMode::EB);
         } else if (std::strcmp(cli.uncertainty_mode, "svgd") == 0) {
@@ -618,6 +727,13 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         } else {
             gp->setUncertaintyMode(gpr::UncertaintyMode::MAP);
         }
+        // RFF request is uncertainty-mode-agnostic: the cutoff-gated
+        // RFF-replace path serves mean AND variance from the RFF
+        // posterior for every mode (MAP included). Above the design
+        // cutoff it replaces the exact eigensolve; below it is dormant
+        // (bit-identical). Set outside the laplace-slice branch so the
+        // MAP campaign large-rank cells (gpr_optim-13rv) use it too.
+        gp->setRFFFeaturesRequested(cli.rff_features);
     }
 
     const gpr::HyperparameterObjectiveMode hyperparameter_objective =
