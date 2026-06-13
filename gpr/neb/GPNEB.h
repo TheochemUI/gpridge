@@ -496,6 +496,23 @@ namespace detail {
                                             double current_force,
                                             double restart_factor);
 
+/// Stall-gated uncertainty halt for the OIE inner band relaxation.
+/// Fires only when the chain posterior energy variance exceeds the
+/// (sigma_f^2-relative, image-count-invariant) threshold AND the inner
+/// relaxation has made no net band-force progress since the start of
+/// this outer iteration -- the signature of thrashing against a
+/// surrogate the band cannot relax (the CI pinned at high force while
+/// the GP saddle oscillates). A productive relaxation drives the band
+/// force below its outer-start value, so the gate never fires for it;
+/// the halt is therefore safe to leave always-on (a no-op for every
+/// converging system, including the Baker14 anchor) and only routes an
+/// oracle to break a genuinely stuck inner loop. Banning the halt on
+/// progressing relaxations is what distinguishes baker_01 (stuck) from
+/// baker_14 (productive) without any per-system constant.
+[[nodiscard]] bool shouldStallHaltInnerRelaxation(
+    double chain_energy_variance, double unc_threshold,
+    double current_inner_force, double inner_start_force);
+
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
                                               double best_path_force,
