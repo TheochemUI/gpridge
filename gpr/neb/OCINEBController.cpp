@@ -120,7 +120,14 @@ double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
 bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
                              const OCINEBConfig& oci_config)
 {
-    if (!oci_config.use_mmf || !neb_config.gp_setup) return false;
+    (void)neb_config;
+    // MMF (the minimum-mode-following dimer that makes this OCI-NEB rather
+    // than plain CI-NEB) must run whether or not a GP surrogate is present.
+    // The no-GP path (Standard/AIE) runs a standalone AtomicDimer on the
+    // true potential; eOn's reference OCINEB has no GP at all. Gating this on
+    // gp_setup left the no-GP path as plain CI-NEB (dimer never fired), which
+    // climbs to a higher saddle than the eOn reference.
+    if (!oci_config.use_mmf) return false;
     return true;
 }
 
@@ -478,7 +485,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         session.imageModelEligibleForPrediction(ci_image_idx);
 
     atmd::AtomicDimer dimer;
-    {
+    const bool has_gp = static_cast<bool>(neb_config.gp_setup);
+    if (has_gp) {
         ActiveLearningSession::ModelLease model = [&]() {
             if (per_image_ready) {
                 return session.acquireImageModel(ci_image_idx);
@@ -572,6 +580,41 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         }
 
         restore_model.restore();
+    } else {
+        // No GP surrogate (Standard / AIE): run a standalone dimer directly
+        // on the true potential, as gprd does -- no session model lease, no
+        // external GP attach, no observation staging. AtomicDimer builds its
+        // own internal surrogate from the oracle evaluations it makes around
+        // the climbing image, and the result handling below reads the dimer
+        // trajectory exactly as in the GP path.
+        gpr::Observation empty_obs;
+        gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
+        gpr::AtomsConfiguration tmp;
+        gpr::InputParameters parameters =
+            detail::buildDimerParameters(neb_config, cfg_, tmp);
+        dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
+                         session.atoms_config);
+        dimer.setUseHssvdAnalyticCurvature(
+            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        ++mmf_bursts_fired_;
+        mmf_attempted_ = true;
+        dimer.setAlignmentAbortTol(cfg_.angle_tol);
+        {
+            atmd::AtomicDimer::VarianceGateConfig vg =
+                dimer.getVarianceGateConfig();
+            vg.accept_tau = cfg_.dimer_variance_tau_abs;
+            vg.accept_tau_relative =
+                detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
+            vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
+            vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
+            dimer.setVarianceGateConfig(vg);
+        }
+        pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+        dimer.execute(potential);
+        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+        mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+        // staged_dimer_observations stays empty -> the commit loop below is a
+        // no-op; there is no session GP to update.
     }
 
     // ---- Recovery configuration from the dimer trajectory history --
