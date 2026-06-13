@@ -982,14 +982,15 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*non_ci_force_deficit=*/0.0,
                   /*var_deficit=*/0.0),
               4);
-    // CI certificate is the binding constraint: CI gets the oracle.
+    // CI certificate is the binding constraint: the predicted saddle
+    // candidate gets the oracle so it is confirmed on the true PES.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/10.0,
                   /*non_ci_force_deficit=*/2.0,
                   /*var_deficit=*/2.0),
-              7);
+              4);
     // Chain variance binds harder than the CI certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
@@ -1008,7 +1009,8 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*var_deficit=*/2.8),
               -1);
     // CI-only convergence ignores non-CI force and variance deficits when
-    // deciding which current-chain point needs the true oracle.
+    // deciding which current-chain point needs the true oracle: the
+    // predicted saddle candidate is confirmed.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
@@ -1017,7 +1019,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*var_deficit=*/25.0,
                   /*saddle_handoff_needs_ci_oracle=*/false,
                   /*convergence_uses_ci_only=*/true),
-              7);
+              4);
     // With an installed saddle handoff, the CI certificate supplies the true
     // force needed by the MMF controller.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
@@ -1038,14 +1040,15 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*var_deficit=*/2.8,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               7);
-    // Both certificates met: confirmation round at the CI.
+    // Both certificates met: confirmation round at the predicted saddle
+    // candidate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
                   /*non_ci_force_deficit=*/0.5,
                   /*var_deficit=*/0.5),
-              7);
+              4);
     // Climbing inactive, no activation need: no chain priority.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
@@ -1521,18 +1524,19 @@ TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
     EXPECT_TRUE(path.image(3).is_climbing);
 }
 
-TEST(GPNEBTest, OieActiveClimbTracksGpEnergyMaximum)
+TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
     final_state << 4.0;
     gpr::neb::NEBPath path(init, final_state, 3, 1.0);
 
-    // The GP posterior-mean maximum is at image 2 regardless of which
-    // images already carry an oracle energy. eOn parity: the climbing
-    // image follows that energy maximum both before and after climbing
-    // activates, and the OIE oracle target evaluates the same image so
-    // an over-predicted maximum is confirmed on the true PES.
+    // Image 2 carries the GP posterior-mean maximum but is un-evaluated;
+    // images 1 and 3 carry oracle energies. Before climbing activates the
+    // GP maximum (image 2) is the candidate the acquisition confirms.
+    // Once active the marker climbs the highest evaluated-energy image
+    // (image 3), never the un-evaluated GP spike, so the climbing force
+    // cannot drag an un-confirmed image off the reaction path.
     path.image(1).energy = 2.0;
     path.image(1).evaluated = true;
     path.image(2).energy = 100.0;
@@ -1545,12 +1549,20 @@ TEST(GPNEBTest, OieActiveClimbTracksGpEnergyMaximum)
               2);
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path),
-              2);
+              3);
 
     gpr::neb::detail::refreshOieClimbingImageMarker(
         /*ci_active=*/true, path);
-    EXPECT_TRUE(path.image(2).is_climbing);
-    EXPECT_FALSE(path.image(3).is_climbing);
+    EXPECT_FALSE(path.image(2).is_climbing);
+    EXPECT_TRUE(path.image(3).is_climbing);
+
+    // No interior image evaluated yet: fall back to the GP maximum so the
+    // marker has a candidate to climb at activation.
+    path.image(1).evaluated = false;
+    path.image(3).evaluated = false;
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
+                  /*ci_active=*/true, path),
+              2);
 }
 
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
