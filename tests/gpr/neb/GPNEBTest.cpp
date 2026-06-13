@@ -1521,13 +1521,18 @@ TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
     EXPECT_TRUE(path.image(3).is_climbing);
 }
 
-TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
+TEST(GPNEBTest, OieActiveClimbTracksGpEnergyMaximum)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
     final_state << 4.0;
     gpr::neb::NEBPath path(init, final_state, 3, 1.0);
 
+    // The GP posterior-mean maximum is at image 2 regardless of which
+    // images already carry an oracle energy. eOn parity: the climbing
+    // image follows that energy maximum both before and after climbing
+    // activates, and the OIE oracle target evaluates the same image so
+    // an over-predicted maximum is confirmed on the true PES.
     path.image(1).energy = 2.0;
     path.image(1).evaluated = true;
     path.image(2).energy = 100.0;
@@ -1540,18 +1545,12 @@ TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
               2);
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path),
-              3);
+              2);
 
     gpr::neb::detail::refreshOieClimbingImageMarker(
         /*ci_active=*/true, path);
-    EXPECT_FALSE(path.image(2).is_climbing);
-    EXPECT_TRUE(path.image(3).is_climbing);
-
-    path.image(1).evaluated = false;
-    path.image(3).evaluated = false;
-    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
-                  /*ci_active=*/true, path),
-              3);
+    EXPECT_TRUE(path.image(2).is_climbing);
+    EXPECT_FALSE(path.image(3).is_climbing);
 }
 
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
