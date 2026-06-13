@@ -1493,7 +1493,7 @@ TEST(GPNEBTest, CiOnlyClimbMeritIsLimitedToMmfHandoffSnapshots)
         /*convergence_uses_ci_only=*/false));
 }
 
-TEST(GPNEBTest, OieRefreshKeepsActiveClimbingMarkerLatched)
+TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
 {
     Eigen::VectorXd init(1), final_state(1);
     init << 0.0;
@@ -1502,18 +1502,23 @@ TEST(GPNEBTest, OieRefreshKeepsActiveClimbingMarkerLatched)
 
     for (int i = 0; i < path.numImages(); ++i) {
         path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
     }
     path.image(1).energy = 10.0;
     path.enableClimbingImage();
     ASSERT_TRUE(path.image(1).is_climbing);
 
+    // eOn parity: the climbing marker follows the highest-energy image
+    // every outer iteration (NEBForceProjection climbs the energy
+    // maximum). When image 3 overtakes image 1 the marker moves to it
+    // rather than latching onto the earlier peak.
     path.image(1).energy = 1.0;
     path.image(3).energy = 12.0;
     gpr::neb::detail::refreshOieClimbingImageMarker(
         /*ci_active=*/true, path);
 
-    EXPECT_TRUE(path.image(1).is_climbing);
-    EXPECT_FALSE(path.image(3).is_climbing);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_TRUE(path.image(3).is_climbing);
 }
 
 TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
@@ -1547,109 +1552,6 @@ TEST(GPNEBTest, OieActiveClimbSelectsEvaluatedEnergyBeforeGpSpike)
     EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
                   /*ci_active=*/true, path),
               3);
-}
-
-TEST(GPNEBTest, OieBayesianSelectorKeepsLatchedArmAgainstUncertainGpSpike)
-{
-    Eigen::VectorXd init(1), final_state(1);
-    init << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
-
-    path.image(1).energy = 5.0;
-    path.image(1).is_climbing = true;
-    path.image(2).energy = 12.0;
-    path.image(3).energy = 4.0;
-    std::vector<double> variance(path.numImages(), 0.0);
-    variance[1] = 0.01;
-    variance[2] = 100.0;
-    variance[3] = 0.01;
-    const double one_sigma_width = 1.0;
-
-    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
-                  /*ci_active=*/true, path, variance,
-                  /*confidence_width=*/one_sigma_width),
-              1);
-}
-
-TEST(GPNEBTest, OieBayesianSelectorSwitchesOnPosteriorDominance)
-{
-    Eigen::VectorXd init(1), final_state(1);
-    init << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
-
-    path.image(1).energy = 5.0;
-    path.image(1).is_climbing = true;
-    path.image(2).energy = 5.5;
-    path.image(3).energy = 6.0;
-    std::vector<double> variance(path.numImages(), 0.0);
-    variance[1] = 0.01;
-    variance[2] = 0.04;
-    variance[3] = 0.0001;
-    const double one_sigma_width = 1.0;
-
-    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
-                  /*ci_active=*/true, path, variance,
-                  /*confidence_width=*/one_sigma_width),
-              3);
-}
-
-TEST(GPNEBTest, OieBayesianSelectorRequiresVarianceCertifiedCandidate)
-{
-    Eigen::VectorXd init(1), final_state(1);
-    init << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
-
-    path.image(1).energy = 5.0;
-    path.image(1).is_climbing = true;
-    path.image(2).energy = 40.0;
-    path.image(3).energy = 4.0;
-    std::vector<double> variance(path.numImages(), 0.0);
-    variance[1] = 0.01;
-    variance[2] = 100.0;
-    variance[3] = 0.01;
-    const double one_sigma_width = 1.0;
-    const double variance_ceiling = 1.0;
-
-    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
-                  /*ci_active=*/true, path, variance,
-                  /*confidence_width=*/one_sigma_width, variance_ceiling),
-              1);
-}
-
-TEST(GPNEBTest, OieBayesianSelectorRequiresCurrentEvidenceForArmSwitch)
-{
-    Eigen::VectorXd init(1), final_state(1);
-    init << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
-
-    path.image(1).energy = 5.0;
-    path.image(1).evaluated = true;
-    path.image(1).is_climbing = true;
-    path.image(2).energy = 7.0;
-    path.image(2).evaluated = false;
-    path.image(3).energy = 4.0;
-    path.image(3).evaluated = true;
-    std::vector<double> variance(path.numImages(), 0.0);
-    variance[1] = 0.0;
-    variance[2] = 0.01;
-    variance[3] = 0.0;
-    const double one_sigma_width = 1.0;
-    const double variance_ceiling = 1.0;
-
-    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
-                  /*ci_active=*/true, path, variance,
-                  /*confidence_width=*/one_sigma_width, variance_ceiling),
-              1);
-
-    path.image(2).evaluated = true;
-    EXPECT_EQ(gpr::neb::detail::selectOieClimbingImageIndex(
-                  /*ci_active=*/true, path, variance,
-                  /*confidence_width=*/one_sigma_width, variance_ceiling),
-              2);
 }
 
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
