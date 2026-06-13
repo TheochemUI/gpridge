@@ -1836,21 +1836,36 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
             if (std::isfinite(d) && d > 0.0) d_min = d;
         }
     }
-    // The geometric floor exists to keep a dense (Cholesky) backend out of the
-    // near-duplicate-row regime that destroys its conditioning. The HS-SVD
-    // stable basis solves that conditioning directly (cond(Psi)=1 throughout),
-    // so under the HS-SVD backend the geometric floor serves no purpose and
-    // only blocks the sub-stencil witnesses the terminal regime needs: near a
-    // saddle the converging steps fall inside the 2*dimer_sep ball, get
-    // coalesced into one representative, and the force-zero-crossing structure
-    // living inside that ball can never be resolved (gpr_optim-u0jw). With
-    // conditioning handled, the information floor d_min = l/2 * sqrt(noise/magn)
-    // -- the GP's own resolution limit -- is the principled and only needed
-    // bound, and it is orders of magnitude below the stencil, so the saddle
-    // localizes below tolerance. Non-HS-SVD runs keep whichever floor binds.
-    if (gpr_model->getHssvdBackend() && d_min > 0.0) return d_min;
-    if (d_min > 0.0) threshold = std::max(threshold, d_min);
-    return threshold;
+    // The geometric stencil floor keeps a dense (Cholesky) backend out of the
+    // near-duplicate-row regime that wrecks its conditioning, so non-HS-SVD
+    // runs keep whichever of {stencil, information floor} binds.
+    if (!gpr_model->getHssvdBackend()) {
+        if (d_min > 0.0) threshold = std::max(threshold, d_min);
+        return threshold;
+    }
+    // Under the HS-SVD stable basis conditioning is handled directly
+    // (cond(Psi)=1), so the stencil's role narrows to controlling how finely
+    // the saddle is resolved. The binding scale is the saddle-localization
+    // length d_loc = tolerance / |mode curvature|: the minimum-mode force
+    // changes by ~tolerance over d_loc, so spacing coarser than d_loc cannot
+    // sample the sub-tolerance force zero crossing (the terminal-regime stall,
+    // gpr_optim-u0jw -- every converging step coalesces into one
+    // representative inside the 2*dimer_sep ball), while spacing finer than
+    // d_loc carries no convergence information and overfits the gradient rows
+    // (admitting down to the bare information floor diverges). Shrink the
+    // stencil toward d_loc, clamped not below the GP information limit. Before
+    // the first curvature estimate (curvature_final == 0, e.g. isolated unit
+    // tests) the localization scale is undefined and the geometric stencil
+    // stands.
+    double eff = threshold;
+    const double tol = stop_citeria_dimer.force;
+    const double curv = std::abs(curvature_final);
+    if (std::isfinite(tol) && tol > 0.0 && std::isfinite(curv) && curv > 0.0) {
+        const double d_loc = tol / curv;
+        if (std::isfinite(d_loc) && d_loc > 0.0) eff = std::min(eff, d_loc);
+    }
+    if (d_min > 0.0) eff = std::max(eff, d_min);
+    return eff;
 }
 
 bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
