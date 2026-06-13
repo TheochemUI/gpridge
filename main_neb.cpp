@@ -139,9 +139,22 @@ struct CliArgs {
     double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
     bool mmf_keep_improving = true;     // --mmf-keep-improving (keep
                                         // partial burst when force drops)
-    bool endpoint_assign = true;        // --endpoint-assign (IRA match of
+    bool endpoint_assign = false;       // --endpoint-assign (IRA match of
                                         // product onto the reactant frame
-                                        // before any interpolation)
+                                        // before any interpolation). Off by
+                                        // default for eOn parity: eOn's
+                                        // linearPath interpolates the
+                                        // endpoints with the identity atom
+                                        // correspondence, trusting the input
+                                        // ordering. IRA shape matching
+                                        // minimises geometric Hausdorff and
+                                        // will permute chemically equivalent
+                                        // atoms (e.g. the migrating vs
+                                        // spectator hydrogens of a
+                                        // tautomerisation), tracing a
+                                        // shorter-but-wrong reaction. Enable
+                                        // only when the product .con genuinely
+                                        // carries a scrambled atom ordering.
     double endpoint_assign_kmax = 1.8;  // --endpoint-assign-kmax
                                         // (libira_match km_factor)
     bool midrun_realign = false;        // --midrun-realign (IRA-align
