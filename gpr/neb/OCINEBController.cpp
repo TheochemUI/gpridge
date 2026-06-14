@@ -81,31 +81,64 @@ double mmfThresholdForce(double neb_force, double raw_force)
     return neb_force;
 }
 
+bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
+{
+    // Posterior dominance: the GP is confident that the climbing image is
+    // THE band energy maximum when its posterior-mean energy lower bound
+    // exceeds every other interior image's posterior upper bound at
+    // kappa sigma. This is the Bayesian replacement for OCI-NEB's
+    // consecutive-stable-iteration count. The count guards against the
+    // climbing-image INDEX hopping between near-degenerate maxima -- which
+    // happens on the exact PES too -- before committing the dimer.
+    // Dominance captures the same guard directly: two near-degenerate
+    // images have overlapping posteriors, so dominance fails and the
+    // handover waits until the band relaxes enough for one image to win
+    // outright. On a well-sampled (low-variance) band this reduces to the
+    // strict energy maximum; on an uncertain band it correctly withholds.
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
+    const double e_ci = path.image(ci_idx).energy;
+    const double v_ci = path.image(ci_idx).posterior_variance;
+    if (!std::isfinite(e_ci) || !std::isfinite(v_ci) || v_ci < 0.0) return false;
+    const double width = (std::isfinite(kappa) && kappa > 0.0) ? kappa : 0.0;
+    const double lower_ci = e_ci - width * std::sqrt(v_ci);
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i == ci_idx) continue;
+        const double e_i = path.image(i).energy;
+        if (!std::isfinite(e_i)) continue;
+        const double v_i = path.image(i).posterior_variance;
+        const double sd_i =
+            (std::isfinite(v_i) && v_i > 0.0) ? std::sqrt(v_i) : 0.0;
+        const double upper_i = e_i + width * sd_i;
+        if (!(lower_ci > upper_i)) return false;
+    }
+    return true;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
-                      long ciStabilityCounter, double current_threshold,
+                      bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
                       bool trap_surface_updated)
 {
+    (void)current_threshold;
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
     if (convForce <= cfg.force_tolerance) return false;
-    const bool posterior_updated_trap = trap_detected && trap_surface_updated;
-    // eOn NEBOcinebController gates MMF on ciStabilityCounter <= ci_stability_count
-    // (fire only once the climbing image has been stable for STRICTLY MORE than
-    // the stability count). gprn used '<', firing one outer early and locking
-    // the dimer onto a less-settled CI geometry; match eOn's '<='.
-    if (!posterior_updated_trap &&
-        ciStabilityCounter <= cfg.ci_stability_count)
-        return false;
-
-    const bool threshold_trigger =
-        convForce < current_threshold || convForce < cfg.trigger_force;
+    // A posterior-updated trap fires regardless of surrogate confidence:
+    // the inner relaxation has stalled at a GP fixed point whose true force
+    // is still above tolerance, so the surrogate cannot drive it further.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    return threshold_trigger;
+    // The GP posterior decides the handover: the dimer fires once the GP is
+    // confident about the climbing image (its posterior energy variance is
+    // at or below the signal-scaled threshold), i.e. the saddle is
+    // localized on the surrogate. This replaces two free parameters -- the
+    // consecutive-stable-iteration count, which stalled forever whenever
+    // the GP energy maximum hopped between near-degenerate images, and the
+    // relative force threshold trigger_factor * baseline_force.
+    return ci_posterior_confident;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
@@ -320,7 +353,6 @@ void OCINEBController::saveAdaptiveState(long climbingImage)
     CiAdaptiveState& state = ci_adaptive_state_[climbingImage];
     state.current_threshold = current_threshold_;
     state.baseline_force = baseline_force_;
-    state.ci_stability_counter = ciStabilityCounter_;
     state.trap_backoff_active = trap_backoff_active_;
     state.trap_surface_updated = trap_surface_updated_;
     state.has_cached_mode = has_cached_mode_;
@@ -334,7 +366,6 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     if (it == ci_adaptive_state_.end()) {
         current_threshold_ = -1.0;
         baseline_force_ = -1.0;
-        ciStabilityCounter_ = 0;
         trap_backoff_active_ = false;
         trap_surface_updated_ = false;
         has_cached_mode_ = false;
@@ -344,7 +375,6 @@ void OCINEBController::loadAdaptiveState(long climbingImage)
     }
     current_threshold_ = it->second.current_threshold;
     baseline_force_ = it->second.baseline_force;
-    ciStabilityCounter_ = it->second.ci_stability_counter;
     trap_backoff_active_ = it->second.trap_backoff_active;
     trap_surface_updated_ = it->second.trap_surface_updated;
     has_cached_mode_ = it->second.has_cached_mode;
@@ -365,20 +395,22 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force)
         initBaseline(handoff_force);
         return;
     }
-    const bool ci_scale_pending = previousClimbingImage_ < 0 ||
-                                  ciStabilityCounter_ < cfg_.ci_stability_count;
-    if (!mmf_attempted_ && ci_scale_pending && handoff_force < baseline_force_) {
+    // Track the lowest handover force seen before the first MMF attempt on
+    // the current climbing image, so the relative trigger threshold
+    // reflects how far the band has relaxed.
+    if (!mmf_attempted_ && handoff_force < baseline_force_) {
         initBaseline(handoff_force);
     }
 }
 
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      long climbingImage, long numImages,
+                                     bool ci_posterior_confident,
                                      bool trap_detected) const
 {
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
-        ciStabilityCounter_, current_threshold_, trap_detected,
+        ci_posterior_confident, current_threshold_, trap_detected,
         trap_backoff_active_, trap_surface_updated_);
 }
 
@@ -389,32 +421,32 @@ void OCINEBController::recordMmfPosteriorUpdate()
 
 bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
                                             long climbingImage, long numImages,
-                                            int outerIter, bool trap_detected)
+                                            int outerIter,
+                                            bool ci_posterior_confident,
+                                            bool trap_detected)
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
     if (!baselineSet()) return true;
     const bool trap_retry_needs_oracle = trap_surface_updated_;
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
+                         ci_posterior_confident,
                          trap_detected || trap_retry_needs_oracle);
 }
 
 void OCINEBController::updateStability(long climbingImage)
 {
-    if (climbingImage == previousClimbingImage_) {
-        ++ciStabilityCounter_;
-    } else {
-        if (previousClimbingImage_ < 0) {
-            ciStabilityCounter_ = 0;
-            previousClimbingImage_ = climbingImage;
-            saveAdaptiveState(climbingImage);
-            return;
-        }
-        saveAdaptiveState(previousClimbingImage_);
-        ciStabilityCounter_ = 0;
+    if (climbingImage == previousClimbingImage_) return;
+    if (previousClimbingImage_ < 0) {
         previousClimbingImage_ = climbingImage;
-        loadAdaptiveState(climbingImage);
+        saveAdaptiveState(climbingImage);
+        return;
     }
+    // The climbing image moved: persist the outgoing image's adaptive
+    // trigger state and restore the incoming one.
+    saveAdaptiveState(previousClimbingImage_);
+    previousClimbingImage_ = climbingImage;
+    loadAdaptiveState(climbingImage);
 }
 
 void OCINEBController::updateStabilityForOuter(long climbingImage,
@@ -882,10 +914,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.shouldResetOptimizer = true;
     }
 
-    // Reset the stability counter so the next burst requires
-    // another ci_stability_count consecutive iters.
-    ciStabilityCounter_ = 0;
-
     // The dimer model lease restores the entry theta and refactorizes
     // the attached global or per-image model over the harvested rows.
     // The session's active-owner marker matches the singleton factor
@@ -929,11 +957,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     GPNEBConfig neb_cfg_with_hook = neb_config;
     neb_cfg_with_hook.current_ci_oracle_priority =
-        [controller](const NEBPath& path, int ci_image_idx, int outer_iter,
-                     double ci_force) {
+        [controller, kappa = neb_config.ucb_kappa](
+            const NEBPath& path, int ci_image_idx, int outer_iter,
+            double ci_force) {
             return controller->wantsCurrentCiOracle(
                 ci_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
-                static_cast<long>(path.numImages() - 2), outer_iter);
+                static_cast<long>(path.numImages() - 2), outer_iter,
+                detail::ciPosteriorConfident(path, ci_image_idx, kappa));
         };
     // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
     // chain re-alignment): it runs first, then the MMF controller sees
@@ -961,7 +991,10 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
         if (!controller->shouldTrigger(
                 conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
-                static_cast<long>(path.numImages() - 2), trap_detected)) {
+                static_cast<long>(path.numImages() - 2),
+                detail::ciPosteriorConfident(path, ci_image_idx,
+                                             neb_config.ucb_kappa),
+                trap_detected)) {
             return;
         }
 

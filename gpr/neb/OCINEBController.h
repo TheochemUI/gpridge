@@ -92,7 +92,7 @@ namespace detail {
 
 [[nodiscard]] bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                                     bool ci_active, long climbingImage,
-                                    long numImages, long ciStabilityCounter,
+                                    long numImages, bool ci_posterior_confident,
                                     double current_threshold,
                                     bool trap_detected,
                                     bool trap_backoff_active,
@@ -141,10 +141,6 @@ struct OCINEBConfig {
     /// convergence and the alignment criterion usually terminate the
     /// burst first. Default 1000.
     long max_steps = 1000;
-
-    /// Stability count kappa (OCI-NEB): consecutive same-CI updates
-    /// required before MMF can fire. Default 5.
-    long ci_stability_count = 5;
 
     /// Alignment tolerance alpha_tol. The dimer is initialized along
     /// the NEB tangent; the burst runs while the rotated axis stays
@@ -243,8 +239,8 @@ struct OCINEBConfig {
     int dimer_imspe_history_size = 16;
 };
 
-/// Stateful controller. Persistent state (current_threshold,
-/// cached_mode, ci_stability_counter, ...) lives across calls so
+/// Stateful controller. Persistent per-climbing-image state
+/// (current_threshold, cached_mode, ...) lives across calls so the
 /// adaptive logic actually adapts.
 class OCINEBController {
 public:
@@ -267,7 +263,8 @@ public:
     /// relative threshold never fires (conv_force cannot fall further
     /// on the surrogate), so the trap is its own trigger path.
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
-                       long numImages, bool trap_detected = false) const;
+                       long numImages, bool ci_posterior_confident,
+                       bool trap_detected = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.
@@ -277,11 +274,13 @@ public:
     /// climbing image so the MMF hook can run with a true CI force.
     bool wantsCurrentCiOracle(double convForce, bool ci_active,
                               long climbingImage, long numImages,
-                              int outerIter, bool trap_detected = false);
+                              int outerIter, bool ci_posterior_confident,
+                              bool trap_detected = false);
 
-    /// Update the stability counter for the current climbing
-    /// image. Reset on CI-index change; also invalidates the
-    /// cached mode in that case.
+    /// Track the current climbing image: on a CI-index change, persist the
+    /// outgoing image's adaptive trigger state and restore the incoming
+    /// one (also invalidating the cached mode). The handover gate is the
+    /// GP posterior confidence, so there is no stability counter to keep.
     void updateStability(long climbingImage);
 
     /// Idempotent stability update keyed by GP-NEB outer iteration.
@@ -301,16 +300,11 @@ public:
     {
         return current_threshold_;
     }
-    long stabilityCount() const
-    {
-        return ciStabilityCounter_;
-    }
 
 private:
     struct CiAdaptiveState {
         double current_threshold = -1.0;
         double baseline_force = -1.0;
-        long ci_stability_counter = 0;
         bool trap_backoff_active = false;
         bool trap_surface_updated = false;
         bool has_cached_mode = false;
@@ -324,9 +318,9 @@ private:
     double current_threshold_ = -1.0;
     double baseline_force_ = -1.0;
 
-    // Stability counter.
+    // Per-climbing-image adaptive-state tracking (no stability counter:
+    // the GP posterior confidence is the handover gate).
     long previousClimbingImage_ = -1;
-    long ciStabilityCounter_ = 0;
     int lastStabilityOuter_ = -1;
     long mmf_iterations_used_ = 0;
     long mmf_bursts_fired_ = 0;
