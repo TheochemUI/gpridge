@@ -90,6 +90,14 @@ namespace detail {
 
 [[nodiscard]] double mmfThresholdForce(double neb_force, double raw_force);
 
+//! True iff the GP posterior-mean energy lower bound at the climbing image
+//! exceeds every other interior image's posterior upper bound at
+//! kappa sigma -- the climbing image confidently dominates the band, so it
+//! is stably the energy maximum and ready for the dimer handover. Reads
+//! Image::posterior_variance published on the path by the GP-OIE loop.
+[[nodiscard]] bool ciPosteriorConfident(const NEBPath& path, int ci_idx,
+                                        double kappa);
+
 [[nodiscard]] bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                                     bool ci_active, long climbingImage,
                                     long numImages, bool ci_posterior_confident,
