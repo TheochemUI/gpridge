@@ -1013,68 +1013,63 @@ int main(int argc, char** argv)
     }
 #endif
 
-    // Endpoint pre-alignment (default ON): a rigid Kabsch transform
-    // (rotation + translation, identity atom correspondence) maps the
-    // product onto the reactant frame before any interpolation, so a
-    // product .con written in a rotated / translated frame -- e.g. the
-    // HCN / HNC isomerisation whose heavy atoms are listed swapped
-    // end-to-end -- does not interpolate through an atomic collision. The
-    // identity correspondence is preserved, so a reaction whose endpoints
-    // share an atom-type multiset (the migrating vs spectator hydrogens of
-    // a tautomerisation) is never re-indexed into a different reaction.
-    // Rigid motion is energy-invariant, so the product's internal geometry
-    // is unchanged.
+    // Endpoint pre-assignment (default ON): an IRA shape match maps the
+    // product onto the reactant frame (permutation + rotation +
+    // translation) before any interpolation, so a product .con with a
+    // different atom ordering or a rotated / translated frame still
+    // yields a physical initial chain. Consistently ordered endpoints
+    // produce the identity assignment and pass through bit-equal. This is
+    // the eOn-reference behaviour and the validated baker baseline; a bare
+    // identity-correspondence Kabsch rotation over-rotates distinct
+    // reaction endpoints, while skipping the alignment leaves genuinely
+    // mis-framed endpoints (03_h2co, HCN) to interpolate through a
+    // collision -- so the IRA match (with its permutation) is applied as
+    // given.
     if (cli.endpoint_assign) {
-        if (reactant.any_fixed || product.any_fixed) {
-            // A rigid rotation would move fixed atoms, which the .con
-            // declared immobile. Skip rather than break the constraint.
+        const auto assign = aux::alignProductToReactant(
+            reactant.positions, product.positions, reactant.atomic_numbers,
+            product.atomic_numbers, cli.endpoint_assign_kmax);
+        if (!assign.available) {
             if (log_rank == 0)
-                std::cerr << "endpoint-assign: frame has fixed atoms; "
-                             "skipping rigid alignment to keep them "
-                             "immobile, continuing with the endpoints as "
-                             "given\n";
+                std::cerr << "endpoint-assign: built without IRA "
+                             "(-Dwith_ira=true); skipping endpoint "
+                             "assignment\n";
+        }
+        else if (!assign.applied) {
+            if (log_rank == 0)
+                std::cerr << "endpoint-assign: IRA match failed (error="
+                          << assign.error
+                          << "); continuing with the endpoints as given\n";
+        }
+        else if (assign.identity) {
+            if (log_rank == 0)
+                std::cout << "Endpoint assignment: identity (endpoints "
+                             "consistently ordered; no-op)\n";
+        }
+        else if (reactant.any_fixed || product.any_fixed) {
+            if (log_rank == 0)
+                std::cerr << "endpoint-assign: non-identity IRA match on a "
+                             "frame with fixed atoms; refusing to move "
+                             "fixed atoms, continuing with the endpoints "
+                             "as given\n";
         }
         else {
-            // IRA resolves the rigid transform (rotation + translation)
-            // that brings a product written in a different frame onto the
-            // reactant frame, including the collinear HCN/HNC case (it
-            // falls back to CShDA + SVD). Apply it ONLY when the match
-            // keeps the identity atom correspondence: that aligns a
-            // genuinely mis-framed endpoint (e.g. 03_h2co's spread vs
-            // compact frames, or HCN's end-swapped heavy atoms) without
-            // touching atom identity. When IRA instead wants to PERMUTE
-            // atoms -- a lower-RMSD reordering of a reaction's equivalent
-            // atoms (e.g. a tautomerisation's hydrogens) -- the input
-            // ordering is authoritative for the reaction, so use the
-            // endpoints as given. A bare RMSD-minimising Kabsch rotation
-            // is wrong here: for two distinct reaction endpoints it
-            // over-rotates the product, pinning the band's energy peak at
-            // the product end and stalling convergence.
-            const auto assign = aux::alignProductToReactant(
-                reactant.positions, product.positions, reactant.atomic_numbers,
-                product.atomic_numbers, cli.endpoint_assign_kmax);
-            bool perm_identity = assign.applied;
-            for (size_t i = 0; perm_identity && i < assign.permutation.size();
-                 ++i) {
-                if (assign.permutation[i] != static_cast<int>(i))
-                    perm_identity = false;
-            }
-            if (assign.applied && perm_identity) {
-                if (!assign.identity) product.positions = assign.aligned;
-                if (log_rank == 0)
-                    std::cout
-                        << (assign.identity
-                                ? "Endpoint alignment: identity (endpoints "
-                                  "already in a common frame; no-op)\n"
-                                : "Endpoint alignment: product rigidly "
-                                  "aligned onto the reactant frame (identity "
-                                  "atom correspondence)\n");
-            }
-            else if (log_rank == 0) {
-                std::cout << "Endpoint alignment: IRA match requires an atom "
-                             "permutation; using the endpoints as given to "
-                             "preserve the reaction correspondence\n";
-            }
+            product.positions = assign.aligned;
+            product.atomic_numbers = reactant.atomic_numbers;
+            std::vector<uint64_t> permuted_ids(product.atom_ids.size());
+            for (size_t i = 0; i < assign.permutation.size(); ++i)
+                permuted_ids[i] = product.atom_ids[static_cast<size_t>(
+                    assign.permutation[i])];
+            product.atom_ids = std::move(permuted_ids);
+            int n_permuted = 0;
+            for (size_t i = 0; i < assign.permutation.size(); ++i)
+                if (assign.permutation[i] != static_cast<int>(i)) ++n_permuted;
+            if (log_rank == 0)
+                std::cout << "Endpoint assignment: product mapped onto the "
+                             "reactant frame ("
+                          << n_permuted << "/" << assign.permutation.size()
+                          << " atoms re-indexed, Hausdorff distance "
+                          << assign.hausdorff << " A)\n";
         }
     }
 
