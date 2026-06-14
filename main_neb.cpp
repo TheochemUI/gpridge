@@ -1240,7 +1240,6 @@ int main(int argc, char** argv)
     oci_config.trigger_force = cli.mmf_trigger_force;
     oci_config.trigger_factor = cli.mmf_trigger_factor;
     oci_config.max_steps = cli.mmf_max_steps;
-    oci_config.ci_stability_count = cli.mmf_ci_stability;
     oci_config.angle_tol = cli.mmf_angle_tol;
     oci_config.force_tolerance = config.conv_tol;
     oci_config.dimer_max_phases = cli.mmf_max_phases;
