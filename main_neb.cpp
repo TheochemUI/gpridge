@@ -1026,12 +1026,44 @@ int main(int argc, char** argv)
                              "given\n";
         }
         else {
-            product.positions = aux::kabschAlignProductToReactant(
-                reactant.positions, product.positions);
-            if (log_rank == 0)
-                std::cout << "Endpoint alignment: product rigidly aligned "
-                             "onto the reactant frame (rotation + "
-                             "translation, identity atom correspondence)\n";
+            // IRA resolves the rigid transform robustly, including for
+            // collinear endpoints (HCN/HNC) where a bare SVD has no unique
+            // cross-axis rotation -- it falls back to CShDA + SVD. Use its
+            // result only when it keeps the identity atom correspondence;
+            // when the shape match wants to permute atoms (a lower-RMSD
+            // reordering of, e.g., a tautomerisation's equivalent
+            // hydrogens) the input ordering is authoritative for the
+            // reaction, so reject the permutation and rigidly align with
+            // the identity correspondence via Kabsch.
+            const auto assign = aux::alignProductToReactant(
+                reactant.positions, product.positions, reactant.atomic_numbers,
+                product.atomic_numbers, cli.endpoint_assign_kmax);
+            bool perm_identity = assign.applied;
+            for (size_t i = 0; perm_identity && i < assign.permutation.size();
+                 ++i) {
+                if (assign.permutation[i] != static_cast<int>(i))
+                    perm_identity = false;
+            }
+            if (assign.applied && perm_identity) {
+                if (!assign.identity) product.positions = assign.aligned;
+                if (log_rank == 0)
+                    std::cout
+                        << (assign.identity
+                                ? "Endpoint alignment: identity (endpoints "
+                                  "already in a common frame; no-op)\n"
+                                : "Endpoint alignment: product rigidly "
+                                  "aligned onto the reactant frame (identity "
+                                  "atom correspondence)\n");
+            }
+            else {
+                product.positions = aux::kabschAlignProductToReactant(
+                    reactant.positions, product.positions);
+                if (log_rank == 0)
+                    std::cout << "Endpoint alignment: product rigidly "
+                                 "aligned onto the reactant frame (rotation "
+                                 "+ translation, identity atom "
+                                 "correspondence)\n";
+            }
         }
     }
 
