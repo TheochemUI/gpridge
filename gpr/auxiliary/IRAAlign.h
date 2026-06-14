@@ -62,6 +62,27 @@ EndpointAlignResult alignProductToReactant(
     const std::vector<int>& reactant_types,
     const std::vector<int>& product_types, double kmax_factor = 1.8);
 
+//! Rigid (rotation + translation) alignment of the product endpoint onto
+//! the reactant frame using the identity atom correspondence (Kabsch /
+//! Wahba SVD over flat 3N xyzxyz coordinates).
+//!
+//! Unlike alignProductToReactant this never permutes atoms. A reaction
+//! whose endpoints are written in a rotated or translated frame (e.g. a
+//! .con where the heavy atoms appear swapped end-to-end, as in the HCN /
+//! HNC isomerisation) still interpolates physically because the rigid
+//! transform removes the spurious frame difference; at the same time the
+//! input atom identities are preserved, so a reaction whose endpoints
+//! share an atom-type multiset (the migrating vs spectator hydrogens of a
+//! tautomerisation) is never re-indexed into a different reaction. Rigid
+//! motion is an energy-invariant symmetry operation, so the product's
+//! internal geometry is unchanged.
+//!
+//! Returns the flat 3N aligned product. On a size mismatch or an empty /
+//! non-multiple-of-three input the product is returned unchanged.
+Eigen::VectorXd kabschAlignProductToReactant(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions);
+
 }  // namespace aux
 
 #endif  // GPR_AUXILIARY_IRAALIGN_H_
