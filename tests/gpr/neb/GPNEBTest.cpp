@@ -2357,6 +2357,13 @@ TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
     controller.updateStability(4);
     EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
 
+    // eOn fires only once the climbing image has been stable for strictly
+    // more outer iterations than ci_stability_count (NEBOcinebController
+    // gates on ciStabilityCounter <= ci_stability_count). With a count of
+    // 1 the trigger waits for the second consecutive stable outer.
+    controller.updateStability(4);
+    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
+
     controller.updateStability(4);
     EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
 }
@@ -2468,15 +2475,18 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
 
     const double retry_threshold = std::sqrt(0.105088 * cfg.force_tolerance);
 
+    // ciStabilityCounter exceeds ci_stability_count (eOn fires only for
+    // counter > count), so the trap/backoff logic, not the stability gate,
+    // decides these cases.
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
+        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/6,
         retry_threshold, /*trap_detected=*/true,
         /*trap_backoff_active=*/false));
 
     EXPECT_FALSE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
+        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/6,
         retry_threshold, /*trap_detected=*/true,
         /*trap_backoff_active=*/true));
 
@@ -2496,7 +2506,7 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
 
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.073, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
+        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/6,
         retry_threshold, /*trap_detected=*/true,
         /*trap_backoff_active=*/true));
 }
@@ -2507,7 +2517,10 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
     cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 2;
+    // eOn fires for stability counter strictly greater than the count; a
+    // count of 1 makes the trigger fire on the second consecutive stable
+    // outer (counter 2).
+    cfg.ci_stability_count = 1;
     gpr::neb::OCINEBController controller(cfg);
 
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
@@ -2593,6 +2606,11 @@ TEST(OCINEBControllerTest, AdaptiveThresholdStateIsPerClimbingImage)
 
     controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/2);
     EXPECT_DOUBLE_EQ(controller.threshold(), 0.31);
+    // eOn fires for stability counter strictly greater than the count
+    // (here 0), so the climbing image must persist one more outer before
+    // the trigger fires; the per-image threshold (0.31) is unchanged.
+    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/3);
+    EXPECT_DOUBLE_EQ(controller.threshold(), 0.31);
     EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/0.2,
                                          /*ci_active=*/true,
                                          /*climbingImage=*/7,
@@ -2605,7 +2623,8 @@ TEST(OCINEBControllerTest, AdaptiveStabilityStateIsPerClimbingImage)
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
     cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 2;
+    // eOn fires for stability counter strictly greater than the count.
+    cfg.ci_stability_count = 1;
     gpr::neb::OCINEBController controller(cfg);
 
     controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
@@ -2818,9 +2837,12 @@ TEST(OCINEBControllerTest, GpOieInstallsMmfHookWhenExplicitlyEnabled)
     cfg.use_mmf = false;
     EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
 
+    // The MMF hook installs whenever use_mmf is set, independent of a GP
+    // setup: the no-GP Standard/AIE modes run the OCINEB dimer on the true
+    // PES, so a null gp_setup no longer suppresses the hook.
     cfg.use_mmf = true;
     neb_cfg.gp_setup = nullptr;
-    EXPECT_FALSE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
+    EXPECT_TRUE(gpr::neb::detail::shouldInstallOciMmfHook(neb_cfg, cfg));
 }
 
 TEST(OCINEBControllerTest, HssvdDimerVarianceGateIsExplicit)
