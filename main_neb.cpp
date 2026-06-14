@@ -150,21 +150,20 @@ struct CliArgs {
     double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
     bool mmf_keep_improving = true;     // --mmf-keep-improving (keep
                                         // partial burst when force drops)
-    bool endpoint_assign = false;       // --endpoint-assign: rigidly align
-                                        // (rotation + translation, identity
-                                        // atom correspondence; Kabsch) the
+    bool endpoint_assign = true;        // --endpoint-assign: align the
                                         // product onto the reactant frame
-                                        // before interpolation. OFF by default
-                                        // to match eOn, whose NEBInitialPaths
-                                        // interpolates the endpoints as given
-                                        // (no rotation/translation/permutation).
-                                        // Turning it on rotated the product
-                                        // into a frame that pinned the band's
-                                        // energy peak next to the product
-                                        // endpoint and stalled most baker
-                                        // systems. Enable only for a .con whose
-                                        // endpoints are written in a genuinely
-                                        // rotated/translated frame.
+                                        // before interpolation via the IRA
+                                        // rigid transform, but ONLY when the
+                                        // match keeps the identity atom
+                                        // correspondence (rotation/translation
+                                        // of a mis-framed endpoint, e.g.
+                                        // 03_h2co or collinear HCN). When IRA
+                                        // wants to permute atoms the endpoints
+                                        // are used as given (see below). The
+                                        // baker fixtures are not all written in
+                                        // a common frame, so this is needed;
+                                        // eOn relies on pre-aligned inputs
+                                        // instead.
     double endpoint_assign_kmax = 1.8;  // --endpoint-assign-kmax
                                         // (libira_match km_factor)
     bool midrun_realign = false;        // --midrun-realign (IRA-align
@@ -1036,15 +1035,21 @@ int main(int argc, char** argv)
                              "given\n";
         }
         else {
-            // IRA resolves the rigid transform robustly, including for
-            // collinear endpoints (HCN/HNC) where a bare SVD has no unique
-            // cross-axis rotation -- it falls back to CShDA + SVD. Use its
-            // result only when it keeps the identity atom correspondence;
-            // when the shape match wants to permute atoms (a lower-RMSD
-            // reordering of, e.g., a tautomerisation's equivalent
-            // hydrogens) the input ordering is authoritative for the
-            // reaction, so reject the permutation and rigidly align with
-            // the identity correspondence via Kabsch.
+            // IRA resolves the rigid transform (rotation + translation)
+            // that brings a product written in a different frame onto the
+            // reactant frame, including the collinear HCN/HNC case (it
+            // falls back to CShDA + SVD). Apply it ONLY when the match
+            // keeps the identity atom correspondence: that aligns a
+            // genuinely mis-framed endpoint (e.g. 03_h2co's spread vs
+            // compact frames, or HCN's end-swapped heavy atoms) without
+            // touching atom identity. When IRA instead wants to PERMUTE
+            // atoms -- a lower-RMSD reordering of a reaction's equivalent
+            // atoms (e.g. a tautomerisation's hydrogens) -- the input
+            // ordering is authoritative for the reaction, so use the
+            // endpoints as given. A bare RMSD-minimising Kabsch rotation
+            // is wrong here: for two distinct reaction endpoints it
+            // over-rotates the product, pinning the band's energy peak at
+            // the product end and stalling convergence.
             const auto assign = aux::alignProductToReactant(
                 reactant.positions, product.positions, reactant.atomic_numbers,
                 product.atomic_numbers, cli.endpoint_assign_kmax);
@@ -1065,14 +1070,10 @@ int main(int argc, char** argv)
                                   "aligned onto the reactant frame (identity "
                                   "atom correspondence)\n");
             }
-            else {
-                product.positions = aux::kabschAlignProductToReactant(
-                    reactant.positions, product.positions);
-                if (log_rank == 0)
-                    std::cout << "Endpoint alignment: product rigidly "
-                                 "aligned onto the reactant frame (rotation "
-                                 "+ translation, identity atom "
-                                 "correspondence)\n";
+            else if (log_rank == 0) {
+                std::cout << "Endpoint alignment: IRA match requires an atom "
+                             "permutation; using the endpoints as given to "
+                             "preserve the reaction correspondence\n";
             }
         }
     }
