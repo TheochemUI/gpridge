@@ -3189,7 +3189,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         uncertainty_threshold, config.conv_tol)) {
                     image_posterior_certified_current[i] = 1;
                 }
+                // Publish the posterior variance onto the image so the OCINEB
+                // dimer-handover gate can read the GP's confidence at the
+                // climbing image directly (replaces an iteration counter).
+                path.image(i).posterior_variance = variance;
             }
+            path.setPosteriorVarianceThreshold(uncertainty_threshold);
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
                     config, ci_active, outer, last_outer_oracle_force,
