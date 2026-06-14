@@ -102,7 +102,18 @@ struct CliArgs {
     double ci_activation_factor = 0.8;  // --ci-activation-factor (eOn ci_after_rel = 0.8)
     double converged_force = 0.05;        // --converged-force eV/A
     int max_iterations = 200;             // --max-iterations
-    double spring_constant = 9.72;        // --spring-constant (k_max)
+    double spring_constant = 0.1;         // --spring-constant (k_max). The
+                                          // eOn energy-weighted taper still
+                                          // applies (kSpring varies k between
+                                          // 0.1*k_max and k_max by image
+                                          // energy); only the magnitude is
+                                          // softened. eOn's k_max=9.72 works on
+                                          // the true PES but on the GP surface
+                                          // it overshoots a mispredicted image
+                                          // into an unphysical geometry (oracle
+                                          // force ~9000 eV/A), so the band
+                                          // diverges. 0.1 is the validated
+                                          // GP-OIE value.
                                           // eOn nebmmf energy-weighted ew_ksp_max
     double spring_constant_min = -1.0;    // --spring-constant-min
                                           // (k_min for variable spring;
@@ -139,22 +150,21 @@ struct CliArgs {
     double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
     bool mmf_keep_improving = true;     // --mmf-keep-improving (keep
                                         // partial burst when force drops)
-    bool endpoint_assign = true;        // --endpoint-assign: rigidly align
+    bool endpoint_assign = false;       // --endpoint-assign: rigidly align
                                         // (rotation + translation, identity
                                         // atom correspondence; Kabsch) the
                                         // product onto the reactant frame
-                                        // before interpolation. On by default:
-                                        // a .con whose endpoints are written
-                                        // in a rotated/translated frame (e.g.
-                                        // HCN/HNC, heavy atoms swapped
-                                        // end-to-end) otherwise interpolates
-                                        // through an atomic collision. Unlike
-                                        // an IRA shape match this never
-                                        // permutes atoms, so a reaction whose
-                                        // endpoints share an atom-type
-                                        // multiset (migrating vs spectator
-                                        // hydrogens of a tautomerisation) keeps
-                                        // its input correspondence.
+                                        // before interpolation. OFF by default
+                                        // to match eOn, whose NEBInitialPaths
+                                        // interpolates the endpoints as given
+                                        // (no rotation/translation/permutation).
+                                        // Turning it on rotated the product
+                                        // into a frame that pinned the band's
+                                        // energy peak next to the product
+                                        // endpoint and stalled most baker
+                                        // systems. Enable only for a .con whose
+                                        // endpoints are written in a genuinely
+                                        // rotated/translated frame.
     double endpoint_assign_kmax = 1.8;  // --endpoint-assign-kmax
                                         // (libira_match km_factor)
     bool midrun_realign = false;        // --midrun-realign (IRA-align
