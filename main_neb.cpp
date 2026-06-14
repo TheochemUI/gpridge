@@ -139,22 +139,22 @@ struct CliArgs {
     double mmf_perturb = 0.05;          // --mmf-perturb (A along mode)
     bool mmf_keep_improving = true;     // --mmf-keep-improving (keep
                                         // partial burst when force drops)
-    bool endpoint_assign = false;       // --endpoint-assign (IRA match of
+    bool endpoint_assign = true;        // --endpoint-assign: rigidly align
+                                        // (rotation + translation, identity
+                                        // atom correspondence; Kabsch) the
                                         // product onto the reactant frame
-                                        // before any interpolation). Off by
-                                        // default for eOn parity: eOn's
-                                        // linearPath interpolates the
-                                        // endpoints with the identity atom
-                                        // correspondence, trusting the input
-                                        // ordering. IRA shape matching
-                                        // minimises geometric Hausdorff and
-                                        // will permute chemically equivalent
-                                        // atoms (e.g. the migrating vs
-                                        // spectator hydrogens of a
-                                        // tautomerisation), tracing a
-                                        // shorter-but-wrong reaction. Enable
-                                        // only when the product .con genuinely
-                                        // carries a scrambled atom ordering.
+                                        // before interpolation. On by default:
+                                        // a .con whose endpoints are written
+                                        // in a rotated/translated frame (e.g.
+                                        // HCN/HNC, heavy atoms swapped
+                                        // end-to-end) otherwise interpolates
+                                        // through an atomic collision. Unlike
+                                        // an IRA shape match this never
+                                        // permutes atoms, so a reaction whose
+                                        // endpoints share an atom-type
+                                        // multiset (migrating vs spectator
+                                        // hydrogens of a tautomerisation) keeps
+                                        // its input correspondence.
     double endpoint_assign_kmax = 1.8;  // --endpoint-assign-kmax
                                         // (libira_match km_factor)
     bool midrun_realign = false;        // --midrun-realign (IRA-align
@@ -1004,64 +1004,34 @@ int main(int argc, char** argv)
     }
 #endif
 
-    // Endpoint pre-assignment (default ON): an IRA shape match maps the
-    // product onto the reactant frame (permutation + rotation +
-    // translation) before any interpolation, so a product .con with a
-    // different atom ordering or a rotated / translated frame still
-    // yields a physical initial chain. Consistently ordered endpoints
-    // produce the identity assignment and pass through bit-equal.
+    // Endpoint pre-alignment (default ON): a rigid Kabsch transform
+    // (rotation + translation, identity atom correspondence) maps the
+    // product onto the reactant frame before any interpolation, so a
+    // product .con written in a rotated / translated frame -- e.g. the
+    // HCN / HNC isomerisation whose heavy atoms are listed swapped
+    // end-to-end -- does not interpolate through an atomic collision. The
+    // identity correspondence is preserved, so a reaction whose endpoints
+    // share an atom-type multiset (the migrating vs spectator hydrogens of
+    // a tautomerisation) is never re-indexed into a different reaction.
+    // Rigid motion is energy-invariant, so the product's internal geometry
+    // is unchanged.
     if (cli.endpoint_assign) {
-        const auto assign = aux::alignProductToReactant(
-            reactant.positions, product.positions, reactant.atomic_numbers,
-            product.atomic_numbers, cli.endpoint_assign_kmax);
-        if (!assign.available) {
+        if (reactant.any_fixed || product.any_fixed) {
+            // A rigid rotation would move fixed atoms, which the .con
+            // declared immobile. Skip rather than break the constraint.
             if (log_rank == 0)
-                std::cerr << "endpoint-assign: built without IRA "
-                             "(-Dwith_ira=true); skipping endpoint "
-                             "assignment\n";
-        }
-        else if (!assign.applied) {
-            if (log_rank == 0)
-                std::cerr << "endpoint-assign: IRA match failed (error="
-                          << assign.error
-                          << "); continuing with the endpoints as given\n";
-        }
-        else if (assign.identity) {
-            if (log_rank == 0)
-                std::cout << "Endpoint assignment: identity (endpoints "
-                             "consistently ordered; no-op)\n";
-        }
-        else if (reactant.any_fixed || product.any_fixed) {
-            // A non-identity rigid motion would move fixed atoms, which
-            // the .con declared immobile. Refuse rather than silently
-            // break the constraint.
-            if (log_rank == 0)
-                std::cerr << "endpoint-assign: non-identity IRA match on a "
-                             "frame with fixed atoms; refusing to move "
-                             "fixed atoms, continuing with the endpoints "
-                             "as given\n";
+                std::cerr << "endpoint-assign: frame has fixed atoms; "
+                             "skipping rigid alignment to keep them "
+                             "immobile, continuing with the endpoints as "
+                             "given\n";
         }
         else {
-            product.positions = assign.aligned;
-            // The aligned product is in reactant atom order now; the
-            // spec-v2 atom ids follow their atoms through the
-            // permutation so write-out can restore the original
-            // identities.
-            product.atomic_numbers = reactant.atomic_numbers;
-            std::vector<uint64_t> permuted_ids(product.atom_ids.size());
-            for (size_t i = 0; i < assign.permutation.size(); ++i)
-                permuted_ids[i] = product.atom_ids[static_cast<size_t>(
-                    assign.permutation[i])];
-            product.atom_ids = std::move(permuted_ids);
-            int n_permuted = 0;
-            for (size_t i = 0; i < assign.permutation.size(); ++i)
-                if (assign.permutation[i] != static_cast<int>(i)) ++n_permuted;
+            product.positions = aux::kabschAlignProductToReactant(
+                reactant.positions, product.positions);
             if (log_rank == 0)
-                std::cout << "Endpoint assignment: product mapped onto the "
-                             "reactant frame ("
-                          << n_permuted << "/" << assign.permutation.size()
-                          << " atoms re-indexed, Hausdorff distance "
-                          << assign.hausdorff << " A)\n";
+                std::cout << "Endpoint alignment: product rigidly aligned "
+                             "onto the reactant frame (rotation + "
+                             "translation, identity atom correspondence)\n";
         }
     }
 
