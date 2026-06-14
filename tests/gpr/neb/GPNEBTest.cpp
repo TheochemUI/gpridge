@@ -2343,29 +2343,55 @@ TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidVariance)
     EXPECT_DOUBLE_EQ(pooled_variance, 0.25);
 }
 
-TEST(OCINEBControllerTest, HandoffBurstRequiresStableClimbingImage)
+TEST(OCINEBControllerTest, HandoffRequiresGpPosteriorConfidence)
 {
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
-    cfg.trigger_force = 0.5;
-    cfg.trigger_factor = 3.0;
-    cfg.ci_stability_count = 1;
 
     gpr::neb::OCINEBController controller(cfg);
-    controller.initBaseline(10.0);
     controller.updateStability(4);
-    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
+    // The GP posterior decides the handover: until the GP is confident the
+    // climbing image is the band maximum, the dimer does not fire even with
+    // the band force well above the tolerance.
+    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16,
+                                          /*ci_posterior_confident=*/false));
+    EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16,
+                                         /*ci_posterior_confident=*/true));
+    // An already-converged climbing image (force below tolerance) never
+    // hands over, confident or not.
+    EXPECT_FALSE(controller.shouldTrigger(0.01, true, 4, 16,
+                                          /*ci_posterior_confident=*/true));
+}
 
-    // eOn fires only once the climbing image has been stable for strictly
-    // more outer iterations than ci_stability_count (NEBOcinebController
-    // gates on ciStabilityCounter <= ci_stability_count). With a count of
-    // 1 the trigger waits for the second consecutive stable outer.
-    controller.updateStability(4);
-    EXPECT_FALSE(controller.shouldTrigger(4.0, true, 4, 16));
+TEST(OCINEBControllerTest, CiPosteriorConfidenceIsBandMaximumDominance)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);  // 5 images, interior 1..3
 
-    controller.updateStability(4);
-    EXPECT_TRUE(controller.shouldTrigger(4.0, true, 4, 16));
+    // Image 2 is the energy maximum. With near-equal neighbours and finite
+    // posterior variance the maximum is not yet dominant, so the GP is not
+    // confident (mirrors a climbing image that can still hop between
+    // near-degenerate maxima on any surface).
+    path.image(1).energy = 1.0;
+    path.image(2).energy = 1.05;
+    path.image(3).energy = 0.9;
+    path.image(1).posterior_variance = 0.04;
+    path.image(2).posterior_variance = 0.04;
+    path.image(3).posterior_variance = 0.04;
+    EXPECT_FALSE(gpr::neb::detail::ciPosteriorConfident(path, 2,
+                                                        /*kappa=*/1.0));
+
+    // Once the band is well sampled (small variance) and image 2 clearly
+    // leads, its posterior lower bound exceeds every neighbour's upper
+    // bound and the GP is confident.
+    path.image(1).posterior_variance = 1e-6;
+    path.image(2).posterior_variance = 1e-6;
+    path.image(3).posterior_variance = 1e-6;
+    EXPECT_TRUE(gpr::neb::detail::ciPosteriorConfident(path, 2,
+                                                       /*kappa=*/1.0));
 }
 
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
@@ -2470,45 +2496,39 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
-    cfg.trigger_force = 0.0;
-    cfg.ci_stability_count = 5;
 
-    const double retry_threshold = std::sqrt(0.105088 * cfg.force_tolerance);
-
-    // ciStabilityCounter exceeds ci_stability_count (eOn fires only for
-    // counter > count), so the trap/backoff logic, not the stability gate,
-    // decides these cases.
+    // A detected trap that is not backed off fires regardless of the GP
+    // confidence: the surrogate has stalled at a fixed point above
+    // tolerance and cannot drive the climbing image further.
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/6,
-        retry_threshold, /*trap_detected=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/false,
+        /*current_threshold=*/0.0, /*trap_detected=*/true,
         /*trap_backoff_active=*/false));
 
+    // Backed off without a fresh posterior update, and not yet confident:
+    // the retry is suppressed.
     EXPECT_FALSE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/6,
-        retry_threshold, /*trap_detected=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/false,
+        /*current_threshold=*/0.0, /*trap_detected=*/true,
         /*trap_backoff_active=*/true));
 
+    // Backed off but the trap surface was re-fit: the retry fires.
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/5,
-        retry_threshold, /*trap_detected=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/false,
+        /*current_threshold=*/0.0, /*trap_detected=*/true,
         /*trap_backoff_active=*/true,
         /*trap_surface_updated=*/true));
 
+    // No trap, but the GP is confident the climbing image is the band
+    // maximum: the dimer hands over.
     EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
         cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/0,
-        retry_threshold, /*trap_detected=*/true,
-        /*trap_backoff_active=*/true,
-        /*trap_surface_updated=*/true));
-
-    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
-        cfg, /*convForce=*/0.073, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ciStabilityCounter=*/6,
-        retry_threshold, /*trap_detected=*/true,
-        /*trap_backoff_active=*/true));
+        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
+        /*current_threshold=*/0.0, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
@@ -2516,34 +2536,29 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
-    cfg.trigger_factor = 0.31;
-    // eOn fires for stability counter strictly greater than the count; a
-    // count of 1 makes the trigger fire on the second consecutive stable
-    // outer (counter 2).
-    cfg.ci_stability_count = 1;
     gpr::neb::OCINEBController controller(cfg);
 
+    // Before the handover baseline is established the controller always
+    // spends the oracle on the climbing image.
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/1.0, /*ci_active=*/true, /*climbingImage=*/3,
-        /*numImages=*/10, /*outerIter=*/0));
+        /*numImages=*/10, /*outerIter=*/0, /*ci_posterior_confident=*/false));
 
     controller.initBaseline(1.0);
+    // Baseline set, GP not yet confident, no trap: no handover oracle.
     EXPECT_FALSE(controller.wantsCurrentCiOracle(
         /*convForce=*/0.50, /*ci_active=*/true, /*climbingImage=*/3,
-        /*numImages=*/10, /*outerIter=*/1));
+        /*numImages=*/10, /*outerIter=*/1, /*ci_posterior_confident=*/false));
+    // GP confident the climbing image is the band maximum: handover.
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/0.20, /*ci_active=*/true, /*climbingImage=*/3,
-        /*numImages=*/10, /*outerIter=*/2));
+        /*numImages=*/10, /*outerIter=*/2, /*ci_posterior_confident=*/true));
 
-    const long stability_after_first_outer2 = controller.stabilityCount();
-    EXPECT_TRUE(controller.wantsCurrentCiOracle(
-        /*convForce=*/0.20, /*ci_active=*/true, /*climbingImage=*/3,
-        /*numImages=*/10, /*outerIter=*/2));
-    EXPECT_EQ(controller.stabilityCount(), stability_after_first_outer2);
-
+    // A fresh climbing image resets the per-image adaptive state, so the
+    // controller again wants the oracle before its baseline is set.
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/4.0, /*ci_active=*/true, /*climbingImage=*/4,
-        /*numImages=*/10, /*outerIter=*/3));
+        /*numImages=*/10, /*outerIter=*/3, /*ci_posterior_confident=*/false));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksTrapPosteriorUpdate)
@@ -2551,22 +2566,22 @@ TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksTrapPosteriorUpdate)
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
-    cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 1;
     gpr::neb::OCINEBController controller(cfg);
 
     controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
     controller.initBaseline(10.0);
     controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/1);
 
+    // High force, GP not confident, no posterior-updated trap: no handover.
     EXPECT_FALSE(controller.wantsCurrentCiOracle(
         /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
-        /*numImages=*/18, /*outerIter=*/2));
+        /*numImages=*/18, /*outerIter=*/2, /*ci_posterior_confident=*/false));
 
+    // A posterior-updated trap retries even while the GP is unconfident.
     controller.recordMmfPosteriorUpdate();
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
-        /*numImages=*/18, /*outerIter=*/3));
+        /*numImages=*/18, /*outerIter=*/3, /*ci_posterior_confident=*/false));
 }
 
 TEST(OCINEBControllerTest,
@@ -2575,8 +2590,6 @@ TEST(OCINEBControllerTest,
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
-    cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 5;
     gpr::neb::OCINEBController controller(cfg);
 
     controller.initBaseline(10.0);
@@ -2584,7 +2597,7 @@ TEST(OCINEBControllerTest,
 
     EXPECT_TRUE(controller.wantsCurrentCiOracle(
         /*convForce=*/8.0, /*ci_active=*/true, /*climbingImage=*/7,
-        /*numImages=*/18, /*outerIter=*/0));
+        /*numImages=*/18, /*outerIter=*/0, /*ci_posterior_confident=*/false));
 }
 
 TEST(OCINEBControllerTest, AdaptiveThresholdStateIsPerClimbingImage)
@@ -2593,9 +2606,10 @@ TEST(OCINEBControllerTest, AdaptiveThresholdStateIsPerClimbingImage)
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
     cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 0;
     gpr::neb::OCINEBController controller(cfg);
 
+    // Each climbing image carries its own adaptive handover baseline; the
+    // controller persists and restores it as the climbing image changes.
     controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
     controller.initBaseline(1.0);
     EXPECT_DOUBLE_EQ(controller.threshold(), 0.31);
@@ -2606,49 +2620,6 @@ TEST(OCINEBControllerTest, AdaptiveThresholdStateIsPerClimbingImage)
 
     controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/2);
     EXPECT_DOUBLE_EQ(controller.threshold(), 0.31);
-    // eOn fires for stability counter strictly greater than the count
-    // (here 0), so the climbing image must persist one more outer before
-    // the trigger fires; the per-image threshold (0.31) is unchanged.
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/3);
-    EXPECT_DOUBLE_EQ(controller.threshold(), 0.31);
-    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/0.2,
-                                         /*ci_active=*/true,
-                                         /*climbingImage=*/7,
-                                         /*numImages=*/18));
-}
-
-TEST(OCINEBControllerTest, AdaptiveStabilityStateIsPerClimbingImage)
-{
-    gpr::neb::OCINEBConfig cfg;
-    cfg.use_mmf = true;
-    cfg.force_tolerance = 0.05;
-    cfg.trigger_factor = 0.31;
-    // eOn fires for stability counter strictly greater than the count.
-    cfg.ci_stability_count = 1;
-    gpr::neb::OCINEBController controller(cfg);
-
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
-    controller.initBaseline(4.0);
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/1);
-    EXPECT_EQ(controller.stabilityCount(), 1);
-
-    controller.updateStabilityForOuter(/*climbingImage=*/3, /*outerIter=*/2);
-    controller.initBaseline(9.0);
-    EXPECT_EQ(controller.stabilityCount(), 0);
-
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/3);
-    EXPECT_EQ(controller.stabilityCount(), 1);
-    EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/1.0,
-                                          /*ci_active=*/true,
-                                          /*climbingImage=*/7,
-                                          /*numImages=*/18));
-
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/4);
-    EXPECT_EQ(controller.stabilityCount(), 2);
-    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/1.0,
-                                         /*ci_active=*/true,
-                                         /*climbingImage=*/7,
-                                         /*numImages=*/18));
 }
 
 TEST(OCINEBControllerTest, PendingHandoffBaselineTracksLowerForce)
@@ -2657,7 +2628,6 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineTracksLowerForce)
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.05;
     cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 0;
     gpr::neb::OCINEBController controller(cfg);
 
     controller.recordMmfHandoffForce(65.17);
@@ -2668,40 +2638,8 @@ TEST(OCINEBControllerTest, PendingHandoffBaselineTracksLowerForce)
     EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/7.8412,
                                           /*ci_active=*/true,
                                           /*climbingImage=*/7,
-                                          /*numImages=*/18));
-}
-
-TEST(OCINEBControllerTest, StableHandoffBaselineStopsMoving)
-{
-    gpr::neb::OCINEBConfig cfg;
-    cfg.use_mmf = true;
-    cfg.force_tolerance = 0.05;
-    cfg.trigger_factor = 0.31;
-    cfg.ci_stability_count = 2;
-    gpr::neb::OCINEBController controller(cfg);
-
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/0);
-    controller.recordMmfHandoffForce(65.17);
-
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/1);
-    controller.recordMmfHandoffForce(7.8412);
-    EXPECT_NEAR(controller.threshold(), 2.430772, 1e-12);
-
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/2);
-    controller.recordMmfHandoffForce(2.5);
-    EXPECT_NEAR(controller.threshold(), 2.430772, 1e-12);
-    EXPECT_FALSE(controller.shouldTrigger(/*convForce=*/2.5,
-                                          /*ci_active=*/true,
-                                          /*climbingImage=*/7,
-                                          /*numImages=*/18));
-
-    controller.updateStabilityForOuter(/*climbingImage=*/7, /*outerIter=*/3);
-    controller.recordMmfHandoffForce(2.4);
-    EXPECT_NEAR(controller.threshold(), 2.430772, 1e-12);
-    EXPECT_TRUE(controller.shouldTrigger(/*convForce=*/2.4,
-                                         /*ci_active=*/true,
-                                         /*climbingImage=*/7,
-                                         /*numImages=*/18));
+                                          /*numImages=*/18,
+                                          /*ci_posterior_confident=*/false));
 }
 
 TEST(OCINEBControllerTest, DefaultMmfBudgetMatchesOciNebInternalConstant)

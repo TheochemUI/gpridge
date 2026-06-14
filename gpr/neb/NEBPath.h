@@ -18,6 +18,7 @@
 #define GPR_NEB_NEBPATH_H_
 
 #include <Eigen/Dense>
+#include <limits>
 #include <vector>
 
 #include "../../backend/Macros.h"
@@ -36,6 +37,12 @@ struct Image {
     bool is_endpoint = false;    // true for initial/final (fixed)
     bool is_climbing = false;    // true for climbing image
     bool evaluated = false;      // true if energy/gradient computed
+    // GP posterior-mean energy variance at this image's current geometry,
+    // refreshed by the GP-OIE outer loop. Compared against
+    // NEBPath::posteriorVarianceThreshold() to decide when the GP is
+    // confident enough about an image (e.g. the climbing image) for the
+    // dimer handover, replacing iteration-count heuristics.
+    double posterior_variance = std::numeric_limits<double>::infinity();
 };
 
 /**
@@ -218,9 +225,30 @@ public:
      */
     double reparametrizeByArcLength();
 
+    /**
+     * @brief Set the signal-scaled posterior-variance confidence threshold.
+     *
+     * The GP-OIE outer loop sets this each iteration to
+     * ~unc_convergence * magnSigma2(now)~ (a scale-free fraction of the
+     * GP signal variance). Image posterior variances below it mark the GP
+     * as confident about that image's energy at its current geometry.
+     */
+    void setPosteriorVarianceThreshold(double threshold)
+    {
+        posterior_variance_threshold_ = threshold;
+    }
+
+    /// Current signal-scaled posterior-variance confidence threshold.
+    [[nodiscard]] double posteriorVarianceThreshold() const
+    {
+        return posterior_variance_threshold_;
+    }
+
 private:
     std::vector<Image> images_;
     std::vector<Eigen::VectorXd> neb_forces_;
+    double posterior_variance_threshold_ =
+        std::numeric_limits<double>::infinity();
     double spring_constant_;     // k_max for the energy-weighted spring
     double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
                                          // to 0.1 * spring_constant_
