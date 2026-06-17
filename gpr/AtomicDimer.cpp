@@ -231,6 +231,7 @@ void AtomicDimer::clear()
     num_bigiter_initloc = 0;
 
     curvature_final = 0.;
+    latest_mode_curvature_ = 0.;
     final_converged_ = false;
     totalIterations = 0;
 
@@ -1105,6 +1106,7 @@ double AtomicDimer::performRotationAndTranslationWithGPR(
     writeHDF5(middle_point, "outer_loop", outer_iter_idx);
 #endif
 
+    if (std::isfinite(curvature)) latest_mode_curvature_ = curvature;
     return curvature;
 }
 
@@ -1854,12 +1856,11 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
     // d_loc carries no convergence information and overfits the gradient rows
     // (admitting down to the bare information floor diverges). Shrink the
     // stencil toward d_loc, clamped not below the GP information limit. Before
-    // the first curvature estimate (curvature_final == 0, e.g. isolated unit
-    // tests) the localization scale is undefined and the geometric stencil
-    // stands.
+    // Without a finite curvature estimate, the localization scale is
+    // undefined and the geometric stencil stands.
     double eff = threshold;
     const double tol = stop_citeria_dimer.force;
-    const double curv = std::abs(curvature_final);
+    const double curv = std::abs(latest_mode_curvature_);
     if (std::isfinite(tol) && tol > 0.0 && std::isfinite(curv) && curv > 0.0) {
         const double d_loc = tol / curv;
         if (std::isfinite(d_loc) && d_loc > 0.0) eff = std::min(eff, d_loc);
@@ -2647,6 +2648,7 @@ void AtomicDimer::execute(pot::PotentialWrapper& general_potential)
         return;
     }
     final_converged_ = false;
+    latest_mode_curvature_ = 0.0;
     phase_history_.clear();
     dedup_rejected_observations_ = 0;
     consecutive_degenerate_probes_ = 0;

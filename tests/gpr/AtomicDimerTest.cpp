@@ -542,6 +542,11 @@ void AtomicDimerTest::appendConvergenceCertificateObservationForTest(
     dimer.appendConvergenceCertificateObservation(observed_data);
 }
 
+double AtomicDimerTest::effectiveEmdDedupThresholdForTest() const
+{
+    return dimer.effectiveEmdDedupThreshold();
+}
+
 gpr::Index_t AtomicDimerTest::consecutiveDegenerateProbesForTest() const
 {
     return dimer.consecutive_degenerate_probes_;
@@ -1238,6 +1243,64 @@ TEST_F(AtomicDimerTest, SelfOwnedGpTakesStencilLengthscaleFloor)
     initializeDimerForFirstStepTrustTest(dimer);
     ASSERT_NE(dimer.getGPRModel(), nullptr);
     EXPECT_DOUBLE_EQ(dimer.getGPRModel()->getLengthscaleFloor(), 0.02);
+}
+
+TEST_F(AtomicDimerTest, HssvdDedupThresholdUsesLivePhaseCurvature)
+{
+    gpr::Coord reference(1, 9);
+    reference << 0.0, 0.0, 0.0, 1.15, 0.08, 0.05, 0.12, 1.06, 0.22;
+    initializeTriatomicDimerForHssvdTest(dimer, reference);
+    setDimerForceToleranceForTest(0.01);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    const std::array<std::array<double, 9>, 7> displacements = {{
+        {0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0},
+        {-0.04, 0.01, 0.0, 0.04, -0.01, 0.0, 0.0, 0.0, 0.0},
+        {0.03, -0.02, 0.01, -0.02, 0.01, -0.01, -0.01, 0.01, 0.0},
+        {0.0, 0.03, -0.02, 0.01, -0.02, 0.0, -0.01, -0.01, 0.02},
+        {-0.02, 0.0, 0.03, 0.01, 0.02, -0.02, 0.01, -0.02, -0.01},
+        {0.01, -0.03, 0.02, 0.0, 0.01, 0.01, -0.01, 0.02, -0.03},
+        {-0.03, 0.02, -0.01, 0.02, -0.01, 0.03, 0.01, -0.01, -0.02},
+    }};
+    for (const auto& raw: displacements) {
+        Eigen::VectorXd displacement(reference.cols());
+        for (Eigen::Index i = 0; i < reference.cols(); ++i)
+            displacement(i) = raw[static_cast<std::size_t>(i)];
+        appendTriatomicQuadraticObservation(observed_data, reference,
+                                            displacement);
+    }
+
+    dimer.getGPRModel()->setHssvdBackend(true);
+    dimer.getGPRModel()->setDisableOutputNormalization(true);
+    setObservedDataAndFitGPR(observed_data);
+    ASSERT_DOUBLE_EQ(effectiveEmdDedupThresholdForTest(), 0.02);
+
+    gpr::Coord orient(1, reference.cols());
+    orient.setZero();
+    orient(0, 3) = 1.0;
+    orient(0, 6) = -1.0;
+    orient /= orient.norm();
+
+    gpr::Observation middle_point;
+    middle_point.R = reference;
+    gpr::Coord R_latest_conv;
+    gpr::Coord R_previous;
+    gpr::Coord orient_latest_conv;
+    gpr::Coord orient_previous;
+    gpr::Coord R_new;
+    gpr::Index_t num_esmax = 0;
+    gpr::Index_t num_es1 = 0;
+    const double curvature = performRotationAndTranslationWithGPR(
+        0.0, middle_point, orient, R_latest_conv, R_previous,
+        orient_latest_conv, orient_previous, R_new, num_esmax, num_es1, 0);
+
+    ASSERT_TRUE(std::isfinite(curvature));
+    ASSERT_GT(std::abs(curvature), 0.0);
+    const double expected = std::min(0.02, 0.01 / std::abs(curvature));
+    ASSERT_LT(expected, 0.02);
+    EXPECT_NEAR(effectiveEmdDedupThresholdForTest(), expected,
+                std::max(1e-12, expected * 1e-12));
 }
 
 TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
