@@ -1028,6 +1028,7 @@ private:
     /// carry no saddle-curvature information at the prevailing noise
     /// level, so admitting them only degrades conditioning).
     [[nodiscard]] double effectiveEmdDedupThreshold() const;
+    [[nodiscard]] double initialRotationStopCriterion() const;
     gpr::Index_t dedup_rejected_observations_ = 0;
     // Consecutive EMD-degenerate (deduped) burst probes. Reset to zero
     // whenever a probe contributes a distinct row. When it reaches

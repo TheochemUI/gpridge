@@ -1846,18 +1846,15 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
         return threshold;
     }
     // Under the HS-SVD stable basis conditioning is handled directly
-    // (cond(Psi)=1), so the stencil's role narrows to controlling how finely
-    // the saddle is resolved. The binding scale is the saddle-localization
-    // length d_loc = tolerance / |mode curvature|: the minimum-mode force
-    // changes by ~tolerance over d_loc, so spacing coarser than d_loc cannot
-    // sample the sub-tolerance force zero crossing (the terminal-regime stall,
-    // gpr_optim-u0jw -- every converging step coalesces into one
-    // representative inside the 2*dimer_sep ball), while spacing finer than
-    // d_loc carries no convergence information and overfits the gradient rows
-    // (admitting down to the bare information floor diverges). Shrink the
-    // stencil toward d_loc, clamped not below the GP information limit. Before
-    // Without a finite curvature estimate, the localization scale is
-    // undefined and the geometric stencil stands.
+    // (cond(Psi)=1), so the stencil controls how finely the saddle is
+    // resolved. The binding scale is the saddle-localization length
+    // d_loc = tolerance / |mode curvature|: the minimum-mode force changes
+    // by the convergence tolerance over d_loc, so spacing coarser than d_loc
+    // cannot sample the sub-tolerance force-zero crossing, while spacing
+    // finer than d_loc carries no convergence information and overfits the
+    // gradient rows. The stencil shrinks toward d_loc, clamped not below the
+    // GP information limit. Without a finite curvature estimate, the
+    // localization scale is undefined and the geometric stencil stands.
     double eff = threshold;
     const double tol = stop_citeria_dimer.force;
     const double curv = std::abs(latest_mode_curvature_);
@@ -1867,6 +1864,12 @@ double AtomicDimer::effectiveEmdDedupThreshold() const
     }
     if (d_min > 0.0) eff = std::max(eff, d_min);
     return eff;
+}
+
+double AtomicDimer::initialRotationStopCriterion() const
+{
+    const double criterion = stop_citeria_dimer.angle_rotation;
+    return (criterion > 0.0 && std::isfinite(criterion)) ? criterion : 0.0;
 }
 
 bool AtomicDimer::shouldSkipOracleByImspeAdmission(const gpr::Coord& R_query)
@@ -2313,10 +2316,7 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
     gpr::Coord orient_old;
     gpr::LBFGSInfo rot_info;  // Information on rotation
     gpr::Observation approx_obs;
-    double stop_citeria_gpr_init;
-
-    stop_citeria_gpr_init =
-        std::min(0.01, stop_citeria_dimer.angle_rotation * 0.1);
+    const double stop_citeria_gpr_init = initialRotationStopCriterion();
 
 #ifdef WITH_HDF5
     // Rank-gate the H5 trace: only rank 0 writes; other ranks keep `file`
@@ -2351,12 +2351,11 @@ void AtomicDimer::performInitialRotations(gpr::Observation& middle_point,
             break;
         }
 
-        // Every outer iter pays a full SCG re-fit + per-call Laplace /
-        // SVGD / BMA fit. The per-call fit cost is bounded by the
-        // distributed collectives (Commits C, D in the cache-free
-        // redesign); the wall-time win for non-MAP modes comes from
-        // variance-gated acquisition skipping accurate force evaluations,
-        // not from skipping per-iter hyperparameter optimisation.
+        // Every outer iteration may pay for a full hyperparameter refit and
+        // per-call posterior update. The wall-time win for non-MAP modes
+        // comes from variance-gated acquisition skipping accurate force
+        // evaluations, while unchanged observations reuse the current
+        // optimized state.
         if (!hasOptimizedCurrentObservedData()) {
             gpr_model->setHyperparameters(all_obs, atoms_config);
             if (!refreshGPRModelFixedThetaIfObjectiveStationary())
