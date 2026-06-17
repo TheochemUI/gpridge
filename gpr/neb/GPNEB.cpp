@@ -634,10 +634,12 @@ double oieGpInnerTolerance(const GPNEBConfig& config,
 }
 
 double oieGpRelaxationForce(const GPNEBConfig& config, bool ci_active,
-                            double chain_force, double ci_force)
+                            double chain_force, double ci_force,
+                            bool ci_saddle_energy_certified)
 {
     if (ci_active && config.climbing_image_converged_only &&
-        std::isfinite(ci_force) && ci_force >= 0.0) {
+        ci_saddle_energy_certified && std::isfinite(ci_force) &&
+        ci_force >= 0.0) {
         return ci_force;
     }
     return chain_force;
@@ -2409,13 +2411,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::numeric_limits<double>::infinity();
                 const int ci_inner_idx =
                     detail::selectOieClimbingImageIndex(ci_active, path);
+                const bool ci_saddle_energy_certified =
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              ci_inner_idx);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const double force_i = path.nebForce(i).norm();
                     max_inner = std::max(max_inner, force_i);
                     if (i == ci_inner_idx) ci_inner = force_i;
                 }
                 relaxation_inner = detail::oieGpRelaxationForce(
-                    config, ci_active, max_inner, ci_inner);
+                    config, ci_active, max_inner, ci_inner,
+                    ci_saddle_energy_certified);
                 return true;
             };
             auto refreshAllGpPath = [&]() {
