@@ -86,6 +86,7 @@ public:
     void optimizeGPRModelForTest();
     gpr::Index_t gpOptimizeCallsForTest() const;
     void appendPhaseRecordForTest(double curvature);
+    void assignFinalResultsForTest(const gpr::Observation& middle_point);
     void clearDimerForTest();
 
     atmd::AtomicDimer dimer;
