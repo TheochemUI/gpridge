@@ -108,6 +108,11 @@ public:
     [[nodiscard]] inline Eigen::VectorXd getFinalForceAtMidPoint() const;
 
     /**
+     * @brief Return final force in the configured convergence norm.
+     */
+    [[nodiscard]] inline double getFinalForceNormForConvergence() const;
+
+    /**
      * @brief Return final coordinates of the middle point.
      */
     [[nodiscard]] inline Eigen::VectorXd getFinalCoordOfMidPoint() const;
@@ -908,6 +913,11 @@ public:
     [[nodiscard]] bool getEvaluateImage1EachPhase() const noexcept
     {
         return evaluate_image1_each_phase_;
+    }
+    void setConvergenceForceNorm(int norm_type) noexcept
+    {
+        convergence_force_norm =
+            static_cast<ConvergenceNormType>(norm_type);
     }
 
     void setProfilePhaseTiming(bool enabled) noexcept

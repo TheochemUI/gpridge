@@ -170,6 +170,90 @@ def test_generated_baker_variants_materialize_oie_and_oci_namespaces():
     )
 
 
+def test_generated_hermes_systems_default_to_dimension_stable_force_norm():
+    history = _load_benchmark_history()
+    cfg = {
+        "systems": {},
+        "generated_hermes_systems": {
+            "spin_counts": {"singlet": 1, "doublet": 1},
+            "restrict_systems": True,
+        },
+    }
+
+    generated = history.materialize_generated_hermes_systems(cfg)
+
+    assert generated == ["hermes_singlet_000", "hermes_doublet_000"]
+    assert cfg["restrict_systems"] == generated
+    for system in generated:
+        assert cfg["systems"][system]["convergence_force_norm"] == "max_force_on_atom"
+
+
+def test_dimer_force_norm_override_reaches_run_command(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    repo = tmp_path / "repo"
+    build = repo / "build"
+    build.mkdir(parents=True)
+    binary = build / "gprd"
+    binary.write_text("#!/usr/bin/env bash\nexit 0\n")
+    binary.chmod(0o755)
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"""
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+paths:
+  repo: "{repo}"
+  build_dir: "build"
+  results: "{tmp_path / "results"}"
+  pixi_env: scalapack
+ranks: [1]
+trials: 1
+restrict_configs: [map_scg]
+restrict_systems: [hermes_doublet_018]
+systems:
+  hermes_doublet_018:
+    kind: dimer
+    pos: pos.con
+    orient: direction.dat
+    config_bin: params.bin
+    potential: metatomic
+    model: model.pt
+    convergence_force_norm: max_force_on_atom
+resources:
+  default_runtime: 90
+  default_mem_mb: 120000
+"""
+    )
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "--configfile",
+            str(config),
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/elja",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "--convergence-force-norm max_force_on_atom" in output
+
+
 def test_suite_slots_distinguish_dimer_and_neb_jobs():
     history = _load_benchmark_history()
     cfg = {

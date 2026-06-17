@@ -102,6 +102,7 @@ def materialize_generated_hermes_systems(cfg: MutableMapping[str, Any]) -> list[
     systems = cfg.setdefault("systems", {})
     model = spec.get("model", "bench_data/petmad/pet-mad-s-v1.5.0.pt")
     potential = spec.get("potential", "metatomic")
+    convergence_force_norm = spec.get("convergence_force_norm", "max_force_on_atom")
     spin_counts = spec.get("spin_counts", {})
     generated: list[str] = []
 
@@ -117,6 +118,7 @@ def materialize_generated_hermes_systems(cfg: MutableMapping[str, Any]) -> list[
                 "config_bin": f"../hermes_dimer_fixtures/{spin}/{idx}/params.bin",
                 "potential": potential,
                 "model": model,
+                "convergence_force_norm": convergence_force_norm,
             }
             generated.append(sysname)
 
