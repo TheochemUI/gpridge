@@ -522,6 +522,11 @@ void AtomicDimerTest::setDimerForceToleranceForTest(double force)
     dimer.stop_citeria_dimer.force = force;
 }
 
+double AtomicDimerTest::initialRotationStopCriterionForTest() const
+{
+    return dimer.initialRotationStopCriterion();
+}
+
 bool AtomicDimerTest::shouldAbortDegenerateProbeBurst(
     gpr::Index_t consecutive_probes, double alignment_abort_tol)
 {
@@ -693,6 +698,49 @@ TEST_F(AtomicDimerTest, InitializeDropsPhaseHistory)
     initializeDimerForStartPathTest(dimer, 0, middle_point, orient);
 
     EXPECT_TRUE(dimer.getPhaseHistory().empty());
+}
+
+TEST_F(AtomicDimerTest, InitialRotationToleranceUsesConfiguredCriterion)
+{
+    gpr::InputParameters params;
+    params.initrot_nogp.value = 1;
+    params.num_iter_initrot.value = 0;
+
+    gpr::AtomsConfiguration config;
+    config.positions.resize(1, 6);
+    config.positions << 0.0, 0.0, 0.0, 0.0, 0.0, 3.0;
+    config.is_frozen.resize(1, 2);
+    config.is_frozen.setConstant(MOVING_ATOM);
+    config.id.resize(1, 2);
+    config.id << 0, 1;
+    config.type.resize(1, 2);
+    config.type.setZero();
+    config.atomicNrs.resize(1, 2);
+    config.atomicNrs.setConstant(1);
+    config.pairtype.resize(1, 1);
+    config.pairtype(0, 0) = 0;
+    config.n_pt = 1;
+    config.atoms_mov.resize(2);
+    config.atoms_mov.type.resize(1, 2);
+    config.atoms_mov.type.setZero();
+    gpr::coord::set(config.atoms_mov.positions, 0, 0, {0.0, 0.0, 0.0});
+    gpr::coord::set(config.atoms_mov.positions, 0, 1, {0.0, 0.0, 3.0});
+    const double configured_initial_rotation =
+        std::acos(-1.0) / static_cast<double>(config.positions.cols());
+    params.T_anglerot_init.value = configured_initial_rotation;
+
+    gpr::Observation init_obs;
+    gpr::Observation init_mid;
+    init_mid.R = config.positions;
+    gpr::Coord orient(1, 6);
+    orient.setZero();
+    orient(0, 2) = -1.0;
+    orient(0, 5) = 1.0;
+    orient /= orient.norm();
+    dimer.initialize(params, init_obs, init_mid, orient, config);
+
+    EXPECT_DOUBLE_EQ(initialRotationStopCriterionForTest(),
+                     configured_initial_rotation);
 }
 
 TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
