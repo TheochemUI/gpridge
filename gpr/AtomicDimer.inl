@@ -162,6 +162,7 @@ inline void AtomicDimer::assignFinalResults(
     middle_point_final.E = middle_point.E;
     middle_point_final.G = middle_point.G;
     curvature_final = eigen_data.first;
+    latest_mode_curvature_ = eigen_data.first;
     orient_final = eigen_data.second;
 }
 

@@ -79,6 +79,7 @@ public:
         const gpr::Observation& observed_data);
     void appendConvergenceCertificateObservationForTest(
         const gpr::Observation& observed_data);
+    double effectiveEmdDedupThresholdForTest() const;
     gpr::Index_t consecutiveDegenerateProbesForTest() const;
     void setObservedDataForOptimizationTest(
         const gpr::Observation& observed_data);
