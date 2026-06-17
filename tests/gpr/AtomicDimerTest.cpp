@@ -579,6 +579,12 @@ void AtomicDimerTest::appendPhaseRecordForTest(double curvature)
     dimer.phase_history_.push_back(record);
 }
 
+void AtomicDimerTest::assignFinalResultsForTest(
+    const gpr::Observation& middle_point)
+{
+    dimer.assignFinalResults(middle_point, {0.0, gpr::Coord{}});
+}
+
 void AtomicDimerTest::clearDimerForTest()
 {
     dimer.clear();
@@ -683,6 +689,30 @@ TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(3, 0.0));
     EXPECT_FALSE(shouldAbortDegenerateProbeBurst(2, 0.8));
     EXPECT_TRUE(shouldAbortDegenerateProbeBurst(3, 0.8));
+}
+
+TEST_F(AtomicDimerTest, FinalForceNormUsesConfiguredConvergenceNorm)
+{
+    gpr::Observation middle_point;
+    middle_point.R.resize(1, 6);
+    middle_point.R.setZero();
+    middle_point.E.resize(1, 1);
+    middle_point.E.setZero();
+    middle_point.G.resize(1, 6);
+    middle_point.G << 3.0, 4.0, 0.0, 0.0, 0.0, 12.0;
+    assignFinalResultsForTest(middle_point);
+
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::L2_NORM));
+    EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 13.0);
+
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::LINF_NORM));
+    EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 12.0);
+
+    dimer.setConvergenceForceNorm(
+        static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM));
+    EXPECT_DOUBLE_EQ(dimer.getFinalForceNormForConvergence(), 12.0);
 }
 
 TEST_F(AtomicDimerTest, OptimizeGuardSkipsUnchangedObservedData)

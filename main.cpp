@@ -9,6 +9,7 @@
 #include <iostream>
 #include <map>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 
@@ -390,6 +391,7 @@ struct CliArgs {
     bool profile_gradient_split =
         false;  // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
+    std::string convergence_force_norm;  // --convergence-force-norm <norm>
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -538,6 +540,12 @@ CliArgs parseCli(int argc, char** argv)
                             std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0)
                                ? 0
                                : 1;
+                   }));
+    parser.add(Option("--convergence-force-norm")
+                   .argName("NORM")
+                   .help("convergence-force-norm l2|linf|max_force_on_atom")
+                   .handler([&](std::string_view value) {
+                       args.convergence_force_norm = value.data();
                    }));
 
     parser.add(Option("--gp-hssvd")
@@ -702,6 +710,18 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
     return gpr::HyperparameterObjectiveMode::NLML;
 }
 
+int parseConvergenceForceNorm(const std::string& norm)
+{
+    if (norm.empty() || norm == "l2" || norm == "l2_norm" ||
+        norm == "l2Norm")
+        return static_cast<int>(ConvergenceNormType::L2_NORM);
+    if (norm == "linf" || norm == "linf_norm" || norm == "linfNorm")
+        return static_cast<int>(ConvergenceNormType::LINF_NORM);
+    if (norm == "max_force_on_atom" || norm == "maxForceOnAtom")
+        return static_cast<int>(ConvergenceNormType::MAX_FORCE_ON_ATOM);
+    throw std::invalid_argument("unknown convergence force norm: " + norm);
+}
+
 void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
     auto* gp = dimer.getGPRModel();
@@ -769,6 +789,15 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 
 void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
+    if (!cli.convergence_force_norm.empty()) {
+        try {
+            dimer.setConvergenceForceNorm(
+                parseConvergenceForceNorm(cli.convergence_force_norm));
+        } catch (const std::invalid_argument& err) {
+            std::cerr << "Error: " << err.what() << "\n";
+            std::exit(2);
+        }
+    }
     if (cli.variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(cli.variance_accept_tau);
     }
@@ -938,12 +967,10 @@ int main(int argc, char** argv)
 
     const int exit_code = atmd::convergenceExitCode(atomic_dimer);
     if (exit_code != EXIT_SUCCESS && shouldReportProcessStatus()) {
-        const double final_max_force =
-            atomic_dimer.getFinalForceAtMidPoint().cwiseAbs().maxCoeff();
         std::cerr << "Error: dimer search did not converge after "
                   << atomic_dimer.getIterations()
-                  << " relaxation phases; final max force = "
-                  << final_max_force << '\n';
+                  << " relaxation phases; final convergence force = "
+                  << atomic_dimer.getFinalForceNormForConvergence() << '\n';
     }
 
 #ifdef GPR_LINALG_SCALAPACK

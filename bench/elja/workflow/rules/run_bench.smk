@@ -61,6 +61,8 @@ def _sys_args(wc):
             "--potential", s["potential"],
             "--model",     f"{repo}/{s['model']}",
         ]
+        if "convergence_force_norm" in s:
+            parts.extend(["--convergence-force-norm", str(s["convergence_force_norm"])])
     elif kind == "neb":
         parts = [
             "--reactant",        f"{repo}/{s['reactant']}",
