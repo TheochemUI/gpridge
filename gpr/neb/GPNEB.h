@@ -605,7 +605,8 @@ void refreshOieClimbingImageMarker(
 [[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config,
                                           bool ci_active,
                                           double chain_force,
-                                          double ci_force);
+                                          double ci_force,
+                                          bool ci_saddle_energy_certified);
 
 [[nodiscard]] bool clipImageToOuterTrust(Eigen::VectorXd& positions,
                                          const gpr::Observation& training_obs,
