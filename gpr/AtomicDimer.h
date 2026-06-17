@@ -585,6 +585,7 @@ private:
     double curvature_final;
     gpr::Coord orient_final;
     bool final_converged_ = false;
+    double latest_mode_curvature_ = 0.0;
 
     /**
      * @brief Number of initial observations for counting new evaluations.
