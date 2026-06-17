@@ -1629,21 +1629,28 @@ TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image_converged_only = true;
+    const double ci_force = std::nextafter(cfg.conv_tol, 0.0);
+    const double chain_force =
+        ci_force / std::sqrt(std::numeric_limits<double>::epsilon());
 
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
-                         cfg, /*ci_active=*/true, /*chain_force=*/20.0,
-                         /*ci_force=*/0.04),
-                     0.04);
+                         cfg, /*ci_active=*/true, chain_force, ci_force,
+                         /*ci_saddle_energy_certified=*/true),
+                     ci_force);
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
-                         cfg, /*ci_active=*/false, /*chain_force=*/20.0,
-                         /*ci_force=*/0.04),
-                     20.0);
+                         cfg, /*ci_active=*/true, chain_force, ci_force,
+                         /*ci_saddle_energy_certified=*/false),
+                     chain_force);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
+                         cfg, /*ci_active=*/false, chain_force, ci_force,
+                         /*ci_saddle_energy_certified=*/true),
+                     chain_force);
 
     cfg.climbing_image_converged_only = false;
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpRelaxationForce(
-                         cfg, /*ci_active=*/true, /*chain_force=*/20.0,
-                         /*ci_force=*/0.04),
-                     20.0);
+                         cfg, /*ci_active=*/true, chain_force, ci_force,
+                         /*ci_saddle_energy_certified=*/true),
+                     chain_force);
 }
 
 TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
