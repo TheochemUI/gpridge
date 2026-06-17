@@ -547,6 +547,12 @@ double AtomicDimerTest::effectiveEmdDedupThresholdForTest() const
     return dimer.effectiveEmdDedupThreshold();
 }
 
+void AtomicDimerTest::setLatestModeCurvatureFromDimerScaleForTest()
+{
+    dimer.latest_mode_curvature_ =
+        dimer.stop_citeria_dimer.force / dimer.emd_dedup_threshold_;
+}
+
 gpr::Index_t AtomicDimerTest::consecutiveDegenerateProbesForTest() const
 {
     return dimer.consecutive_degenerate_probes_;
@@ -1359,6 +1365,49 @@ TEST_F(AtomicDimerTest, RejectedEmdNearOracleRowCoalescesResidual)
     EXPECT_DOUBLE_EQ(energies(coalesced_row, 0), probe.E(0, 0));
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 2), probe.G(0, 2));
     EXPECT_DOUBLE_EQ(gradients(coalesced_row, 5), probe.G(0, 5));
+    EXPECT_EQ(consecutiveDegenerateProbesForTest(),
+              static_cast<gpr::Index_t>(0));
+}
+
+TEST_F(AtomicDimerTest, HssvdEmdNearOracleKeepsForceResidual)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    atmd::AtomicDimer::VarianceGateConfig cfg =
+        dimer.getVarianceGateConfig();
+    cfg.imspe_history_size = 0;
+    dimer.setVarianceGateConfig(cfg);
+
+    gpr::Observation observed_data;
+    observed_data.clear();
+    for (const double z: {2.6, 2.8, 3.0, 3.2, 3.5, 3.8}) {
+        appendHarmonicBondObservation(observed_data, z);
+    }
+    dimer.getGPRModel()->setHssvdBackend(true);
+    setObservedDataAndFitGPR(observed_data);
+    setLatestModeCurvatureFromDimerScaleForTest();
+
+    gpr::Observation probe;
+    probe.R.resize(1, 6);
+    probe.R.setZero();
+    probe.R(0, 5) = 3.5001;
+    probe.E.resize(1, 1);
+    probe.E(0, 0) = 0.31;
+    probe.G.resize(1, 6);
+    probe.G.setZero();
+    probe.G(0, 2) = 0.06;
+    probe.G(0, 5) = -0.06;
+
+    const auto rows_before =
+        dimer.getEnergyForAllObservationPointsRef().rows();
+    EXPECT_TRUE(appendObservationIfInformativeForTest(probe));
+    ASSERT_EQ(dimer.getEnergyForAllObservationPointsRef().rows(),
+              rows_before + 1);
+    EXPECT_DOUBLE_EQ(dimer.getGradientForAllObservationPointsRef()(
+                         rows_before, 2),
+                     probe.G(0, 2));
+    EXPECT_DOUBLE_EQ(dimer.getGradientForAllObservationPointsRef()(
+                         rows_before, 5),
+                     probe.G(0, 5));
     EXPECT_EQ(consecutiveDegenerateProbesForTest(),
               static_cast<gpr::Index_t>(0));
 }

@@ -2084,8 +2084,10 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     gpr::FieldMatrixd dist;
     distance.dist_emd(obs.R, all_obs.R, atoms_config, dist);
 
+    Eigen::Index min_row = 0;
+    Eigen::Index min_col = 0;
     const double min_emd =
-        (dist.size() > 0) ? dist.minCoeff()
+        (dist.size() > 0) ? dist.minCoeff(&min_row, &min_col)
                           : std::numeric_limits<double>::infinity();
     if (!std::isfinite(min_emd) || min_emd >= effectiveEmdDedupThreshold()) {
         all_obs.append(obs);
@@ -2102,6 +2104,33 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
                   : std::numeric_limits<double>::infinity();
     const bool exact_degenerate =
         min_emd <= exactEmdDuplicateThreshold(obs.R);
+    const Eigen::Index nearest_row =
+        (dist.cols() == all_obs.R.rows()) ? min_col : min_row;
+    const bool have_nearest_gradient =
+        nearest_row >= 0 && nearest_row < all_obs.G.rows() &&
+        obs.G.rows() == 1 && obs.G.cols() == all_obs.G.cols();
+    const double live_mode_curvature = std::abs(latest_mode_curvature_);
+    if (gpr_model != nullptr && gpr_model->getHssvdBackend() &&
+        std::isfinite(live_mode_curvature) && live_mode_curvature > 0.0 &&
+        !exact_degenerate && have_nearest_gradient &&
+        stop_citeria_dimer.force > 0.0) {
+        const Eigen::RowVectorXd residual =
+            obs.G.row(0) - all_obs.G.row(nearest_row);
+        const double residual_norm = forceNormForConvergence(residual);
+        if (std::isfinite(residual_norm) &&
+            residual_norm > stop_citeria_dimer.force) {
+            all_obs.append(obs);
+            markObservedDataChanged();
+            recordImspeQueryHistory(obs.R);
+            consecutive_degenerate_probes_ = 0;
+            log_man << "EMD admission: accepted force-residual observation "
+                       "(min EMD "
+                    << min_emd << " < " << effectiveEmdDedupThreshold()
+                    << ", force residual " << residual_norm << " > "
+                    << stop_citeria_dimer.force << ").\n";
+            return true;
+        }
+    }
     const bool imspe_informative =
         !exact_degenerate &&
         computeImspeAdmissionScore(obs.R, score, relative_gain, true) &&

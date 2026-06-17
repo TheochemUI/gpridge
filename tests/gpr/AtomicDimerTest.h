@@ -80,6 +80,7 @@ public:
     void appendConvergenceCertificateObservationForTest(
         const gpr::Observation& observed_data);
     double effectiveEmdDedupThresholdForTest() const;
+    void setLatestModeCurvatureFromDimerScaleForTest();
     gpr::Index_t consecutiveDegenerateProbesForTest() const;
     void setObservedDataForOptimizationTest(
         const gpr::Observation& observed_data);
