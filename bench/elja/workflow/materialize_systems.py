@@ -27,6 +27,26 @@ def _extend_restrict_systems(cfg: MutableMapping[str, Any], generated: list[str]
     cfg["restrict_systems"] = merged
 
 
+def _baker_variants(spec: MutableMapping[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
+    variants = spec.get("variants")
+    if not variants:
+        return [("default", "baker", {"use_mmf": spec.get("use_mmf", True)})]
+    if isinstance(variants, MutableMapping):
+        out: list[tuple[str, str, dict[str, Any]]] = []
+        for name, raw in variants.items():
+            variant = dict(raw or {})
+            prefix = str(variant.get("prefix", f"baker_{name}"))
+            out.append((str(name), prefix, variant))
+        return out
+    out = []
+    for raw in variants:
+        variant = dict(raw or {})
+        name = str(variant.get("name", variant.get("prefix", "variant")))
+        prefix = str(variant.get("prefix", f"baker_{name}"))
+        out.append((name, prefix, variant))
+    return out
+
+
 def suite_slot(cfg: MutableMapping[str, Any], system: str, kind: str) -> int:
     system_kind = cfg["systems"][system].get("kind", "dimer")
     return 1 if system_kind == kind else 0
@@ -45,22 +65,28 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
     # without converging (baker_01/02/08 timed out at xs; all converge
     # to the eOn PET-MAD-S reference on pet-mad-s with the same config).
     model = spec.get("model", "bench_data/petmad/pet-mad-s-v1.5.0.pt")
+    variants = _baker_variants(spec)
     generated: list[str] = []
-    for label in spec.get("labels", []):
-        sysname = f"baker_{label}"
-        systems[sysname] = {
-            "kind": "neb",
-            "reactant": f"../baker_neb_fixtures/{label}/reactant.con",
-            "product": f"../baker_neb_fixtures/{label}/product.con",
-            "nimages": int(spec.get("nimages", 18)),
-            "converged_force": float(spec.get("converged_force", 0.0514221)),
-            "max_iterations": int(spec.get("max_iterations", 1000)),
-            "idpp": bool(spec.get("idpp", True)),
-            "use_mmf": bool(spec.get("use_mmf", True)),
-            "potential": potential,
-            "model": model,
-        }
-        generated.append(sysname)
+    for _variant_name, prefix, variant in variants:
+        for label in spec.get("labels", []):
+            sysname = f"{prefix}_{label}"
+            systems[sysname] = {
+                "kind": "neb",
+                "reactant": f"../baker_neb_fixtures/{label}/reactant.con",
+                "product": f"../baker_neb_fixtures/{label}/product.con",
+                "nimages": int(variant.get("nimages", spec.get("nimages", 18))),
+                "converged_force": float(
+                    variant.get("converged_force", spec.get("converged_force", 0.0514221))
+                ),
+                "max_iterations": int(
+                    variant.get("max_iterations", spec.get("max_iterations", 1000))
+                ),
+                "idpp": bool(variant.get("idpp", spec.get("idpp", True))),
+                "use_mmf": bool(variant.get("use_mmf", spec.get("use_mmf", True))),
+                "potential": variant.get("potential", potential),
+                "model": variant.get("model", model),
+            }
+            generated.append(sysname)
 
     if spec.get("restrict_systems", True):
         _extend_restrict_systems(cfg, generated)
