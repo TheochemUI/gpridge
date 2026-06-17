@@ -130,6 +130,46 @@ def test_generated_baker_and_hermes_restrictions_are_union():
     ]
 
 
+def test_generated_baker_variants_materialize_oie_and_oci_namespaces():
+    history = _load_benchmark_history()
+    cfg = {
+        "systems": {},
+        "generated_baker_systems": {
+            "labels": ["01_hcn", "02_hcch"],
+            "nimages": 18,
+            "converged_force": 0.0514221,
+            "max_iterations": 1000,
+            "idpp": True,
+            "potential": "metatomic",
+            "model": "bench_data/petmad/pet-mad-s-v1.5.0.pt",
+            "restrict_systems": True,
+            "variants": {
+                "gp_oie": {"prefix": "baker_gp_oie", "use_mmf": False},
+                "gp_oci_oie": {
+                    "prefix": "baker_gp_oci_oie",
+                    "use_mmf": True,
+                },
+            },
+        },
+    }
+
+    generated = history.materialize_generated_baker_systems(cfg)
+
+    assert generated == [
+        "baker_gp_oie_01_hcn",
+        "baker_gp_oie_02_hcch",
+        "baker_gp_oci_oie_01_hcn",
+        "baker_gp_oci_oie_02_hcch",
+    ]
+    assert cfg["restrict_systems"] == generated
+    assert cfg["systems"]["baker_gp_oie_01_hcn"]["use_mmf"] is False
+    assert cfg["systems"]["baker_gp_oci_oie_01_hcn"]["use_mmf"] is True
+    assert (
+        cfg["systems"]["baker_gp_oie_02_hcch"]["model"]
+        == "bench_data/petmad/pet-mad-s-v1.5.0.pt"
+    )
+
+
 def test_suite_slots_distinguish_dimer_and_neb_jobs():
     history = _load_benchmark_history()
     cfg = {
