@@ -44,6 +44,37 @@ TEST(AcquisitionStrategyTest, MaxVarianceSkipsAlreadyEvaluatedImages)
               2);
 }
 
+TEST(AcquisitionStrategyTest, IMSPEReducesToVarianceRankingWithMarginals)
+{
+    std::vector<Eigen::VectorXd> forces(3, Eigen::VectorXd::Zero(2));
+    forces[0] << 100.0, 0.0;
+    forces[1] << 1.0, 0.0;
+    forces[2] << 2.0, 0.0;
+    std::vector<double> variances = {2.0, 9.0, 5.0};
+    std::vector<Eigen::VectorXd> tangents(3, Eigen::VectorXd::Zero(2));
+    std::vector<bool> evaluated(3, false);
+
+    EXPECT_EQ(gpr::neb::selectNextImage(forces, variances, tangents, evaluated,
+                                        gpr::neb::AcquisitionType::IMSPE),
+              1);
+}
+
+TEST(AcquisitionStrategyTest, ExpectedImprovementUsesVarianceRankingWithoutMean)
+{
+    std::vector<Eigen::VectorXd> forces(3, Eigen::VectorXd::Zero(2));
+    forces[0] << 100.0, 0.0;
+    forces[1] << 1.0, 0.0;
+    forces[2] << 2.0, 0.0;
+    std::vector<double> variances = {2.0, 9.0, 5.0};
+    std::vector<Eigen::VectorXd> tangents(3, Eigen::VectorXd::Zero(2));
+    std::vector<bool> evaluated(3, false);
+
+    EXPECT_EQ(gpr::neb::selectNextImage(
+                  forces, variances, tangents, evaluated,
+                  gpr::neb::AcquisitionType::ExpectedImprovement),
+              1);
+}
+
 TEST(AcquisitionStrategyTest, MaxForceUsesForceNorm)
 {
     std::vector<Eigen::VectorXd> forces(3, Eigen::VectorXd::Zero(2));
