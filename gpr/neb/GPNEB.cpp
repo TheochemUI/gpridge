@@ -669,17 +669,46 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
 
 namespace {
 
-bool precisionWeight(double variance, double& weight)
+bool validPoolingVariance(double variance)
 {
-    if (!std::isfinite(variance)) return false;
-    const double v = std::max(std::abs(variance), 1e-12);
-    weight = 1.0 / v;
-    return std::isfinite(weight) && weight > 0.0;
+    return variance >= 0.0 && std::isfinite(variance);
 }
 
 bool finiteGradient(const Eigen::VectorXd& gradient)
 {
     return gradient.size() > 0 && gradient.allFinite();
+}
+
+double productGaussianMean(double global_value, double global_variance,
+                           double local_value, double local_variance)
+{
+    if (global_variance <= local_variance) {
+        const double ratio = global_variance / local_variance;
+        return (global_value + local_value * ratio) / (1.0 + ratio);
+    }
+    const double ratio = local_variance / global_variance;
+    return (global_value * ratio + local_value) / (1.0 + ratio);
+}
+
+Eigen::VectorXd productGaussianMean(const Eigen::VectorXd& global_value,
+                                    double global_variance,
+                                    const Eigen::VectorXd& local_value,
+                                    double local_variance)
+{
+    if (global_variance <= local_variance) {
+        const double ratio = global_variance / local_variance;
+        return (global_value + local_value * ratio) / (1.0 + ratio);
+    }
+    const double ratio = local_variance / global_variance;
+    return (global_value * ratio + local_value) / (1.0 + ratio);
+}
+
+double productGaussianVariance(double global_variance, double local_variance)
+{
+    if (global_variance <= local_variance) {
+        return global_variance / (1.0 + global_variance / local_variance);
+    }
+    return local_variance / (1.0 + local_variance / global_variance);
 }
 
 }  // namespace
@@ -690,26 +719,42 @@ bool precisionPoolEnergyGradient(
     const Eigen::VectorXd& local_gradient, double local_variance,
     double& pooled_energy, Eigen::VectorXd& pooled_gradient)
 {
-    double wg = 0.0;
-    double wl = 0.0;
     const bool global_ok = std::isfinite(global_energy) &&
                            finiteGradient(global_gradient) &&
-                           precisionWeight(global_variance, wg);
+                           validPoolingVariance(global_variance);
     const bool local_ok = std::isfinite(local_energy) &&
                           finiteGradient(local_gradient) &&
-                          precisionWeight(local_variance, wl);
+                          validPoolingVariance(local_variance);
 
     if (global_ok && local_ok) {
-        const double wsum = wg + wl;
-        if (!(wsum > 0.0) || !std::isfinite(wsum)) return false;
-        pooled_energy = (wg * global_energy + wl * local_energy) / wsum;
-        if (global_gradient.size() == local_gradient.size()) {
-            pooled_gradient =
-                (wg * global_gradient + wl * local_gradient) / wsum;
-        } else if (wg >= wl) {
+        if (global_variance == 0.0 && local_variance == 0.0) {
+            if (global_energy != local_energy ||
+                global_gradient.size() != local_gradient.size() ||
+                !global_gradient.isApprox(local_gradient, 0.0)) {
+                return false;
+            }
+            pooled_energy = global_energy;
             pooled_gradient = global_gradient;
-        } else {
+            return true;
+        }
+        if (global_variance == 0.0) {
+            pooled_energy = global_energy;
+            pooled_gradient = global_gradient;
+        } else if (local_variance == 0.0) {
+            pooled_energy = local_energy;
             pooled_gradient = local_gradient;
+        } else {
+            pooled_energy = productGaussianMean(
+                global_energy, global_variance, local_energy, local_variance);
+            if (global_gradient.size() == local_gradient.size()) {
+                pooled_gradient = productGaussianMean(
+                    global_gradient, global_variance, local_gradient,
+                    local_variance);
+            } else if (global_variance <= local_variance) {
+                pooled_gradient = global_gradient;
+            } else {
+                pooled_gradient = local_gradient;
+            }
         }
         return std::isfinite(pooled_energy) && pooled_gradient.allFinite();
     }
@@ -730,22 +775,21 @@ bool precisionPoolEnergyGradient(
 bool precisionPoolVariance(double global_variance, double local_variance,
                            double& pooled_variance)
 {
-    double wg = 0.0;
-    double wl = 0.0;
-    const bool global_ok = precisionWeight(global_variance, wg);
-    const bool local_ok = precisionWeight(local_variance, wl);
+    const bool global_ok = validPoolingVariance(global_variance);
+    const bool local_ok = validPoolingVariance(local_variance);
     if (global_ok && local_ok) {
-        const double inv_sum = wg + wl;
-        if (!(inv_sum > 0.0) || !std::isfinite(inv_sum)) return false;
-        pooled_variance = 1.0 / inv_sum;
-        return std::isfinite(pooled_variance);
+        pooled_variance =
+            (global_variance == 0.0 || local_variance == 0.0)
+                ? 0.0
+                : productGaussianVariance(global_variance, local_variance);
+        return pooled_variance >= 0.0 && std::isfinite(pooled_variance);
     }
     if (global_ok) {
-        pooled_variance = std::max(std::abs(global_variance), 1e-12);
+        pooled_variance = global_variance;
         return true;
     }
     if (local_ok) {
-        pooled_variance = std::max(std::abs(local_variance), 1e-12);
+        pooled_variance = local_variance;
         return true;
     }
     return false;
