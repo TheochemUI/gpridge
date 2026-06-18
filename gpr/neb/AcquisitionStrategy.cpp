@@ -25,7 +25,7 @@ double perpendicularSigma(const Eigen::VectorXd& gradient_variance,
 
 int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
                     const std::vector<double>& variances,
-                    const std::vector<Eigen::VectorXd>& tangents,
+                    const std::vector<Eigen::VectorXd>& /*tangents*/,
                     const std::vector<bool>& evaluated,
                     AcquisitionType strategy, double kappa, std::mt19937* rng)
 {
@@ -42,6 +42,17 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
         switch (strategy) {
             case AcquisitionType::MaxVariance:
                 score = variances[i];
+                break;
+
+            case AcquisitionType::IMSPE:
+            case AcquisitionType::ExpectedImprovement:
+                // This helper only receives marginal variances. Under the
+                // diagonal posterior model, IMSPE gain is v^2/(v+s_n^2)
+                // and neutral-mean EI is sigma/sqrt(2*pi), so both rank
+                // candidates by variance. Full chain IMSPE/EI uses the
+                // posterior covariance and energy means in GPNEB.cpp.
+                // DOI: 10.1214/ss/1177012413; 10.1023/A:1008306431147.
+                score = std::max(0.0, variances[i]);
                 break;
 
             case AcquisitionType::MaxForce:
