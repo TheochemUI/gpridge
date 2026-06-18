@@ -354,6 +354,37 @@ struct StationaryInitialMapHolder {
     }
 };
 
+struct BarrierInteriorMapHolder {
+    int energy_gradient_calls = 0;
+    double barrier_strength = 0.25;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const gpr::EigenMatrix&,
+                                   const Eigen::VectorXd&,
+                                   const Eigen::VectorXd& y,
+                                   gpr::EnergyAndGradient& eg)
+    {
+        ++energy_gradient_calls;
+        eg.energy = 0.0;
+        eg.gradient = Eigen::VectorXd::Zero(w.size());
+        if (w.size() == 0 || y.size() == 0) return;
+
+        const double y_mean = y.mean();
+        const double y_var = (y.array() - y_mean).square().mean();
+        const double signal_variance = y_var;
+        const double max_log_magnSigma2 =
+            std::max(std::log(2.0), std::log(100.0 * signal_variance));
+        const double gap = max_log_magnSigma2 - w(0);
+        const double sigma_m_sq = std::exp(w(0));
+        const double half_cauchy_A_sq = 2.0 * signal_variance;
+        const double prior_grad =
+            barrier_strength *
+            (sigma_m_sq / (half_cauchy_A_sq + sigma_m_sq) - 0.5);
+        const double barrier_grad = barrier_strength / gap;
+        eg.gradient(0) = -(prior_grad + barrier_grad);
+    }
+};
+
 struct FirstTrialAcceptedEnergyOnlyHolder {
     int energy_only_calls = 0;
     int energy_gradient_calls = 0;
@@ -859,6 +890,43 @@ TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
     EXPECT_EQ(holder.energy_only_calls, 0);
     EXPECT_EQ(holder.curvature_calls, 0);
     EXPECT_NEAR(w(0), 0.5, 1.0e-12);
+}
+
+TEST_F(SCGTest, mapLbfgsTreatsPositiveLogBarrierGapAsInterior)
+{
+    BarrierInteriorMapHolder holder;
+    const Eigen::VectorXd y = (Eigen::Vector2d() << 0.0, 2.0).finished();
+    const double y_mean = y.mean();
+    const double y_var = (y.array() - y_mean).square().mean();
+    const double max_log_magnSigma2 =
+        std::max(std::log(2.0), std::log(100.0 * y_var));
+
+    Eigen::VectorXd w(1);
+    w << std::nextafter(max_log_magnSigma2,
+                        -std::numeric_limits<double>::infinity());
+    ASSERT_GT(max_log_magnSigma2 - w(0), 0.0);
+    ASSERT_LT(max_log_magnSigma2 - w(0),
+              std::sqrt(std::numeric_limits<double>::epsilon()));
+
+    const Eigen::VectorXd x_ind = Eigen::VectorXd::Zero(0);
+    const gpr::EigenMatrix x(0, 0);
+    gpr::ScgOptimizationSettings settings;
+    settings.common.max_iter = 4;
+    settings.common.report_level = 0;
+    settings.common.tolerance_func = 0.0;
+    settings.common.tolerance_sol = 0.0;
+
+    funcmin::MapLBFGS map_lbfgs;
+    map_lbfgs.setAlgorithmSettings(settings);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &BarrierInteriorMapHolder::evaluateEnergyAndGradient,
+                       holder, holder.barrier_strength);
+
+    EXPECT_FALSE(map_lbfgs.failedOptim);
+    EXPECT_EQ(holder.energy_gradient_calls, 1);
+    EXPECT_NEAR(w(0), std::nextafter(max_log_magnSigma2,
+                                     -std::numeric_limits<double>::infinity()),
+                0.0);
 }
 
 TEST_F(SCGTest, mapLbfgsLineSearchKeepsFirstTrialFullGradient)
