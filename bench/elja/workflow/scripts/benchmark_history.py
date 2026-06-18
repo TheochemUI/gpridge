@@ -54,6 +54,51 @@ PHASE_CALL_COLS = (
     "gp_mean_calls",
     "gp_variance_calls",
 )
+HISTORY_KEY_COLS = (
+    "suite",
+    "config_file",
+    "results_dir",
+    "system",
+    "ranks",
+    "config",
+)
+HISTORY_LOOSE_KEY_COLS = (
+    "suite",
+    "config_file",
+    "results_dir",
+    "config",
+)
+HISTORY_META_COLS = (
+    "decision",
+    "decision_reason",
+    "supplement",
+    "provenance",
+    "notes",
+    "dois",
+)
+HISTORY_MEASURED_COLS = (
+    "n_trials",
+    "accepted_trials",
+    "screened_trials",
+    "failed_trials",
+    "wall_mean_s",
+    "evals_mean",
+    "accurate_calls_mean",
+    "accurate_wall_mean_s",
+    "gp_optimize_wall_mean_s",
+    "gp_fixed_theta_refresh_wall_mean_s",
+    "gp_predict_wall_mean_s",
+    "gp_mean_wall_mean_s",
+    "gp_variance_wall_mean_s",
+    "other_control_wall_mean_s",
+    "gp_optimize_calls_mean",
+    "gp_fixed_theta_refresh_calls_mean",
+    "gp_predict_calls_mean",
+    "gp_mean_calls_mean",
+    "gp_variance_calls_mean",
+    "endpoint_eV",
+    "parity_reason",
+)
 
 
 def deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
@@ -100,6 +145,90 @@ def int_or_none(value: Any) -> int | None:
     if f is None:
         return None
     return int(f)
+
+
+def history_value(value: Any) -> bool:
+    return value not in (None, "")
+
+
+def history_row_key(row: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(row.get(col, "")) for col in HISTORY_KEY_COLS)
+
+
+def history_loose_row_key(row: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(row.get(col, "")) for col in HISTORY_LOOSE_KEY_COLS)
+
+
+def row_has_measured_summary(row: dict[str, Any]) -> bool:
+    return any(
+        history_value(row.get(col))
+        for col in ("accepted_trials", "screened_trials", "failed_trials")
+    )
+
+
+def load_prior_history_rows(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    with path.open(newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def merge_prior_history_rows(
+    rows: list[dict[str, Any]], prior_rows: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    prior_by_key = {history_row_key(row): row for row in prior_rows}
+    prior_by_loose_key: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
+    for prior in prior_rows:
+        prior_by_loose_key[history_loose_row_key(prior)].append(prior)
+
+    emitted_keys: set[tuple[str, ...]] = set()
+    emitted_loose_keys: set[tuple[str, ...]] = set()
+    merged_rows: list[dict[str, Any]] = []
+
+    for row in rows:
+        key = history_row_key(row)
+        prior = prior_by_key.get(key)
+        if (
+            prior is None
+            and not row_has_measured_summary(row)
+            and not row.get("_history_explicit")
+        ):
+            loose_key = history_loose_row_key(row)
+            loose_prior = prior_by_loose_key.get(loose_key, [])
+            if loose_prior:
+                if loose_key not in emitted_loose_keys:
+                    merged_rows.extend(loose_prior)
+                    emitted_loose_keys.add(loose_key)
+                    emitted_keys.update(history_row_key(item) for item in loose_prior)
+                continue
+
+        emitted_keys.add(key)
+        if prior is None:
+            merged_rows.append(row)
+            continue
+
+        merged = dict(row)
+        if not row.get("_history_explicit"):
+            for col in HISTORY_META_COLS:
+                if history_value(prior.get(col)):
+                    merged[col] = prior[col]
+
+        if not row_has_measured_summary(row):
+            for col in HISTORY_MEASURED_COLS:
+                if history_value(prior.get(col)):
+                    merged[col] = prior[col]
+        else:
+            for col in HISTORY_MEASURED_COLS:
+                if not history_value(merged.get(col)) and history_value(prior.get(col)):
+                    merged[col] = prior[col]
+
+        merged_rows.append(merged)
+
+    for prior in prior_rows:
+        if history_row_key(prior) not in emitted_keys:
+            merged_rows.append(prior)
+
+    return merged_rows
 
 
 def load_summary(summary_path: Path) -> dict[tuple[str, str, int], dict[str, Any]]:
@@ -259,6 +388,7 @@ def collect_rows(bench_dir: Path) -> list[dict[str, Any]]:
                         "provenance": provenance,
                         "notes": notes,
                         "dois": " ".join(dois),
+                        "_history_explicit": bool(meta),
                     }
                     row.update(measured)
                     rows.append(row)
@@ -282,6 +412,7 @@ def collect_rows(bench_dir: Path) -> list[dict[str, Any]]:
                         "provenance": provenance,
                         "notes": notes,
                         "dois": " ".join(dois),
+                        "_history_explicit": bool(meta),
                         "n_trials": trials,
                         "accepted_trials": "",
                         "screened_trials": "",
@@ -466,6 +597,7 @@ def main() -> None:
     args = parser.parse_args()
 
     rows = collect_rows(args.bench_dir)
+    rows = merge_prior_history_rows(rows, load_prior_history_rows(args.csv))
     profile_rows = load_profile_rows(args.bench_dir)
     write_csv(args.csv, rows)
     write_org(args.output, rows, profile_rows)
