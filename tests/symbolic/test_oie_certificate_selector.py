@@ -38,3 +38,23 @@ def test_ci_only_selector_keeps_variance_and_excludes_non_ci_force():
     ) == 0
     assert sp.diff(chain_ci_only_deficit, non_ci_force) == 0
     assert sp.simplify(sp.diff(chain_ci_only_deficit, max_var) - 1 / unc_tol) == 0
+
+
+def test_ci_only_terminal_sweep_certificate_is_local_to_saddle():
+    ci_force, conv_tol, ci_var, unc_tol = sp.symbols(
+        "ci_force conv_tol ci_var unc_tol", positive=True
+    )
+    non_ci_force, max_var = sp.symbols("non_ci_force max_var", positive=True)
+    s_force, s_energy = sp.symbols("s_force s_energy", positive=True)
+
+    terminal_ci_only_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
+    scaled_terminal_ci_only_deficit = sp.Max(
+        (s_force * ci_force) / (s_force * conv_tol),
+        (s_energy**2 * ci_var) / (s_energy**2 * unc_tol),
+    )
+
+    assert sp.simplify(
+        scaled_terminal_ci_only_deficit - terminal_ci_only_deficit
+    ) == 0
+    assert sp.diff(terminal_ci_only_deficit, non_ci_force) == 0
+    assert sp.diff(terminal_ci_only_deficit, max_var) == 0

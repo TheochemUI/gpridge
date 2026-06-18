@@ -1029,18 +1029,16 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
                               bool ci_force_confident)
 {
     if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
-    if (!(std::isfinite(relaxed_gp_force) &&
-          relaxed_gp_force < conv_tol)) {
+    const bool relaxed_force_ok =
+        std::isfinite(relaxed_gp_force) && relaxed_gp_force < conv_tol;
+    if (!ci_force_confident && !relaxed_force_ok) {
         return false;
     }
-    // Bayesian acquisition stop: skip the global posterior-variance gate once
-    // the GP is confident the climbing image's force is below conv_tol (its
-    // posterior upper-confidence force < conv_tol). Far-from-saddle images
-    // carry the chain-max variance, but the force criterion certifies the
-    // saddle; the terminal sweep below still confirms it on the true PES
-    // (max_true_force_eval < conv_tol), so force-precision termination is
-    // unchanged. This only avoids redundant variance-reduction acquisition
-    // after the saddle is confidently converged.
+    // In CI-only mode a local posterior certificate at the saddle starts the
+    // true-PES terminal sweep even while non-CI images carry large forces or
+    // variances. The convergence block still requires a current true saddle
+    // energy and true saddle force below conv_tol before accepting the run.
+    if (ci_force_confident) return true;
     if (!ci_force_confident &&
         !posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
         return false;
