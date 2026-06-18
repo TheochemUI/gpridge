@@ -188,6 +188,129 @@ def test_generated_hermes_systems_default_to_dimension_stable_force_norm():
         assert cfg["systems"][system]["convergence_force_norm"] == "max_force_on_atom"
 
 
+def test_benchmark_history_preserves_prior_unmaterialized_rows():
+    history = _load_benchmark_history()
+    current = [
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/fixture",
+            "system": "d016",
+            "ranks": 1,
+            "config": "map_scg_hssvd_nonorm",
+            "uncertainty_mode": "map",
+            "hyperparameter_mode": "scg",
+            "decision": "record",
+            "decision_reason": "",
+            "supplement": 0,
+            "n_trials": 1,
+            "accepted_trials": "",
+            "screened_trials": "",
+            "failed_trials": "",
+            "wall_mean_s": "",
+            "evals_mean": "",
+            "accurate_calls_mean": "",
+            "endpoint_eV": "",
+            "parity_reason": "",
+            "dois": "",
+            "provenance": "",
+            "notes": "Fixture source note.",
+            "flags": "--gp-hssvd true",
+        }
+    ]
+    prior = [
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/fixture",
+            "system": "d016",
+            "ranks": "1",
+            "config": "map_scg_hssvd_nonorm",
+            "decision": "screened",
+            "decision_reason": "Prior parity screen.",
+            "supplement": "1",
+            "n_trials": "3",
+            "accepted_trials": "0",
+            "screened_trials": "3",
+            "failed_trials": "0",
+            "wall_mean_s": "",
+            "evals_mean": "",
+            "accurate_calls_mean": "",
+            "endpoint_eV": "",
+            "parity_reason": "outer_iters=13 exceeds max_outer_iters=12",
+            "dois": "10.1137/090771806",
+            "provenance": "Accepted ledger row.",
+            "notes": "Curated screened-row note.",
+        }
+    ]
+
+    merged = history.merge_prior_history_rows(current, prior)
+
+    assert merged[0]["decision"] == "screened"
+    assert merged[0]["decision_reason"] == "Prior parity screen."
+    assert merged[0]["supplement"] == "1"
+    assert merged[0]["n_trials"] == "3"
+    assert merged[0]["screened_trials"] == "3"
+    assert merged[0]["parity_reason"] == "outer_iters=13 exceeds max_outer_iters=12"
+    assert merged[0]["dois"] == "10.1137/090771806"
+    assert merged[0]["provenance"] == "Accepted ledger row."
+    assert merged[0]["notes"] == "Curated screened-row note."
+    assert merged[0]["flags"] == "--gp-hssvd true"
+
+
+def test_benchmark_history_reuses_prior_rows_for_planned_aggregates():
+    history = _load_benchmark_history()
+    current = [
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/fixture",
+            "system": "d016,baker_02_hcch",
+            "ranks": "1,2,4",
+            "config": "map_scg_hssvd_nonorm",
+            "decision": "record",
+            "n_trials": 1,
+            "accepted_trials": "",
+            "screened_trials": "",
+            "failed_trials": "",
+            "_history_explicit": False,
+        }
+    ]
+    prior = [
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/fixture",
+            "system": "d016",
+            "ranks": "1",
+            "config": "map_scg_hssvd_nonorm",
+            "decision": "screened",
+            "n_trials": "1",
+            "accepted_trials": "0",
+            "screened_trials": "1",
+            "failed_trials": "0",
+        },
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/fixture",
+            "system": "baker_02_hcch",
+            "ranks": "1",
+            "config": "map_scg_hssvd_nonorm",
+            "decision": "record",
+            "n_trials": "1",
+            "accepted_trials": "1",
+            "screened_trials": "0",
+            "failed_trials": "0",
+        },
+    ]
+
+    merged = history.merge_prior_history_rows(current, prior)
+
+    assert [row["system"] for row in merged] == ["d016", "baker_02_hcch"]
+    assert [row["decision"] for row in merged] == ["screened", "record"]
+
+
 def test_dimer_force_norm_override_reaches_run_command(tmp_path):
     if shutil.which("snakemake") is None:
         pytest.skip("snakemake is not installed")
