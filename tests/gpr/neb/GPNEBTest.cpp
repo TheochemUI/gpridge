@@ -3070,7 +3070,7 @@ TEST(GPNEBTest, OracleCallsOIELessThanStandard)
         << "OIE should use fewer oracle calls than standard NEB";
 }
 
-class QuadraticBandObjective final
+class QuadraticBandObjective
     : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
     QuadraticBandObjective(Eigen::VectorXd positions,
@@ -3106,6 +3106,34 @@ private:
     Eigen::VectorXd force_;
     Eigen::VectorXd stiffness_;
     Eigen::Index image_dof_;
+};
+
+class AnalyticCurvatureBandObjective final : public QuadraticBandObjective {
+public:
+    AnalyticCurvatureBandObjective(Eigen::VectorXd positions,
+                                   Eigen::VectorXd stiffness,
+                                   Eigen::Index image_dof,
+                                   double inverse_curvature)
+        : QuadraticBandObjective(std::move(positions), std::move(stiffness),
+                                 image_dof),
+          inverse_curvature_(inverse_curvature)
+    {
+    }
+
+    bool initialInverseCurvatureScale(
+        const Eigen::VectorXd& force,
+        double& inverse_curvature) override
+    {
+        ++analytic_curvature_calls;
+        if (force.size() == 0) return false;
+        inverse_curvature = inverse_curvature_;
+        return true;
+    }
+
+    int analytic_curvature_calls = 0;
+
+private:
+    double inverse_curvature_;
 };
 
 TEST(GPNEBTest, TrustRejectedBandProposalRestoresAcceptedBand)
@@ -3295,6 +3323,53 @@ TEST(GPNEBTest, GlobalLBFGSAutoScaleUsesFiniteDifferenceCurvature)
     EXPECT_NEAR(objective.positions()(0), 0.0, 1e-9);
     EXPECT_EQ(objective.fd_refresh_count, 1);
     EXPECT_GE(objective.refresh_count, 2);
+}
+
+TEST(GPNEBTest, GlobalLBFGSAutoScalePrefersAnalyticCurvature)
+{
+    Eigen::VectorXd r(1), k(1);
+    r << 1.0;
+    k << 2.0;
+    AnalyticCurvatureBandObjective objective(r, k, 1, 1.0 / k(0));
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = true;
+    options.finite_difference = 1e-6;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    ASSERT_TRUE(optimizer.step(objective, 10.0));
+
+    EXPECT_NEAR(objective.positions()(0), 0.0, 1e-12);
+    EXPECT_EQ(objective.analytic_curvature_calls, 1);
+    EXPECT_EQ(objective.fd_refresh_count, 0);
+}
+
+TEST(GPNEBTest, NEBBandObjectiveForwardsInitialInverseCurvatureCallback)
+{
+    Eigen::VectorXd initial(1), final_state(1);
+    initial << 0.0;
+    final_state << 1.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 1.0);
+
+    Eigen::VectorXd force(1);
+    force << 3.0;
+    const double expected_inverse_curvature = 1.0 / force(0);
+    bool callback_called = false;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, {},
+        [&](const Eigen::VectorXd& received_force,
+            double& inverse_curvature) {
+            callback_called = true;
+            EXPECT_TRUE(received_force.isApprox(force, 1e-12));
+            inverse_curvature = expected_inverse_curvature;
+            return true;
+        });
+
+    double inverse_curvature = 0.0;
+    EXPECT_TRUE(
+        objective.initialInverseCurvatureScale(force, inverse_curvature));
+    EXPECT_TRUE(callback_called);
+    EXPECT_DOUBLE_EQ(inverse_curvature, expected_inverse_curvature);
 }
 
 TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
