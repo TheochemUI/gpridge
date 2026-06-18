@@ -219,13 +219,11 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
 
         if (use_magn_ceiling) {
             const double boundary_gap = max_log_magnSigma2 - w_current(0);
-            if (boundary_gap <= 1e-9) {
+            double* grad0 = gradient != nullptr ? &(*gradient)(0) : nullptr;
+            if (!detail::addLogBarrierPenalty(boundary_gap, -1.0,
+                                              barrier_strength, energy,
+                                              grad0)) {
                 energy = std::numeric_limits<double>::infinity();
-            } else {
-                energy -= barrier_strength * std::log(boundary_gap);
-                if (gradient != nullptr) {
-                    (*gradient)(0) += barrier_strength / boundary_gap;
-                }
             }
         }
 
@@ -235,14 +233,12 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             for (Eigen::Index i = 1; i < w_current.size(); ++i) {
                 const double gap =
                     w_current(i) - settings.tail_lower_barrier;
-                if (gap <= 1e-9) {
+                double* gradi = gradient != nullptr ? &(*gradient)(i) : nullptr;
+                if (!detail::addLogBarrierPenalty(gap, 1.0, barrier_strength,
+                                                  energy, gradi)) {
                     energy = std::numeric_limits<double>::infinity();
                     if (gradient != nullptr) gradient->setZero();
                     return;
-                }
-                energy -= barrier_strength * std::log(gap);
-                if (gradient != nullptr) {
-                    (*gradient)(i) -= barrier_strength / gap;
                 }
             }
         }
@@ -271,22 +267,27 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
 
         if (use_magn_ceiling) {
             const double boundary_gap = max_log_magnSigma2 - w_current(0);
-            if (boundary_gap <= 1e-9) {
+            double ignored_energy = 0.0;
+            double* grad0 = &gradient(0);
+            if (!detail::addLogBarrierPenalty(boundary_gap, -1.0,
+                                              barrier_strength,
+                                              ignored_energy, grad0)) {
                 gradient.setZero();
                 return false;
             }
-            gradient(0) += barrier_strength / boundary_gap;
         }
 
         if (settings.use_tail_lower_barrier && w_current.size() > 1) {
             for (Eigen::Index i = 1; i < w_current.size(); ++i) {
                 const double gap =
                     w_current(i) - settings.tail_lower_barrier;
-                if (gap <= 1e-9) {
+                double ignored_energy = 0.0;
+                double* gradi = &gradient(i);
+                if (!detail::addLogBarrierPenalty(gap, 1.0, barrier_strength,
+                                                  ignored_energy, gradi)) {
                     gradient.setZero();
                     return false;
                 }
-                gradient(i) -= barrier_strength / gap;
             }
         }
 
