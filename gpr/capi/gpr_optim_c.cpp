@@ -380,6 +380,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
 
 gpr_neb_config_t gpr_neb_config_defaults(void)
 {
+    const gpr::neb::GPNEBConfig native;
     gpr_neb_config_t c;
     c.mode = GPR_NEB_OIE;           /* high-level C API has no GP setup hook */
     c.conv_tol = 0.05;              /* eV/A; standard NEB tolerance */
@@ -388,7 +389,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.inner_step_size = 0.01;
     c.spring_constant = 0.1;
     c.climbing_image = 1;
-    c.ci_activation_tol = 0.1;
+    c.ci_activation_tol = native.ci_activation_tol;
     c.n_atoms = 0;
     c.use_idpp = 1;
     c.acquisition = GPR_ACQ_THOMPSON;
