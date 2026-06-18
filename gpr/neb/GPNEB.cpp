@@ -1248,9 +1248,18 @@ Eigen::VectorXd GlobalLBFGSObjective::limitMotion(
     return limitBandMotion(step, imageDof(), max_move);
 }
 
+bool GlobalLBFGSObjective::initialInverseCurvatureScale(
+    const Eigen::VectorXd&, double&)
+{
+    return false;
+}
+
 NEBBandObjective::NEBBandObjective(NEBPath& path,
-                                   std::function<bool()> refresh)
-    : path_(path), refresh_(std::move(refresh))
+                                   std::function<bool()> refresh,
+                                   InitialInverseCurvature
+                                       initial_inverse_curvature)
+    : path_(path), refresh_(std::move(refresh)),
+      initial_inverse_curvature_(std::move(initial_inverse_curvature))
 {
 }
 
@@ -1308,6 +1317,15 @@ Eigen::Index NEBBandObjective::imageDof() const
 {
     if (path_.numImages() <= 2) return 0;
     return path_.image(1).positions.size();
+}
+
+bool NEBBandObjective::initialInverseCurvatureScale(
+    const Eigen::VectorXd& force, double& inverse_curvature)
+{
+    return initial_inverse_curvature_
+               ? initial_inverse_curvature_(force, inverse_curvature)
+               : GlobalLBFGSObjective::initialInverseCurvatureScale(
+                     force, inverse_curvature);
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
@@ -1430,29 +1448,37 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    if (iteration_ == 0 && options_.auto_scale &&
-        options_.finite_difference > 0.0) {
-        const double force_norm = force.norm();
-        if (force_norm > 0.0 && std::isfinite(force_norm)) {
-            const Eigen::VectorXd unit = force / force_norm;
-            objective.setPositions(
-                positions + options_.finite_difference * unit);
-            if (!objective.refresh(true)) {
+    if (iteration_ == 0 && options_.auto_scale) {
+        double analytic_H0 = H0;
+        const bool have_analytic_H0 =
+            objective.initialInverseCurvatureScale(force, analytic_H0) &&
+            analytic_H0 > 0.0 && std::isfinite(analytic_H0);
+        if (have_analytic_H0) {
+            H0 = analytic_H0;
+        } else if (options_.finite_difference > 0.0) {
+            const double force_norm = force.norm();
+            if (force_norm > 0.0 && std::isfinite(force_norm)) {
+                const Eigen::VectorXd unit = force / force_norm;
+                objective.setPositions(
+                    positions + options_.finite_difference * unit);
+                if (!objective.refresh(true)) {
+                    objective.setPositions(positions);
+                    (void)objective.refresh(false);
+                    return objective.limitMotion(H0 * force, max_move);
+                }
+                const Eigen::VectorXd gradient_delta =
+                    -objective.force() + force;
+                const double C =
+                    gradient_delta.dot(unit) / options_.finite_difference;
                 objective.setPositions(positions);
-                (void)objective.refresh(false);
-                return objective.limitMotion(H0 * force, max_move);
-            }
-            const Eigen::VectorXd gradient_delta = -objective.force() + force;
-            const double C =
-                gradient_delta.dot(unit) / options_.finite_difference;
-            objective.setPositions(positions);
-            if (!objective.refresh(false)) {
-                return objective.limitMotion(H0 * force, max_move);
-            }
-            H0 = (std::abs(C) < 1e-300) ? -1.0 : 1.0 / C;
-            if (!(H0 > 0.0) || !std::isfinite(H0)) {
-                clearHistory();
-                return objective.limitMotion(1000.0 * force, max_move);
+                if (!objective.refresh(false)) {
+                    return objective.limitMotion(H0 * force, max_move);
+                }
+                H0 = (std::abs(C) < 1e-300) ? -1.0 : 1.0 / C;
+                if (!(H0 > 0.0) || !std::isfinite(H0)) {
+                    clearHistory();
+                    return objective.limitMotion(1000.0 * force, max_move);
+                }
             }
         }
     }
@@ -2558,7 +2584,88 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 variance);
                         }, force_global_only);
             };
-            detail::NEBBandObjective band_objective(path, refreshAllGpPath);
+            auto calculateBandInitialInverseCurvature =
+                [&](const Eigen::VectorXd& band_force,
+                    double& inverse_curvature) {
+                const int n_im = path.numImages();
+                if (n_im <= 2) return false;
+                const Eigen::Index image_dof = path.image(1).positions.size();
+                if (image_dof <= 0) return false;
+                const Eigen::Index expected_size =
+                    static_cast<Eigen::Index>(n_im - 2) * image_dof;
+                if (band_force.size() != expected_size) return false;
+                const double force_norm = band_force.norm();
+                if (!(force_norm > 0.0) || !std::isfinite(force_norm)) {
+                    return false;
+                }
+
+                const Eigen::VectorXd unit = band_force / force_norm;
+                double curvature = 0.0;
+                auto accumulate_image_curvature =
+                    [&](gpr::GaussianProcessRegression& model,
+                        int image_idx) {
+                    const Eigen::Index offset =
+                        static_cast<Eigen::Index>(image_idx - 1) *
+                        image_dof;
+                    const Eigen::VectorXd direction =
+                        unit.segment(offset, image_dof);
+                    Coord R(1, image_dof);
+                    R.row(0) = path.image(image_idx).positions.transpose();
+                    Eigen::VectorXd hvp;
+                    if (!model.calculateMeanHessianVectorHssvd(R, direction,
+                                                               hvp) ||
+                        hvp.size() != image_dof || !hvp.allFinite()) {
+                        return false;
+                    }
+                    curvature += direction.dot(hvp);
+                    return std::isfinite(curvature);
+                };
+
+                std::vector<char> global_required(n_im, 0);
+                for (int i = 1; i < n_im - 1; ++i) {
+                    if (!localEligible(i)) global_required[i] = 1;
+                }
+                bool any_global_required = false;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    any_global_required =
+                        any_global_required || global_required[i] != 0;
+                }
+                if (any_global_required) {
+                    if (session) {
+                        auto model = session->acquireGlobalModel();
+                        for (int i = 1; i < n_im - 1; ++i) {
+                            if (!global_required[i]) continue;
+                            if (!accumulate_image_curvature(model.gp(), i)) {
+                                return false;
+                            }
+                        }
+                    } else {
+                        for (int i = 1; i < n_im - 1; ++i) {
+                            if (!global_required[i]) continue;
+                            if (!accumulate_image_curvature(gp, i)) {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                if (session) {
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!localEligible(i)) continue;
+                        auto model = session->acquireImageModel(i);
+                        if (!accumulate_image_curvature(model.gp(), i)) {
+                            return false;
+                        }
+                    }
+                }
+                if (!(curvature > 0.0) || !std::isfinite(curvature)) {
+                    return false;
+                }
+                inverse_curvature = 1.0 / curvature;
+                return true;
+            };
+            detail::NEBBandObjective band_objective(
+                path, refreshAllGpPath,
+                calculateBandInitialInverseCurvature);
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
