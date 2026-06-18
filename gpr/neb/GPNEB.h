@@ -746,32 +746,22 @@ public:
     [[nodiscard]] virtual double maxMotion(const Eigen::VectorXd& step) const;
     [[nodiscard]] virtual Eigen::VectorXd limitMotion(
         const Eigen::VectorXd& step, double max_move) const;
-    [[nodiscard]] virtual bool initialInverseCurvatureScale(
-        const Eigen::VectorXd& force, double& inverse_curvature);
 };
 
 class NEBBandObjective final : public GlobalLBFGSObjective {
 public:
-    using InitialInverseCurvature =
-        std::function<bool(const Eigen::VectorXd&, double&)>;
-
     explicit NEBBandObjective(NEBPath& path,
-                              std::function<bool()> refresh = {},
-                              InitialInverseCurvature initial_inverse_curvature =
-                                  {});
+                              std::function<bool()> refresh = {});
 
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
     void setPositions(const Eigen::VectorXd& positions) override;
     bool refresh(bool finite_difference_step) override;
     [[nodiscard]] Eigen::Index imageDof() const override;
-    [[nodiscard]] bool initialInverseCurvatureScale(
-        const Eigen::VectorXd& force, double& inverse_curvature) override;
 
 private:
     NEBPath& path_;
     std::function<bool()> refresh_;
-    InitialInverseCurvature initial_inverse_curvature_;
     bool clean_ = false;
 };
 
