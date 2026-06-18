@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include "gpr/capi/gpr_optim_c.h"
+#include "gpr/neb/GPNEB.h"
 
 namespace {
 
@@ -95,6 +96,13 @@ TEST(CapiUqDispatch, NebConfigDefaultsUseAdaptiveEmdTrust)
     EXPECT_DOUBLE_EQ(c.trust_ratio_at_limit, 0.4);
     EXPECT_EQ(c.scalapack_block_size, 0);
     EXPECT_EQ(c.scalapack_nprow, 0);
+}
+
+TEST(CapiUqDispatch, NebConfigDefaultCiActivationMatchesNativeConfig)
+{
+    const gpr_neb_config_t c = gpr_neb_config_defaults();
+    const gpr::neb::GPNEBConfig native;
+    EXPECT_DOUBLE_EQ(c.ci_activation_tol, native.ci_activation_tol);
 }
 
 }  // namespace
