@@ -2350,6 +2350,121 @@ TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidVariance)
     EXPECT_DOUBLE_EQ(pooled_variance, 0.25);
 }
 
+TEST(GPNEBTest, PrecisionPoolingUsesProductGaussianFormula)
+{
+    Eigen::VectorXd global_grad(2);
+    Eigen::VectorXd local_grad(2);
+    global_grad << 1.0, -2.0;
+    local_grad << 5.0, 6.0;
+
+    double pooled_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd pooled_grad;
+
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolEnergyGradient(
+        /*global_energy=*/3.0, global_grad, /*global_variance=*/0.25,
+        /*local_energy=*/9.0, local_grad, /*local_variance=*/0.75,
+        pooled_energy, pooled_grad));
+
+    EXPECT_DOUBLE_EQ(pooled_energy, 4.5);
+    Eigen::VectorXd expected_grad(2);
+    expected_grad << 2.0, 0.0;
+    EXPECT_TRUE(pooled_grad.isApprox(expected_grad));
+
+    double pooled_variance = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolVariance(
+        /*global_variance=*/0.25, /*local_variance=*/0.75,
+        pooled_variance));
+    EXPECT_DOUBLE_EQ(pooled_variance, 0.1875);
+}
+
+TEST(GPNEBTest, PrecisionPoolingPoolsEnergyWithUnequalGradientDimensions)
+{
+    Eigen::VectorXd global_grad(1);
+    Eigen::VectorXd local_grad(2);
+    global_grad << 1.0;
+    local_grad << 5.0, 6.0;
+
+    double pooled_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd pooled_grad;
+
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolEnergyGradient(
+        /*global_energy=*/3.0, global_grad, /*global_variance=*/0.25,
+        /*local_energy=*/9.0, local_grad, /*local_variance=*/0.75,
+        pooled_energy, pooled_grad));
+
+    EXPECT_DOUBLE_EQ(pooled_energy, 4.5);
+    EXPECT_TRUE(pooled_grad.isApprox(global_grad));
+}
+
+TEST(GPNEBTest, PrecisionPoolingTreatsZeroVarianceAsExactObservation)
+{
+    Eigen::VectorXd global_grad(2);
+    Eigen::VectorXd local_grad(2);
+    global_grad << 1.0, -2.0;
+    local_grad << 5.0, 6.0;
+
+    double pooled_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd pooled_grad;
+
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolEnergyGradient(
+        /*global_energy=*/3.0, global_grad, /*global_variance=*/0.25,
+        /*local_energy=*/9.0, local_grad, /*local_variance=*/0.0,
+        pooled_energy, pooled_grad));
+
+    EXPECT_DOUBLE_EQ(pooled_energy, 9.0);
+    EXPECT_TRUE(pooled_grad.isApprox(local_grad));
+
+    double pooled_variance = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolVariance(
+        /*global_variance=*/0.25, /*local_variance=*/0.0, pooled_variance));
+    EXPECT_DOUBLE_EQ(pooled_variance, 0.0);
+}
+
+TEST(GPNEBTest, PrecisionPoolingRejectsInconsistentExactObservations)
+{
+    Eigen::VectorXd global_grad(2);
+    Eigen::VectorXd local_grad(2);
+    global_grad << 1.0, -2.0;
+    local_grad << 5.0, 6.0;
+
+    double pooled_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd pooled_grad;
+
+    EXPECT_FALSE(gpr::neb::detail::precisionPoolEnergyGradient(
+        /*global_energy=*/3.0, global_grad, /*global_variance=*/0.0,
+        /*local_energy=*/9.0, local_grad, /*local_variance=*/0.0,
+        pooled_energy, pooled_grad));
+
+    double pooled_variance = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolVariance(
+        /*global_variance=*/0.0, /*local_variance=*/0.0, pooled_variance));
+    EXPECT_DOUBLE_EQ(pooled_variance, 0.0);
+}
+
+TEST(GPNEBTest, PrecisionPoolingRejectsNegativeVarianceArtifact)
+{
+    Eigen::VectorXd global_grad(2);
+    Eigen::VectorXd local_grad(2);
+    global_grad << 1.0, -2.0;
+    local_grad << 5.0, 6.0;
+
+    double pooled_energy = std::numeric_limits<double>::quiet_NaN();
+    Eigen::VectorXd pooled_grad;
+
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolEnergyGradient(
+        /*global_energy=*/3.0, global_grad, /*global_variance=*/0.25,
+        /*local_energy=*/9.0, local_grad, /*local_variance=*/-0.01,
+        pooled_energy, pooled_grad));
+
+    EXPECT_DOUBLE_EQ(pooled_energy, 3.0);
+    EXPECT_TRUE(pooled_grad.isApprox(global_grad));
+
+    double pooled_variance = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_TRUE(gpr::neb::detail::precisionPoolVariance(
+        /*global_variance=*/0.25, /*local_variance=*/-0.01, pooled_variance));
+    EXPECT_DOUBLE_EQ(pooled_variance, 0.25);
+}
+
 TEST(OCINEBControllerTest, HandoffRequiresGpPosteriorConfidence)
 {
     gpr::neb::OCINEBConfig cfg;
