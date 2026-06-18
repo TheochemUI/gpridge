@@ -233,9 +233,9 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     if (saddle_handoff_needs_ci_oracle) return ci_idx;
     const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
                           ci_certificate_deficit > 1.0;
-    if (convergence_uses_ci_only) return ci_candidate_idx;
     double chain_certificate_deficit = 0.0;
-    if (std::isfinite(non_ci_force_deficit)) {
+    if (!convergence_uses_ci_only &&
+        std::isfinite(non_ci_force_deficit)) {
         chain_certificate_deficit =
             std::max(chain_certificate_deficit, non_ci_force_deficit);
     }

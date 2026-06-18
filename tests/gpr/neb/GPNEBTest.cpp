@@ -1008,15 +1008,14 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*non_ci_force_deficit=*/1000.0,
                   /*var_deficit=*/2.8),
               -1);
-    // CI-only convergence ignores non-CI force and variance deficits when
-    // deciding which current-chain point needs the true oracle: the
-    // predicted saddle candidate is confirmed.
+    // CI-only convergence ignores non-CI force deficits, but the posterior
+    // variance certificate still binds the acquisition policy.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
                   /*non_ci_force_deficit=*/1000.0,
-                  /*var_deficit=*/25.0,
+                  /*var_deficit=*/0.5,
                   /*saddle_handoff_needs_ci_oracle=*/false,
                   /*convergence_uses_ci_only=*/true),
               4);
@@ -1056,6 +1055,20 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/5.0,
                   /*non_ci_force_deficit=*/20.0,
                   /*var_deficit=*/0.2),
+              -1);
+}
+
+TEST(GPNEBTest,
+     OieCurrentChainPriorityServesBindingChainDeficitInCiOnlyMode)
+{
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
+                  /*non_ci_force_deficit=*/0.5,
+                  /*var_deficit=*/25.0,
+                  /*saddle_handoff_needs_ci_oracle=*/false,
+                  /*convergence_uses_ci_only=*/true),
               -1);
 }
 
