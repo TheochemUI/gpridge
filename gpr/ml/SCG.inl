@@ -134,12 +134,10 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         if (use_magn_ceiling) {
             const double boundary_gap = max_log_magnSigma2 - w_current(0);
-
-            if (boundary_gap <= 1e-9) {
+            if (!detail::addLogBarrierPenalty(boundary_gap, -1.0,
+                                              barrier_strength, energy,
+                                              &gradient(0))) {
                 energy = std::numeric_limits<double>::infinity();
-            } else {
-                energy -= barrier_strength * std::log(boundary_gap);
-                gradient(0) += barrier_strength / boundary_gap;
             }
         }
 
@@ -149,13 +147,12 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             for (Eigen::Index i = 1; i < w_current.size(); ++i) {
                 const double gap =
                     w_current(i) - settings.tail_lower_barrier;
-                if (gap <= 1e-9) {
+                if (!detail::addLogBarrierPenalty(gap, 1.0, barrier_strength,
+                                                  energy, &gradient(i))) {
                     energy = std::numeric_limits<double>::infinity();
                     gradient.setZero();
                     return;
                 }
-                energy -= barrier_strength * std::log(gap);
-                gradient(i) -= barrier_strength / gap;
             }
         }
     };
@@ -163,7 +160,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     auto log_nonfinite_step_reason = [&](const Eigen::VectorXd& trial) {
         if (settings.common.report_level < 1) return;
 
-        if (use_magn_ceiling && trial(0) >= max_log_magnSigma2 - 1e-9) {
+        if (use_magn_ceiling &&
+            !detail::isLogBarrierInterior(max_log_magnSigma2 - trial(0))) {
             log_man << " Warning! Proposed SCG step crossed the "
                        "log(magnSigma2) barrier; increasing lambda and "
                        "retrying\n";
@@ -172,7 +170,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
 
         if (settings.use_tail_lower_barrier && trial.size() > 1) {
             for (Eigen::Index i = 1; i < trial.size(); ++i) {
-                if (trial(i) <= settings.tail_lower_barrier + 1e-9) {
+                if (!detail::isLogBarrierInterior(
+                        trial(i) - settings.tail_lower_barrier)) {
                     log_man << " Warning! Proposed SCG step crossed the "
                                "log-lengthscale floor; increasing lambda and "
                                "retrying\n";
@@ -242,22 +241,15 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             }
             if (use_magn_ceiling) {
                 const double boundary_gap = max_log_magnSigma2 - w(0);
-                barrier_curvature +=
-                    boundary_gap > 1e-9
-                        ? barrier_strength * p(0) * p(0) /
-                              (boundary_gap * boundary_gap)
-                        : std::numeric_limits<double>::infinity();
+                barrier_curvature += detail::logBarrierDirectionalCurvature(
+                    boundary_gap, -p(0), barrier_strength);
             }
             if (settings.use_tail_lower_barrier && w.size() > 1) {
                 for (Eigen::Index i = 1; i < w.size(); ++i) {
                     const double gap = w(i) - settings.tail_lower_barrier;
-                    if (gap <= 1e-9) {
-                        barrier_curvature =
-                            std::numeric_limits<double>::infinity();
-                        break;
-                    }
                     barrier_curvature +=
-                        barrier_strength * p(i) * p(i) / (gap * gap);
+                        detail::logBarrierDirectionalCurvature(
+                            gap, p(i), barrier_strength);
                 }
             }
 

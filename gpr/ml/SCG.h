@@ -17,6 +17,7 @@
 
 #include "../../backend/Macros.h"
 #include "../../structures/Structures.h"
+#include "MapPriorBarrier.h"
 
 /**
  * \namespace fmin
