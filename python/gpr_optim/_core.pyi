@@ -48,6 +48,10 @@ class HyperparameterOptimizationMode(IntEnum):
     SCG: HyperparameterOptimizationMode
     INLA: HyperparameterOptimizationMode
 
+class HyperparameterObjectiveMode(IntEnum):
+    NLML: HyperparameterObjectiveMode
+    LOO: HyperparameterObjectiveMode
+
 class NEBMode(IntEnum):
     Standard: NEBMode
     AIE: NEBMode
@@ -60,6 +64,8 @@ class AcquisitionType(IntEnum):
     MaxVariance: AcquisitionType
     UCB: AcquisitionType
     ThompsonSampling: AcquisitionType
+    IMSPE: AcquisitionType
+    ExpectedImprovement: AcquisitionType
 
 # ---------- Containers ----------------------------------------------
 
@@ -221,13 +227,19 @@ class GPNEBConfig:
     inner_step_size: float
     spring_constant: float
     climbing_image: bool
+    climbing_image_converged_only: bool
     ci_activation_tol: float
+    ci_activation_factor: float
+    unc_convergence: float
+    phase1_min_iter: int
     n_atoms: int
     use_idpp: bool
     use_sidpp: bool
     sidpp_alpha: float
     use_geometric_spring: bool
     acquisition: AcquisitionType
+    use_three_phase_picker: bool
+    imspe_refit_skip_relative_tol: float
     ucb_kappa: float
     evals_per_iter: int
     use_triplet: bool
@@ -242,11 +254,21 @@ class GPNEBConfig:
     rff_features: int
     disable_output_normalization: bool
     use_hssvd_solver: bool
+    use_hssvd_objective_contractions: bool
+    hssvd_dual_chop_tol: float
+    hssvd_dual_randomized_sketch: int
+    hssvd_dual_lapack_rrr: bool
+    hssvd_local_active_set_size: int
+    hssvd_local_posterior_active_set_size: int
+    per_image_min_train: int
+    per_image_knn: int
     scalapack_block_size: int
     scalapack_nprow: int
     theta_shift_skip_tol: float
     theta_shift_skip_auto: bool
     hyperparameter_mode: HyperparameterOptimizationMode
+    hyperparameter_objective: HyperparameterObjectiveMode
+    gp_warm_start_max_iter: int
     max_inner_iter_gp: int
     lbfgs_max_move: float
     lbfgs_memory: int
@@ -258,6 +280,11 @@ class GPNEBConfig:
     reparam_period: int
     reparam_tol: float
     inner_conv_tol: float
+    gp_tol_divisor: float
+    max_inner_chain_uncertainty: float
+    inner_unc_relative: float
+    unc_probe_stride: int
+    best_path_restart_factor: float
     trust_metric: DistanceMetricType
     use_adaptive_trust: bool
     trust_radius: float
@@ -278,7 +305,6 @@ class OCINEBConfig:
     trigger_force: float
     trigger_factor: float
     max_steps: int
-    ci_stability_count: int
     angle_tol: float
     force_tolerance: float
     dimer_max_phases: int
@@ -286,7 +312,9 @@ class OCINEBConfig:
     dimer_max_rot_iter: int
     dimer_eval_image1: bool
     keep_force_improving_burst: bool
+    initial_orient: NDArray[np.float64]
     perturb_along_tangent: float
+    max_burst_displacement: float
     dimer_variance_tau_rel: float
     dimer_variance_tau_abs: float
     dimer_imspe_soft_threshold: float
