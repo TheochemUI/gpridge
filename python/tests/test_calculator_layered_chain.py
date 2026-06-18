@@ -51,6 +51,23 @@ def test_hyperparameter_mode_enum_exposed():
     assert {m.name for m in HyperparameterOptimizationMode} >= {"SCG", "INLA"}
 
 
+def test_hyperparameter_objective_enum_exposed():
+    from gpr_optim import HyperparameterObjectiveMode
+    assert {m.name for m in HyperparameterObjectiveMode} >= {"NLML", "LOO"}
+
+
+def test_acquisition_type_enum_exposes_default_oie_modes():
+    from gpr_optim import AcquisitionType
+    assert {m.name for m in AcquisitionType} >= {
+        "MaxForce",
+        "MaxVariance",
+        "UCB",
+        "ThompsonSampling",
+        "IMSPE",
+        "ExpectedImprovement",
+    }
+
+
 def _build_minimal_atoms_config():
     """Build a 2-atom config the GP can be initialize()'d against.
 
@@ -94,12 +111,21 @@ def test_gp_setters_callable_after_initialize():
 
 def test_gpneb_config_layered_knobs_roundtrip():
     from gpr_optim import (
+        AcquisitionType,
         GPNEBConfig,
+        HyperparameterObjectiveMode,
         HyperparameterOptimizationMode,
         UncertaintyMode,
     )
 
     cfg = GPNEBConfig()
+    cfg.climbing_image_converged_only = False
+    cfg.ci_activation_factor = 0.7
+    cfg.unc_convergence = 0.02
+    cfg.phase1_min_iter = 6
+    cfg.acquisition = AcquisitionType.IMSPE
+    cfg.use_three_phase_picker = False
+    cfg.imspe_refit_skip_relative_tol = 0.04
     cfg.uncertainty_mode = UncertaintyMode.LAPLACE_SLICE
     cfg.use_psis_laplace = True
     cfg.use_psis_deterministic = False
@@ -107,17 +133,39 @@ def test_gpneb_config_layered_knobs_roundtrip():
     cfg.rff_features = 512
     cfg.disable_output_normalization = True
     cfg.use_hssvd_solver = True
+    cfg.use_hssvd_objective_contractions = True
+    cfg.hssvd_dual_chop_tol = 1.0e-6
+    cfg.hssvd_dual_randomized_sketch = 5
+    cfg.hssvd_dual_lapack_rrr = True
+    cfg.hssvd_local_active_set_size = 7
+    cfg.hssvd_local_posterior_active_set_size = 11
+    cfg.per_image_min_train = 4
+    cfg.per_image_knn = 9
     cfg.scalapack_block_size = 32
     cfg.scalapack_nprow = 2
     cfg.theta_shift_skip_tol = 0.05
     cfg.theta_shift_skip_auto = True
     cfg.hyperparameter_mode = HyperparameterOptimizationMode.SCG
+    cfg.hyperparameter_objective = HyperparameterObjectiveMode.LOO
+    cfg.gp_warm_start_max_iter = 8
     cfg.max_inner_iter_gp = 123
     cfg.lbfgs_max_move = 0.07
     cfg.lbfgs_memory = 9
     cfg.reparam_period = 4
     cfg.reparam_tol = 0.3
+    cfg.gp_tol_divisor = 4.0
+    cfg.max_inner_chain_uncertainty = 0.2
+    cfg.inner_unc_relative = 0.6
+    cfg.unc_probe_stride = 3
+    cfg.best_path_restart_factor = 1.5
 
+    assert cfg.climbing_image_converged_only is False
+    assert cfg.ci_activation_factor == 0.7
+    assert cfg.unc_convergence == 0.02
+    assert cfg.phase1_min_iter == 6
+    assert cfg.acquisition == AcquisitionType.IMSPE
+    assert cfg.use_three_phase_picker is False
+    assert cfg.imspe_refit_skip_relative_tol == 0.04
     assert cfg.uncertainty_mode == UncertaintyMode.LAPLACE_SLICE
     assert cfg.use_psis_laplace is True
     assert cfg.use_psis_deterministic is False
@@ -125,16 +173,31 @@ def test_gpneb_config_layered_knobs_roundtrip():
     assert cfg.rff_features == 512
     assert cfg.disable_output_normalization is True
     assert cfg.use_hssvd_solver is True
+    assert cfg.use_hssvd_objective_contractions is True
+    assert cfg.hssvd_dual_chop_tol == 1.0e-6
+    assert cfg.hssvd_dual_randomized_sketch == 5
+    assert cfg.hssvd_dual_lapack_rrr is True
+    assert cfg.hssvd_local_active_set_size == 7
+    assert cfg.hssvd_local_posterior_active_set_size == 11
+    assert cfg.per_image_min_train == 4
+    assert cfg.per_image_knn == 9
     assert cfg.scalapack_block_size == 32
     assert cfg.scalapack_nprow == 2
     assert cfg.theta_shift_skip_tol == 0.05
     assert cfg.theta_shift_skip_auto is True
     assert cfg.hyperparameter_mode == HyperparameterOptimizationMode.SCG
+    assert cfg.hyperparameter_objective == HyperparameterObjectiveMode.LOO
+    assert cfg.gp_warm_start_max_iter == 8
     assert cfg.max_inner_iter_gp == 123
     assert cfg.lbfgs_max_move == 0.07
     assert cfg.lbfgs_memory == 9
     assert cfg.reparam_period == 4
     assert cfg.reparam_tol == 0.3
+    assert cfg.gp_tol_divisor == 4.0
+    assert cfg.max_inner_chain_uncertainty == 0.2
+    assert cfg.inner_unc_relative == 0.6
+    assert cfg.unc_probe_stride == 3
+    assert cfg.best_path_restart_factor == 1.5
 
 
 def test_surrogate_hssvd_projects_to_gpneb_config():
@@ -162,14 +225,15 @@ def test_ocineb_config_dimer_knobs_roundtrip():
     cfg = OCINEBConfig()
     cfg.use_mmf = True
     cfg.max_steps = 321
-    cfg.ci_stability_count = 7
     cfg.angle_tol = 0.9
     cfg.dimer_max_phases = 123
     cfg.dimer_max_inner_iter = 17
     cfg.dimer_max_rot_iter = 8
     cfg.dimer_eval_image1 = False
     cfg.keep_force_improving_burst = False
+    cfg.initial_orient = np.array([1.0, 0.0, 0.0])
     cfg.perturb_along_tangent = 0.02
+    cfg.max_burst_displacement = 0.8
     cfg.dimer_variance_tau_rel = 0.4
     cfg.dimer_variance_tau_abs = 0.01
     cfg.dimer_imspe_soft_threshold = 0.05
@@ -177,14 +241,15 @@ def test_ocineb_config_dimer_knobs_roundtrip():
 
     assert cfg.use_mmf is True
     assert cfg.max_steps == 321
-    assert cfg.ci_stability_count == 7
     assert cfg.angle_tol == 0.9
     assert cfg.dimer_max_phases == 123
     assert cfg.dimer_max_inner_iter == 17
     assert cfg.dimer_max_rot_iter == 8
     assert cfg.dimer_eval_image1 is False
     assert cfg.keep_force_improving_burst is False
+    np.testing.assert_allclose(cfg.initial_orient, np.array([1.0, 0.0, 0.0]))
     assert cfg.perturb_along_tangent == 0.02
+    assert cfg.max_burst_displacement == 0.8
     assert cfg.dimer_variance_tau_rel == 0.4
     assert cfg.dimer_variance_tau_abs == 0.01
     assert cfg.dimer_imspe_soft_threshold == 0.05

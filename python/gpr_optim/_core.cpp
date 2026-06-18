@@ -379,6 +379,12 @@ NB_MODULE(_core, m) {
       .value("SCG", gpr::HyperparameterOptimizationMode::SCG)
       .value("INLA", gpr::HyperparameterOptimizationMode::INLA);
 
+  nb::enum_<gpr::HyperparameterObjectiveMode>(
+      m, "HyperparameterObjectiveMode", nb::is_arithmetic(),
+      "Hyperparameter objective used to score theta.")
+      .value("NLML", gpr::HyperparameterObjectiveMode::NLML)
+      .value("LOO", gpr::HyperparameterObjectiveMode::LOO);
+
   // --- Observation ---
   nb::class_<gpr::Observation>(
       m, "Observation",
@@ -897,7 +903,10 @@ NB_MODULE(_core, m) {
       .value("MaxForce", gpr::neb::AcquisitionType::MaxForce)
       .value("MaxVariance", gpr::neb::AcquisitionType::MaxVariance)
       .value("UCB", gpr::neb::AcquisitionType::UCB)
-      .value("ThompsonSampling", gpr::neb::AcquisitionType::ThompsonSampling);
+      .value("ThompsonSampling", gpr::neb::AcquisitionType::ThompsonSampling)
+      .value("IMSPE", gpr::neb::AcquisitionType::IMSPE)
+      .value("ExpectedImprovement",
+             gpr::neb::AcquisitionType::ExpectedImprovement);
 
   nb::class_<gpr::neb::GPNEBConfig>(
       m, "GPNEBConfig",
@@ -911,7 +920,13 @@ NB_MODULE(_core, m) {
       .def_rw("inner_step_size", &gpr::neb::GPNEBConfig::inner_step_size)
       .def_rw("spring_constant", &gpr::neb::GPNEBConfig::spring_constant)
       .def_rw("climbing_image", &gpr::neb::GPNEBConfig::climbing_image)
+      .def_rw("climbing_image_converged_only",
+              &gpr::neb::GPNEBConfig::climbing_image_converged_only)
       .def_rw("ci_activation_tol", &gpr::neb::GPNEBConfig::ci_activation_tol)
+      .def_rw("ci_activation_factor",
+              &gpr::neb::GPNEBConfig::ci_activation_factor)
+      .def_rw("unc_convergence", &gpr::neb::GPNEBConfig::unc_convergence)
+      .def_rw("phase1_min_iter", &gpr::neb::GPNEBConfig::phase1_min_iter)
       .def_rw("n_atoms", &gpr::neb::GPNEBConfig::n_atoms)
       .def_rw("use_idpp", &gpr::neb::GPNEBConfig::use_idpp)
       .def_rw("use_sidpp", &gpr::neb::GPNEBConfig::use_sidpp)
@@ -919,6 +934,10 @@ NB_MODULE(_core, m) {
       .def_rw("use_geometric_spring",
               &gpr::neb::GPNEBConfig::use_geometric_spring)
       .def_rw("acquisition", &gpr::neb::GPNEBConfig::acquisition)
+      .def_rw("use_three_phase_picker",
+              &gpr::neb::GPNEBConfig::use_three_phase_picker)
+      .def_rw("imspe_refit_skip_relative_tol",
+              &gpr::neb::GPNEBConfig::imspe_refit_skip_relative_tol)
       .def_rw("ucb_kappa", &gpr::neb::GPNEBConfig::ucb_kappa)
       .def_rw("evals_per_iter", &gpr::neb::GPNEBConfig::evals_per_iter)
       .def_rw("use_triplet", &gpr::neb::GPNEBConfig::use_triplet)
@@ -936,6 +955,21 @@ NB_MODULE(_core, m) {
       .def_rw("disable_output_normalization",
               &gpr::neb::GPNEBConfig::disable_output_normalization)
       .def_rw("use_hssvd_solver", &gpr::neb::GPNEBConfig::use_hssvd_solver)
+      .def_rw("use_hssvd_objective_contractions",
+              &gpr::neb::GPNEBConfig::use_hssvd_objective_contractions)
+      .def_rw("hssvd_dual_chop_tol",
+              &gpr::neb::GPNEBConfig::hssvd_dual_chop_tol)
+      .def_rw("hssvd_dual_randomized_sketch",
+              &gpr::neb::GPNEBConfig::hssvd_dual_randomized_sketch)
+      .def_rw("hssvd_dual_lapack_rrr",
+              &gpr::neb::GPNEBConfig::hssvd_dual_lapack_rrr)
+      .def_rw("hssvd_local_active_set_size",
+              &gpr::neb::GPNEBConfig::hssvd_local_active_set_size)
+      .def_rw("hssvd_local_posterior_active_set_size",
+              &gpr::neb::GPNEBConfig::hssvd_local_posterior_active_set_size)
+      .def_rw("per_image_min_train",
+              &gpr::neb::GPNEBConfig::per_image_min_train)
+      .def_rw("per_image_knn", &gpr::neb::GPNEBConfig::per_image_knn)
       .def_rw("scalapack_block_size",
               &gpr::neb::GPNEBConfig::scalapack_block_size)
       .def_rw("scalapack_nprow", &gpr::neb::GPNEBConfig::scalapack_nprow)
@@ -945,6 +979,10 @@ NB_MODULE(_core, m) {
               &gpr::neb::GPNEBConfig::theta_shift_skip_auto)
       .def_rw("hyperparameter_mode",
               &gpr::neb::GPNEBConfig::hyperparameter_mode)
+      .def_rw("hyperparameter_objective",
+              &gpr::neb::GPNEBConfig::hyperparameter_objective)
+      .def_rw("gp_warm_start_max_iter",
+              &gpr::neb::GPNEBConfig::gp_warm_start_max_iter)
       .def_rw("max_inner_iter_gp", &gpr::neb::GPNEBConfig::max_inner_iter_gp)
       .def_rw("lbfgs_max_move", &gpr::neb::GPNEBConfig::lbfgs_max_move)
       .def_rw("lbfgs_memory", &gpr::neb::GPNEBConfig::lbfgs_memory)
@@ -959,6 +997,14 @@ NB_MODULE(_core, m) {
       .def_rw("reparam_period", &gpr::neb::GPNEBConfig::reparam_period)
       .def_rw("reparam_tol", &gpr::neb::GPNEBConfig::reparam_tol)
       .def_rw("inner_conv_tol", &gpr::neb::GPNEBConfig::inner_conv_tol)
+      .def_rw("gp_tol_divisor", &gpr::neb::GPNEBConfig::gp_tol_divisor)
+      .def_rw("max_inner_chain_uncertainty",
+              &gpr::neb::GPNEBConfig::max_inner_chain_uncertainty)
+      .def_rw("inner_unc_relative",
+              &gpr::neb::GPNEBConfig::inner_unc_relative)
+      .def_rw("unc_probe_stride", &gpr::neb::GPNEBConfig::unc_probe_stride)
+      .def_rw("best_path_restart_factor",
+              &gpr::neb::GPNEBConfig::best_path_restart_factor)
       .def_rw("trust_metric", &gpr::neb::GPNEBConfig::trust_metric)
       .def_rw("use_adaptive_trust", &gpr::neb::GPNEBConfig::use_adaptive_trust)
       .def_rw("trust_radius", &gpr::neb::GPNEBConfig::trust_radius)
@@ -1147,7 +1193,6 @@ NB_MODULE(_core, m) {
       .def_rw("trigger_force", &gpr::neb::OCINEBConfig::trigger_force)
       .def_rw("trigger_factor", &gpr::neb::OCINEBConfig::trigger_factor)
       .def_rw("max_steps", &gpr::neb::OCINEBConfig::max_steps)
-      .def_rw("ci_stability_count", &gpr::neb::OCINEBConfig::ci_stability_count)
       .def_rw("angle_tol", &gpr::neb::OCINEBConfig::angle_tol)
       .def_rw("force_tolerance", &gpr::neb::OCINEBConfig::force_tolerance)
       .def_rw("dimer_max_phases", &gpr::neb::OCINEBConfig::dimer_max_phases)
@@ -1159,8 +1204,11 @@ NB_MODULE(_core, m) {
               &gpr::neb::OCINEBConfig::dimer_eval_image1)
       .def_rw("keep_force_improving_burst",
               &gpr::neb::OCINEBConfig::keep_force_improving_burst)
+      .def_rw("initial_orient", &gpr::neb::OCINEBConfig::initial_orient)
       .def_rw("perturb_along_tangent",
               &gpr::neb::OCINEBConfig::perturb_along_tangent)
+      .def_rw("max_burst_displacement",
+              &gpr::neb::OCINEBConfig::max_burst_displacement)
       .def_rw("dimer_variance_tau_rel",
               &gpr::neb::OCINEBConfig::dimer_variance_tau_rel)
       .def_rw("dimer_variance_tau_abs",
