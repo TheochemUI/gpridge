@@ -1,0 +1,40 @@
+import sympy as sp
+
+
+def test_oie_certificate_deficits_are_unit_invariant():
+    ci_force, conv_tol, ci_var, unc_tol = sp.symbols(
+        "ci_force conv_tol ci_var unc_tol", positive=True
+    )
+    non_ci_force, max_var = sp.symbols("non_ci_force max_var", positive=True)
+    s_force, s_energy = sp.symbols("s_force s_energy", positive=True)
+
+    ci_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
+    chain_deficit = sp.Max(non_ci_force / conv_tol, max_var / unc_tol)
+
+    scaled_ci_deficit = sp.Max(
+        (s_force * ci_force) / (s_force * conv_tol),
+        (s_energy**2 * ci_var) / (s_energy**2 * unc_tol),
+    )
+    scaled_chain_deficit = sp.Max(
+        (s_force * non_ci_force) / (s_force * conv_tol),
+        (s_energy**2 * max_var) / (s_energy**2 * unc_tol),
+    )
+
+    assert sp.simplify(scaled_ci_deficit - ci_deficit) == 0
+    assert sp.simplify(scaled_chain_deficit - chain_deficit) == 0
+
+
+def test_ci_only_selector_keeps_variance_and_excludes_non_ci_force():
+    non_ci_force, max_var, unc_tol, s_energy = sp.symbols(
+        "non_ci_force max_var unc_tol s_energy", positive=True
+    )
+    chain_ci_only_deficit = max_var / unc_tol
+    scaled_chain_ci_only_deficit = (
+        s_energy**2 * max_var
+    ) / (s_energy**2 * unc_tol)
+
+    assert sp.simplify(
+        scaled_chain_ci_only_deficit - chain_ci_only_deficit
+    ) == 0
+    assert sp.diff(chain_ci_only_deficit, non_ci_force) == 0
+    assert sp.simplify(sp.diff(chain_ci_only_deficit, max_var) - 1 / unc_tol) == 0
