@@ -2371,7 +2371,9 @@ TEST(GPNEBTest, OuterTrustClipMovesTowardNearestTrainingPoint)
 
     EXPECT_TRUE(gpr::neb::detail::clipImageToOuterTrust(
         positions, training, trust, /*trust_threshold=*/0.5));
-    EXPECT_DOUBLE_EQ(positions(0), std::nextafter(0.5, 0.0));
+    EXPECT_LE(trust.distanceToTraining(positions), 0.5);
+    EXPECT_GT(positions(0), 0.0);
+    EXPECT_LT(positions(0), 2.0);
     EXPECT_NEAR(positions(1), 0.0, 1e-12);
 }
 

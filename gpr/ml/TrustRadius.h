@@ -92,6 +92,25 @@ public:
                                 double radius) const;
 
     /**
+     * @brief Project a trial point along a line segment to the trust boundary.
+     *
+     * The configured distance metric defines the metric ball.  If
+     * @p x_trial is outside radius and @p x_current is inside radius, this
+     * returns the largest point on the line segment
+     * x_current + alpha * (x_trial - x_current), alpha in [0,1], that remains
+     * inside the trust set.  The bisection count is tied to the mantissa width
+     * of double precision and is therefore deterministic without a tunable
+     * tolerance.
+     *
+     * @return true when @p x_projected was moved to a boundary point; false
+     *         when no projection was needed or no trusted anchor exists.
+     */
+    bool projectLineToTrustBoundary(const Eigen::VectorXd& x_current,
+                                    const Eigen::VectorXd& x_trial,
+                                    double radius,
+                                    Eigen::VectorXd& x_projected) const;
+
+    /**
      * @brief Indices of the k training points nearest to x_new.
      *
      * Ranks every stored training row by the configured distance

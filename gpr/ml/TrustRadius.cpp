@@ -160,4 +160,50 @@ Eigen::VectorXd TrustRadius::clipToTrust(const Eigen::VectorXd& x_new,
     return x_ref + scale * displacement;
 }
 
+bool TrustRadius::projectLineToTrustBoundary(
+    const Eigen::VectorXd& x_current, const Eigen::VectorXd& x_trial,
+    double radius, Eigen::VectorXd& x_projected) const
+{
+    x_projected = x_trial;
+    if (!(radius >= 0.0) || !std::isfinite(radius)) return false;
+    if (x_current.size() != x_trial.size()) {
+        x_projected = x_current;
+        return false;
+    }
+
+    const double trial_distance = distanceToTraining(x_trial);
+    if (!std::isfinite(trial_distance) || trial_distance <= radius) {
+        return false;
+    }
+
+    const double current_distance = distanceToTraining(x_current);
+    if (!std::isfinite(current_distance) || current_distance > radius) {
+        x_projected = x_current;
+        return false;
+    }
+
+    const Eigen::VectorXd step = x_trial - x_current;
+    if (step.squaredNorm() == 0.0) {
+        x_projected = x_current;
+        return false;
+    }
+
+    double lo = 0.0;
+    double hi = 1.0;
+    for (int iter = 0; iter < std::numeric_limits<double>::digits; ++iter) {
+        const double alpha = 0.5 * (lo + hi);
+        const Eigen::VectorXd candidate = x_current + alpha * step;
+        const double candidate_distance = distanceToTraining(candidate);
+        if (std::isfinite(candidate_distance) &&
+            candidate_distance <= radius) {
+            lo = alpha;
+        } else {
+            hi = alpha;
+        }
+    }
+
+    x_projected = x_current + lo * step;
+    return true;
+}
+
 }  // namespace gpr
