@@ -619,6 +619,13 @@ void refreshOieClimbingImageMarker(
                                          const gpr::TrustRadius& trust,
                                          double trust_threshold);
 
+[[nodiscard]] bool projectBandToCumulativeTrustBoundary(
+    Eigen::VectorXd& positions,
+    const std::vector<Eigen::VectorXd>& anchor_image_positions,
+    Eigen::Index image_dof, double trust_threshold,
+    const std::function<void(gpr::TrustRadius&)>& configure_metric = {},
+    double* max_projected_drift = nullptr);
+
 [[nodiscard]] bool precisionPoolEnergyGradient(
     double global_energy, const Eigen::VectorXd& global_gradient,
     double global_variance, double local_energy,
