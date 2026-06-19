@@ -131,8 +131,8 @@ struct CliArgs {
     uint64_t lbfgs_sketch_seed = 1;       // --neb-lbfgs-sketch-seed
     int lbfgs_sketch_h0_rank = 0;         // --neb-lbfgs-sketch-h0-rank (0 = scalar H0)
     double lbfgs_sketch_h0_eps = 1e-3;    // --neb-lbfgs-sketch-h0-eps
-    int reparam_period = 0;               // --neb-reparam-period
-    double reparam_tol = -1.0;            // --neb-reparam-tol
+    int reparam_period = 0;               // --neb-reparam-period (compat)
+    double reparam_tol = -1.0;            // --neb-reparam-tol (compat)
     bool eon_inner_mode = false;          // --neb-eon-inner-mode
     // OCINEB: interleaved NEB + MMF dimer bursts on the CI image.
     // Faithful port of the eOn OCINEBController; every state knob
@@ -541,6 +541,7 @@ CliArgs parseCli(int argc, char** argv)
 struct LoadedFrame {
     Eigen::VectorXd positions;          // flat 3*N
     std::vector<int> atomic_numbers;    // length N
+    std::vector<char> moving_atoms;     // length N, true for non-fixed atoms
     std::vector<uint64_t> atom_ids;     // readcon spec-v2 column 5: the
                                         // original atom index of each
                                         // slot; follows the atom through
@@ -584,10 +585,14 @@ LoadedFrame loadCon(const char* path)
             static_cast<int>(atoms_config.atomicNrs(0, i));
 
     out.atom_ids.resize(static_cast<size_t>(n_atoms));
+    out.moving_atoms.resize(static_cast<size_t>(n_atoms), 1);
     for (Eigen::Index i = 0; i < n_atoms; ++i) {
         const auto& atom = cf->atoms[static_cast<size_t>(i)];
         out.atom_ids[static_cast<size_t>(i)] = atom.atom_id;
-        if (atom.is_fixed) out.any_fixed = true;
+        if (atom.is_fixed) {
+            out.any_fixed = true;
+            out.moving_atoms[static_cast<size_t>(i)] = 0;
+        }
     }
 
     // CFrame.cell carries the .con lengths in Angstrom and CFrame.angles
@@ -1061,6 +1066,11 @@ int main(int argc, char** argv)
                 permuted_ids[i] = product.atom_ids[static_cast<size_t>(
                     assign.permutation[i])];
             product.atom_ids = std::move(permuted_ids);
+            std::vector<char> permuted_moving(product.moving_atoms.size());
+            for (size_t i = 0; i < assign.permutation.size(); ++i)
+                permuted_moving[i] = product.moving_atoms[static_cast<size_t>(
+                    assign.permutation[i])];
+            product.moving_atoms = std::move(permuted_moving);
             int n_permuted = 0;
             for (size_t i = 0; i < assign.permutation.size(); ++i)
                 if (assign.permutation[i] != static_cast<int>(i)) ++n_permuted;
@@ -1156,6 +1166,14 @@ int main(int argc, char** argv)
     config.evals_per_iter = cli.evals_per_iter;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
+    config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
+    for (std::size_t i = 0; i < config.moving_atoms.size(); ++i) {
+        const bool reactant_moves =
+            i < reactant.moving_atoms.size() && reactant.moving_atoms[i];
+        const bool product_moves =
+            i < product.moving_atoms.size() && product.moving_atoms[i];
+        config.moving_atoms[i] = (reactant_moves || product_moves) ? 1 : 0;
+    }
 
     // Layered-chain knobs (mirror gprd's main.cpp block at lines
     // 387-441). All forwarded onto the freshly built GP inside
@@ -1223,17 +1241,12 @@ int main(int argc, char** argv)
     };
 
     // Mid-run chain re-alignment (--midrun-realign, default off):
-    // IRA-align each interior image onto its predecessor at the
-    // reparametrization cadence (every reparam_period outers; period 1
-    // when periodic reparametrization is disabled), installed on the
+    // IRA-align each interior image onto its predecessor from the
     // per-outer-iteration hook GPNEB exposes (the same extension point
-    // the OCINEB MMF controller chains onto, which fires once the
-    // climbing image is active -- exactly the regime where large CI
-    // moves and MMF bursts can introduce rigid drift). Uniform cadence,
-    // no conditional triggers; the identity gate inside IRAAlign makes
-    // a drift-free sweep a bit-equal no-op. GP-transparent by
-    // construction: see gpr/auxiliary/ChainRealign.h for the
-    // invariance argument.
+    // the OCINEB MMF controller chains onto). The identity gate inside
+    // IRAAlign makes a drift-free sweep a bit-equal no-op, and the
+    // operation is GP-transparent by construction: see
+    // gpr/auxiliary/ChainRealign.h for the invariance argument.
     bool midrun_realign = cli.midrun_realign;
     if (midrun_realign && (reactant.any_fixed || product.any_fixed)) {
         if (log_rank == 0)
@@ -1242,17 +1255,14 @@ int main(int argc, char** argv)
         midrun_realign = false;
     }
     if (midrun_realign) {
-        const int realign_period =
-            config.reparam_period > 0 ? config.reparam_period : 1;
         const double kmax = cli.endpoint_assign_kmax;
         const std::vector<int> atom_z = reactant.atomic_numbers;
         config.outer_iter_hook =
-            [ensure_image_ids, image_ids, atom_z, realign_period, kmax,
+            [ensure_image_ids, image_ids, atom_z, kmax,
              log_rank](gpr::neb::NEBPath& path, int /*ci_image_idx*/,
                        int outer_iter,
                        gpr::neb::ActiveLearningSession& /*sess*/,
                        bool& /*converged*/, bool /*trap_detected*/) {
-                if (outer_iter % realign_period != 0) return;
                 ensure_image_ids(path.numImages());
                 const auto stats = aux::realignChainToPredecessors(
                     path, atom_z, image_ids.get(), kmax);

@@ -81,6 +81,8 @@ public:
      *                   If false, optimize each image independently.
      */
     void initializeIDPP(int n_atoms, bool collective = false);
+    void initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
+                        bool collective = false);
 
     /**
      * @brief Initialize via Sequential IDPP (SIDPP).
@@ -88,6 +90,8 @@ public:
      * between insertions. See sidppInterpolation in IDPP.h.
      */
     void initializeSIDPP(int n_atoms, double alpha = 0.33);
+    void initializeSIDPP(int n_atoms, const std::vector<char>& moving_atoms,
+                         double alpha = 0.33);
 
     /**
      * @brief Initialize via Geodesic-SIDPP (Zhu-Thompson-Martinez 2019).
@@ -99,6 +103,9 @@ public:
      * non-bonded geometries mid-chain.
      */
     void initializeSIDPPGeodesic(int n_atoms, double alpha = 0.33);
+    void initializeSIDPPGeodesic(int n_atoms,
+                                 const std::vector<char>& moving_atoms,
+                                 double alpha = 0.33);
 
     /**
      * @brief Compute NEB forces for all intermediate images.
@@ -206,6 +213,17 @@ public:
     double maxSpacingDeviation() const;
 
     /**
+     * @brief Maximum relative spacing deviation measured in a pullback metric.
+     *
+     * Uses the same segment metric factors consumed by
+     * reparametrizeByMetricArcLength(). The deviation is local and
+     * scale-free: max_i |ell_i - mean(ell)| / mean(ell), where ell_i is
+     * the metric length of segment i.
+     */
+    double maxMetricSpacingDeviation(
+        const std::vector<Eigen::MatrixXd>& segment_metric_factors) const;
+
+    /**
      * @brief Redistribute interior images uniformly along arc length.
      *
      * Computes cumulative arc length along the current chain, then
@@ -254,6 +272,17 @@ public:
      */
     std::vector<Eigen::MatrixXd>
     inverseDistanceSegmentMetricFactors(int n_atoms) const;
+
+    /**
+     * @brief Build inverse-distance segment factors over active atom pairs.
+     *
+     * moving_atoms[a] marks atoms whose coordinates may change along the band.
+     * Pairs where both atoms are fixed are removed from the pullback metric,
+     * while moving-moving and moving-fixed pairs remain. An empty mask keeps
+     * every pair active.
+     */
+    std::vector<Eigen::MatrixXd> inverseDistanceSegmentMetricFactors(
+        int n_atoms, const std::vector<char>& moving_atoms) const;
 
     /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.

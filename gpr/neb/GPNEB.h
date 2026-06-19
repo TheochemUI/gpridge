@@ -129,6 +129,7 @@ struct GPNEBConfig {
     // forming reactions where the linear-distance interpolation
     // overshoots to non-bonded geometries mid-chain.
     bool sidpp_geodesic = false;
+    std::vector<char> moving_atoms;
     // Geometric (cubic-potential) NEB spring: F_par = k*(d_n^2 -
     // d_p^2)*tau. Perpendicular spring contribution cancels exactly
     // under transverse perturbations of dense meshes; K_eff = 4 k s
@@ -277,16 +278,12 @@ struct GPNEBConfig {
     double lbfgs_sketch_h0_eps = 1e-3;
 
     // ---- Path reparametrization ----------------------------------
-    // Redistributes interior images uniformly along arc length. Two
-    // independent triggers:
-    //   reparam_period: every K outer iters (0 disables).
-    //   reparam_tol:    when maxSpacingDeviation() exceeds this
-    //                   relative threshold. Disabled when <= 0.
-    // Whichever fires first reparametrizes the band, after which the
-    // L-BFGS history is reset because the curvature pairs (s_k, y_k)
-    // are indexed against a now-replaced parameterization. Default
-    // off so existing callers see no behaviour change; turn on by
-    // setting one or both. Typical: period=5, tol=0.5.
+    // Compatibility fields for callers that still populate the legacy
+    // periodic / spacing-triggered controls. GP-NEB reparametrizes only
+    // after a retained hook motion changes the band geometry; the
+    // operation is evaluated in the same active inverse-distance metric
+    // as geodesic SIDPP and resets L-BFGS state because curvature pairs
+    // are indexed against the replaced parameterization.
     int reparam_period = 0;
     double reparam_tol = -1.0;
 

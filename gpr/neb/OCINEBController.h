@@ -51,9 +51,7 @@ struct MMFRunResult {
     double newForce = 0.0;
     /// True iff newForce < force_tolerance.
     bool convergedAfterMMF = false;
-    /// Whether the caller should reset its outer optimiser state
-    /// (the chain moved more than max_move * image_count during
-    /// MMF, so the band L-BFGS history is stale).
+    /// Whether the caller should reset its outer optimiser state.
     bool shouldResetOptimizer = false;
     /// Number of oracle calls the dimer made (added to the
     /// session's running total).

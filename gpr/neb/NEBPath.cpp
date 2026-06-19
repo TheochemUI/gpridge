@@ -9,6 +9,7 @@
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 namespace gpr {
 namespace neb {
@@ -68,20 +69,27 @@ NEBPath::NEBPath(const EigenMatrix& image_positions, double spring_constant)
 
 void NEBPath::initializeIDPP(int n_atoms, bool collective)
 {
+    initializeIDPP(n_atoms, {}, collective);
+}
+
+void NEBPath::initializeIDPP(int n_atoms,
+                             const std::vector<char>& moving_atoms,
+                             bool collective)
+{
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
 
     if (collective) {
         auto new_positions = collectiveIdppInterpolation(
             images_[0].positions, images_.back().positions,
-            n_int, n_atoms, spring_constant_);
+            n_int, n_atoms, moving_atoms, spring_constant_);
         for (int i = 0; i < n_int; ++i) {
             images_[i + 1].positions = new_positions[i];
         }
     } else {
         auto new_positions = idppInterpolation(
             images_[0].positions, images_.back().positions,
-            n_int, n_atoms);
+            n_int, n_atoms, moving_atoms);
         for (int i = 0; i < n_int; ++i) {
             images_[i + 1].positions = new_positions[i];
         }
@@ -89,6 +97,13 @@ void NEBPath::initializeIDPP(int n_atoms, bool collective)
 }
 
 void NEBPath::initializeSIDPP(int n_atoms, double alpha)
+{
+    initializeSIDPP(n_atoms, {}, alpha);
+}
+
+void NEBPath::initializeSIDPP(int n_atoms,
+                              const std::vector<char>& moving_atoms,
+                              double alpha)
 {
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
@@ -101,7 +116,7 @@ void NEBPath::initializeSIDPP(int n_atoms, double alpha)
     constexpr double kIdppSpring = 1.0;
     auto new_positions = sidppInterpolation(
         images_[0].positions, images_.back().positions,
-        n_int, n_atoms, kIdppSpring, alpha);
+        n_int, n_atoms, moving_atoms, kIdppSpring, alpha);
     for (int i = 0; i < n_int; ++i) {
         images_[i + 1].positions = new_positions[i];
     }
@@ -109,11 +124,17 @@ void NEBPath::initializeSIDPP(int n_atoms, double alpha)
 
 void NEBPath::initializeSIDPPGeodesic(int n_atoms, double alpha)
 {
+    initializeSIDPPGeodesic(n_atoms, {}, alpha);
+}
+
+void NEBPath::initializeSIDPPGeodesic(
+    int n_atoms, const std::vector<char>& moving_atoms, double alpha)
+{
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
     auto new_positions = geodesicSidppInterpolation(
         images_[0].positions, images_.back().positions,
-        n_int, n_atoms, spring_constant_, alpha);
+        n_int, n_atoms, moving_atoms, spring_constant_, alpha);
     for (int i = 0; i < n_int; ++i) {
         images_[i + 1].positions = new_positions[i];
     }
@@ -331,6 +352,40 @@ double NEBPath::maxSpacingDeviation() const
     return max_dev;
 }
 
+double NEBPath::maxMetricSpacingDeviation(
+    const std::vector<Eigen::MatrixXd>& segment_metric_factors) const
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+    const Eigen::Index dof = images_[0].positions.size();
+    if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
+        throw std::invalid_argument(
+            "NEBPath metric spacing requires one factor per segment");
+    }
+
+    double total = 0.0;
+    std::vector<double> seg(static_cast<std::size_t>(N - 1), 0.0);
+    for (int i = 0; i < N - 1; ++i) {
+        const Eigen::MatrixXd& B =
+            segment_metric_factors[static_cast<std::size_t>(i)];
+        if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
+            throw std::invalid_argument(
+                "NEBPath metric factor has incompatible shape or non-finite entries");
+        }
+        const Eigen::VectorXd delta =
+            images_[i + 1].positions - images_[i].positions;
+        seg[static_cast<std::size_t>(i)] = (B * delta).norm();
+        total += seg[static_cast<std::size_t>(i)];
+    }
+    if (total <= std::numeric_limits<double>::min()) return 0.0;
+    const double h = total / static_cast<double>(N - 1);
+    double max_dev = 0.0;
+    for (double length: seg) {
+        max_dev = std::max(max_dev, std::abs(length - h) / h);
+    }
+    return max_dev;
+}
+
 double NEBPath::reparametrizeByArcLength()
 {
     const int N = numImages();
@@ -374,6 +429,13 @@ double NEBPath::reparametrizeByMetricArcLength(
 std::vector<Eigen::MatrixXd>
 NEBPath::inverseDistanceSegmentMetricFactors(const int n_atoms) const
 {
+    return inverseDistanceSegmentMetricFactors(n_atoms, {});
+}
+
+std::vector<Eigen::MatrixXd>
+NEBPath::inverseDistanceSegmentMetricFactors(
+    const int n_atoms, const std::vector<char>& moving_atoms) const
+{
     const int N = numImages();
     if (N < 2) return {};
     if (n_atoms < 2) {
@@ -385,8 +447,29 @@ NEBPath::inverseDistanceSegmentMetricFactors(const int n_atoms) const
         throw std::invalid_argument(
             "NEBPath inverse-distance metric atom count does not match coordinates");
     }
+    if (!moving_atoms.empty() &&
+        static_cast<int>(moving_atoms.size()) != n_atoms) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance moving-atom mask size mismatch");
+    }
+    std::vector<std::pair<int, int>> active_pairs;
+    active_pairs.reserve(static_cast<std::size_t>(n_atoms * (n_atoms - 1) / 2));
+    for (int a = 0; a < n_atoms; ++a) {
+        const bool a_active =
+            moving_atoms.empty() || moving_atoms[static_cast<std::size_t>(a)];
+        for (int b = a + 1; b < n_atoms; ++b) {
+            const bool b_active =
+                moving_atoms.empty() ||
+                moving_atoms[static_cast<std::size_t>(b)];
+            if (a_active || b_active) active_pairs.emplace_back(a, b);
+        }
+    }
+    if (active_pairs.empty()) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance metric has no active atom pairs");
+    }
     const Eigen::Index n_pairs =
-        static_cast<Eigen::Index>(n_atoms * (n_atoms - 1) / 2);
+        static_cast<Eigen::Index>(active_pairs.size());
     std::vector<Eigen::MatrixXd> factors(static_cast<std::size_t>(N - 1));
 
     for (int seg = 0; seg < N - 1; ++seg) {
@@ -399,22 +482,22 @@ NEBPath::inverseDistanceSegmentMetricFactors(const int n_atoms) const
 
         Eigen::MatrixXd B = Eigen::MatrixXd::Zero(n_pairs, dof);
         Eigen::Index row = 0;
-        for (int a = 0; a < n_atoms; ++a) {
+        for (const auto& pair: active_pairs) {
+            const int a = pair.first;
+            const int b = pair.second;
             const Eigen::Vector3d Ra = midpoint.segment<3>(3 * a);
-            for (int b = a + 1; b < n_atoms; ++b) {
-                const Eigen::Vector3d Rb = midpoint.segment<3>(3 * b);
-                const Eigen::Vector3d d = Rb - Ra;
-                const double r2 = d.squaredNorm();
-                if (r2 <= std::numeric_limits<double>::min()) {
-                    throw std::invalid_argument(
-                        "NEBPath inverse-distance metric has a degenerate atom pair");
-                }
-                const double inv_r3 = 1.0 / (r2 * std::sqrt(r2));
-                const Eigen::Vector3d grad_a = inv_r3 * d;
-                B.block<1, 3>(row, 3 * a) = grad_a.transpose();
-                B.block<1, 3>(row, 3 * b) = -grad_a.transpose();
-                ++row;
+            const Eigen::Vector3d Rb = midpoint.segment<3>(3 * b);
+            const Eigen::Vector3d d = Rb - Ra;
+            const double r2 = d.squaredNorm();
+            if (r2 <= std::numeric_limits<double>::min()) {
+                throw std::invalid_argument(
+                    "NEBPath inverse-distance metric has a degenerate atom pair");
             }
+            const double inv_r3 = 1.0 / (r2 * std::sqrt(r2));
+            const Eigen::Vector3d grad_a = inv_r3 * d;
+            B.block<1, 3>(row, 3 * a) = grad_a.transpose();
+            B.block<1, 3>(row, 3 * b) = -grad_a.transpose();
+            ++row;
         }
         factors[static_cast<std::size_t>(seg)] = std::move(B);
     }
