@@ -441,6 +441,61 @@ def test_benchmark_history_replaces_stale_unmeasured_plan_rows():
     assert [row["system"] for row in merged] == ["d016,baker_02_hcch", "d016"]
 
 
+def test_benchmark_history_replaces_stale_plan_rows_after_results_dir_change():
+    history = _load_benchmark_history()
+    current = [
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/current",
+            "system": "d016,baker_02_hcch",
+            "ranks": "16",
+            "config": "map_scg_hssvd_nonorm",
+            "decision": "record",
+            "n_trials": 1,
+            "accepted_trials": "",
+            "screened_trials": "",
+            "failed_trials": "",
+            "_history_explicit": True,
+        }
+    ]
+    prior = [
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/old",
+            "system": "d016,baker_02_hcch",
+            "ranks": "1,2,4,8,16",
+            "config": "map_scg_hssvd_nonorm",
+            "decision": "record",
+            "n_trials": "1",
+            "accepted_trials": "",
+            "screened_trials": "",
+            "failed_trials": "",
+        },
+        {
+            "suite": "examples:fixture",
+            "config_file": "examples/fixture/config.yaml",
+            "results_dir": "results/old",
+            "system": "d016",
+            "ranks": "1",
+            "config": "map_scg_hssvd_nonorm",
+            "decision": "record",
+            "n_trials": "1",
+            "accepted_trials": "1",
+            "screened_trials": "0",
+            "failed_trials": "0",
+        },
+    ]
+
+    merged = history.merge_prior_history_rows(current, prior)
+
+    assert [(row["results_dir"], row["ranks"]) for row in merged] == [
+        ("results/current", "16"),
+        ("results/old", "1"),
+    ]
+
+
 def test_dimer_force_norm_override_reaches_run_command(tmp_path):
     if shutil.which("snakemake") is None:
         pytest.skip("snakemake is not installed")
