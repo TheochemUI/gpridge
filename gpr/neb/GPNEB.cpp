@@ -60,6 +60,37 @@ double effectivePosteriorVarianceThreshold(const GPNEBConfig& config,
     return base * signal;
 }
 
+double effectiveInnerUncertaintyHaltThreshold(
+    const GPNEBConfig& config, std::optional<double> signal_variance,
+    double posterior_certificate_threshold)
+{
+    double scaled = 0.0;
+    if (config.inner_unc_relative > 0.0 && signal_variance.has_value()) {
+        const double signal = *signal_variance;
+        if (std::isfinite(signal) && signal > 0.0) {
+            scaled = config.inner_unc_relative * signal;
+        }
+    }
+
+    double inner_threshold = 0.0;
+    if (config.max_inner_chain_uncertainty > 0.0 &&
+        std::isfinite(config.max_inner_chain_uncertainty)) {
+        inner_threshold = config.max_inner_chain_uncertainty;
+    }
+    if (scaled > 0.0 && std::isfinite(scaled)) {
+        inner_threshold = std::max(inner_threshold, scaled);
+    }
+
+    if (posterior_certificate_threshold > 0.0 &&
+        std::isfinite(posterior_certificate_threshold)) {
+        return inner_threshold > 0.0
+                   ? std::min(inner_threshold,
+                              posterior_certificate_threshold)
+                   : posterior_certificate_threshold;
+    }
+    return inner_threshold;
+}
+
 double sanitizePosteriorVariance(double variance)
 {
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
@@ -2735,6 +2766,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
+            const std::optional<double> oie_signal_variance{
+                gp.getSexpAtCovarianceFunction().getMagnSigma2()};
+            const double uncertainty_threshold =
+                detail::effectivePosteriorVarianceThreshold(
+                    config, oie_signal_variance);
             auto proposalTrustCertified = [&]() {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const gpr::Observation* trust_obs = &training_obs;
@@ -2876,17 +2912,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // Condition-aware inner halt threshold, scale-relative to the GP
             // signal variance (so it self-calibrates per system). Computed once
             // per outer; theta is fixed across the inner loop.
-            const double inner_unc_threshold = [&]() -> double {
-                double scaled = 0.0;
-                if (config.inner_unc_relative > 0.0) {
-                    const double s2 =
-                        gp.getSexpAtCovarianceFunction().getMagnSigma2();
-                    if (std::isfinite(s2) && s2 > 0.0) {
-                        scaled = config.inner_unc_relative * s2;
-                    }
-                }
-                return std::max(config.max_inner_chain_uncertainty, scaled);
-            }();
+            const double inner_unc_threshold =
+                detail::effectiveInnerUncertaintyHaltThreshold(
+                    config, oie_signal_variance, uncertainty_threshold);
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
@@ -3143,11 +3171,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const auto variance_probe = probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
-            const double uncertainty_threshold =
-                detail::effectivePosteriorVarianceThreshold(
-                    config, std::optional<double>{
-                                gp.getSexpAtCovarianceFunction()
-                                    .getMagnSigma2()});
             const bool variance_exceeded =
                 detail::posteriorVarianceExceedsTolerance(
                     max_chain_var, uncertainty_threshold);
