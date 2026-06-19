@@ -26,6 +26,7 @@ struct OieOracleConsensus {
 inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
                                            int root_rank = 0)
 {
+    (void)root_rank;
     Eigen::VectorXd consensus = local_vector;
 
 #ifdef GPR_HAVE_MPI
@@ -58,6 +59,7 @@ inline OieOracleConsensus broadcastOieOracleConsensus(
     int local_image_index, bool local_from_rejected,
     const Eigen::VectorXd& local_positions, int root_rank = 0)
 {
+    (void)root_rank;
     OieOracleConsensus consensus{
         local_image_index,
         local_image_index >= 0 && local_from_rejected,
