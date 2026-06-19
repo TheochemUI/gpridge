@@ -175,6 +175,66 @@ def test_generated_baker_variants_materialize_oie_and_oci_namespaces():
     assert "reparam_period" not in cfg["systems"]["baker_gp_oie_01_hcn"]
 
 
+def test_generated_baker_systems_attach_baseline_call_parity(tmp_path):
+    history = _load_benchmark_history()
+    baseline = tmp_path / "baker_bench.csv"
+    baseline.write_text(
+        "System,Calls_MMF\n"
+        "01_hcn,177\n"
+        "02_hcch,300\n"
+    )
+    cfg = {
+        "systems": {},
+        "generated_baker_systems": {
+            "baseline_csv": str(baseline),
+            "baseline_calls_column": "Calls_MMF",
+            "labels": ["01_hcn"],
+            "restrict_systems": True,
+        },
+    }
+
+    history.materialize_generated_baker_systems(cfg)
+
+    parity = cfg["systems"]["baker_01_hcn"]["parity"]
+    assert parity == {"max_evals": 176, "max_accurate_calls": 176}
+
+
+def test_generated_hermes_systems_attach_gprd_or_idimer_call_parity(tmp_path):
+    history = _load_benchmark_history()
+    primary = tmp_path / "gprd.csv"
+    fallback = tmp_path / "idimer.csv"
+    primary.write_text(
+        "pes_calls,success,mol_id,spin\n"
+        "16,true,000,singlets\n"
+        ",false,001,singlets\n"
+    )
+    fallback.write_text(
+        "pes_calls,success,mol_id,spin\n"
+        "79,true,000,singlets\n"
+        "42,true,001,singlets\n"
+    )
+    cfg = {
+        "systems": {},
+        "generated_hermes_systems": {
+            "baseline_csv": str(primary),
+            "fallback_baseline_csv": str(fallback),
+            "spin_counts": {"singlet": 2},
+            "restrict_systems": True,
+        },
+    }
+
+    history.materialize_generated_hermes_systems(cfg)
+
+    assert cfg["systems"]["hermes_singlet_000"]["parity"] == {
+        "max_evals": 15,
+        "max_accurate_calls": 15,
+    }
+    assert cfg["systems"]["hermes_singlet_001"]["parity"] == {
+        "max_evals": 41,
+        "max_accurate_calls": 41,
+    }
+
+
 def test_generated_hermes_systems_default_to_dimension_stable_force_norm():
     history = _load_benchmark_history()
     cfg = {
@@ -435,6 +495,74 @@ resources:
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
     assert "--convergence-force-norm max_force_on_atom" in output
+
+
+def test_system_parity_reaches_run_command(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    repo = tmp_path / "repo"
+    build = repo / "build"
+    build.mkdir(parents=True)
+    binary = build / "gprd"
+    binary.write_text("#!/usr/bin/env bash\nexit 0\n")
+    binary.chmod(0o755)
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"""
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+paths:
+  repo: "{repo}"
+  build_dir: "build"
+  results: "{tmp_path / "results"}"
+  pixi_env: scalapack
+ranks: [1]
+trials: 1
+restrict_configs: [map_scg]
+restrict_systems: [d016]
+systems:
+  d016:
+    kind: dimer
+    pos: pos.con
+    orient: direction.dat
+    config_bin: params.bin
+    potential: metatomic
+    model: model.pt
+    parity:
+      max_evals: 23
+      max_accurate_calls: 23
+resources:
+  default_runtime: 90
+  default_mem_mb: 120000
+"""
+    )
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "--configfile",
+            str(config),
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/elja",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "--max-evals 23 --max-accurate-calls 23" in output
 
 
 def test_suite_slots_distinguish_dimer_and_neb_jobs():

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import csv
+import math
 from collections.abc import MutableMapping
+from pathlib import Path
 from typing import Any
 
 
@@ -47,6 +50,107 @@ def _baker_variants(spec: MutableMapping[str, Any]) -> list[tuple[str, str, dict
     return out
 
 
+def _resolve_path(raw: Any) -> Path:
+    path = Path(str(raw))
+    return path if path.is_absolute() else Path.cwd() / path
+
+
+def _finite_float(raw: Any) -> float | None:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def _strict_call_ceiling(raw: Any) -> int | None:
+    value = _finite_float(raw)
+    if value is None:
+        return None
+    calls = int(value)
+    if calls <= 0:
+        return None
+    return calls - 1
+
+
+def _baseline_parity_from_row(
+    row: dict[str, str],
+    calls_column: str,
+    time_column: str | None,
+) -> dict[str, Any]:
+    parity: dict[str, Any] = {}
+    call_ceiling = _strict_call_ceiling(row.get(calls_column))
+    if call_ceiling is not None:
+        parity["max_evals"] = call_ceiling
+        parity["max_accurate_calls"] = call_ceiling
+    if time_column:
+        wall = _finite_float(row.get(time_column))
+        if wall is not None:
+            parity["max_internal_wall_s"] = wall
+    return parity
+
+
+def _read_csv_rows(path: Any) -> list[dict[str, str]]:
+    with _resolve_path(path).open(newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def _load_baker_baseline_parity(spec: MutableMapping[str, Any]) -> dict[str, dict[str, Any]]:
+    path = spec.get("baseline_csv")
+    if not path:
+        return {}
+    calls_column = str(spec.get("baseline_calls_column", "Calls_MMF"))
+    time_column = spec.get("baseline_time_column")
+    rows = _read_csv_rows(path)
+    out: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        label = str(row.get("System", "")).strip()
+        if not label:
+            continue
+        parity = _baseline_parity_from_row(
+            row, calls_column, str(time_column) if time_column else None
+        )
+        if parity:
+            out[label] = parity
+    return out
+
+
+def _load_hermes_baseline_parity(
+    primary_path: Any,
+    fallback_path: Any | None,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    primary_rows = _read_csv_rows(primary_path) if primary_path else []
+    fallback_rows = _read_csv_rows(fallback_path) if fallback_path else []
+    out: dict[tuple[str, str], dict[str, Any]] = {}
+
+    def spin_key(raw: Any) -> str:
+        spin = str(raw).strip()
+        if spin.endswith("s"):
+            spin = spin[:-1]
+        return spin
+
+    def ingest(rows: list[dict[str, str]], *, require_success: bool) -> None:
+        for row in rows:
+            if require_success and str(row.get("success", "")).lower() != "true":
+                continue
+            idx = str(row.get("mol_id", "")).strip()
+            spin = spin_key(row.get("spin", ""))
+            if not idx or spin not in {"singlet", "doublet"}:
+                continue
+            key = (spin, idx)
+            if key in out:
+                continue
+            parity = _baseline_parity_from_row(
+                row, "pes_calls", None
+            )
+            if parity:
+                out[key] = parity
+
+    ingest(primary_rows, require_success=True)
+    ingest(fallback_rows, require_success=False)
+    return out
+
+
 def suite_slot(cfg: MutableMapping[str, Any], system: str, kind: str) -> int:
     system_kind = cfg["systems"][system].get("kind", "dimer")
     return 1 if system_kind == kind else 0
@@ -66,11 +170,12 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
     # to the eOn PET-MAD-S reference on pet-mad-s with the same config).
     model = spec.get("model", "bench_data/petmad/pet-mad-s-v1.5.0.pt")
     variants = _baker_variants(spec)
+    baseline_parity = _load_baker_baseline_parity(spec)
     generated: list[str] = []
     for _variant_name, prefix, variant in variants:
         for label in spec.get("labels", []):
             sysname = f"{prefix}_{label}"
-            systems[sysname] = {
+            system = {
                 "kind": "neb",
                 "reactant": f"../baker_neb_fixtures/{label}/reactant.con",
                 "product": f"../baker_neb_fixtures/{label}/product.con",
@@ -95,6 +200,9 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                 "potential": variant.get("potential", potential),
                 "model": variant.get("model", model),
             }
+            if label in baseline_parity:
+                system["parity"] = dict(baseline_parity[label])
+            systems[sysname] = system
             generated.append(sysname)
 
     if spec.get("restrict_systems", True):
@@ -113,6 +221,10 @@ def materialize_generated_hermes_systems(cfg: MutableMapping[str, Any]) -> list[
     potential = spec.get("potential", "metatomic")
     convergence_force_norm = spec.get("convergence_force_norm", "max_force_on_atom")
     spin_counts = spec.get("spin_counts", {})
+    baseline_parity = _load_hermes_baseline_parity(
+        spec.get("baseline_csv"),
+        spec.get("fallback_baseline_csv"),
+    )
     generated: list[str] = []
 
     for spin in ("singlet", "doublet"):
@@ -120,7 +232,7 @@ def materialize_generated_hermes_systems(cfg: MutableMapping[str, Any]) -> list[
         for i in range(count):
             idx = f"{i:03d}"
             sysname = f"hermes_{spin}_{idx}"
-            systems[sysname] = {
+            system = {
                 "kind": "dimer",
                 "pos": f"../hermes_dimer_fixtures/{spin}/{idx}/pos.con",
                 "orient": f"../hermes_dimer_fixtures/{spin}/{idx}/direction.dat",
@@ -129,6 +241,9 @@ def materialize_generated_hermes_systems(cfg: MutableMapping[str, Any]) -> list[
                 "model": model,
                 "convergence_force_norm": convergence_force_norm,
             }
+            if (spin, idx) in baseline_parity:
+                system["parity"] = dict(baseline_parity[(spin, idx)])
+            systems[sysname] = system
             generated.append(sysname)
 
     if spec.get("restrict_systems", True):
