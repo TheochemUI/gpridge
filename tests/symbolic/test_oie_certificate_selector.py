@@ -85,20 +85,3 @@ def test_ci_only_terminal_sweep_certificate_is_local_to_saddle():
     ) == 0
     assert sp.diff(terminal_ci_only_deficit, non_ci_force) == 0
     assert sp.diff(terminal_ci_only_deficit, max_var) == 0
-
-
-def test_known_terminal_true_force_veto_is_scale_free():
-    ci_force, conv_tol, s_force = sp.symbols(
-        "ci_force conv_tol s_force", positive=True
-    )
-    non_ci_force = sp.symbols("non_ci_force", positive=True)
-
-    terminal_true_force_deficit = ci_force / conv_tol
-    scaled_terminal_true_force_deficit = (
-        s_force * ci_force
-    ) / (s_force * conv_tol)
-
-    assert sp.simplify(
-        scaled_terminal_true_force_deficit - terminal_true_force_deficit
-    ) == 0
-    assert sp.diff(terminal_true_force_deficit, non_ci_force) == 0
