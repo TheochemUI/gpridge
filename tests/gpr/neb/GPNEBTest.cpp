@@ -2466,6 +2466,27 @@ TEST(GPNEBTest, OuterTrustClipLeavesTrustedPointUnchanged)
     EXPECT_TRUE(positions.isApprox(before));
 }
 
+TEST(GPNEBTest, CumulativeTrustProjectionClipsInteriorImages)
+{
+    std::vector<Eigen::VectorXd> anchors(4, Eigen::VectorXd::Zero(2));
+    anchors[1] << 0.0, 0.0;
+    anchors[2] << 10.0, 0.0;
+
+    Eigen::VectorXd positions(4);
+    positions << 2.0, 0.0, 11.0, 0.0;
+    double max_projected_drift = 0.0;
+
+    EXPECT_TRUE(gpr::neb::detail::projectBandToCumulativeTrustBoundary(
+        positions, anchors, /*image_dof=*/2, /*trust_threshold=*/0.5,
+        {}, &max_projected_drift));
+
+    EXPECT_NEAR(positions(0), 0.5, 1e-12);
+    EXPECT_NEAR(positions(1), 0.0, 1e-12);
+    EXPECT_NEAR(positions(2), 10.5, 1e-12);
+    EXPECT_NEAR(positions(3), 0.0, 1e-12);
+    EXPECT_LE(max_projected_drift, 0.5);
+}
+
 TEST(GPNEBTest, PrecisionPoolingIgnoresInvalidLocalPosterior)
 {
     Eigen::VectorXd global_grad(2);
