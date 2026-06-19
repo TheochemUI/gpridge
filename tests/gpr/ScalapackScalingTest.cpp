@@ -820,6 +820,23 @@ TEST_F(ScalapackScalingTest, HssvdDualAlphaKMeanMatchesBlockKernelPath)
     EXPECT_LE(gradient_diff, gradient_tol)
         << "max gradient diff = " << gradient_diff
         << ", tol = " << gradient_tol;
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size > 1) {
+        const Eigen::Index global_train =
+            gpr_model.hssvdDualAlphaKGlobalTrainCountForTesting();
+        const Eigen::Index local_train =
+            gpr_model.hssvdDualAlphaKLocalTrainCountForTesting();
+        ASSERT_EQ(global_train, obs_.R.rows());
+        ASSERT_GT(local_train, 0);
+        EXPECT_LT(local_train, global_train);
+        EXPECT_LE(local_train,
+                  (global_train + static_cast<Eigen::Index>(mpi_size) - 1) /
+                      static_cast<Eigen::Index>(mpi_size));
+    }
+#endif
 }
 
 TEST_F(ScalapackScalingTest, OptimizeBenchmarkFixtureStaysSilentAndFinite)
