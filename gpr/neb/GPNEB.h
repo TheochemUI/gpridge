@@ -713,6 +713,10 @@ restoreOieCurrentObservationsAndMarker(
     bool has_true_force_eval, double max_true_force_eval, double conv_tol,
     bool ci_force_confident);
 
+[[nodiscard]] bool shouldRejectOieDriftProposal(
+    double max_cumulative_drift, double trust_threshold,
+    double max_posterior_variance, double uncertainty_threshold);
+
 struct GlobalLBFGSOptions {
     int memory = 20;
     double inverse_curvature = 0.01;
