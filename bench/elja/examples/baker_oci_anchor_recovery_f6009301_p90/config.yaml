@@ -1,0 +1,48 @@
+# Focused HS-SVD OCI-OIE validation for anchored dimer-hook band recovery.
+#
+# Uses the same real Baker endpoint materializer and PET-MAD-S model as the
+# paper HS-SVD MAP+SCG campaign. The selected cells cover the current green
+# parity anchors (02, 14) plus the red OCI cells (03, 25).
+---
+
+configs:
+  map_scg_hssvd_nonorm:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: [--gp-hssvd, "true", --gp-no-output-norm, "true"]
+    notes: "MAP+SCG on HS-SVD stable basis without output normalization."
+    history:
+      decision: "probe"
+      reason: "Anchored arc-length recovery after OCINEB dimer hook; checks anchors and red cells."
+      supplement: true
+      provenance: "Code commit f6009301; pet-mad-s; real Baker endpoint fixtures; np=1."
+
+paths:
+  results: results/baker_oci_anchor_recovery_f6009301_p90
+
+ranks: [1]
+trials: 1
+
+restrict_configs: [map_scg_hssvd_nonorm]
+
+parity:
+  max_internal_wall_s: 90
+  require_nonnegative_barriers: true
+
+generated_baker_systems:
+  labels:
+    - 02_hcch
+    - 03_h2co
+    - 14_vinyl_alcohol
+    - 25_hcnh2
+  nimages: 18
+  converged_force: 0.0514221
+  max_iterations: 1000
+  idpp: true
+  potential: metatomic
+  model: bench_data/petmad/pet-mad-s-v1.5.0.pt
+  restrict_systems: true
+  variants:
+    gp_oci_oie:
+      prefix: baker_gp_oci_oie
+      use_mmf: true
