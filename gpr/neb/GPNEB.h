@@ -598,7 +598,7 @@ void refreshOieClimbingImageMarker(
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
     bool oracle_updates_current_path, int n_images,
-    bool hook_ci_evaluated);
+    bool hook_ci_evaluated, int max_force_idx);
 
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
