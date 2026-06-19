@@ -24,7 +24,7 @@
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 namespace gpr::detail {
@@ -166,7 +166,7 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
     if (n_total > std::numeric_limits<int>::max()) return false;
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (gpr::linalg::ScalapackState::instance().nprocs() > 1 &&
+    if (gpr::linalg::DistributedState::instance().nprocs() > 1 &&
         n_total > 0) {
         std::vector<double> buffer(static_cast<std::size_t>(n_total), 0.0);
         for (Eigen::Index k = 0; k < n_factors; ++k) {

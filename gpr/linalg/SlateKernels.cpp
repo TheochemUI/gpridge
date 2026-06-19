@@ -16,7 +16,7 @@
 #include <omp.h>
 #include <slate/slate.hh>
 
-#include "ScalapackState.h"
+#include "DistributedState.h"
 
 namespace gpr {
 namespace linalg {
@@ -35,7 +35,7 @@ int descriptor_row_block_size(const int* desc)
 {
     return desc != nullptr && desc[4] > 0
                ? desc[4]
-               : ScalapackState::instance().block_size();
+               : DistributedState::instance().block_size();
 }
 
 int descriptor_col_block_size(const int* desc)
@@ -49,7 +49,7 @@ int descriptor_leading_dim(const int* desc, int n)
 {
     return desc != nullptr && desc[8] > 0
                ? desc[8]
-               : std::max(1, ScalapackState::instance().local_rows(n));
+               : std::max(1, DistributedState::instance().local_rows(n));
 }
 
 DescriptorGrid descriptor_grid(const int* desc)
@@ -62,7 +62,7 @@ DescriptorGrid descriptor_grid(const int* desc)
         if (grid.nprow > 0 && grid.npcol > 0) return grid;
     }
 
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     grid.nprow = st.nprow();
     grid.npcol = st.npcol();
     return grid;
@@ -95,7 +95,7 @@ void configure_nested_blas_threading()
 
 bool potrf_lower(double* local_a, const int* desc, int n)
 {
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     try {
         configure_nested_blas_threading();
         const DescriptorGrid grid = descriptor_grid(desc);
@@ -115,7 +115,7 @@ bool potrf_lower(double* local_a, const int* desc, int n)
 
 bool potri_lower(double* local_a, const int* desc, int n)
 {
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     try {
         configure_nested_blas_threading();
         const DescriptorGrid grid = descriptor_grid(desc);
@@ -137,7 +137,7 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose)
 {
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     try {
         configure_nested_blas_threading();
         const DescriptorGrid l_grid = descriptor_grid(desc_l);

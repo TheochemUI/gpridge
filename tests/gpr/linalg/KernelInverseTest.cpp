@@ -29,7 +29,7 @@
 
 #include "../../../gpr/linalg/Backend.h"
 #include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
-#include "../../../gpr/linalg/ScalapackState.h"
+#include "../../../gpr/linalg/DistributedState.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../../gpr/linalg/SlateKernels.h"
 #endif
@@ -87,9 +87,9 @@ constexpr double kRelTol = 1e-10;
 
 // Tile-aligned fixture for the np=4 ScalapackPDPotrfInverse path.
 //
-// The default ScalapackState::block_size_ is 64 (see ScalapackState::initialize
+// The default DistributedState::block_size_ is 64 (see DistributedState::initialize
 // fall-through when the caller does not configure an override. At np=4 the
-// ScalapackState::recommended_nprow
+// DistributedState::recommended_nprow
 // rule (block_size > 16 branch) returns sqrt(nprocs) = 2, giving a 2x2 BLACS
 // grid. block-cyclic divisibility on a 2x2 grid with mb=64 wants
 // N % (block_size * sqrt(nprocs)) == 0, so 64 * 2 = 128 must divide N.
@@ -297,12 +297,12 @@ namespace {
 constexpr double kScalapackRelTol = 1e-10;
 
 // Assemble the tile-distributed K buffer from a dense fixture by routing
-// through ScalapackState::scatter. At np=1 this is a memcpy under a 1x1
+// through DistributedState::scatter. At np=1 this is a memcpy under a 1x1
 // BLACS grid; at np>1 Cpdgemr2d redistributes root-owned dense input into the
 // block-cyclic layout. The descriptor is filled in-place by scatter().
 std::vector<double> makeDistributedK(const gpr::EigenMatrix& K, int* desc_out)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     const int n = static_cast<int>(K.rows());
     return st.scatter(K, n, n, desc_out);
@@ -310,7 +310,7 @@ std::vector<double> makeDistributedK(const gpr::EigenMatrix& K, int* desc_out)
 
 std::vector<double> copyScalapackLCache(int n)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     const int lr = st.local_rows(n);
     const int lc = st.local_cols(n);
     return std::vector<double>(
@@ -328,7 +328,7 @@ void expectScalapackLCacheUnchanged(const std::vector<double>& expected, int n)
 struct ResetScalapackConfig {
     ~ResetScalapackConfig()
     {
-        auto& st = gpr::linalg::ScalapackState::instance();
+        auto& st = gpr::linalg::DistributedState::instance();
         st.configure(0, 0);
         st.initialize();
     }
@@ -578,7 +578,7 @@ TEST(ScalapackPDPotrfInverseTest, LogDetMatchesDenseLLTNp4)
 
 TEST(ScalapackPDPotrfInverseTest, ConfiguredTallGridMatchesDenseLLT)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
     st.initialize();
     if (st.nprocs() < 2) {

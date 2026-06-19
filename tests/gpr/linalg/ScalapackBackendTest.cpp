@@ -13,6 +13,7 @@
 
 #include "../../../gpr/capi/gpr_optim_c.h"
 #include "../../../gpr/linalg/Backend.h"
+#include "../../../gpr/linalg/DistributedState.h"
 
 namespace {
 
@@ -27,7 +28,7 @@ gpr::EigenMatrix make_spd_3x3()
 #ifdef GPR_LINALG_SCALAPACK
 gpr::EigenMatrix gather_cached_L(bool broadcast_result = false)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     gpr::EigenMatrix L = st.gather(st.cached_L(), st.cached_L_desc(),
                                    st.cached_n(), st.cached_n(),
                                    broadcast_result);
@@ -76,6 +77,28 @@ TEST(ScalapackBackendTest, BackendNameMatchesCompileBackend)
 #endif
 }
 
+TEST(ScalapackBackendTest, DistributedStateReportsCompileBackend)
+{
+    auto& state = gpr::linalg::DistributedState::instance();
+#ifdef GPR_LINALG_SLATE
+    EXPECT_EQ(state.backend_kind(), gpr::linalg::DistributedBackendKind::Slate);
+    EXPECT_STREQ(state.backend_name(), "slate");
+    EXPECT_EQ(gpr::linalg::DistributedState::compiled_backend(),
+              gpr::linalg::DistributedBackendKind::Slate);
+#elif defined(GPR_LINALG_SCALAPACK)
+    EXPECT_EQ(state.backend_kind(),
+              gpr::linalg::DistributedBackendKind::Scalapack);
+    EXPECT_STREQ(state.backend_name(), "scalapack");
+    EXPECT_EQ(gpr::linalg::DistributedState::compiled_backend(),
+              gpr::linalg::DistributedBackendKind::Scalapack);
+#else
+    EXPECT_EQ(state.backend_kind(), gpr::linalg::DistributedBackendKind::None);
+    EXPECT_STREQ(state.backend_name(), "eigen");
+    EXPECT_EQ(gpr::linalg::DistributedState::compiled_backend(),
+              gpr::linalg::DistributedBackendKind::None);
+#endif
+}
+
 #ifdef GPR_LINALG_SLATE
 TEST(ScalapackBackendTest, SlateCholeskyUsesSingleThreadNestedOpenBlas)
 {
@@ -109,7 +132,7 @@ TEST(ScalapackBackendTest, SlateKernelsUseSingleOpenMpTeam)
 
 TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
 
     const int n = 96;
@@ -284,7 +307,7 @@ TEST(ScalapackBackendTest, ForwardSolveMatColumnSquaredNormDistributedBuffer)
     gpr::EigenMatrix B(3, 2);
     B << 1, 4, 2, 5, 3, 6;
 
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     int desc_b[9];
     std::vector<double> b_buf = st.scatter(B, 3, 2, desc_b);
 
@@ -341,17 +364,17 @@ TEST(ScalapackBackendTest, TraceProduct)
 #ifdef GPR_LINALG_SCALAPACK
 TEST(ScalapackBackendTest, DefaultGridUsesSquareFactorization)
 {
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(1, 4), 1);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 4), 1);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 4), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(8, 4), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(12, 4), 3);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 4), 4);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(1, 4), 1);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(2, 4), 1);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(4, 4), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(8, 4), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(12, 4), 3);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(16, 4), 4);
 }
 
 TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
 
     const int initial_block = st.block_size();
@@ -366,7 +389,7 @@ TEST(ScalapackBackendTest, InitializeCanReconfigureBlockSize)
 
 TEST(ScalapackBackendTest, ConfigureOverridesCallSiteBlockSize)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(11, 0);
     st.initialize(7);
     EXPECT_EQ(st.block_size(), 11);
@@ -407,7 +430,7 @@ TEST(ScalapackBackendTest, CachedInverseSymmetricTraceMatchesSolveTrace)
     gpr::EigenMatrix B(3, 3);
     B << 2, 1, 0, 1, 3, 1, 0, 1, 4;
 
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     int desc_b[9];
     std::vector<double> b_buf = st.scatter(B, 3, 3, desc_b);
 
@@ -426,7 +449,7 @@ TEST(ScalapackBackendTest, CachedInverseSymmetricTraceMatchesSolveTrace)
 
 TEST(ScalapackBackendTest, CachedInverseObservationTileTraceMatchesDense)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     if (st.nprocs() != 1)
         GTEST_SKIP() << "np=1 local-buffer contraction";
@@ -519,19 +542,19 @@ TEST(ScalapackBackendTest, LogDetCholesky)
 #ifdef GPR_LINALG_SCALAPACK
 TEST(ScalapackBackendTest, RecommendedBlockSizeIsStableAcrossRanks)
 {
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 1), 7);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 2), 7);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 8), 7);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_block_size(7, 16), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 1), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 2), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 8), 7);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_block_size(7, 16), 7);
 }
 
 TEST(ScalapackBackendTest, RecommendedProcessGridStaysCloseToSquare)
 {
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(2, 7), 1);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(4, 7), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(8, 7), 2);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 14), 4);
-    EXPECT_EQ(gpr::linalg::ScalapackState::recommended_nprow(16, 129), 4);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(2, 7), 1);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(4, 7), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(8, 7), 2);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(16, 14), 4);
+    EXPECT_EQ(gpr::linalg::DistributedState::recommended_nprow(16, 129), 4);
 }
 #endif
 
@@ -583,7 +606,7 @@ TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
                0.01 * (i - j);
     };
 
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int start = 0, count = 0;
     st.col_block_range(n, start, count);
@@ -625,7 +648,7 @@ TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
     auto column = [](int i, int j) {
         return std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) + 0.01 * (i - j);
     };
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int start = 0, count = 0;
     st.col_block_range(n, start, count);

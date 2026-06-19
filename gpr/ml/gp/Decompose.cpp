@@ -14,7 +14,7 @@
 #include <mpi.h>
 
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Cholesky>
@@ -444,7 +444,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     EigenMatrix kernel;
 #ifdef GPR_LINALG_SCALAPACK
     bool assembled_distributed = false;
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     st.initialize(static_cast<int>(repeat));
     if (st.nprocs() > 1) {
         // The HS-SVD rank cut is trajectory-sensitive, so production uses the
@@ -487,7 +487,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_dual_factorized = true;
     }
 #ifdef GPR_LINALG_SCALAPACK
-    else if (linalg::ScalapackState::instance().nprocs() > 1 &&
+    else if (linalg::DistributedState::instance().nprocs() > 1 &&
              hssvd_basis_.factorizeKernelDistributed(
                  kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
                  hssvd_dual_chop_tol_)) {
@@ -692,7 +692,7 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
     nobs = static_cast<int>(x.rows());
     if (nobs <= 0) return false;
 
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
     st.initialize(tile_size);
     prepareTrainingPermutation(x_ind);
@@ -811,7 +811,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
 
     if (basis_cache_matches) {
 #ifdef GPR_LINALG_SCALAPACK
-        auto& st = linalg::ScalapackState::instance();
+        auto& st = linalg::DistributedState::instance();
         st.invalidate_L();
         st.invalidate_inv();
 #endif
@@ -836,7 +836,7 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     maybeDiagnoseHssvd();
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     st.invalidate_L();
     st.invalidate_inv();
 #endif
@@ -1834,7 +1834,7 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
 bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     const Index_t obs_tile_size =
         static_cast<Index_t>(x_ind.maxCoeff()) + 1;
     st.initialize(static_cast<int>(obs_tile_size));
@@ -2062,7 +2062,7 @@ void GaussianProcessRegression::updateIncrementalCholeskyCache(
     const Eigen::VectorXd& signature)
 {
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     if (use_correction_ || !hasTrainingPermutation() ||
         x.rows() != x_ind.rows() || !st.has_cached_L() ||
         st.cached_n() != static_cast<int>(x.rows())) {
@@ -2165,7 +2165,7 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppend(
 bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     if (use_correction_ || !incremental_cholesky_cache_valid_ ||
         !hasTrainingPermutation() ||
         x.rows() <= incremental_cholesky_x_.rows() ||
@@ -2450,7 +2450,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
         return true;
     }
 
-    if (linalg::ScalapackState::instance().is_root() &&
+    if (linalg::DistributedState::instance().is_root() &&
         log_rank_block_cholesky_) {
         std::fprintf(stderr, "[i2fn] miss: full pdpotrf at n=%lld\n",
                      static_cast<long long>(x.rows()));

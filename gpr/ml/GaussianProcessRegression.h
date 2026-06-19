@@ -36,7 +36,7 @@
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gpr/Enums.h"
 #ifdef GPR_LINALG_SCALAPACK
-#include "gpr/linalg/ScalapackState.h"
+#include "gpr/linalg/DistributedState.h"
 #endif
 #include "laplace/PsisLaplace.h"       // for PsisLaplaceOptions (POD)
 #include "laplace/SliceSampler.h"      // for SliceSamplerOptions (POD)
@@ -767,7 +767,7 @@ public:
     {
         scalapack_block_size_ = block_size;
 #ifdef GPR_LINALG_SCALAPACK
-        linalg::ScalapackState::instance().configure(scalapack_block_size_,
+        linalg::DistributedState::instance().configure(scalapack_block_size_,
                                                      scalapack_nprow_);
 #endif
     }
@@ -780,7 +780,7 @@ public:
     {
         scalapack_nprow_ = nprow;
 #ifdef GPR_LINALG_SCALAPACK
-        linalg::ScalapackState::instance().configure(scalapack_block_size_,
+        linalg::DistributedState::instance().configure(scalapack_block_size_,
                                                      scalapack_nprow_);
 #endif
     }
@@ -1115,7 +1115,7 @@ public:
                 R_matrix, R_indices, kernel_dist, desc, nobs)) {
             return false;
         }
-        EigenMatrix gathered = linalg::ScalapackState::instance().gather(
+        EigenMatrix gathered = linalg::DistributedState::instance().gather(
             kernel_dist.data(), desc, nobs, nobs);
         kernel = hasTrainingPermutation()
                      ? gpr::unpermuteSymmetricMatrix(gathered,

@@ -32,7 +32,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
-#include "../../gpr/linalg/ScalapackState.h"
+#include "../../gpr/linalg/DistributedState.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../gpr/linalg/SlateKernels.h"
 #endif
@@ -244,7 +244,7 @@ public:
 struct ResetScalapackConfig {
     ~ResetScalapackConfig()
     {
-        auto& st = gpr::linalg::ScalapackState::instance();
+        auto& st = gpr::linalg::DistributedState::instance();
         st.configure(0, 0);
         st.initialize();
     }
@@ -920,7 +920,7 @@ TEST_F(ScalapackScalingTest, OptimizeRepairsTinyInitialLengthscales)
     }
 }
 
-TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
+TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesDistributedState)
 {
     buildProblem(4);
 
@@ -960,7 +960,7 @@ TEST_F(ScalapackScalingTest, TrainingCovarianceInitializesScalapackState)
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
-    EXPECT_EQ(gpr::linalg::ScalapackState::instance().nprocs(), mpi_size);
+    EXPECT_EQ(gpr::linalg::DistributedState::instance().nprocs(), mpi_size);
 #endif
 }
 
@@ -1017,7 +1017,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
     if (mpi_size <= 1) {
@@ -1061,7 +1061,7 @@ TEST_F(ScalapackScalingTest,
     const double energy = gpr_model.evaluateEnergy(x, x_ind, y);
     EXPECT_TRUE(std::isfinite(energy));
     EXPECT_EQ(gpr_model.trainingCovarianceRows(), 0);
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     EXPECT_TRUE(st.has_cached_L());
     EXPECT_EQ(st.cached_n(), x.rows());
 #endif
@@ -1073,7 +1073,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1132,7 +1132,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1186,7 +1186,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1246,7 +1246,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1321,7 +1321,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1386,7 +1386,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1475,7 +1475,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1560,7 +1560,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1729,7 +1729,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1893,7 +1893,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -1960,7 +1960,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -2039,7 +2039,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int mpi_size = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
@@ -2107,7 +2107,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
     st.initialize();
     int mpi_size = 1;
@@ -2215,7 +2215,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     ResetScalapackConfig reset_config;
     st.configure(0, 0);
     st.initialize();
@@ -2300,7 +2300,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     ResetScalapackConfig reset_config;
     st.configure(0, 0);
     st.initialize();
@@ -2383,7 +2383,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     ResetScalapackConfig reset_config;
     st.configure(0, 0);
     st.initialize();
@@ -2557,7 +2557,7 @@ TEST_F(ScalapackScalingTest,
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     ResetScalapackConfig reset_config;
     st.configure(0, 0);
     st.initialize();
@@ -2661,7 +2661,7 @@ TEST_F(ScalapackScalingTest, ConfiguredBlockGpSolvesUseSlateTriangularKernel)
 #elif !defined(GPR_LINALG_SLATE)
     GTEST_SKIP() << "SLATE backend not enabled";
 #else
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     ResetScalapackConfig reset_config;
     st.configure(0, 0);
     st.initialize();
@@ -3258,7 +3258,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
     aux.assembleVectorFromEnergyAndGradient(obs_, y);
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     st.invalidate_inv();
 #endif
@@ -3277,7 +3277,7 @@ TEST_F(ScalapackScalingTest, PermutedScalapackGradientDoesNotMaterializeInverse)
     ASSERT_TRUE(gradient.allFinite());
 
 #ifdef GPR_LINALG_SCALAPACK
-    EXPECT_FALSE(gpr::linalg::ScalapackState::instance().has_cached_inv());
+    EXPECT_FALSE(gpr::linalg::DistributedState::instance().has_cached_inv());
 #endif
 }
 

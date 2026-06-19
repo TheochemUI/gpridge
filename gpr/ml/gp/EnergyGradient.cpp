@@ -15,7 +15,7 @@
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Core>
@@ -338,7 +338,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                 : 0.0;
         if (profile_energy_split) {
 #ifdef GPR_LINALG_SCALAPACK
-            if (linalg::ScalapackState::instance().is_root())
+            if (linalg::DistributedState::instance().is_root())
 #endif
             {
                 log_man << "Energy phase split: decompose=" << decompose_seconds
@@ -349,7 +349,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
 
     if (profile_energy_split && !is_decomposed_succesfully) {
 #ifdef GPR_LINALG_SCALAPACK
-        if (linalg::ScalapackState::instance().is_root())
+        if (linalg::DistributedState::instance().is_root())
 #endif
         {
             log_man << "Energy phase split: decompose=" << decompose_seconds
@@ -416,7 +416,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
 #ifdef GPR_LINALG_SCALAPACK
-            if (linalg::ScalapackState::instance().is_root())
+            if (linalg::DistributedState::instance().is_root())
 #endif
             {
                 log_man << "Geometry energy phase split: covariance_assembly="
@@ -489,7 +489,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             bool chol_ok = false;
             if (n_obs == y.size()) {
 #ifdef GPR_LINALG_SCALAPACK
-                auto& st_obj = linalg::ScalapackState::instance();
+                auto& st_obj = linalg::DistributedState::instance();
                 st_obj.invalidate_L();
                 st_obj.invalidate_inv();
                 training_cholesky_is_distributed_ = false;
@@ -571,7 +571,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         const double hssvd_seconds = reduce_max_seconds(
                             elapsed_seconds(hssvd_start));
 #ifdef GPR_LINALG_SCALAPACK
-                        if (linalg::ScalapackState::instance().is_root())
+                        if (linalg::DistributedState::instance().is_root())
 #endif
                         {
                             log_man << "Geometry energy phase split: "
@@ -591,7 +591,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 
     const auto cholesky_start = std::chrono::steady_clock::now();
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     st.invalidate_L();
     st.invalidate_inv();
     training_cholesky_is_distributed_ = false;
@@ -611,7 +611,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             const double cholesky_seconds =
                 reduce_max_seconds(elapsed_seconds(cholesky_start));
 #ifdef GPR_LINALG_SCALAPACK
-            if (linalg::ScalapackState::instance().is_root())
+            if (linalg::DistributedState::instance().is_root())
 #endif
             {
                 log_man << "Geometry energy phase split: covariance_assembly="
@@ -641,7 +641,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         const double posterior_seconds =
             reduce_max_seconds(elapsed_seconds(posterior_start));
 #ifdef GPR_LINALG_SCALAPACK
-        if (linalg::ScalapackState::instance().is_root())
+        if (linalg::DistributedState::instance().is_root())
 #endif
         {
             log_man << "Geometry energy phase split: covariance_assembly="
@@ -979,7 +979,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
             : 0.0;
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     if (!use_hssvd_gradient) {
         gpr::assertMsg(
             st.has_cached_L() && st.cached_n() == static_cast<int>(x.rows()),
@@ -1088,7 +1088,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 
     if (profile_gradient_split) {
 #ifdef GPR_LINALG_SCALAPACK
-        if (linalg::ScalapackState::instance().is_root())
+        if (linalg::DistributedState::instance().is_root())
 #endif
         {
             log_man << "Gradient phase split: alpha_solve=" << alpha_seconds

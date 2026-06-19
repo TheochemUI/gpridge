@@ -26,7 +26,7 @@
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
 #ifdef GPR_LINALG_SCALAPACK
-#include "../linalg/ScalapackState.h"
+#include "../linalg/DistributedState.h"
 #endif
 #endif
 
@@ -542,9 +542,9 @@ void ProblemSetUp::calculateGeneralPotential(
     if (mpi_up) {
         MPI_Comm_rank(MPI_COMM_WORLD, &rank);
         MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
-        // Trigger ScalapackState::initialize() so the dup'd gpr_comm_ is
+        // Trigger DistributedState::initialize() so the dup'd gpr_comm_ is
         // valid before any subsequent collective in this function uses it.
-        gpr::linalg::ScalapackState::instance().initialize();
+        gpr::linalg::DistributedState::instance().initialize();
     }
 #endif
 
@@ -597,7 +597,7 @@ void ProblemSetUp::calculateGeneralPotential(
         if (mpi_up && nprocs > 1) {
             MPI_Bcast(payload.data(), static_cast<int>(payload.size()),
                       MPI_DOUBLE, 0,
-                      gpr::linalg::ScalapackState::instance().world_comm());
+                      gpr::linalg::DistributedState::instance().world_comm());
             if (rank != 0) {
                 for (Eigen::Index n = 0; n < num_im; ++n) {
                     const Eigen::Index base = n * payload_cols;
@@ -657,15 +657,15 @@ void ProblemSetUp::calculateGeneralPotential(
 
         MPI_Allreduce(E_all.data(), middle_point.E.data(),
                       static_cast<int>(num_im), MPI_DOUBLE, MPI_SUM,
-                      gpr::linalg::ScalapackState::instance().world_comm());
+                      gpr::linalg::DistributedState::instance().world_comm());
         MPI_Allreduce(G_all.data(), middle_point.G.data(),
                       static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
-                      gpr::linalg::ScalapackState::instance().world_comm());
+                      gpr::linalg::DistributedState::instance().world_comm());
 
         gpr::Index_t total_new_calls = 0;
         MPI_Allreduce(&local_new_calls, &total_new_calls, 1, MPI_UINT32_T,
                       MPI_SUM,
-                      gpr::linalg::ScalapackState::instance().world_comm());
+                      gpr::linalg::DistributedState::instance().world_comm());
         num_of_calls += total_new_calls;
     } else {
         num_of_calls += local_new_calls;

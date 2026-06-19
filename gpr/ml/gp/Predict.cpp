@@ -21,7 +21,7 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/ScalapackBackend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Cholesky>
@@ -411,7 +411,7 @@ void GaussianProcessRegression::calculatePotential(Observation& image1)
                 // alpha_G_flat_slice, which is material at np=1.
                 predict_full_training_set();
             } else {
-                auto& alpha_st = linalg::ScalapackState::instance();
+                auto& alpha_st = linalg::DistributedState::instance();
                 alpha_st.initialize();
                 const int mpi_np = alpha_st.nprocs();
                 const int mpi_rank = alpha_st.myrank();

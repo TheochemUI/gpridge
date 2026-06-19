@@ -23,7 +23,7 @@
 
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/ScalapackBackend.h"  // distributed_thin_svd_colblock
-#include "../../linalg/ScalapackState.h"    // col_block_range
+#include "../../linalg/DistributedState.h"    // col_block_range
 #endif
 
 namespace gpr {
@@ -1573,7 +1573,7 @@ bool StableBasisND::factorizeGPCartesianDistributed(
     const Eigen::Index N = midx_.rows();
 
     // This rank owns a contiguous block [c0, c0+count) of the N mode columns.
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
     int c0i = 0, cnt = 0;
     st.col_block_range(static_cast<int>(N), c0i, cnt);

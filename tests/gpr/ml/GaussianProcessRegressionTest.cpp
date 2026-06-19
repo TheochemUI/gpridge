@@ -18,7 +18,7 @@
 #include "../../../gpr/observation_models/LikGaussian.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #ifdef GPR_LINALG_SCALAPACK
-#include "gpr/linalg/ScalapackState.h"
+#include "gpr/linalg/DistributedState.h"
 #endif
 
 namespace gpr {
@@ -1251,7 +1251,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        ScalapackSettersConfigureDistributedState)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
 
     gpr::InputParameters params;
@@ -1323,7 +1323,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryNp1KeepsRankSubsetForAssemblyParity)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
 
     const TrainingGeometryInputs inputs =
@@ -1347,7 +1347,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        TrainingGeometryNp1ReusesFullObsSubsetDerivativeGeometry)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
 
     const TrainingGeometryInputs inputs =
@@ -2587,7 +2587,7 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        IncrementalCholeskyAppendKeepsObservationTilesSeparateFromBlockSize)
 {
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
     this->setScalapackBlockSize(1);
     this->setScalapackNprow(1);

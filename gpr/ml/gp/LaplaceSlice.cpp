@@ -19,7 +19,7 @@
 #include <mpi.h>
 
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Cholesky>

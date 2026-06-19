@@ -706,7 +706,7 @@ struct ActiveLearningSession {
     /// OCINEB MMF burst) mutates ~training_obs~ between outer-iter
     /// retrains: the burst's internal AtomicDimer GP factorises a
     /// different-sized covariance into the singleton
-    /// ~ScalapackState~ cache, so ~gp~'s distributed L is stale by
+    /// ~DistributedState~ cache, so ~gp~'s distributed L is stale by
     /// the time the next NEB iter probes variance / runs a solve.
     /// ~updateModelWithFullData~ reassembles R_matrix and calls
     /// ~decomposeCovarianceMatrix~, which repopulates the singleton
