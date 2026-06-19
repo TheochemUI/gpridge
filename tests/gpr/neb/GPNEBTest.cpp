@@ -1485,6 +1485,23 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
         /*hook_converged=*/true));
 }
 
+TEST(GPNEBTest, LatestClimbSnapshotRequiresSaddleEnergyCertificate)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieLatestClimbSnapshot(
+        /*ci_active=*/true, /*retain_restart_snapshot=*/true,
+        /*true_saddle_energy_certificate=*/true));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieLatestClimbSnapshot(
+        /*ci_active=*/true, /*retain_restart_snapshot=*/true,
+        /*true_saddle_energy_certificate=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieLatestClimbSnapshot(
+        /*ci_active=*/false, /*retain_restart_snapshot=*/true,
+        /*true_saddle_energy_certificate=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieLatestClimbSnapshot(
+        /*ci_active=*/true, /*retain_restart_snapshot=*/false,
+        /*true_saddle_energy_certificate=*/true));
+}
+
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
 {
     EXPECT_TRUE(gpr::neb::detail::isOieCurrentCiForceAnchor(
