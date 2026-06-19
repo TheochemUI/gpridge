@@ -182,6 +182,11 @@ latest_evals() {
         value=$(grep -aoE 'total number of image evaluations:[[:space:]]*[0-9]+' "$LOG" \
                 | tail -1 | grep -aoE '[0-9]+' || true)
     fi
+    if [[ -z "${value:-}" ]]; then
+        value=$(grep -aoE 'Full-data rebuild: assemble observations n=[0-9]+' "$LOG" \
+                | tail -1 | grep -aoE 'n=[0-9]+' \
+                | grep -aoE '[0-9]+' || true)
+    fi
     [[ -n "${value:-}" ]] && printf '%s\n' "$value" || printf 'null\n'
 }
 

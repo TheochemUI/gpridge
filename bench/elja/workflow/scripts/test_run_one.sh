@@ -71,6 +71,10 @@ mkdir -p "$REPO/build"
     printf '    printf "Outer relaxation iteration: 13\\n"\n'
     printf '    sleep 60\n'
     printf '    ;;\n'
+    printf '  livedimerobservations)\n'
+    printf '    printf "Full-data rebuild: assemble observations n=54 dim=69.\\n"\n'
+    printf '    sleep 60\n'
+    printf '    ;;\n'
     printf '  finaloverparity)\n'
     printf '    sleep 1\n'
     printf '    printf "Elapsed time: 1.75s\\n"\n'
@@ -292,6 +296,32 @@ grep -q '"accurate_calls":27' "$PARITY_JSON"
 grep -q '"outer_iters":13' "$PARITY_JSON"
 grep -q '"parity_reason":".*exceeds max_' "$PARITY_JSON"
 grep -q 'parity guard:' "$PARITY_LOG"
+
+LIVE_DIMER_PARITY_LOG="$TMP/live-dimer-parity.log"
+LIVE_DIMER_PARITY_JSON="$TMP/live-dimer-parity.json"
+set +e
+FAKE_RUN_MODE=livedimerobservations MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 timeout 10s "$WRAPPER" \
+    --repo "$REPO" \
+    --build-dir build \
+    --pixi-env scalapack \
+    --bin-name gprd \
+    --ranks 1 \
+    --system hermes_doublet_137 \
+    --cfg map_scg_hssvd_nonorm \
+    --trial 1 \
+    --log "$LIVE_DIMER_PARITY_LOG" \
+    --json "$LIVE_DIMER_PARITY_JSON" \
+    --sys-args "--pos p --orient o --config c" \
+    --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
+    --max-evals 44 \
+    --max-accurate-calls 44
+LIVE_DIMER_PARITY_STATUS=$?
+set -e
+[[ "$LIVE_DIMER_PARITY_STATUS" -eq 0 ]]
+grep -q '"rc":125' "$LIVE_DIMER_PARITY_JSON"
+grep -q '"evals":54' "$LIVE_DIMER_PARITY_JSON"
+grep -q '"parity_reason":"evals=54 exceeds max_evals=44"' "$LIVE_DIMER_PARITY_JSON"
+grep -q 'parity guard:' "$LIVE_DIMER_PARITY_LOG"
 
 FINAL_PARITY_LOG="$TMP/final-parity.log"
 FINAL_PARITY_JSON="$TMP/final-parity.json"
