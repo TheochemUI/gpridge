@@ -335,7 +335,6 @@ double NEBPath::reparametrizeByArcLength()
 {
     const int N = numImages();
     if (N < 3) return 0.0;
-    const Eigen::Index dof = images_[0].positions.size();
 
     // Cumulative arc length along the current chain.
     std::vector<double> s(N, 0.0);
@@ -343,8 +342,59 @@ double NEBPath::reparametrizeByArcLength()
         s[i] = s[i - 1] +
                (images_[i].positions - images_[i - 1].positions).norm();
     }
+    return reparametrizeFromCumulativeArc(s);
+}
+
+double NEBPath::reparametrizeByMetricArcLength(
+    const std::vector<Eigen::MatrixXd>& segment_metric_factors)
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+    const Eigen::Index dof = images_[0].positions.size();
+    if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
+        throw std::invalid_argument(
+            "NEBPath metric reparameterization requires one factor per segment");
+    }
+
+    std::vector<double> s(N, 0.0);
+    for (int i = 1; i < N; ++i) {
+        const Eigen::MatrixXd& B =
+            segment_metric_factors[static_cast<std::size_t>(i - 1)];
+        if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
+            throw std::invalid_argument(
+                "NEBPath metric factor has incompatible shape or non-finite entries");
+        }
+        const Eigen::VectorXd delta =
+            images_[i].positions - images_[i - 1].positions;
+        s[i] = s[i - 1] + (B * delta).norm();
+    }
+    return reparametrizeFromCumulativeArc(s);
+}
+
+double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+    if (static_cast<int>(s.size()) != N) {
+        throw std::invalid_argument(
+            "NEBPath cumulative arc vector size must match the path");
+    }
+    for (double arc: s) {
+        if (!std::isfinite(arc)) {
+            throw std::invalid_argument(
+                "NEBPath cumulative arc contains non-finite entries");
+        }
+    }
+    for (int i = 1; i < N; ++i) {
+        if (s[i] < s[i - 1]) {
+            throw std::invalid_argument(
+                "NEBPath cumulative arc must be non-decreasing");
+        }
+    }
+
+    const Eigen::Index dof = images_[0].positions.size();
     const double L = s[N - 1];
-    if (L < 1e-30) return 0.0;
+    if (L <= std::numeric_limits<double>::min()) return 0.0;
     const double h = L / static_cast<double>(N - 1);
 
     // Pre-reparam spacing deviation. The post-reparam chain is by
@@ -372,7 +422,9 @@ double NEBPath::reparametrizeByArcLength()
         while (k < N - 2 && s[k + 1] < s_target) ++k;
         const double denom = s[k + 1] - s[k];
         const double alpha =
-            (denom > 1e-30) ? (s_target - s[k]) / denom : 0.0;
+            (denom > std::numeric_limits<double>::min())
+                ? (s_target - s[k]) / denom
+                : 0.0;
         images_[j].positions = orig[k] + alpha * (orig[k + 1] - orig[k]);
         images_[j].energy = 0.0;
         if (images_[j].gradient.size() == dof) {

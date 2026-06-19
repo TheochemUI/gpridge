@@ -226,6 +226,24 @@ public:
     double reparametrizeByArcLength();
 
     /**
+     * @brief Redistribute interior images uniformly in a pullback metric.
+     *
+     * segment_metric_factors[i] maps the Cartesian displacement
+     * images[i+1].positions - images[i].positions into the coordinate
+     * space used to measure that segment. For internal-coordinate
+     * spacing this factor is an internal-coordinate Jacobian (or a
+     * midpoint/trapezoid representative of neighbouring Jacobians);
+     * for IRC mass weighting it is diag(sqrt(m)).
+     *
+     * The segment length is ||B_i * (R_{i+1} - R_i)||. Endpoints are
+     * unchanged; interior energies, gradients, evaluated flags, and
+     * cached NEB forces are invalidated in the same way as
+     * reparametrizeByArcLength().
+     */
+    double reparametrizeByMetricArcLength(
+        const std::vector<Eigen::MatrixXd>& segment_metric_factors);
+
+    /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.
      *
      * The GP-OIE outer loop sets this each iteration to
@@ -253,6 +271,7 @@ private:
     double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
                                          // to 0.1 * spring_constant_
     bool use_geometric_spring_ = false;
+    double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
 
     /**
      * @brief Compute normalized tangent at image i.
