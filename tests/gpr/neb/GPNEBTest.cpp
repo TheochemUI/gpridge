@@ -1205,6 +1205,36 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
               -1);
 }
 
+TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
+{
+    std::vector<char> evaluated = {1, 0, 1, 0, 0, 1};
+    std::vector<char> observed_current = {1, 1, 0, 0, 0, 1};
+
+    EXPECT_TRUE(gpr::neb::detail::shouldExpandOciHandoffStencil(
+        /*ci_active=*/true, /*saddle_handoff_needs_ci_oracle=*/true,
+        /*local_certificate_deficit=*/1.25));
+    EXPECT_FALSE(gpr::neb::detail::shouldExpandOciHandoffStencil(
+        /*ci_active=*/true, /*saddle_handoff_needs_ci_oracle=*/true,
+        /*local_certificate_deficit=*/1.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldExpandOciHandoffStencil(
+        /*ci_active=*/false, /*saddle_handoff_needs_ci_oracle=*/true,
+        /*local_certificate_deficit=*/2.0));
+
+    const auto targets =
+        gpr::neb::detail::selectOciHandoffStencilOracleTargets(
+            /*ci_idx=*/3, /*n_images=*/6, evaluated, observed_current);
+
+    const std::vector<int> expected = {3, 4};
+    EXPECT_EQ(targets, expected);
+
+    evaluated[3] = 1;
+    observed_current[4] = 1;
+    EXPECT_TRUE(gpr::neb::detail::selectOciHandoffStencilOracleTargets(
+                    /*ci_idx=*/3, /*n_images=*/6, evaluated,
+                    observed_current)
+                    .empty());
+}
+
 TEST(GPNEBTest, ThreePhaseActiveCiPreemptsRejectedNonCiProposal)
 {
     const int n_images = 5;
