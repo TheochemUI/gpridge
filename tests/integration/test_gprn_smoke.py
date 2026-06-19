@@ -48,6 +48,18 @@ def _find_gprn() -> Path | None:
 
 GPRN = _find_gprn()
 
+CUH2_CU_ATOMS = 216
+CUH2_TOTAL_ATOMS = 218
+CUH2_H_PRODUCT_Z_SHIFT = 0.05
+CUH2_SMOKE_INTERMEDIATE_IMAGES = 2
+CUH2_SMOKE_MAX_ITERATIONS = 1
+
+
+def _gprn_env() -> dict[str, str]:
+    env = os.environ.copy()
+    env.setdefault("HDF5_DISABLE_VERSION_CHECK", "1")
+    return env
+
 
 # Standard CON v1 frame (Hermes / nebmmf style):
 #   1-2: free-form header
@@ -86,6 +98,50 @@ def _write_endpoints(tmp_path: Path) -> tuple[Path, Path]:
     return reactant, product
 
 
+def _cuh2_frame(h_shift_z: float) -> str:
+    repo = Path(__file__).resolve().parents[2]
+    coords_path = repo / "tests" / "reference" / "gpr" / "potentials" / "InputRCuH2.dat"
+    coords = [
+        tuple(float(field) for field in line.split())
+        for line in coords_path.read_text().splitlines()
+        if line.strip()
+    ]
+    assert len(coords) == CUH2_TOTAL_ATOMS
+
+    lines = [
+        "CuH2 readcon smoke reactant",
+        "Cu slab fixed, H2 moving",
+        "15.3456000000000   21.7020000000000   100.0000000000000",
+        "90.000000   90.000000   90.000000",
+        "header3",
+        "header4",
+        "2",
+        f"{CUH2_CU_ATOMS} {CUH2_TOTAL_ATOMS - CUH2_CU_ATOMS}",
+        "63.546 1.008",
+        "Cu",
+        "Coordinates of Component 1",
+    ]
+    for atom_id, xyz in enumerate(coords[:CUH2_CU_ATOMS]):
+        lines.append(
+            f"{xyz[0]:.15f} {xyz[1]:.15f} {xyz[2]:.15f} 1 {atom_id}"
+        )
+    lines.extend(["H", "Coordinates of Component 2"])
+    for atom_id, xyz in enumerate(coords[CUH2_CU_ATOMS:],
+                                  start=CUH2_CU_ATOMS):
+        lines.append(
+            f"{xyz[0]:.15f} {xyz[1]:.15f} {xyz[2] + h_shift_z:.15f} 0 {atom_id}"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def _write_cuh2_endpoints(tmp_path: Path) -> tuple[Path, Path]:
+    reactant = tmp_path / "cuh2_reactant.con"
+    product = tmp_path / "cuh2_product.con"
+    reactant.write_text(_cuh2_frame(0.0))
+    product.write_text(_cuh2_frame(CUH2_H_PRODUCT_Z_SHIFT))
+    return reactant, product
+
+
 def _run_gprn(tmp_path: Path, extra_args: list[str], *,
               timeout: int = 120) -> tuple[subprocess.CompletedProcess, Path]:
     reactant, product = _write_endpoints(tmp_path)
@@ -102,7 +158,7 @@ def _run_gprn(tmp_path: Path, extra_args: list[str], *,
         *extra_args,
     ]
     proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True,
-                          timeout=timeout)
+                          timeout=timeout, env=_gprn_env())
     return proc, out_h5
 
 
@@ -143,6 +199,33 @@ def test_gprn_lj_chain_standard_linear_no_climb(tmp_path: Path) -> None:
             "--climbing-image", "false",
         ],
     )
+    _assert_clean_exit(proc, out_h5)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_cuh2_standard_geodesic_sidpp_with_fixed_surface(
+    tmp_path: Path,
+) -> None:
+    """CuH2 smoke through readcon-core fixed flags and geodesic SIDPP."""
+    reactant, product = _write_cuh2_endpoints(tmp_path)
+    out_h5 = tmp_path / "cuh2_neb_out.h5"
+    cmd = [
+        str(GPRN),
+        "--reactant", str(reactant),
+        "--product", str(product),
+        "--nimages", str(CUH2_SMOKE_INTERMEDIATE_IMAGES),
+        "--potential", "cuh2",
+        "--nebmode", "standard",
+        "--max-iterations", str(CUH2_SMOKE_MAX_ITERATIONS),
+        "--climbing-image", "false",
+        "--endpoint-assign", "false",
+        "--idpp", "true",
+        "--sidpp", "true",
+        "--sidpp-geodesic", "true",
+        "--output", str(out_h5),
+    ]
+    proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True,
+                          timeout=120, env=_gprn_env())
     _assert_clean_exit(proc, out_h5)
 
 
@@ -206,6 +289,6 @@ def test_gprn_lj_chain_gp_aie_rff(tmp_path: Path) -> None:
 def test_gprn_help_when_missing_args() -> None:
     """gprn without --reactant prints usage + exits non-zero."""
     proc = subprocess.run([str(GPRN)], capture_output=True, text=True,
-                          timeout=10)
+                          timeout=10, env=_gprn_env())
     assert proc.returncode != 0
     assert "Usage: gprn" in (proc.stderr + proc.stdout)

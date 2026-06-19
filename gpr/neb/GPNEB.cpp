@@ -1894,8 +1894,8 @@ void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config)
         path.image(0).positions.size() ==
             static_cast<Eigen::Index>(3 * config.n_atoms)) {
         try {
-            const auto factors =
-                path.inverseDistanceSegmentMetricFactors(config.n_atoms);
+            const auto factors = path.inverseDistanceSegmentMetricFactors(
+                config.n_atoms, config.moving_atoms);
             (void)path.reparametrizeByMetricArcLength(factors);
             return;
         } catch (const std::invalid_argument&) {
@@ -1931,13 +1931,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     if (!config.has_initial_path && config.use_idpp && config.n_atoms > 0) {
         if (config.use_sidpp) {
             if (config.sidpp_geodesic) {
-                path.initializeSIDPPGeodesic(config.n_atoms,
-                                             config.sidpp_alpha);
+                path.initializeSIDPPGeodesic(
+                    config.n_atoms, config.moving_atoms, config.sidpp_alpha);
             } else {
-                path.initializeSIDPP(config.n_atoms, config.sidpp_alpha);
+                path.initializeSIDPP(config.n_atoms, config.moving_atoms,
+                                     config.sidpp_alpha);
             }
         } else {
-            path.initializeIDPP(config.n_atoms, false);
+            path.initializeIDPP(config.n_atoms, config.moving_atoms, false);
         }
     }
     path.setGeometricSpring(config.use_geometric_spring);
@@ -2286,6 +2287,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool have_latest_equal_positions = false;
         bool have_latest_climb_positions = false;
         bool have_best_climb_positions = false;
+        bool hook_reparam_pending = false;
         double best_oracle_force = std::numeric_limits<double>::infinity();
         double best_climb_oracle_force =
             std::numeric_limits<double>::infinity();
@@ -2382,23 +2384,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 restorePathPositions(use_latest_equal ? latest_equal_positions
                                                       : best_path_positions);
             }
-            // Arc-length reparametrization: redistributes images
-            // uniformly when the band spacing has drifted (e.g. after
-            // a sequence of trap-fallback nudges that move only the
-            // climbing image, or after a few outer iters where the
-            // L-BFGS step concentrates motion on one image). Fires on
-            // either a periodic trigger (every reparam_period outers)
-            // or a tolerance trigger (maxSpacingDeviation above the
-            // configured threshold), whichever hits first. The L-BFGS
-            // history is wiped immediately by the band_optimizer.reset()
-            // below regardless, so the curvature pairs never carry
-            // across a reparametrization.
-            if (outer > 0 &&
-                ((config.reparam_period > 0 &&
-                  outer % config.reparam_period == 0) ||
-                 (config.reparam_tol > 0.0 &&
-                  path.maxSpacingDeviation() > config.reparam_tol))) {
+            // A retained hook motion changes a local climbing-image
+            // geometry without moving its neighbours. Redistributing the
+            // next relaxation start in the same metric as geodesic SIDPP
+            // keeps the band parametrization tied to molecular distances.
+            if (hook_reparam_pending) {
                 reparametrizeBandForConfig(path, config);
+                hook_reparam_pending = false;
             }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();
@@ -3709,6 +3701,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(hook_ci_idx).evaluated;
             bool hook_ran = false;
             bool hook_converged = false;
+            const std::vector<Eigen::VectorXd> pre_hook_positions =
+                snapshotPathPositions();
             if (config.outer_iter_hook && session &&
                 detail::shouldRunOciMmfHookOnCurrentTrueCi(
                     ci_active, hook_ci_idx, worst_idx,
@@ -3717,6 +3711,23 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
                 hook_ran = true;
+                const std::vector<Eigen::VectorXd> post_hook_positions =
+                    snapshotPathPositions();
+                auto positions_match =
+                    [](const std::vector<Eigen::VectorXd>& lhs,
+                       const std::vector<Eigen::VectorXd>& rhs) {
+                        if (lhs.size() != rhs.size()) return false;
+                        for (std::size_t i = 0; i < lhs.size(); ++i) {
+                            if (lhs[i].size() != rhs[i].size() ||
+                                !lhs[i].isApprox(rhs[i])) {
+                                return false;
+                            }
+                        }
+                        return true;
+                    };
+                hook_reparam_pending =
+                    hook_reparam_pending ||
+                    !positions_match(pre_hook_positions, post_hook_positions);
                 if (hook_converged &&
                     detail::hasTruePesSaddleEnergyCertificate(path,
                                                               hook_ci_idx)) {

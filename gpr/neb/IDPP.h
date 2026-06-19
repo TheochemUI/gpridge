@@ -84,6 +84,13 @@ idppInterpolation(const Eigen::VectorXd& initial,
                   int n_atoms, int max_iter = 200, double force_tol = 0.01,
                   double step_size = 0.1);
 
+std::vector<Eigen::VectorXd>
+idppInterpolation(const Eigen::VectorXd& initial,
+                  const Eigen::VectorXd& final_state, int n_images,
+                  int n_atoms, const std::vector<char>& moving_atoms,
+                  int max_iter = 200, double force_tol = 0.01,
+                  double step_size = 0.1);
+
 /**
  * @brief Initialize NEB path via collective IDPP with spring forces (S-IDPP).
  *
@@ -107,6 +114,12 @@ collectiveIdppInterpolation(const Eigen::VectorXd& initial,
                             int n_atoms, double spring_constant = 0.1,
                             int max_iter = 500, double force_tol = 0.01,
                             double step_size = 0.05);
+
+std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    double spring_constant = 0.1, int max_iter = 500,
+    double force_tol = 0.01, double step_size = 0.05);
 
 /**
  * @brief Sequential IDPP (SIDPP): images placed one by one.
@@ -143,6 +156,14 @@ sidppInterpolation(const Eigen::VectorXd& initial,
                    double alpha = 0.33, int relax_steps = 100,
                    int max_iter = 500, double force_tol = 0.01,
                    double step_size = 0.05);
+
+std::vector<Eigen::VectorXd>
+sidppInterpolation(const Eigen::VectorXd& initial,
+                   const Eigen::VectorXd& final_state, int n_images,
+                   int n_atoms, const std::vector<char>& moving_atoms,
+                   double spring_constant = 0.1, double alpha = 0.33,
+                   int relax_steps = 100, int max_iter = 500,
+                   double force_tol = 0.01, double step_size = 0.05);
 
 /**
  * @brief Geodesic-SIDPP variant: interpolate target distances in
@@ -181,6 +202,16 @@ std::vector<Eigen::VectorXd>
 geodesicSidppInterpolation(const Eigen::VectorXd& initial,
                            const Eigen::VectorXd& final_state,
                            int n_images, int n_atoms,
+                           double spring_constant = 0.1,
+                           double alpha = 0.33, int relax_steps = 100,
+                           int max_iter = 500, double force_tol = 0.01,
+                           double step_size = 0.05);
+
+std::vector<Eigen::VectorXd>
+geodesicSidppInterpolation(const Eigen::VectorXd& initial,
+                           const Eigen::VectorXd& final_state,
+                           int n_images, int n_atoms,
+                           const std::vector<char>& moving_atoms,
                            double spring_constant = 0.1,
                            double alpha = 0.33, int relax_steps = 100,
                            int max_iter = 500, double force_tol = 0.01,

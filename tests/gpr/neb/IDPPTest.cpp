@@ -4,6 +4,8 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
+#include <limits>
 #include <vector>
 
 #include "../../../gpr/neb/IDPP.h"
@@ -112,6 +114,28 @@ TEST(IDPPTest, CollectiveInterpolationPreservesRigidTranslation)
         const double t = static_cast<double>(img + 1) / (n_images + 1);
         Eigen::VectorXd expected = (1.0 - t) * initial + t * final_state;
         expectVectorNear(images[img], expected, 1e-14);
+    }
+}
+
+TEST(IDPPTest, GeodesicSidppProjectsOutFixedAtoms)
+{
+    Eigen::VectorXd initial(9);
+    initial << 0.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        1.0, 1.0, 0.0;
+    Eigen::VectorXd final_state(9);
+    final_state << 0.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        1.0, 1.0, 1.0;
+    const std::vector<char> moving_atoms = {0, 0, 1};
+
+    std::vector<Eigen::VectorXd> images = gpr::neb::geodesicSidppInterpolation(
+        initial, final_state, 2, 3, moving_atoms);
+
+    ASSERT_EQ(images.size(), 2u);
+    for (const auto& image: images) {
+        expectVectorNear(image.head<6>(), initial.head<6>(),
+                         std::sqrt(std::numeric_limits<double>::epsilon()));
     }
 }
 

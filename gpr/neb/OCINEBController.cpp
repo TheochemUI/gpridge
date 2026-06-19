@@ -902,17 +902,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (threshold_post_force < cfg_.force_tolerance) {
         result.convergedAfterMMF = true;
     }
-    // Heuristic from eOn: if the chain moved more than
-    // max_move * image_count, downstream QuickMin momentum is
-    // stale. We don't have direct access to the optimizer state
-    // here, but the next inner relaxation in gpNEB will reset
-    // velocities at the start of each outer iter anyway, so this
-    // flag is informational for the caller's logging.
-    const double total_disp =
-        (savedPositions - path.image(ci_image_idx).positions).norm();
-    if (total_disp > 0.04 * path.numIntermediate()) {
-        result.shouldResetOptimizer = true;
-    }
+    result.shouldResetOptimizer =
+        !path.image(ci_image_idx).positions.isApprox(savedPositions);
 
     // The dimer model lease restores the entry theta and refactorizes
     // the attached global or per-image model over the harvested rows.
