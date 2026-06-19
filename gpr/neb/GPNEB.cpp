@@ -710,74 +710,6 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
     return true;
 }
 
-bool projectBandToCumulativeTrustBoundary(
-    Eigen::VectorXd& positions,
-    const std::vector<Eigen::VectorXd>& anchor_image_positions,
-    Eigen::Index image_dof, double trust_threshold,
-    const std::function<void(gpr::TrustRadius&)>& configure_metric,
-    double* max_projected_drift)
-{
-    if (max_projected_drift) *max_projected_drift = 0.0;
-    if (!(image_dof > 0) || !(trust_threshold >= 0.0) ||
-        !std::isfinite(trust_threshold) ||
-        positions.size() % image_dof != 0) {
-        return false;
-    }
-    const Eigen::Index n_interior = positions.size() / image_dof;
-    if (static_cast<Eigen::Index>(anchor_image_positions.size()) <
-        n_interior + 2) {
-        return false;
-    }
-    for (Eigen::Index k = 0; k < n_interior; ++k) {
-        const Eigen::VectorXd& anchor =
-            anchor_image_positions[static_cast<size_t>(k + 1)];
-        if (anchor.size() != image_dof) return false;
-    }
-
-    Eigen::VectorXd projected_positions = positions;
-    bool projected = false;
-    double max_drift = 0.0;
-    for (Eigen::Index k = 0; k < n_interior; ++k) {
-        const Eigen::Index offset = k * image_dof;
-        const Eigen::VectorXd& anchor =
-            anchor_image_positions[static_cast<size_t>(k + 1)];
-        const Eigen::VectorXd trial =
-            positions.segment(offset, image_dof);
-
-        gpr::TrustRadius metric;
-        if (configure_metric) configure_metric(metric);
-        EigenMatrix anchor_row(1, image_dof);
-        anchor_row.row(0) = anchor.transpose();
-        metric.setTrainingData(anchor_row);
-
-        const double trial_drift = metric.distanceToTraining(trial);
-        if (!std::isfinite(trial_drift)) return false;
-        if (trial_drift <= trust_threshold) {
-            max_drift = std::max(max_drift, trial_drift);
-            continue;
-        }
-
-        Eigen::VectorXd image_projected;
-        if (!metric.projectLineToTrustBoundary(anchor, trial, trust_threshold,
-                                               image_projected)) {
-            return false;
-        }
-        const double projected_drift =
-            metric.distanceToTraining(image_projected);
-        if (!std::isfinite(projected_drift) ||
-            projected_drift > trust_threshold) {
-            return false;
-        }
-        projected_positions.segment(offset, image_dof) = image_projected;
-        max_drift = std::max(max_drift, projected_drift);
-        projected = true;
-    }
-
-    if (projected) positions = projected_positions;
-    if (max_projected_drift) *max_projected_drift = max_drift;
-    return projected;
-}
-
 namespace {
 
 bool validPoolingVariance(double variance)
@@ -2893,7 +2825,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // band step stays capped at lbfgs_max_move; the geometric
                 // trust certifier below bounds how far the band may leave
                 // the training data before another oracle call.
-                Eigen::VectorXd proposal_positions =
+                const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
                 double max_cumulative_drift = 0.0;
                 int max_drift_image = -1;
@@ -2917,37 +2849,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     trust_threshold > 0.0 &&
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
-                bool drift_projection_failed = drift_break;
-                if (drift_break) {
-                    Eigen::VectorXd drift_projected_positions =
-                        proposal_positions;
-                    const auto configure_drift_metric =
-                        [&atoms_config, &config](gpr::TrustRadius& metric) {
-                            metric.setAtomsConfiguration(atoms_config);
-                            metric.setDistanceMetric(config.trust_metric);
-                        };
-                    double projected_cumulative_drift =
-                        max_cumulative_drift;
-                    if (detail::projectBandToCumulativeTrustBoundary(
-                            drift_projected_positions,
-                            outer_start_image_positions,
-                            band_objective.imageDof(), trust_threshold,
-                            configure_drift_metric,
-                            &projected_cumulative_drift) &&
-                        !detail::positionsCoincide(drift_projected_positions,
-                                                   accepted_positions)) {
-                        band_objective.setPositions(drift_projected_positions);
-                        if (band_objective.refresh(false)) {
-                            proposal_positions = band_objective.positions();
-                            max_cumulative_drift =
-                                projected_cumulative_drift;
-                            drift_projection_failed = false;
-                        } else {
-                            band_objective.setPositions(proposal_positions);
-                            (void)band_objective.refresh(false);
-                        }
-                    }
-                }
                 std::vector<double> proposal_per_image_var;
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var,
@@ -2995,7 +2896,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // trust_metric, break the inner loop and route the
                 // oracle to that image's bisected location.
                 const bool certified =
-                    !drift_projection_failed &&
+                    !drift_break &&
                     (config.eon_inner_mode ||
                      detail::acceptTrustCertifiedProposal(
                          band_objective, accepted_positions,
@@ -3008,7 +2909,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     // directly (the bisected certifier output is only
                     // relevant when the per-step certifier rejected).
                     const bool use_rejected_certification_positions =
-                        !drift_projection_failed &&
+                        !drift_break &&
                         rejected_certification_positions.size() ==
                             proposal_positions.size();
                     const Eigen::VectorXd acquisition_positions =
@@ -3018,9 +2919,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::vector<double> acquisition_per_image_var =
                         proposal_per_image_var;
                     int acquisition_var_idx =
-                        drift_projection_failed
-                            ? max_drift_image
-                            : proposal_variance_probe.second;
+                        drift_break ? max_drift_image
+                                    : proposal_variance_probe.second;
                     if (use_rejected_certification_positions &&
                         !acquisition_positions.isApprox(proposal_positions,
                                                         1e-12)) {
@@ -3099,8 +2999,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
-                    inner_exit =
-                        drift_projection_failed ? "drift" : "trust_cert";
+                    inner_exit = drift_break ? "drift" : "trust_cert";
                     break;
                 }
                 ++accepted_inner_steps;
