@@ -1,12 +1,22 @@
 # /// script
 # dependencies = ["sympy"]
 # ///
-"""Symbolic checks for the OIE/MMF handoff deficit rule."""
+"""Symbolic checks for the OIE/MMF local-handoff deficit rule."""
 
-from sympy import false, reduce_inequalities, symbols
+from sympy import Max, Rational, false, reduce_inequalities, simplify, symbols
 
 
-chain_deficit, deficit_gap = symbols("chain_deficit deficit_gap", real=True)
+ci_deficit, local_deficit, far_deficit = symbols(
+    "ci_deficit local_deficit far_deficit", positive=True
+)
+local_minus_ci = symbols("local_minus_ci", real=True)
+force, force_tol, scale_f = symbols("force force_tol scale_f", positive=True)
+variance, variance_tol, scale_v = symbols(
+    "variance variance_tol scale_v", positive=True
+)
+left_deficit, center_deficit, right_deficit = symbols(
+    "left_deficit center_deficit right_deficit", positive=True
+)
 
 
 def assert_empty(label, constraints, variables):
@@ -16,19 +26,48 @@ def assert_empty(label, constraints, variables):
 
 
 assert_empty(
-    "handoff cannot preempt a harder chain certificate through chain<=1",
-    [chain_deficit > 1, chain_deficit <= 1],
-    [chain_deficit],
+    "local handoff cannot preempt a harder local certificate through local<=1",
+    [local_deficit > 1, local_deficit <= 1],
+    [local_deficit],
 )
 assert_empty(
-    "handoff cannot preempt a harder chain certificate through ci>=chain",
-    [deficit_gap > 0, deficit_gap <= 0],
-    [deficit_gap],
+    "local handoff cannot preempt a harder local certificate through ci>=local",
+    [local_minus_ci > 0, local_minus_ci <= 0],
+    [local_minus_ci],
 )
 assert_empty(
-    "candidate cannot preempt a harder chain certificate",
-    [deficit_gap > 0, deficit_gap <= 0],
-    [deficit_gap],
+    "candidate cannot preempt a harder active certificate",
+    [local_minus_ci > 0, local_minus_ci <= 0],
+    [local_minus_ci],
 )
 
-print("OIE handoff deficit rule is chain-dominance safe")
+if simplify((scale_f * force) / (scale_f * force_tol) - force / force_tol) != 0:
+    raise SystemExit("force certificate is not scale-free")
+if (
+    simplify((scale_v * variance) / (scale_v * variance_tol) -
+             variance / variance_tol)
+    != 0
+):
+    raise SystemExit("variance certificate is not scale-free")
+
+triplet_certificate = Max(left_deficit, center_deficit, right_deficit)
+if far_deficit in triplet_certificate.free_symbols:
+    raise SystemExit("far-band deficit enters the local triplet certificate")
+
+local_margin = ci_deficit - local_deficit
+if far_deficit in local_margin.free_symbols:
+    raise SystemExit("far-band deficit enters the local handoff margin")
+
+whole_band_counterexample = {
+    local_deficit: Rational(1, 2),
+    ci_deficit: Rational(2, 1),
+    far_deficit: Rational(3, 1),
+}
+if not (
+    (local_deficit < 1).subs(whole_band_counterexample) and
+    (ci_deficit > 1).subs(whole_band_counterexample) and
+    (far_deficit > ci_deficit).subs(whole_band_counterexample)
+):
+    raise SystemExit("whole-band rejection counterexample disappeared")
+
+print("OIE handoff deficit rule is local-neighborhood safe")

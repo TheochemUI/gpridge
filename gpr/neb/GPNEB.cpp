@@ -222,36 +222,20 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
                                            bool ci_activation_needs_oracle,
                                            int ci_candidate_idx,
                                            double ci_certificate_deficit,
-                                           double non_ci_force_deficit,
-                                           double variance_certificate_deficit,
-                                           bool saddle_handoff_needs_ci_oracle,
-                                           bool convergence_uses_ci_only)
+                                           double chain_certificate_deficit,
+                                           bool saddle_handoff_needs_ci_oracle)
 {
     if (ci_activation_needs_oracle) return ci_candidate_idx;
-    // Serve the binding constraint. Termination requires BOTH the
-    // climbing-image certificate (force and variance at the saddle
-    // estimate) and the chain-variance certificate; each deficit is the
-    // scale-free ratio of its measured value to its threshold, so the
-    // larger deficit is the constraint that blocks termination harder.
-    // An unconditional CI priority starves the variance certificate
-    // (the CI moves every inner relaxation and monopolizes the oracle
-    // while the max-variance image is never evaluated); the symmetric
-    // rule -- CI only on surrogate-converged rounds -- starves the CI
-    // confirmation whenever the trust certificate dominates the inner
-    // exits. Comparing deficits serves whichever certificate is
-    // binding, with no schedule and no starvation in either regime.
+    // Serve the binding certificate. The caller supplies the active chain
+    // certificate for this decision: whole-band for ordinary OIE progress,
+    // CI-neighborhood for saddle handoff. Each deficit is a scale-free ratio
+    // of a measured value to its threshold, so the larger deficit is the
+    // constraint that blocks termination harder.
     if (!ci_active) return -1;
     const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
                           ci_certificate_deficit > 1.0;
-    double chain_certificate_deficit = 0.0;
-    if (!convergence_uses_ci_only &&
-        std::isfinite(non_ci_force_deficit)) {
-        chain_certificate_deficit =
-            std::max(chain_certificate_deficit, non_ci_force_deficit);
-    }
-    if (std::isfinite(variance_certificate_deficit)) {
-        chain_certificate_deficit =
-            std::max(chain_certificate_deficit, variance_certificate_deficit);
+    if (!std::isfinite(chain_certificate_deficit)) {
+        chain_certificate_deficit = 0.0;
     }
     const bool chain_unmet = chain_certificate_deficit > 1.0;
     // The saddle handoff feeds the climbing image itself (the marker) to
@@ -300,6 +284,37 @@ double oieSaddleCertificateDeficit(
         const double variance = posterior_energy_variance[saddle_candidate_idx];
         if (variance >= 0.0 && std::isfinite(variance)) {
             deficit = std::max(deficit, variance / variance_threshold);
+        }
+    }
+    return deficit;
+}
+
+double oieSaddleNeighborhoodCertificateDeficit(
+    int saddle_center_idx, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance, double conv_tol,
+    double variance_threshold)
+{
+    if (saddle_center_idx <= 0 ||
+        saddle_center_idx >= path.numImages() - 1) {
+        return 0.0;
+    }
+
+    double deficit = 0.0;
+    const int lo = std::max(1, saddle_center_idx - 1);
+    const int hi = std::min(path.numImages() - 2, saddle_center_idx + 1);
+    for (int i = lo; i <= hi; ++i) {
+        if (conv_tol > 0.0 && std::isfinite(conv_tol)) {
+            const double force = path.nebForce(i).norm();
+            if (force >= 0.0 && std::isfinite(force)) {
+                deficit = std::max(deficit, force / conv_tol);
+            }
+        }
+        if (variance_threshold > 0.0 && std::isfinite(variance_threshold) &&
+            i < static_cast<int>(posterior_energy_variance.size())) {
+            const double variance = posterior_energy_variance[i];
+            if (variance >= 0.0 && std::isfinite(variance)) {
+                deficit = std::max(deficit, variance / variance_threshold);
+            }
         }
     }
     return deficit;
@@ -3359,26 +3374,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         ci_candidate_idx, path, per_image_var,
                         config.conv_tol, uncertainty_threshold),
                     [&]() -> double {
-                        if (!(config.conv_tol > 0.0) ||
-                            !std::isfinite(config.conv_tol)) {
-                            return 0.0;
+                        if (saddle_handoff_needs_ci_oracle) {
+                            return detail::oieSaddleNeighborhoodCertificateDeficit(
+                                ci_idx, path, per_image_var, config.conv_tol,
+                                uncertainty_threshold);
                         }
                         double deficit = 0.0;
-                        for (int i = 1; i < path.numImages() - 1; ++i) {
-                            if (ci_active && i == ci_idx) continue;
-                            const double force = path.nebForce(i).norm();
-                            if (std::isfinite(force) && force >= 0.0) {
-                                deficit =
-                                    std::max(deficit, force / config.conv_tol);
+                        if (!(config.conv_tol > 0.0) ||
+                            !std::isfinite(config.conv_tol)) {
+                            if (uncertainty_threshold > 0.0) {
+                                deficit = std::max(
+                                    deficit,
+                                    max_chain_var / uncertainty_threshold);
                             }
+                            return deficit;
+                        }
+                        if (!config.climbing_image_converged_only) {
+                            for (int i = 1; i < path.numImages() - 1; ++i) {
+                                if (ci_active && i == ci_idx) continue;
+                                const double force = path.nebForce(i).norm();
+                                if (std::isfinite(force) && force >= 0.0) {
+                                    deficit = std::max(
+                                        deficit, force / config.conv_tol);
+                                }
+                            }
+                        }
+                        if (uncertainty_threshold > 0.0) {
+                            deficit = std::max(
+                                deficit,
+                                max_chain_var / uncertainty_threshold);
                         }
                         return deficit;
                     }(),
-                    uncertainty_threshold > 0.0
-                        ? max_chain_var / uncertainty_threshold
-                        : 0.0,
-                    saddle_handoff_needs_ci_oracle,
-                    config.climbing_image_converged_only);
+                    saddle_handoff_needs_ci_oracle);
             bool local_oracle_target_from_rejected_arm = false;
             const int local_worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
