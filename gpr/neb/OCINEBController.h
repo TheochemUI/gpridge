@@ -71,8 +71,7 @@ namespace detail {
                                            double recovery_displacement,
                                            double max_displacement,
                                            double acceptance_force_threshold,
-                                           bool keep_force_improving_burst,
-                                           bool keeps_climbing_image);
+                                           bool keep_force_improving_burst);
 
 [[nodiscard]] bool shouldRetainMmfObservation(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
