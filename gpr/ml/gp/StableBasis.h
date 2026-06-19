@@ -206,6 +206,17 @@ public:
     // runtime symbol is unavailable so callers keep the Eigen fallback.
     bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
                                        double sigma2);
+#ifdef GPR_LINALG_SCALAPACK
+    // Distributed exact dual-kernel factorization. The kernel is symmetric
+    // positive semidefinite, so the distributed SVD of K returns the kernel
+    // eigenbasis and singular values lambda_i; the HS-SVD signal singulars are
+    // sqrt(lambda_i). Psi remains orthonormal, preserving cond(Psi)=1 while
+    // moving the cubic factorization off the rank-replicated LAPACK path.
+    bool factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
+                                    double sv_rtol = 1e-13,
+                                    double sv_abs_tol = 0.0,
+                                    double sv_chop_tol = 0.0);
+#endif
     // Randomized Rayleigh-Ritz dual-kernel factorization for PSD K
     // (Halko-Martinsson-Tropp randomized range finding, doi:10.1137/090771806):
     // draw an observation-space range Q, diagonalize T=Q^T K Q, and lift the

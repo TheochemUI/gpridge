@@ -596,6 +596,58 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
+                                               double sv_rtol,
+                                               double sv_abs_tol,
+                                               double sv_chop_tol)
+{
+    lapack_rrr_value_range_used_ = false;
+    condition_number_ = 0.0;
+    dim_ = 0;
+    M_ = static_cast<int>(kernel.rows());
+    max_degree_ = 0;
+    gradient_enhanced_ = true;
+    affine_full_dim_ = 0;
+    midx_.resize(0, 0);
+    sqrt_lam_.resize(0);
+    W_.resize(0, 0);
+    A_train_.resize(0, 0);
+    noisy_eigvals_.resize(0);
+
+    if (kernel.rows() == 0 || kernel.rows() != kernel.cols()) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return kernel.rows() == kernel.cols();
+    }
+
+    const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
+    Eigen::MatrixXd U;
+    Eigen::MatrixXd V;
+    Eigen::VectorXd lambda;
+    if (!gpr::linalg::distributed_thin_svd(sym, U, lambda, V) ||
+        lambda.size() == 0 || U.rows() != kernel.rows()) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return false;
+    }
+
+    const Eigen::Index n = lambda.size();
+    Eigen::VectorXd S(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        S(i) = std::sqrt(std::max(0.0, lambda(i)));
+
+    rank_ = static_cast<int>(keptSingularRankWithChop(
+        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+    Sr_ = S.head(rank_);
+    Psi_ = U.leftCols(rank_);
+    condition_number_ = rank_ > 0 ? 1.0 : 0.0;
+    return true;
+}
+#endif
+
 bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
                                              double sv_rtol, double sv_abs_tol,
                                              double sv_chop_tol,
