@@ -603,15 +603,6 @@ void refreshOieClimbingImageMarker(
 [[nodiscard]] double observationGradientVarianceTrace(
     const gpr::Observation& variance);
 
-[[nodiscard]] std::vector<int> requiredInteriorImageIndices(
-    const std::vector<char>& required, int n_images);
-
-[[nodiscard]] gpr::Observation makeBatchedPathProbe(
-    const NEBPath& path, const std::vector<int>& image_indices);
-
-[[nodiscard]] gpr::Observation extractBatchedObservationRow(
-    const gpr::Observation& batch, Eigen::Index row);
-
 [[nodiscard]] bool shouldFlagGpMinTrap(
     double max_gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol, const char* inner_exit = nullptr);

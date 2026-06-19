@@ -2454,62 +2454,6 @@ TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
                      0.0);
 }
 
-TEST(GPNEBTest, BatchedPathProbePacksOnlyRequiredInteriorImages)
-{
-    Eigen::VectorXd initial(1), final_state(1);
-    initial << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(initial, final_state, 3, 1.0);
-
-    std::vector<char> required(path.numImages(), 0);
-    required[0] = 1;
-    required[1] = 1;
-    required[3] = 1;
-    required[4] = 1;
-
-    const std::vector<int> indices =
-        gpr::neb::detail::requiredInteriorImageIndices(required,
-                                                       path.numImages());
-
-    ASSERT_EQ(indices.size(), 2u);
-    EXPECT_EQ(indices[0], 1);
-    EXPECT_EQ(indices[1], 3);
-
-    const gpr::Observation probe =
-        gpr::neb::detail::makeBatchedPathProbe(path, indices);
-
-    ASSERT_EQ(probe.R.rows(), 2);
-    ASSERT_EQ(probe.R.cols(), 1);
-    EXPECT_DOUBLE_EQ(probe.R(0, 0), path.image(1).positions(0));
-    EXPECT_DOUBLE_EQ(probe.R(1, 0), path.image(3).positions(0));
-}
-
-TEST(GPNEBTest, BatchedObservationRowExtractionKeepsPredictionShape)
-{
-    gpr::Observation batch;
-    batch.R.resize(2, 3);
-    batch.R << 1.0, 2.0, 3.0,
-               4.0, 5.0, 6.0;
-    batch.E.resize(1, 2);
-    batch.E << 7.0, 8.0;
-    batch.G.resize(2, 3);
-    batch.G << 9.0, 10.0, 11.0,
-               12.0, 13.0, 14.0;
-
-    const gpr::Observation row =
-        gpr::neb::detail::extractBatchedObservationRow(batch, 1);
-
-    ASSERT_EQ(row.R.rows(), 1);
-    ASSERT_EQ(row.R.cols(), 3);
-    EXPECT_TRUE(row.R.row(0).isApprox(batch.R.row(1)));
-    ASSERT_EQ(row.E.rows(), 1);
-    ASSERT_EQ(row.E.cols(), 1);
-    EXPECT_DOUBLE_EQ(row.E(0, 0), 8.0);
-    ASSERT_EQ(row.G.rows(), 1);
-    ASSERT_EQ(row.G.cols(), 3);
-    EXPECT_TRUE(row.G.row(0).isApprox(batch.G.row(1)));
-}
-
 TEST(GPNEBTest, OuterTrustClipMovesTowardNearestTrainingPoint)
 {
     gpr::Observation training;
