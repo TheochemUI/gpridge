@@ -224,9 +224,6 @@ def test_ocineb_config_dimer_knobs_roundtrip():
 
     cfg = OCINEBConfig()
     cfg.use_mmf = True
-    cfg.trigger_force = 0.12
-    cfg.trigger_factor = 0.27
-    cfg.force_tolerance = 0.03
     cfg.max_steps = 321
     cfg.angle_tol = 0.9
     cfg.dimer_max_phases = 123
@@ -243,9 +240,6 @@ def test_ocineb_config_dimer_knobs_roundtrip():
     cfg.dimer_imspe_history_size = 5
 
     assert cfg.use_mmf is True
-    assert cfg.trigger_force == 0.12
-    assert cfg.trigger_factor == 0.27
-    assert cfg.force_tolerance == 0.03
     assert cfg.max_steps == 321
     assert cfg.angle_tol == 0.9
     assert cfg.dimer_max_phases == 123

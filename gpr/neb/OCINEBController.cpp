@@ -120,6 +120,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool trap_detected, bool trap_backoff_active,
                       bool trap_surface_updated)
 {
+    (void)current_threshold;
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
@@ -130,18 +131,14 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    // The GP posterior decides whether the climbing image is a stable saddle
-    // candidate; the adaptive OCINEB threshold decides whether the band has
-    // relaxed far enough to hand that candidate to MMF.
-    if (!ci_posterior_confident) return false;
-    if (std::isfinite(cfg.trigger_force) && cfg.trigger_force > 0.0 &&
-        convForce <= cfg.trigger_force) {
-        return true;
-    }
-    if (std::isfinite(current_threshold) && current_threshold > 0.0) {
-        return convForce <= current_threshold;
-    }
-    return true;
+    // The GP posterior decides the handover: the dimer fires once the GP is
+    // confident about the climbing image (its posterior energy variance is
+    // at or below the signal-scaled threshold), i.e. the saddle is
+    // localized on the surrogate. This replaces two free parameters -- the
+    // consecutive-stable-iteration count, which stalled forever whenever
+    // the GP energy maximum hopped between near-degenerate images, and the
+    // relative force threshold trigger_factor * baseline_force.
+    return ci_posterior_confident;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
