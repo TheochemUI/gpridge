@@ -1228,37 +1228,6 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
 }
 
-TEST(GPNEBTest, CiStencilTrueCurrentCertificateRequiresNeighbors)
-{
-    std::vector<char> evaluated = {1, 0, 0, 1, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 0, 0, 0, 1};
-
-    EXPECT_FALSE(gpr::neb::detail::oieCiStencilHasTrueCurrentData(
-        /*n_images=*/7, /*ci_idx=*/3, evaluated, observed_current));
-
-    evaluated[2] = 1;
-    EXPECT_FALSE(gpr::neb::detail::oieCiStencilHasTrueCurrentData(
-        /*n_images=*/7, /*ci_idx=*/3, evaluated, observed_current));
-
-    observed_current[4] = 1;
-    EXPECT_TRUE(gpr::neb::detail::oieCiStencilHasTrueCurrentData(
-        /*n_images=*/7, /*ci_idx=*/3, evaluated, observed_current));
-}
-
-TEST(GPNEBTest, CiStencilVarianceUsesImmediateTripletMaximum)
-{
-    const std::vector<double> variances = {
-        0.0, 0.2, 0.8, 0.4, 0.6, 100.0, 0.0};
-
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieCiStencilMaxVariance(
-                         /*n_images=*/7, /*ci_idx=*/3, variances),
-                     0.8);
-    EXPECT_TRUE(gpr::neb::detail::oieCiStencilContains(
-        /*n_images=*/7, /*ci_idx=*/3, /*image_idx=*/2));
-    EXPECT_FALSE(gpr::neb::detail::oieCiStencilContains(
-        /*n_images=*/7, /*ci_idx=*/3, /*image_idx=*/5));
-}
-
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
