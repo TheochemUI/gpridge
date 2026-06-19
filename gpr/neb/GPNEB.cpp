@@ -1121,13 +1121,9 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
     if (!ci_force_confident && !relaxed_force_ok) {
         return false;
     }
-    // In CI-only mode a local posterior certificate at the saddle starts the
-    // true-PES terminal sweep even while non-CI images carry large forces or
-    // variances. The convergence block still requires a current true saddle
-    // energy and true saddle force below conv_tol before accepting the run.
-    if (ci_force_confident) return true;
-    if (!ci_force_confident &&
-        !posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
+    // A local saddle certificate can satisfy the climbing-image force side,
+    // but the terminal sweep is still a whole-band true-PES certificate.
+    if (!posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
         return false;
     }
     if (!has_true_force_eval) return true;
