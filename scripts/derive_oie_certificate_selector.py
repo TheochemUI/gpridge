@@ -37,6 +37,7 @@ def main() -> None:
     chain_deficit = sp.Max(non_ci_force / conv_tol, max_var / unc_tol)
     chain_ci_only_deficit = max_var / unc_tol
     terminal_ci_only_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
+    terminal_true_force_deficit = ci_force / conv_tol
 
     scaled_ci_deficit = sp.Max(
         (s_force * ci_force) / (s_force * conv_tol),
@@ -57,6 +58,9 @@ def main() -> None:
         (s_force * ci_force) / (s_force * conv_tol),
         (s_energy**2 * ci_var) / (s_energy**2 * unc_tol),
     )
+    scaled_terminal_true_force_deficit = (
+        s_force * ci_force
+    ) / (s_force * conv_tol)
 
     require_zero("ci_deficit_unit_invariant", scaled_ci_deficit - ci_deficit)
     require_zero(
@@ -98,6 +102,14 @@ def main() -> None:
     require_zero(
         "terminal_ci_only_excludes_global_variance",
         sp.diff(terminal_ci_only_deficit, max_var),
+    )
+    require_zero(
+        "terminal_true_force_unit_invariant",
+        scaled_terminal_true_force_deficit - terminal_true_force_deficit,
+    )
+    require_zero(
+        "terminal_true_force_excludes_non_ci_force",
+        sp.diff(terminal_true_force_deficit, non_ci_force),
     )
 
     print("ALL_CHECKS_PASS")

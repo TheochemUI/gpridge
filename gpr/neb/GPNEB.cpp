@@ -1094,10 +1094,30 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
                               double max_true_force_eval, double conv_tol,
                               bool ci_force_confident)
 {
+    return shouldStartTerminalSweep(
+        relaxed_gp_force, max_chain_var, uncertainty_threshold,
+        has_true_force_eval, max_true_force_eval, conv_tol,
+        ci_force_confident, /*has_terminal_true_force_eval=*/false,
+        /*terminal_true_force_eval=*/std::numeric_limits<double>::infinity());
+}
+
+bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
+                              double uncertainty_threshold,
+                              bool has_true_force_eval,
+                              double max_true_force_eval, double conv_tol,
+                              bool ci_force_confident,
+                              bool has_terminal_true_force_eval,
+                              double terminal_true_force_eval)
+{
     if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
     const bool relaxed_force_ok =
         std::isfinite(relaxed_gp_force) && relaxed_gp_force < conv_tol;
     if (!ci_force_confident && !relaxed_force_ok) {
+        return false;
+    }
+    if (has_terminal_true_force_eval &&
+        !(std::isfinite(terminal_true_force_eval) &&
+          terminal_true_force_eval < conv_tol)) {
         return false;
     }
     // In CI-only mode a local posterior certificate at the saddle starts the
@@ -3735,10 +3755,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_candidate_gp_force < config.conv_tol &&
                     detail::posteriorVarianceConverged(ci_var,
                                                        uncertainty_threshold);
+                const bool terminal_uses_ci =
+                    ci_active && config.climbing_image_converged_only;
+                const bool has_terminal_true_force_eval =
+                    terminal_uses_ci
+                        ? (ci_true_saddle_energy_ok &&
+                           std::isfinite(ci_force_now))
+                        : has_true_force_eval;
+                const double terminal_true_force_eval =
+                    terminal_uses_ci ? ci_force_now : max_true_force_eval;
                 frozen_sweep = detail::shouldStartTerminalSweep(
                     relaxed_gp_force, max_chain_var, uncertainty_threshold,
                     has_true_force_eval, max_true_force_eval, config.conv_tol,
-                    ci_force_confident);
+                    ci_force_confident, has_terminal_true_force_eval,
+                    terminal_true_force_eval);
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the
