@@ -691,8 +691,12 @@ bool clipImageToOuterTrust(Eigen::VectorXd& positions,
 
     const Eigen::VectorXd nearest_position =
         training_obs.R.row(nearest.front()).transpose();
-    const double scale = std::nextafter(trust_threshold, 0.0) / dist;
-    positions = nearest_position + scale * (positions - nearest_position);
+    Eigen::VectorXd projected;
+    if (!trust.projectLineToTrustBoundary(nearest_position, positions,
+                                          trust_threshold, projected)) {
+        return false;
+    }
+    positions = projected;
     return true;
 }
 
