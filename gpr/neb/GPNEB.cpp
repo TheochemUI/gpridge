@@ -963,6 +963,11 @@ bool acceptTrustCertifiedProposal(
     return false;
 }
 
+bool shouldProbeRejectedProposalVariance(bool step_certified, bool drift_break)
+{
+    return !step_certified && !drift_break;
+}
+
 int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const std::vector<Eigen::VectorXd>& positions,
@@ -2887,10 +2892,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     trust_threshold > 0.0 &&
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
-                std::vector<double> proposal_per_image_var;
-                const auto proposal_variance_probe =
-                    probeChainGradientVariance(&proposal_per_image_var,
-                                               /*force_global_only=*/true);
                 // CatLearn-style max-uncertainty inner halt
                 // (Garrido Torres et al. 2019, catlearn/optimizer/
                 // local.py:run_max_unc). Halt the inner loop when
@@ -2954,14 +2955,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         use_rejected_certification_positions
                             ? rejected_certification_positions
                             : proposal_positions;
-                    std::vector<double> acquisition_per_image_var =
-                        proposal_per_image_var;
+                    std::vector<double> acquisition_per_image_var(
+                        path.numImages(), 0.0);
                     int acquisition_var_idx =
-                        drift_break ? max_drift_image
-                                    : proposal_variance_probe.second;
-                    if (use_rejected_certification_positions &&
-                        !acquisition_positions.isApprox(proposal_positions,
-                                                        1e-12)) {
+                        drift_break ? max_drift_image : -1;
+                    if (detail::shouldProbeRejectedProposalVariance(
+                            certified, drift_break)) {
                         band_objective.setPositions(acquisition_positions);
                         if (band_objective.refresh(false)) {
                             const auto acquisition_variance_probe =
