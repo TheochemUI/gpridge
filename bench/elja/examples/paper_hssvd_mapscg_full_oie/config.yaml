@@ -5,6 +5,7 @@
 #   - 24 Baker GP-OIE NEB cells, use_mmf=false.
 #   - 24 Baker GP-OCI-OIE NEB cells, use_mmf=true.
 #   - 500 Sella/Hermes dimer cells.
+#   - production campaign at np=16.
 ---
 
 configs:
@@ -15,14 +16,18 @@ configs:
     notes: "MAP+SCG on HS-SVD stable basis without output normalization."
     history:
       decision: "record"
-      reason: "Full Baker GP-OIE, Baker GP-OCI-OIE, and Sella dimer paper campaign on pet-mad-s."
+      reason: >
+        Full Baker GP-OIE, Baker GP-OCI-OIE, and Sella dimer paper
+        campaign on pet-mad-s.
       supplement: true
-      provenance: "Code commit bb5e118e+; Baker endpoint assignment fixes; pet-mad-s; paired Baker OIE namespaces."
+      provenance: >
+        Code commit bb5e118e+; Baker endpoint assignment fixes; pet-mad-s;
+        paired Baker OIE namespaces.
 
 paths:
   results: results/paper_hssvd_mapscg_full_oie
 
-ranks: [1]
+ranks: [16]
 trials: 1
 
 restrict_configs: [map_scg_hssvd_nonorm]
