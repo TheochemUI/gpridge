@@ -11,8 +11,6 @@ configs:
       - "true"
       - --gp-no-output-norm
       - "true"
-      - --profile-predict-mean
-      - "true"
       - --profile-energy-split
       - "true"
       - --profile-gradient-split
