@@ -5,6 +5,7 @@
 #include "GPNEB.h"
 
 #include "IDPP.h"
+#include "OieOracleConsensus.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -3330,8 +3331,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         : 0.0,
                     saddle_handoff_needs_ci_oracle,
                     config.climbing_image_converged_only);
-            bool oracle_target_from_rejected_arm = false;
-            const int worst_idx = detail::selectOieOracleTarget(
+            bool local_oracle_target_from_rejected_arm = false;
+            const int local_worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
@@ -3340,7 +3341,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldOieCurrentPriorityPreemptRejectedProposal(
                     config.use_three_phase_picker, ci_active,
                     saddle_handoff_needs_ci_oracle),
-                &oracle_target_from_rejected_arm);
+                &local_oracle_target_from_rejected_arm);
+            const bool local_oracle_performed = local_worst_idx >= 0;
+            const bool local_oracle_uses_rejected_proposal =
+                local_oracle_performed &&
+                local_oracle_target_from_rejected_arm &&
+                rejected_proposal_acquisition &&
+                local_worst_idx == rejected_proposal_acquisition.image_index;
+            Eigen::VectorXd local_oracle_positions;
+            if (local_oracle_performed) {
+                local_oracle_positions =
+                    local_oracle_uses_rejected_proposal
+                        ? rejected_proposal_acquisition.positions
+                        : path.image(local_worst_idx).positions;
+            }
+            const auto oracle_consensus =
+                detail::broadcastOieOracleConsensus(
+                    local_worst_idx, local_oracle_uses_rejected_proposal,
+                    local_oracle_positions);
+            const int worst_idx = oracle_consensus.image_index;
+            const bool oracle_uses_rejected_proposal =
+                oracle_consensus.from_rejected;
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
@@ -3377,17 +3398,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // and every convergence gate trade in chain-position
             // certificates, and a proposal-position row cannot mark the
             // image evaluated.
-            const bool oracle_uses_rejected_proposal =
-                oracle_performed &&
-                oracle_target_from_rejected_arm &&
-                rejected_proposal_acquisition &&
-                worst_idx == rejected_proposal_acquisition.image_index;
             bool oracle_updates_current_path = false;
             if (oracle_performed) {
-                const Eigen::VectorXd oracle_positions =
-                    oracle_uses_rejected_proposal
-                        ? rejected_proposal_acquisition.positions
-                        : path.image(worst_idx).positions;
+                const Eigen::VectorXd& oracle_positions =
+                    oracle_consensus.positions;
+                if (!oracle_uses_rejected_proposal) {
+                    path.image(worst_idx).positions = oracle_positions;
+                }
                 oracle_updates_current_path =
                     detail::positionsCoincide(oracle_positions,
                                               path.image(worst_idx).positions);
