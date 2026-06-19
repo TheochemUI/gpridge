@@ -989,8 +989,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/true,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.0,
-                  /*non_ci_force_deficit=*/0.0,
-                  /*var_deficit=*/0.0),
+                  /*chain_deficit=*/0.0),
               4);
     // CI certificate is the binding constraint: the predicted saddle
     // candidate gets the oracle so it is confirmed on the true PES.
@@ -998,16 +997,14 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/10.0,
-                  /*non_ci_force_deficit=*/2.0,
-                  /*var_deficit=*/2.0),
+                  /*chain_deficit=*/2.0),
               4);
     // Chain variance binds harder than the CI certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.6,
-                  /*non_ci_force_deficit=*/0.5,
-                  /*var_deficit=*/25.0),
+                  /*chain_deficit=*/25.0),
               -1);
     // A non-CI force explosion blocks convergence harder than the CI
     // certificate even when the variance deficit is slightly smaller.
@@ -1015,8 +1012,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
-                  /*non_ci_force_deficit=*/1000.0,
-                  /*var_deficit=*/2.8),
+                  /*chain_deficit=*/1000.0),
               -1);
     // CI-only convergence ignores non-CI force deficits, but the posterior
     // variance certificate still binds the acquisition policy.
@@ -1024,18 +1020,15 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
-                  /*non_ci_force_deficit=*/1000.0,
-                  /*var_deficit=*/0.5,
-                  /*saddle_handoff_needs_ci_oracle=*/false,
-                  /*convergence_uses_ci_only=*/true),
+                  /*chain_deficit=*/0.5,
+                  /*saddle_handoff_needs_ci_oracle=*/false),
               4);
-    // A saddle handoff does not override a harder chain certificate.
+    // A saddle handoff does not override a harder local chain certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
-                  /*non_ci_force_deficit=*/1000.0,
-                  /*var_deficit=*/2.8,
+                  /*chain_deficit=*/1000.0,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               -1);
     // Handoff requests still select the current CI when the handoff
@@ -1044,8 +1037,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
-                  /*non_ci_force_deficit=*/0.5,
-                  /*var_deficit=*/2.8,
+                  /*chain_deficit=*/2.8,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               7);
     // Handoff requests wait when the GP-side CI certificate is met but
@@ -1054,8 +1046,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
-                  /*non_ci_force_deficit=*/1000.0,
-                  /*var_deficit=*/2.8,
+                  /*chain_deficit=*/1000.0,
                   /*saddle_handoff_needs_ci_oracle=*/true),
               -1);
     // Both certificates met: confirmation round at the predicted saddle
@@ -1064,16 +1055,14 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/0.5,
-                  /*non_ci_force_deficit=*/0.5,
-                  /*var_deficit=*/0.5),
+                  /*chain_deficit=*/0.5),
               4);
     // Climbing inactive, no activation need: no chain priority.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/false, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/5.0,
-                  /*non_ci_force_deficit=*/20.0,
-                  /*var_deficit=*/0.2),
+                  /*chain_deficit=*/20.0),
               -1);
 }
 
@@ -1084,10 +1073,8 @@ TEST(GPNEBTest,
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
                   /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
-                  /*non_ci_force_deficit=*/0.5,
-                  /*var_deficit=*/25.0,
-                  /*saddle_handoff_needs_ci_oracle=*/false,
-                  /*convergence_uses_ci_only=*/true),
+                  /*chain_deficit=*/25.0,
+                  /*saddle_handoff_needs_ci_oracle=*/false),
               -1);
 }
 
@@ -1126,10 +1113,83 @@ TEST(GPNEBTest, OieSaddleCertificateDeficitUsesPredictedCandidate)
                   /*ci_active=*/true, stale_marker_idx,
                   /*ci_activation_needs_oracle=*/false, candidate_idx,
                   candidate_deficit,
-                  /*non_ci_force_deficit=*/0.0,
-                  /*var_deficit=*/25.0,
-                  /*saddle_handoff_needs_ci_oracle=*/false,
-                  /*convergence_uses_ci_only=*/true),
+                  /*chain_deficit=*/25.0,
+                  /*saddle_handoff_needs_ci_oracle=*/false),
+              -1);
+}
+
+TEST(GPNEBTest, OieSaddleNeighborhoodCertificateIgnoresFarChainDeficits)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 6.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 5, 0.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+
+    const int ci_idx = 3;
+    const int far_idx = 5;
+    path.image(ci_idx).energy = 10.0;
+    path.image(ci_idx).gradient << 0.0, -0.02;
+    path.image(far_idx).energy = 1.0;
+    path.image(far_idx).gradient << 0.0, -100.0;
+    path.computeNEBForces();
+
+    std::vector<double> variances(path.numImages(), 0.0);
+    variances[ci_idx] = 0.001;
+    variances[far_idx] = 100.0;
+
+    const double local_deficit =
+        gpr::neb::detail::oieSaddleNeighborhoodCertificateDeficit(
+            ci_idx, path, variances, /*conv_tol=*/0.05,
+            /*variance_threshold=*/0.01);
+
+    EXPECT_NEAR(local_deficit, 0.4, 1e-12);
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, ci_idx,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/ci_idx,
+                  /*ci_deficit=*/3.0, local_deficit,
+                  /*saddle_handoff_needs_ci_oracle=*/true),
+              ci_idx);
+}
+
+TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 6.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 5, 0.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+
+    const int ci_idx = 3;
+    const int neighbor_idx = 2;
+    path.image(ci_idx).energy = 10.0;
+    path.image(ci_idx).gradient << 0.0, -0.02;
+    path.computeNEBForces();
+
+    std::vector<double> variances(path.numImages(), 0.0);
+    variances[neighbor_idx] = 0.2;
+
+    const double local_deficit =
+        gpr::neb::detail::oieSaddleNeighborhoodCertificateDeficit(
+            ci_idx, path, variances, /*conv_tol=*/0.05,
+            /*variance_threshold=*/0.01);
+
+    EXPECT_NEAR(local_deficit, 20.0, 1e-12);
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, ci_idx,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/ci_idx,
+                  /*ci_deficit=*/3.0, local_deficit,
+                  /*saddle_handoff_needs_ci_oracle=*/true),
               -1);
 }
 
