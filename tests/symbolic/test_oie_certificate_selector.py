@@ -85,3 +85,18 @@ def test_ci_only_terminal_sweep_certificate_is_local_to_saddle():
     ) == 0
     assert sp.diff(terminal_ci_only_deficit, non_ci_force) == 0
     assert sp.diff(terminal_ci_only_deficit, max_var) == 0
+
+
+def test_certificate_deficit_argmax_has_no_hint_label_reward():
+    hint_deficit, selected_margin = sp.symbols(
+        "hint_deficit selected_margin", positive=True
+    )
+    hint_label = sp.symbols("hint_label")
+
+    best_certificate_deficit = hint_deficit + selected_margin
+    certificate_utility = best_certificate_deficit
+
+    assert sp.simplify(
+        (best_certificate_deficit - hint_deficit) - selected_margin
+    ) == 0
+    assert sp.diff(certificate_utility, hint_label) == 0

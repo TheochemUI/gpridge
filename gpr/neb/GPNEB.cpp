@@ -955,7 +955,8 @@ int selectUnobservedAcquisitionIndex(
 ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
     const std::vector<double>& scores, const std::vector<char>& eligible,
-    const gpr::Observation& training_obs, int current_idx)
+    const gpr::Observation& training_obs, int current_idx,
+    bool prefer_current_idx)
 {
     ProposalAcquisitionTarget target;
     if (image_dof <= 0 || proposal_positions.size() == 0) return target;
@@ -982,11 +983,13 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
         return positions;
     };
 
-    Eigen::VectorXd current_positions = unobservedProposalAt(current_idx);
-    if (current_positions.size() > 0) {
-        target.image_index = current_idx;
-        target.positions = std::move(current_positions);
-        return target;
+    if (prefer_current_idx) {
+        Eigen::VectorXd current_positions = unobservedProposalAt(current_idx);
+        if (current_positions.size() > 0) {
+            target.image_index = current_idx;
+            target.positions = std::move(current_positions);
+            return target;
+        }
     }
 
     double best_score = -std::numeric_limits<double>::infinity();
@@ -2995,7 +2998,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::selectRejectedProposalAcquisitionTarget(
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
-                            training_obs, acquisition_var_idx);
+                            training_obs, acquisition_var_idx,
+                            /*prefer_current_idx=*/drift_break);
                     band_objective.setPositions(accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
