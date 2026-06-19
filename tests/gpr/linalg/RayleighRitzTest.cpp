@@ -2,6 +2,7 @@
 
 #include <Eigen/Dense>
 #include <cmath>
+#include <limits>
 
 #include "gpr/linalg/RayleighRitz.h"
 
@@ -87,6 +88,7 @@ TEST(RayleighRitzTest, GapCertificateAcceptsAngleBound)
     opts.max_subspace = 1;
     opts.relative_residual_tolerance = 0.0;
     opts.eigenvector_angle_tolerance = std::sin(2.0e-3);
+    opts.separation_lower_bound = 3.0;
     opts.allow_full_subspace_fallback = false;
 
     const auto result = gpr::linalg::lowestEigenpairRayleighRitz(
@@ -101,5 +103,6 @@ TEST(RayleighRitzTest, GapCertificateAcceptsAngleBound)
     EXPECT_EQ(result.basis_size, 1);
     EXPECT_NEAR(std::abs(result.eigenvector(0)), 1.0, 2.0e-6);
     EXPECT_LE(result.residual_norm,
-              opts.eigenvector_angle_tolerance * (1.0 - result.eigenvalue));
+              opts.eigenvector_angle_tolerance *
+                  opts.separation_lower_bound);
 }
