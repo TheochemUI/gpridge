@@ -3069,7 +3069,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             path.image(i).positions.transpose();
                     }
                     // Per-image probes earlier this outer iter may have
-                    // switched the ScalapackState's active model away
+                    // switched the DistributedState's active model away
                     // from the global GP, leaving its distributed
                     // Cholesky L at 0x0 (cholesky_distributed pitfall,
                     // see reference_scalapack_state_pitfalls). Refresh

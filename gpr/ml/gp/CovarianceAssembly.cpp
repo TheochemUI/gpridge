@@ -14,7 +14,7 @@
 #include <mpi.h>
 
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Core>
@@ -72,7 +72,7 @@ namespace {
 
     FieldMatrixd block_out;
 #ifdef GPR_LINALG_SCALAPACK
-    auto& mpi_st = linalg::ScalapackState::instance();
+    auto& mpi_st = linalg::DistributedState::instance();
     mpi_st.initialize();
     const int mpi_rank = mpi_st.myrank();
     const int mpi_np = mpi_st.nprocs();
@@ -288,7 +288,7 @@ bool GaussianProcessRegression::prepareTrainingKernelGeometry(
     // At np=1 the subset has the full shape, but it keeps the same assembly
     // path as distributed runs and preserves the validated dimer trajectory.
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _mpi_st_subset = linalg::ScalapackState::instance();
+    auto& _mpi_st_subset = linalg::DistributedState::instance();
     _mpi_st_subset.initialize();
         const Index_t proc_rows = static_cast<Index_t>(_mpi_st_subset.nprow());
         const Index_t proc_cols = static_cast<Index_t>(_mpi_st_subset.npcol());
@@ -587,7 +587,7 @@ void GaussianProcessRegression::evaluateTrainingCovarianceMatrix(
         // Public dense assembly contract: every rank receives the same
         // covariance matrix. The direct Cholesky path uses
         // decomposeCovarianceMatrixScalapack and bypasses this dense API.
-        auto& _st = linalg::ScalapackState::instance();
+        auto& _st = linalg::DistributedState::instance();
         const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
         _st.initialize(tile_size);
         applyCovarianceFunction(x, x_ind, uDdim, *sexpat_cov_func, Ktemp,
@@ -649,7 +649,7 @@ bool GaussianProcessRegression::evaluateTrainingCovarianceMatrixFromGeometry(
 
     EigenMatrix Ktemp;
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _st = linalg::ScalapackState::instance();
+    auto& _st = linalg::DistributedState::instance();
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
     _st.initialize(tile_size);
     if (!assembleSexpatCovFromGeometry(*this, geom, *sexpat_cov_func, x_ind,
@@ -733,7 +733,7 @@ void GaussianProcessRegression::assembleCrossCovarianceDistributed(
         return;
     }
 
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     const Index_t obs_tile_size1 = static_cast<Index_t>(x1_ind.maxCoeff()) + 1;
     const Index_t obs_tile_size2 = static_cast<Index_t>(x2_ind.maxCoeff()) + 1;
     st.initialize(static_cast<int>(obs_tile_size1));

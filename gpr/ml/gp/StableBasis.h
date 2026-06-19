@@ -241,7 +241,7 @@ public:
 #ifdef GPR_LINALG_SCALAPACK
     // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
     // builds ONLY the contiguous block of Mercer mode-columns it owns
-    // (ScalapackState::col_block_range), so the (~60%) eigenfunction-tensor +
+    // (DistributedState::col_block_range), so the (~60%) eigenfunction-tensor +
     // Cartesian-force-contraction design build never assembles the full
     // nobs x N design on one rank. The local column block feeds
     // distributed_thin_svd_colblock; the gathered U/S/V set Psi_/Sr_/W_/rank_

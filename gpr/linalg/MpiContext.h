@@ -22,7 +22,7 @@
  *
  * @c MpiContext is a pure value: no caches, no statics, no ownership of the
  * communicator. It is the caller's responsibility to ensure MPI is
- * initialised (e.g. via @c gpr::linalg::ScalapackState::initialize) before
+ * initialised (e.g. via @c gpr::linalg::DistributedState::initialize) before
  * calling @c world().
  */
 
@@ -72,7 +72,7 @@ struct MpiContext {
 
 #ifdef GPR_LINALG_SCALAPACK
     /// Live @c MPI_COMM_WORLD context. Caller must have already initialised
-    /// MPI (e.g. via @c gpr::linalg::ScalapackState::initialize); this helper
+    /// MPI (e.g. via @c gpr::linalg::DistributedState::initialize); this helper
     /// only queries the existing world. Pure: no MPI_Init side effect.
     [[nodiscard]] static MpiContext world() noexcept
     {

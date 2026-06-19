@@ -16,13 +16,13 @@
 #include "../linalg/DenseLLTInverse.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../linalg/ScalapackPDPotrfInverse.h"
-#include "../linalg/ScalapackState.h"
+#include "../linalg/DistributedState.h"
 #endif
 
 // Per-instance Cholesky/solve via the KernelInverse interface keeps the RFF
 // BLR factorisation isolated from the GP's training-cov factorisation.
 // The GP-side decomposeCovarianceMatrixScalapack path owns
-// ScalapackState::cached_L(); RFF factorisations therefore keep their L
+// DistributedState::cached_L(); RFF factorisations therefore keep their L
 // state on the KernelInverse instance (DenseLLTInverse holds an Eigen::LLT,
 // ScalapackPDPotrfInverse holds its own L_dist_).
 namespace gpr {
@@ -281,7 +281,7 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
     // backend or for the np == 1 single-rank case.
     //
     // Per-instance L state in both impls is the explicit reason the RFF
-    // factorisation does not pollute ScalapackState's singleton L cache,
+    // factorisation does not pollute DistributedState's singleton L cache,
     // which the GP-side decomposeCovarianceMatrixScalapack owns and
     // reuses via cached_L() across hot-path calculateVariance calls.
     auto try_factor = [&](double ridge_bump) -> bool {
@@ -289,7 +289,7 @@ void RFFModel::build(SexpatCF& kernel, const AtomsConfiguration& conf_info,
 
 #ifdef GPR_LINALG_SCALAPACK
         if (mpi_nprocs > 1) {
-            auto& st = linalg::ScalapackState::instance();
+            auto& st = linalg::DistributedState::instance();
             st.initialize();
             int desc[9];
             std::vector<double> A_dist = st.scatter(

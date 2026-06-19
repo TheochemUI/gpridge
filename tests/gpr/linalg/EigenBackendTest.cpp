@@ -8,7 +8,7 @@
 
 #include "../../../gpr/linalg/Backend.h"
 #ifdef GPR_LINALG_SCALAPACK
-#include "../../../gpr/linalg/ScalapackState.h"
+#include "../../../gpr/linalg/DistributedState.h"
 #endif
 
 namespace {
@@ -30,7 +30,7 @@ gpr::EigenMatrix make_spd_3x3()
 gpr::EigenMatrix dense_L_for_test(const gpr::EigenMatrix& L_from_cholesky)
 {
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = gpr::linalg::ScalapackState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     if (!st.has_cached_L()) return L_from_cholesky;
     const int n = st.cached_n();
     gpr::EigenMatrix L_dense = st.gather(st.cached_L(), st.cached_L_desc(), n,
