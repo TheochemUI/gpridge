@@ -149,10 +149,6 @@ void GaussianProcessRegression::clearHssvdBasisState()
     hssvd_dual_predict_weights_.resize(0);
     hssvd_dual_force_jacobian_weights_.resize(0, 0);
     hssvd_dual_alpha_k_prepared_ = SexpatCF::PreparedAlphaK{};
-    hssvd_dual_alpha_k_local_prepared_ = SexpatCF::PreparedAlphaK{};
-    hssvd_dual_alpha_k_local_prepared_train_count_ = 0;
-    hssvd_dual_alpha_k_global_train_count_for_testing_ = 0;
-    hssvd_dual_alpha_k_local_train_count_for_testing_ = 0;
     hssvd_p_.resize(0);
     hssvd_append_x_.resize(0, 0);
     hssvd_append_x_ind_.resize(0);
@@ -940,67 +936,16 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>
             mu_G_out = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
                                      Eigen::RowMajor>::Zero(N_im, D);
-
-        bool used_distributed_alpha_k = false;
-#ifdef GPR_LINALG_SCALAPACK
-        auto& st = linalg::DistributedState::instance();
-        st.initialize();
-        if (st.nprocs() > 1) {
-            const Eigen::Index local_train =
-                hssvd_dual_alpha_k_local_prepared_train_count_;
-            const bool local_ready =
-                local_train == 0 ||
-                (hssvd_dual_alpha_k_local_prepared_.valid &&
-                 hssvd_dual_alpha_k_local_prepared_.dof == D);
-            int ready_i = local_ready ? 1 : 0;
-            int all_ready_i = 0;
-            MPI_Allreduce(&ready_i, &all_ready_i, 1, MPI_INT, MPI_MIN,
-                          st.world_comm());
-
-            long long local_train_ll = static_cast<long long>(local_train);
-            long long covered_train_ll = 0;
-            MPI_Allreduce(&local_train_ll, &covered_train_ll, 1, MPI_LONG_LONG,
-                          MPI_SUM, st.world_comm());
-
-            if (all_ready_i != 0 &&
-                covered_train_ll == static_cast<long long>(num_train_pts)) {
-                if (local_train > 0) {
-                    sexpat_cov_func->predictMeanAlphaKPrepared(
-                        hssvd_dual_alpha_k_local_prepared_, image1.R,
-                        mu_E_out, mu_G_out);
-                }
-                if (mu_E_out.size() > 0)
-                    linalg::ordered_sum_bcast(
-                        mu_E_out.data(),
-                        static_cast<int>(mu_E_out.size()));
-                if (mu_G_out.size() > 0)
-                    linalg::ordered_sum_bcast(
-                        mu_G_out.data(),
-                        static_cast<int>(mu_G_out.size()));
-                hssvd_dual_alpha_k_global_train_count_for_testing_ =
-                    num_train_pts;
-                hssvd_dual_alpha_k_local_train_count_for_testing_ =
-                    local_train;
-                used_distributed_alpha_k = true;
-            }
-        }
-#endif
-
-        if (!used_distributed_alpha_k &&
-            hssvd_dual_alpha_k_prepared_.valid &&
+        if (hssvd_dual_alpha_k_prepared_.valid &&
             hssvd_dual_alpha_k_prepared_.num_train == num_train_pts &&
             hssvd_dual_alpha_k_prepared_.dof == D) {
             sexpat_cov_func->predictMeanAlphaKPrepared(
                 hssvd_dual_alpha_k_prepared_, image1.R, mu_E_out, mu_G_out);
-            hssvd_dual_alpha_k_global_train_count_for_testing_ = num_train_pts;
-            hssvd_dual_alpha_k_local_train_count_for_testing_ = num_train_pts;
-        } else if (!used_distributed_alpha_k) {
+        } else {
             sexpat_cov_func->predictMeanAlphaK(
                 R_matrix.topRows(num_train_pts), image1.R,
                 hssvd_dual_predict_weights_.head(num_train_pts),
                 hssvd_dual_predict_weights_, mu_E_out, mu_G_out);
-            hssvd_dual_alpha_k_global_train_count_for_testing_ = num_train_pts;
-            hssvd_dual_alpha_k_local_train_count_for_testing_ = num_train_pts;
         }
 
         // Standardized output; calculatePotentialDispatched un-normalizes once.

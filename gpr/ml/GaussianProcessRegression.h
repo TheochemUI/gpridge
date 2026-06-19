@@ -1073,16 +1073,6 @@ public:
     {
         return hssvd_dual_alpha_k_prepared_.valid;
     }
-    [[nodiscard]] Eigen::Index hssvdDualAlphaKGlobalTrainCountForTesting()
-        const noexcept
-    {
-        return hssvd_dual_alpha_k_global_train_count_for_testing_;
-    }
-    [[nodiscard]] Eigen::Index hssvdDualAlphaKLocalTrainCountForTesting()
-        const noexcept
-    {
-        return hssvd_dual_alpha_k_local_train_count_for_testing_;
-    }
     void resetDistributedHssvdDualKernelAssemblyCallsForTesting()
         const noexcept
     {
@@ -2156,11 +2146,6 @@ private:
     // descriptor coordinates for the HS-SVD dual Hessian-vector path.
     Eigen::MatrixXd hssvd_dual_force_jacobian_weights_;
     SexpatCF::PreparedAlphaK hssvd_dual_alpha_k_prepared_;
-    SexpatCF::PreparedAlphaK hssvd_dual_alpha_k_local_prepared_;
-    Eigen::Index hssvd_dual_alpha_k_local_prepared_train_count_ = 0;
-    mutable Eigen::Index hssvd_dual_alpha_k_global_train_count_for_testing_ =
-        0;
-    mutable Eigen::Index hssvd_dual_alpha_k_local_train_count_for_testing_ = 0;
     bool hssvd_dual_kernel_ = false;
     int hssvd_local_active_set_size_ = 0;
     int hssvd_local_posterior_active_set_size_ = 0;

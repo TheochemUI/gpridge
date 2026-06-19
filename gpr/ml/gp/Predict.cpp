@@ -247,8 +247,6 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
 {
     hssvd_dual_force_jacobian_weights_.resize(0, 0);
     hssvd_dual_alpha_k_prepared_ = SexpatCF::PreparedAlphaK{};
-    hssvd_dual_alpha_k_local_prepared_ = SexpatCF::PreparedAlphaK{};
-    hssvd_dual_alpha_k_local_prepared_train_count_ = 0;
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     if (ntrain <= 0 || dfeat <= 0 ||
@@ -281,50 +279,12 @@ void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
     if (sexpat_cov_func != nullptr && R_matrix.rows() == total_weights &&
         R_matrix.cols() == dof + 1 && R_matrix.rows() >= ntrain) {
         const Coord x_train = R_matrix.topRows(ntrain);
-        auto prepare_train_slice = [&](Eigen::Index start, Eigen::Index count,
-                                       SexpatCF::PreparedAlphaK& prepared) {
-            if (start < 0 || count <= 0 || start + count > ntrain)
-                return false;
-            const Coord x_train_slice = x_train.middleRows(start, count);
-            const Eigen::VectorXd alpha_E_slice =
-                hssvd_dual_predict_weights_.segment(start, count);
-            Eigen::VectorXd alpha_G_flat_slice(count * (dof + 1));
-            for (Eigen::Index d = 0; d <= dof; ++d) {
-                alpha_G_flat_slice.segment(d * count, count) =
-                    hssvd_dual_predict_weights_.segment(d * ntrain + start,
-                                                        count);
-            }
-            return sexpat_cov_func->prepareAlphaK(
-                x_train_slice, alpha_E_slice, alpha_G_flat_slice, prepared);
-        };
-
         SexpatCF::PreparedAlphaK prepared;
         if (sexpat_cov_func->prepareAlphaK(
                 x_train, hssvd_dual_predict_weights_.head(ntrain),
                 hssvd_dual_predict_weights_, prepared)) {
             hssvd_dual_alpha_k_prepared_ = std::move(prepared);
         }
-
-#ifdef GPR_LINALG_SCALAPACK
-        auto& st = linalg::DistributedState::instance();
-        st.initialize();
-        if (st.nprocs() > 1) {
-            const Eigen::Index nprocs =
-                static_cast<Eigen::Index>(st.nprocs());
-            const Eigen::Index rank = static_cast<Eigen::Index>(st.myrank());
-            const Eigen::Index per_rank = (ntrain + nprocs - 1) / nprocs;
-            const Eigen::Index start = std::min(rank * per_rank, ntrain);
-            const Eigen::Index count = std::min(per_rank, ntrain - start);
-            hssvd_dual_alpha_k_local_prepared_train_count_ = count;
-            if (count > 0) {
-                SexpatCF::PreparedAlphaK local_prepared;
-                if (prepare_train_slice(start, count, local_prepared)) {
-                    hssvd_dual_alpha_k_local_prepared_ =
-                        std::move(local_prepared);
-                }
-            }
-        }
-#endif
     }
 }
 
