@@ -507,6 +507,10 @@ namespace detail {
                                                       bool hook_ran,
                                                       bool hook_converged);
 
+[[nodiscard]] bool shouldRetainOieLatestClimbSnapshot(
+    bool ci_active, bool retain_restart_snapshot,
+    bool true_saddle_energy_certificate);
+
 [[nodiscard]] bool shouldRetainOieBestClimbSnapshot(
     bool ci_active, double candidate_force, double best_climb_force,
     bool true_saddle_energy_certificate);
