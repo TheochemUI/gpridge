@@ -212,6 +212,34 @@ TEST(NEBPathTest, SetFromObservationMapsRowsToImages)
     EXPECT_NEAR(path.image(2).gradient(1), -4.0, 1e-15);
 }
 
+TEST(NEBPathTest, ReparametrizeByMetricArcLengthUsesPullbackMetric)
+{
+    gpr::EigenMatrix image_positions(5, 2);
+    image_positions << 0.0, 0.0,
+        0.90, 0.0,
+        1.00, 0.0,
+        1.10, 0.0,
+        2.00, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    std::vector<Eigen::MatrixXd> metric_factors(path.numImages());
+    for (int i = 0; i < path.numImages(); ++i) {
+        metric_factors[i] = Eigen::MatrixXd::Identity(2, 2);
+    }
+    metric_factors[1](0, 0) = 4.0;
+    metric_factors[2](0, 0) = 4.0;
+
+    const double before = path.reparametrizeByMetricArcLength(metric_factors);
+
+    EXPECT_GT(before, 0.0);
+    EXPECT_NEAR(path.image(1).positions(0), 0.50, 1.0e-12);
+    EXPECT_NEAR(path.image(2).positions(0), 1.00, 1.0e-12);
+    EXPECT_NEAR(path.image(3).positions(0), 1.50, 1.0e-12);
+    EXPECT_FALSE(path.image(1).evaluated);
+    EXPECT_FALSE(path.image(2).evaluated);
+    EXPECT_FALSE(path.image(3).evaluated);
+}
+
 TEST(NEBPathTest, MullerBrownPath)
 {
     // Create a path between two Muller-Brown minima
