@@ -510,10 +510,6 @@ namespace detail {
                                                       bool hook_ran,
                                                       bool hook_converged);
 
-[[nodiscard]] bool shouldRecoverOieHookBand(bool ci_active, bool hook_ran,
-                                            bool hook_converged,
-                                            bool hook_moved_band);
-
 [[nodiscard]] bool isOieCurrentCiForceAnchor(bool ci_active,
                                              bool oracle_updates_current_path,
                                              int oracle_idx, int ci_idx,
