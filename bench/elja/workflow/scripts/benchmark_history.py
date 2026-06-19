@@ -68,6 +68,11 @@ HISTORY_LOOSE_KEY_COLS = (
     "results_dir",
     "config",
 )
+HISTORY_PLAN_KEY_COLS = (
+    "suite",
+    "config_file",
+    "config",
+)
 HISTORY_META_COLS = (
     "decision",
     "decision_reason",
@@ -159,6 +164,10 @@ def history_loose_row_key(row: dict[str, Any]) -> tuple[str, ...]:
     return tuple(str(row.get(col, "")) for col in HISTORY_LOOSE_KEY_COLS)
 
 
+def history_plan_row_key(row: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(str(row.get(col, "")) for col in HISTORY_PLAN_KEY_COLS)
+
+
 def row_has_measured_summary(row: dict[str, Any]) -> bool:
     return any(
         history_value(row.get(col))
@@ -181,6 +190,7 @@ def merge_prior_history_rows(
     for prior in prior_rows:
         prior_by_loose_key[history_loose_row_key(prior)].append(prior)
     current_loose_keys = {history_loose_row_key(row) for row in rows}
+    current_plan_keys = {history_plan_row_key(row) for row in rows}
 
     emitted_keys: set[tuple[str, ...]] = set()
     emitted_loose_keys: set[tuple[str, ...]] = set()
@@ -230,6 +240,11 @@ def merge_prior_history_rows(
             continue
         if (
             history_loose_row_key(prior) in current_loose_keys
+            and not row_has_measured_summary(prior)
+        ):
+            continue
+        if (
+            history_plan_row_key(prior) in current_plan_keys
             and not row_has_measured_summary(prior)
         ):
             continue

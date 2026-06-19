@@ -21,8 +21,9 @@ configs:
         campaign on pet-mad-s.
       supplement: true
       provenance: >
-        Code commit bb5e118e+; Baker endpoint assignment fixes; pet-mad-s;
-        paired Baker OIE namespaces.
+        Code commit 2a3c3267; GP-OIE default acquisition without full-chain
+        seeding; solver-internal wall-time parity guard; pet-mad-s; paired
+        Baker OIE namespaces.
 
 paths:
   results: results/paper_hssvd_mapscg_full_oie_np16_dist_hssvd_live_parity
