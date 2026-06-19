@@ -1641,6 +1641,56 @@ TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
               2);
 }
 
+TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).evaluated = false;
+        path.image(i).is_climbing = false;
+    }
+    path.image(1).energy = 2.0;
+    path.image(1).evaluated = true;
+    path.image(3).energy = 5.0;
+    path.image(3).evaluated = false;
+    gpr::neb::detail::refreshOieClimbingImageMarker(
+        /*ci_active=*/true, path);
+    ASSERT_TRUE(path.image(1).is_climbing);
+
+    gpr::Observation obs;
+    obs.R.resize(1, 1);
+    obs.R(0, 0) = path.image(3).positions(0);
+    obs.E.resize(1, 1);
+    obs.E(0, 0) = 6.0;
+    obs.G.resize(1, 1);
+    obs.G(0, 0) = 0.0;
+
+    std::vector<double> variances(path.numImages(), 0.0);
+    std::vector<char> observed_current;
+    std::vector<char> evaluated;
+    const auto state =
+        gpr::neb::detail::restoreOieCurrentObservationsAndMarker(
+            obs, path, /*ci_active=*/true, variances,
+            /*confidence_width=*/0.0,
+            /*variance_ceiling=*/std::numeric_limits<double>::infinity(),
+            observed_current, evaluated);
+
+    EXPECT_TRUE(state.restored_current_observations);
+    EXPECT_EQ(state.ci_idx, 3);
+    EXPECT_TRUE(path.image(3).is_climbing);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    ASSERT_EQ(observed_current.size(),
+              static_cast<std::size_t>(path.numImages()));
+    ASSERT_EQ(evaluated.size(), static_cast<std::size_t>(path.numImages()));
+    EXPECT_EQ(observed_current[3], 1);
+    EXPECT_EQ(evaluated[3], 1);
+}
+
 TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
