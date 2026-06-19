@@ -695,6 +695,19 @@ bool restoreObservedImagesAndRefreshForces(
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated);
 
+struct OieCurrentObservationState {
+    bool restored_current_observations = false;
+    int ci_idx = -1;
+};
+
+[[nodiscard]] OieCurrentObservationState
+restoreOieCurrentObservationsAndMarker(
+    const gpr::Observation& obs, NEBPath& path, bool ci_active,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling,
+    std::vector<char>& image_observed_current,
+    std::vector<char>& image_evaluated);
+
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
     bool has_true_force_eval, double max_true_force_eval, double conv_tol,
