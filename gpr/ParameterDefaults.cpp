@@ -65,4 +65,10 @@ void applyCanonicalReadconDimerDefaults(
         kRotationRemovalProjectionThreshold;
 }
 
+bool defaultDimerImage1EachPhase(
+    const bool use_hssvd, const bool use_hssvd_analytic_curvature) noexcept
+{
+    return use_hssvd && !use_hssvd_analytic_curvature;
+}
+
 }  // namespace gpr

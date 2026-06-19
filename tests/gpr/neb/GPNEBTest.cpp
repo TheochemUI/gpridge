@@ -239,6 +239,16 @@ TEST(ParameterDefaultsTest, CanonicalReadconDimerDefaultsPopulateControls)
                      50000.0);
 }
 
+TEST(ParameterDefaultsTest, HssvdAnalyticCurvatureDisablesImage1Default)
+{
+    EXPECT_FALSE(gpr::defaultDimerImage1EachPhase(
+        /*use_hssvd=*/true, /*use_hssvd_analytic_curvature=*/true));
+    EXPECT_TRUE(gpr::defaultDimerImage1EachPhase(
+        /*use_hssvd=*/true, /*use_hssvd_analytic_curvature=*/false));
+    EXPECT_FALSE(gpr::defaultDimerImage1EachPhase(
+        /*use_hssvd=*/false, /*use_hssvd_analytic_curvature=*/false));
+}
+
 TEST(GPNEBTest, StandardNEB)
 {
     Eigen::VectorXd min1(2), min2(2);

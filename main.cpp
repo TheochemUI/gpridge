@@ -828,14 +828,15 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         vg.pre_oracle_emd_near_skip = cli.dimer_pre_oracle_emd_near_skip;
         dimer.setVarianceGateConfig(vg);
     }
-    if (cli.eval_image1_each_phase >= 0)
-        dimer.setEvaluateImage1EachPhase(cli.eval_image1_each_phase != 0);
-    else if (cli.use_hssvd)
-        dimer.setEvaluateImage1EachPhase(true);
     const bool use_hssvd_analytic_curvature =
         cli.dimer_hssvd_analytic_curvature >= 0
             ? cli.dimer_hssvd_analytic_curvature != 0
             : cli.use_hssvd;
+    if (cli.eval_image1_each_phase >= 0)
+        dimer.setEvaluateImage1EachPhase(cli.eval_image1_each_phase != 0);
+    else if (cli.use_hssvd)
+        dimer.setEvaluateImage1EachPhase(gpr::defaultDimerImage1EachPhase(
+            cli.use_hssvd, use_hssvd_analytic_curvature));
     dimer.setUseHssvdAnalyticCurvature(use_hssvd_analytic_curvature);
     if (cli.profile_dimer_times) dimer.setProfileDimerTimes(true);
 }

@@ -23,6 +23,9 @@ void applyCanonicalReadconDimerDefaults(
     InputParameters& parameters,
     const CanonicalDimerDefaultOptions& options = {});
 
+[[nodiscard]] bool defaultDimerImage1EachPhase(
+    bool use_hssvd, bool use_hssvd_analytic_curvature) noexcept;
+
 }  // namespace gpr
 
 #endif  // GPR_PARAMETER_DEFAULTS_H_
