@@ -43,7 +43,7 @@ bool posteriorVarianceExceedsTolerance(double max_variance, double threshold)
 bool posteriorVarianceConverged(double max_variance, double threshold)
 {
     if (!(threshold > 0.0) || !std::isfinite(threshold)) return true;
-    return max_variance > 0.0 && std::isfinite(max_variance) &&
+    return max_variance >= 0.0 && std::isfinite(max_variance) &&
            max_variance <= threshold;
 }
 

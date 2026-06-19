@@ -1708,12 +1708,14 @@ TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
                      chain_force);
 }
 
-TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
+TEST(GPNEBTest, PosteriorVarianceToleranceUsesClosedCertificateInterval)
 {
     EXPECT_TRUE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
         /*max_variance=*/0.06, /*threshold=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
         /*max_variance=*/0.05, /*threshold=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
+        /*max_variance=*/0.0, /*threshold=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::posteriorVarianceExceedsTolerance(
         /*max_variance=*/std::numeric_limits<double>::quiet_NaN(),
         /*threshold=*/0.05));
@@ -1721,9 +1723,14 @@ TEST(GPNEBTest, PosteriorVarianceToleranceRequiresFinitePositiveVariance)
         /*max_variance=*/0.06, /*threshold=*/0.0));
 
     EXPECT_TRUE(gpr::neb::detail::posteriorVarianceConverged(
+        /*max_variance=*/0.0, /*threshold=*/0.05));
+    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceConverged(
         /*max_variance=*/0.04, /*threshold=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::posteriorVarianceConverged(
         /*max_variance=*/0.06, /*threshold=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceConverged(
+        /*max_variance=*/std::numeric_limits<double>::quiet_NaN(),
+        /*threshold=*/0.05));
 }
 
 TEST(GPNEBTest, AcquisitionSkipsObservedBestCandidate)
@@ -1870,6 +1877,15 @@ TEST(GPNEBTest, TerminalSweepStartsWhenGpAndObservedForcesAreConverged)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldStartTerminalSweep(
         /*relaxed_gp_force=*/0.04, /*max_chain_var=*/0.002,
+        /*uncertainty_threshold=*/0.003, /*has_true_force_eval=*/true,
+        /*max_true_force_eval=*/0.045, /*conv_tol=*/0.05,
+        /*ci_force_confident=*/false));
+}
+
+TEST(GPNEBTest, TerminalSweepStartsWithExactZeroVarianceCertificate)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldStartTerminalSweep(
+        /*relaxed_gp_force=*/0.04, /*max_chain_var=*/0.0,
         /*uncertainty_threshold=*/0.003, /*has_true_force_eval=*/true,
         /*max_true_force_eval=*/0.045, /*conv_tol=*/0.05,
         /*ci_force_confident=*/false));
