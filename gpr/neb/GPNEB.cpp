@@ -331,6 +331,15 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
     return ci_active && hook_ran && !hook_converged;
 }
 
+bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
+                                      double best_climb_force,
+                                      bool true_saddle_energy_certificate)
+{
+    return ci_active && true_saddle_energy_certificate &&
+           std::isfinite(candidate_force) && candidate_force > 0.0 &&
+           candidate_force < best_climb_force;
+}
+
 bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
                                int oracle_idx, int ci_idx, int max_force_idx)
 {
@@ -3564,9 +3573,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::shouldUseCiOnlyClimbMerit(
                         /*mmf_handoff_snapshot=*/false,
                         config.climbing_image_converged_only));
-            if (std::isfinite(current_ci_merit_force) &&
-                current_ci_merit_force > 0.0 &&
-                current_ci_merit_force < best_climb_oracle_force) {
+            if (detail::shouldRetainOieBestClimbSnapshot(
+                    ci_active, current_ci_merit_force,
+                    best_climb_oracle_force,
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              ci_idx))) {
                 best_climb_oracle_force = current_ci_merit_force;
                 best_climb_positions = snapshotPathPositions();
                 have_best_climb_positions = true;
@@ -3790,9 +3801,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         detail::shouldUseCiOnlyClimbMerit(
                             /*mmf_handoff_snapshot=*/true,
                             config.climbing_image_converged_only));
-                if (std::isfinite(hook_ci_merit_force) &&
-                    hook_ci_merit_force > 0.0 &&
-                    hook_ci_merit_force < best_climb_oracle_force) {
+                if (detail::shouldRetainOieBestClimbSnapshot(
+                        ci_active, hook_ci_merit_force,
+                        best_climb_oracle_force,
+                        detail::hasTruePesSaddleEnergyCertificate(path,
+                                                                  hook_ci_idx))) {
                     best_climb_oracle_force = hook_ci_merit_force;
                     best_climb_positions = snapshotPathPositions();
                     have_best_climb_positions = true;
