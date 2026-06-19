@@ -507,6 +507,10 @@ namespace detail {
                                                       bool hook_ran,
                                                       bool hook_converged);
 
+[[nodiscard]] bool shouldRetainOieBestClimbSnapshot(
+    bool ci_active, double candidate_force, double best_climb_force,
+    bool true_saddle_energy_certificate);
+
 [[nodiscard]] bool isOieCurrentCiForceAnchor(bool ci_active,
                                              bool oracle_updates_current_path,
                                              int oracle_idx, int ci_idx,
