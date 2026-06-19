@@ -376,32 +376,36 @@ TEST(GPNEBTest, OciMmfHookRequiresCurrentTrueCiData)
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/5));
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/4,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/5));
     EXPECT_TRUE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/false, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/5));
 
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/false, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/5));
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/false));
+        /*hook_ci_evaluated=*/false, /*max_force_idx=*/5));
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/0, /*oracle_idx=*/0,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/0));
     EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
         /*ci_active=*/true, /*hook_ci_idx=*/15, /*oracle_idx=*/15,
         /*oracle_updates_current_path=*/true, /*n_images=*/16,
-        /*hook_ci_evaluated=*/true));
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/15));
+    EXPECT_FALSE(gpr::neb::detail::shouldRunOciMmfHookOnCurrentTrueCi(
+        /*ci_active=*/true, /*hook_ci_idx=*/5, /*oracle_idx=*/5,
+        /*oracle_updates_current_path=*/true, /*n_images=*/16,
+        /*hook_ci_evaluated=*/true, /*max_force_idx=*/4));
 }
 
 TEST(GPNEBTest, ActiveLearningSessionAppendsTrainingRows)
