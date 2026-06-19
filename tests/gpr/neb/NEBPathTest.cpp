@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "../../../gpr/neb/NEBPath.h"
@@ -210,6 +211,46 @@ TEST(NEBPathTest, SetFromObservationMapsRowsToImages)
     EXPECT_NEAR(path.image(1).gradient(1), -2.0, 1e-15);
     EXPECT_NEAR(path.image(2).gradient(0), -3.0, 1e-15);
     EXPECT_NEAR(path.image(2).gradient(1), -4.0, 1e-15);
+}
+
+TEST(NEBPathTest, AnchoredArcLengthReparamPreservesSaddleImage)
+{
+    gpr::EigenMatrix image_positions(6, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0, 7.0, 10.0;
+    gpr::neb::NEBPath path(image_positions, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 10.0 + static_cast<double>(i);
+        path.image(i).gradient = Eigen::VectorXd::Constant(1, -i);
+        path.image(i).evaluated = true;
+    }
+
+    const Eigen::VectorXd anchor_position = path.image(3).positions;
+    const double anchor_energy = path.image(3).energy;
+    const Eigen::VectorXd anchor_gradient = path.image(3).gradient;
+    const double pre_deviation = path.maxSpacingDeviation();
+
+    const double reported_deviation =
+        path.reparametrizeByArcLengthAnchored(3);
+
+    EXPECT_DOUBLE_EQ(reported_deviation, pre_deviation);
+    EXPECT_DOUBLE_EQ(path.image(0).positions(0), 0.0);
+    EXPECT_DOUBLE_EQ(path.image(1).positions(0), 2.0);
+    EXPECT_DOUBLE_EQ(path.image(2).positions(0), 4.0);
+    EXPECT_TRUE(path.image(3).positions.isApprox(anchor_position));
+    EXPECT_DOUBLE_EQ(path.image(3).energy, anchor_energy);
+    EXPECT_TRUE(path.image(3).gradient.isApprox(anchor_gradient));
+    EXPECT_TRUE(path.image(3).evaluated);
+    EXPECT_DOUBLE_EQ(path.image(4).positions(0), 8.0);
+    EXPECT_DOUBLE_EQ(path.image(5).positions(0), 10.0);
+    EXPECT_LE(path.maxSpacingDeviation(),
+              std::numeric_limits<double>::epsilon());
+
+    for (int i : {1, 2, 4}) {
+        EXPECT_FALSE(path.image(i).evaluated);
+        EXPECT_DOUBLE_EQ(path.image(i).energy, 0.0);
+        EXPECT_TRUE(path.image(i).gradient.isZero());
+    }
 }
 
 TEST(NEBPathTest, MullerBrownPath)

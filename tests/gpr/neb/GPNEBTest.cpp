@@ -1485,6 +1485,25 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
         /*hook_converged=*/true));
 }
 
+TEST(GPNEBTest, OieHookBandRecoveryRequiresMovedUnfinishedHook)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRecoverOieHookBand(
+        /*ci_active=*/true, /*hook_ran=*/true, /*hook_converged=*/false,
+        /*hook_moved_band=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRecoverOieHookBand(
+        /*ci_active=*/false, /*hook_ran=*/true, /*hook_converged=*/false,
+        /*hook_moved_band=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRecoverOieHookBand(
+        /*ci_active=*/true, /*hook_ran=*/false, /*hook_converged=*/false,
+        /*hook_moved_band=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRecoverOieHookBand(
+        /*ci_active=*/true, /*hook_ran=*/true, /*hook_converged=*/true,
+        /*hook_moved_band=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRecoverOieHookBand(
+        /*ci_active=*/true, /*hook_ran=*/true, /*hook_converged=*/false,
+        /*hook_moved_band=*/false));
+}
+
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
 {
     EXPECT_TRUE(gpr::neb::detail::isOieCurrentCiForceAnchor(
