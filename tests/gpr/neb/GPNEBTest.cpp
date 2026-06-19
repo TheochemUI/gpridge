@@ -2339,6 +2339,22 @@ TEST(GPNEBTest, OieOracleTargetSweepConfirmsClimbingImageFirst)
               2);
 }
 
+TEST(GPNEBTest, OieOracleTargetSweepConfirmsCiStencilBeforeGlobalVariance)
+{
+    std::vector<char> evaluated = {1, 0, 0, 1, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 1, 0, 0, 1};
+    std::vector<double> variances = {0.0, 0.1, 0.4, 0.0, 0.8, 100.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/7, /*frozen_sweep=*/true,
+                  /*ci_active=*/true, /*ci_idx=*/3, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
+                  /*max_var_idx=*/5),
+              4);
+}
+
 TEST(GPNEBTest, OieRestartSnapshotKeepsTrustedClimbProgress)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
