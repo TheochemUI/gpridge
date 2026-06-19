@@ -154,6 +154,13 @@ latest_internal_wall() {
         | tail -1 | awk '{print $NF}' || true
 }
 
+elapsed_wall_s() {
+    local end_ns=${1:-$(date +%s%N)}
+    [[ -z "${START_NS:-}" ]] && return 1
+    awk -v s="$START_NS" -v e="$end_ns" \
+        'BEGIN{printf "%.3f", (e-s)/1e9}'
+}
+
 latest_gp_oie_outer_iters() {
     local value
     value=$(grep -aoE '\[gp_oie\][^\n]*outer=[0-9]+' "$LOG" \
@@ -260,7 +267,7 @@ latest_outer_iters() {
 
 parity_violation_reason() {
     local phase=${1:-final}
-    local evals accurate_calls outer_iters internal_wall
+    local evals accurate_calls outer_iters internal_wall wall_s
     local barrier reverse_barrier
     if [[ -n "$MAX_EVALS" ]]; then
         evals=$(latest_evals)
@@ -291,6 +298,15 @@ parity_violation_reason() {
             printf 'internal_wall_s=%s exceeds max_internal_wall_s=%s' \
                 "$internal_wall" "$MAX_INTERNAL_WALL_S"
             return 0
+        fi
+        if [[ "$phase" == "running" && "$BIN_NAME" == "gprn" &&
+              -z "$(latest_converged)" ]]; then
+            wall_s=$(elapsed_wall_s || true)
+            if [[ -n "${wall_s:-}" ]] && awk -v v="$wall_s" -v m="$MAX_INTERNAL_WALL_S" 'BEGIN { exit !(v > m) }'; then
+                printf 'wall_external_s=%s exceeds max_internal_wall_s=%s' \
+                    "$wall_s" "$MAX_INTERNAL_WALL_S"
+                return 0
+            fi
         fi
     fi
     if [[ "$REQUIRE_NONNEGATIVE_BARRIERS" -eq 1 &&
@@ -325,8 +341,7 @@ emit_json() {
     local gprn_partial_log=0
 
     [[ -z "${START_NS:-}" ]] && START_NS="$end_ns"
-    wall_s=$(awk -v s="$START_NS" -v e="$end_ns" \
-             'BEGIN{printf "%.3f", (e-s)/1e9}')
+    wall_s=$(elapsed_wall_s "$end_ns")
     if [[ "$BIN_NAME" == "gprn" && -z "$(latest_converged)" ]]; then
         gprn_partial_log=1
     fi
@@ -409,7 +424,8 @@ RUN_PID=""
 handle_termination() {
     trap - TERM INT
     if [[ -n "${RUN_PID:-}" ]]; then
-        kill -TERM "-$RUN_PID" 2>/dev/null || kill -TERM "$RUN_PID" 2>/dev/null || true
+        kill -TERM "-$RUN_PID" 2>/dev/null || true
+        kill -TERM "$RUN_PID" 2>/dev/null || true
         wait "$RUN_PID" 2>/dev/null || true
     fi
     emit_json 124 "$(date +%s%N)"
@@ -457,10 +473,11 @@ while kill -0 "$RUN_PID" 2>/dev/null; do
     if reason=$(parity_violation_reason running); then
         PARITY_REASON=$reason
         printf 'parity guard: %s\n' "$reason" | tee -a "$LOG" >> "$DIAG_LOG"
-        kill -TERM "-$RUN_PID" 2>/dev/null || kill -TERM "$RUN_PID" 2>/dev/null || true
+        kill -TERM "-$RUN_PID" 2>/dev/null || true
+        kill -TERM "$RUN_PID" 2>/dev/null || true
         sleep 1
-        kill -KILL "-$RUN_PID" 2>/dev/null || kill -KILL "$RUN_PID" 2>/dev/null || true
-        wait "$RUN_PID" 2>/dev/null || true
+        kill -KILL "-$RUN_PID" 2>/dev/null || true
+        kill -KILL "$RUN_PID" 2>/dev/null || true
         RUN_PID=""
         set -e
         END_NS=$(date +%s%N)
