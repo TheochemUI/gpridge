@@ -652,6 +652,9 @@ class GlobalLBFGSObjective;
     Eigen::VectorXd* rejected_positions = nullptr,
     const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {});
 
+[[nodiscard]] bool shouldProbeRejectedProposalVariance(bool step_certified,
+                                                       bool drift_break);
+
 [[nodiscard]] int selectUnobservedAcquisitionIndex(
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const std::vector<Eigen::VectorXd>& positions,
