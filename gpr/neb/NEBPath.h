@@ -226,6 +226,20 @@ public:
     double reparametrizeByArcLength();
 
     /**
+     * @brief Redistribute the two path halves while preserving an anchor.
+     *
+     * The endpoint-to-anchor and anchor-to-endpoint subchains are resampled
+     * independently at uniform arc-length spacing. Endpoints and the anchor
+     * image keep their positions and stored oracle data. Non-anchor interior
+     * images that move lose stale energy/gradient data; the caller must refresh
+     * predictions before using NEB forces.
+     *
+     * Returns the whole-chain maxSpacingDeviation() measured before the
+     * operation, matching reparametrizeByArcLength().
+     */
+    double reparametrizeByArcLengthAnchored(int anchor_index);
+
+    /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.
      *
      * The GP-OIE outer loop sets this each iteration to

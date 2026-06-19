@@ -329,6 +329,12 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
     return ci_active && hook_ran && !hook_converged;
 }
 
+bool shouldRecoverOieHookBand(bool ci_active, bool hook_ran,
+                              bool hook_converged, bool hook_moved_band)
+{
+    return ci_active && hook_ran && !hook_converged && hook_moved_band;
+}
+
 bool isOieCurrentCiForceAnchor(bool ci_active, bool oracle_updates_current_path,
                                int oracle_idx, int ci_idx, int max_force_idx)
 {
@@ -3690,11 +3696,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(hook_ci_idx).evaluated;
             bool hook_ran = false;
             bool hook_converged = false;
+            std::vector<Eigen::VectorXd> pre_hook_positions;
             if (config.outer_iter_hook && session &&
                 detail::shouldRunOciMmfHookOnCurrentTrueCi(
                     ci_active, hook_ci_idx, worst_idx,
                     oracle_updates_current_path, path.numImages(),
                     hook_ci_evaluated)) {
+                pre_hook_positions = snapshotPathPositions();
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
                 hook_ran = true;
@@ -3705,6 +3713,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     converged_worst_idx = hook_ci_idx;
                     break;
                 }
+            }
+            bool hook_moved_band = false;
+            if (hook_ran &&
+                pre_hook_positions.size() ==
+                    static_cast<std::size_t>(path.numImages())) {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (path.image(i).positions.size() !=
+                            pre_hook_positions[i].size() ||
+                        (path.image(i).positions - pre_hook_positions[i])
+                                .squaredNorm() != 0.0) {
+                        hook_moved_band = true;
+                        break;
+                    }
+                }
+            }
+            if (detail::shouldRecoverOieHookBand(
+                    ci_active, hook_ran, hook_converged, hook_moved_band)) {
+                (void)path.reparametrizeByArcLengthAnchored(hook_ci_idx);
+                (void)refreshGpPath(/*preserve_evaluated=*/true);
+                detail::refreshOieClimbingImageMarker(ci_active, path);
+                path.computeNEBForces();
             }
             if (detail::shouldRetainOieHookRestartSnapshot(ci_active, hook_ran,
                                                            hook_converged)) {
