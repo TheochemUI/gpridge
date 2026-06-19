@@ -969,14 +969,27 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
                         hssvd_dual_alpha_k_local_prepared_, image1.R,
                         mu_E_out, mu_G_out);
                 }
-                if (mu_E_out.size() > 0)
+                Eigen::VectorXd alpha_k_mean =
+                    Eigen::VectorXd::Zero(N_im * (D + 1));
+                for (Eigen::Index m = 0; m < N_im; ++m)
+                    alpha_k_mean(m) = mu_E_out(m);
+                for (Eigen::Index d = 0; d < D; ++d) {
+                    for (Eigen::Index m = 0; m < N_im; ++m) {
+                        alpha_k_mean(N_im + d * N_im + m) = mu_G_out(m, d);
+                    }
+                }
+                if (alpha_k_mean.size() > 0) {
                     linalg::ordered_sum_bcast(
-                        mu_E_out.data(),
-                        static_cast<int>(mu_E_out.size()));
-                if (mu_G_out.size() > 0)
-                    linalg::ordered_sum_bcast(
-                        mu_G_out.data(),
-                        static_cast<int>(mu_G_out.size()));
+                        alpha_k_mean.data(),
+                        static_cast<int>(alpha_k_mean.size()));
+                }
+                mu_E_out = alpha_k_mean.head(N_im);
+                for (Eigen::Index d = 0; d < D; ++d) {
+                    for (Eigen::Index m = 0; m < N_im; ++m) {
+                        mu_G_out(m, d) =
+                            alpha_k_mean(N_im + d * N_im + m);
+                    }
+                }
                 hssvd_dual_alpha_k_global_train_count_for_testing_ =
                     num_train_pts;
                 hssvd_dual_alpha_k_local_train_count_for_testing_ =
