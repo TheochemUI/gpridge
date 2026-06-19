@@ -1114,24 +1114,6 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
            max_true_force_eval < conv_tol;
 }
 
-bool shouldRejectOieDriftProposal(double max_cumulative_drift,
-                                  double trust_threshold,
-                                  double max_posterior_variance,
-                                  double uncertainty_threshold)
-{
-    const bool geometric_drift_exceeded =
-        trust_threshold > 0.0 && std::isfinite(trust_threshold) &&
-        std::isfinite(max_cumulative_drift) &&
-        max_cumulative_drift > trust_threshold;
-    if (!geometric_drift_exceeded) return false;
-    if (!(uncertainty_threshold > 0.0) ||
-        !std::isfinite(uncertainty_threshold)) {
-        return true;
-    }
-    return !posteriorVarianceConverged(max_posterior_variance,
-                                       uncertainty_threshold);
-}
-
 int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
@@ -2493,11 +2475,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double effective_inner_conv_tol =
                 detail::oieGpInnerTolerance(config, smallest_oracle_force,
                                             ci_active);
-            const double uncertainty_threshold =
-                detail::effectivePosteriorVarianceThreshold(
-                    config, std::optional<double>{
-                                gp.getSexpAtCovarianceFunction()
-                                    .getMagnSigma2()});
             auto refreshGpPath = [&](bool preserve_evaluated) {
                 const int n_im = path.numImages();
                 std::vector<char> local_required(n_im, 0);
@@ -2867,33 +2844,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         max_drift_image = i;
                     }
                 }
-                const bool geometric_drift_exceeded =
-                    !config.eon_inner_mode && max_drift_image > 0 &&
-                    trust_threshold > 0.0 && std::isfinite(trust_threshold) &&
-                    std::isfinite(max_cumulative_drift) &&
-                    max_cumulative_drift > trust_threshold;
+                const bool drift_break =
+                    !config.eon_inner_mode &&
+                    trust_threshold > 0.0 &&
+                    max_cumulative_drift > trust_threshold &&
+                    max_drift_image > 0;
                 std::vector<double> proposal_per_image_var;
                 const auto proposal_variance_probe =
                     probeChainGradientVariance(&proposal_per_image_var,
                                                /*force_global_only=*/true);
-                double drift_posterior_variance =
-                    std::numeric_limits<double>::infinity();
-                if (geometric_drift_exceeded) {
-                    std::vector<double> proposal_per_image_energy_var;
-                    const auto proposal_energy_variance_probe =
-                        probeChainEnergyVariance(
-                            &proposal_per_image_energy_var,
-                            /*force_global_only=*/true);
-                    drift_posterior_variance =
-                        proposal_energy_variance_probe.first;
-                }
-                const bool drift_break =
-                    !config.eon_inner_mode &&
-                    detail::shouldRejectOieDriftProposal(
-                        max_cumulative_drift, trust_threshold,
-                        drift_posterior_variance, uncertainty_threshold);
-                const bool posterior_certifies_drift =
-                    geometric_drift_exceeded && !drift_break;
                 // CatLearn-style max-uncertainty inner halt
                 // (Garrido Torres et al. 2019, catlearn/optimizer/
                 // local.py:run_max_unc). Halt the inner loop when
@@ -2936,17 +2895,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // nearest training image under the configured
                 // trust_metric, break the inner loop and route the
                 // oracle to that image's bisected location.
-                // Bayesian drift trust: the EMD envelope from GP-NEB
-                // (Koistinen et al., doi:10.1021/acs.jctc.9b00692)
-                // and the posterior energy-variance certificate from
-                // surrogate NEB active learning (Garrido Torres et al.,
-                // doi:10.1103/PhysRevLett.122.156001) are parallel
-                // certificates. A drifted step is rejected only when the
-                // geometric envelope is exceeded and the posterior risk is
-                // still above its uncertainty certificate.
                 const bool certified =
                     !drift_break &&
-                    (posterior_certifies_drift || config.eon_inner_mode ||
+                    (config.eon_inner_mode ||
                      detail::acceptTrustCertifiedProposal(
                          band_objective, accepted_positions,
                          proposalTrustCertified,
@@ -3102,6 +3053,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const auto variance_probe = probeChainEnergyVariance(&per_image_var);
             max_chain_var = variance_probe.first;
             max_var_idx = variance_probe.second;
+            const double uncertainty_threshold =
+                detail::effectivePosteriorVarianceThreshold(
+                    config, std::optional<double>{
+                                gp.getSexpAtCovarianceFunction()
+                                    .getMagnSigma2()});
             const bool variance_exceeded =
                 detail::posteriorVarianceExceedsTolerance(
                     max_chain_var, uncertainty_threshold);
