@@ -286,10 +286,12 @@ double oieSaddleCertificateDeficit(
 
 bool shouldOieCurrentPriorityPreemptRejectedProposal(
     bool use_three_phase_picker, bool ci_active,
+    bool current_chain_priority_available,
     bool saddle_handoff_needs_ci_oracle)
 {
     return use_three_phase_picker && ci_active &&
-           saddle_handoff_needs_ci_oracle;
+           (current_chain_priority_available ||
+            saddle_handoff_needs_ci_oracle);
 }
 
 bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
@@ -3367,6 +3369,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 current_chain_priority_idx,
                 detail::shouldOieCurrentPriorityPreemptRejectedProposal(
                     config.use_three_phase_picker, ci_active,
+                    current_chain_priority_idx > 0 &&
+                        current_chain_priority_idx < path.numImages() - 1,
                     saddle_handoff_needs_ci_oracle),
                 &local_oracle_target_from_rejected_arm);
             const bool local_oracle_performed = local_worst_idx >= 0;
