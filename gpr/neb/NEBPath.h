@@ -244,6 +244,17 @@ public:
     double reparametrizeByArcLength();
 
     /**
+     * @brief Redistribute the two subchains while preserving one image.
+     *
+     * The preserved image is an exact observation anchor, such as a
+     * dimer-refined saddle row. Images on each side are resampled uniformly
+     * along their own arc-length interval; endpoints and the anchor retain
+     * their coordinates and exact-data state. Non-anchor interiors are
+     * invalidated like reparametrizeByArcLength().
+     */
+    double reparametrizeByArcLengthKeepingImage(int anchor_index);
+
+    /**
      * @brief Redistribute interior images uniformly in a pullback metric.
      *
      * segment_metric_factors[i] maps the Cartesian displacement
@@ -260,6 +271,13 @@ public:
      */
     double reparametrizeByMetricArcLength(
         const std::vector<Eigen::MatrixXd>& segment_metric_factors);
+
+    /**
+     * @brief Metric pullback variant of reparametrizeByArcLengthKeepingImage().
+     */
+    double reparametrizeByMetricArcLengthKeepingImage(
+        const std::vector<Eigen::MatrixXd>& segment_metric_factors,
+        int anchor_index);
 
     /**
      * @brief Build segment metric factors for inverse-distance coordinates.
@@ -313,6 +331,8 @@ private:
                                          // to 0.1 * spring_constant_
     bool use_geometric_spring_ = false;
     double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
+    double reparametrizeFromCumulativeArc(const std::vector<double>& arc,
+                                          int anchor_index);
 
     /**
      * @brief Compute normalized tangent at image i.
