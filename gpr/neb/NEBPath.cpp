@@ -401,6 +401,19 @@ double NEBPath::reparametrizeByArcLength()
     return reparametrizeFromCumulativeArc(s);
 }
 
+double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+
+    std::vector<double> s(N, 0.0);
+    for (int i = 1; i < N; ++i) {
+        s[i] = s[i - 1] +
+               (images_[i].positions - images_[i - 1].positions).norm();
+    }
+    return reparametrizeFromCumulativeArc(s, anchor_index);
+}
+
 double NEBPath::reparametrizeByMetricArcLength(
     const std::vector<Eigen::MatrixXd>& segment_metric_factors)
 {
@@ -425,6 +438,33 @@ double NEBPath::reparametrizeByMetricArcLength(
         s[i] = s[i - 1] + (B * delta).norm();
     }
     return reparametrizeFromCumulativeArc(s);
+}
+
+double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
+    const std::vector<Eigen::MatrixXd>& segment_metric_factors,
+    int anchor_index)
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+    const Eigen::Index dof = images_[0].positions.size();
+    if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
+        throw std::invalid_argument(
+            "NEBPath metric reparameterization requires one factor per segment");
+    }
+
+    std::vector<double> s(N, 0.0);
+    for (int i = 1; i < N; ++i) {
+        const Eigen::MatrixXd& B =
+            segment_metric_factors[static_cast<std::size_t>(i - 1)];
+        if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
+            throw std::invalid_argument(
+                "NEBPath metric factor has incompatible shape or non-finite entries");
+        }
+        const Eigen::VectorXd delta =
+            images_[i].positions - images_[i - 1].positions;
+        s[i] = s[i - 1] + (B * delta).norm();
+    }
+    return reparametrizeFromCumulativeArc(s, anchor_index);
 }
 
 std::vector<Eigen::MatrixXd>
@@ -508,6 +548,12 @@ NEBPath::inverseDistanceSegmentMetricFactors(
 
 double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
 {
+    return reparametrizeFromCumulativeArc(s, -1);
+}
+
+double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
+                                               int anchor_index)
+{
     const int N = numImages();
     if (N < 3) return 0.0;
     if (static_cast<int>(s.size()) != N) {
@@ -530,15 +576,43 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
     const Eigen::Index dof = images_[0].positions.size();
     const double L = s[N - 1];
     if (L <= std::numeric_limits<double>::min()) return 0.0;
+    const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
     const double h = L / static_cast<double>(N - 1);
+    const double left_length = keep_anchor ? s[anchor_index] - s[0] : 0.0;
+    const double right_length =
+        keep_anchor ? s[N - 1] - s[anchor_index] : 0.0;
+    const double left_h =
+        keep_anchor ? left_length / static_cast<double>(anchor_index) : h;
+    const double right_h =
+        keep_anchor
+            ? right_length / static_cast<double>(N - 1 - anchor_index)
+            : h;
 
     // Pre-reparam spacing deviation. The post-reparam chain is by
     // construction uniform within fp tolerance, so returning the
     // pre-reparam value is the meaningful number for callers gating
     // on "do we even need to reparam?".
     double max_dev = 0.0;
-    for (int i = 0; i < N - 1; ++i) {
-        max_dev = std::max(max_dev, std::abs((s[i + 1] - s[i]) - h) / h);
+    if (keep_anchor) {
+        if (left_h > std::numeric_limits<double>::min()) {
+            for (int i = 0; i < anchor_index; ++i) {
+                max_dev =
+                    std::max(max_dev,
+                             std::abs((s[i + 1] - s[i]) - left_h) / left_h);
+            }
+        }
+        if (right_h > std::numeric_limits<double>::min()) {
+            for (int i = anchor_index; i < N - 1; ++i) {
+                max_dev =
+                    std::max(max_dev,
+                             std::abs((s[i + 1] - s[i]) - right_h) / right_h);
+            }
+        }
+    } else {
+        for (int i = 0; i < N - 1; ++i) {
+            max_dev =
+                std::max(max_dev, std::abs((s[i + 1] - s[i]) - h) / h);
+        }
     }
 
     // Snapshot original positions before resampling so the
@@ -552,7 +626,19 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
     // interpolate. Endpoint segments are exact (s[0] = 0, s[N-1] = L)
     // so j=1 and j=N-2 are not edge cases.
     for (int j = 1; j < N - 1; ++j) {
-        const double s_target = j * h;
+        if (keep_anchor && j == anchor_index) continue;
+        double s_target = j * h;
+        if (keep_anchor && j < anchor_index) {
+            s_target = (left_h > std::numeric_limits<double>::min())
+                           ? s[0] + static_cast<double>(j) * left_h
+                           : s[j];
+        } else if (keep_anchor && j > anchor_index) {
+            s_target =
+                (right_h > std::numeric_limits<double>::min())
+                    ? s[anchor_index] +
+                          static_cast<double>(j - anchor_index) * right_h
+                    : s[j];
+        }
         int k = 0;
         while (k < N - 2 && s[k + 1] < s_target) ++k;
         const double denom = s[k + 1] - s[k];

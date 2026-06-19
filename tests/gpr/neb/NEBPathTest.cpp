@@ -253,6 +253,59 @@ TEST(NEBPathTest, ReparametrizeByMetricArcLengthUsesPullbackMetric)
     EXPECT_FALSE(path.image(3).evaluated);
 }
 
+TEST(NEBPathTest, AnchoredReparametrizationPreservesTrueSaddleImage)
+{
+    gpr::EigenMatrix image_positions(5, 1);
+    image_positions << 0.0, 0.1, 1.0, 1.2, 4.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    path.image(2).energy = 3.5;
+    path.image(2).gradient(0) = -0.25;
+    path.image(2).evaluated = true;
+
+    const double before = path.reparametrizeByArcLengthKeepingImage(2);
+
+    EXPECT_GT(before, 0.0);
+    EXPECT_NEAR(path.image(1).positions(0), 0.5, 1.0e-12);
+    EXPECT_NEAR(path.image(2).positions(0), 1.0, 1.0e-15);
+    EXPECT_NEAR(path.image(3).positions(0), 2.5, 1.0e-12);
+    EXPECT_DOUBLE_EQ(path.image(2).energy, 3.5);
+    EXPECT_DOUBLE_EQ(path.image(2).gradient(0), -0.25);
+    EXPECT_TRUE(path.image(2).evaluated);
+    EXPECT_FALSE(path.image(1).evaluated);
+    EXPECT_FALSE(path.image(3).evaluated);
+}
+
+TEST(NEBPathTest, AnchoredMetricReparametrizationUsesSubchainMetric)
+{
+    gpr::EigenMatrix image_positions(5, 1);
+    image_positions << 0.0, 0.1, 1.0, 1.2, 4.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    std::vector<Eigen::MatrixXd> metric_factors(path.numImages() - 1);
+    for (int i = 0; i < path.numImages() - 1; ++i) {
+        metric_factors[i] = Eigen::MatrixXd::Identity(1, 1);
+    }
+    metric_factors[2](0, 0) = 9.0;
+
+    path.image(2).energy = 4.0;
+    path.image(2).gradient(0) = 0.75;
+    path.image(2).evaluated = true;
+
+    const double before =
+        path.reparametrizeByMetricArcLengthKeepingImage(metric_factors, 2);
+
+    EXPECT_GT(before, 0.0);
+    EXPECT_NEAR(path.image(1).positions(0), 0.5, 1.0e-12);
+    EXPECT_NEAR(path.image(2).positions(0), 1.0, 1.0e-15);
+    EXPECT_NEAR(path.image(3).positions(0), 1.7, 1.0e-12);
+    EXPECT_DOUBLE_EQ(path.image(2).energy, 4.0);
+    EXPECT_DOUBLE_EQ(path.image(2).gradient(0), 0.75);
+    EXPECT_TRUE(path.image(2).evaluated);
+    EXPECT_FALSE(path.image(1).evaluated);
+    EXPECT_FALSE(path.image(3).evaluated);
+}
+
 TEST(NEBPathTest, InverseDistanceMetricFactorsUseMidpointJacobian)
 {
     gpr::EigenMatrix image_positions(2, 6);
