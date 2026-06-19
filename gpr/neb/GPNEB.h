@@ -475,13 +475,16 @@ namespace detail {
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx, double ci_certificate_deficit,
-    double non_ci_force_certificate_deficit,
-    double variance_certificate_deficit,
-    bool saddle_handoff_needs_ci_oracle = false,
-    bool convergence_uses_ci_only = false);
+    double chain_certificate_deficit,
+    bool saddle_handoff_needs_ci_oracle = false);
 
 [[nodiscard]] double oieSaddleCertificateDeficit(
     int saddle_candidate_idx, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance, double conv_tol,
+    double variance_threshold);
+
+[[nodiscard]] double oieSaddleNeighborhoodCertificateDeficit(
+    int saddle_center_idx, const NEBPath& path,
     const std::vector<double>& posterior_energy_variance, double conv_tol,
     double variance_threshold);
 
