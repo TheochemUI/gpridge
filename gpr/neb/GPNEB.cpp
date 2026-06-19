@@ -117,11 +117,13 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(bool ci_active, int hook_ci_idx,
                                         int oracle_idx,
                                         bool oracle_updates_current_path,
                                         int n_images,
-                                        bool hook_ci_evaluated)
+                                        bool hook_ci_evaluated,
+                                        bool saddle_handoff_blocked_by_chain)
 {
     (void)oracle_idx;
     (void)oracle_updates_current_path;
     if (!ci_active) return false;
+    if (saddle_handoff_blocked_by_chain) return false;
     if (!hook_ci_evaluated) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
     return true;
@@ -3772,6 +3774,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool hook_ci_evaluated =
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
                 path.image(hook_ci_idx).evaluated;
+            const bool saddle_handoff_blocked_by_chain =
+                saddle_handoff_needs_ci_oracle &&
+                current_chain_priority_idx < 0;
             bool hook_ran = false;
             bool hook_converged = false;
             const std::vector<Eigen::VectorXd> pre_hook_positions =
@@ -3780,7 +3785,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldRunOciMmfHookOnCurrentTrueCi(
                     ci_active, hook_ci_idx, worst_idx,
                     oracle_updates_current_path, path.numImages(),
-                    hook_ci_evaluated)) {
+                    hook_ci_evaluated, saddle_handoff_blocked_by_chain)) {
                 config.outer_iter_hook(path, hook_ci_idx, outer, *session,
                                        hook_converged, ci_gp_min_trap);
                 hook_ran = true;
