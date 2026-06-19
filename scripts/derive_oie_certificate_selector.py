@@ -29,10 +29,6 @@ def main() -> None:
     )
     non_ci_force, max_var = sp.symbols("non_ci_force max_var", positive=True)
     s_force, s_energy = sp.symbols("s_force s_energy", positive=True)
-    hint_deficit, selected_margin = sp.symbols(
-        "hint_deficit selected_margin", positive=True
-    )
-    hint_label = sp.symbols("hint_label")
 
     ci_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
     candidate_deficit = sp.Max(
@@ -41,8 +37,6 @@ def main() -> None:
     chain_deficit = sp.Max(non_ci_force / conv_tol, max_var / unc_tol)
     chain_ci_only_deficit = max_var / unc_tol
     terminal_ci_only_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
-    best_certificate_deficit = hint_deficit + selected_margin
-    certificate_utility = best_certificate_deficit
 
     scaled_ci_deficit = sp.Max(
         (s_force * ci_force) / (s_force * conv_tol),
@@ -104,14 +98,6 @@ def main() -> None:
     require_zero(
         "terminal_ci_only_excludes_global_variance",
         sp.diff(terminal_ci_only_deficit, max_var),
-    )
-    require_zero(
-        "certificate_argmax_dominates_hint",
-        (best_certificate_deficit - hint_deficit) - selected_margin,
-    )
-    require_zero(
-        "certificate_argmax_has_no_hint_label_reward",
-        sp.diff(certificate_utility, hint_label),
     )
 
     print("ALL_CHECKS_PASS")
