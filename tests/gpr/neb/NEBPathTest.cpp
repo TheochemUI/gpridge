@@ -126,6 +126,18 @@ TEST(NEBPathTest, HighestEnergyImage)
     EXPECT_EQ(hi, 2);
 }
 
+TEST(NEBPathTest, HighestEnergyImageReturnsSentinelWithoutInteriorImages)
+{
+    Eigen::VectorXd init(1), fin(1);
+    init << 0.0;
+    fin << 1.0;
+
+    gpr::neb::NEBPath path(init, fin, 0, 0.1);
+
+    EXPECT_EQ(path.numIntermediate(), 0);
+    EXPECT_EQ(path.highestEnergyImageIndex(), -1);
+}
+
 TEST(NEBPathTest, ClimbingImage)
 {
     Eigen::VectorXd init(1), fin(1);
