@@ -3474,6 +3474,18 @@ TEST(GPNEBTest, TrustRejectedProposalAcceptsProjectedStep)
     EXPECT_TRUE(objective.positions().isApprox(projected, 1e-12));
 }
 
+TEST(GPNEBTest, RejectedProposalVarianceProbeIsAcquisitionOnly)
+{
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeRejectedProposalVariance(
+        /*step_certified=*/true, /*drift_break=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeRejectedProposalVariance(
+        /*step_certified=*/true, /*drift_break=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeRejectedProposalVariance(
+        /*step_certified=*/false, /*drift_break=*/true));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeRejectedProposalVariance(
+        /*step_certified=*/false, /*drift_break=*/false));
+}
+
 TEST(GPNEBTest, TrustCertificationReportsAcceptedBandWhenAcceptedIsUntrusted)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
