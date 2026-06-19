@@ -240,6 +240,24 @@ TEST(NEBPathTest, ReparametrizeByMetricArcLengthUsesPullbackMetric)
     EXPECT_FALSE(path.image(3).evaluated);
 }
 
+TEST(NEBPathTest, InverseDistanceMetricFactorsUseMidpointJacobian)
+{
+    gpr::EigenMatrix image_positions(2, 6);
+    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    const auto factors = path.inverseDistanceSegmentMetricFactors(2);
+
+    ASSERT_EQ(factors.size(), 1u);
+    ASSERT_EQ(factors[0].rows(), 1);
+    ASSERT_EQ(factors[0].cols(), 6);
+    const Eigen::VectorXd delta =
+        path.image(1).positions - path.image(0).positions;
+    EXPECT_NEAR((factors[0] * delta).norm(), 1.0 / (1.5 * 1.5),
+                1.0e-14);
+}
+
 TEST(NEBPathTest, MullerBrownPath)
 {
     // Create a path between two Muller-Brown minima
