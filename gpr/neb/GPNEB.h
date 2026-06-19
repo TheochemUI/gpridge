@@ -575,6 +575,14 @@ void refreshOieClimbingImageMarker(
 
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
+[[nodiscard]] double oieTerminalSweepReferenceForce(
+    double pre_oracle_relaxed_force, double post_oracle_force,
+    bool has_true_force_eval);
+
+[[nodiscard]] bool oieCiPosteriorForceCertificate(
+    bool ci_active, double current_ci_force, double ci_variance,
+    double conv_tol, double variance_threshold);
+
 [[nodiscard]] double imspeRelativeGain(double selected_score,
                                        double chain_trace);
 
