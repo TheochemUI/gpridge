@@ -1154,79 +1154,27 @@ TEST(GPNEBTest, ThreePhaseActiveCiPreemptsRejectedNonCiProposal)
               3);
 }
 
-TEST(GPNEBTest, ThreePhasePreemptsRejectedForBindingCurrentPriority)
+TEST(GPNEBTest, ThreePhasePreemptsRejectedOnlyForSaddleHandoff)
 {
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
             /*use_three_phase_picker=*/true, /*ci_active=*/true,
-            /*current_chain_priority_available=*/true,
             /*saddle_handoff_needs_ci_oracle=*/false));
 
     EXPECT_TRUE(
         gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
             /*use_three_phase_picker=*/true, /*ci_active=*/true,
-            /*current_chain_priority_available=*/false,
             /*saddle_handoff_needs_ci_oracle=*/true));
 
     EXPECT_FALSE(
         gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
             /*use_three_phase_picker=*/false, /*ci_active=*/true,
-            /*current_chain_priority_available=*/true,
             /*saddle_handoff_needs_ci_oracle=*/true));
 
     EXPECT_FALSE(
         gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
             /*use_three_phase_picker=*/true, /*ci_active=*/false,
-            /*current_chain_priority_available=*/true,
             /*saddle_handoff_needs_ci_oracle=*/true));
-
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-            /*use_three_phase_picker=*/true, /*ci_active=*/true,
-            /*current_chain_priority_available=*/false,
-            /*saddle_handoff_needs_ci_oracle=*/false));
-}
-
-TEST(GPNEBTest, ThreePhaseBindingCurrentPriorityPreemptsProposalArm)
-{
-    constexpr int n_images = 5;
-    constexpr int current_priority_idx = 2;
-    constexpr int rejected_idx = 3;
-    std::vector<char> evaluated(n_images, 0);
-    std::vector<char> observed_current(n_images, 0);
-    std::vector<char> posterior_certified(n_images, 0);
-    std::vector<double> variance(n_images, 0.0);
-    variance[rejected_idx] = 1.0;
-
-    gpr::neb::detail::ProposalAcquisitionTarget rejected;
-    rejected.image_index = rejected_idx;
-    rejected.positions = Eigen::VectorXd::Ones(1);
-
-    EXPECT_EQ(
-        gpr::neb::detail::selectOieOracleTarget(
-            n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
-            current_priority_idx, evaluated, observed_current,
-            posterior_certified, variance, rejected,
-            /*variance_exceeded=*/true, /*max_var_idx=*/rejected_idx,
-            /*current_chain_priority_idx=*/current_priority_idx,
-            gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-                /*use_three_phase_picker=*/true, /*ci_active=*/true,
-                /*current_chain_priority_available=*/true,
-                /*saddle_handoff_needs_ci_oracle=*/false)),
-        current_priority_idx);
-
-    EXPECT_EQ(
-        gpr::neb::detail::selectOieOracleTarget(
-            n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
-            current_priority_idx, evaluated, observed_current,
-            posterior_certified, variance, rejected,
-            /*variance_exceeded=*/true, /*max_var_idx=*/rejected_idx,
-            /*current_chain_priority_idx=*/-1,
-            gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-                /*use_three_phase_picker=*/true, /*ci_active=*/true,
-                /*current_chain_priority_available=*/false,
-                /*saddle_handoff_needs_ci_oracle=*/false)),
-        rejected_idx);
 }
 
 TEST(GPNEBTest, TruePesSaddleEnergyRejectsNegativeEndpointBarriers)
