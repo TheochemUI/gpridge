@@ -483,6 +483,11 @@ namespace detail {
     bool saddle_handoff_needs_ci_oracle = false,
     bool convergence_uses_ci_only = false);
 
+[[nodiscard]] double oieSaddleCertificateDeficit(
+    int saddle_candidate_idx, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance, double conv_tol,
+    double variance_threshold);
+
 [[nodiscard]] bool shouldOieCurrentPriorityPreemptRejectedProposal(
     bool use_three_phase_picker, bool ci_active,
     bool saddle_handoff_needs_ci_oracle);

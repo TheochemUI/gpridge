@@ -254,6 +254,34 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     return -1;
 }
 
+double oieSaddleCertificateDeficit(
+    int saddle_candidate_idx, const NEBPath& path,
+    const std::vector<double>& posterior_energy_variance, double conv_tol,
+    double variance_threshold)
+{
+    if (saddle_candidate_idx <= 0 ||
+        saddle_candidate_idx >= path.numImages() - 1) {
+        return 0.0;
+    }
+
+    double deficit = 0.0;
+    if (conv_tol > 0.0 && std::isfinite(conv_tol)) {
+        const double force = path.nebForce(saddle_candidate_idx).norm();
+        if (force >= 0.0 && std::isfinite(force)) {
+            deficit = std::max(deficit, force / conv_tol);
+        }
+    }
+    if (variance_threshold > 0.0 && std::isfinite(variance_threshold) &&
+        saddle_candidate_idx <
+            static_cast<int>(posterior_energy_variance.size())) {
+        const double variance = posterior_energy_variance[saddle_candidate_idx];
+        if (variance >= 0.0 && std::isfinite(variance)) {
+            deficit = std::max(deficit, variance / variance_threshold);
+        }
+    }
+    return deficit;
+}
+
 bool shouldOieCurrentPriorityPreemptRejectedProposal(
     bool use_three_phase_picker, bool ci_active,
     bool saddle_handoff_needs_ci_oracle)
@@ -3263,22 +3291,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
                     ci_candidate_idx,
-                    [&]() -> double {
-                        // CI certificate deficit: worst of the force and
-                        // variance ratios at the climbing image.
-                        if (!(ci_idx > 0 && ci_idx < path.numImages() - 1))
-                            return 0.0;
-                        const double f_ratio =
-                            config.conv_tol > 0.0
-                                ? path.nebForce(ci_idx).norm() / config.conv_tol
-                                : 0.0;
-                        const double v_ratio =
-                            (uncertainty_threshold > 0.0 &&
-                             ci_idx < static_cast<int>(per_image_var.size()))
-                                ? per_image_var[ci_idx] / uncertainty_threshold
-                                : 0.0;
-                        return std::max(f_ratio, v_ratio);
-                    }(),
+                    detail::oieSaddleCertificateDeficit(
+                        ci_candidate_idx, path, per_image_var,
+                        config.conv_tol, uncertainty_threshold),
                     [&]() -> double {
                         if (!(config.conv_tol > 0.0) ||
                             !std::isfinite(config.conv_tol)) {
@@ -3324,7 +3339,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << " sweep=" << (frozen_sweep ? 1 : 0)
                               << " ci_active=" << ci_active
                               << " worst=" << worst_idx
-                              << " ci_cand=" << ci_idx
+                              << " ci_marker=" << ci_idx
+                              << " ci_cand=" << ci_candidate_idx
                               << " maxVar=" << max_chain_var
                               << " uncTol=" << uncertainty_threshold
                               << " max_var_idx=" << max_var_idx
