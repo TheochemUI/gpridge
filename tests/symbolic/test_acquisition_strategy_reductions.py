@@ -3,9 +3,7 @@ import sympy as sp
 
 def test_diagonal_imspe_gain_is_variance_monotone():
     v, sigma_n_sq = sp.symbols("v sigma_n_sq", positive=True)
-    drift_label = sp.symbols("drift_label")
     gain = v**2 / (v + sigma_n_sq)
-    posterior_risk_utility = gain
     gradient = sp.diff(gain, v)
 
     assert (
@@ -18,7 +16,6 @@ def test_diagonal_imspe_gain_is_variance_monotone():
     )
     assert sp.factor(sp.together(gradient)).is_positive
     assert sp.simplify(gain.subs(sigma_n_sq, 0) - v) == 0
-    assert sp.diff(posterior_risk_utility, drift_label) == 0
 
 
 def test_neutral_mean_expected_improvement_is_variance_monotone():
