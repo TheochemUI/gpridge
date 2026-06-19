@@ -1897,6 +1897,29 @@ TEST(GPNEBTest,
     EXPECT_TRUE(target.positions.isApprox(expected));
 }
 
+TEST(GPNEBTest,
+     RejectedProposalAcquisitionCanSelectCertificateDeficitOverHint)
+{
+    const gpr::Observation training;
+    Eigen::VectorXd proposed_positions(6);
+    proposed_positions << 0.0, 0.0, 1.0, 1.0, 2.0, 2.0;
+    const std::vector<double> proposal_scores = {
+        -std::numeric_limits<double>::infinity(), 1.0, 12.0, 4.0,
+        -std::numeric_limits<double>::infinity()};
+    const std::vector<char> eligible = {0, 1, 1, 1, 0};
+
+    const auto target =
+        gpr::neb::detail::selectRejectedProposalAcquisitionTarget(
+            proposed_positions, /*image_dof=*/2, proposal_scores, eligible,
+            training, /*current_idx=*/1, /*prefer_current_idx=*/false);
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 2);
+    Eigen::VectorXd expected(2);
+    expected << 1.0, 1.0;
+    EXPECT_TRUE(target.positions.isApprox(expected));
+}
+
 TEST(GPNEBTest, RestoreObservedImageIfPresentInstallsExactEnergyAndGradient)
 {
     gpr::Observation training;
