@@ -14,6 +14,10 @@
 
 #include <cstdio>
 
+#ifdef GPR_PREDICT_VIA_PCG
+#include "../linalg/IterativeSolver.h"
+#endif
+
 #include "BayesianModelAveraging.h"
 #include "FactorizedLikelihood.h"
 #include "LaplaceINLA.h"
