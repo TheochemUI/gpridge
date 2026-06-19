@@ -58,6 +58,15 @@ local_margin = ci_deficit - local_deficit
 if far_deficit in local_margin.free_symbols:
     raise SystemExit("far-band deficit enters the local handoff margin")
 
+expand_trigger = local_deficit - 1
+if far_deficit in expand_trigger.free_symbols:
+    raise SystemExit("far-band deficit enters the stencil expansion trigger")
+
+if not (expand_trigger.subs({local_deficit: Rational(5, 4)}) > 0):
+    raise SystemExit("unmet local certificate does not trigger expansion")
+if not (expand_trigger.subs({local_deficit: Rational(1, 1)}) == 0):
+    raise SystemExit("met local certificate still triggers expansion")
+
 whole_band_counterexample = {
     local_deficit: Rational(1, 2),
     ci_deficit: Rational(2, 1),
