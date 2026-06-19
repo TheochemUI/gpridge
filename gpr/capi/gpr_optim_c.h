@@ -438,9 +438,9 @@ typedef struct {
     int lbfgs_angle_reset;          /**< 0=off, 1=on. Default: 1 */
     int lbfgs_distance_reset;       /**< 0=off, 1=on. Default: 1 */
 
-    /* Arc-length reparametrization of the NEB chain between outer iters. */
-    int reparam_period;             /**< Reparametrize every K outer iters. 0=off. Default: 0 */
-    double reparam_tol;             /**< Reparametrize when maxSpacingDeviation > tol. <0=off. Default: -1 */
+    /* Compatibility fields; GP-NEB reparametrization is event-driven. */
+    int reparam_period;             /**< Legacy periodic control, retained for ABI compatibility. Default: 0 */
+    double reparam_tol;             /**< Legacy spacing control, retained for ABI compatibility. Default: -1 */
 
 } gpr_neb_config_t;
 

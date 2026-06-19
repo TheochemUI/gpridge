@@ -140,6 +140,8 @@ def test_generated_baker_variants_materialize_oie_and_oci_namespaces():
             "converged_force": 0.0514221,
             "max_iterations": 1000,
             "idpp": True,
+            "sidpp": True,
+            "sidpp_geodesic": True,
             "potential": "metatomic",
             "model": "bench_data/petmad/pet-mad-s-v1.5.0.pt",
             "restrict_systems": True,
@@ -168,6 +170,9 @@ def test_generated_baker_variants_materialize_oie_and_oci_namespaces():
         cfg["systems"]["baker_gp_oie_02_hcch"]["model"]
         == "bench_data/petmad/pet-mad-s-v1.5.0.pt"
     )
+    assert cfg["systems"]["baker_gp_oie_01_hcn"]["sidpp"] is True
+    assert cfg["systems"]["baker_gp_oie_01_hcn"]["sidpp_geodesic"] is True
+    assert "reparam_period" not in cfg["systems"]["baker_gp_oie_01_hcn"]
 
 
 def test_generated_hermes_systems_default_to_dimension_stable_force_norm():
@@ -186,6 +191,8 @@ def test_generated_hermes_systems_default_to_dimension_stable_force_norm():
     assert cfg["restrict_systems"] == generated
     for system in generated:
         assert cfg["systems"][system]["convergence_force_norm"] == "max_force_on_atom"
+        assert "sidpp_geodesic" not in cfg["systems"][system]
+        assert "reparam_period" not in cfg["systems"][system]
 
 
 def test_benchmark_history_preserves_prior_unmaterialized_rows():

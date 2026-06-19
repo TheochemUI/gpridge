@@ -40,6 +40,14 @@ def main() -> None:
         "pullback_metric_equals_jacobian_gram",
         metric_segment_squared - (delta.T * G * delta)[0],
     )
+    p0, p1 = sp.symbols("p0 p1", real=True)
+    P = sp.diag(p0, p1)
+    selected_metric_segment_squared = (P * B * delta).dot(P * B * delta)
+    selected_gram = B.T * P.T * P * B
+    require_zero(
+        "active_selector_pullback_metric",
+        selected_metric_segment_squared - (delta.T * selected_gram * delta)[0],
+    )
 
     s0, st, ell = sp.symbols("s0 st ell", real=True, nonzero=True)
     alpha = (st - s0) / ell
@@ -68,6 +76,24 @@ def main() -> None:
         ("inverse_distance_grad_bz", bz, -rz / r**3),
     ]:
         require_zero(name, sp.diff(q, coord) - expected)
+
+    dax, day, daz, dbx, dby, dbz = sp.symbols(
+        "dax day daz dbx dby dbz", real=True
+    )
+    row = sp.Matrix(
+        [rx / r**3, ry / r**3, rz / r**3, -rx / r**3, -ry / r**3, -rz / r**3]
+    )
+    frozen_pair_delta = sp.Matrix([0, 0, 0, 0, 0, 0])
+    require_zero(
+        "frozen_frozen_inverse_distance_row_contributes_zero",
+        row.dot(frozen_pair_delta),
+    )
+    moving_pair_delta = sp.Matrix([dax, day, daz, dbx, dby, dbz])
+    selector = sp.diag(1, 1, 1, 1, 1, 1)
+    require_zero(
+        "moving_pair_selector_leaves_inverse_distance_row",
+        row.dot(selector * moving_pair_delta) - row.dot(moving_pair_delta),
+    )
 
     print("ALL_CHECKS_PASS")
 

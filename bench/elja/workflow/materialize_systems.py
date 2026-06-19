@@ -82,6 +82,15 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                     variant.get("max_iterations", spec.get("max_iterations", 1000))
                 ),
                 "idpp": bool(variant.get("idpp", spec.get("idpp", True))),
+                "sidpp": bool(variant.get("sidpp", spec.get("sidpp", True))),
+                "sidpp_geodesic": bool(
+                    variant.get("sidpp_geodesic", spec.get("sidpp_geodesic", False))
+                ),
+                "geometric_spring": bool(
+                    variant.get(
+                        "geometric_spring", spec.get("geometric_spring", False)
+                    )
+                ),
                 "use_mmf": bool(variant.get("use_mmf", spec.get("use_mmf", True))),
                 "potential": variant.get("potential", potential),
                 "model": variant.get("model", model),

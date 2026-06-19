@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 #include "../../../gpr/neb/NEBPath.h"
@@ -256,6 +257,48 @@ TEST(NEBPathTest, InverseDistanceMetricFactorsUseMidpointJacobian)
         path.image(1).positions - path.image(0).positions;
     EXPECT_NEAR((factors[0] * delta).norm(), 1.0 / (1.5 * 1.5),
                 1.0e-14);
+}
+
+TEST(NEBPathTest, InverseDistanceMetricFactorsExcludeFrozenFrozenPairs)
+{
+    gpr::EigenMatrix image_positions(2, 9);
+    image_positions << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        0.0, 2.0, 0.0,
+        0.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        0.0, 3.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    const std::vector<char> moving_atoms = {1, 0, 0};
+    const auto factors =
+        path.inverseDistanceSegmentMetricFactors(3, moving_atoms);
+
+    ASSERT_EQ(factors.size(), 1u);
+    EXPECT_EQ(factors[0].rows(), 2);
+    EXPECT_EQ(factors[0].cols(), 9);
+}
+
+TEST(NEBPathTest, MetricSpacingDeviationTracksConstantPullbackArc)
+{
+    gpr::EigenMatrix image_positions(5, 2);
+    image_positions << 0.0, 0.0,
+        0.20, 0.0,
+        0.70, 0.0,
+        1.40, 0.0,
+        2.00, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    std::vector<Eigen::MatrixXd> metric_factors(path.numImages() - 1);
+    for (int i = 0; i < path.numImages() - 1; ++i) {
+        metric_factors[i] = Eigen::MatrixXd::Identity(2, 2);
+        metric_factors[i](0, 0) = 4.0;
+    }
+
+    EXPECT_GT(path.maxMetricSpacingDeviation(metric_factors), 0.0);
+    path.reparametrizeByMetricArcLength(metric_factors);
+    EXPECT_NEAR(path.maxMetricSpacingDeviation(metric_factors), 0.0,
+                std::sqrt(std::numeric_limits<double>::epsilon()));
 }
 
 TEST(NEBPathTest, MullerBrownPath)
