@@ -25,7 +25,7 @@ configs:
         paired Baker OIE namespaces.
 
 paths:
-  results: results/paper_hssvd_mapscg_full_oie_np16_dist_hssvd_parity
+  results: results/paper_hssvd_mapscg_full_oie_np16_dist_hssvd_live_parity
 
 ranks: [16]
 trials: 1
