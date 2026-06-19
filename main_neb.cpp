@@ -31,6 +31,7 @@
 #include "gpr/neb/GPNEB.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
+#include "gpr/neb/OieOracleConsensus.h"
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/H5Dump.h"
@@ -1030,7 +1031,7 @@ int main(int argc, char** argv)
     // mis-framed endpoints (03_h2co, HCN) to interpolate through a
     // collision -- so the IRA match (with its permutation) is applied as
     // given.
-    if (cli.endpoint_assign) {
+    if (cli.endpoint_assign && log_rank == 0) {
         const auto assign = aux::alignProductToReactant(
             reactant.positions, product.positions, reactant.atomic_numbers,
             product.atomic_numbers, cli.endpoint_assign_kmax);
@@ -1082,6 +1083,9 @@ int main(int argc, char** argv)
                           << assign.hausdorff << " A)\n";
         }
     }
+    gpr::neb::detail::broadcastEndpointAssignmentState(
+        product.positions, product.atomic_numbers, product.atom_ids,
+        product.moving_atoms);
 
     int oracle_calls = 0;
     pot::PotentialWrapper potential = [&] {
