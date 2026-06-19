@@ -23,6 +23,37 @@ struct OieOracleConsensus {
     [[nodiscard]] bool has_oracle() const noexcept { return image_index >= 0; }
 };
 
+inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
+                                           int root_rank = 0)
+{
+    Eigen::VectorXd consensus = local_vector;
+
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return consensus;
+
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (nprocs <= 1) return consensus;
+    if (root_rank < 0 || root_rank >= nprocs) root_rank = 0;
+
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    int dim = rank == root_rank ? static_cast<int>(local_vector.size()) : 0;
+    MPI_Bcast(&dim, 1, MPI_INT, root_rank, MPI_COMM_WORLD);
+
+    consensus.resize(dim);
+    if (rank == root_rank && dim > 0) consensus = local_vector;
+    if (dim > 0) {
+        MPI_Bcast(consensus.data(), dim, MPI_DOUBLE, root_rank,
+                  MPI_COMM_WORLD);
+    }
+#endif
+
+    return consensus;
+}
+
 inline OieOracleConsensus broadcastOieOracleConsensus(
     int local_image_index, bool local_from_rejected,
     const Eigen::VectorXd& local_positions, int root_rank = 0)

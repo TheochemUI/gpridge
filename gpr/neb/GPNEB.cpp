@@ -1317,12 +1317,15 @@ void NEBBandObjective::setPositions(const Eigen::VectorXd& positions)
     const int n_interior = path_.numImages() - 2;
     if (n_interior <= 0) return;
     const Eigen::Index per = path_.image(1).positions.size();
-    if (positions.size() != static_cast<Eigen::Index>(n_interior) * per) {
+    const Eigen::VectorXd canonical_positions =
+        detail::broadcastRootVector(positions);
+    if (canonical_positions.size() !=
+        static_cast<Eigen::Index>(n_interior) * per) {
         return;
     }
     for (int i = 1; i < path_.numImages() - 1; ++i) {
-        path_.image(i).positions =
-            positions.segment(static_cast<Eigen::Index>(i - 1) * per, per);
+        path_.image(i).positions = canonical_positions.segment(
+            static_cast<Eigen::Index>(i - 1) * per, per);
         path_.image(i).evaluated = false;
     }
     clean_ = false;
