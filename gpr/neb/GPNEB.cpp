@@ -331,14 +331,6 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
     return ci_active && hook_ran && !hook_converged;
 }
 
-bool shouldRetainOieLatestClimbSnapshot(bool ci_active,
-                                        bool retain_restart_snapshot,
-                                        bool true_saddle_energy_certificate)
-{
-    return ci_active && retain_restart_snapshot &&
-           true_saddle_energy_certificate;
-}
-
 bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
                                       double best_climb_force,
                                       bool true_saddle_energy_certificate)
@@ -3028,12 +3020,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 latest_equal_positions = snapshotPathPositions();
                 have_latest_equal_positions = true;
             }
-            const int latest_climb_ci_idx =
-                detail::selectOieClimbingImageIndex(ci_active, path);
-            if (detail::shouldRetainOieLatestClimbSnapshot(
-                    ci_active, retain_restart_snapshot,
-                    detail::hasTruePesSaddleEnergyCertificate(
-                        path, latest_climb_ci_idx))) {
+            if (ci_active && retain_restart_snapshot) {
                 latest_climb_positions = snapshotPathPositions();
                 have_latest_climb_positions = true;
             }
