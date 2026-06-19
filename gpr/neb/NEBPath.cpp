@@ -393,5 +393,67 @@ double NEBPath::reparametrizeByArcLength()
     return max_dev;
 }
 
+double NEBPath::reparametrizeByArcLengthAnchored(int anchor_index)
+{
+    const int N = numImages();
+    if (N < 3) return 0.0;
+    if (anchor_index <= 0 || anchor_index >= N - 1) {
+        return reparametrizeByArcLength();
+    }
+    const Eigen::Index dof = images_[0].positions.size();
+    const double pre_deviation = maxSpacingDeviation();
+
+    auto invalidateMovedImage = [&](int idx) {
+        images_[idx].energy = 0.0;
+        if (images_[idx].gradient.size() == dof) {
+            images_[idx].gradient.setZero();
+        } else {
+            images_[idx].gradient = Eigen::VectorXd::Zero(dof);
+        }
+        images_[idx].evaluated = false;
+    };
+
+    auto reparametrizeRange = [&](int first, int last) {
+        const int segments = last - first;
+        if (segments <= 1) return;
+
+        std::vector<double> s(segments + 1, 0.0);
+        std::vector<Eigen::VectorXd> orig(segments + 1);
+        for (int j = 0; j <= segments; ++j) {
+            orig[j] = images_[first + j].positions;
+            if (j > 0) {
+                s[j] = s[j - 1] + (orig[j] - orig[j - 1]).norm();
+            }
+        }
+        const double L = s[segments];
+        if (!(L > 0.0)) return;
+        const double h = L / static_cast<double>(segments);
+
+        for (int j = 1; j < segments; ++j) {
+            const double s_target = static_cast<double>(j) * h;
+            int k = 0;
+            while (k < segments - 1 && s[k + 1] < s_target) ++k;
+            const double denom = s[k + 1] - s[k];
+            const double alpha =
+                (denom > 0.0) ? (s_target - s[k]) / denom : 0.0;
+            const int image_idx = first + j;
+            images_[image_idx].positions =
+                orig[k] + alpha * (orig[k + 1] - orig[k]);
+            invalidateMovedImage(image_idx);
+        }
+    };
+
+    reparametrizeRange(0, anchor_index);
+    reparametrizeRange(anchor_index, N - 1);
+
+    for (int i = 1; i < N - 1; ++i) {
+        if (neb_forces_[i].size() == dof) {
+            neb_forces_[i].setZero();
+        }
+    }
+
+    return pre_deviation;
+}
+
 }  // namespace neb
 }  // namespace gpr
