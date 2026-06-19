@@ -713,12 +713,6 @@ restoreOieCurrentObservationsAndMarker(
     bool has_true_force_eval, double max_true_force_eval, double conv_tol,
     bool ci_force_confident);
 
-[[nodiscard]] bool shouldStartTerminalSweep(
-    double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
-    bool has_true_force_eval, double max_true_force_eval, double conv_tol,
-    bool ci_force_confident, bool has_terminal_true_force_eval,
-    double terminal_true_force_eval);
-
 struct GlobalLBFGSOptions {
     int memory = 20;
     double inverse_curvature = 0.01;
