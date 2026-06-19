@@ -9,13 +9,21 @@ def test_oie_certificate_deficits_are_unit_invariant():
         "candidate_force candidate_var", positive=True
     )
     non_ci_force, max_var = sp.symbols("non_ci_force max_var", positive=True)
-    s_force, s_energy = sp.symbols("s_force s_energy", positive=True)
+    proposal_var, proposal_dist, trust_tol = sp.symbols(
+        "proposal_var proposal_dist trust_tol", positive=True
+    )
+    s_force, s_energy, s_dist = sp.symbols(
+        "s_force s_energy s_dist", positive=True
+    )
 
     ci_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
     candidate_deficit = sp.Max(
         candidate_force / conv_tol, candidate_var / unc_tol
     )
     chain_deficit = sp.Max(non_ci_force / conv_tol, max_var / unc_tol)
+    proposal_deficit = sp.Max(
+        proposal_var / unc_tol, proposal_dist / trust_tol
+    )
 
     scaled_ci_deficit = sp.Max(
         (s_force * ci_force) / (s_force * conv_tol),
@@ -29,10 +37,36 @@ def test_oie_certificate_deficits_are_unit_invariant():
         (s_force * non_ci_force) / (s_force * conv_tol),
         (s_energy**2 * max_var) / (s_energy**2 * unc_tol),
     )
+    scaled_proposal_deficit = sp.Max(
+        (s_energy**2 * proposal_var) / (s_energy**2 * unc_tol),
+        (s_dist * proposal_dist) / (s_dist * trust_tol),
+    )
 
     assert sp.simplify(scaled_ci_deficit - ci_deficit) == 0
     assert sp.simplify(scaled_candidate_deficit - candidate_deficit) == 0
     assert sp.simplify(scaled_chain_deficit - chain_deficit) == 0
+    assert sp.simplify(scaled_proposal_deficit - proposal_deficit) == 0
+
+
+def test_active_set_selector_chooses_larger_normalized_deficit():
+    current_deficit, rejected_deficit, gap = sp.symbols(
+        "current_deficit rejected_deficit gap", positive=True
+    )
+
+    assert (
+        sp.simplify(
+            sp.Max(rejected_deficit + gap, rejected_deficit)
+            - (rejected_deficit + gap)
+        )
+        == 0
+    )
+    assert (
+        sp.simplify(
+            sp.Max(current_deficit, current_deficit + gap)
+            - (current_deficit + gap)
+        )
+        == 0
+    )
 
 
 def test_saddle_candidate_certificate_excludes_stale_marker():
