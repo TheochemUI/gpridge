@@ -175,19 +175,20 @@ def test_generated_baker_variants_materialize_oie_and_oci_namespaces():
     assert "reparam_period" not in cfg["systems"]["baker_gp_oie_01_hcn"]
 
 
-def test_generated_baker_systems_attach_baseline_call_parity(tmp_path):
+def test_generated_baker_systems_attach_baseline_call_and_wall_parity(tmp_path):
     history = _load_benchmark_history()
     baseline = tmp_path / "baker_bench.csv"
     baseline.write_text(
-        "System,Calls_MMF\n"
-        "01_hcn,177\n"
-        "02_hcch,300\n"
+        "System,Calls_MMF,Time_MMF\n"
+        "01_hcn,177,5.66434\n"
+        "02_hcch,300,8.22853\n"
     )
     cfg = {
         "systems": {},
         "generated_baker_systems": {
             "baseline_csv": str(baseline),
             "baseline_calls_column": "Calls_MMF",
+            "baseline_time_column": "Time_MMF",
             "labels": ["01_hcn"],
             "restrict_systems": True,
         },
@@ -196,28 +197,35 @@ def test_generated_baker_systems_attach_baseline_call_parity(tmp_path):
     history.materialize_generated_baker_systems(cfg)
 
     parity = cfg["systems"]["baker_01_hcn"]["parity"]
-    assert parity == {"max_evals": 176, "max_accurate_calls": 176}
+    assert parity == {
+        "max_evals": 176,
+        "max_accurate_calls": 176,
+        "max_internal_wall_s": 5.66434,
+    }
 
 
-def test_generated_hermes_systems_attach_gprd_or_idimer_call_parity(tmp_path):
+def test_generated_hermes_systems_attach_gprd_or_idimer_call_and_wall_parity(
+    tmp_path,
+):
     history = _load_benchmark_history()
     primary = tmp_path / "gprd.csv"
     fallback = tmp_path / "idimer.csv"
     primary.write_text(
-        "pes_calls,success,mol_id,spin\n"
-        "16,true,000,singlets\n"
-        ",false,001,singlets\n"
+        "pes_calls,tot_time,success,mol_id,spin\n"
+        "16,97.71,true,000,singlets\n"
+        ",,false,001,singlets\n"
     )
     fallback.write_text(
-        "pes_calls,success,mol_id,spin\n"
-        "79,true,000,singlets\n"
-        "42,true,001,singlets\n"
+        "pes_calls,tot_time,success,mol_id,spin\n"
+        "79,348.764,true,000,singlets\n"
+        "42,512.5,true,001,singlets\n"
     )
     cfg = {
         "systems": {},
         "generated_hermes_systems": {
             "baseline_csv": str(primary),
             "fallback_baseline_csv": str(fallback),
+            "baseline_time_column": "tot_time",
             "spin_counts": {"singlet": 2},
             "restrict_systems": True,
         },
@@ -228,10 +236,12 @@ def test_generated_hermes_systems_attach_gprd_or_idimer_call_parity(tmp_path):
     assert cfg["systems"]["hermes_singlet_000"]["parity"] == {
         "max_evals": 15,
         "max_accurate_calls": 15,
+        "max_internal_wall_s": 97.71,
     }
     assert cfg["systems"]["hermes_singlet_001"]["parity"] == {
         "max_evals": 41,
         "max_accurate_calls": 41,
+        "max_internal_wall_s": 512.5,
     }
 
 

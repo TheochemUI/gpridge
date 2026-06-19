@@ -118,6 +118,7 @@ def _load_baker_baseline_parity(spec: MutableMapping[str, Any]) -> dict[str, dic
 def _load_hermes_baseline_parity(
     primary_path: Any,
     fallback_path: Any | None,
+    time_column: Any | None,
 ) -> dict[tuple[str, str], dict[str, Any]]:
     primary_rows = _read_csv_rows(primary_path) if primary_path else []
     fallback_rows = _read_csv_rows(fallback_path) if fallback_path else []
@@ -141,7 +142,7 @@ def _load_hermes_baseline_parity(
             if key in out:
                 continue
             parity = _baseline_parity_from_row(
-                row, "pes_calls", None
+                row, "pes_calls", str(time_column) if time_column else None
             )
             if parity:
                 out[key] = parity
@@ -224,6 +225,7 @@ def materialize_generated_hermes_systems(cfg: MutableMapping[str, Any]) -> list[
     baseline_parity = _load_hermes_baseline_parity(
         spec.get("baseline_csv"),
         spec.get("fallback_baseline_csv"),
+        spec.get("baseline_time_column"),
     )
     generated: list[str] = []
 
