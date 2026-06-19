@@ -1397,6 +1397,35 @@ TEST(GPNEBTest, EffectivePosteriorVarianceThresholdScalesWithSignalVariance)
                      0.05);
 }
 
+TEST(GPNEBTest, InnerUncertaintyHaltUsesStricterPosteriorCertificate)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.unc_convergence = 0.05;
+    cfg.max_inner_chain_uncertainty = 0.0;
+    cfg.inner_unc_relative = 0.5;
+
+    const double posterior_certificate =
+        gpr::neb::detail::effectivePosteriorVarianceThreshold(
+            cfg, std::optional<double>{200.0});
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveInnerUncertaintyHaltThreshold(
+                         cfg, std::optional<double>{200.0},
+                         posterior_certificate),
+                     posterior_certificate);
+}
+
+TEST(GPNEBTest, InnerUncertaintyHaltKeepsConfiguredStricterFloor)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.max_inner_chain_uncertainty = 0.5;
+    cfg.inner_unc_relative = 0.0;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveInnerUncertaintyHaltThreshold(
+                         cfg, std::optional<double>{200.0},
+                         /*posterior_certificate_threshold=*/10.0),
+                     0.5);
+}
+
 TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 {
     gpr::neb::GPNEBConfig cfg;

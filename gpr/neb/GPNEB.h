@@ -574,6 +574,10 @@ void refreshOieClimbingImageMarker(
 [[nodiscard]] double effectivePosteriorVarianceThreshold(
     const GPNEBConfig& config, std::optional<double> signal_variance);
 
+[[nodiscard]] double effectiveInnerUncertaintyHaltThreshold(
+    const GPNEBConfig& config, std::optional<double> signal_variance,
+    double posterior_certificate_threshold);
+
 [[nodiscard]] double updateInitialForceBaseline(double current_baseline,
                                                 double oracle_force,
                                                 bool ci_active);
