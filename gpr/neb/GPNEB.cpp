@@ -1344,15 +1344,13 @@ GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
 void GlobalLBFGSOptimizer::warnIfMaxMoveExceedsTrustRegion(double max_move)
 {
     // 0.2 A is the eOn default and the practical upper bound where
-    // the L-BFGS quadratic model still holds. Past this the step
-    // clamp fires every iter, distance_reset wipes the history every
-    // iter, and the optimizer degenerates into clamped steepest
-    // descent -- visible as inner=0 iter counts and stalled outer
-    // convergence. One-shot per (optimizer, max_move) pair.
+    // the L-BFGS quadratic model still holds. Past this the step clamp
+    // fires every iter and the optimizer spends the inner loop on the
+    // trust boundary. One-shot per (optimizer, max_move) pair.
     if (max_move > 0.2 && !max_move_warned_) {
         std::cerr
             << "[gpneb] WARNING: max_move=" << max_move
-            << " exceeds 0.2 A; L-BFGS history will distance_reset every iter"
+            << " exceeds 0.2 A; L-BFGS steps will clip at the trust cap"
             << std::endl;
         max_move_warned_ = true;
     }
@@ -1545,8 +1543,7 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
     }
 
     const Eigen::VectorXd proposed = -z;
-    if (objective.maxMotion(proposed) >= max_move &&
-        options_.distance_reset) {
+    if (!proposed.allFinite()) {
         clearHistory();
         return objective.limitMotion(H0 * force, max_move);
     }
@@ -1565,6 +1562,7 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
+    (void)options_.distance_reset;
     return objective.limitMotion(proposed, max_move);
 }
 
