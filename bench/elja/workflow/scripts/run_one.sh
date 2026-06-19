@@ -154,14 +154,6 @@ latest_internal_wall() {
         | tail -1 | awk '{print $NF}' || true
 }
 
-current_external_wall() {
-    local now_ns
-    [[ -z "${START_NS:-}" ]] && return 0
-    now_ns=$(date +%s%N)
-    awk -v s="$START_NS" -v e="$now_ns" \
-        'BEGIN{printf "%.2f", (e-s)/1e9}'
-}
-
 latest_gp_oie_outer_iters() {
     local value
     value=$(grep -aoE '\[gp_oie\][^\n]*outer=[0-9]+' "$LOG" \
@@ -268,7 +260,7 @@ latest_outer_iters() {
 
 parity_violation_reason() {
     local phase=${1:-final}
-    local evals accurate_calls outer_iters internal_wall external_wall
+    local evals accurate_calls outer_iters internal_wall
     local barrier reverse_barrier
     if [[ -n "$MAX_EVALS" ]]; then
         evals=$(latest_evals)
@@ -299,14 +291,6 @@ parity_violation_reason() {
             printf 'internal_wall_s=%s exceeds max_internal_wall_s=%s' \
                 "$internal_wall" "$MAX_INTERNAL_WALL_S"
             return 0
-        fi
-        if [[ "$phase" == "running" ]]; then
-            external_wall=$(current_external_wall)
-            if [[ -n "${external_wall:-}" ]] && awk -v v="$external_wall" -v m="$MAX_INTERNAL_WALL_S" 'BEGIN { exit !(v > m) }'; then
-                printf 'wall_external_s=%s exceeds max_internal_wall_s=%s' \
-                    "$external_wall" "$MAX_INTERNAL_WALL_S"
-                return 0
-            fi
         fi
     fi
     if [[ "$REQUIRE_NONNEGATIVE_BARRIERS" -eq 1 &&

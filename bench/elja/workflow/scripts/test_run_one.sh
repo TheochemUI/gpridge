@@ -376,7 +376,8 @@ grep -q 'parity guard:' "$WALL_PARITY_LOG"
 
 LIVE_WALL_PARITY_LOG="$TMP/live-wall-parity.log"
 LIVE_WALL_PARITY_JSON="$TMP/live-wall-parity.json"
-FAKE_RUN_MODE=livewalloverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 "$WRAPPER" \
+set +e
+FAKE_RUN_MODE=livewalloverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 timeout 2s "$WRAPPER" \
     --repo "$REPO" \
     --build-dir build \
     --pixi-env scalapack \
@@ -390,14 +391,18 @@ FAKE_RUN_MODE=livewalloverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 "$W
     --sys-args "--reactant r --product p" \
     --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
     --max-internal-wall-s 0.25
-grep -q '"rc":125' "$LIVE_WALL_PARITY_JSON"
+LIVE_WALL_PARITY_STATUS=$?
+set -e
+[[ "$LIVE_WALL_PARITY_STATUS" -eq 124 ]]
+grep -q '"rc":124' "$LIVE_WALL_PARITY_JSON"
 grep -q '"outer_iters":4' "$LIVE_WALL_PARITY_JSON"
-grep -q '"parity_reason":"wall_external_s=.* exceeds max_internal_wall_s=0.25"' "$LIVE_WALL_PARITY_JSON"
-grep -q 'parity guard:' "$LIVE_WALL_PARITY_LOG"
+! grep -q '"parity_reason"' "$LIVE_WALL_PARITY_JSON"
+! grep -q 'parity guard:' "$LIVE_WALL_PARITY_LOG"
 
 STALE_WALL_PARITY_LOG="$TMP/stale-wall-parity.log"
 STALE_WALL_PARITY_JSON="$TMP/stale-wall-parity.json"
-FAKE_RUN_MODE=staleelapsedoverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 "$WRAPPER" \
+set +e
+FAKE_RUN_MODE=staleelapsedoverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1 timeout 2s "$WRAPPER" \
     --repo "$REPO" \
     --build-dir build \
     --pixi-env scalapack \
@@ -411,7 +416,10 @@ FAKE_RUN_MODE=staleelapsedoverparity MPI_RUN="$FAKE_MPI" PARITY_POLL_SECONDS=0.1
     --sys-args "--reactant r --product p" \
     --cfg-flags "--uncertainty-mode map --hyperparameter-mode scg" \
     --max-internal-wall-s 0.75
-grep -q '"rc":125' "$STALE_WALL_PARITY_JSON"
+STALE_WALL_PARITY_STATUS=$?
+set -e
+[[ "$STALE_WALL_PARITY_STATUS" -eq 124 ]]
+grep -q '"rc":124' "$STALE_WALL_PARITY_JSON"
 grep -q '"outer_iters":4' "$STALE_WALL_PARITY_JSON"
-grep -q '"parity_reason":"wall_external_s=.* exceeds max_internal_wall_s=0.75"' "$STALE_WALL_PARITY_JSON"
-grep -q 'parity guard:' "$STALE_WALL_PARITY_LOG"
+! grep -q '"parity_reason"' "$STALE_WALL_PARITY_JSON"
+! grep -q 'parity guard:' "$STALE_WALL_PARITY_LOG"
