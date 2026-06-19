@@ -22,7 +22,7 @@ configs:
         np=16 paper campaign.
 
 paths:
-  results: results/paper_hssvd_mapscg_scaling_representatives_dist_hssvd_parity
+  results: results/paper_hssvd_mapscg_scaling_representatives_dist_hssvd_live_parity
 
 ranks: [1, 2, 4, 8, 16]
 trials: 1
