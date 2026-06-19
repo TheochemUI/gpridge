@@ -211,6 +211,20 @@ if linalg_backend in ['scalapack', 'slate']
          args: ['-np', '4', '--oversubscribe', probe_executor_test_exe],
          workdir: meson.project_source_root(),
          env: test_env, timeout: 60)
+
+    gpneb_oie_consensus_test_exe = executable(
+        'test_gpneb_oie_consensus',
+        sources: files('gpr/neb/OieOracleConsensusTest.cpp'),
+        dependencies: test_deps,
+        include_directories: gpr_optim_incdirs,
+        link_with: libgpr_optim,
+        cpp_args: test_args,
+        link_language: 'cpp',
+    )
+    test('test_gpneb_oie_consensus_np4', mpiexec,
+         args: ['-np', '4', '--oversubscribe', gpneb_oie_consensus_test_exe],
+         workdir: meson.project_source_root(),
+         env: test_env, timeout: 60)
 endif
 
 foreach test : test_array
