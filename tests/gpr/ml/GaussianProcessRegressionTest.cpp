@@ -952,6 +952,99 @@ TEST_F(GaussianProcessRegressionTest, HssvdDualPredictionMatchesDenseSexpat)
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       HssvdDualBatchPredictionMatchesScalarQueries)
+{
+    gpr::InputParameters params;
+    gpr::EigenMatrix R2 = x1.topRows(2);
+    gpr::AtomsConfiguration hssvd_conf = conf_info;
+    hssvd_conf.atoms_mov.positions = R2.topRows(1);
+
+    this->initialize(params, hssvd_conf);
+    this->setHssvdBackend(true);
+    this->setHssvdDualLapackRrr(true);
+    this->setDisableOutputNormalization(true);
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    this->setParameters(gpr_parameters);
+    this->getLikGaussian().setSigma2(1.0e-8);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setConfInfo(hssvd_conf);
+
+    gpr::Observation observation_all;
+    observation_all.R = R2;
+    observation_all.E.resize(1, 2);
+    observation_all.E(0, 0) = 0.0;
+    observation_all.E(0, 1) = 370.498489473903e-006;
+    observation_all.G.resize(2, R2.cols());
+    observation_all.G.setZero();
+    observation_all.G(0, 0) = 22.2174753484639e-003;
+    observation_all.G(0, 1) = -22.2402530044595e-003;
+    observation_all.G(0, 2) = 18.5353722102027e-003;
+    observation_all.G(0, 3) = -17.3837548235882e-003;
+    observation_all.G(0, 4) = 21.9137885404279e-003;
+    observation_all.G(0, 5) = -25.8161071576406e-003;
+    observation_all.G(1, 0) = 21.4452456338877e-003;
+    observation_all.G(1, 1) = -33.1231900862804e-003;
+    observation_all.G(1, 2) = 28.3157675762483e-003;
+    observation_all.G(1, 3) = -15.8030003032378e-003;
+    observation_all.G(1, 4) = 20.8628464314946e-003;
+    observation_all.G(1, 5) = -38.3251019392285e-003;
+
+    this->updateModelWithFullData(observation_all);
+    ASSERT_TRUE(this->is_decomposed_succesfully);
+    ASSERT_TRUE(this->hssvdDualAlphaKPreparedForTesting());
+    EXPECT_NEAR(this->hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
+
+    gpr::EigenMatrix query_R(3, R2.cols());
+    query_R.row(0) = R2.row(0);
+    query_R.row(1) = R2.row(1);
+    query_R.row(2) = 0.5 * (R2.row(0) + R2.row(1));
+    query_R(2, 0) += 1.0e-3;
+    query_R(2, 4) -= 1.0e-3;
+
+    gpr::Observation batch_mean;
+    batch_mean.R = query_R;
+    this->calculatePotentialDispatched(batch_mean);
+    ASSERT_EQ(batch_mean.E.rows(), 1);
+    ASSERT_EQ(batch_mean.E.cols(), query_R.rows());
+    ASSERT_EQ(batch_mean.G.rows(), query_R.rows());
+    ASSERT_EQ(batch_mean.G.cols(), query_R.cols());
+
+    gpr::Observation batch_variance;
+    batch_variance.R = query_R;
+    this->calculateEnergyVarianceDispatched(batch_variance);
+    ASSERT_EQ(batch_variance.E.rows(), 1);
+    ASSERT_EQ(batch_variance.E.cols(), query_R.rows());
+
+    for (Eigen::Index row = 0; row < query_R.rows(); ++row) {
+        gpr::Observation scalar_mean;
+        scalar_mean.R = query_R.row(row);
+        this->calculatePotentialDispatched(scalar_mean);
+        ASSERT_EQ(scalar_mean.E.rows(), 1);
+        ASSERT_EQ(scalar_mean.E.cols(), 1);
+        ASSERT_EQ(scalar_mean.G.rows(), 1);
+        ASSERT_EQ(scalar_mean.G.cols(), query_R.cols());
+        EXPECT_NEAR(batch_mean.E(0, row), scalar_mean.E(0, 0), 1.0e-12);
+        EXPECT_NEAR((batch_mean.G.row(row) - scalar_mean.G.row(0)).norm(),
+                    0.0, 1.0e-12);
+
+        gpr::Observation scalar_variance;
+        scalar_variance.R = query_R.row(row);
+        this->calculateEnergyVarianceDispatched(scalar_variance);
+        ASSERT_EQ(scalar_variance.E.rows(), 1);
+        ASSERT_EQ(scalar_variance.E.cols(), 1);
+        EXPECT_NEAR(batch_variance.E(0, row), scalar_variance.E(0, 0),
+                    1.0e-12);
+    }
+}
+
+TEST_F(GaussianProcessRegressionTest,
        HssvdDualEnergyCrossCovarianceMatchesDenseAssembly)
 {
     gpr::InputParameters params;
