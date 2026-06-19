@@ -2009,22 +2009,34 @@ double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
     return std::min(adaptive, physical_limit);
 }
 
-void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config)
+void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config,
+                                int anchor_idx = -1)
 {
+    const bool keep_anchor =
+        anchor_idx > 0 && anchor_idx < path.numImages() - 1;
     if (config.sidpp_geodesic && config.n_atoms > 1 &&
         path.image(0).positions.size() ==
             static_cast<Eigen::Index>(3 * config.n_atoms)) {
         try {
             const auto factors = path.inverseDistanceSegmentMetricFactors(
                 config.n_atoms, config.moving_atoms);
-            (void)path.reparametrizeByMetricArcLength(factors);
+            if (keep_anchor) {
+                (void)path.reparametrizeByMetricArcLengthKeepingImage(
+                    factors, anchor_idx);
+            } else {
+                (void)path.reparametrizeByMetricArcLength(factors);
+            }
             return;
         } catch (const std::invalid_argument&) {
             // Degenerate inverse-distance coordinates do not define a
             // pullback metric. Cartesian arc length remains well-defined.
         }
     }
-    (void)path.reparametrizeByArcLength();
+    if (keep_anchor) {
+        (void)path.reparametrizeByArcLengthKeepingImage(anchor_idx);
+    } else {
+        (void)path.reparametrizeByArcLength();
+    }
 }
 
 }  // namespace
@@ -2409,6 +2421,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool have_latest_climb_positions = false;
         bool have_best_climb_positions = false;
         bool hook_reparam_pending = false;
+        int hook_reparam_anchor_idx = -1;
         double best_oracle_force = std::numeric_limits<double>::infinity();
         double best_climb_oracle_force =
             std::numeric_limits<double>::infinity();
@@ -2510,8 +2523,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // next relaxation start in the same metric as geodesic SIDPP
             // keeps the band parametrization tied to molecular distances.
             if (hook_reparam_pending) {
-                reparametrizeBandForConfig(path, config);
+                reparametrizeBandForConfig(path, config,
+                                           hook_reparam_anchor_idx);
                 hook_reparam_pending = false;
+                hook_reparam_anchor_idx = -1;
             }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();
@@ -3937,9 +3952,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                         return true;
                     };
-                hook_reparam_pending =
-                    hook_reparam_pending ||
+                const bool hook_moved_chain =
                     !positions_match(pre_hook_positions, post_hook_positions);
+                hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
+                if (hook_moved_chain) {
+                    hook_reparam_anchor_idx = hook_ci_idx;
+                }
                 if (hook_converged &&
                     detail::hasTruePesSaddleEnergyCertificate(path,
                                                               hook_ci_idx)) {
