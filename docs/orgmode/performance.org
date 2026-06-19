@@ -165,6 +165,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 | =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with =scalapack=. |
 | =use_openblas= / =use_mkl=   | false   | Link Eigen against OpenBLAS or MKL for dense LA acceleration.    |
 | =use_highway=                | false   | Google Highway SIMD kernels for distance / covariance.           |
+| =gp_predict_via_pcg=         | false   | Replace =cholesky + forward_solve + back_solve= in predict-mean with the Wenger 2022 preconditioned CG. See the in-source dossier in =gpr/ml/gp/Predict.cpp= for the four preconditioner variants that were tried. |
 | =use_cutlass=                | false   | CUDA/CUTLASS GEMM kernels for rank-local dense products.         |
 | =use_rgpot_metatomic=        | false   | Link the metatomic / PET-MAD potential.                          |
 

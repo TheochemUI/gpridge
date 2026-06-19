@@ -84,6 +84,7 @@ test_array = [  #
     ['test_lbfgs', files('gpr/optimization/LBFGSTest.cpp')],
     ['test_eigenbackend', files('gpr/linalg/EigenBackendTest.cpp')],
     ['test_cutlass_gemm', files('gpr/linalg/CutlassGemmTest.cpp')],
+    ['test_iterative_solver', files('gpr/linalg/IterativeSolverTest.cpp')],
     ['test_rayleigh_ritz', files('gpr/linalg/RayleighRitzTest.cpp')],
     ['test_tile_cholesky', files('gpr/linalg/TileCholeskyTest.cpp')],
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
