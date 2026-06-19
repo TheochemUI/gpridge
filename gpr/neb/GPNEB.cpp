@@ -241,16 +241,6 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     // exits. Comparing deficits serves whichever certificate is
     // binding, with no schedule and no starvation in either regime.
     if (!ci_active) return -1;
-    // The saddle handoff feeds the climbing image itself (the marker) to
-    // the dimer, so it oracles the marker. Every other CI-progress branch
-    // oracles the candidate -- the GP-predicted saddle image -- because
-    // confirming that prediction on the true PES is what advances the
-    // climbing image toward the saddle: once the predicted peak carries an
-    // oracle energy the marker climbs it. On a flat saddle region the
-    // marker can sit in a lower-energy evaluated image while the true peak
-    // stays confidently predicted but unconfirmed; oracling the candidate
-    // closes that gap, where re-oracling the marker would not.
-    if (saddle_handoff_needs_ci_oracle) return ci_idx;
     const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
                           ci_certificate_deficit > 1.0;
     double chain_certificate_deficit = 0.0;
@@ -264,7 +254,20 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
             std::max(chain_certificate_deficit, variance_certificate_deficit);
     }
     const bool chain_unmet = chain_certificate_deficit > 1.0;
-    if (saddle_handoff_needs_ci_oracle && ci_unmet) return ci_idx;
+    // The saddle handoff feeds the climbing image itself (the marker) to
+    // the dimer, so it oracles the marker only when the local saddle
+    // certificate is at least as binding as the chain certificate. Every
+    // other CI-progress branch oracles the candidate -- the GP-predicted
+    // saddle image -- because confirming that prediction on the true PES
+    // advances the climbing image toward the saddle.
+    if (saddle_handoff_needs_ci_oracle) {
+        if (!chain_unmet ||
+            (std::isfinite(ci_certificate_deficit) &&
+             ci_certificate_deficit >= chain_certificate_deficit)) {
+            return ci_idx;
+        }
+        return -1;
+    }
     if (ci_unmet &&
         (!chain_unmet ||
          ci_certificate_deficit >= chain_certificate_deficit)) {

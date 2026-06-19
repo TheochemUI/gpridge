@@ -1029,8 +1029,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*saddle_handoff_needs_ci_oracle=*/false,
                   /*convergence_uses_ci_only=*/true),
               4);
-    // With an installed saddle handoff, the CI certificate supplies the true
-    // force needed by the MMF controller.
+    // A saddle handoff does not override a harder chain certificate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
@@ -1038,9 +1037,19 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*non_ci_force_deficit=*/1000.0,
                   /*var_deficit=*/2.8,
                   /*saddle_handoff_needs_ci_oracle=*/true),
+              -1);
+    // Handoff requests still select the current CI when the handoff
+    // certificate is the binding uncertainty.
+    EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
+                  /*ci_active=*/true, /*ci_idx=*/7,
+                  /*ci_activation_needs_oracle=*/false,
+                  /*ci_candidate_idx=*/4, /*ci_deficit=*/3.0,
+                  /*non_ci_force_deficit=*/0.5,
+                  /*var_deficit=*/2.8,
+                  /*saddle_handoff_needs_ci_oracle=*/true),
               7);
-    // Handoff requests need the current true CI force even when the GP-side
-    // CI certificate is already below its force/variance threshold.
+    // Handoff requests wait when the GP-side CI certificate is met but
+    // the chain uncertainty certificate is still unmet.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
                   /*ci_active=*/true, /*ci_idx=*/7,
                   /*ci_activation_needs_oracle=*/false,
@@ -1048,7 +1057,7 @@ TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
                   /*non_ci_force_deficit=*/1000.0,
                   /*var_deficit=*/2.8,
                   /*saddle_handoff_needs_ci_oracle=*/true),
-              7);
+              -1);
     // Both certificates met: confirmation round at the predicted saddle
     // candidate.
     EXPECT_EQ(gpr::neb::detail::selectCurrentChainPriorityForOieOracle(
