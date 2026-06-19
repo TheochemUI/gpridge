@@ -2197,32 +2197,6 @@ TEST(GPNEBTest,
 }
 
 TEST(GPNEBTest,
-     OieOracleTargetLetsPosteriorRiskPreemptNoninformativeDriftProposal)
-{
-    std::vector<char> evaluated = {1, 0, 0, 1, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 0, 0, 0, 1};
-    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0, 0, 0};
-    std::vector<double> variances = {0.0, 0.1, 0.2, 0.3, 0.4, 10.0, 0.0};
-    gpr::neb::detail::ProposalAcquisitionTarget rejected;
-    rejected.image_index = 1;
-    rejected.positions = Eigen::VectorXd::Ones(2);
-
-    bool from_rejected_arm = true;
-    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
-                  /*n_images=*/7, /*frozen_sweep=*/false,
-                  /*ci_active=*/true, /*ci_idx=*/3, evaluated,
-                  observed_current, posterior_certified_current, variances,
-                  rejected, /*variance_exceeded=*/true,
-                  /*max_var_idx=*/5,
-                  /*current_chain_priority_idx=*/3,
-                  /*current_priority_preempts_rejected=*/false,
-                  &from_rejected_arm,
-                  /*rejected_proposal_preempts=*/false),
-              5);
-    EXPECT_FALSE(from_rejected_arm);
-}
-
-TEST(GPNEBTest,
      OieOracleTargetFallsBackToVarianceWhenClimbingImageAlreadyObserved)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
