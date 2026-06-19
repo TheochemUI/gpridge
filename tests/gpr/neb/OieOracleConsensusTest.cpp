@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <cstdint>
+#include <vector>
 
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/neb/OieOracleConsensus.h"
@@ -117,4 +119,41 @@ TEST(OieOracleConsensusTest, BroadcastsRootBandVector)
     EXPECT_DOUBLE_EQ(consensus(2), 0.0);
     EXPECT_DOUBLE_EQ(consensus(3), 0.25);
     EXPECT_DOUBLE_EQ(consensus(4), 0.5);
+}
+
+TEST(OieOracleConsensusTest, BroadcastsRootEndpointAssignmentState)
+{
+    initializeMpiIfAvailable();
+    if (mpiSize() < 2) GTEST_SKIP() << "requires more than one MPI rank";
+
+    const int rank = mpiRank();
+    Eigen::VectorXd positions(6);
+    std::vector<int> atomic_numbers;
+    std::vector<uint64_t> atom_ids;
+    std::vector<char> moving_atoms;
+    if (rank == 0) {
+        positions << 0.0, 0.5, 1.0, 1.5, 2.0, 2.5;
+        atomic_numbers = {6, 1};
+        atom_ids = {42, 99};
+        moving_atoms = {1, 0};
+    } else {
+        positions.setConstant(100.0 + rank);
+        atomic_numbers = {8, 8};
+        atom_ids = {7, 8};
+        moving_atoms = {0, 1};
+    }
+
+    gpr::neb::detail::broadcastEndpointAssignmentState(
+        positions, atomic_numbers, atom_ids, moving_atoms);
+
+    ASSERT_EQ(positions.size(), 6);
+    EXPECT_DOUBLE_EQ(positions(0), 0.0);
+    EXPECT_DOUBLE_EQ(positions(1), 0.5);
+    EXPECT_DOUBLE_EQ(positions(2), 1.0);
+    EXPECT_DOUBLE_EQ(positions(3), 1.5);
+    EXPECT_DOUBLE_EQ(positions(4), 2.0);
+    EXPECT_DOUBLE_EQ(positions(5), 2.5);
+    EXPECT_EQ(atomic_numbers, (std::vector<int>{6, 1}));
+    EXPECT_EQ(atom_ids, (std::vector<uint64_t>{42, 99}));
+    EXPECT_EQ(moving_atoms, (std::vector<char>{1, 0}));
 }
