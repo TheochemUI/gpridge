@@ -35,6 +35,7 @@ restrict_configs: [map_scg_hssvd_nonorm]
 generated_baker_systems:
   baseline_csv: baselines/baker_bench.csv
   baseline_calls_column: Calls_MMF
+  baseline_time_column: Time_MMF
   labels:
     - 01_hcn
     - 02_hcch
@@ -80,6 +81,7 @@ generated_baker_systems:
 generated_hermes_systems:
   baseline_csv: baselines/sella_gprd_jctc.csv
   fallback_baseline_csv: baselines/sella_idimer_cgrot_lbfgs.csv
+  baseline_time_column: tot_time
   spin_counts:
     singlet: 265
     doublet: 235
