@@ -22,7 +22,7 @@ configs:
         np=16 paper campaign.
 
 paths:
-  results: results/paper_hssvd_mapscg_scaling_representatives
+  results: results/paper_hssvd_mapscg_scaling_representatives_dist_hssvd_parity
 
 ranks: [1, 2, 4, 8, 16]
 trials: 1
@@ -30,6 +30,8 @@ trials: 1
 restrict_configs: [map_scg_hssvd_nonorm]
 
 generated_baker_systems:
+  baseline_csv: baselines/baker_bench.csv
+  baseline_calls_column: Calls_MMF
   labels:
     - 01_hcn
     - 02_hcch
@@ -51,6 +53,8 @@ generated_baker_systems:
       use_mmf: true
 
 generated_hermes_systems:
+  baseline_csv: baselines/sella_gprd_jctc.csv
+  fallback_baseline_csv: baselines/sella_idimer_cgrot_lbfgs.csv
   spin_counts:
     singlet: 2
     doublet: 2

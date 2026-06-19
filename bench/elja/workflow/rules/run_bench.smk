@@ -25,6 +25,7 @@ def _parity_flags(wc):
     parity = {}
     parity.update(config.get("parity", {}))
     parity.update(c.get("parity", {}))
+    parity.update(config["systems"].get(wc.system, {}).get("parity", {}))
     mapping = [
         ("max_evals", "--max-evals"),
         ("max_accurate_calls", "--max-accurate-calls"),
