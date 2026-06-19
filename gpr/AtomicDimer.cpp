@@ -30,6 +30,7 @@
 #include "dimer/Dimer.h"
 #include "linalg/RayleighRitz.h"
 #include "ml/GaussianProcessRegression.h"
+#include "ml/TrustRadius.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
 
@@ -868,24 +869,21 @@ bool AtomicDimer::projectInterAtomicTrustBoundary(
         return false;
     }
 
-    double lo = 0.0;
-    double hi = 1.0;
-    const gpr::Coord step = R_trial - R_current;
-    gpr::Coord candidate;
-    for (int iter = 0; iter < std::numeric_limits<double>::digits; ++iter) {
-        const double mid = 0.5 * (lo + hi);
-        candidate = R_current + mid * step;
-        const InterAtomicTrustDistance mid_trust =
-            evaluateInterAtomicTrustDistance(candidate, R_all);
-        if (std::isfinite(mid_trust.distance) &&
-            mid_trust.distance <= mid_trust.threshold) {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
+    gpr::TrustRadius trust_policy;
+    trust_policy.setTrainingData(R_all);
+    trust_policy.setAtomsConfiguration(atoms_config);
+    trust_policy.setDistanceMetric(early_params._dist_metric);
+    const Eigen::VectorXd current = R_current.row(0).transpose();
+    const Eigen::VectorXd trial = R_trial.row(0).transpose();
+    Eigen::VectorXd projected;
+    if (!trust_policy.projectLineToTrustBoundary(current, trial,
+                                                 trial_trust.threshold,
+                                                 projected)) {
+        R_projected = R_current;
+        return false;
     }
-
-    R_projected = R_current + lo * step;
+    R_projected.resize(1, projected.size());
+    R_projected.row(0) = projected.transpose();
     return true;
 }
 

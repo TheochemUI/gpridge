@@ -108,6 +108,37 @@ TEST_F(TrustRadiusTest, ClipToTrustNoOpWithinRadius)
     }
 }
 
+TEST_F(TrustRadiusTest, ProjectLineToTrustBoundaryClipsEuclideanCrossing)
+{
+    Eigen::Vector3d current(0.2, 0.0, 0.0);
+    Eigen::Vector3d trial(2.0, 0.0, 0.0);
+    Eigen::VectorXd projected;
+
+    ASSERT_TRUE(tr.projectLineToTrustBoundary(current, trial, 0.5,
+                                              projected));
+    EXPECT_LE(tr.distanceToTraining(projected), 0.5);
+    EXPECT_GT((projected - current).norm(), 0.0);
+    EXPECT_LT((projected - trial).norm(), (current - trial).norm());
+
+    const Eigen::VectorXd step = trial - current;
+    const Eigen::VectorXd projected_step = projected - current;
+    const double alpha = projected_step.dot(step) / step.squaredNorm();
+    EXPECT_GT(alpha, 0.0);
+    EXPECT_LT(alpha, 1.0);
+    EXPECT_TRUE(projected_step.isApprox(alpha * step, 1e-12));
+}
+
+TEST_F(TrustRadiusTest, ProjectLineToTrustBoundaryLeavesTrustedTrial)
+{
+    Eigen::Vector3d current(0.0, 0.0, 0.0);
+    Eigen::Vector3d trial(0.3, 0.0, 0.0);
+    Eigen::VectorXd projected;
+
+    EXPECT_FALSE(tr.projectLineToTrustBoundary(current, trial, 0.5,
+                                               projected));
+    EXPECT_TRUE(projected.isApprox(trial));
+}
+
 TEST_F(TrustRadiusTest, EmptyTrainingDataReturnsInfinity)
 {
     TrustRadius empty_tr;
@@ -144,6 +175,37 @@ TEST(TrustRadiusAtomicDistanceTest, EMDTrustIsPermutationInvariant)
 
     EXPECT_NEAR(tr.distanceToTraining(query), 0.0, 1e-9);
     EXPECT_TRUE(tr.isWithinTrust(query, 1e-12));
+}
+
+TEST(TrustRadiusAtomicDistanceTest, ProjectLineToTrustBoundaryUsesEMDMetric)
+{
+    EigenMatrix R_train(1, 9);
+    R_train.row(0) << 0.0, 0.0, 0.0,
+                      1.0, 0.0, 0.0,
+                      1.0, 1.0, 0.0;
+
+    AtomsConfiguration atoms_config;
+    atoms_config.atoms_mov.type.resize(1, 3);
+    atoms_config.atoms_mov.type(0, 0) = 0;
+    atoms_config.atoms_mov.type(0, 1) = 1;
+    atoms_config.atoms_mov.type(0, 2) = 0;
+
+    TrustRadius tr;
+    tr.setTrainingData(R_train);
+    tr.setAtomsConfiguration(atoms_config);
+    tr.setDistanceMetric(DistanceMetricType::EMD);
+
+    Eigen::VectorXd current = R_train.row(0).transpose();
+    current(2) += 0.05;
+    Eigen::VectorXd trial = R_train.row(0).transpose();
+    trial(2) += 1.0;
+
+    Eigen::VectorXd projected;
+    ASSERT_TRUE(tr.projectLineToTrustBoundary(current, trial, 0.2,
+                                              projected));
+    EXPECT_LE(tr.distanceToTraining(projected), 0.2);
+    EXPECT_GT((projected - current).norm(), 0.0);
+    EXPECT_LT((projected - trial).norm(), (current - trial).norm());
 }
 
 }  // namespace tests

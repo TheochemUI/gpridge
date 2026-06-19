@@ -60,6 +60,29 @@ def main() -> None:
         "mass_weighted_coordinate_is_diagonal_metric",
         mass_weighted_delta_squared - diagonal_mass_metric_delta_squared,
     )
+    sx, sy, d1x, d1y, wx, wy, delta_trust = sp.symbols(
+        "sx sy d1x d1y wx wy delta_trust", real=True
+    )
+    trust_step = sp.Matrix([sx + d1x, sy + d1y])
+    W = sp.diag(wx, wy)
+    weighted_constraint = (W * trust_step).dot(W * trust_step)
+    gram_constraint = (trust_step.T * (W.T * W) * trust_step)[0]
+    require_zero(
+        "irc_trust_constraint_is_weighted_metric_ball",
+        weighted_constraint - gram_constraint,
+    )
+
+    ax0, ax1, alpha = sp.symbols("ax0 ax1 alpha", real=True)
+    line_point = ax0 + alpha * (ax1 - ax0)
+    require_zero(
+        "trust_line_projection_is_collinear",
+        (line_point - ax0) - alpha * (ax1 - ax0),
+    )
+    require_zero(
+        "trust_line_projection_endpoint_identity",
+        (line_point.subs(alpha, 1) - ax1) +
+        (line_point.subs(alpha, 0) - ax0),
+    )
 
     ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
     rx = bx - ax
