@@ -2771,6 +2771,29 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*keeps_climbing_image=*/false));
 }
 
+TEST(OCINEBControllerTest, HelpedRequiresConvergenceAlignmentAndLocalBurst)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfHelped(
+        /*converged=*/true, /*alignment=*/0.91, /*angle_tol=*/0.85,
+        /*displacement=*/0.2, /*max_displacement=*/0.5));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfHelped(
+        /*converged=*/false, /*alignment=*/0.91, /*angle_tol=*/0.85,
+        /*displacement=*/0.2, /*max_displacement=*/0.5));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfHelped(
+        /*converged=*/true, /*alignment=*/0.84, /*angle_tol=*/0.85,
+        /*displacement=*/0.2, /*max_displacement=*/0.5));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfHelped(
+        /*converged=*/true, /*alignment=*/0.91, /*angle_tol=*/0.85,
+        /*displacement=*/0.7, /*max_displacement=*/0.5));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfHelped(
+        /*converged=*/true, /*alignment=*/0.91, /*angle_tol=*/0.85,
+        /*displacement=*/0.7, /*max_displacement=*/0.0));
+}
+
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
