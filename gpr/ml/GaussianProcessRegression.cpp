@@ -38,7 +38,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
-#include "gpr/linalg/ScalapackState.h"
+#include "gpr/linalg/DistributedState.h"
 #endif
 
 #define EIGEN_NO_DEBUG
@@ -94,7 +94,7 @@ void GaussianProcessRegression::prepareTrainingPermutation(
 {
 #ifdef GPR_LINALG_SCALAPACK
     const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
-    linalg::ScalapackState::instance().initialize(tile_size);
+    linalg::DistributedState::instance().initialize(tile_size);
     prepareTrainingPermutationLocal(x_ind);
 #else
     prepareTrainingPermutationLocal(x_ind);
@@ -266,7 +266,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     scalapack_nprow_ = parameters.scalapack_nprow.value;
     cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;
 #ifdef GPR_LINALG_SCALAPACK
-    linalg::ScalapackState::instance().configure(scalapack_block_size_,
+    linalg::DistributedState::instance().configure(scalapack_block_size_,
                                                  scalapack_nprow_);
 #endif
     linalg::cutlass::setPluginPath(cutlass_plugin_path_);

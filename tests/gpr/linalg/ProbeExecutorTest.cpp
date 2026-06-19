@@ -15,7 +15,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
-#include "../../../gpr/linalg/ScalapackState.h"
+#include "../../../gpr/linalg/DistributedState.h"
 #endif
 
 namespace {
@@ -77,13 +77,13 @@ TEST(ProbeExecutorTest, RoundRobinDistinctNp4)
     // After Allreduce-SUM every rank holds the full {0, 1, 4, ..., 400}.
     // Track per-rank execution count via a local atomic to verify that
     // partitioning actually happened (no rank ran all probes).
-    // Route MPI_Init through ScalapackState so its destructor will call
+    // Route MPI_Init through DistributedState so its destructor will call
     // MPI_Finalize at exit. Calling MPI_Init directly here would leave
     // owns_mpi_ unset and trigger an "abnormal termination" warning from
     // prte at process exit (the program reaches main()'s return without
     // ever calling MPI_Finalize), which surfaces as a non-zero exit
     // status under mpiexec and fails the meson test.
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 
     int nprocs = 0;
     int rank = 0;
@@ -126,13 +126,13 @@ TEST(ProbeExecutorTest, DistributedKindRunsEveryProbeOnEveryRank)
     // solve is itself collective; partitioning would deadlock). No
     // Allreduce on the result vector. Track the per-rank call count
     // and confirm it equals N on every rank.
-    // Route MPI_Init through ScalapackState so its destructor will call
+    // Route MPI_Init through DistributedState so its destructor will call
     // MPI_Finalize at exit. Calling MPI_Init directly here would leave
     // owns_mpi_ unset and trigger an "abnormal termination" warning from
     // prte at process exit (the program reaches main()'s return without
     // ever calling MPI_Finalize), which surfaces as a non-zero exit
     // status under mpiexec and fails the meson test.
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 
     int nprocs = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
@@ -164,13 +164,13 @@ TEST(ProbeExecutorTest, NaNFailurePropagatesAcrossRanks)
     // round-robin). The OR-Allreduce should flip the global outcome
     // to NaN-vector on every rank, including ranks 0..2 which never
     // saw a NaN locally.
-    // Route MPI_Init through ScalapackState so its destructor will call
+    // Route MPI_Init through DistributedState so its destructor will call
     // MPI_Finalize at exit. Calling MPI_Init directly here would leave
     // owns_mpi_ unset and trigger an "abnormal termination" warning from
     // prte at process exit (the program reaches main()'s return without
     // ever calling MPI_Finalize), which surfaces as a non-zero exit
     // status under mpiexec and fails the meson test.
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 
     int nprocs = 0;
     MPI_Comm_size(MPI_COMM_WORLD, &nprocs);

@@ -21,7 +21,7 @@
 
 #include "../../auxiliary/AdditionalFunctionality.h"
 #ifdef GPR_LINALG_SCALAPACK
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 #include "../FactorizedLikelihood.h"
 #include "../GaussianProcessRegression.h"
@@ -103,7 +103,7 @@ struct CanonicalDistributedMapObjective {
                                    const Eigen::VectorXd& y,
                                    EnergyAndGradient& energy_and_gradient)
     {
-        auto& st = linalg::ScalapackState::instance();
+        auto& st = linalg::DistributedState::instance();
         st.initialize();
 
         double energy = std::numeric_limits<double>::quiet_NaN();
@@ -135,7 +135,7 @@ struct CanonicalDistributedMapObjective {
                           const Eigen::VectorXd& x_ind,
                           const Eigen::VectorXd& y)
     {
-        auto& st = linalg::ScalapackState::instance();
+        auto& st = linalg::DistributedState::instance();
         st.initialize();
 
         double energy = 0.0;
@@ -164,7 +164,7 @@ struct CanonicalDistributedMapObjective {
             return false;
         }
 
-        auto& st = linalg::ScalapackState::instance();
+        auto& st = linalg::DistributedState::instance();
         st.initialize();
         bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
             w, geometry, x, x_ind, y, gradient);
@@ -184,7 +184,7 @@ struct CanonicalDistributedMapObjective {
                                       const Eigen::VectorXd& direction,
                                       double& curvature)
     {
-        auto& st = linalg::ScalapackState::instance();
+        auto& st = linalg::DistributedState::instance();
         st.initialize();
         bool ok = gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
                                                   curvature, &geometry);
@@ -803,7 +803,7 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
 
     if (training_geom_ready) {
 #ifdef GPR_LINALG_SCALAPACK
-        auto& st = linalg::ScalapackState::instance();
+        auto& st = linalg::DistributedState::instance();
         st.initialize();
         if (hyperparameter_optimization_mode_ ==
                 HyperparameterOptimizationMode::MAP_LBFGS &&

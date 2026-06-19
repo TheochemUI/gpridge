@@ -121,7 +121,7 @@ private:
     //   * scalapack build, np > 1 -> ScalapackPDPotrfInverse: A is scattered
     //     through the BLACS grid, factorised via pdpotrf, and consumed by
     //     pdtrsm-distributed solves. Per-instance L_dist_ keeps the RFF
-    //     factorisation off the ScalapackState singleton L cache that the
+    //     factorisation off the DistributedState singleton L cache that the
     //     GP-side cholesky_distributed owns (the cache pollution that
     //     SEGV'd calculateVarianceLaplaceDelta in PR-pre-A6).
     //   * eigen build OR np == 1 -> DenseLLTInverse: rank-local Eigen LLT;

@@ -17,7 +17,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
-#include "gpr/linalg/ScalapackState.h"
+#include "gpr/linalg/DistributedState.h"
 #endif
 
 // Carve-out OpenMP for the local-oracle per-rank gradient regions only.
@@ -104,7 +104,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
         Ktemp.setZero();
 
 #ifdef GPR_LINALG_SCALAPACK
-        auto& _mpi_st = linalg::ScalapackState::instance();
+        auto& _mpi_st = linalg::DistributedState::instance();
         _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
         int _mpi_blk = 0;
@@ -217,7 +217,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
         ind_Ddim2_copy(ind_Ddim2.data(), ind_Ddim2.size());
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _mpi_st = linalg::ScalapackState::instance();
+    auto& _mpi_st = linalg::DistributedState::instance();
     _mpi_st.initialize();
     int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
     int _mpi_blk = 0;
@@ -361,7 +361,7 @@ void GaussianProcessRegression::accumulateCrossCovarianceMatVecLocal(
                                                     ind_Ddim2.size());
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& _mpi_st = linalg::ScalapackState::instance();
+    auto& _mpi_st = linalg::DistributedState::instance();
     _mpi_st.initialize();
     const Index_t mpi_rank = static_cast<Index_t>(_mpi_st.myrank());
     const Index_t mpi_np = static_cast<Index_t>(_mpi_st.nprocs());
@@ -543,7 +543,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
 #ifdef GPR_LINALG_SCALAPACK
     bool use_observation_tile_fast_path = false;
     if (!serial_per_rank && hasTrainingPermutation()) {
-        auto& st_for_gradient_layout = linalg::ScalapackState::instance();
+        auto& st_for_gradient_layout = linalg::DistributedState::instance();
         st_for_gradient_layout.initialize();
         const Index_t expected_tile_size =
             static_cast<Index_t>(ind_Ddim.maxCoeff()) + 1;
@@ -583,7 +583,7 @@ void GaussianProcessRegression::calculateGradientWithCovFunc(
         gdata.resize(1, (Index_t)DKffa.size());
 
 #ifdef GPR_LINALG_SCALAPACK
-        auto& _mpi_st = linalg::ScalapackState::instance();
+        auto& _mpi_st = linalg::DistributedState::instance();
         if (!serial_per_rank) _mpi_st.initialize();
         int _mpi_np = serial_per_rank ? 1 : _mpi_st.nprocs();
 #else
@@ -1419,7 +1419,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
 #ifdef GPR_LINALG_SCALAPACK
     int _mpi_rank = 0, _mpi_np = 1;
     if (!serial_per_rank) {
-        auto& _mpi_st = linalg::ScalapackState::instance();
+        auto& _mpi_st = linalg::DistributedState::instance();
         _mpi_rank = _mpi_st.myrank();
         _mpi_np = _mpi_st.nprocs();
     }
@@ -1551,7 +1551,7 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
 #ifdef GPR_LINALG_SCALAPACK
     int mpi_rank = 0, mpi_np = 1;
     if (!serial_per_rank) {
-        auto& mpi_st = linalg::ScalapackState::instance();
+        auto& mpi_st = linalg::DistributedState::instance();
         mpi_rank = mpi_st.myrank();
         mpi_np = mpi_st.nprocs();
     }

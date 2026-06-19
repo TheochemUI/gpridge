@@ -95,7 +95,7 @@ test_array = [  #
 # KernelInverseTest.cpp under a distributed backend gates four tests on
 # GPR_LINALG_SCALAPACK and routes through distributed factor / solve /
 # ordered_sum_bcast collectives. Those calls need an MPI launch
-# (MPI_Init via ScalapackState::initialize works at np=1 without
+# (MPI_Init via DistributedState::initialize works at np=1 without
 # mpiexec on most impls but the pattern across the rest of this file is
 # explicit launch via mpiexec, and integration with the upstream multi-
 # rank tests requires the same launcher). Under distributed backends the

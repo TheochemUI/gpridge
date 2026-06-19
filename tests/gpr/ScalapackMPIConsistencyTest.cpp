@@ -25,7 +25,7 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
-#include "../../gpr/linalg/ScalapackState.h"
+#include "../../gpr/linalg/DistributedState.h"
 #endif
 
 namespace {
@@ -147,10 +147,10 @@ protected:
 
     DimerResult runDimer() {
 #ifdef GPR_LINALG_SCALAPACK
-        // Force MPI_Init early via ScalapackState's idempotent initialiser.
+        // Force MPI_Init early via DistributedState's idempotent initialiser.
         // The dimer HDF5 trace writer uses MPI_Initialized for rank gating,
-        // and ScalapackState owns the matching MPI_Finalize at process exit.
-        gpr::linalg::ScalapackState::instance().initialize();
+        // and DistributedState owns the matching MPI_Finalize at process exit.
+        gpr::linalg::DistributedState::instance().initialize();
 #endif
         auto params = makeParams();
         auto atoms_config = makeConfig();
@@ -225,7 +225,7 @@ TEST_F(ScalapackMPIConsistencyTest,
        GeneralPotentialUsesEachImageRowAndCountsLogicalCalls)
 {
 #ifdef GPR_LINALG_SCALAPACK
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 #endif
 
     aux::ProblemSetUp setup;
@@ -291,7 +291,7 @@ TEST_F(ScalapackMPIConsistencyTest,
 #ifdef GPR_LINALG_SCALAPACK
 TEST_F(ScalapackMPIConsistencyTest, GpOieSingleImageOracleIsDistributed)
 {
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 
     int local_oracle_calls = 0;
     auto oracle = [&local_oracle_calls](const Eigen::VectorXd& x)
@@ -362,12 +362,12 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
 
 #ifdef GPR_LINALG_SCALAPACK
     const bool root_has_dense =
-        gpr::linalg::ScalapackState::instance().is_root();
-    gpr::EigenMatrix L_dense = gpr::linalg::ScalapackState::instance().gather(
-        gpr::linalg::ScalapackState::instance().cached_L(),
-        gpr::linalg::ScalapackState::instance().cached_L_desc(),
-        gpr::linalg::ScalapackState::instance().cached_n(),
-        gpr::linalg::ScalapackState::instance().cached_n(), false);
+        gpr::linalg::DistributedState::instance().is_root();
+    gpr::EigenMatrix L_dense = gpr::linalg::DistributedState::instance().gather(
+        gpr::linalg::DistributedState::instance().cached_L(),
+        gpr::linalg::DistributedState::instance().cached_L_desc(),
+        gpr::linalg::DistributedState::instance().cached_n(),
+        gpr::linalg::DistributedState::instance().cached_n(), false);
     if (L_dense.size() != 0) {
         for (int j = 1; j < L_dense.cols(); ++j)
             for (int i = 0; i < j; ++i)
@@ -445,7 +445,7 @@ TEST_F(ScalapackMPIConsistencyTest, BackendUnitTests)
 TEST(DisjointCovarianceReductionTest, DistributedMatchesSerialBitwise)
 {
 #ifdef GPR_LINALG_SCALAPACK
-    gpr::linalg::ScalapackState::instance().initialize();
+    gpr::linalg::DistributedState::instance().initialize();
 #endif
 
     gpr::GaussianProcessRegression model;

@@ -208,7 +208,7 @@ public:
      * has already done that). The dimer takes no ownership: the GP is
      * not deleted in the destructor. Use case: ~OCINEBController~ shares
      * the long-lived ~ActiveLearningSession::gp~ across NEB outer iters
-     * and MMF bursts so the singleton ~ScalapackState~ distributed
+     * and MMF bursts so the singleton ~DistributedState~ distributed
      * factor stays coherent across phases.
      *
      * Idempotent: passing nullptr restores the legacy self-owned path

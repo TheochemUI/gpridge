@@ -14,7 +14,7 @@
 #include "Helpers.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Core>
@@ -137,7 +137,7 @@ bool GaussianProcessRegression::evaluateDirectionalCurvature(
 
 #ifdef GPR_LINALG_SCALAPACK
     const bool use_solve_based_trace =
-        linalg::ScalapackState::instance().nprocs() > 1;
+        linalg::DistributedState::instance().nprocs() > 1;
 #else
     const bool use_solve_based_trace = false;
 #endif
@@ -332,7 +332,7 @@ bool GaussianProcessRegression::assembleExactHessian(
     }
 
 #ifdef GPR_LINALG_SCALAPACK
-    const int mpi_nprocs = linalg::ScalapackState::instance().nprocs();
+    const int mpi_nprocs = linalg::DistributedState::instance().nprocs();
     const bool use_solve_based_trace = mpi_nprocs > 1;
 #else
     constexpr bool use_solve_based_trace = false;

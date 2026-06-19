@@ -13,7 +13,7 @@
 #include <mpi.h>
 
 #include "../../linalg/Backend.h"
-#include "../../linalg/ScalapackState.h"
+#include "../../linalg/DistributedState.h"
 #endif
 
 #include <Eigen/Core>
@@ -228,7 +228,7 @@ void GaussianProcessRegression::calculateChainPosteriorCovariance(
     if (calculateChainPosteriorCovarianceHssvd(positions, K_post)) return;
 
 #ifdef GPR_LINALG_SCALAPACK
-    auto& st = linalg::ScalapackState::instance();
+    auto& st = linalg::DistributedState::instance();
     const Index_t tile_size = static_cast<Index_t>(st.block_size());
     Index_t n_pad =
         (tile_size > 0) ? ((static_cast<Index_t>(n_chain) + tile_size - 1) /

@@ -11,7 +11,7 @@
 #include <stdexcept>
 
 #include "Backend.h"
-#include "ScalapackState.h"
+#include "DistributedState.h"
 #ifdef GPR_LINALG_SLATE
 #include "SlateKernels.h"
 #endif
@@ -31,8 +31,8 @@
 //   trace_inv_times(A)  -> two pdtrsm's over A's distributed buffer
 //                          pdtrsm's + diag-of-Z reduction; Z = K^{-1} A)
 //
-// None of the four go through Eigen LLT or ScalapackState's singleton factor
-// storage. ScalapackState supplies the BLACS grid, descriptors, and scatter /
+// None of the four go through Eigen LLT or DistributedState's singleton factor
+// storage. DistributedState supplies the BLACS grid, descriptors, and scatter /
 // gather helpers; numerical kernels consume L_dist_/L_desc_ directly.
 
 namespace gpr {
@@ -84,7 +84,7 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
     }
     // K x = b with K = L L^T factors as: solve L y = b (forward, pdtrsm
     // with trans=N), then L^T x = y (back, pdtrsm with trans=T).
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     int desc_b[9];
     int ncols = 1;
     std::vector<double> work = st.scatter_colvector_root(b, n_, desc_b);
@@ -119,7 +119,7 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
     }
     // Solve K X = B via L L^T X = B: forward solve L Y = B, then back
     // solve L^T X = Y. At np=1 this matches DenseLLT to 1e-10.
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     int desc_b[9];
     int ncols = static_cast<int>(B.cols());
     std::vector<double> work = st.scatter(B, n_, ncols, desc_b);
@@ -152,7 +152,7 @@ double ScalapackPDPotrfInverse::log_det() const
         throw std::logic_error(
             "ScalapackPDPotrfInverse: log_det called before factorise");
     }
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     const int local_rows = st.local_rows(n_);
     double local_sum = 0.0;
     for (int i = 0; i < n_; ++i) {
@@ -182,7 +182,7 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
     // (L Y = A, L^T Z = Y so Z = K^{-1} A), then sum the diagonal via
     // owner-aware local extraction + ordered_sum_bcast. No symmetry
     // exploitation on A; matches the base KernelInverse contract.
-    auto& st = ScalapackState::instance();
+    auto& st = DistributedState::instance();
     int desc_a[9];
     int ncols = static_cast<int>(A.cols());
     std::vector<double> work = st.scatter(A, n_, ncols, desc_a);
