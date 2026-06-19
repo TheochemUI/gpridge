@@ -683,8 +683,7 @@ struct ProposalAcquisitionTarget {
 selectRejectedProposalAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
     const std::vector<double>& scores, const std::vector<char>& eligible,
-    const gpr::Observation& training_obs, int current_idx,
-    bool prefer_current_idx = true);
+    const gpr::Observation& training_obs, int current_idx);
 
 [[nodiscard]] int findRestorableObservationRow(const gpr::Observation& obs,
                                                const Image& image);
