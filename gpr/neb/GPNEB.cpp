@@ -65,6 +65,61 @@ double sanitizePosteriorVariance(double variance)
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
 }
 
+std::vector<int> oieCiStencilInteriorIndices(int n_images, int ci_idx)
+{
+    std::vector<int> indices;
+    if (ci_idx <= 0 || ci_idx >= n_images - 1) return indices;
+    const int first = std::max(1, ci_idx - 1);
+    const int last = std::min(n_images - 2, ci_idx + 1);
+    indices.reserve(static_cast<std::size_t>(last - first + 1));
+    for (int idx = first; idx <= last; ++idx) {
+        indices.push_back(idx);
+    }
+    return indices;
+}
+
+bool oieCiStencilContains(int n_images, int ci_idx, int image_idx)
+{
+    const auto stencil = oieCiStencilInteriorIndices(n_images, ci_idx);
+    return std::find(stencil.begin(), stencil.end(), image_idx) !=
+           stencil.end();
+}
+
+bool oieCiStencilHasTrueCurrentData(
+    int n_images, int ci_idx, const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current)
+{
+    const auto stencil = oieCiStencilInteriorIndices(n_images, ci_idx);
+    if (stencil.empty()) return false;
+    for (const int idx : stencil) {
+        const bool evaluated =
+            idx < static_cast<int>(image_evaluated.size()) &&
+            image_evaluated[idx] != 0;
+        const bool observed =
+            idx < static_cast<int>(image_observed_current.size()) &&
+            image_observed_current[idx] != 0;
+        if (!evaluated && !observed) return false;
+    }
+    return true;
+}
+
+double oieCiStencilMaxVariance(int n_images, int ci_idx,
+                               const std::vector<double>& per_image_var)
+{
+    const auto stencil = oieCiStencilInteriorIndices(n_images, ci_idx);
+    if (stencil.empty()) return std::numeric_limits<double>::infinity();
+    double max_variance = 0.0;
+    for (const int idx : stencil) {
+        const double variance =
+            idx < static_cast<int>(per_image_var.size())
+                ? sanitizePosteriorVariance(per_image_var[idx])
+                : std::numeric_limits<double>::infinity();
+        if (!std::isfinite(variance)) return variance;
+        max_variance = std::max(max_variance, variance);
+    }
+    return max_variance;
+}
+
 double imspeRelativeGain(double selected_score, double chain_trace)
 {
     if (!(selected_score >= 0.0) || !std::isfinite(selected_score)) {
@@ -1100,10 +1155,10 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
     if (!ci_force_confident && !relaxed_force_ok) {
         return false;
     }
-    // In CI-only mode a local posterior certificate at the saddle starts the
-    // true-PES terminal sweep even while non-CI images carry large forces or
-    // variances. The convergence block still requires a current true saddle
-    // energy and true saddle force below conv_tol before accepting the run.
+    // In CI-only mode a posterior certificate on the saddle stencil starts
+    // the true-PES terminal sweep even while remote images carry large forces
+    // or variances. The convergence block requires true-current data on the
+    // same tangent stencil before accepting the run.
     if (ci_force_confident) return true;
     if (!ci_force_confident &&
         !posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
@@ -1203,6 +1258,24 @@ int selectOieOracleTarget(
         }
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
+    const auto bestMissingCiStencilTarget = [&]() {
+        double best = -std::numeric_limits<double>::infinity();
+        int best_idx = -1;
+        int fallback_idx = -1;
+        for (const int idx : oieCiStencilInteriorIndices(n_images, ci_idx)) {
+            if (hasTrueCurrentOracleData(idx)) continue;
+            if (fallback_idx < 0) fallback_idx = idx;
+            const double variance =
+                idx < static_cast<int>(per_image_var.size())
+                    ? per_image_var[idx]
+                    : -std::numeric_limits<double>::infinity();
+            if (std::isfinite(variance) && variance > best) {
+                best = variance;
+                best_idx = idx;
+            }
+        }
+        return isInterior(best_idx) ? best_idx : fallback_idx;
+    };
 
     if (current_priority_preempts_rejected &&
         isInterior(current_chain_priority_idx) &&
@@ -1225,9 +1298,10 @@ int selectOieOracleTarget(
         // certification (a surrogate statement) spares oracle calls in
         // the exploring arms but cannot substitute for the confirmation
         // oracle here, so the sweep scans on true current data only.
-        if (ci_active && isInterior(ci_idx) &&
-            !hasTrueCurrentOracleData(ci_idx)) {
-            return ci_idx;
+        if (ci_active && isInterior(ci_idx)) {
+            if (!hasTrueCurrentOracleData(ci_idx)) return ci_idx;
+            const int stencil_target = bestMissingCiStencilTarget();
+            if (isInterior(stencil_target)) return stencil_target;
         }
         double best = -std::numeric_limits<double>::infinity();
         int best_idx = -1;
@@ -3445,6 +3519,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.image(worst_idx).energy = e_oracle;
                     path.image(worst_idx).gradient = g_oracle;
                     path.image(worst_idx).evaluated = true;
+                    if (worst_idx >= 0 &&
+                        worst_idx < static_cast<int>(image_evaluated.size())) {
+                        image_evaluated[worst_idx] = 1;
+                    }
+                    if (ci_active &&
+                        detail::oieCiStencilContains(
+                            path.numImages(), ci_idx, worst_idx)) {
+                        hook_reparam_pending = true;
+                    }
                 }
                 // Per-image dual-update: the session overload writes to
                 // both the global ~training_obs~ and to image
@@ -3652,25 +3735,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     config.inner_conv_tol, inner_exit)) {
                 have_latest_climb_positions = false;
             }
-            // eOn climbing_image_converged_only parity. eOn's
-            // convergenceForce() (NudgedElasticBand.cpp): when
-            // nebClimbingImageConvergedOnly is set and the CI is active, it
-            // jumps to i=climbingImage and breaks -- convergence is the
-            // climbing image's projected-force norm ALONE, every other image
-            // ignored. The CI's projected force is force-2(force.tau)tau, whose
-            // norm equals the full true-force norm; ci_force_now is the same
-            // reflection-preserved norm. The canonical N_uneval==0 whole-band
-            // sweep below ignored this flag and demanded every image converge,
-            // which is image-count-dependent (more images = more neighbours to
-            // drive down) and stranded the saddle-converged band (01_hcn
-            // 18-image: CI true force well under conv_tol, a neighbour's spring
-            // force above it, Converged:no at the outer cap). The CI must carry
-            // a true gradient (be evaluated this outer) for ci_force_now to be
-            // a true-PES quantity.
+            // CI-only convergence follows the climbing-image projected force,
+            // but that force uses a tangent selected from the immediate
+            // triplet. The center gradient, the neighbor energies, and the
+            // local metric geometry must all be current true-PES data before
+            // ci_force_now is an oracle-grade saddle certificate.
             const bool ci_true_saddle_energy_ok =
                 detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx);
+            const bool ci_true_stencil_ok =
+                detail::oieCiStencilHasTrueCurrentData(
+                    n_imgs, conv_ci_idx, image_evaluated,
+                    image_observed_current);
             if (ci_active && config.climbing_image_converged_only &&
-                ci_true_saddle_energy_ok &&
+                ci_true_saddle_energy_ok && ci_true_stencil_ok &&
                 std::isfinite(ci_force_now) &&
                 ci_force_now < config.conv_tol) {
                 result.converged = true;
@@ -3714,21 +3791,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // sits below conv_tol.
                 // Bayesian acquisition stop: the GP is confident the climbing
                 // image's force is converged when (a) its GP NEB force is below
-                // conv_tol and (b) the GP is locally confident there -- the
-                // climbing image's posterior ENERGY variance is below the same
-                // scale-relative threshold (unc_convergence * sigma_f^2) the
-                // global gate uses, applied to the climbing image alone rather
-                // than the chain max. Using the local variance lets the sweep
-                // start while far-from-saddle images are still uncertain; the
-                // force and energy-variance gates are kept separate (no
-                // dimensional mixing of an eV^2 variance into an eV/A force).
-                // The terminal sweep still confirms the saddle on the true PES,
-                // so force-precision termination is unchanged.
-                const double ci_var =
-                    (ci_candidate_idx > 0 &&
-                     ci_candidate_idx < static_cast<int>(per_image_var.size()))
-                        ? std::max(0.0, per_image_var[ci_candidate_idx])
-                        : std::numeric_limits<double>::infinity();
+                // conv_tol and (b) the GP is locally confident on the tangent
+                // stencil. The force and energy-variance gates stay separate:
+                // no dimensional mixing of an eV^2 variance into an eV/A force.
+                const double ci_var = detail::oieCiStencilMaxVariance(
+                    path.numImages(), ci_candidate_idx, per_image_var);
                 const bool ci_force_confident =
                     ci_active &&
                     std::isfinite(ci_candidate_gp_force) &&

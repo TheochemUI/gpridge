@@ -17,6 +17,13 @@ def require_zero(name: str, expr: sp.Expr) -> None:
     print(f"{name}: 0")
 
 
+def require_nonzero(name: str, expr: sp.Expr) -> None:
+    residual = sp.factor(sp.together(sp.simplify(expr)))
+    if residual == 0:
+        raise AssertionError(f"{name} residual unexpectedly vanished")
+    print(f"{name}: nonzero")
+
+
 def main() -> None:
     a, x0, x1, y0, y1, b00, b01, b10, b11 = sp.symbols(
         "a x0 x1 y0 y1 b00 b01 b10 b11", real=True
@@ -82,6 +89,40 @@ def main() -> None:
         "trust_line_projection_endpoint_identity",
         (line_point.subs(alpha, 1) - ax1) +
         (line_point.subs(alpha, 0) - ax0),
+    )
+
+    xm, ym, xi, yi, xp, yp, gx, gy, wp, wm, far = sp.symbols(
+        "xm ym xi yi xp yp gx gy wp wm far", real=True
+    )
+    tau = sp.Matrix(
+        [
+            wp * (xp - xi) + wm * (xi - xm),
+            wp * (yp - yi) + wm * (yi - ym),
+        ]
+    )
+    grad = sp.Matrix([gx, gy])
+    reflected_force = -grad + 2 * grad.dot(tau) * tau / tau.dot(tau)
+    require_zero(
+        "ci_reflected_force_ignores_nonstencil_image",
+        sp.diff(reflected_force[0], far),
+    )
+    plus_support = sp.diff(reflected_force[0], xp).subs(
+        {wp: 1, wm: 1, xi: 0, yi: 0, xm: 0, ym: 0, yp: 1, gx: 1, gy: 0}
+    )
+    minus_support = sp.diff(reflected_force[0], xm).subs(
+        {wp: 1, wm: 1, xi: 0, yi: 0, xm: 0, ym: 0, yp: 1, gx: 1, gy: 0}
+    )
+    center_support = sp.diff(reflected_force[0], xi).subs(
+        {wp: 1, wm: 2, xm: 0, ym: 0, xp: 1, yp: 1, yi: 0, gx: 1, gy: 0}
+    )
+    require_nonzero(
+        "ci_reflected_force_depends_on_plus_neighbor", plus_support
+    )
+    require_nonzero(
+        "ci_reflected_force_depends_on_minus_neighbor", minus_support
+    )
+    require_nonzero(
+        "ci_reflected_force_depends_on_center_image", center_support
     )
 
     ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)

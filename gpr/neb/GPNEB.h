@@ -575,6 +575,19 @@ void refreshOieClimbingImageMarker(
 
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
+[[nodiscard]] std::vector<int> oieCiStencilInteriorIndices(int n_images,
+                                                           int ci_idx);
+
+[[nodiscard]] bool oieCiStencilContains(int n_images, int ci_idx,
+                                        int image_idx);
+
+[[nodiscard]] bool oieCiStencilHasTrueCurrentData(
+    int n_images, int ci_idx, const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current);
+
+[[nodiscard]] double oieCiStencilMaxVariance(
+    int n_images, int ci_idx, const std::vector<double>& per_image_var);
+
 [[nodiscard]] double imspeRelativeGain(double selected_score,
                                        double chain_trace);
 
