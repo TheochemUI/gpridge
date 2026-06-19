@@ -1989,6 +1989,32 @@ TEST(GPNEBTest, TerminalSweepStartsFromCiOnlyPosteriorCertificate)
         /*ci_force_confident=*/true));
 }
 
+TEST(GPNEBTest, TerminalSweepReferenceForceUsesPostOracleTrueData)
+{
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieTerminalSweepReferenceForce(
+                         /*pre_oracle_relaxed_force=*/0.01,
+                         /*post_oracle_force=*/0.08,
+                         /*has_true_force_eval=*/true),
+                     0.08);
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieTerminalSweepReferenceForce(
+                         /*pre_oracle_relaxed_force=*/0.01,
+                         /*post_oracle_force=*/0.08,
+                         /*has_true_force_eval=*/false),
+                     0.01);
+}
+
+TEST(GPNEBTest, CiPosteriorForceCertificateUsesCurrentForce)
+{
+    EXPECT_FALSE(gpr::neb::detail::oieCiPosteriorForceCertificate(
+        /*ci_active=*/true, /*current_ci_force=*/0.08,
+        /*ci_variance=*/0.001, /*conv_tol=*/0.05,
+        /*variance_threshold=*/0.003));
+    EXPECT_TRUE(gpr::neb::detail::oieCiPosteriorForceCertificate(
+        /*ci_active=*/true, /*current_ci_force=*/0.04,
+        /*ci_variance=*/0.001, /*conv_tol=*/0.05,
+        /*variance_threshold=*/0.003));
+}
+
 TEST(GPNEBTest, TerminalSweepKeepsWholeBandGateWithoutCiCertificate)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
