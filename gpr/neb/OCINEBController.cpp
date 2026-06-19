@@ -44,6 +44,21 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     return true;
 }
 
+bool shouldAcceptMmfHelped(bool converged, double alignment, double angle_tol,
+                           double displacement, double max_displacement)
+{
+    if (!converged) return false;
+    if (std::isfinite(angle_tol) && angle_tol > 0.0 &&
+        (!std::isfinite(alignment) || alignment < angle_tol)) {
+        return false;
+    }
+    if (max_displacement > 0.0 &&
+        (!std::isfinite(displacement) || displacement > max_displacement)) {
+        return false;
+    }
+    return true;
+}
+
 double successThresholdAfterMmf(double handoff_force, double mmf_force,
                                 double baseline_threshold)
 {
@@ -725,8 +740,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         cfg_.max_burst_displacement > 0.0 &&
         (!std::isfinite(helped_emd_disp) ||
          helped_emd_disp > cfg_.max_burst_displacement);
+    const bool accept_helped = detail::shouldAcceptMmfHelped(
+        dimer.getConverged(), result.alignment, cfg_.angle_tol,
+        helped_emd_disp, cfg_.max_burst_displacement);
 
-    if (dimer.getConverged() && !helped_ran_away) {
+    if (accept_helped) {
         // Helped: the dimer reached the saddle-force criterion. Write
         // the converged configuration back and cache the mode.
         cached_mode_ = finalMode;
