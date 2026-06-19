@@ -1003,6 +1003,7 @@ public:
     void resetHssvdFactorizationCountersForTesting() const noexcept
     {
         hssvd_full_factorizations_for_testing_ = 0;
+        distributed_hssvd_dual_kernel_factorizations_for_testing_ = 0;
     }
     [[nodiscard]] std::size_t hssvdFullFactorizationsForTesting()
         const noexcept
@@ -1081,6 +1082,16 @@ public:
     distributedHssvdDualKernelAssemblyCallsForTesting() const noexcept
     {
         return distributed_hssvd_dual_kernel_assemblies_for_testing_;
+    }
+    void resetDistributedHssvdDualKernelFactorizationCallsForTesting()
+        const noexcept
+    {
+        distributed_hssvd_dual_kernel_factorizations_for_testing_ = 0;
+    }
+    [[nodiscard]] std::size_t
+    distributedHssvdDualKernelFactorizationCallsForTesting() const noexcept
+    {
+        return distributed_hssvd_dual_kernel_factorizations_for_testing_;
     }
     [[nodiscard]] bool assembleHssvdDualEnergyCrossCovarianceForTesting(
         const EigenMatrix& positions, EigenMatrix& Kstar) const
@@ -2160,6 +2171,8 @@ private:
     mutable std::size_t hssvd_full_factorizations_for_testing_ = 0;
     mutable std::size_t
         distributed_hssvd_dual_kernel_assemblies_for_testing_ = 0;
+    mutable std::size_t
+        distributed_hssvd_dual_kernel_factorizations_for_testing_ = 0;
     mutable std::size_t full_data_rebuilds_for_testing_ = 0;
     EigenMatrix hssvd_full_data_cache_x_;
     Eigen::VectorXd hssvd_full_data_cache_x_ind_;
