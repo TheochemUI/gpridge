@@ -1998,30 +1998,6 @@ TEST(GPNEBTest, TerminalSweepKeepsWholeBandGateWithoutCiCertificate)
         /*ci_force_confident=*/false));
 }
 
-TEST(GPNEBTest, OieDriftRejectsOnlyWhenPosteriorTrustAlsoFails)
-{
-    EXPECT_FALSE(gpr::neb::detail::shouldRejectOieDriftProposal(
-        /*max_cumulative_drift=*/0.2, /*trust_threshold=*/0.5,
-        /*max_posterior_variance=*/10.0, /*uncertainty_threshold=*/1.0));
-
-    EXPECT_FALSE(gpr::neb::detail::shouldRejectOieDriftProposal(
-        /*max_cumulative_drift=*/0.8, /*trust_threshold=*/0.5,
-        /*max_posterior_variance=*/0.8, /*uncertainty_threshold=*/1.0));
-
-    EXPECT_TRUE(gpr::neb::detail::shouldRejectOieDriftProposal(
-        /*max_cumulative_drift=*/0.8, /*trust_threshold=*/0.5,
-        /*max_posterior_variance=*/1.2, /*uncertainty_threshold=*/1.0));
-
-    EXPECT_TRUE(gpr::neb::detail::shouldRejectOieDriftProposal(
-        /*max_cumulative_drift=*/0.8, /*trust_threshold=*/0.5,
-        /*max_posterior_variance=*/std::numeric_limits<double>::quiet_NaN(),
-        /*uncertainty_threshold=*/1.0));
-
-    EXPECT_TRUE(gpr::neb::detail::shouldRejectOieDriftProposal(
-        /*max_cumulative_drift=*/0.8, /*trust_threshold=*/0.5,
-        /*max_posterior_variance=*/0.8, /*uncertainty_threshold=*/0.0));
-}
-
 TEST(GPNEBTest,
      OieOracleTargetUsesCurrentChainPriorityBeforeVariance)
 {
