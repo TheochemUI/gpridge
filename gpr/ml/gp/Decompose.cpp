@@ -477,13 +477,27 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         return fail();
     clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
+    bool hssvd_dual_factorized = false;
     if (hssvd_dual_randomized_sketch_ > 0) {
         ++hssvd_full_factorizations_for_testing_;
         hssvd_basis_.factorizeKernelRandomized(
             kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
             /*sv_rtol=*/1e-13, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
         hssvd_dual_driver = "randomized";
-    } else if (hssvd_dual_lapack_rrr_ &&
+        hssvd_dual_factorized = true;
+    }
+#ifdef GPR_LINALG_SCALAPACK
+    else if (linalg::ScalapackState::instance().nprocs() > 1 &&
+             hssvd_basis_.factorizeKernelDistributed(
+                 kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                 hssvd_dual_chop_tol_)) {
+        ++hssvd_full_factorizations_for_testing_;
+        ++distributed_hssvd_dual_kernel_factorizations_for_testing_;
+        hssvd_dual_driver = "scalapack_svd";
+        hssvd_dual_factorized = true;
+    }
+#endif
+    else if (hssvd_dual_lapack_rrr_ &&
                hssvd_basis_.factorizeKernelLapackRrr(
                    kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
                    hssvd_dual_chop_tol_)) {
@@ -491,12 +505,14 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_dual_driver =
             hssvd_basis_.usedLapackRrrValueRange() ? "lapack_rrr_range"
                                                    : "lapack_rrr";
+        hssvd_dual_factorized = true;
     } else {
         ++hssvd_full_factorizations_for_testing_;
         hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
                                      hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
+        hssvd_dual_factorized = true;
     }
-    if (hssvd_basis_.rank() > 0) {
+    if (hssvd_dual_factorized && hssvd_basis_.rank() > 0) {
         hssvd_mean_feat_ = mean_feat;
         hssvd_l_feat_ = l_feat;
         hssvd_train_qtil_ = Q;
