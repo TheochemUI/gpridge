@@ -2575,6 +2575,34 @@ TEST(OCINEBControllerTest, HandoffRequiresGpPosteriorConfidence)
                                           /*ci_posterior_confident=*/true));
 }
 
+TEST(OCINEBControllerTest, PosteriorConfidentHandoffHonorsAdaptiveThreshold)
+{
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.05;
+
+    EXPECT_FALSE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/4.0, /*ci_active=*/true,
+        /*climbingImage=*/4, /*numImages=*/16,
+        /*ci_posterior_confident=*/true,
+        /*current_threshold=*/1.0, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/0.8, /*ci_active=*/true,
+        /*climbingImage=*/4, /*numImages=*/16,
+        /*ci_posterior_confident=*/true,
+        /*current_threshold=*/1.0, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false));
+
+    EXPECT_TRUE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/4.0, /*ci_active=*/true,
+        /*climbingImage=*/4, /*numImages=*/16,
+        /*ci_posterior_confident=*/true,
+        /*current_threshold=*/-1.0, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false));
+}
+
 TEST(OCINEBControllerTest, CiPosteriorConfidenceIsBandMaximumDominance)
 {
     Eigen::VectorXd init(1), final_state(1);
