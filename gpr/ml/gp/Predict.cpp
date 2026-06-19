@@ -9,10 +9,6 @@
 
 #include "../GaussianProcessRegression.h"
 
-#ifdef GPR_PREDICT_VIA_PCG
-#include "../../linalg/IterativeSolver.h"
-#endif
-
 #include "../../auxiliary/AdditionalFunctionality.h"
 #include "Helpers.h"
 #include "LaplacePosteriorTypes.h"
@@ -139,108 +135,8 @@ void GaussianProcessRegression::refreshPosteriorWeights(
         return;
     }
 #endif
-#ifdef GPR_PREDICT_VIA_PCG
-    // PCG-based posterior weight refresh (Wenger et al., AISTATS 2022).
-    //
-    // Status: ships with replicated full-LLT preconditioner. Four
-    // matvec-free preconditioners were attempted and all failed on the
-    // derivative-augmented kernel at N ~ 430:
-    //
-    //   1. Nystrom with k=108 even-subsampled anchors: dimer forces
-    //      stuck at 21+ (vs baseline decreasing to 0.05).
-    //   2. Pivoted-Cholesky Nystrom with k=256, tol_pc=1e-8: dimer
-    //      forces oscillating 11-12 at np=1 outer iter 23+.
-    //   3. Lanczos-deflation with k_lan=64 deflating LARGEST Ritz
-    //      values (sign error -- ill-conditioning is from small ones):
-    //      forces 6.5 -> 4.5 -> 7.2 bouncing.
-    //   4. Lanczos-deflation with k_lan=64, k_eff=32 SMALLEST Ritz
-    //      values (correct sign): forces 0.5 - 6 bouncing, also no
-    //      convergence within 22 outer iters.
-    //
-    // Quantitative bound: PCG with deflation preconditioner on the
-    // smallest k_eff eigenvalues gives cond(M^-1 K) ~ lambda_max /
-    // lambda_{k_eff+1}. For the dimer's outer trust update to be
-    // stable, cond(M^-1 K) must be < 100 (alpha error * trust radius
-    // bounds by saddle-search contraction modulus). For our K with
-    // eigenvalues spanning ~8 decades over N=430 indices roughly
-    // log-spaced, the indices needed to reduce cond by a factor of
-    // 1e4 (1e6 -> 1e2) are k_eff ~ 0.7 N. At that k_eff the Lanczos
-    // setup cost O(N^2 k_eff) >= O(N^3 / 6) full LLT, so no perf win
-    // is possible.
-    //
-    // Wenger 2022 demonstrates PCG-for-GP on energy-only kernels where
-    // the spectrum decays exponentially -- a few dozen modes capture
-    // > 99% of trace. Derivative augmentation flattens the decay
-    // because the K^{partial-partial} block introduces high-frequency
-    // content from the second derivatives of the squared-exponential.
-    // The Wenger argument does not transfer to this derivative-augmented
-    // kernel.
-    //
-    // K_dense regularisation matches cholesky_distributed:
-    //   1. add jitter_sigma2 on the diagonal,
-    //   2. if use_correction_, add (K_sum^2 / denom) shift.
-    const int m = static_cast<int>(y.size());
-
-    EigenMatrix K_dense;
-    evaluateTrainingCovarianceMatrix(R_matrix, R_indices, K_dense,
-                                     /*serial_per_rank=*/true);
-    if (jitter_sigma2 > 0.0) {
-        K_dense.diagonal().array() += jitter_sigma2;
-    }
-    if (use_correction_) {
-        const double K_sum = K_dense.diagonal().sum();
-        const double denom = 1.0 / correction_eps_ - static_cast<double>(m) * m;
-        if (std::abs(denom) > 1e-30) {
-            const double corr = K_sum * K_sum / denom;
-            K_dense.diagonal().array() += corr;
-        }
-    }
-
-    // Replicated full-LLT preconditioner: every rank computes its own
-    // LLT(K_dense). M^-1 r = LLT.solve(r) -- exact, deterministic, PCG
-    // converges in 1 iter. Bench-verified to match the cholesky-path
-    // trajectory at np=1, 8, 16 on d016 PET-MAD (18-19 outer iters).
-    //
-    // | ranks | wall (s) | cholesky baseline (s) |
-    // | np=1  |   57.62  |                57.05   |
-    // | np=8  |   18.89  |                14.66   |
-    // | np=16 |   34.03  |                12.62   |
-    //
-    // NOT a perf path: the per-rank LLT cost is O(N^3) replicated
-    // across ranks, while cholesky_distributed scales O(N^3 / nprocs).
-    // Ships as the correctness baseline confirming PCG works at
-    // multi-rank when the preconditioner has the conditioning of K.
-    //
-    // A matvec-free Nystrom preconditioner with k=108 even-subsampled
-    // anchors is inadequate: K's spectrum on derivative-augmented GP kernels
-    // decays slowly, the low-rank approximation captures insufficient
-    // spectrum mass, and PCG fails to meet the dimer force tolerance. A
-    // stronger preconditioner belongs behind an explicit solver mode.
-    Eigen::LLT<EigenMatrix> full_llt(K_dense);
-    if (full_llt.info() != Eigen::Success) {
-        calculateMeanPrediction(y);
-        calculatePosteriorMeanPrediction();
-        return;
-    }
-
-    const auto apply_K = [&](const Eigen::VectorXd& p) -> Eigen::VectorXd {
-        return (K_dense * p).eval();
-    };
-    const auto apply_M_inv = [&](const Eigen::VectorXd& r) -> Eigen::VectorXd {
-        return full_llt.solve(r);
-    };
-
-    linalg::PCGSettings pcg_settings;
-    pcg_settings.rtol = 1e-12;
-    pcg_settings.max_iterations = static_cast<int>(2 * m);
-    auto pcg_result =
-        linalg::preconditioned_cg(apply_K, apply_M_inv, y, pcg_settings);
-    a = permuteTrainingVector(pcg_result.x);
-    b.resize(0);
-#else
     calculateMeanPrediction(y);
     calculatePosteriorMeanPrediction();
-#endif
 }
 
 void GaussianProcessRegression::refreshHssvdDualForceJacobianWeights()
