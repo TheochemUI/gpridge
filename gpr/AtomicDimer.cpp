@@ -28,6 +28,7 @@
 #include "Enums.h"
 #include "auxiliary/Distance.h"
 #include "dimer/Dimer.h"
+#include "linalg/RayleighRitz.h"
 #include "ml/GaussianProcessRegression.h"
 #include "potentials/PotentialWrapper.h"
 #include "structures/Structures.h"
@@ -1445,16 +1446,6 @@ AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     const Eigen::Index sub_dim = Q.cols();
     if (sub_dim <= 2) return full_subspace_solve();
 
-    // Rayleigh-Ritz on K_m = span(V) solves
-    // T y = lambda y, T = V^T (Q^T H Q) V, with residual
-    // r = A(Vy) - lambda(Vy). Residual expansion gives the Davidson
-    // minimum-eigenpair substrate without diagonal probing; each accepted
-    // basis vector costs one HS-SVD Hessian-vector product and leaves the
-    // posterior solve in the orthogonal Psi coordinates. The acceptance test
-    // uses the Davis-Kahan residual/gap eigenvector certificate, so the
-    // dimer receives the minimum mode rather than a rotation-tolerance
-    // surrogate (Davidson doi:10.1016/0021-9991(75)90065-0; LOBPCG
-    // doi:10.1137/S1064827500366124; Davis-Kahan doi:10.1137/0707001).
     auto apply_projected_hessian =
         [&](const Eigen::VectorXd& q_sub, Eigen::VectorXd& out_sub) -> bool {
         const Eigen::VectorXd q_cart = Q * q_sub;
@@ -1466,15 +1457,6 @@ AtomicDimer::estimateLowestModeAndCurvatureFromGP(
         return out_sub.allFinite();
     };
 
-    const Eigen::Index davidson_cap =
-        std::min<Eigen::Index>(sub_dim,
-                               std::max<Eigen::Index>(
-                                   8, 2 * static_cast<Eigen::Index>(
-                                          std::ceil(std::sqrt(
-                                              static_cast<double>(sub_dim))))));
-    const double orth_tol =
-        std::sqrt(std::numeric_limits<double>::epsilon()) *
-        std::sqrt(static_cast<double>(sub_dim));
     const double spectral_residual_floor =
         std::sqrt(std::numeric_limits<double>::epsilon());
     double eigenvector_angle_tol = spectral_residual_floor;
@@ -1499,20 +1481,6 @@ AtomicDimer::estimateLowestModeAndCurvatureFromGP(
             std::sin(std::min(mode_angle_budget, right_angle));
     }
 
-    std::vector<Eigen::VectorXd> V;
-    std::vector<Eigen::VectorXd> AV;
-    V.reserve(static_cast<std::size_t>(davidson_cap));
-    AV.reserve(static_cast<std::size_t>(davidson_cap));
-
-    auto append_basis = [&](Eigen::VectorXd q) -> bool {
-        if (q.size() != sub_dim || !q.allFinite()) return false;
-        for (const Eigen::VectorXd& v: V) q -= v.dot(q) * v;
-        const double norm = q.norm();
-        if (norm <= orth_tol) return false;
-        V.push_back(q / norm);
-        return true;
-    };
-
     auto projected_seed = [&](const gpr::Coord* seed) -> Eigen::VectorXd {
         if (seed == nullptr || seed->rows() != 1 || seed->cols() != dof ||
             !seed->allFinite())
@@ -1523,68 +1491,37 @@ AtomicDimer::estimateLowestModeAndCurvatureFromGP(
     };
 
     Eigen::VectorXd q0 = projected_seed(seed_orient);
-    if (!append_basis(q0)) {
+    if (q0.size() != sub_dim || !q0.allFinite() || q0.norm() == 0.0) {
         q0 = projected_seed(&orient_init);
         if (q0.size() != sub_dim) {
             q0 = Eigen::VectorXd::Zero(sub_dim);
             q0(0) = 1.0;
         }
-        if (!append_basis(q0)) return full_subspace_solve();
+        if (q0.size() != sub_dim || !q0.allFinite() || q0.norm() == 0.0)
+            return full_subspace_solve();
     }
 
-    std::pair<gpr::Coord, double> converged = empty_mode();
-    for (Eigen::Index iter = 0; iter < davidson_cap; ++iter) {
-        while (AV.size() < V.size()) {
-            Eigen::VectorXd Av;
-            if (!apply_projected_hessian(V[AV.size()], Av))
-                return empty_mode();
-            AV.push_back(std::move(Av));
-        }
+    Eigen::Index configured_subspace = 1;
+    if (max_iter_new_pairs.inner > 0)
+        configured_subspace +=
+            static_cast<Eigen::Index>(max_iter_new_pairs.inner);
+    if (max_iter_relax_rot.inner > 0)
+        configured_subspace +=
+            static_cast<Eigen::Index>(max_iter_relax_rot.inner);
 
-        const Eigen::Index k_dim = static_cast<Eigen::Index>(V.size());
-        Eigen::MatrixXd T = Eigen::MatrixXd::Zero(k_dim, k_dim);
-        for (Eigen::Index i = 0; i < k_dim; ++i) {
-            for (Eigen::Index j = 0; j <= i; ++j) {
-                const double value = V[static_cast<std::size_t>(i)].dot(
-                    AV[static_cast<std::size_t>(j)]);
-                T(i, j) = value;
-                T(j, i) = value;
-            }
-        }
-        Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(T);
-        if (es.info() != Eigen::Success) return full_subspace_solve();
-        const Eigen::VectorXd y = es.eigenvectors().col(0);
-        const double lambda = es.eigenvalues()(0);
-        Eigen::VectorXd mode_sub = Eigen::VectorXd::Zero(sub_dim);
-        Eigen::VectorXd A_mode = Eigen::VectorXd::Zero(sub_dim);
-        for (Eigen::Index i = 0; i < k_dim; ++i) {
-            const auto idx = static_cast<std::size_t>(i);
-            mode_sub += y(i) * V[idx];
-            A_mode += y(i) * AV[idx];
-        }
-        Eigen::VectorXd residual_vec = A_mode - lambda * mode_sub;
-        for (const Eigen::VectorXd& v: V)
-            residual_vec -= v.dot(residual_vec) * v;
-        const double residual = residual_vec.norm();
-        double residual_tol =
-            spectral_residual_floor * std::max(1.0, std::abs(lambda));
-        bool eigenvector_certified = residual <= residual_tol;
-        if (k_dim > 1) {
-            const double ritz_gap = es.eigenvalues()(1) - lambda;
-            if (std::isfinite(ritz_gap) && ritz_gap > 0.0)
-                residual_tol =
-                    std::max(residual_tol, eigenvector_angle_tol * ritz_gap);
-            eigenvector_certified = residual <= residual_tol;
-        }
-        if (eigenvector_certified) {
-            converged = {rowModeFromVector(Q * mode_sub), lambda};
-            break;
-        }
-        if (!append_basis(residual_vec)) return full_subspace_solve();
+    gpr::linalg::RayleighRitzOptions rr_options;
+    rr_options.max_subspace = std::min(sub_dim, configured_subspace);
+    rr_options.relative_residual_tolerance = spectral_residual_floor;
+    rr_options.eigenvector_angle_tolerance = eigenvector_angle_tol;
+    rr_options.allow_full_subspace_fallback = true;
+
+    const auto result = gpr::linalg::lowestEigenpairRayleighRitz(
+        sub_dim, apply_projected_hessian, q0, rr_options);
+    if (result.converged && result.eigenvector.size() == sub_dim &&
+        result.eigenvector.allFinite() && std::isfinite(result.eigenvalue)) {
+        gpr::Coord mode = rowModeFromVector(Q * result.eigenvector);
+        if (mode.size() == dof) return {mode, result.eigenvalue};
     }
-
-    if (converged.first.size() == dof && std::isfinite(converged.second))
-        return converged;
 
     return full_subspace_solve();
 }
