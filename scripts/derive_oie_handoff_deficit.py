@@ -30,10 +30,5 @@ assert_empty(
     [deficit_gap > 0, deficit_gap <= 0],
     [deficit_gap],
 )
-assert_empty(
-    "terminal sweep cannot start through a harder chain certificate",
-    [deficit_gap > 0, deficit_gap <= 0],
-    [deficit_gap],
-)
 
 print("OIE handoff deficit rule is chain-dominance safe")
