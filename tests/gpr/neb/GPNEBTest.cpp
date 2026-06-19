@@ -1551,6 +1551,27 @@ TEST(GPNEBTest, CiOnlyClimbMeritIsLimitedToMmfHandoffSnapshots)
         /*convergence_uses_ci_only=*/false));
 }
 
+TEST(GPNEBTest, BestClimbSnapshotRequiresSaddleEnergyCertificate)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/true, /*candidate_force=*/0.2,
+        /*best_climb_force=*/1.0, /*true_saddle_energy_certificate=*/true));
+
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/true, /*candidate_force=*/0.2,
+        /*best_climb_force=*/1.0, /*true_saddle_energy_certificate=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/false, /*candidate_force=*/0.2,
+        /*best_climb_force=*/1.0, /*true_saddle_energy_certificate=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/true, /*candidate_force=*/1.0,
+        /*best_climb_force=*/0.2, /*true_saddle_energy_certificate=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieBestClimbSnapshot(
+        /*ci_active=*/true,
+        /*candidate_force=*/std::numeric_limits<double>::infinity(),
+        /*best_climb_force=*/1.0, /*true_saddle_energy_certificate=*/true));
+}
+
 TEST(GPNEBTest, OieRefreshTracksHighestEnergyImage)
 {
     Eigen::VectorXd init(1), final_state(1);
