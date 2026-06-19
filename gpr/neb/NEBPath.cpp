@@ -296,6 +296,7 @@ void NEBPath::enableClimbingImage()
 
 int NEBPath::highestEnergyImageIndex() const
 {
+    if (numImages() <= 2) return -1;
     int best = 1;
     double best_e = images_[1].energy;
     for (int i = 2; i < numImages() - 1; ++i) {
