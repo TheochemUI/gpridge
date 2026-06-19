@@ -65,6 +65,24 @@ double sanitizePosteriorVariance(double variance)
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
 }
 
+double oieTerminalSweepReferenceForce(double pre_oracle_relaxed_force,
+                                      double post_oracle_force,
+                                      bool has_true_force_eval)
+{
+    return has_true_force_eval && std::isfinite(post_oracle_force)
+               ? post_oracle_force
+               : pre_oracle_relaxed_force;
+}
+
+bool oieCiPosteriorForceCertificate(bool ci_active, double current_ci_force,
+                                    double ci_variance, double conv_tol,
+                                    double variance_threshold)
+{
+    return ci_active && std::isfinite(conv_tol) && conv_tol >= 0.0 &&
+           std::isfinite(current_ci_force) && current_ci_force < conv_tol &&
+           posteriorVarianceConverged(ci_variance, variance_threshold);
+}
+
 double imspeRelativeGain(double selected_score, double chain_trace)
 {
     if (!(selected_score >= 0.0) || !std::isfinite(selected_score)) {
@@ -3725,20 +3743,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // The terminal sweep still confirms the saddle on the true PES,
                 // so force-precision termination is unchanged.
                 const double ci_var =
-                    (ci_candidate_idx > 0 &&
-                     ci_candidate_idx < static_cast<int>(per_image_var.size()))
-                        ? std::max(0.0, per_image_var[ci_candidate_idx])
+                    (conv_ci_idx > 0 &&
+                     conv_ci_idx < static_cast<int>(per_image_var.size()))
+                        ? std::max(0.0, per_image_var[conv_ci_idx])
                         : std::numeric_limits<double>::infinity();
                 const bool ci_force_confident =
-                    ci_active &&
-                    std::isfinite(ci_candidate_gp_force) &&
-                    ci_candidate_gp_force < config.conv_tol &&
-                    detail::posteriorVarianceConverged(ci_var,
-                                                       uncertainty_threshold);
+                    detail::oieCiPosteriorForceCertificate(
+                        ci_active, ci_force_now, ci_var, config.conv_tol,
+                        uncertainty_threshold);
+                const double terminal_reference_force =
+                    detail::oieTerminalSweepReferenceForce(
+                        relaxed_gp_force, max_oracle_force,
+                        has_true_force_eval);
                 frozen_sweep = detail::shouldStartTerminalSweep(
-                    relaxed_gp_force, max_chain_var, uncertainty_threshold,
-                    has_true_force_eval, max_true_force_eval, config.conv_tol,
-                    ci_force_confident);
+                    terminal_reference_force, max_chain_var,
+                    uncertainty_threshold, has_true_force_eval,
+                    max_true_force_eval, config.conv_tol, ci_force_confident);
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the
