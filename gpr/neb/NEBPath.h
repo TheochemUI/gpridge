@@ -129,7 +129,7 @@ public:
     void enableClimbingImage();
 
     /**
-     * @brief Get the highest energy image (saddle point estimate).
+     * @brief Get the highest energy interior image, or -1 when none exists.
      */
     int highestEnergyImageIndex() const;
 
