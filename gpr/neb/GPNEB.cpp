@@ -324,6 +324,42 @@ double oieSaddleNeighborhoodCertificateDeficit(
     return deficit;
 }
 
+bool shouldExpandOciHandoffStencil(bool ci_active,
+                                   bool saddle_handoff_needs_ci_oracle,
+                                   double local_certificate_deficit)
+{
+    return ci_active && saddle_handoff_needs_ci_oracle &&
+           std::isfinite(local_certificate_deficit) &&
+           local_certificate_deficit > 1.0;
+}
+
+std::vector<int> selectOciHandoffStencilOracleTargets(
+    int ci_idx, int n_images, const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current)
+{
+    std::vector<int> targets;
+    if (ci_idx <= 0 || ci_idx >= n_images - 1) return targets;
+    auto has_true_current_data = [&](int idx) {
+        const bool evaluated =
+            idx >= 0 && idx < static_cast<int>(image_evaluated.size()) &&
+            image_evaluated[idx] != 0;
+        const bool observed =
+            idx >= 0 &&
+            idx < static_cast<int>(image_observed_current.size()) &&
+            image_observed_current[idx] != 0;
+        return evaluated || observed;
+    };
+    auto add_if_missing = [&](int idx) {
+        if (idx <= 0 || idx >= n_images - 1) return;
+        if (has_true_current_data(idx)) return;
+        targets.push_back(idx);
+    };
+    add_if_missing(ci_idx);
+    add_if_missing(ci_idx - 1);
+    add_if_missing(ci_idx + 1);
+    return targets;
+}
+
 bool shouldOieCurrentPriorityPreemptRejectedProposal(
     bool use_three_phase_picker, bool ci_active,
     bool saddle_handoff_needs_ci_oracle)
@@ -3369,46 +3405,46 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return config.outer_iter_hook != nullptr;
             }();
+            const double ci_certificate_deficit =
+                detail::oieSaddleCertificateDeficit(
+                    ci_candidate_idx, path, per_image_var, config.conv_tol,
+                    uncertainty_threshold);
+            const double current_chain_certificate_deficit = [&]() -> double {
+                if (saddle_handoff_needs_ci_oracle) {
+                    return detail::oieSaddleNeighborhoodCertificateDeficit(
+                        ci_idx, path, per_image_var, config.conv_tol,
+                        uncertainty_threshold);
+                }
+                double deficit = 0.0;
+                if (!(config.conv_tol > 0.0) ||
+                    !std::isfinite(config.conv_tol)) {
+                    if (uncertainty_threshold > 0.0) {
+                        deficit = std::max(
+                            deficit, max_chain_var / uncertainty_threshold);
+                    }
+                    return deficit;
+                }
+                if (!config.climbing_image_converged_only) {
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        if (ci_active && i == ci_idx) continue;
+                        const double force = path.nebForce(i).norm();
+                        if (std::isfinite(force) && force >= 0.0) {
+                            deficit =
+                                std::max(deficit, force / config.conv_tol);
+                        }
+                    }
+                }
+                if (uncertainty_threshold > 0.0) {
+                    deficit = std::max(deficit,
+                                       max_chain_var / uncertainty_threshold);
+                }
+                return deficit;
+            }();
             const int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
-                    ci_candidate_idx,
-                    detail::oieSaddleCertificateDeficit(
-                        ci_candidate_idx, path, per_image_var,
-                        config.conv_tol, uncertainty_threshold),
-                    [&]() -> double {
-                        if (saddle_handoff_needs_ci_oracle) {
-                            return detail::oieSaddleNeighborhoodCertificateDeficit(
-                                ci_idx, path, per_image_var, config.conv_tol,
-                                uncertainty_threshold);
-                        }
-                        double deficit = 0.0;
-                        if (!(config.conv_tol > 0.0) ||
-                            !std::isfinite(config.conv_tol)) {
-                            if (uncertainty_threshold > 0.0) {
-                                deficit = std::max(
-                                    deficit,
-                                    max_chain_var / uncertainty_threshold);
-                            }
-                            return deficit;
-                        }
-                        if (!config.climbing_image_converged_only) {
-                            for (int i = 1; i < path.numImages() - 1; ++i) {
-                                if (ci_active && i == ci_idx) continue;
-                                const double force = path.nebForce(i).norm();
-                                if (std::isfinite(force) && force >= 0.0) {
-                                    deficit = std::max(
-                                        deficit, force / config.conv_tol);
-                                }
-                            }
-                        }
-                        if (uncertainty_threshold > 0.0) {
-                            deficit = std::max(
-                                deficit,
-                                max_chain_var / uncertainty_threshold);
-                        }
-                        return deficit;
-                    }(),
+                    ci_candidate_idx, ci_certificate_deficit,
+                    current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle);
             bool local_oracle_target_from_rejected_arm = false;
             const int local_worst_idx = detail::selectOieOracleTarget(
@@ -3462,13 +3498,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << std::endl;
                 }
             }
-            // OIE: one image may be evaluated per outer iter (no triplet at
-            // the eval stage; the triplet shape lives in the
-            // acquisition function above, where we pick the image
-            // whose neighborhood has the highest summed variance).
-            // The energy-weighted variable-spring chain propagates
-            // the new oracle data to neighbours over subsequent
-            // inner relaxations.
+            // Canonical OIE pays one oracle image per outer iteration. OCI
+            // handoff additionally fills the missing current true rows in the
+            // CI force stencil because the dimer consumes that local NEB
+            // force certificate directly.
             // The proposal position is sampled only when the
             // rejected-proposal arm itself made the selection. A
             // certification arm (saddle-handoff preempt, current-chain
@@ -3478,39 +3511,93 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // certificates, and a proposal-position row cannot mark the
             // image evaluated.
             bool oracle_updates_current_path = false;
+            bool current_ci_oracle_updates_path = false;
+            double current_ci_oracle_force =
+                std::numeric_limits<double>::infinity();
+            std::vector<int> oracle_indices;
+            std::vector<Eigen::VectorXd> oracle_positions_batch;
+            std::vector<char> oracle_rejected_position;
+            auto appendOracleTarget = [&](int image_idx,
+                                          const Eigen::VectorXd& positions,
+                                          bool rejected_position) {
+                if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
+                    return;
+                }
+                for (const auto& existing: oracle_positions_batch) {
+                    if (detail::positionsCoincide(existing, positions)) {
+                        return;
+                    }
+                }
+                oracle_indices.push_back(image_idx);
+                oracle_positions_batch.push_back(positions);
+                oracle_rejected_position.push_back(rejected_position ? 1 : 0);
+            };
             if (oracle_performed) {
-                const Eigen::VectorXd& oracle_positions =
-                    oracle_consensus.positions;
-                if (!oracle_uses_rejected_proposal) {
-                    path.image(worst_idx).positions = oracle_positions;
+                appendOracleTarget(worst_idx, oracle_consensus.positions,
+                                   oracle_uses_rejected_proposal);
+            }
+            if (detail::shouldExpandOciHandoffStencil(
+                    ci_active, saddle_handoff_needs_ci_oracle,
+                    current_chain_certificate_deficit)) {
+                const auto stencil_targets =
+                    detail::selectOciHandoffStencilOracleTargets(
+                        ci_idx, path.numImages(), image_evaluated,
+                        image_observed_current);
+                for (const int stencil_idx: stencil_targets) {
+                    appendOracleTarget(stencil_idx,
+                                       path.image(stencil_idx).positions,
+                                       /*rejected_position=*/false);
                 }
-                oracle_updates_current_path =
-                    detail::positionsCoincide(oracle_positions,
-                                              path.image(worst_idx).positions);
-                const auto oracle_result =
-                    parallelEvaluate({oracle_positions}, oracle).front();
-                const double e_oracle = oracle_result.energy;
-                const Eigen::VectorXd g_oracle = oracle_result.gradient;
-                result.oracle_calls++;
-                result.oracle_calls_outer++;
-                if (oracle_updates_current_path) {
-                    path.image(worst_idx).energy = e_oracle;
-                    path.image(worst_idx).gradient = g_oracle;
-                    path.image(worst_idx).evaluated = true;
-                }
-                // Per-image dual-update: the session overload writes to
-                // both the global ~training_obs~ and to image
-                // ~worst_idx~'s local set, so the per-image GP at
-                // ~worst_idx~ accumulates evidence of its own
-                // neighbourhood across outer iters. Without a session
-                // there is no per-image storage; fall back to a
-                // global-only append.
-                if (session) {
-                    session->appendObservation(worst_idx, oracle_positions,
-                                               e_oracle, g_oracle);
-                } else {
-                    appendObservation(training_obs, oracle_positions,
-                                      e_oracle, g_oracle);
+            }
+            if (!oracle_positions_batch.empty()) {
+                const auto oracle_results =
+                    parallelEvaluate(oracle_positions_batch, oracle);
+                result.oracle_calls +=
+                    static_cast<int>(oracle_positions_batch.size());
+                result.oracle_calls_outer +=
+                    static_cast<int>(oracle_positions_batch.size());
+                for (std::size_t k = 0; k < oracle_positions_batch.size();
+                     ++k) {
+                    const int image_idx = oracle_indices[k];
+                    const Eigen::VectorXd& oracle_positions =
+                        oracle_positions_batch[k];
+                    const bool rejected_position =
+                        oracle_rejected_position[k] != 0;
+                    if (!rejected_position) {
+                        path.image(image_idx).positions = oracle_positions;
+                    }
+                    const bool updates_current_path =
+                        !rejected_position &&
+                        detail::positionsCoincide(
+                            oracle_positions, path.image(image_idx).positions);
+                    if (k == 0) {
+                        oracle_updates_current_path = updates_current_path;
+                    }
+                    const double e_oracle = oracle_results[k].energy;
+                    const Eigen::VectorXd& g_oracle =
+                        oracle_results[k].gradient;
+                    if (updates_current_path) {
+                        path.image(image_idx).energy = e_oracle;
+                        path.image(image_idx).gradient = g_oracle;
+                        path.image(image_idx).evaluated = true;
+                        if (image_idx == ci_idx) {
+                            current_ci_oracle_updates_path = true;
+                        }
+                    }
+                    // Per-image dual-update: the session overload writes to
+                    // both the global ~training_obs~ and to image
+                    // ~image_idx~'s local set, so the per-image GP at
+                    // ~image_idx~ accumulates evidence of its own
+                    // neighbourhood across outer iters. Without a session
+                    // there is no per-image storage; fall back to a
+                    // global-only append.
+                    if (session) {
+                        session->appendObservation(image_idx, oracle_positions,
+                                                   e_oracle, g_oracle);
+                    } else {
+                        appendObservation(training_obs, oracle_positions,
+                                          e_oracle, g_oracle);
+                    }
                 }
             }
 
@@ -3525,7 +3612,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // the GP fit. NEB-local policy; AtomicDimer removed its
             // pruning (it discarded fresh oracle corrections on
             // high-force landscapes).
-            if (oracle_performed) {
+            if (!oracle_positions_batch.empty()) {
                 pruneTrainingObservations(training_obs, config,
                                           start_prune_at_state,
                                           prune_threshold_state);
@@ -3542,11 +3629,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const bool reinit_hyperparams =
                 (outer < config.num_bigiter_initparam);
             const bool fixed_theta_refresh =
+                oracle_positions_batch.size() == 1 &&
                 detail::shouldUseFixedThetaRefreshFromImspe(
                     config, config.acquisition, selected_imspe_score,
                     imspe_chain_trace, reinit_hyperparams, frozen_sweep,
                     oracle_uses_rejected_proposal, oracle_updates_current_path);
-            if (oracle_performed) {
+            if (!oracle_positions_batch.empty()) {
                 if (fixed_theta_refresh) {
                     if (session) {
                         session->refreshCovarianceCache();
@@ -3605,6 +3693,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_updates_current_path
                     ? path.nebForce(worst_idx).norm()
                     : std::numeric_limits<double>::infinity();
+            if (current_ci_oracle_updates_path &&
+                ci_idx > 0 && ci_idx < n_imgs - 1) {
+                current_ci_oracle_force = path.nebForce(ci_idx).norm();
+            }
             if (std::isfinite(oracle_target_force) &&
                 oracle_target_force > 0.0) {
                 smallest_oracle_force =
@@ -3634,8 +3726,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             const double current_ci_merit_force =
                 detail::oieClimbMeritForce(
-                    ci_active, oracle_updates_current_path, worst_idx, ci_idx,
-                    oracle_target_force, max_oracle_force,
+                    ci_active,
+                    current_ci_oracle_updates_path
+                        ? true
+                        : oracle_updates_current_path,
+                    current_ci_oracle_updates_path ? ci_idx : worst_idx,
+                    ci_idx,
+                    current_ci_oracle_updates_path ? current_ci_oracle_force
+                                                   : oracle_target_force,
+                    max_oracle_force,
                     max_oracle_force_idx,
                     detail::shouldUseCiOnlyClimbMerit(
                         /*mmf_handoff_snapshot=*/false,
@@ -3691,16 +3790,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // oracle force stays above conv_tol -- the surrogate is
             // confidently wrong at the CI. Consumed by the dimer hook.
             const bool ci_gp_min_trap =
-                oracle_updates_current_path &&
+                (current_ci_oracle_updates_path ||
+                 oracle_updates_current_path) &&
                 detail::shouldFlagGpMinTrap(ci_candidate_gp_force,
-                                            oracle_target_force,
+                                            current_ci_oracle_updates_path
+                                                ? current_ci_oracle_force
+                                                : oracle_target_force,
                                             config.conv_tol,
                                             config.inner_conv_tol,
                                             inner_exit);
             if (detail::shouldInvalidateOieClimbRestartSnapshot(
-                    ci_active, oracle_updates_current_path, worst_idx,
+                    ci_active,
+                    current_ci_oracle_updates_path
+                        ? true
+                        : oracle_updates_current_path,
+                    current_ci_oracle_updates_path ? ci_idx : worst_idx,
                     ci_candidate_idx, ci_candidate_gp_force,
-                    oracle_target_force, config.conv_tol,
+                    current_ci_oracle_updates_path ? current_ci_oracle_force
+                                                   : oracle_target_force,
+                    config.conv_tol,
                     config.inner_conv_tol, inner_exit)) {
                 have_latest_climb_positions = false;
             }
