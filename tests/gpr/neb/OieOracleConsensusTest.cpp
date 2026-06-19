@@ -94,3 +94,27 @@ TEST(OieOracleConsensusTest, BroadcastsRootNoOracleDecision)
     EXPECT_FALSE(consensus.from_rejected);
     EXPECT_EQ(consensus.positions.size(), 0);
 }
+
+TEST(OieOracleConsensusTest, BroadcastsRootBandVector)
+{
+    initializeMpiIfAvailable();
+    if (mpiSize() < 2) GTEST_SKIP() << "requires more than one MPI rank";
+
+    const int rank = mpiRank();
+    Eigen::VectorXd local_positions(5);
+    if (rank == 0) {
+        local_positions << -0.5, -0.25, 0.0, 0.25, 0.5;
+    } else {
+        local_positions.setConstant(static_cast<double>(rank));
+    }
+
+    const auto consensus =
+        gpr::neb::detail::broadcastRootVector(local_positions);
+
+    ASSERT_EQ(consensus.size(), 5);
+    EXPECT_DOUBLE_EQ(consensus(0), -0.5);
+    EXPECT_DOUBLE_EQ(consensus(1), -0.25);
+    EXPECT_DOUBLE_EQ(consensus(2), 0.0);
+    EXPECT_DOUBLE_EQ(consensus(3), 0.25);
+    EXPECT_DOUBLE_EQ(consensus(4), 0.5);
+}
