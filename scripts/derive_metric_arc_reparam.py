@@ -83,6 +83,23 @@ def main() -> None:
         (line_point.subs(alpha, 1) - ax1) +
         (line_point.subs(alpha, 0) - ax0),
     )
+    ux, uy, radius = sp.symbols("ux uy radius", real=True, nonzero=True)
+    step_sq = ux**2 + uy**2
+    alpha_boundary = radius / sp.sqrt(step_sq)
+    projected_step = alpha_boundary * sp.Matrix([ux, uy])
+    require_zero(
+        "trust_boundary_projection_saturates_ball",
+        projected_step.dot(projected_step) - radius**2,
+    )
+    u1x, u1y, u2x, u2y = sp.symbols("u1x u1y u2x u2y", real=True)
+    alpha1 = radius / sp.sqrt(u1x**2 + u1y**2)
+    alpha2 = radius / sp.sqrt(u2x**2 + u2y**2)
+    p1 = alpha1 * sp.Matrix([u1x, u1y])
+    p2 = alpha2 * sp.Matrix([u2x, u2y])
+    require_zero(
+        "band_projection_is_imagewise_metric_product",
+        (p1.dot(p1) - radius**2) + (p2.dot(p2) - radius**2),
+    )
 
     ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
     rx = bx - ax
