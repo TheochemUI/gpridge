@@ -53,6 +53,22 @@ def main() -> None:
         mass_weighted_delta_squared - diagonal_mass_metric_delta_squared,
     )
 
+    ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
+    rx = bx - ax
+    ry = by - ay
+    rz = bz - az
+    r = sp.sqrt(rx**2 + ry**2 + rz**2)
+    q = 1 / r
+    for name, coord, expected in [
+        ("inverse_distance_grad_ax", ax, rx / r**3),
+        ("inverse_distance_grad_ay", ay, ry / r**3),
+        ("inverse_distance_grad_az", az, rz / r**3),
+        ("inverse_distance_grad_bx", bx, -rx / r**3),
+        ("inverse_distance_grad_by", by, -ry / r**3),
+        ("inverse_distance_grad_bz", bz, -rz / r**3),
+    ]:
+        require_zero(name, sp.diff(q, coord) - expected)
+
     print("ALL_CHECKS_PASS")
 
 
