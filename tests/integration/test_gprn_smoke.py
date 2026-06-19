@@ -12,6 +12,7 @@ build that omitted -Dwith_tests=true or pre Stream A merge).
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import textwrap
@@ -177,6 +178,16 @@ def _assert_clean_exit(proc: subprocess.CompletedProcess, out_h5: Path) -> None:
         assert out_h5.exists() and out_h5.stat().st_size > 0
 
 
+def _oracle_call_breakdown(stdout: str) -> tuple[int, int, int, int]:
+    match = re.search(
+        r"Oracle calls \(to convergence\): (\d+)"
+        r"\s+\(endpoints=(\d+), initial=(\d+), outer=(\d+),",
+        stdout,
+    )
+    assert match is not None, stdout
+    return tuple(int(value) for value in match.groups())
+
+
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
 def test_gprn_lj_chain_smoke_standard(tmp_path: Path) -> None:
     """Legacy Standard-mode smoke: oracle-eval every image every iter.
@@ -227,6 +238,41 @@ def test_gprn_cuh2_standard_geodesic_sidpp_with_fixed_surface(
     proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True,
                           timeout=120, env=_gprn_env())
     _assert_clean_exit(proc, out_h5)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_gp_oie_default_does_not_seed_full_chain(tmp_path: Path) -> None:
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        [
+            "--nebmode", "gp_oie",
+            "--uncertainty-mode", "map",
+            "--max-iterations", "0",
+        ],
+        timeout=120,
+    )
+    _assert_clean_exit(proc, out_h5)
+
+    total, endpoints, initial, outer = _oracle_call_breakdown(proc.stdout)
+    assert (total, endpoints, initial, outer) == (2, 2, 0, 0)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_gp_oie_can_seed_full_chain_explicitly(tmp_path: Path) -> None:
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        [
+            "--nebmode", "gp_oie",
+            "--uncertainty-mode", "map",
+            "--max-iterations", "0",
+            "--seed-full-chain", "true",
+        ],
+        timeout=120,
+    )
+    _assert_clean_exit(proc, out_h5)
+
+    total, endpoints, initial, outer = _oracle_call_breakdown(proc.stdout)
+    assert (total, endpoints, initial, outer) == (7, 2, 5, 0)
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")

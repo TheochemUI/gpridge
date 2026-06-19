@@ -182,7 +182,7 @@ struct CliArgs {
     gpr::neb::AcquisitionType acquisition =
         gpr::neb::AcquisitionType::IMSPE;   // --acquisition
     bool use_three_phase_picker = true;     // --no-three-phase-picker
-    bool seed_full_chain = true;            // --seed-full-chain
+    bool seed_full_chain = false;           // --seed-full-chain
     int evals_per_iter = 1;                 // --oie-evals
     unsigned int seed = 42;                 // --seed
     const char* output = "gpr_neb_out.h5";  // --output
