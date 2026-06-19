@@ -20,6 +20,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <stdexcept>
 #include <utility>
 
 #include "../auxiliary/Distance.h"
@@ -1887,6 +1888,24 @@ double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
     return std::min(adaptive, physical_limit);
 }
 
+void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config)
+{
+    if (config.sidpp_geodesic && config.n_atoms > 1 &&
+        path.image(0).positions.size() ==
+            static_cast<Eigen::Index>(3 * config.n_atoms)) {
+        try {
+            const auto factors =
+                path.inverseDistanceSegmentMetricFactors(config.n_atoms);
+            (void)path.reparametrizeByMetricArcLength(factors);
+            return;
+        } catch (const std::invalid_argument&) {
+            // Degenerate inverse-distance coordinates do not define a
+            // pullback metric. Cartesian arc length remains well-defined.
+        }
+    }
+    (void)path.reparametrizeByArcLength();
+}
+
 }  // namespace
 
 GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
@@ -2379,7 +2398,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                   outer % config.reparam_period == 0) ||
                  (config.reparam_tol > 0.0 &&
                   path.maxSpacingDeviation() > config.reparam_tol))) {
-                (void)path.reparametrizeByArcLength();
+                reparametrizeBandForConfig(path, config);
             }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();

@@ -371,6 +371,57 @@ double NEBPath::reparametrizeByMetricArcLength(
     return reparametrizeFromCumulativeArc(s);
 }
 
+std::vector<Eigen::MatrixXd>
+NEBPath::inverseDistanceSegmentMetricFactors(const int n_atoms) const
+{
+    const int N = numImages();
+    if (N < 2) return {};
+    if (n_atoms < 2) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance metric requires at least two atoms");
+    }
+    const Eigen::Index dof = images_[0].positions.size();
+    if (dof != static_cast<Eigen::Index>(3 * n_atoms)) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance metric atom count does not match coordinates");
+    }
+    const Eigen::Index n_pairs =
+        static_cast<Eigen::Index>(n_atoms * (n_atoms - 1) / 2);
+    std::vector<Eigen::MatrixXd> factors(static_cast<std::size_t>(N - 1));
+
+    for (int seg = 0; seg < N - 1; ++seg) {
+        const Eigen::VectorXd midpoint =
+            0.5 * (images_[seg].positions + images_[seg + 1].positions);
+        if (midpoint.size() != dof || !midpoint.allFinite()) {
+            throw std::invalid_argument(
+                "NEBPath inverse-distance metric received invalid coordinates");
+        }
+
+        Eigen::MatrixXd B = Eigen::MatrixXd::Zero(n_pairs, dof);
+        Eigen::Index row = 0;
+        for (int a = 0; a < n_atoms; ++a) {
+            const Eigen::Vector3d Ra = midpoint.segment<3>(3 * a);
+            for (int b = a + 1; b < n_atoms; ++b) {
+                const Eigen::Vector3d Rb = midpoint.segment<3>(3 * b);
+                const Eigen::Vector3d d = Rb - Ra;
+                const double r2 = d.squaredNorm();
+                if (r2 <= std::numeric_limits<double>::min()) {
+                    throw std::invalid_argument(
+                        "NEBPath inverse-distance metric has a degenerate atom pair");
+                }
+                const double inv_r3 = 1.0 / (r2 * std::sqrt(r2));
+                const Eigen::Vector3d grad_a = inv_r3 * d;
+                B.block<1, 3>(row, 3 * a) = grad_a.transpose();
+                B.block<1, 3>(row, 3 * b) = -grad_a.transpose();
+                ++row;
+            }
+        }
+        factors[static_cast<std::size_t>(seg)] = std::move(B);
+    }
+
+    return factors;
+}
+
 double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
 {
     const int N = numImages();

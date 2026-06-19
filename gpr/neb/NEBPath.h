@@ -244,6 +244,18 @@ public:
         const std::vector<Eigen::MatrixXd>& segment_metric_factors);
 
     /**
+     * @brief Build segment metric factors for inverse-distance coordinates.
+     *
+     * For each segment, evaluates the Jacobian of q_ab = 1 / r_ab at
+     * the segment midpoint for every atom pair a < b. Passing the
+     * returned factors into reparametrizeByMetricArcLength() spaces
+     * the band uniformly in the local inverse-distance coordinate
+     * metric used by geodesic IDPP.
+     */
+    std::vector<Eigen::MatrixXd>
+    inverseDistanceSegmentMetricFactors(int n_atoms) const;
+
+    /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.
      *
      * The GP-OIE outer loop sets this each iteration to
