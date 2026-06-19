@@ -475,6 +475,20 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, double band_force,
     double f0);
 
+struct OieOracleCertificateTarget {
+    int image_index = -1;
+    double deficit = 0.0;
+};
+
+[[nodiscard]] OieOracleCertificateTarget
+selectCurrentChainPriorityTargetForOieOracle(
+    bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
+    int ci_candidate_idx, double ci_certificate_deficit,
+    int non_ci_force_idx, double non_ci_force_certificate_deficit,
+    int variance_idx, double variance_certificate_deficit,
+    bool saddle_handoff_needs_ci_oracle = false,
+    bool convergence_uses_ci_only = false);
+
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx, double ci_certificate_deficit,
@@ -647,6 +661,7 @@ class GlobalLBFGSObjective;
 
 struct ProposalAcquisitionTarget {
     int image_index = -1;
+    double deficit = 0.0;
     Eigen::VectorXd positions;
 
     [[nodiscard]] explicit operator bool() const
@@ -664,7 +679,8 @@ struct ProposalAcquisitionTarget {
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
     bool current_priority_preempts_rejected = false,
-    bool* selected_by_rejected_proposal = nullptr);
+    bool* selected_by_rejected_proposal = nullptr,
+    double current_chain_priority_deficit = 0.0);
 
 [[nodiscard]] int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
@@ -676,7 +692,8 @@ struct ProposalAcquisitionTarget {
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
     bool current_priority_preempts_rejected = false,
-    bool* selected_by_rejected_proposal = nullptr);
+    bool* selected_by_rejected_proposal = nullptr,
+    double current_chain_priority_deficit = 0.0);
 
 [[nodiscard]] ProposalAcquisitionTarget
 selectRejectedProposalAcquisitionTarget(

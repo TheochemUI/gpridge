@@ -2034,6 +2034,77 @@ TEST(GPNEBTest,
 }
 
 TEST(GPNEBTest,
+     OieOracleTargetServesBindingCurrentCertificateBeforeWeakerRejectedProposal)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    rejected.image_index = 1;
+    rejected.positions = Eigen::VectorXd::Ones(2);
+    rejected.deficit = 2.0;
+
+    bool from_rejected_arm = true;
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
+                  /*max_var_idx=*/3,
+                  /*current_chain_priority_idx=*/2,
+                  /*current_priority_preempts_rejected=*/false,
+                  &from_rejected_arm,
+                  /*current_chain_priority_deficit=*/4.0),
+              2);
+    EXPECT_FALSE(from_rejected_arm);
+}
+
+TEST(GPNEBTest,
+     OieOracleTargetServesStrongerRejectedProposalBeforeCurrentCertificate)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    gpr::neb::detail::ProposalAcquisitionTarget rejected;
+    rejected.image_index = 1;
+    rejected.positions = Eigen::VectorXd::Ones(2);
+    rejected.deficit = 6.0;
+
+    bool from_rejected_arm = false;
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/true,
+                  /*max_var_idx=*/3,
+                  /*current_chain_priority_idx=*/2,
+                  /*current_priority_preempts_rejected=*/false,
+                  &from_rejected_arm,
+                  /*current_chain_priority_deficit=*/4.0),
+              1);
+    EXPECT_TRUE(from_rejected_arm);
+}
+
+TEST(GPNEBTest, OieCurrentPriorityCanSelectBindingNonCiForce)
+{
+    const auto target =
+        gpr::neb::detail::selectCurrentChainPriorityTargetForOieOracle(
+            /*ci_active=*/true, /*ci_idx=*/2,
+            /*ci_activation_needs_oracle=*/false,
+            /*ci_candidate_idx=*/2,
+            /*ci_certificate_deficit=*/2.0,
+            /*non_ci_force_idx=*/3,
+            /*non_ci_force_certificate_deficit=*/5.0,
+            /*variance_idx=*/1,
+            /*variance_certificate_deficit=*/3.0,
+            /*saddle_handoff_needs_ci_oracle=*/false,
+            /*convergence_uses_ci_only=*/false);
+
+    EXPECT_EQ(target.image_index, 3);
+    EXPECT_DOUBLE_EQ(target.deficit, 5.0);
+}
+
+TEST(GPNEBTest,
      OieOracleTargetServesRejectedProposalBeforeCurrentClimbingImage)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};

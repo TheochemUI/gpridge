@@ -198,16 +198,45 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
     return false;
 }
 
-int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
-                                           bool ci_activation_needs_oracle,
-                                           int ci_candidate_idx,
-                                           double ci_certificate_deficit,
-                                           double non_ci_force_deficit,
-                                           double variance_certificate_deficit,
-                                           bool saddle_handoff_needs_ci_oracle,
-                                           bool convergence_uses_ci_only)
+namespace {
+
+[[nodiscard]] double certificateDeficit(double value)
 {
-    if (ci_activation_needs_oracle) return ci_candidate_idx;
+    return (std::isfinite(value) && value > 0.0) ? value : 0.0;
+}
+
+void considerCertificateTarget(OieOracleCertificateTarget& best, int idx,
+                               double deficit)
+{
+    const double d = certificateDeficit(deficit);
+    if (idx <= 0) return;
+    if (d > best.deficit) {
+        best.image_index = idx;
+        best.deficit = d;
+    }
+}
+
+[[nodiscard]] bool certificateIsActive(double deficit)
+{
+    constexpr double normalized_certificate_boundary = 1.0;
+    return certificateDeficit(deficit) > normalized_certificate_boundary;
+}
+
+}  // namespace
+
+OieOracleCertificateTarget selectCurrentChainPriorityTargetForOieOracle(
+    bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
+    int ci_candidate_idx, double ci_certificate_deficit,
+    int non_ci_force_idx, double non_ci_force_deficit, int variance_idx,
+    double variance_certificate_deficit, bool saddle_handoff_needs_ci_oracle,
+    bool convergence_uses_ci_only)
+{
+    OieOracleCertificateTarget target;
+    if (ci_activation_needs_oracle) {
+        target.image_index = ci_candidate_idx;
+        target.deficit = std::numeric_limits<double>::infinity();
+        return target;
+    }
     // Serve the binding constraint. Termination requires BOTH the
     // climbing-image certificate (force and variance at the saddle
     // estimate) and the chain-variance certificate; each deficit is the
@@ -220,7 +249,7 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     // confirmation whenever the trust certificate dominates the inner
     // exits. Comparing deficits serves whichever certificate is
     // binding, with no schedule and no starvation in either regime.
-    if (!ci_active) return -1;
+    if (!ci_active) return target;
     // The saddle handoff feeds the climbing image itself (the marker) to
     // the dimer, so it oracles the marker. Every other CI-progress branch
     // oracles the candidate -- the GP-predicted saddle image -- because
@@ -230,27 +259,57 @@ int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
     // marker can sit in a lower-energy evaluated image while the true peak
     // stays confidently predicted but unconfirmed; oracling the candidate
     // closes that gap, where re-oracling the marker would not.
+    if (saddle_handoff_needs_ci_oracle) {
+        target.image_index = ci_idx;
+        target.deficit = certificateDeficit(ci_certificate_deficit);
+        return target;
+    }
+    considerCertificateTarget(target, ci_candidate_idx,
+                              ci_certificate_deficit);
+    if (!convergence_uses_ci_only) {
+        considerCertificateTarget(target, non_ci_force_idx,
+                                  non_ci_force_deficit);
+    }
+    considerCertificateTarget(target, variance_idx,
+                              variance_certificate_deficit);
+
+    if (certificateIsActive(target.deficit)) return target;
+    if (ci_candidate_idx > 0) {
+        target.image_index = ci_candidate_idx;
+    }
+    return target;
+}
+
+int selectCurrentChainPriorityForOieOracle(bool ci_active, int ci_idx,
+                                           bool ci_activation_needs_oracle,
+                                           int ci_candidate_idx,
+                                           double ci_certificate_deficit,
+                                           double non_ci_force_deficit,
+                                           double variance_certificate_deficit,
+                                           bool saddle_handoff_needs_ci_oracle,
+                                           bool convergence_uses_ci_only)
+{
+    if (ci_activation_needs_oracle) return ci_candidate_idx;
+    if (!ci_active) return -1;
     if (saddle_handoff_needs_ci_oracle) return ci_idx;
-    const bool ci_unmet = std::isfinite(ci_certificate_deficit) &&
-                          ci_certificate_deficit > 1.0;
+    const bool ci_unmet = certificateIsActive(ci_certificate_deficit);
     double chain_certificate_deficit = 0.0;
-    if (!convergence_uses_ci_only &&
-        std::isfinite(non_ci_force_deficit)) {
+    if (!convergence_uses_ci_only) {
         chain_certificate_deficit =
-            std::max(chain_certificate_deficit, non_ci_force_deficit);
+            std::max(chain_certificate_deficit,
+                     certificateDeficit(non_ci_force_deficit));
     }
-    if (std::isfinite(variance_certificate_deficit)) {
-        chain_certificate_deficit =
-            std::max(chain_certificate_deficit, variance_certificate_deficit);
-    }
-    const bool chain_unmet = chain_certificate_deficit > 1.0;
-    if (saddle_handoff_needs_ci_oracle && ci_unmet) return ci_idx;
+    chain_certificate_deficit =
+        std::max(chain_certificate_deficit,
+                 certificateDeficit(variance_certificate_deficit));
+    const bool chain_unmet = certificateIsActive(chain_certificate_deficit);
     if (ci_unmet &&
         (!chain_unmet ||
-         ci_certificate_deficit >= chain_certificate_deficit)) {
+         certificateDeficit(ci_certificate_deficit) >=
+             chain_certificate_deficit)) {
         return ci_candidate_idx;
     }
-    if (!ci_unmet && !chain_unmet) return ci_candidate_idx;  // confirmation
+    if (!ci_unmet && !chain_unmet) return ci_candidate_idx;
     return -1;
 }
 
@@ -970,6 +1029,9 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     Eigen::VectorXd current_positions = unobservedProposalAt(current_idx);
     if (current_positions.size() > 0) {
         target.image_index = current_idx;
+        if (current_idx >= 0 && current_idx < static_cast<int>(scores.size())) {
+            target.deficit = certificateDeficit(scores[current_idx]);
+        }
         target.positions = std::move(current_positions);
         return target;
     }
@@ -982,6 +1044,7 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
         if (scores[i] > best_score) {
             best_score = scores[i];
             target.image_index = i;
+            target.deficit = certificateDeficit(scores[i]);
             target.positions = std::move(positions);
         }
     }
@@ -1084,7 +1147,8 @@ int selectOieOracleTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx, bool current_priority_preempts_rejected,
-    bool* selected_by_rejected_proposal)
+    bool* selected_by_rejected_proposal,
+    double current_chain_priority_deficit)
 {
     const std::vector<char> no_posterior_certificate;
     return selectOieOracleTarget(
@@ -1092,7 +1156,7 @@ int selectOieOracleTarget(
         image_observed_current, no_posterior_certificate, per_image_var,
         rejected_proposal_acquisition, variance_exceeded, max_var_idx,
         current_chain_priority_idx, current_priority_preempts_rejected,
-        selected_by_rejected_proposal);
+        selected_by_rejected_proposal, current_chain_priority_deficit);
 }
 
 int selectOieOracleTarget(
@@ -1104,7 +1168,8 @@ int selectOieOracleTarget(
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx, bool current_priority_preempts_rejected,
-    bool* selected_by_rejected_proposal)
+    bool* selected_by_rejected_proposal,
+    double current_chain_priority_deficit)
 {
     // Which arm selected the target decides WHERE the oracle is paid.
     // The rejected-proposal (drift / trust-cert) arm samples the
@@ -1166,20 +1231,31 @@ int selectOieOracleTarget(
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
 
-    if (current_priority_preempts_rejected &&
+    const bool current_priority_available =
         isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+        !hasTrueCurrentOracleData(current_chain_priority_idx);
+    const bool rejected_available =
+        rejected_proposal_acquisition &&
+        isInterior(rejected_proposal_acquisition.image_index);
+    const bool current_priority_deficit_active =
+        certificateIsActive(current_chain_priority_deficit);
+    const bool rejected_deficit_active =
+        certificateIsActive(rejected_proposal_acquisition.deficit);
+    if (current_priority_available &&
+        (current_priority_preempts_rejected ||
+         (current_priority_deficit_active &&
+          (!rejected_available || !rejected_deficit_active ||
+           certificateDeficit(current_chain_priority_deficit) >=
+               certificateDeficit(rejected_proposal_acquisition.deficit))))) {
         return current_chain_priority_idx;
     }
-    if (rejected_proposal_acquisition &&
-        isInterior(rejected_proposal_acquisition.image_index)) {
+    if (rejected_available) {
         if (selected_by_rejected_proposal) {
             *selected_by_rejected_proposal = true;
         }
         return rejected_proposal_acquisition.image_index;
     }
-    if (isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+    if (current_priority_available) {
         return current_chain_priority_idx;
     }
     if (frozen_sweep) {
@@ -3285,34 +3361,44 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return config.outer_iter_hook != nullptr;
             }();
-            const int current_chain_priority_idx =
-                detail::selectCurrentChainPriorityForOieOracle(
+            const double ci_certificate_deficit =
+                detail::oieSaddleCertificateDeficit(
+                    ci_candidate_idx, path, per_image_var,
+                    config.conv_tol, uncertainty_threshold);
+            int non_ci_force_idx = -1;
+            const double non_ci_force_deficit = [&]() -> double {
+                if (!(config.conv_tol > 0.0) ||
+                    !std::isfinite(config.conv_tol)) {
+                    return 0.0;
+                }
+                double deficit = 0.0;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (ci_active && i == ci_idx) continue;
+                    const double force = path.nebForce(i).norm();
+                    if (std::isfinite(force) && force >= 0.0) {
+                        const double candidate = force / config.conv_tol;
+                        if (candidate > deficit) {
+                            deficit = candidate;
+                            non_ci_force_idx = i;
+                        }
+                    }
+                }
+                return deficit;
+            }();
+            const double variance_certificate_deficit =
+                uncertainty_threshold > 0.0
+                    ? max_chain_var / uncertainty_threshold
+                    : 0.0;
+            const auto current_chain_priority =
+                detail::selectCurrentChainPriorityTargetForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
-                    ci_candidate_idx,
-                    detail::oieSaddleCertificateDeficit(
-                        ci_candidate_idx, path, per_image_var,
-                        config.conv_tol, uncertainty_threshold),
-                    [&]() -> double {
-                        if (!(config.conv_tol > 0.0) ||
-                            !std::isfinite(config.conv_tol)) {
-                            return 0.0;
-                        }
-                        double deficit = 0.0;
-                        for (int i = 1; i < path.numImages() - 1; ++i) {
-                            if (ci_active && i == ci_idx) continue;
-                            const double force = path.nebForce(i).norm();
-                            if (std::isfinite(force) && force >= 0.0) {
-                                deficit =
-                                    std::max(deficit, force / config.conv_tol);
-                            }
-                        }
-                        return deficit;
-                    }(),
-                    uncertainty_threshold > 0.0
-                        ? max_chain_var / uncertainty_threshold
-                        : 0.0,
+                    ci_candidate_idx, ci_certificate_deficit,
+                    non_ci_force_idx, non_ci_force_deficit,
+                    max_var_idx, variance_certificate_deficit,
                     saddle_handoff_needs_ci_oracle,
                     config.climbing_image_converged_only);
+            const int current_chain_priority_idx =
+                current_chain_priority.image_index;
             bool oracle_target_from_rejected_arm = false;
             const int worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
@@ -3323,7 +3409,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::shouldOieCurrentPriorityPreemptRejectedProposal(
                     config.use_three_phase_picker, ci_active,
                     saddle_handoff_needs_ci_oracle),
-                &oracle_target_from_rejected_arm);
+                &oracle_target_from_rejected_arm,
+                current_chain_priority.deficit);
             const bool oracle_performed = worst_idx >= 0;
             if (config.verbose) {
                 int log_rank_dbg = 0;
