@@ -74,11 +74,6 @@ namespace detail {
                                            bool keep_force_improving_burst,
                                            bool keeps_climbing_image);
 
-[[nodiscard]] bool shouldAcceptMmfHelped(bool converged, double alignment,
-                                         double angle_tol,
-                                         double displacement,
-                                         double max_displacement);
-
 [[nodiscard]] bool shouldRetainMmfObservation(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
     const gpr::AtomsConfiguration& atoms_config, double max_displacement);
