@@ -145,55 +145,6 @@ double observationGradientVarianceTrace(const gpr::Observation& variance)
     return (trace > 0.0 && std::isfinite(trace)) ? trace : 0.0;
 }
 
-std::vector<int> requiredInteriorImageIndices(const std::vector<char>& required,
-                                              int n_images)
-{
-    std::vector<int> indices;
-    const int upper =
-        std::min(n_images - 1, static_cast<int>(required.size()) - 1);
-    for (int i = 1; i < upper; ++i) {
-        if (required[i]) indices.push_back(i);
-    }
-    return indices;
-}
-
-gpr::Observation makeBatchedPathProbe(
-    const NEBPath& path, const std::vector<int>& image_indices)
-{
-    gpr::Observation probe;
-    if (image_indices.empty()) return probe;
-    const Eigen::Index dof =
-        path.image(image_indices.front()).positions.size();
-    probe.R.resize(static_cast<Eigen::Index>(image_indices.size()), dof);
-    for (Eigen::Index row = 0;
-         row < static_cast<Eigen::Index>(image_indices.size()); ++row) {
-        probe.R.row(row) =
-            path.image(image_indices[static_cast<std::size_t>(row)])
-                .positions.transpose();
-    }
-    return probe;
-}
-
-gpr::Observation extractBatchedObservationRow(const gpr::Observation& batch,
-                                              Eigen::Index row)
-{
-    gpr::Observation out;
-    if (row >= 0 && row < batch.R.rows()) {
-        out.R = batch.R.row(row);
-    }
-    if (row >= 0 && batch.E.rows() == 1 && row < batch.E.cols()) {
-        out.E.resize(1, 1);
-        out.E(0, 0) = batch.E(0, row);
-    } else if (row >= 0 && batch.E.cols() == 1 && row < batch.E.rows()) {
-        out.E.resize(1, 1);
-        out.E(0, 0) = batch.E(row, 0);
-    }
-    if (row >= 0 && row < batch.G.rows()) {
-        out.G = batch.G.row(row);
-    }
-    return out;
-}
-
 bool allInteriorImagesObserved(const NEBPath& path,
                                const gpr::Observation& obs)
 {
@@ -2202,26 +2153,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const int n_im = path.numImages();
                 global_potential.clear();
                 global_potential.resize(n_im);
-                const std::vector<int> indices =
-                    detail::requiredInteriorImageIndices(required, n_im);
-                if (indices.empty()) return;
-                auto compute_with = [&](gpr::GaussianProcessRegression& model) {
-                    gpr::Observation batch =
-                        detail::makeBatchedPathProbe(path, indices);
-                    model.calculatePotentialDispatched(batch);
-                    for (Eigen::Index row = 0;
-                         row < static_cast<Eigen::Index>(indices.size());
-                         ++row) {
-                        global_potential[indices[static_cast<std::size_t>(
-                            row)]] =
-                            detail::extractBatchedObservationRow(batch, row);
-                    }
-                };
+                bool any_required = false;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    any_required = any_required || required[i] != 0;
+                }
+                if (!any_required) return;
                 if (session) {
                     auto model = session->acquireGlobalModel();
-                    compute_with(model.gp());
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        global_potential[i] = makeProbe(i);
+                        model.gp().calculatePotentialDispatched(
+                            global_potential[i]);
+                    }
                 } else {
-                    compute_with(gp);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        global_potential[i] = makeProbe(i);
+                        gp.calculatePotentialDispatched(global_potential[i]);
+                    }
                 }
             };
         auto computeGlobalVariances =
@@ -2232,20 +2182,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const double nan =
                     std::numeric_limits<double>::quiet_NaN();
                 global_variance.assign(n_im, 0.0);
-                const std::vector<int> indices =
-                    detail::requiredInteriorImageIndices(required, n_im);
-                if (indices.empty()) return;
+                bool any_required = false;
+                for (int i = 1; i < n_im - 1; ++i) {
+                    any_required = any_required || required[i] != 0;
+                }
+                if (!any_required) return;
                 auto compute_with = [&](gpr::GaussianProcessRegression& model) {
-                    gpr::Observation batch =
-                        detail::makeBatchedPathProbe(path, indices);
-                    model.calculateEnergyVarianceDispatched(batch);
-                    for (Eigen::Index row = 0;
-                         row < static_cast<Eigen::Index>(indices.size());
-                         ++row) {
-                        const int i =
-                            indices[static_cast<std::size_t>(row)];
-                        gpr::Observation probe =
-                            detail::extractBatchedObservationRow(batch, row);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        gpr::Observation probe = makeProbe(i);
+                        model.calculateEnergyVarianceDispatched(probe);
                         const double score = scoreVariance(probe);
                         global_variance[i] = score > 0.0 ? score : nan;
                     }
