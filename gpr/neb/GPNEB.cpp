@@ -1051,6 +1051,29 @@ bool restoreObservedImagesAndRefreshForces(
     return restored_any;
 }
 
+OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
+    const gpr::Observation& obs, NEBPath& path, bool ci_active,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling,
+    std::vector<char>& image_observed_current,
+    std::vector<char>& image_evaluated)
+{
+    OieCurrentObservationState state;
+    state.restored_current_observations =
+        restoreObservedImagesAndRefreshForces(obs, path, image_observed_current,
+                                              image_evaluated);
+    if (ci_active) {
+        refreshOieClimbingImageMarker(ci_active, path,
+                                      posterior_energy_variance,
+                                      confidence_width, variance_ceiling);
+        path.computeNEBForces();
+    }
+    state.ci_idx = selectOieClimbingImageIndex(
+        ci_active, path, posterior_energy_variance, confidence_width,
+        variance_ceiling);
+    return state;
+}
+
 bool posteriorCertifiesCurrentImage(bool ci_active, int ci_idx, int image_idx,
                                     double neb_force, double variance,
                                     double variance_threshold,
@@ -3261,24 +3284,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // scale-free force/variance certificate used by the terminal
             // sweep.
             int secondary_idx = -1;  // canonical OIE: one oracle per round
-            const int ci_idx =
-                detail::selectOieClimbingImageIndex(
-                    ci_active, path, per_image_var, config.ucb_kappa,
-                    uncertainty_threshold);
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
             std::vector<char> image_posterior_certified_current(
                 path.numImages(), 0);
-            const bool restored_observed_current =
-                detail::restoreObservedImagesAndRefreshForces(
-                    training_obs, path, image_observed_current,
-                    image_evaluated);
-            if (restored_observed_current && ci_active) {
-                detail::refreshOieClimbingImageMarker(
-                    ci_active, path, per_image_var, config.ucb_kappa,
-                    uncertainty_threshold);
-                path.computeNEBForces();
-            }
+            const auto current_observation_state =
+                detail::restoreOieCurrentObservationsAndMarker(
+                    training_obs, path, ci_active, per_image_var,
+                    config.ucb_kappa, uncertainty_threshold,
+                    image_observed_current, image_evaluated);
+            const int ci_idx = current_observation_state.ci_idx;
             for (int i = 0; i < path.numImages(); ++i) {
                 const double variance =
                     i < static_cast<int>(per_image_var.size())
