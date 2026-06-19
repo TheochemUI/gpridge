@@ -219,23 +219,23 @@ html/
 #   conf.py, _static/ (branding logos etc.), _templates/, and the Doxy*/doxyrest config files.
 # Everything else under docs/source/ is generated and must not be added accidentally.
 
- /docs/build/
- /docs/_build/
- /docs/doctrees/
- /docs/source/**
+/docs/build/
+/docs/_build/
+/docs/doctrees/
+/docs/source/**
 
 # Re-include the real configuration and assets under docs/source/
- !/docs/source/conf.py
- !/docs/source/_static/
- !/docs/source/_static/**
- !/docs/source/_templates/
- !/docs/source/_templates/**
- !/docs/source/Doxyfile*.cfg
- !/docs/source/doxyrest-config.lua
+!/docs/source/conf.py
+!/docs/source/_static/
+!/docs/source/_static/**
+!/docs/source/_templates/
+!/docs/source/_templates/**
+!/docs/source/Doxyfile*.cfg
+!/docs/source/doxyrest-config.lua
 
 # Explicitly ignore the large generated trees (Doxygen + doxyrest output)
- /docs/source/xml/
- /docs/source/api/
+/docs/source/xml/
+/docs/source/api/
 
 # Coq build artifacts
 proofs/*.vo
