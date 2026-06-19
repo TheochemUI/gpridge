@@ -180,6 +180,7 @@ def merge_prior_history_rows(
     prior_by_loose_key: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
     for prior in prior_rows:
         prior_by_loose_key[history_loose_row_key(prior)].append(prior)
+    current_loose_keys = {history_loose_row_key(row) for row in rows}
 
     emitted_keys: set[tuple[str, ...]] = set()
     emitted_loose_keys: set[tuple[str, ...]] = set()
@@ -225,6 +226,13 @@ def merge_prior_history_rows(
         merged_rows.append(merged)
 
     for prior in prior_rows:
+        if history_row_key(prior) in emitted_keys:
+            continue
+        if (
+            history_loose_row_key(prior) in current_loose_keys
+            and not row_has_measured_summary(prior)
+        ):
+            continue
         if history_row_key(prior) not in emitted_keys:
             merged_rows.append(prior)
 

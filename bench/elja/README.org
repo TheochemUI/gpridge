@@ -48,6 +48,13 @@ Full sweep on Elja (one sbatch job per tuple, queue-managed):
 pixi run elja
 #+end_src
 
+Paper campaign layout:
+
+- =pixi run elja= runs the full Baker GP-OIE, Baker GP-OCI-OIE, and
+  Sella/Hermes dimer matrix at =np=16=.
+- =pixi run elja-scaling-reps= runs a short representative subset at
+  =np=1,2,4,8,16= for strong-scaling figures.
+
 Single-system fast loop (just d016):
 
 #+begin_src bash

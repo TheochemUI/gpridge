@@ -99,13 +99,15 @@ This ledger joins benchmark fixture metadata with any available =summary.csv= me
 | examples:paper_hssvd_mapscg | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (524) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  |  |  |  |  | MAP+SCG on HS-SVD stable basis without output normalization. |
 | examples:paper_hssvd_mapscg_7874fa7f | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (524) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  |  |  |  |  | Full paper campaign for the saddle-certified HS-SVD MAP+SCG no-normalization solver path on pet-mad-s. |
 | examples:paper_hssvd_mapscg_cfc2646e | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (524) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  |  |  |  |  | Full paper campaign for the saddle-certified HS-SVD MAP+SCG no-normalization solver path. |
-| examples:paper_hssvd_mapscg_full_oie | baker_gp_oie_01_hcn, baker_gp_oie_02_hcch, baker_gp_oie_03_h2co, ... (548) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  |  |  |  |  | Full Baker GP-OIE, Baker GP-OCI-OIE, and Sella dimer paper campaign on pet-mad-s. |
+| examples:paper_hssvd_mapscg_full_oie | baker_gp_oie_01_hcn, baker_gp_oie_02_hcch, baker_gp_oie_03_h2co, ... (548) | 16 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  |  |  |  |  | Full Baker GP-OIE, Baker GP-OCI-OIE, and Sella dimer paper campaign on pet-mad-s.
+ |
 | examples:paper_hssvd_mapscg_gpu | baker_01_hcn, baker_02_hcch, baker_03_h2co, ... (524) | 1 | =map_scg_hssvd_nonorm= | record | planned 1 |  |  |  |  |  |  |  |  | GPU paper campaign for the saddle-certified HS-SVD MAP+SCG no-normalization solver path on pet-mad-s. |
+| examples:paper_hssvd_mapscg_scaling_representatives | baker_gp_oie_01_hcn, baker_gp_oie_02_hcch, baker_gp_oci_oie_01_hcn, ... (8) | 1, 2, 4, ... (5) | =map_scg_hssvd_nonorm= | profile | planned 1 |  |  |  |  |  |  |  |  | Representative strong-scaling subset for the full Baker GP-OIE, Baker GP-OCI-OIE, and Sella dimer paper campaign.
+ |
 | examples:repro_admission_68864449 | hermes_doublet_130,baker_02_hcch | 1 | =map_scg_hssvd_nonorm= | probe | planned 1 |  |  |  |  |  |  |  |  | Reproducer pair for the EMD-near residual-coalescing admission fix; gates the stamped campaign rerun. |
 | examples:repro_gate_7a7c3c1b | hermes_doublet_130,baker_01_hcn,baker_02_hcch | 1 | =map_scg_hssvd_nonorm= | probe | planned 1 |  |  |  |  |  |  |  |  | Three-cell reproducer at the anchor-parity fix stack; gates the stamped campaign rerun. |
 | examples:repro_remaining_31b415ab | hermes_doublet_130,baker_01_hcn,baker_02_hcch | 1 | =map_scg_hssvd_nonorm= | probe | planned 1 |  |  |  |  |  |  |  |  | Three-cell reproducer gating the stamped campaign rerun after the admission, arm-keying, and lengthscale-floor fixes. |
 | examples:repro_truth_gate_3869c4fa | hermes_doublet_130, baker14_ocineb, baker_01_hcn, ... (4) | 1 | =map_scg_hssvd_nonorm= | probe | planned 1 |  |  |  |  |  |  |  |  | Three red-cell reproducer plus Baker14 OCINEB parity anchor for the truth-anchored gate. |
-| examples:d016_hssvd_maplbfgs_scaling | d016 | 1,2,4 | =map_lbfgs_hssvd_rrr_preemd= | profile | planned 1 |  |  |  |  |  |  |  |  | Strong-scaling probe for the accepted np=1 d016 configuration. |
 
 * DOI Anchors
 - doi:10.1007/s11222-016-9696-4 :: map_lbfgs_hssvd_rrr_preemd_loo
