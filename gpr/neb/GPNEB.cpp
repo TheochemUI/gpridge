@@ -125,7 +125,9 @@ bool shouldRunOciMmfHookOnCurrentTrueCi(bool ci_active, int hook_ci_idx,
     if (!ci_active) return false;
     if (!hook_ci_evaluated) return false;
     if (hook_ci_idx <= 0 || hook_ci_idx >= n_images - 1) return false;
-    if (max_force_idx != hook_ci_idx) return false;
+    const bool max_force_in_ci_stencil =
+        max_force_idx >= hook_ci_idx - 1 && max_force_idx <= hook_ci_idx + 1;
+    if (!max_force_in_ci_stencil) return false;
     return true;
 }
 
