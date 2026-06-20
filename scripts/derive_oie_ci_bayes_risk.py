@@ -37,7 +37,7 @@ if sp.simplify(
 two_arm_risk_gap = sp.simplify(
     sp.erfc(-z / sqrt2) / 2 - sp.erfc(z / sqrt2) / 2
 )
-if sp.simplify(two_arm_risk_gap - sp.erf(z / sqrt2)) != 0:
+if sp.simplify(sp.expand_func(two_arm_risk_gap - sp.erf(z / sqrt2))) != 0:
     raise SystemExit("two-arm Bayes-risk gap is not erf(margin/sqrt(2))")
 
 print("GP-OIE CI Bayes-risk rule is scale-free and monotone")
