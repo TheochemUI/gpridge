@@ -643,6 +643,22 @@ if get_option('with_tests')
         install: true,
     )
 
+    gprd_cli_test = executable(
+        'test_gprd_cli',
+        files('tests/gpr/GprdCliTest.cpp'),
+        dependencies: [test_deps, gpr_optim_deps, gpr_optim_dep] + gprd_extra_deps,
+        link_with: gprd_link_with,
+        cpp_args: gpr_optim_args,
+        override_options: ['cpp_std=c++20'],
+        link_language: 'cpp',
+    )
+    test(
+        'test_gprd_cli',
+        gprd_cli_test,
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
+
     # gprn :: GP-accelerated NEB chain driver. Same dependency tree as
     # gprd; the binary just dispatches to gpr::neb::gpNEB instead of
     # atmd::AtomicDimer::execute. See main_neb.cpp. The IRAAlign helper
