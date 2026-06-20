@@ -311,6 +311,7 @@ metatensor-torch = ">=0.8.4, <0.9"
 metatensor = ">=0.2.0, <0.3"
 vesin-torch = ">=0.3.7, <0.4"
 vesin = ">=0.3.7, <0.4"
+pycapnp = "==2.1.0"
 # FireWorks driver + the bench HuggingFace fetch live in the same env
 # so the FW worker runs natively in scalapack (no nested pixi run when
 # the firetask shells into mpirun -- the worker is already activated).
