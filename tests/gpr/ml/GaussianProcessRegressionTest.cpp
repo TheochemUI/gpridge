@@ -12,6 +12,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -592,6 +593,43 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
             << "Gradient component " << i
             << " does not match the central-difference energy derivative.";
     }
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       ProfileSplitAccumulatesWithoutHotPathLog)
+{
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+    gpr::EnergyAndGradient energy_and_gradient(energy, gradient);
+
+    this->setProfileEnergySplit(true);
+    this->setProfileGradientSplit(true);
+    testing::internal::CaptureStderr();
+    this->evaluateEnergyAndGradient(inputs.w, x1, x1_ind, inputs.y,
+                                    energy_and_gradient);
+    const std::string hot_path_log = testing::internal::GetCapturedStderr();
+
+    EXPECT_EQ(hot_path_log.find("Energy phase split"), std::string::npos);
+    EXPECT_EQ(hot_path_log.find("Gradient phase split"), std::string::npos);
+
+    const auto& totals = this->profileSplitTotals();
+    EXPECT_EQ(totals.energy_calls, 1U);
+    EXPECT_EQ(totals.gradient_calls, 1U);
+    EXPECT_GE(totals.energy_factor_seconds, 0.0);
+    EXPECT_GE(totals.energy_posterior_seconds, 0.0);
+    EXPECT_GE(totals.gradient_alpha_seconds, 0.0);
+    EXPECT_GE(totals.gradient_const_seconds, 0.0);
+    EXPECT_GE(totals.gradient_sexpat_seconds, 0.0);
+
+    testing::internal::CaptureStderr();
+    this->logProfileSplitSummary();
+    const std::string summary_log = testing::internal::GetCapturedStderr();
+    EXPECT_NE(summary_log.find("GP profile split summary"),
+              std::string::npos);
+    EXPECT_NE(summary_log.find("energy_calls=1"), std::string::npos);
+    EXPECT_NE(summary_log.find("gradient_calls=1"), std::string::npos);
 }
 
 TEST_F(GaussianProcessRegressionTest, initializeRejectsUnknownCurvatureMode)

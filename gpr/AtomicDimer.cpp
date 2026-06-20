@@ -368,6 +368,7 @@ void AtomicDimer::logPhaseTimingSummary(double elapsed_seconds)
             << gp_predict_mean_calls_ << " calls\n";
     log_man << "   variance: " << gp_predict_variance_seconds_ << "s across "
             << gp_predict_variance_calls_ << " calls\n";
+    if (gpr_model != nullptr) gpr_model->logProfileSplitSummary();
     log_man << " Variance-gated skips: " << variance_skipped_accurate_calls_
             << "\n";
     log_man << " IMSPE soft skips: " << imspe_soft_skipped_calls_ << "\n";
