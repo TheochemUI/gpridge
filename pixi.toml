@@ -241,6 +241,8 @@ depends-on = ["build-slate-prefix"]
 cmd = '''bash -c '
   set -eu
   export LD_LIBRARY_PATH="$PIXI_PROJECT_ROOT/.pixi/envs/scalapack/lib:${LD_LIBRARY_PATH:-}"
+  export CARGO_HOME="$PIXI_PROJECT_ROOT/.pixi/cargo-isolated"
+  mkdir -p "$CARGO_HOME"
   # Cargo merges user-level target rustflags unless a higher-precedence
   # rustflags source exists. The conda compiler wrapper owns linker selection.
   export CARGO_ENCODED_RUSTFLAGS=
