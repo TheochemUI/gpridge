@@ -476,19 +476,6 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index)
         path.image(path.numImages() - 1).energy);
 }
 
-bool hasTruePesSaddleLocalCertificate(const NEBPath& path, int saddle_index)
-{
-    if (!hasTruePesSaddleEnergyCertificate(path, saddle_index)) {
-        return false;
-    }
-    const int lo = std::max(1, saddle_index - 1);
-    const int hi = std::min(path.numImages() - 2, saddle_index + 1);
-    for (int i = lo; i <= hi; ++i) {
-        if (!path.image(i).evaluated) return false;
-    }
-    return true;
-}
-
 int activeClimbingMarkerIndex(const NEBPath& path)
 {
     for (int i = 1; i < path.numImages() - 1; ++i) {
@@ -2642,8 +2629,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const int ci_inner_idx =
                     detail::selectOieClimbingImageIndex(ci_active, path);
                 const bool ci_saddle_energy_certified =
-                    detail::hasTruePesSaddleLocalCertificate(path,
-                                                             ci_inner_idx);
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              ci_inner_idx);
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const double force_i = path.nebForce(i).norm();
                     max_inner = std::max(max_inner, force_i);
@@ -3770,7 +3757,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (detail::shouldRetainOieBestClimbSnapshot(
                     ci_active, current_ci_merit_force,
                     best_climb_oracle_force,
-                    detail::hasTruePesSaddleLocalCertificate(path, ci_idx))) {
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              ci_idx))) {
                 best_climb_oracle_force = current_ci_merit_force;
                 best_climb_positions = snapshotPathPositions();
                 have_best_climb_positions = true;
@@ -3855,7 +3843,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // a true gradient (be evaluated this outer) for ci_force_now to be
             // a true-PES quantity.
             const bool ci_true_saddle_energy_ok =
-                detail::hasTruePesSaddleLocalCertificate(path, conv_ci_idx);
+                detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx);
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
@@ -3937,7 +3925,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int hook_ci_idx = conv_ci_idx;
             const bool hook_ci_evaluated =
                 hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1 &&
-                detail::hasTruePesSaddleLocalCertificate(path, hook_ci_idx);
+                path.image(hook_ci_idx).evaluated;
             bool hook_ran = false;
             bool hook_converged = false;
             const std::vector<Eigen::VectorXd> pre_hook_positions =
@@ -3971,8 +3959,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     hook_reparam_anchor_idx = hook_ci_idx;
                 }
                 if (hook_converged &&
-                    detail::hasTruePesSaddleLocalCertificate(path,
-                                                             hook_ci_idx)) {
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              hook_ci_idx)) {
                     result.converged = true;
                     converged_worst_idx = hook_ci_idx;
                     break;
@@ -4011,8 +3999,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (detail::shouldRetainOieBestClimbSnapshot(
                         ci_active, hook_ci_merit_force,
                         best_climb_oracle_force,
-                        detail::hasTruePesSaddleLocalCertificate(
-                            path, hook_ci_idx))) {
+                        detail::hasTruePesSaddleEnergyCertificate(path,
+                                                                  hook_ci_idx))) {
                     best_climb_oracle_force = hook_ci_merit_force;
                     best_climb_positions = snapshotPathPositions();
                     have_best_climb_positions = true;
