@@ -160,9 +160,9 @@ public:
      *        the end of one relaxation phase.
      *
      * The OCI-NEB recovery mechanism (Goswami et al.) scans this
-     * history for the configuration with the most negative curvature
-     * when a burst terminates without converging to the saddle
-     * (alignment failure or step-budget exhaustion).
+     * history for negative-curvature candidate configurations when a
+     * burst terminates without converging to the saddle (alignment
+     * failure or step-budget exhaustion).
      */
     struct DimerPhaseRecord {
         gpr::Coord position;     ///< midpoint coordinates (1 x D)
