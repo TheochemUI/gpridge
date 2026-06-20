@@ -719,9 +719,14 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
         max_gp_force < inner_conv_tol;
     const bool trust_fixed =
         inner_exit != nullptr && std::strcmp(inner_exit, "trust_cert") == 0;
+    const bool oracle_mismatch_exceeds_inner_resolution =
+        conv_tol >= 0.0 && inner_conv_tol > 0.0 &&
+        std::isfinite(oracle_force) && std::isfinite(conv_tol) &&
+        std::isfinite(inner_conv_tol) &&
+        (oracle_force - conv_tol) > inner_conv_tol;
     return conv_tol >= 0.0 && std::isfinite(oracle_force) &&
            std::isfinite(conv_tol) && (gp_force_fixed || trust_fixed) &&
-           oracle_force > conv_tol;
+           oracle_mismatch_exceeds_inner_resolution;
 }
 
 bool shouldInvalidateOieClimbRestartSnapshot(
