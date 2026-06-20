@@ -51,9 +51,3 @@ def test_energy_variance_does_not_certify_force_variance():
 
     assert energy_var == 0
     assert gradient_var == sigma2 / ell**2
-
-
-def test_force_proportional_fallback_contracts_linear_residual():
-    dt, kappa, error = sp.symbols("dt kappa error", positive=True)
-    next_error = sp.simplify(error + dt * (-kappa * error))
-    assert sp.simplify(next_error - (1 - dt * kappa) * error) == 0

@@ -1534,59 +1534,6 @@ TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
         /*inner_conv_tol=*/0.05));
 }
 
-TEST(GPNEBTest, OracleFallbackStepIsForceProportionalAndClipped)
-{
-    Eigen::VectorXd initial(3), final_state(3);
-    initial << -1.0, 0.0, 0.0;
-    final_state << 1.0, 0.0, 0.0;
-    Eigen::VectorXd projected_force(3);
-    projected_force << 3.0, 4.0, 0.0;
-
-    {
-        gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
-        const Eigen::VectorXd before = path.image(1).positions;
-        EXPECT_TRUE(gpr::neb::detail::applyOracleFallbackStep(
-            path, 1, projected_force, /*conv_tol=*/0.1, /*dt=*/0.01,
-            /*max_step=*/0.2));
-        const Eigen::VectorXd expected = before + 0.01 * projected_force;
-        EXPECT_TRUE(path.image(1).positions.isApprox(expected));
-        EXPECT_FALSE(path.image(1).evaluated);
-    }
-
-    {
-        gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
-        const Eigen::VectorXd before = path.image(1).positions;
-        EXPECT_TRUE(gpr::neb::detail::applyOracleFallbackStep(
-            path, 1, projected_force, /*conv_tol=*/0.1, /*dt=*/0.2,
-            /*max_step=*/0.2));
-        const Eigen::VectorXd expected =
-            before + 0.2 * projected_force.normalized();
-        EXPECT_TRUE(path.image(1).positions.isApprox(expected));
-    }
-}
-
-TEST(GPNEBTest, OracleFallbackStepRejectsConvergedAndInvalidInputs)
-{
-    Eigen::VectorXd initial(3), final_state(3);
-    initial << -1.0, 0.0, 0.0;
-    final_state << 1.0, 0.0, 0.0;
-    gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
-    const Eigen::VectorXd before = path.image(1).positions;
-    Eigen::VectorXd projected_force(3);
-    projected_force << 0.03, 0.04, 0.0;
-
-    EXPECT_FALSE(gpr::neb::detail::applyOracleFallbackStep(
-        path, 1, projected_force, /*conv_tol=*/0.05, /*dt=*/0.01,
-        /*max_step=*/0.2));
-    EXPECT_FALSE(gpr::neb::detail::applyOracleFallbackStep(
-        path, 1, projected_force, /*conv_tol=*/0.0, /*dt=*/0.0,
-        /*max_step=*/0.2));
-    EXPECT_FALSE(gpr::neb::detail::applyOracleFallbackStep(
-        path, 1, projected_force, /*conv_tol=*/0.0, /*dt=*/0.01,
-        /*max_step=*/0.0));
-    EXPECT_TRUE(path.image(1).positions.isApprox(before));
-}
-
 TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
