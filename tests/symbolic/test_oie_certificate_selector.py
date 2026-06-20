@@ -51,20 +51,26 @@ def test_saddle_candidate_certificate_excludes_stale_marker():
     assert sp.diff(candidate_deficit, marker_var) == 0
 
 
-def test_ci_only_selector_keeps_variance_and_excludes_non_ci_force():
-    non_ci_force, max_var, unc_tol, s_energy = sp.symbols(
-        "non_ci_force max_var unc_tol s_energy", positive=True
+def test_ci_only_selector_uses_saddle_triplet_variance_and_excludes_far_band():
+    left_var, ci_var, right_var, far_var, unc_tol, s_energy = sp.symbols(
+        "left_var ci_var right_var far_var unc_tol s_energy", positive=True
     )
-    chain_ci_only_deficit = max_var / unc_tol
-    scaled_chain_ci_only_deficit = (
-        s_energy**2 * max_var
-    ) / (s_energy**2 * unc_tol)
+    chain_ci_only_deficit = sp.Max(
+        left_var / unc_tol, ci_var / unc_tol, right_var / unc_tol
+    )
+    scaled_chain_ci_only_deficit = sp.Max(
+        (s_energy**2 * left_var) / (s_energy**2 * unc_tol),
+        (s_energy**2 * ci_var) / (s_energy**2 * unc_tol),
+        (s_energy**2 * right_var) / (s_energy**2 * unc_tol),
+    )
 
     assert sp.simplify(
         scaled_chain_ci_only_deficit - chain_ci_only_deficit
     ) == 0
-    assert sp.diff(chain_ci_only_deficit, non_ci_force) == 0
-    assert sp.simplify(sp.diff(chain_ci_only_deficit, max_var) - 1 / unc_tol) == 0
+    assert sp.diff(chain_ci_only_deficit, far_var) == 0
+    assert left_var in chain_ci_only_deficit.free_symbols
+    assert ci_var in chain_ci_only_deficit.free_symbols
+    assert right_var in chain_ci_only_deficit.free_symbols
 
 
 def test_ci_only_terminal_sweep_certificate_is_local_to_saddle():
