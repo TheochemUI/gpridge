@@ -726,6 +726,67 @@ bool shouldInvalidateOieClimbRestartSnapshot(
                                inner_conv_tol, inner_exit);
 }
 
+std::optional<double> oieBbForceStepLength(
+    const Eigen::VectorXd& previous_position,
+    const Eigen::VectorXd& previous_force,
+    const Eigen::VectorXd& current_position,
+    const Eigen::VectorXd& current_force)
+{
+    if (previous_position.size() == 0 ||
+        previous_position.size() != current_position.size() ||
+        previous_force.size() != current_force.size() ||
+        previous_force.size() != current_position.size()) {
+        return std::nullopt;
+    }
+    if (!previous_position.allFinite() || !current_position.allFinite() ||
+        !previous_force.allFinite() || !current_force.allFinite()) {
+        return std::nullopt;
+    }
+
+    const Eigen::VectorXd s = current_position - previous_position;
+    const Eigen::VectorXd dforce = current_force - previous_force;
+    const double numerator = s.squaredNorm();
+    const double denominator = -s.dot(dforce);
+    if (!(numerator > 0.0) || !std::isfinite(numerator) ||
+        !(denominator > 0.0) || !std::isfinite(denominator)) {
+        return std::nullopt;
+    }
+
+    const double alpha = numerator / denominator;
+    if (!(alpha > 0.0) || !std::isfinite(alpha)) return std::nullopt;
+    return alpha;
+}
+
+bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
+                               const Eigen::VectorXd& previous_position,
+                               const Eigen::VectorXd& previous_force,
+                               const Eigen::VectorXd& current_force,
+                               double conv_tol, double max_step)
+{
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
+    Image& image = path.image(image_idx);
+    if (current_force.size() != image.positions.size()) return false;
+    if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
+    if (!(std::isfinite(max_step) && max_step > 0.0)) return false;
+    if (!current_force.allFinite()) return false;
+    const double force_norm = current_force.norm();
+    if (!(std::isfinite(force_norm) && force_norm > conv_tol)) return false;
+
+    const auto alpha = oieBbForceStepLength(
+        previous_position, previous_force, image.positions, current_force);
+    if (!alpha) return false;
+    Eigen::VectorXd step = *alpha * current_force;
+    if (!step.allFinite()) return false;
+    step = limitBandMotion(step, image.positions.size(), max_step);
+    if (step.size() != image.positions.size() || step.squaredNorm() == 0.0) {
+        return false;
+    }
+
+    image.positions += step;
+    image.evaluated = false;
+    return true;
+}
+
 double oieGpInnerTolerance(const GPNEBConfig& config,
                            double smallest_oracle_force, bool ci_active)
 {
@@ -2427,6 +2488,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::numeric_limits<double>::infinity();
         double last_outer_oracle_force =
             std::numeric_limits<double>::infinity();
+        std::optional<Eigen::VectorXd> previous_ci_oracle_position;
+        std::optional<Eigen::VectorXd> previous_ci_oracle_force;
 
         // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
         // Koistinen 2019 JCTC 10.1021/acs.jctc.9b00692 atomic_GP_NEB_OIE.m;
@@ -3529,6 +3592,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             bool current_ci_oracle_updates_path = false;
             double current_ci_oracle_force =
                 std::numeric_limits<double>::infinity();
+            Eigen::VectorXd current_ci_oracle_force_vector;
+            Eigen::VectorXd current_ci_oracle_position;
             std::vector<int> oracle_indices;
             std::vector<Eigen::VectorXd> oracle_positions_batch;
             std::vector<char> oracle_rejected_position;
@@ -3710,7 +3775,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     : std::numeric_limits<double>::infinity();
             if (current_ci_oracle_updates_path &&
                 ci_idx > 0 && ci_idx < n_imgs - 1) {
-                current_ci_oracle_force = path.nebForce(ci_idx).norm();
+                current_ci_oracle_force_vector = path.nebForce(ci_idx);
+                current_ci_oracle_force =
+                    current_ci_oracle_force_vector.norm();
+                current_ci_oracle_position = path.image(ci_idx).positions;
             }
             if (std::isfinite(oracle_target_force) &&
                 oracle_target_force > 0.0) {
@@ -3916,6 +3984,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     terminal_reference_force, max_chain_var,
                     uncertainty_threshold, has_true_force_eval,
                     max_true_force_eval, config.conv_tol, ci_force_confident);
+            }
+            if (!result.converged && !config.outer_iter_hook &&
+                ci_gp_min_trap && current_ci_oracle_updates_path &&
+                previous_ci_oracle_position &&
+                previous_ci_oracle_force &&
+                conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) {
+                if (detail::applyOieBbForceCorrection(
+                        path, conv_ci_idx, *previous_ci_oracle_position,
+                        *previous_ci_oracle_force,
+                        current_ci_oracle_force_vector, config.conv_tol,
+                        band_max_step)) {
+                    latest_climb_positions = snapshotPathPositions();
+                    have_latest_climb_positions = true;
+                    hook_reparam_pending = true;
+                    hook_reparam_anchor_idx = conv_ci_idx;
+                    frozen_sweep = false;
+                    band_optimizer.reset();
+                }
+            }
+            if (current_ci_oracle_updates_path &&
+                current_ci_oracle_position.size() > 0 &&
+                current_ci_oracle_force_vector.size() > 0) {
+                previous_ci_oracle_position = current_ci_oracle_position;
+                previous_ci_oracle_force = current_ci_oracle_force_vector;
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the
