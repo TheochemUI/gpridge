@@ -1264,6 +1264,73 @@ TEST_CASE("StableBasisND: LAPACK RRR dual kernel eigenspace matches exact solve"
     CHECK(alpha_rel < 1e-8);
 }
 
+TEST_CASE("StableBasisND: LAPACK RRR dual weights match exact posterior action",
+          "[hssvd][dual][lapack]")
+{
+    constexpr Eigen::Index n = 48;
+    constexpr Eigen::Index r = 24;
+    std::mt19937 rng(113);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    Eigen::MatrixXd Z(n, r);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < r; ++j) Z(i, j) = nd(rng);
+    const Eigen::HouseholderQR<Eigen::MatrixXd> qr(Z);
+    const Eigen::MatrixXd U =
+        qr.householderQ() * Eigen::MatrixXd::Identity(n, r);
+
+    Eigen::VectorXd eig(r);
+    for (Eigen::Index i = 0; i < r; ++i) {
+        const double cluster = static_cast<double>(i / 4);
+        const double offset = static_cast<double>(i % 4);
+        eig(i) = std::pow(0.41, cluster) * (1.0 + 3.0e-13 * offset);
+    }
+    const Eigen::MatrixXd K = U * eig.asDiagonal() * U.transpose();
+    Eigen::VectorXd y(n);
+    for (Eigen::Index i = 0; i < n; ++i)
+        y(i) = std::sin(0.23 * static_cast<double>(i + 1)) +
+               0.3 * std::cos(0.17 * static_cast<double>(i + 3));
+
+    Eigen::MatrixXd rhs(n, 5);
+    for (Eigen::Index i = 0; i < n; ++i)
+        for (Eigen::Index j = 0; j < rhs.cols(); ++j)
+            rhs(i, j) = std::sin(0.11 * static_cast<double>((i + 1) * (j + 2)));
+
+    constexpr double sigma2 = 2.0e-6;
+    constexpr double sv_abs_tol = 0.0;
+    constexpr double sv_chop_tol = std::sqrt(std::numeric_limits<double>::epsilon());
+    gpr::StableBasisND exact;
+    exact.factorizeKernel(K, /*sv_rtol=*/1.0e-13, sv_abs_tol, sv_chop_tol);
+    gpr::StableBasisND rrr;
+    REQUIRE(rrr.factorizeKernelLapackRrr(K, /*sv_rtol=*/1.0e-13,
+                                         sv_abs_tol, sv_chop_tol));
+
+    const gpr::StableBasisPosteriorWeights exact_weights =
+        exact.noisyPosteriorWeights(y, sigma2);
+    const gpr::StableBasisPosteriorWeights rrr_weights =
+        rrr.noisyPosteriorWeights(y, sigma2);
+    const Eigen::VectorXd exact_mu = K * exact_weights.alpha;
+    const Eigen::VectorXd rrr_mu = K * rrr_weights.alpha;
+    const Eigen::VectorXd exact_quad =
+        exact.noisyRangeSelfQuadratic(rhs, sigma2);
+    const Eigen::VectorXd rrr_quad = rrr.noisyRangeSelfQuadratic(rhs, sigma2);
+
+    const double alpha_rel = (rrr_weights.alpha - exact_weights.alpha).norm() /
+                             (exact_weights.alpha.norm() + 1e-300);
+    const double mu_rel =
+        (rrr_mu - exact_mu).norm() / (exact_mu.norm() + 1e-300);
+    const double quad_rel =
+        (rrr_quad - exact_quad).norm() / (exact_quad.norm() + 1e-300);
+
+    INFO("exact rank=" << exact.rank() << " rrr rank=" << rrr.rank()
+                       << " alpha_rel=" << alpha_rel
+                       << " mu_rel=" << mu_rel << " quad_rel=" << quad_rel);
+    CHECK(rrr.rank() == exact.rank());
+    CHECK(rrr.conditionNumber() == Catch::Approx(1.0).margin(1e-10));
+    CHECK(alpha_rel < 1e-8);
+    CHECK(mu_rel < 1e-8);
+    CHECK(quad_rel < 1e-8);
+}
+
 TEST_CASE("StableBasisND: LAPACK RRR uses value range for noise-damped tail",
           "[hssvd][dual][lapack]")
 {
