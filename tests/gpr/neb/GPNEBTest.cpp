@@ -1492,6 +1492,9 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*max_gp_force=*/0.01, /*oracle_force=*/0.04, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
+        /*max_gp_force=*/0.0004, /*oracle_force=*/0.05149,
+        /*conv_tol=*/0.05142, /*inner_conv_tol=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
         /*max_gp_force=*/std::numeric_limits<double>::quiet_NaN(),
         /*oracle_force=*/0.2, /*conv_tol=*/0.05, /*inner_conv_tol=*/0.05));
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
