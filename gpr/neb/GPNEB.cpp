@@ -726,6 +726,33 @@ bool shouldInvalidateOieClimbRestartSnapshot(
                                inner_conv_tol, inner_exit);
 }
 
+bool applyOracleFallbackStep(NEBPath& path, int image_idx,
+                             const Eigen::VectorXd& projected_force,
+                             double conv_tol, double dt, double max_step)
+{
+    if (image_idx <= 0 || image_idx >= path.numImages() - 1) return false;
+    Image& image = path.image(image_idx);
+    if (projected_force.size() != image.positions.size()) return false;
+    if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
+    if (!(std::isfinite(dt) && dt > 0.0)) return false;
+    if (!(std::isfinite(max_step) && max_step > 0.0)) return false;
+    if (!projected_force.allFinite()) return false;
+
+    const double force_norm = projected_force.norm();
+    if (!(std::isfinite(force_norm) && force_norm > conv_tol)) return false;
+
+    Eigen::VectorXd step = dt * projected_force;
+    if (!step.allFinite()) return false;
+    step = limitBandMotion(step, projected_force.size(), max_step);
+    if (step.size() != image.positions.size() || step.squaredNorm() == 0.0) {
+        return false;
+    }
+
+    image.positions += step;
+    image.evaluated = false;
+    return true;
+}
+
 double oieGpInnerTolerance(const GPNEBConfig& config,
                            double smallest_oracle_force, bool ci_active)
 {
@@ -3916,6 +3943,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     terminal_reference_force, max_chain_var,
                     uncertainty_threshold, has_true_force_eval,
                     max_true_force_eval, config.conv_tol, ci_force_confident);
+            }
+            if (!result.converged && !config.outer_iter_hook &&
+                ci_gp_min_trap && current_ci_oracle_updates_path &&
+                conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) {
+                const bool fallback_applied =
+                    detail::applyOracleFallbackStep(
+                        path, conv_ci_idx, path.nebForce(conv_ci_idx),
+                        config.conv_tol, config.inner_step_size,
+                        band_max_step);
+                if (fallback_applied) {
+                    hook_reparam_pending = true;
+                    hook_reparam_anchor_idx = conv_ci_idx;
+                    band_optimizer.reset();
+                    frozen_sweep = false;
+                }
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the
