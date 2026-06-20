@@ -219,21 +219,40 @@ void NEBPath::computeNEBForces()
     // where k_+ is the spring between images i and i+1, k_- between
     // images i-1 and i.
     const int n = numImages();
+    const double k_max = spring_constant_;
+    const double k_min = (spring_constant_min_ >= 0.0)
+                             ? spring_constant_min_
+                             : 0.1 * k_max;
+    const bool any_measured =
+        std::any_of(images_.begin(), images_.end(),
+                    [](const Image& image) { return image.evaluated; });
+    const bool complete_measured_profile =
+        std::all_of(images_.begin(), images_.end(),
+                    [](const Image& image) {
+                        return std::isfinite(image.energy) &&
+                               image.evaluated;
+                    });
+    const bool finite_legacy_profile =
+        !any_measured &&
+        std::all_of(images_.begin(), images_.end(),
+                    [](const Image& image) {
+                        return std::isfinite(image.energy);
+                    });
+    const bool use_energy_weighting =
+        complete_measured_profile || finite_legacy_profile;
+
     const double E_ref =
         std::min(images_[0].energy, images_[n - 1].energy);
     double E_max = E_ref;
     for (int i = 0; i < n; ++i) {
         E_max = std::max(E_max, images_[i].energy);
     }
-    const double k_max = spring_constant_;
-    const double k_min = (spring_constant_min_ >= 0.0)
-                             ? spring_constant_min_
-                             : 0.1 * k_max;
     const double energy_range = E_max - E_ref;
 
     auto kSpring = [&](int j) -> double {
         // Spring between images j-1 and j; j is the "upper" image
         // for index purposes. Valid for j in [1, n-1].
+        if (!use_energy_weighting) return k_max;
         const double E_pair =
             std::max(images_[j].energy, images_[j - 1].energy);
         if (energy_range < 1e-10) return k_min;
