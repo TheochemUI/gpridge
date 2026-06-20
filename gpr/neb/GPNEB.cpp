@@ -4057,6 +4057,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     converged_worst_idx = hook_ci_idx;
                     break;
                 }
+                const Eigen::VectorXd hook_ci_force_vector =
+                    (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1)
+                        ? path.nebForce(hook_ci_idx)
+                        : Eigen::VectorXd();
+                if (!result.converged && !hook_converged && ci_gp_min_trap &&
+                    previous_ci_oracle_position &&
+                    previous_ci_oracle_force &&
+                    detail::hasTruePesSaddleEnergyCertificate(path,
+                                                              hook_ci_idx)) {
+                    if (detail::applyOieBbForceCorrection(
+                            path, hook_ci_idx, *previous_ci_oracle_position,
+                            *previous_ci_oracle_force, hook_ci_force_vector,
+                            config.conv_tol, band_max_step)) {
+                        latest_climb_positions = snapshotPathPositions();
+                        have_latest_climb_positions = true;
+                        hook_reparam_pending = true;
+                        hook_reparam_anchor_idx = hook_ci_idx;
+                        frozen_sweep = false;
+                        band_optimizer.reset();
+                    }
+                }
             }
             if (detail::shouldRetainOieHookRestartSnapshot(ci_active, hook_ran,
                                                            hook_converged)) {
