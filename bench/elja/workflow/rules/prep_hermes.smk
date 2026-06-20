@@ -1,5 +1,6 @@
-# Prepare Hermes ZBL dimer inputs from sella_si_data.zip. Each
-# (spin, id) pair produces pos.con + direction.dat + params.bin under
+# Prepare Hermes ZBL dimer inputs from sella_si_data.zip or the eOn
+# displacement fixture root. Each (spin, id) pair produces
+# pos.con + direction.dat + params.bin under
 # <repo>/../hermes_dimer_fixtures/{spin}/{id}/ so the run_one_trial
 # dimer matrix can consume them as inputs without re-extracting per
 # trial.
@@ -27,13 +28,24 @@ _HERMES_ZIP = config.get(
     "hermes_zip",
     "/users/home/rog32/gprd_zbl/data/sella_si_data.zip",
 )
-_PARAMS_TEMPLATE = config.get(
-    "hermes_params_template",
-    config["paths"]["repo"] + "/bench_data/petmad/d016_params.bin",
+_PARAMS_TOML = config.get(
+    "hermes_params_toml",
+    config["paths"]["repo"] + "/bench_data/petmad/d016_params.toml",
+)
+_PARAMS_SCHEMA = config.get(
+    "hermes_params_schema",
+    config["paths"]["repo"] + "/schema/gprd_params.capnp",
 )
 _HERMES_FIXTURES = os.path.normpath(
     os.path.join(config["paths"]["repo"], "..", "hermes_dimer_fixtures")
 )
+_HERMES_DISPLACEMENT_ROOT = config.get("hermes_displacement_root", "")
+
+
+def _displacement_root_flag():
+    if not _HERMES_DISPLACEMENT_ROOT:
+        return ""
+    return f"--displacement-root {_HERMES_DISPLACEMENT_ROOT}"
 
 
 rule prep_hermes_one:
@@ -41,7 +53,8 @@ rule prep_hermes_one:
     pos.con + direction.dat + params.bin."""
     input:
         zip      = ancient(_HERMES_ZIP),
-        template = ancient(_PARAMS_TEMPLATE),
+        toml     = ancient(_PARAMS_TOML),
+        schema   = ancient(_PARAMS_SCHEMA),
     output:
         pos      = _HERMES_FIXTURES + "/{spin}/{idx}/pos.con",
         orient   = _HERMES_FIXTURES + "/{spin}/{idx}/direction.dat",
@@ -51,6 +64,7 @@ rule prep_hermes_one:
     params:
         pixi_env = config["paths"]["pixi_env"],
         repo     = config["paths"]["repo"],
+        displacement_root = _displacement_root_flag(),
     wildcard_constraints:
         spin = "singlet|doublet",
         idx  = r"\d{3}",
@@ -61,7 +75,9 @@ rule prep_hermes_one:
             python workflow/scripts/make_hermes_inputs.py \
             --spin {wildcards.spin} --id {wildcards.idx} \
             --hermes-zip {input.zip} \
-            --params-template {input.template} \
+            --params-toml {input.toml} \
+            --schema {input.schema} \
+            {params.displacement_root} \
             --out-dir $(dirname {output.pos}) \
             > {log} 2>&1
         """

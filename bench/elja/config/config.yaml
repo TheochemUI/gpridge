@@ -124,6 +124,11 @@ paths:
   # Pixi env name on the compute node. The wrapper does `pixi run -e <env>`.
   pixi_env: "scalapack"
 
+# Original eOn MinModeExplorer displacement fixtures for the Sella-SI dimer
+# benchmark. Hermes prep fails closed when this root is configured but a
+# per-system pos.con / direction.dat / displacement.con triple is missing.
+hermes_displacement_root: "/users/home/rog32/Git/Github/TheochemUI/gprd_sella_bench/bench_runs/eon/runs/1e8m/idimer/final_cgrot_lbfgs_dimer"
+
 # --- Per-rule resource overrides --------------------------------------------
 # Snakemake slurm executor reads these via `resources:`; see profile/elja/.
 # Defaults are conservative (90 min wall, 120 GB RAM) so even slow LSLICE+PSIS

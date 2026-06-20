@@ -1,29 +1,31 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = [
+#   "ase",
+#   "numpy",
+#   "pycapnp",
+# ]
+# ///
 """Prepare gprd inputs for one Hermes ZBL dimer system.
 
 Per-system outputs (under `<out_dir>/`):
     pos.con            -- centered .con (cell [25,25,25])
-    direction.dat      -- initial dimer orientation (deterministic Gaussian
-                          on a per-system seed; matches Hermes' magnitude)
-    params.bin         -- gpr_optim CapnProto config (copy of the d016 baseline)
+    direction.dat      -- initial dimer orientation
+    params.bin         -- gpr_optim CapnProto config generated from TOML
 
 Reads the .xyz frame for `<spin>/<id>.xyz` out of the Hermes
 `data/sella_si_data.zip` shipped with `../gprd_zbl/`. Centers the
-cell to [25,25,25] (matches eOn gh-188 workaround used by Hermes).
-
-The deterministic direction.dat is a unit-norm Gaussian seeded from
-the system label, so reps are reproducible across runs without
-having to ship the original eOn MinModeExplorer outputs. This
-deviates from the original Hermes recipe (which used the softest
-eigenmode) but is acceptable for the bench because we measure
-*time-to-saddle* and *endpoint accuracy*, both of which are
-displacement-invariant once the dimer converges.
+cell to [25,25,25] unless an eOn displacement directory supplies the
+original pos.con, direction.dat, and displacement.con. The original
+softest-mode displacement is the benchmark fixture when available.
 
 Usage:
-    python make_dimer_inputs.py \
+    uv run --script make_hermes_inputs.py \
         --spin singlet --id 016 \
         --hermes-zip ../../gprd_zbl/data/sella_si_data.zip \
-        --params-template ../../../TheochemUI/gpr_optim/bench_data/petmad/d016_params.bin \
+        --params-toml ../../../TheochemUI/gpr_optim/bench_data/petmad/d016_params.toml \
+        --schema ../../../TheochemUI/gpr_optim/schema/gprd_params.capnp \
         --out-dir results/dimer/_inputs/singlet/016
 """
 from __future__ import annotations
@@ -37,6 +39,10 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
+
+
+def _repo_root() -> Path:
+    return Path(__file__).resolve().parents[4]
 
 
 def _seed_from_label(spin: str, idx: str) -> int:
@@ -73,6 +79,29 @@ def write_pos_con(zip_path: Path, spin: str, idx: str, out_path: Path) -> int:
     return len(atoms)
 
 
+def _spin_dir(spin: str) -> str:
+    return f"{spin}s"
+
+
+def copy_displacement_inputs(root: Path | None, spin: str, idx: str,
+                             out_dir: Path) -> bool:
+    if root is None:
+        return False
+    source = root / _spin_dir(spin) / idx
+    required = ("pos.con", "direction.dat", "displacement.con")
+    if not all((source / name).exists() for name in required):
+        return False
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for name in required:
+        shutil.copy2(source / name, out_dir / name)
+    return True
+
+
+def count_direction_atoms(path: Path) -> int:
+    with path.open() as fh:
+        return sum(1 for line in fh if line.strip())
+
+
 def write_direction(out_path: Path, n_atoms: int, seed: int,
                     magnitude: float = 0.01) -> None:
     """Deterministic unit-norm Gaussian, scaled to magnitude."""
@@ -86,7 +115,25 @@ def write_direction(out_path: Path, n_atoms: int, seed: int,
             fh.write(f"{row[0]:.10e} {row[1]:.10e} {row[2]:.10e}\n")
 
 
-def copy_params_bin(template: Path, out_path: Path) -> None:
+def write_params_bin(params_toml: Path | None, schema: Path | None,
+                     template: Path | None, out_path: Path) -> None:
+    if params_toml is not None:
+        if schema is None:
+            sys.exit("--schema is required with --params-toml")
+        if not params_toml.exists():
+            sys.exit(f"params TOML not found: {params_toml}")
+        if not schema.exists():
+            sys.exit(f"Cap'n Proto schema not found: {schema}")
+        repo = _repo_root()
+        if str(repo) not in sys.path:
+            sys.path.insert(0, str(repo))
+        from scripts.prepare_petmad_assets import write_capnp_params
+
+        write_capnp_params(params_toml, schema, out_path)
+        return
+
+    if template is None:
+        sys.exit("one of --params-toml or --params-template is required")
     if not template.exists():
         sys.exit(
             f"params template not found: {template}; regenerate via "
@@ -101,22 +148,41 @@ def main() -> int:
     ap.add_argument("--spin", required=True, choices=["singlet", "doublet"])
     ap.add_argument("--id", required=True, help="zero-padded 3-digit Hermes id")
     ap.add_argument("--hermes-zip", type=Path, required=True)
-    ap.add_argument("--params-template", type=Path, required=True)
+    ap.add_argument("--params-toml", type=Path)
+    ap.add_argument("--schema", type=Path)
+    ap.add_argument("--params-template", type=Path)
+    ap.add_argument("--displacement-root", type=Path)
     ap.add_argument("--out-dir", type=Path, required=True)
     ap.add_argument("--magnitude", type=float, default=0.01,
                     help="initial dimer displacement magnitude (Angstrom)")
     args = ap.parse_args()
 
     seed = _seed_from_label(args.spin, args.id)
-    n_atoms = write_pos_con(
-        args.hermes_zip, args.spin, args.id, args.out_dir / "pos.con",
+    used_displacement = copy_displacement_inputs(
+        args.displacement_root, args.spin, args.id, args.out_dir,
     )
-    write_direction(
-        args.out_dir / "direction.dat", n_atoms, seed, args.magnitude,
+    if used_displacement:
+        n_atoms = count_direction_atoms(args.out_dir / "direction.dat")
+    else:
+        if args.displacement_root is not None:
+            source = args.displacement_root / _spin_dir(args.spin) / args.id
+            sys.exit(
+                "missing eOn displacement fixture with pos.con, "
+                f"direction.dat, displacement.con: {source}"
+            )
+        n_atoms = write_pos_con(
+            args.hermes_zip, args.spin, args.id, args.out_dir / "pos.con",
+        )
+        write_direction(
+            args.out_dir / "direction.dat", n_atoms, seed, args.magnitude,
+        )
+    write_params_bin(
+        args.params_toml, args.schema, args.params_template,
+        args.out_dir / "params.bin",
     )
-    copy_params_bin(args.params_template, args.out_dir / "params.bin")
     print(
-        f"prepared {args.spin}/{args.id}: {n_atoms} atoms, seed={seed}, "
+        f"prepared {args.spin}/{args.id}: {n_atoms} atoms, "
+        f"displacement={'eon' if used_displacement else f'seed={seed}'}, "
         f"out={args.out_dir}"
     )
     return 0
