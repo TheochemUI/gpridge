@@ -522,6 +522,12 @@ void AtomicDimerTest::setDimerForceToleranceForTest(double force)
     dimer.stop_citeria_dimer.force = force;
 }
 
+double AtomicDimerTest::surrogateForceStopCriterionForTest(
+    const gpr::Observation& middle_point) const
+{
+    return dimer.surrogateForceStopCriterion(middle_point);
+}
+
 double AtomicDimerTest::initialRotationStopCriterionForTest() const
 {
     return dimer.initialRotationStopCriterion();
@@ -741,6 +747,22 @@ TEST_F(AtomicDimerTest, InitialRotationToleranceUsesConfiguredCriterion)
 
     EXPECT_DOUBLE_EQ(initialRotationStopCriterionForTest(),
                      configured_initial_rotation);
+}
+
+TEST_F(AtomicDimerTest, SurrogateForceStopUsesTrueForceToleranceFloor)
+{
+    initializeDimerForFirstStepTrustTest(dimer);
+    setDimerForceToleranceForTest(0.05);
+
+    gpr::Observation middle_point;
+    middle_point.G.resize(1, 6);
+    middle_point.G.setZero();
+
+    middle_point.G(0, 0) = 0.1;
+    EXPECT_DOUBLE_EQ(surrogateForceStopCriterionForTest(middle_point), 0.05);
+
+    middle_point.G(0, 0) = 5.0;
+    EXPECT_DOUBLE_EQ(surrogateForceStopCriterionForTest(middle_point), 0.5);
 }
 
 TEST_F(AtomicDimerTest, DegenerateProbeHandbackRequiresBurstContext)
