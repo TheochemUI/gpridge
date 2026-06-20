@@ -1587,6 +1587,22 @@ TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
     EXPECT_FALSE(path.image(1).evaluated);
 }
 
+TEST(GPNEBTest, ActiveOieRestartUsesBestCertifiedClimbByDominance)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/false, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/false,
+        /*best_climb_force=*/0.05));
+    EXPECT_FALSE(gpr::neb::detail::shouldUseOieBestClimbRestart(
+        /*ci_active=*/true, /*have_best_climb_positions=*/true,
+        /*best_climb_force=*/std::numeric_limits<double>::infinity()));
+}
+
 TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
