@@ -89,6 +89,56 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+void GaussianProcessRegression::recordEnergyProfileSplit(
+    const double covariance_seconds, const double factor_seconds,
+    const double posterior_seconds) noexcept
+{
+    ++profile_split_totals_.energy_calls;
+    profile_split_totals_.energy_covariance_seconds += covariance_seconds;
+    profile_split_totals_.energy_factor_seconds += factor_seconds;
+    profile_split_totals_.energy_posterior_seconds += posterior_seconds;
+}
+
+void GaussianProcessRegression::recordGradientProfileSplit(
+    const double alpha_seconds, const double inverse_seconds,
+    const double const_seconds, const double sexpat_seconds) noexcept
+{
+    ++profile_split_totals_.gradient_calls;
+    profile_split_totals_.gradient_alpha_seconds += alpha_seconds;
+    profile_split_totals_.gradient_inverse_seconds += inverse_seconds;
+    profile_split_totals_.gradient_const_seconds += const_seconds;
+    profile_split_totals_.gradient_sexpat_seconds += sexpat_seconds;
+}
+
+void GaussianProcessRegression::logProfileSplitSummary()
+{
+    if (profile_split_totals_.energy_calls == 0 &&
+        profile_split_totals_.gradient_calls == 0) {
+        return;
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (!linalg::DistributedState::instance().is_root()) return;
+#endif
+
+    log_man << "GP profile split summary:\n";
+    log_man << " Energy objective: covariance="
+            << profile_split_totals_.energy_covariance_seconds << "s factor="
+            << profile_split_totals_.energy_factor_seconds << "s posterior="
+            << profile_split_totals_.energy_posterior_seconds
+            << "s energy_calls=" << profile_split_totals_.energy_calls
+            << "\n";
+    log_man << " Gradient objective: alpha_solve="
+            << profile_split_totals_.gradient_alpha_seconds
+            << "s inverse_cache="
+            << profile_split_totals_.gradient_inverse_seconds
+            << "s const_cf=" << profile_split_totals_.gradient_const_seconds
+            << "s sexpat_cf="
+            << profile_split_totals_.gradient_sexpat_seconds
+            << "s gradient_calls=" << profile_split_totals_.gradient_calls
+            << "\n";
+}
+
 void GaussianProcessRegression::prepareTrainingPermutation(
     const Eigen::VectorXd& x_ind)
 {

@@ -337,24 +337,13 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                 ? reduce_max_seconds(elapsed_seconds(posterior_start))
                 : 0.0;
         if (profile_energy_split) {
-#ifdef GPR_LINALG_SCALAPACK
-            if (linalg::DistributedState::instance().is_root())
-#endif
-            {
-                log_man << "Energy phase split: decompose=" << decompose_seconds
-                        << "s posterior=" << posterior_seconds << "s\n";
-            }
+            recordEnergyProfileSplit(0.0, decompose_seconds,
+                                     posterior_seconds);
         }
     }
 
     if (profile_energy_split && !is_decomposed_succesfully) {
-#ifdef GPR_LINALG_SCALAPACK
-        if (linalg::DistributedState::instance().is_root())
-#endif
-        {
-            log_man << "Energy phase split: decompose=" << decompose_seconds
-                    << "s posterior=skipped\n";
-        }
+        recordEnergyProfileSplit(0.0, decompose_seconds, 0.0);
     }
     //    std::cout << "\n in evaluateEnergy(): \n" << y << "\n\n";
     return energy;
@@ -415,14 +404,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (profile_energy_split) {
             const double covariance_seconds =
                 reduce_max_seconds(elapsed_seconds(covariance_start));
-#ifdef GPR_LINALG_SCALAPACK
-            if (linalg::DistributedState::instance().is_root())
-#endif
-            {
-                log_man << "Geometry energy phase split: covariance_assembly="
-                        << covariance_seconds
-                        << "s cholesky=skipped posterior=skipped\n";
-            }
+            recordEnergyProfileSplit(covariance_seconds, 0.0, 0.0);
         }
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -454,7 +436,6 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             const auto hssvd_start = std::chrono::steady_clock::now();
 
             StableBasisND objective_basis;
-            const char* hssvd_objective_driver = "eigen";
             // The objective keeps the orthonormal eigensystem C = Q diag(mu) Q^T
             // (mu_i = lambda_i + sigma2) for the gradient trace contraction
             // tr((K+sigma2 I)^{-1} dK), which the Q-form evaluates in O(N^2 r)
@@ -468,11 +449,9 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             // Cholesky reduction to stay bit-consistent with the Cholesky
             // backend (the marginal-likelihood reference). Both factorizations
             // run every evaluation -- this is a uniform path, not a fallback.
-            if (hssvd_dual_lapack_rrr_ &&
-                objective_basis.factorizeNoisyKernelLapackRrr(C,
-                                                              total_sigma2)) {
-                hssvd_objective_driver = "lapack_rrr";
-            } else {
+            if (!hssvd_dual_lapack_rrr_ ||
+                !objective_basis.factorizeNoisyKernelLapackRrr(C,
+                                                               total_sigma2)) {
                 objective_basis.factorizeNoisyKernel(C, total_sigma2);
             }
             // The SPD Cholesky of the SAME C drives the scalar objective AND
@@ -570,18 +549,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     if (profile_energy_split) {
                         const double hssvd_seconds = reduce_max_seconds(
                             elapsed_seconds(hssvd_start));
-#ifdef GPR_LINALG_SCALAPACK
-                        if (linalg::DistributedState::instance().is_root())
-#endif
-                        {
-                            log_man << "Geometry energy phase split: "
-                                       "covariance_assembly="
-                                    << covariance_seconds << "s hssvd="
-                                    << hssvd_seconds << "s posterior=0s"
-                                    << " rank=" << Q.cols() << " cond=1"
-                                    << " dual_driver=" << hssvd_objective_driver
-                                    << "\n";
-                        }
+                        recordEnergyProfileSplit(covariance_seconds,
+                                                 hssvd_seconds, 0.0);
                     }
                     return edata + eprior;
                 }
@@ -610,14 +579,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (profile_energy_split) {
             const double cholesky_seconds =
                 reduce_max_seconds(elapsed_seconds(cholesky_start));
-#ifdef GPR_LINALG_SCALAPACK
-            if (linalg::DistributedState::instance().is_root())
-#endif
-            {
-                log_man << "Geometry energy phase split: covariance_assembly="
-                        << covariance_seconds << "s cholesky="
-                        << cholesky_seconds << "s posterior=skipped\n";
-            }
+            recordEnergyProfileSplit(covariance_seconds, cholesky_seconds,
+                                     0.0);
         }
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -640,15 +603,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
     if (profile_energy_split) {
         const double posterior_seconds =
             reduce_max_seconds(elapsed_seconds(posterior_start));
-#ifdef GPR_LINALG_SCALAPACK
-        if (linalg::DistributedState::instance().is_root())
-#endif
-        {
-            log_man << "Geometry energy phase split: covariance_assembly="
-                    << covariance_seconds << "s cholesky="
-                    << cholesky_seconds << "s posterior=" << posterior_seconds
-                    << "s\n";
-        }
+        recordEnergyProfileSplit(covariance_seconds, cholesky_seconds,
+                                 posterior_seconds);
     }
     return edata + eprior;
 }
@@ -1087,15 +1043,8 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
 
     if (profile_gradient_split) {
-#ifdef GPR_LINALG_SCALAPACK
-        if (linalg::DistributedState::instance().is_root())
-#endif
-        {
-            log_man << "Gradient phase split: alpha_solve=" << alpha_seconds
-                    << "s inverse_cache=" << inverse_seconds
-                    << "s const_cf=" << const_seconds
-                    << "s sexpat_cf=" << sexpat_seconds << "s\n";
-        }
+        recordGradientProfileSplit(alpha_seconds, inverse_seconds,
+                                   const_seconds, sexpat_seconds);
     }
 }
 

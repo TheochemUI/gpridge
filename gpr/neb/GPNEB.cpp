@@ -4099,6 +4099,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.image(result.max_energy_image).energy -
             path.image(path.numImages() - 1).energy;
         result.path = std::move(path_ptr);
+        gp.logProfileSplitSummary();
         return result;
     }
     // ------------------------------------------------------------------
