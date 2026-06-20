@@ -21,6 +21,9 @@
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
 #endif
+#ifdef GPR_LINALG_SLATE
+#include "gpr/linalg/SlateKernels.h"
+#endif
 
 namespace gpr {
 namespace tests {
@@ -2741,8 +2744,15 @@ TEST_F(GaussianProcessRegressionTest,
 
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x_prefix, x_prefix_ind));
     this->resetIncrementalCholeskyCountersForTesting();
+#ifdef GPR_LINALG_SLATE
+    gpr::linalg::slate_kernels::resetTriangularSolveCallsForTesting();
+#endif
     ASSERT_TRUE(this->decomposeCovarianceMatrix(x1, x1_ind));
     ASSERT_EQ(this->incrementalCholeskyUpdatesForTesting(), 1U);
+#ifdef GPR_LINALG_SLATE
+    EXPECT_GE(gpr::linalg::slate_kernels::triangularSolveCallsForTesting(),
+              std::size_t{1});
+#endif
     this->calculateMeanPrediction(inputs.y);
     this->calculatePosteriorMeanPrediction();
     const Eigen::VectorXd alpha_append =
