@@ -162,7 +162,7 @@ Performance-relevant options live in =meson_options.txt= and are set with
 | =linalg_backend=             | eigen   | =eigen= / =scalapack= / =slate= / =cusolver= / =kokkos= / =stdpar=. Distributed runs need =scalapack= or =slate=. |
 | =deterministic_reductions=   | true    | =true= forces Gather + long-double + Bcast for every cross-rank sum (bit-identical at any rank count). =false= falls back to =MPI_Allreduce=, faster but lets reduction-order drift produce the super-linear convergence reported in the paper. |
 | =use_openmp=                 | false   | Thread-level parallelism in distance and covariance loops.       |
-| =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with =scalapack=. |
+| =use_openmp_local_oracle=    | false   | Carve-out: OpenMP only inside per-rank local-oracle gradient regions; safe with the distributed MPI backends. |
 | =use_openblas= / =use_mkl=   | false   | Link Eigen against OpenBLAS or MKL for dense LA acceleration.    |
 | =use_highway=                | false   | Google Highway SIMD kernels for distance / covariance.           |
 | =gp_predict_via_pcg=         | false   | Replace =cholesky + forward_solve + back_solve= in predict-mean with the Wenger 2022 preconditioned CG. See the in-source dossier in =gpr/ml/gp/Predict.cpp= for the four preconditioner variants that were tried. |
@@ -199,7 +199,10 @@ configuration round-trips.
 :CUSTOM_ID: profile-harnesses
 :END:
 
-Ready-to-run profile pipelines as pixi tasks under the =scalapack= environment.
+Ready-to-run profile pipelines are pixi tasks under the historical =scalapack=
+environment.  That environment supplies MPI, PET-MAD, torch, SLATE, and the
+legacy ScaLAPACK libraries; the active benchmark backend is selected by
+=linalg_backend= and the paper candidate is =slate=.
 Each task wraps a saddle-search or training run with a profiler attached.
 
 | Task                            | Effect                                                                                              |
@@ -324,14 +327,13 @@ reference host:
   events, so the next speed target is fewer Hessian-vector products per
   rotation, not an IMSPE-based SCG skip.
 
-- SLATE backend migration: SLATE is the right distributed dense-linear-algebra
-  replacement candidate for ScaLAPACK, but it is not an assumed speedup for the
-  current HS-SVD dimer fixture. The np=1 d016 HS-SVD path above is dominated by
-  minimum-mode/Hessian-vector work and repeated dual-kernel factorizations; the
-  distributed dense backend can only move wall time where distributed Cholesky,
-  triangular solves, SVD, or redistribution dominate. Add a =linalg_backend=slate=
-  path only behind a measured A/B against ScaLAPACK, and keep the HS-SVD
-  =cond(Psi)=1= representation unchanged.
+- SLATE backend migration: SLATE is the current distributed dense-linear-algebra
+  paper candidate; ScaLAPACK is retained as a legacy control. The np=1 d016
+  HS-SVD path above is dominated by minimum-mode/Hessian-vector work and
+  repeated dual-kernel factorizations; the distributed dense backend can only
+  move wall time where distributed Cholesky, triangular solves, SVD, or
+  redistribution dominate. Every SLATE candidate is measured against the legacy
+  ScaLAPACK control and keeps the HS-SVD =cond(Psi)=1= representation unchanged.
 
 ** Determinism and the reduction-order trade-off
 :PROPERTIES:

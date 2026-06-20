@@ -29,7 +29,7 @@ The model intentionally does not cover:
 - floating-point behavior
 - L-BFGS numerical convergence
 - posterior variance formulas
-- ScaLAPACK's block-cyclic kernel-matrix distribution
+- distributed-backend kernel-matrix ownership
 
 Those are numerical and symbolic proof obligations, not controller
 transition-system obligations.
