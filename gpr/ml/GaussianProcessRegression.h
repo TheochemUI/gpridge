@@ -197,6 +197,18 @@ struct TrainingKernelGeometry {
  */
 class GaussianProcessRegression {
 public:
+    struct ProfileSplitTotals {
+        std::size_t energy_calls = 0;
+        double energy_covariance_seconds = 0.0;
+        double energy_factor_seconds = 0.0;
+        double energy_posterior_seconds = 0.0;
+        std::size_t gradient_calls = 0;
+        double gradient_alpha_seconds = 0.0;
+        double gradient_inverse_seconds = 0.0;
+        double gradient_const_seconds = 0.0;
+        double gradient_sexpat_seconds = 0.0;
+    };
+
     GaussianProcessRegression();
     virtual ~GaussianProcessRegression();
 
@@ -638,6 +650,12 @@ public:
     {
         return profile_gradient_split_;
     }
+    [[nodiscard]] const ProfileSplitTotals& profileSplitTotals() const noexcept
+    {
+        return profile_split_totals_;
+    }
+    void resetProfileSplitTotals() noexcept { profile_split_totals_ = {}; }
+    void logProfileSplitSummary();
 
     // Number of Hutchinson stochastic-trace probes (0 = exact dense-inverse
     // trace). Routed from the config system, not an environment variable.
@@ -1979,6 +1997,7 @@ private:
     bool profile_predict_mean_ = false;
     bool profile_energy_split_ = false;
     bool profile_gradient_split_ = false;
+    ProfileSplitTotals profile_split_totals_;
     bool log_training_geometry_ = false;
     bool log_rank_block_cholesky_ = false;
     Eigen::MatrixXd objective_stationarity_hessian_chol_U_;
@@ -2100,6 +2119,13 @@ private:
                hssvd_objective_theta_stamp_ == theta &&
                hssvd_objective_sigma2_stamp_ == sigma2;
     }
+    void recordEnergyProfileSplit(double covariance_seconds,
+                                  double factor_seconds,
+                                  double posterior_seconds) noexcept;
+    void recordGradientProfileSplit(double alpha_seconds,
+                                    double inverse_seconds,
+                                    double const_seconds,
+                                    double sexpat_seconds) noexcept;
     void stampHssvdObjective()
     {
         hssvd_objective_theta_stamp_ =
