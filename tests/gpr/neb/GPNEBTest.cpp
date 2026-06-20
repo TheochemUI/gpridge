@@ -1659,16 +1659,11 @@ TEST(GPNEBTest, ClimbingMeritUsesCurrentCiForceForCiOnlyConvergence)
         /*convergence_uses_ci_only=*/true)));
 }
 
-TEST(GPNEBTest, CiOnlyClimbMeritIsLimitedToMmfHandoffSnapshots)
+TEST(GPNEBTest, CiOnlyClimbMeritFollowsConvergenceNorm)
 {
-    EXPECT_FALSE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
-        /*mmf_handoff_snapshot=*/false,
-        /*convergence_uses_ci_only=*/true));
     EXPECT_TRUE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
-        /*mmf_handoff_snapshot=*/true,
         /*convergence_uses_ci_only=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldUseCiOnlyClimbMerit(
-        /*mmf_handoff_snapshot=*/true,
         /*convergence_uses_ci_only=*/false));
 }
 
