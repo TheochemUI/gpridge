@@ -444,9 +444,10 @@ double oieClimbMeritForce(bool ci_active, bool oracle_updates_current_path,
                : std::numeric_limits<double>::infinity();
 }
 
-bool shouldUseCiOnlyClimbMerit(bool convergence_uses_ci_only)
+bool shouldUseCiOnlyClimbMerit(bool mmf_handoff_snapshot,
+                               bool convergence_uses_ci_only)
 {
-    return convergence_uses_ci_only;
+    return mmf_handoff_snapshot && convergence_uses_ci_only;
 }
 
 bool isTruePesSaddleEnergyCandidate(double saddle_energy,
@@ -3751,6 +3752,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_oracle_force,
                     max_oracle_force_idx,
                     detail::shouldUseCiOnlyClimbMerit(
+                        /*mmf_handoff_snapshot=*/false,
                         config.climbing_image_converged_only));
             if (detail::shouldRetainOieBestClimbSnapshot(
                     ci_active, current_ci_merit_force,
@@ -3992,6 +3994,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         hook_ci_idx, hook_ci_idx, hook_ci_force,
                         max_oracle_force, max_oracle_force_idx,
                         detail::shouldUseCiOnlyClimbMerit(
+                            /*mmf_handoff_snapshot=*/true,
                             config.climbing_image_converged_only));
                 if (detail::shouldRetainOieBestClimbSnapshot(
                         ci_active, hook_ci_merit_force,
