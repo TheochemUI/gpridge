@@ -390,6 +390,14 @@ bool shouldUseBestPathRestart(double best_force, double current_force,
            current_force > restart_factor * best_force;
 }
 
+bool shouldUseOieBestClimbRestart(bool ci_active,
+                                  bool have_best_climb_positions,
+                                  double best_climb_force)
+{
+    return ci_active && have_best_climb_positions &&
+           std::isfinite(best_climb_force) && best_climb_force > 0.0;
+}
+
 double oieRestartReferenceForce(bool ci_active, bool have_best_climb_positions,
                                 double best_path_force,
                                 double best_climb_force)
@@ -2553,28 +2561,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // next outer's starting geometry, where it would compound. The
             // L-BFGS history is reset below regardless, so curvature pairs
             // never carry across the restart.
-            const bool use_climb_restart_reference =
-                ci_active && have_best_climb_positions &&
-                best_climb_oracle_force > 0.0 &&
-                std::isfinite(best_climb_oracle_force);
-            const double restart_reference_force =
-                detail::oieRestartReferenceForce(
-                    ci_active, have_best_climb_positions, best_oracle_force,
+            const bool use_best_climb_restart =
+                detail::shouldUseOieBestClimbRestart(
+                    ci_active, have_best_climb_positions,
                     best_climb_oracle_force);
             const bool use_best_restart =
+                !use_best_climb_restart &&
                 detail::shouldUseBestPathRestart(
-                    restart_reference_force, last_outer_oracle_force,
+                    best_oracle_force, last_outer_oracle_force,
                     config.best_path_restart_factor);
             const bool use_latest_climb =
-                !use_best_restart && ci_active && have_latest_climb_positions;
+                !use_best_climb_restart && !use_best_restart && ci_active &&
+                have_latest_climb_positions;
             const bool use_latest_equal =
                 !use_latest_climb &&
                 ci_active && have_latest_equal_positions &&
                 outer >= config.phase1_min_iter;
-            if (use_best_restart) {
-                restorePathPositions(use_climb_restart_reference
-                                         ? best_climb_positions
-                                         : best_path_positions);
+            if (use_best_climb_restart) {
+                restorePathPositions(best_climb_positions);
+            } else if (use_best_restart) {
+                restorePathPositions(best_path_positions);
             } else if (use_latest_climb) {
                 restorePathPositions(latest_climb_positions);
             } else {
