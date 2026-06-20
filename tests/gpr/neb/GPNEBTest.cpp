@@ -3033,6 +3033,15 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
         /*current_threshold=*/0.0, /*trap_detected=*/false,
         /*trap_backoff_active=*/false));
+
+    // Posterior confidence should not turn MMF into a convergence certifier
+    // when the residual force above tolerance is inside the force scale that
+    // defines convergence for the NEB/MMF handover.
+    EXPECT_FALSE(gpr::neb::detail::shouldTriggerMmf(
+        cfg, /*convForce=*/0.05149, /*ci_active=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
+        /*current_threshold=*/0.0, /*trap_detected=*/false,
+        /*trap_backoff_active=*/false));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
