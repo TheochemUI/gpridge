@@ -9,4 +9,3 @@ import GprOptim.LengthscaleConvergence
 import GprOptim.BMAVariance
 import GprOptim.DerivativeRKHS
 import GprOptim.CacheFreePosterior
-import GprOptim.OIEBayesRisk
