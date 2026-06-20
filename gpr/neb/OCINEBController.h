@@ -29,6 +29,7 @@
 
 #include <limits>
 #include <unordered_map>
+#include <vector>
 
 #include "GPNEB.h"
 #include "Session.h"
@@ -66,12 +67,24 @@ struct OCINEBConfig;
 
 namespace detail {
 
+struct MmfRecoveryCandidate {
+    int phase = -1;
+    double curvature = 0.0;
+    double recovery_force = std::numeric_limits<double>::infinity();
+    double displacement = std::numeric_limits<double>::infinity();
+};
+
 [[nodiscard]] bool shouldAcceptMmfRecovery(double pre_force,
                                            double recovery_force,
                                            double recovery_displacement,
                                            double max_displacement,
                                            double acceptance_force_threshold,
                                            bool keep_force_improving_burst);
+
+[[nodiscard]] int chooseMmfRecoveryPhase(
+    const std::vector<MmfRecoveryCandidate>& candidates, double pre_force,
+    double max_displacement, double acceptance_force_threshold,
+    bool keep_force_improving_burst);
 
 [[nodiscard]] bool shouldRetainMmfObservation(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
