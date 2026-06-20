@@ -158,13 +158,15 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    // The GP posterior decides the handover: the dimer fires once the GP is
-    // confident about the climbing image (its posterior energy variance is
-    // at or below the signal-scaled threshold), i.e. the saddle is
-    // localized on the surrogate. This replaces two free parameters -- the
-    // consecutive-stable-iteration count, which stalled forever whenever
-    // the GP energy maximum hopped between near-degenerate images, and the
-    // relative force threshold trigger_factor * baseline_force.
+    const double handover_force_surplus = convForce - cfg.force_tolerance;
+    if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
+          handover_force_surplus > cfg.force_tolerance)) {
+        return false;
+    }
+    // Posterior handover requires a localized surrogate saddle and a force
+    // residual that exceeds the NEB/MMF convergence resolution. Otherwise the
+    // dimer acts as a costly convergence certifier instead of a saddle-search
+    // correction.
     return ci_posterior_confident;
 }
 
