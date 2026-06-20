@@ -74,6 +74,7 @@ bool shouldReportProcessStatus()
 }
 
 #ifndef USE_CAPNP
+[[maybe_unused]]
 bool hasBinaryConfigExtension(const char* path)
 {
     if (path == nullptr) return false;
@@ -85,6 +86,34 @@ bool hasBinaryConfigExtension(const char* path)
                                extension_size, extension) == 0;
 }
 #endif
+
+[[maybe_unused]]
+const char* nullableCStr(const std::string& value) noexcept
+{
+    return value.empty() ? nullptr : value.c_str();
+}
+
+double parseCliDouble(std::string_view value)
+{
+    return std::atof(std::string(value).c_str());
+}
+
+int parseCliInt(std::string_view value)
+{
+    return std::atoi(std::string(value).c_str());
+}
+
+bool cliFalse(std::string_view value) noexcept
+{
+    return value == "false" || value == "0" || value == "no" ||
+           value == "off";
+}
+
+bool cliTrue(std::string_view value) noexcept
+{
+    return value == "true" || value == "1" || value == "yes" ||
+           value == "on";
+}
 
 }  // namespace
 
@@ -287,21 +316,20 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
 // ---------------------------------------------------------------------------
 
 struct CliArgs {
-    const char* pos_file = nullptr;    // --pos pos.con
-    const char* config_file = nullptr; // --config params.bin
-    const char* orient_file = nullptr; // --orient direction.dat
-    const char* model_path = nullptr;  // --model path/to/model.pt
+    std::string pos_file;     // --pos pos.con
+    std::string config_file;  // --config params.bin
+    std::string orient_file;  // --orient direction.dat
+    std::string model_path;   // --model path/to/model.pt
     std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
     std::string device = "cpu";        // --device cpu|cuda  (metatomic backend)
-    const char* curvature_mode = nullptr; // --curvature-mode exact|finite_difference
+    std::string curvature_mode;  // --curvature-mode exact|finite_difference
     double actdist_fro = 30.3;          // --actdist-fro <A>: frozen-atom activation radius
     bool evict_frozen = false;          // --evict-frozen: non-monotonic radius window
     int nn_frozen = 0;                  // --nn-frozen <N>: fixed-N nearest frozen set
     bool nn_auto = true;                // --radius-only disables radius-seeded NN default
-    const char* uncertainty_mode = nullptr; // --uncertainty-mode map|bma|laplace|eb|svgd
-    const char* hyperparameter_mode = nullptr; // --hyperparameter-mode scg|inla
-    const char* hyperparameter_objective =
-        nullptr;  // --hyperparameter-objective nlml|loo
+    std::string uncertainty_mode;   // --uncertainty-mode map|bma|laplace|eb|svgd
+    std::string hyperparameter_mode;  // --hyperparameter-mode scg|inla
+    std::string hyperparameter_objective;  // --hyperparameter-objective nlml|loo
     bool use_hssvd = true;              // --gp-hssvd: stable-basis GP solver
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
@@ -421,19 +449,19 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--pos")
                    .argName("FILE")
                    .help("input positions file")
-                   .handler([&](std::string_view value) { args.pos_file = value.data(); }));
+                   .handler([&](std::string_view value) { args.pos_file = value; }));
     parser.add(Option("--config")
                    .argName("FILE")
                    .help("config/parameters file (.bin etc)")
-                   .handler([&](std::string_view value) { args.config_file = value.data(); }));
+                   .handler([&](std::string_view value) { args.config_file = value; }));
     parser.add(Option("--orient")
                    .argName("FILE")
                    .help("orientation file")
-                   .handler([&](std::string_view value) { args.orient_file = value.data(); }));
+                   .handler([&](std::string_view value) { args.orient_file = value; }));
     parser.add(Option("--model")
                    .argName("PATH")
                    .help("model path (for metatomic)")
-                   .handler([&](std::string_view value) { args.model_path = value.data(); }));
+                   .handler([&](std::string_view value) { args.model_path = value; }));
 
     parser.add(Option("--potential")
                    .argName("NAME")
@@ -446,46 +474,46 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--curvature-mode")
                    .argName("MODE")
                    .help("curvature-mode exact|finite_difference")
-                   .handler([&](std::string_view value) { args.curvature_mode = value.data(); }));
+                   .handler([&](std::string_view value) { args.curvature_mode = value; }));
     parser.add(Option("--actdist-fro")
                    .argName("A")
                    .help("frozen-atom activation radius")
-                   .handler([&](std::string_view value) { args.actdist_fro = std::atof(value.data()); }));
+                   .handler([&](std::string_view value) { args.actdist_fro = parseCliDouble(value); }));
     parser.add(Option("--evict-frozen")
                    .help("evict-frozen")
                    .handler([&]() { args.evict_frozen = true; }));
     parser.add(Option("--nn-frozen")
                    .argName("N")
                    .help("nn-frozen count")
-                   .handler([&](std::string_view value) { args.nn_frozen = std::atoi(value.data()); }));
+                   .handler([&](std::string_view value) { args.nn_frozen = parseCliInt(value); }));
     parser.add(Option("--radius-only")
                    .help("radius-only (disables nn_auto)")
                    .handler([&]() { args.nn_auto = false; }));
     parser.add(Option("--uncertainty-mode")
                    .argName("MODE")
                    .help("uncertainty-mode map|bma|laplace|eb|svgd")
-                   .handler([&](std::string_view value) { args.uncertainty_mode = value.data(); }));
+                   .handler([&](std::string_view value) { args.uncertainty_mode = value; }));
     parser.add(Option("--hyperparameter-mode")
                    .argName("MODE")
                    .help("hyperparameter-mode scg|inla")
-                   .handler([&](std::string_view value) { args.hyperparameter_mode = value.data(); }));
+                   .handler([&](std::string_view value) { args.hyperparameter_mode = value; }));
     parser.add(Option("--hyperparameter-objective")
                    .argName("OBJ")
                    .help("hyperparameter-objective nlml|loo")
-                   .handler([&](std::string_view value) { args.hyperparameter_objective = value.data(); }));
+                   .handler([&](std::string_view value) { args.hyperparameter_objective = value; }));
 
     parser.add(Option("--variance-accept-tau")
                    .argName("TAU")
                    .help("variance-accept-tau")
-                   .handler([&](std::string_view value) { args.variance_accept_tau = std::atof(value.data()); }));
+                   .handler([&](std::string_view value) { args.variance_accept_tau = parseCliDouble(value); }));
     parser.add(Option("--variance-accept-tau-relative")
                    .argName("TAU")
                    .help("variance-accept-tau-relative")
-                   .handler([&](std::string_view value) { args.variance_accept_tau_relative = std::atof(value.data()); }));
+                   .handler([&](std::string_view value) { args.variance_accept_tau_relative = parseCliDouble(value); }));
     parser.add(Option("--theta-shift-skip-tol")
                    .argName("TOL")
                    .help("theta-shift-skip-tol")
-                   .handler([&](std::string_view value) { args.theta_shift_skip_tol = std::atof(value.data()); }));
+                   .handler([&](std::string_view value) { args.theta_shift_skip_tol = parseCliDouble(value); }));
     parser.add(Option("--theta-shift-skip-auto")
                    .argName("[BOOL]")
                    .help("theta-shift-skip-auto [true|false] (bare=true)")
@@ -499,16 +527,16 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--report-level")
                    .argName("N")
                    .help("report-level")
-                   .handler([&](std::string_view value) { args.report_level = std::max(0, std::atoi(value.data())); }));
+                   .handler([&](std::string_view value) { args.report_level = std::max(0, parseCliInt(value)); }));
 
     parser.add(Option("--dimer-imspe-soft-threshold")
                    .argName("TH")
                    .help("dimer-imspe-soft-threshold")
-                   .handler([&](std::string_view value) { args.dimer_imspe_soft_threshold = std::atof(value.data()); }));
+                   .handler([&](std::string_view value) { args.dimer_imspe_soft_threshold = parseCliDouble(value); }));
     parser.add(Option("--dimer-imspe-history-size")
                    .argName("SZ")
                    .help("dimer-imspe-history-size")
-                   .handler([&](std::string_view value) { args.dimer_imspe_history_size = std::atoi(value.data()); }));
+                   .handler([&](std::string_view value) { args.dimer_imspe_history_size = parseCliInt(value); }));
     parser.add(Option("--dimer-pre-oracle-emd-near-skip")
                    .argName("[BOOL]")
                    .help("dimer-pre-oracle-emd-near-skip [true|false] (bare=true)")
@@ -534,18 +562,13 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("BOOL")
                    .help("eval-image1-each-phase {true|false}")
                    .handler([&](std::string_view value) {
-                       const char* v = value.data();
-                       args.eval_image1_each_phase =
-                           (std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
-                            std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0)
-                               ? 0
-                               : 1;
+                       args.eval_image1_each_phase = cliFalse(value) ? 0 : 1;
                    }));
     parser.add(Option("--convergence-force-norm")
                    .argName("NORM")
                    .help("convergence-force-norm l2|linf|max_force_on_atom")
                    .handler([&](std::string_view value) {
-                       args.convergence_force_norm = value.data();
+                       args.convergence_force_norm = value;
                    }));
 
     parser.add(Option("--gp-hssvd")
@@ -571,11 +594,11 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--gp-hssvd-dual-chop-tol")
                    .argName("TOL")
                    .help("gp-hssvd-dual-chop-tol")
-                   .handler([&](std::string_view value) { args.hssvd_dual_chop_tol = std::atof(value.data()); }));
+                   .handler([&](std::string_view value) { args.hssvd_dual_chop_tol = parseCliDouble(value); }));
     parser.add(Option("--gp-hssvd-dual-randomized-sketch")
                    .argName("N")
                    .help("gp-hssvd-dual-randomized-sketch")
-                   .handler([&](std::string_view value) { args.hssvd_dual_randomized_sketch = std::atoi(value.data()); }));
+                   .handler([&](std::string_view value) { args.hssvd_dual_randomized_sketch = parseCliInt(value); }));
     parser.add(Option("--gp-hssvd-dual-lapack-rrr")
                    .argName("[BOOL]")
                    .help("gp-hssvd-dual-lapack-rrr [true|false] (bare=true)")
@@ -589,11 +612,11 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--gp-hssvd-local-active-set-size")
                    .argName("N")
                    .help("gp-hssvd-local-active-set-size")
-                   .handler([&](std::string_view value) { args.hssvd_local_active_set_size = std::atoi(value.data()); }));
+                   .handler([&](std::string_view value) { args.hssvd_local_active_set_size = parseCliInt(value); }));
     parser.add(Option("--gp-hssvd-local-posterior-active-set-size")
                    .argName("N")
                    .help("gp-hssvd-local-posterior-active-set-size")
-                   .handler([&](std::string_view value) { args.hssvd_local_posterior_active_set_size = std::atoi(value.data()); }));
+                   .handler([&](std::string_view value) { args.hssvd_local_posterior_active_set_size = parseCliInt(value); }));
     parser.add(Option("--gp-no-output-norm")
                    .argName("[BOOL]")
                    .help("gp-no-output-norm [true|false] (bare=true)")
@@ -609,34 +632,25 @@ CliArgs parseCli(int argc, char** argv)
                    .argName("BOOL")
                    .help("use-psis-laplace {true|false}")
                    .handler([&](std::string_view value) {
-                       const char* v = value.data();
-                       args.use_psis_laplace =
-                           (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
-                            std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+                       args.use_psis_laplace = cliTrue(value);
                    }));
     parser.add(Option("--use-psis-deterministic")
                    .argName("BOOL")
                    .help("use-psis-deterministic {true|false}")
                    .handler([&](std::string_view value) {
-                       const char* v = value.data();
-                       args.use_psis_deterministic =
-                           !(std::strcmp(v, "false") == 0 || std::strcmp(v, "0") == 0 ||
-                             std::strcmp(v, "no") == 0 || std::strcmp(v, "off") == 0);
+                       args.use_psis_deterministic = !cliFalse(value);
                    }));
     parser.add(Option("--use-delta-method")
                    .argName("BOOL")
                    .help("use-delta-method {true|false}")
                    .handler([&](std::string_view value) {
-                       const char* v = value.data();
-                       args.use_delta_method =
-                           (std::strcmp(v, "true") == 0 || std::strcmp(v, "1") == 0 ||
-                            std::strcmp(v, "yes") == 0 || std::strcmp(v, "on") == 0);
+                       args.use_delta_method = cliTrue(value);
                    }));
 
     parser.add(Option("--rff-features")
                    .argName("D")
                    .help("rff-features <D_rff>")
-                   .handler([&](std::string_view value) { args.rff_features = std::atoi(value.data()); }));
+                   .handler([&](std::string_view value) { args.rff_features = parseCliInt(value); }));
 
     parser.add(Option("--profile-dimer-times")
                    .argName("[BOOL]")
@@ -682,14 +696,14 @@ CliArgs parseCli(int argc, char** argv)
 
 void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 {
-    if (!cli.hyperparameter_mode || !dimer.getGPRModel()) return;
+    if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;
 
-    if (std::strcmp(cli.hyperparameter_mode, "map_lbfgs") == 0 ||
-        std::strcmp(cli.hyperparameter_mode, "lbfgs") == 0 ||
-        std::strcmp(cli.hyperparameter_mode, "bb") == 0) {
+    if (cli.hyperparameter_mode == "map_lbfgs" ||
+        cli.hyperparameter_mode == "lbfgs" ||
+        cli.hyperparameter_mode == "bb") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::MAP_LBFGS);
-    } else if (std::strcmp(cli.hyperparameter_mode, "scg") == 0) {
+    } else if (cli.hyperparameter_mode == "scg") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::SCG);
     } else {
@@ -699,12 +713,10 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 }
 
 gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
-    const char* objective)
+    const std::string& objective)
 {
-    if (objective != nullptr &&
-        (std::strcmp(objective, "loo") == 0 ||
-         std::strcmp(objective, "loocv") == 0 ||
-         std::strcmp(objective, "loo_cv") == 0)) {
+    if (objective == "loo" || objective == "loocv" ||
+        objective == "loo_cv") {
         return gpr::HyperparameterObjectiveMode::LOO;
     }
     return gpr::HyperparameterObjectiveMode::NLML;
@@ -729,20 +741,20 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
 
     // Runtime GP switches require the descriptor created by AtomicDimer
     // initialization on the self-owned path.
-    if (cli.uncertainty_mode) {
-        if (std::strcmp(cli.uncertainty_mode, "laplace") == 0) {
+    if (!cli.uncertainty_mode.empty()) {
+        if (cli.uncertainty_mode == "laplace") {
             gp->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE);
-        } else if (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
-                   std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0) {
+        } else if (cli.uncertainty_mode == "laplace-slice" ||
+                   cli.uncertainty_mode == "laplace_slice") {
             gp->setUncertaintyMode(gpr::UncertaintyMode::LAPLACE_SLICE);
             gp->setUsePsisLaplace(cli.use_psis_laplace);
             gp->setUsePsisDeterministicGrid(cli.use_psis_deterministic);
             gp->setUseDeltaMethod(cli.use_delta_method);
-        } else if (std::strcmp(cli.uncertainty_mode, "eb") == 0) {
+        } else if (cli.uncertainty_mode == "eb") {
             gp->setUncertaintyMode(gpr::UncertaintyMode::EB);
-        } else if (std::strcmp(cli.uncertainty_mode, "svgd") == 0) {
+        } else if (cli.uncertainty_mode == "svgd") {
             gp->setUncertaintyMode(gpr::UncertaintyMode::SVGD);
-        } else if (std::strcmp(cli.uncertainty_mode, "bma") == 0) {
+        } else if (cli.uncertainty_mode == "bma") {
             gp->setUncertaintyMode(gpr::UncertaintyMode::BMA);
         } else {
             gp->setUncertaintyMode(gpr::UncertaintyMode::MAP);
@@ -760,7 +772,7 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         parseHyperparameterObjectiveMode(cli.hyperparameter_objective);
     const bool objective_requires_hssvd =
         hyperparameter_objective == gpr::HyperparameterObjectiveMode::LOO;
-    if (cli.hyperparameter_objective) {
+    if (!cli.hyperparameter_objective.empty()) {
         gp->setHyperparameterObjectiveMode(hyperparameter_objective);
     }
     if (cli.use_hssvd || objective_requires_hssvd) gp->setHssvdBackend(true);
@@ -805,9 +817,8 @@ void applyDimerCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         dimer.setVarianceAcceptTauRelative(cli.variance_accept_tau_relative);
     } else if (cli.variance_accept_tau_relative < 0.0 &&
                (cli.use_psis_laplace || cli.use_delta_method) &&
-               cli.uncertainty_mode &&
-               (std::strcmp(cli.uncertainty_mode, "laplace-slice") == 0 ||
-                std::strcmp(cli.uncertainty_mode, "laplace_slice") == 0)) {
+               (cli.uncertainty_mode == "laplace-slice" ||
+                cli.uncertainty_mode == "laplace_slice")) {
         dimer.setVarianceAcceptTauRelative(1.0e-5);
     }
     if (cli.dimer_imspe_soft_threshold > 0.0) {
@@ -865,7 +876,7 @@ int main(int argc, char** argv)
     auto cli = parseCli(argc, argv);
     atmd::AtomicDimer atomic_dimer;
 
-    if (cli.pos_file) {
+    if (!cli.pos_file.empty()) {
 #ifdef USE_READCON
         gpr::InputParameters parameters;
         gpr::CanonicalDimerDefaultOptions dimer_defaults;
@@ -894,7 +905,7 @@ int main(int argc, char** argv)
         parameters.lambda_limit.value = 1e16;
         parameters.lambda.value = 100.0;
         parameters.check_derivative.value = "false";
-        if (cli.curvature_mode) {
+        if (!cli.curvature_mode.empty()) {
             parameters.curvature_mode.value = cli.curvature_mode;
         }
         // FPS-EMD pruning is the published method (Goswami & Jonsson
@@ -903,14 +914,15 @@ int main(int argc, char** argv)
         // baseline benches.
 
 #ifndef USE_CAPNP
-        if (hasBinaryConfigExtension(cli.config_file)) {
+        if (hasBinaryConfigExtension(nullableCStr(cli.config_file))) {
             std::cerr << "Error: --config " << cli.config_file
                       << " is a binary Cap'n Proto config and requires building with -Duse_capnp=true\n";
             return 1;
         }
 #endif
-        setUpProblemFromCon(cli.pos_file, cli.config_file, cli.orient_file,
-                            atomic_dimer, parameters);
+        setUpProblemFromCon(
+            cli.pos_file.c_str(), nullableCStr(cli.config_file),
+            nullableCStr(cli.orient_file), atomic_dimer, parameters);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
 
@@ -936,7 +948,7 @@ int main(int argc, char** argv)
 #endif
 #ifdef RGPOT_HAS_METATOMIC
         } else if (cli.potential == "metatomic") {
-            if (!cli.model_path) {
+            if (cli.model_path.empty()) {
                 std::cerr << "Error: --model required for metatomic potential\n";
                 return 1;
             }
