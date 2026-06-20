@@ -81,35 +81,59 @@ double mmfThresholdForce(double neb_force, double raw_force)
 
 bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
 {
-    // Posterior dominance: the GP is confident that the climbing image is
-    // THE band energy maximum when its posterior-mean energy lower bound
-    // exceeds every other interior image's posterior upper bound at
-    // kappa sigma. This is the Bayesian replacement for OCI-NEB's
-    // consecutive-stable-iteration count. The count guards against the
-    // climbing-image INDEX hopping between near-degenerate maxima -- which
-    // happens on the exact PES too -- before committing the dimer.
-    // Dominance captures the same guard directly: two near-degenerate
-    // images have overlapping posteriors, so dominance fails and the
-    // handover waits until the band relaxes enough for one image to win
-    // outright. On a well-sampled (low-variance) band this reduces to the
-    // strict energy maximum; on an uncertain band it correctly withholds.
+    (void)kappa;
+    // Pairwise Bayes risk for "image i is not the band maximum":
+    // risk(i)=sum_j P(E_j >= E_i), using the Gaussian marginal difference
+    // E_i - E_j ~ N(mu_i - mu_j, var_i + var_j). The decision is invariant
+    // to energy zero shifts and positive energy-unit rescaling.
     if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
-    const double e_ci = path.image(ci_idx).energy;
-    const double v_ci = path.image(ci_idx).posterior_variance;
-    if (!std::isfinite(e_ci) || !std::isfinite(v_ci) || v_ci < 0.0) return false;
-    const double width = (std::isfinite(kappa) && kappa > 0.0) ? kappa : 0.0;
-    const double lower_ci = e_ci - width * std::sqrt(v_ci);
+    const auto challenger_probability = [](double mean_i, double var_i,
+                                           double mean_j,
+                                           double var_j) -> double {
+        if (!std::isfinite(mean_i) || !std::isfinite(mean_j) ||
+            !std::isfinite(var_i) || !std::isfinite(var_j) ||
+            var_i < 0.0 || var_j < 0.0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const double var_diff = var_i + var_j;
+        if (!(var_diff > 0.0)) {
+            if (mean_j > mean_i) return 1.0;
+            if (mean_j < mean_i) return 0.0;
+            return 0.5;
+        }
+        const double z = (mean_i - mean_j) / std::sqrt(var_diff);
+        return 0.5 * std::erfc(z / std::sqrt(2.0));
+    };
+    const auto posterior_risk = [&](int idx) -> double {
+        if (idx <= 0 || idx >= path.numImages() - 1) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const auto& image_i = path.image(idx);
+        const double e_i = image_i.energy;
+        const double v_i = image_i.posterior_variance;
+        if (!std::isfinite(e_i) || !std::isfinite(v_i) || v_i < 0.0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        double risk = 0.0;
+        for (int j = 1; j < path.numImages() - 1; ++j) {
+            if (j == idx) continue;
+            const auto& image_j = path.image(j);
+            const double p = challenger_probability(
+                e_i, v_i, image_j.energy, image_j.posterior_variance);
+            if (!std::isfinite(p)) return p;
+            risk += p;
+        }
+        return risk;
+    };
+    const double ci_risk = posterior_risk(ci_idx);
+    if (!std::isfinite(ci_risk)) return false;
+    double best_risk = ci_risk;
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i == ci_idx) continue;
-        const double e_i = path.image(i).energy;
-        if (!std::isfinite(e_i)) continue;
-        const double v_i = path.image(i).posterior_variance;
-        const double sd_i =
-            (std::isfinite(v_i) && v_i > 0.0) ? std::sqrt(v_i) : 0.0;
-        const double upper_i = e_i + width * sd_i;
-        if (!(lower_ci > upper_i)) return false;
+        best_risk = std::min(best_risk, posterior_risk(i));
     }
-    return true;
+    return ci_risk <= std::nextafter(best_risk,
+                                     std::numeric_limits<double>::infinity());
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
