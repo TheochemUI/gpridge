@@ -222,15 +222,15 @@ and scores variance for an image; it does not choose the next OIE phase.
 
 * MPI Contract
 
-The OIE controller follows the existing ScaLAPACK/MPI execution model:
+The OIE controller follows the distributed-linear-algebra MPI execution model:
 
 - every rank enters the same OIE phase in the same order;
 - target selection produces identical control metadata on every rank;
 - oracle candidate batches are domain-decomposed by rank ownership and
   reduced back to a complete result vector;
 - GP training, prediction, variance, and posterior-covariance work are handled
-  by the active backend, including ScaLAPACK block-cyclic ownership when that
-  backend is active;
+  by the active backend, including SLATE tile ownership and legacy ScaLAPACK
+  block-cyclic ownership when those backends are active;
 - rank 0 owns side effects such as summaries and HDF5 writes, not algorithmic
   state transitions.
 
@@ -261,7 +261,8 @@ class DistributedSurrogateModel final : public SurrogateModel {
 the expensive potential, and a collective reduction reconstructs the complete
 energy/gradient result on every rank.  =DistributedSurrogateModel= delegates
 matrix ownership to =GaussianProcessRegression= and the active linear algebra
-backend; it does not gather dense matrices to rank 0 for ScaLAPACK work.
+backend; it does not gather dense matrices to rank 0 for distributed backend
+work.
 
 * Cap'n Proto Configuration
 
