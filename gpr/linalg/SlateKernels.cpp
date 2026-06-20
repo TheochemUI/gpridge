@@ -169,6 +169,54 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
     }
 }
 
+bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
+                                      int cached_n)
+{
+    auto& st = DistributedState::instance();
+    if (local_a == nullptr || desc == nullptr || cached_n <= 0 ||
+        cached_n >= n) {
+        return false;
+    }
+
+    try {
+        configure_nested_blas_threading();
+        const DescriptorGrid grid = descriptor_grid(desc);
+        const int64_t lda = descriptor_leading_dim(desc, n);
+        const int64_t row_nb = descriptor_row_block_size(desc);
+        const int64_t col_nb = descriptor_col_block_size(desc);
+        auto A_tri = slate::TriangularMatrix<double>::fromScaLAPACK(
+            slate::Uplo::Lower, slate::Diag::NonUnit, n, local_a, lda, row_nb,
+            slate::GridOrder::Row, grid.nprow, grid.npcol, st.world_comm());
+        auto A_herm = slate::HermitianMatrix<double>::fromScaLAPACK(
+            slate::Uplo::Lower, n, local_a, lda, row_nb,
+            slate::GridOrder::Row, grid.nprow, grid.npcol, st.world_comm());
+        auto A_full = slate::Matrix<double>::fromScaLAPACK(
+            n, n, local_a, lda, row_nb, col_nb, slate::GridOrder::Row,
+            grid.nprow, grid.npcol, st.world_comm());
+
+        auto L_cached = A_tri.slice(0, cached_n - 1);
+        auto Y_transpose = A_tri.slice(cached_n, n - 1, 0, cached_n - 1);
+        auto L_cached_transpose = slate::transpose(L_cached);
+        slate::trsm(slate::Side::Right, 1.0, L_cached_transpose, Y_transpose,
+                    host_task_options());
+        ++triangular_solve_calls;
+
+        auto schur = A_herm.slice(cached_n, n - 1);
+        slate::syrk(-1.0, Y_transpose, 1.0, schur, host_task_options());
+        const int64_t info = slate::potrf(schur, host_task_options());
+        if (info != 0) return false;
+
+        auto top_right = A_full.slice(0, cached_n - 1, cached_n, n - 1);
+        slate::set(0.0, top_right, host_task_options());
+        return true;
+    } catch (const std::exception& e) {
+        if (st.is_root()) {
+            std::fprintf(stderr, "[gpr::linalg::slate_append] %s\n", e.what());
+        }
+        return false;
+    }
+}
+
 void resetTriangularSolveCallsForTesting()
 {
     triangular_solve_calls.store(0);

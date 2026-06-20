@@ -15,6 +15,9 @@
 
 #include "../../linalg/Backend.h"
 #include "../../linalg/DistributedState.h"
+#ifdef GPR_LINALG_SLATE
+#include "../../linalg/SlateKernels.h"
+#endif
 #endif
 
 #include <Eigen/Cholesky>
@@ -2362,6 +2365,15 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
         }
     }
 
+#ifdef GPR_LINALG_SLATE
+    if (!linalg::slate_kernels::rank_block_cholesky_append_lower(
+            K_dist.data(), desc, n, cached_n_int)) {
+        st.invalidate_L();
+        incremental_cholesky_cache_valid_ = false;
+        training_cholesky_is_distributed_ = false;
+        return false;
+    }
+#else
     int info = 0;
     const int one = 1;
     const int ja_B = cached_n_int + 1;
@@ -2421,6 +2433,7 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
                        static_cast<size_t>(local_rows_n)] = 0.0;
         }
     }
+#endif
 
     st.cache_L(std::move(K_dist), desc, n);
     incremental_cholesky_x_ = x_tiled;

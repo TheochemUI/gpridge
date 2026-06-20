@@ -21,6 +21,8 @@ bool potri_lower(double* local_a, const int* desc, int n);
 bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose);
+bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
+                                      int cached_n);
 void resetTriangularSolveCallsForTesting();
 std::size_t triangularSolveCallsForTesting();
 
