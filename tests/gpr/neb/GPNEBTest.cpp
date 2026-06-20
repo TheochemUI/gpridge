@@ -1210,21 +1210,18 @@ TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
     std::vector<char> evaluated = {1, 0, 1, 0, 0, 1};
     std::vector<char> observed_current = {1, 1, 0, 0, 0, 1};
 
-    EXPECT_TRUE(gpr::neb::detail::shouldExpandOieSaddleStencil(
-        /*ci_active=*/true, /*ci_only_convergence=*/false,
-        /*saddle_handoff_needs_ci_oracle=*/true,
+    EXPECT_TRUE(gpr::neb::detail::shouldExpandOciHandoffStencil(
+        /*ci_active=*/true, /*saddle_handoff_needs_ci_oracle=*/true,
         /*local_certificate_deficit=*/1.25));
-    EXPECT_FALSE(gpr::neb::detail::shouldExpandOieSaddleStencil(
-        /*ci_active=*/true, /*ci_only_convergence=*/false,
-        /*saddle_handoff_needs_ci_oracle=*/true,
+    EXPECT_FALSE(gpr::neb::detail::shouldExpandOciHandoffStencil(
+        /*ci_active=*/true, /*saddle_handoff_needs_ci_oracle=*/true,
         /*local_certificate_deficit=*/1.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldExpandOieSaddleStencil(
-        /*ci_active=*/false, /*ci_only_convergence=*/false,
-        /*saddle_handoff_needs_ci_oracle=*/true,
+    EXPECT_FALSE(gpr::neb::detail::shouldExpandOciHandoffStencil(
+        /*ci_active=*/false, /*saddle_handoff_needs_ci_oracle=*/true,
         /*local_certificate_deficit=*/2.0));
 
     const auto targets =
-        gpr::neb::detail::selectOieSaddleStencilOracleTargets(
+        gpr::neb::detail::selectOciHandoffStencilOracleTargets(
             /*ci_idx=*/3, /*n_images=*/6, evaluated, observed_current);
 
     const std::vector<int> expected = {3, 4};
@@ -1232,26 +1229,10 @@ TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
 
     evaluated[3] = 1;
     observed_current[4] = 1;
-    EXPECT_TRUE(gpr::neb::detail::selectOieSaddleStencilOracleTargets(
+    EXPECT_TRUE(gpr::neb::detail::selectOciHandoffStencilOracleTargets(
                     /*ci_idx=*/3, /*n_images=*/6, evaluated,
                     observed_current)
                     .empty());
-}
-
-TEST(GPNEBTest, CiOnlyOieExpandsUnmetSaddleStencilWithoutMmfHandoff)
-{
-    EXPECT_TRUE(gpr::neb::detail::shouldExpandOieSaddleStencil(
-        /*ci_active=*/true, /*ci_only_convergence=*/true,
-        /*saddle_handoff_needs_ci_oracle=*/false,
-        /*local_certificate_deficit=*/1.25));
-    EXPECT_FALSE(gpr::neb::detail::shouldExpandOieSaddleStencil(
-        /*ci_active=*/true, /*ci_only_convergence=*/true,
-        /*saddle_handoff_needs_ci_oracle=*/false,
-        /*local_certificate_deficit=*/1.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldExpandOieSaddleStencil(
-        /*ci_active=*/true, /*ci_only_convergence=*/false,
-        /*saddle_handoff_needs_ci_oracle=*/false,
-        /*local_certificate_deficit=*/2.0));
 }
 
 TEST(GPNEBTest, ThreePhaseActiveCiPreemptsRejectedNonCiProposal)
