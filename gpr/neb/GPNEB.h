@@ -542,6 +542,9 @@ namespace detail {
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(const NEBPath& path,
                                                      int saddle_index);
 
+[[nodiscard]] bool hasTruePesSaddleLocalCertificate(const NEBPath& path,
+                                                    int saddle_index);
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
 void refreshOieClimbingImageMarker(
