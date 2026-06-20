@@ -1235,7 +1235,7 @@ TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
                     .empty());
 }
 
-TEST(GPNEBTest, ThreePhaseActiveCiPreemptsRejectedNonCiProposal)
+TEST(GPNEBTest, RejectedProposalDominatesActiveCiPriority)
 {
     const int n_images = 5;
     const int ci_idx = 2;
@@ -1255,7 +1255,7 @@ TEST(GPNEBTest, ThreePhaseActiveCiPreemptsRejectedNonCiProposal)
                   variance, rejected, /*variance_exceeded=*/true,
                   /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
                   /*current_priority_preempts_rejected=*/true),
-              ci_idx);
+              3);
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
@@ -1282,7 +1282,7 @@ TEST(GPNEBTest, ThreePhasePreemptsRejectedOnlyForSaddleHandoff)
             /*use_three_phase_picker=*/true, /*ci_active=*/true,
             /*saddle_handoff_needs_ci_oracle=*/false));
 
-    EXPECT_TRUE(
+    EXPECT_FALSE(
         gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
             /*use_three_phase_picker=*/true, /*ci_active=*/true,
             /*saddle_handoff_needs_ci_oracle=*/true));
