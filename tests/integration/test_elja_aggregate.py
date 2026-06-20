@@ -726,3 +726,77 @@ resources:
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
     assert "rule run_one_trial" in output
+
+
+def test_run_one_uses_srun_inside_slurm_allocation(tmp_path):
+    repo = tmp_path / "repo"
+    env_bin = repo / ".pixi/envs/scalapack/bin"
+    build = repo / "build"
+    env_bin.mkdir(parents=True)
+    build.mkdir()
+    (repo / "pixi.toml").write_text("[workspace]\n")
+
+    marker = tmp_path / "srun.used"
+    (env_bin / "srun").write_text(
+        f"""#!/usr/bin/env bash
+echo used > {marker}
+while [[ "$1" == --* ]]; do
+  case "$1" in
+    --nodes=*|--ntasks=*|--cpus-per-task=*|--export=*) shift ;;
+    --nodes|--ntasks|--cpus-per-task|--export) shift 2 ;;
+    *) shift ;;
+  esac
+done
+exec "$@"
+"""
+    )
+    (env_bin / "mpirun").write_text("#!/usr/bin/env bash\nexit 99\n")
+    (build / "gprd").write_text(
+        """#!/usr/bin/env bash
+echo "Final convergence obtained after 1 relaxation phases (total number of image evaluations: 1)."
+echo "Elapsed time: 0.1s"
+echo "-1.0"
+"""
+    )
+    for path in (env_bin / "srun", env_bin / "mpirun", build / "gprd"):
+        path.chmod(0o755)
+
+    out = tmp_path / "out"
+    proc = subprocess.run(
+        [
+            "bash",
+            str(ROOT / "bench/elja/workflow/scripts/run_one.sh"),
+            "--repo",
+            str(repo),
+            "--build-dir",
+            "build",
+            "--pixi-env",
+            "scalapack",
+            "--bin-name",
+            "gprd",
+            "--ranks",
+            "2",
+            "--system",
+            "fake",
+            "--cfg",
+            "fake",
+            "--trial",
+            "1",
+            "--log",
+            str(out / "run.log"),
+            "--json",
+            str(out / "run.json"),
+            "--sys-args",
+            "--unused",
+            "--cfg-flags",
+            "--unused",
+        ],
+        env={**os.environ, "SLURM_JOB_ID": "1"},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert marker.read_text().strip() == "used"
+    assert '"evals":1' in (out / "run.json").read_text()

@@ -458,6 +458,9 @@ setsid bash -c '
     {
         if [[ "$RANKS" == "1" ]]; then
             "$BIN" $SYS_ARGS $CFG_FLAGS
+        elif [[ -n "${SLURM_JOB_ID:-}" ]]; then
+            srun --nodes=1 --ntasks="$RANKS" --cpus-per-task=1 \
+                --export=ALL "$BIN" $SYS_ARGS $CFG_FLAGS
         else
             OMPI_MCA_btl='\''^ofi'\'' "$MPI_RUN" -np "$RANKS" \
                 -x PATH -x LD_LIBRARY_PATH -x OMP_NUM_THREADS \
