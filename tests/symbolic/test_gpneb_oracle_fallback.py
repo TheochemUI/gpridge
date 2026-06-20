@@ -1,4 +1,6 @@
 import sympy as sp
+from pathlib import Path
+import runpy
 
 
 def test_climbing_image_force_variance_is_gradient_variance_trace():
@@ -51,3 +53,12 @@ def test_energy_variance_does_not_certify_force_variance():
 
     assert energy_var == 0
     assert gradient_var == sigma2 / ell**2
+
+
+def test_oie_bb_force_step_derivation_script():
+    script = (
+        Path(__file__).resolve().parents[2]
+        / "scripts"
+        / "derive_oie_bb_force_step.py"
+    )
+    runpy.run_path(str(script), run_name="__main__")

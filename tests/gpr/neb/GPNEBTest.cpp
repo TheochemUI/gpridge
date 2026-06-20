@@ -1534,6 +1534,59 @@ TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
         /*inner_conv_tol=*/0.05));
 }
 
+TEST(GPNEBTest, OieBbForceStepIsExactForScalarLinearForce)
+{
+    Eigen::VectorXd previous_position(1), current_position(1);
+    Eigen::VectorXd previous_force(1), current_force(1);
+    previous_position << 1.0;
+    current_position << 0.5;
+    previous_force << -2.0;
+    current_force << -1.0;
+
+    const auto alpha = gpr::neb::detail::oieBbForceStepLength(
+        previous_position, previous_force, current_position, current_force);
+
+    ASSERT_TRUE(alpha.has_value());
+    EXPECT_DOUBLE_EQ(*alpha, 0.5);
+    EXPECT_DOUBLE_EQ((current_position + *alpha * current_force)(0), 0.0);
+}
+
+TEST(GPNEBTest, OieBbForceCorrectionRejectsInvalidCurvature)
+{
+    Eigen::VectorXd previous_position(1), current_position(1);
+    Eigen::VectorXd previous_force(1), current_force(1);
+    previous_position << 1.0;
+    current_position << 0.5;
+    previous_force << -1.0;
+    current_force << -2.0;
+
+    EXPECT_FALSE(gpr::neb::detail::oieBbForceStepLength(
+                     previous_position, previous_force, current_position,
+                     current_force)
+                     .has_value());
+}
+
+TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
+{
+    Eigen::VectorXd initial(1), final_state(1);
+    initial << -1.0;
+    final_state << 1.0;
+    gpr::neb::NEBPath path(initial, final_state, 1, 0.1);
+    path.image(1).positions << 0.5;
+    path.image(1).evaluated = true;
+
+    Eigen::VectorXd previous_position(1), previous_force(1), current_force(1);
+    previous_position << 1.0;
+    previous_force << -2.0;
+    current_force << -1.0;
+
+    EXPECT_TRUE(gpr::neb::detail::applyOieBbForceCorrection(
+        path, 1, previous_position, previous_force, current_force,
+        /*conv_tol=*/0.05, /*max_step=*/0.2));
+    EXPECT_DOUBLE_EQ(path.image(1).positions(0), 0.3);
+    EXPECT_FALSE(path.image(1).evaluated);
+}
+
 TEST(GPNEBTest, BestPathRestartUsesConfiguredForceRatio)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldUseBestPathRestart(
