@@ -623,10 +623,6 @@ void refreshOieClimbingImageMarker(
     int ci_idx, double gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol, const char* inner_exit = nullptr);
 
-bool applyOracleFallbackStep(NEBPath& path, int image_idx,
-                             const Eigen::VectorXd& projected_force,
-                             double conv_tol, double dt, double max_step);
-
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force,
                                          bool ci_active);
