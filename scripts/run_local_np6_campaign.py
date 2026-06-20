@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["click>=8.1"]
 # ///
-"""Serial local np=6 Baker/Hermes benchmark runner."""
+"""Serial local Baker/Hermes benchmark runner."""
 
 from __future__ import annotations
 
@@ -44,6 +44,17 @@ BAKER_LABELS = [
     "25_hcnh2",
 ]
 
+BAKER_VARIANTS = {
+    "gp_oie": "false",
+    "gp_oci_oie": "true",
+}
+
+
+def split_csv(value: str | None) -> set[str] | None:
+    if not value:
+        return None
+    return {item.strip() for item in value.split(",") if item.strip()}
+
 
 def run(cmd: list[str]) -> int:
     print(shlex.join(cmd), flush=True)
@@ -74,12 +85,18 @@ def append_summary_row(json_path: Path, summary_path: Path) -> None:
 
 def baker_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
     out: list[tuple[str, list[str], Path]] = []
+    selected_labels = split_csv(args.labels)
+    selected_variants = split_csv(args.variants)
     for label in BAKER_LABELS:
+        if selected_labels is not None and label not in selected_labels:
+            continue
         base = args.baker_root / label / "initial"
         reactant = base / "ipath_000.con"
         product = base / "ipath_001.con"
-        for mode, use_mmf in (("gp_oie", "false"), ("gp_oci_oie", "true")):
-            system = f"baker_{mode}_{label}_np6_local"
+        for mode, use_mmf in BAKER_VARIANTS.items():
+            if selected_variants is not None and mode not in selected_variants:
+                continue
+            system = f"baker_{mode}_{label}_np{args.ranks}_local"
             log = args.out_dir / f"{system}.log"
             json_path = args.out_dir / f"{system}.json"
             sys_args = (
@@ -128,12 +145,16 @@ def baker_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
 
 def hermes_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
     out: list[tuple[str, list[str], Path]] = []
+    selected_labels = split_csv(args.labels)
     for spin_dir in ("singlet", "doublet"):
         root = args.hermes_fixtures / spin_dir
         if not root.exists():
             continue
         for case_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-            system = f"hermes_{spin_dir}_{case_dir.name}_np6_local"
+            label = f"{spin_dir}/{case_dir.name}"
+            if selected_labels is not None and label not in selected_labels:
+                continue
+            system = f"hermes_{spin_dir}_{case_dir.name}_np{args.ranks}_local"
             log = args.out_dir / f"{system}.log"
             json_path = args.out_dir / f"{system}.json"
             sys_args = (
@@ -205,10 +226,21 @@ REPO = Path(__file__).resolve().parents[1]
               show_default=True)
 @click.option("--harvest-workers", type=int, default=None,
               help="Process count for JSON summary harvesting.")
+@click.option("--labels", default=None,
+              help="Comma-separated Baker labels or Hermes spin/case labels.")
+@click.option("--variants", default=None,
+              help="Comma-separated Baker variants: gp_oie,gp_oci_oie.")
 @click.option("--list-cases", "list_cases", is_flag=True,
               help="Print cases without running them.")
 def main(**kwargs: object) -> None:
     args = SimpleNamespace(**kwargs)
+    if args.variants and args.campaign != "baker":
+        raise click.ClickException("--variants applies only to baker")
+    selected_variants = split_csv(args.variants)
+    unknown_variants = (selected_variants or set()) - set(BAKER_VARIANTS)
+    if unknown_variants:
+        raise click.ClickException(
+            "unknown Baker variants: " + ",".join(sorted(unknown_variants)))
     args.out_dir.mkdir(parents=True, exist_ok=True)
     commands = baker_commands(args) if args.campaign == "baker" else hermes_commands(args)
     if args.list_cases:
