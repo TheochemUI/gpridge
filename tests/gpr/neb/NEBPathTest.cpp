@@ -161,6 +161,45 @@ TEST(NEBPathTest, ClimbingImage)
     EXPECT_TRUE(std::isfinite(path.nebForce(2)(0)));
 }
 
+TEST(NEBPathTest, IncompleteEnergyProfileUsesNominalSpring)
+{
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(image_positions, 2.0);
+    path.setSpringBounds(2.0, 0.2);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+    }
+    path.image(2).energy = 100.0;
+    path.image(2).evaluated = false;
+
+    path.computeNEBForces();
+
+    EXPECT_NEAR(path.nebForce(1)(0), 2.0, 1.0e-15);
+}
+
+TEST(NEBPathTest, CompleteEnergyProfileUsesEnergyWeightedSpring)
+{
+    gpr::EigenMatrix image_positions(4, 1);
+    image_positions << 0.0, 1.0, 3.0, 6.0;
+    gpr::neb::NEBPath path(image_positions, 2.0);
+    path.setSpringBounds(2.0, 0.2);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).gradient = Eigen::VectorXd::Zero(1);
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+    }
+    path.image(2).energy = 100.0;
+
+    path.computeNEBForces();
+
+    EXPECT_NEAR(path.nebForce(1)(0), 3.8, 1.0e-15);
+}
+
 TEST(NEBPathTest, TangentAtEndpointIsZeroAndInteriorIsNormalised)
 {
     Eigen::VectorXd init(2), fin(2);
