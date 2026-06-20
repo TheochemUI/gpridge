@@ -452,24 +452,6 @@ double AtomicDimer::bestObservedForceNorm() const
     return best;
 }
 
-double AtomicDimer::surrogateForceStopCriterion(
-    const gpr::Observation& middle_point) const
-{
-    const double certified_force = stop_citeria_dimer.force;
-    if (!(std::isfinite(certified_force) && certified_force > 0.0))
-        return 0.0;
-
-    double criterion = certified_force;
-    if (divisor_stop_criteria_gpr > 0.0 &&
-        std::isfinite(divisor_stop_criteria_gpr)) {
-        const double current_force = forceNormForConvergence(middle_point);
-        const double adaptive = current_force / divisor_stop_criteria_gpr;
-        if (std::isfinite(adaptive) && adaptive > criterion)
-            criterion = adaptive;
-    }
-    return criterion;
-}
-
 bool AtomicDimer::isRotationalConvergenceReached(const gpr::Coord& orient,
                                                  gpr::Observation& middle_point)
 {
@@ -2429,7 +2411,13 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             log_man << "GP optimize skipped: observation data unchanged.\n";
         }
 
-        stop_dimer_gp = surrogateForceStopCriterion(middle_point);
+        if (divisor_stop_criteria_gpr > 0) {
+            stop_dimer_gp = std::max(middle_point.G.cwiseAbs().maxCoeff() /
+                                         divisor_stop_criteria_gpr,
+                                     stop_citeria_dimer.force * 0.1);
+        } else {
+            stop_dimer_gp = stop_citeria_dimer.force * 0.1;
+        }
 
         middle_point.R = middle_point_init.R;
         orient = orient_init_gpr;
