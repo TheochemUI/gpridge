@@ -1000,8 +1000,6 @@ private:
     [[nodiscard]] double forceNormForConvergence(
         const gpr::Observation& obs) const;
     [[nodiscard]] double bestObservedForceNorm() const;
-    [[nodiscard]] double surrogateForceStopCriterion(
-        const gpr::Observation& middle_point) const;
     // Reusable scratch observation for the variance probe inside
     // maybeSkipAccurateViaVariance. Keeping it as a member avoids
     // per-call heap allocations for the probe's R / E / G buffers on

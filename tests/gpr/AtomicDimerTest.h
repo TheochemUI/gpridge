@@ -73,8 +73,6 @@ public:
     void setGPRRotationToleranceForTest(double angle);
     void setGPRRotationIterationsForTest(gpr::Index_t iterations);
     void setDimerForceToleranceForTest(double force);
-    double surrogateForceStopCriterionForTest(
-        const gpr::Observation& middle_point) const;
     double initialRotationStopCriterionForTest() const;
     bool shouldAbortDegenerateProbeBurst(gpr::Index_t consecutive_probes,
                                          double alignment_abort_tol);
