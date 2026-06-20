@@ -98,8 +98,15 @@ if ! [[ -x "$MPI_RUN" ]]; then
     echo "mpirun not found at $MPI_RUN; run pixi install -e $PIXI_ENV" >&2
     exit 4
 fi
-PYVER=$(/bin/ls -d "$ENV_DIR/lib/python"3.?? 2>/dev/null | head -1 | awk -F/ '{print $NF}')
-SP="$ENV_DIR/lib/$PYVER/site-packages"
+PYVER=""
+if [[ -d "$ENV_DIR/lib" ]]; then
+    for py_dir in "$ENV_DIR"/lib/python3.??; do
+        [[ -d "$py_dir" ]] || continue
+        PYVER=${py_dir##*/}
+        break
+    done
+fi
+SP="$ENV_DIR/lib/${PYVER:-python}/site-packages"
 TORCH_ABI=""
 TORCH_VERSION_FILE="$SP/torch/version.py"
 if [[ -f "$TORCH_VERSION_FILE" ]]; then
