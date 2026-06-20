@@ -176,11 +176,15 @@ that need them:
 |-------------+-------------------+-----|
 | =python= | =ase=, =nanobind=, =pytest= | Python GP/ASE workflow and tests |
 | =petmad-assets= | =upet=, =pycapnp= | Prepare PET-MAD fixture inputs |
-| =scalapack= | =xtb=, =torch=, =metatomic-torch=, =metatensor=, =vesin=, =openmpi= | =gprd=/=gprn= with xTB, GFN-FF, PET-MAD, and MPI GP linear algebra |
+| =scalapack= | =xtb=, =torch=, =metatomic-torch=, =metatensor=, =vesin=, =openmpi=, =slate= | =gprd=/=gprn= with xTB, GFN-FF, PET-MAD, and MPI GP linear algebra |
 
 Build =gprn= with =readcon-core= input support. The =build-gprn-external=
 task also enables the explicit rgpot provider options =use_rgpot_xtb= and
 =use_rgpot_metatomic=:
+
+The environment name is historical: use it for dependencies, then select
+=linalg_backend= explicitly. The paper benchmark build uses =slate=; ScaLAPACK
+is retained as a legacy control backend.
 
 #+BEGIN_SRC bash
 pixi install -e scalapack

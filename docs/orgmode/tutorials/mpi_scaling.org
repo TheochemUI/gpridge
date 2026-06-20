@@ -12,7 +12,7 @@ MPI-Parallel Saddle Point Search
 This tutorial walks through running a GP-accelerated dimer saddle point search
 with MPI parallelism. By the end you will be able to:
 
-1. Build =gprd= with the ScaLAPACK backend for distributed dense linear algebra
+1. Build =gprd= with the SLATE backend for distributed dense linear algebra
 2. Prepare input files (=.con= geometry, capnp config, orientation) for any
    molecular system
 3. Run the search with a PET-MAD universal ML potential via =rgpot=
@@ -26,13 +26,15 @@ with MPI parallelism. By the end you will be able to:
 
 * Building with MPI support
 
-The ScaLAPACK backend distributes both the GP kernel assembly and the Cholesky
-factorization across MPI ranks. Install the environment and build:
+The SLATE backend distributes the dense GP linear algebra across MPI ranks.
+The historical =scalapack= pixi environment still supplies the shared MPI,
+PET-MAD, torch, SLATE, and legacy ScaLAPACK dependencies. Install the
+environment and build:
 
 #+begin_src bash
 pixi install -e scalapack
 pixi run -e scalapack meson setup bld \
-    -Dlinalg_backend=scalapack \
+    -Dlinalg_backend=slate \
     -Duse_readcon=true \
     -Duse_capnp=true \
     -Duse_hdf5=false \
@@ -50,7 +52,7 @@ pixi run -e scalapack python3 scripts/write_torch_native_file.py \
     torch_native.ini --require-metatomic
 pixi run -e scalapack meson setup bld \
     --native-file torch_native.ini \
-    -Dlinalg_backend=scalapack \
+    -Dlinalg_backend=slate \
     -Duse_readcon=true \
     -Duse_rgpot_metatomic=true \
     -Duse_capnp=true
