@@ -623,6 +623,18 @@ void refreshOieClimbingImageMarker(
     int ci_idx, double gp_force, double oracle_force, double conv_tol,
     double inner_conv_tol, const char* inner_exit = nullptr);
 
+[[nodiscard]] std::optional<double> oieBbForceStepLength(
+    const Eigen::VectorXd& previous_position,
+    const Eigen::VectorXd& previous_force,
+    const Eigen::VectorXd& current_position,
+    const Eigen::VectorXd& current_force);
+
+bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
+                               const Eigen::VectorXd& previous_position,
+                               const Eigen::VectorXd& previous_force,
+                               const Eigen::VectorXd& current_force,
+                               double conv_tol, double max_step);
+
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force,
                                          bool ci_active);
