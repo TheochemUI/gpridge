@@ -84,8 +84,11 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
     (void)kappa;
     // Pairwise Bayes risk for "image i is not the band maximum":
     // risk(i)=sum_j P(E_j >= E_i), using the Gaussian marginal difference
-    // E_i - E_j ~ N(mu_i - mu_j, var_i + var_j). The decision is invariant
-    // to energy zero shifts and positive energy-unit rescaling.
+    // E_i - E_j ~ N(mu_i - mu_j, var_i + var_j). The union bound makes
+    // risk(i) an upper bound on the posterior probability that any challenger
+    // beats image i, so risk(i) < 1/2 is a posterior-majority handover
+    // certificate. The decision is invariant to energy zero shifts and
+    // positive energy-unit rescaling.
     if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
     const auto challenger_probability = [](double mean_i, double var_i,
                                            double mean_j,
@@ -127,6 +130,8 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
     };
     const double ci_risk = posterior_risk(ci_idx);
     if (!std::isfinite(ci_risk)) return false;
+    constexpr double binary_bayes_decision_boundary = 0.5;
+    if (!(ci_risk < binary_bayes_decision_boundary)) return false;
     double best_risk = ci_risk;
     for (int i = 1; i < path.numImages() - 1; ++i) {
         if (i == ci_idx) continue;
