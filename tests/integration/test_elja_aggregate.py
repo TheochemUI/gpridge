@@ -13,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 AGGREGATE = ROOT / "bench/elja/workflow/scripts/aggregate.py"
 BENCHMARK_HISTORY = ROOT / "bench/elja/workflow/scripts/benchmark_history.py"
+MAKE_HERMES_INPUTS = ROOT / "bench/elja/workflow/scripts/make_hermes_inputs.py"
 
 
 def _load_aggregate() -> ModuleType:
@@ -27,6 +28,17 @@ def _load_aggregate() -> ModuleType:
 def _load_benchmark_history() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "elja_benchmark_history", BENCHMARK_HISTORY
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _load_make_hermes_inputs() -> ModuleType:
+    spec = importlib.util.spec_from_file_location(
+        "elja_make_hermes_inputs", MAKE_HERMES_INPUTS
     )
     assert spec is not None
     assert spec.loader is not None
@@ -263,6 +275,97 @@ def test_generated_hermes_systems_default_to_dimension_stable_force_norm():
         assert cfg["systems"][system]["convergence_force_norm"] == "max_force_on_atom"
         assert "sidpp_geodesic" not in cfg["systems"][system]
         assert "reparam_period" not in cfg["systems"][system]
+
+
+def test_prep_hermes_uses_generated_params_and_displacement_root(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "pixi.toml").write_text("[workspace]\n")
+    hermes_zip = tmp_path / "sella_si_data.zip"
+    hermes_zip.write_bytes(b"zip placeholder")
+    params_toml = tmp_path / "hermes_params.toml"
+    params_toml.write_text("[problem]\n")
+    schema = tmp_path / "gprd_params.capnp"
+    schema.write_text("@0x9ffe5ee8b2bd5ed9;\n")
+    displacement_root = tmp_path / "eon_displacements"
+    displacement_root.mkdir()
+
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"""
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+paths:
+  repo: "{repo}"
+  build_dir: "build"
+  results: "{tmp_path / "results"}"
+  pixi_env: scalapack
+ranks: [1]
+trials: 1
+restrict_configs: [map_scg]
+generated_hermes_systems:
+  spin_counts:
+    singlet: 1
+  restrict_systems: true
+hermes_zip: "{hermes_zip}"
+hermes_params_toml: "{params_toml}"
+hermes_params_schema: "{schema}"
+hermes_displacement_root: "{displacement_root}"
+resources:
+  default_runtime: 90
+  default_mem_mb: 120000
+"""
+    )
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "--configfile",
+            str(config),
+            "--cores",
+            "1",
+            "--dry-run",
+            "prep_hermes_all",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/elja",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert f"--params-toml {params_toml}" in output
+    assert f"--schema {schema}" in output
+    assert f"--displacement-root {displacement_root}" in output
+    assert "--params-template" not in output
+
+
+def test_make_hermes_inputs_copies_softest_mode_displacement(tmp_path):
+    helper = _load_make_hermes_inputs()
+    source = tmp_path / "eon" / "singlets" / "000"
+    source.mkdir(parents=True)
+    (source / "pos.con").write_text("pos from eon\n")
+    (source / "direction.dat").write_text("1 0 0\n")
+    (source / "displacement.con").write_text("displacement from eon\n")
+    out = tmp_path / "out"
+
+    assert helper.copy_displacement_inputs(
+        tmp_path / "eon", "singlet", "000", out
+    )
+
+    assert (out / "pos.con").read_text() == "pos from eon\n"
+    assert (out / "direction.dat").read_text() == "1 0 0\n"
+    assert (out / "displacement.con").read_text() == "displacement from eon\n"
 
 
 def test_benchmark_history_preserves_prior_unmaterialized_rows():
