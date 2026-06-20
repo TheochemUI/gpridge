@@ -37,6 +37,27 @@ double singularCutoff(const Eigen::VectorXd& S, double sv_rtol,
     return std::max(sv_rtol * S(0), sv_abs_tol);
 }
 
+double dualKernelSingularCutoff(const Eigen::VectorXd& S, double sv_rtol,
+                                double sv_abs_tol)
+{
+    double cutoff = singularCutoff(S, sv_rtol, sv_abs_tol);
+    if (S.size() == 0) return cutoff;
+
+    const double s0 = std::abs(S(0));
+    const double neps =
+        static_cast<double>(S.size()) * std::numeric_limits<double>::epsilon();
+    if (std::isfinite(s0) && s0 > 0.0 && neps > 0.0 && neps < 1.0) {
+        // Symmetric eigensolvers are backward stable: the returned eigensystem
+        // is exact for K + E with ||E|| bounded by the Higham gamma_n model
+        // (doi:10.1137/1.9780898718027). A PSD-kernel eigenvalue below that
+        // perturbation scale is numerical nullspace; retaining sqrt(lambda)
+        // from it changes variance projectors without adding resolvable signal.
+        const double gamma_n = neps / (1.0 - neps);
+        cutoff = std::max(cutoff, std::sqrt(gamma_n) * s0);
+    }
+    return cutoff;
+}
+
 Eigen::Index keptSingularRank(const Eigen::VectorXd& S, double cutoff)
 {
     Eigen::Index rank = 0;
@@ -586,7 +607,7 @@ void StableBasisND::factorizeKernel(const Eigen::MatrixXd& kernel,
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -640,7 +661,7 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
         S(i) = std::sqrt(std::max(0.0, lambda(i)));
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_ = U.leftCols(rank_);
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
@@ -716,7 +737,7 @@ bool StableBasisND::factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
+        S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
     Psi_.resize(kernel.rows(), rank_);
     for (Eigen::Index i = 0; i < rank_; ++i) {
@@ -930,7 +951,7 @@ void StableBasisND::factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
         }
 
         const Eigen::Index rk = keptSingularRankWithChop(
-            S, singularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol);
+            S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol);
         if (rk == l && l < n) {
             l = std::min<Eigen::Index>(2 * l, n);
             continue;
@@ -1045,7 +1066,8 @@ bool StableBasisND::factorizeKernelAppend(const StableBasisND& old_basis,
     }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
-        Snew, singularCutoff(Snew, sv_rtol, sv_abs_tol), sv_chop_tol));
+        Snew, dualKernelSingularCutoff(Snew, sv_rtol, sv_abs_tol),
+        sv_chop_tol));
     Sr_ = Snew.head(rank_);
 
     Eigen::MatrixXd P = Eigen::MatrixXd::Zero(n_old + n_new, m_small);
