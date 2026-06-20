@@ -1,16 +1,20 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.11"
+# dependencies = ["click>=8.1"]
 # ///
 """Serial local np=6 Baker/Hermes benchmark runner."""
 
 from __future__ import annotations
 
-import argparse
 import json
+import shlex
 import subprocess
-import sys
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
+
+import click
 
 
 BAKER_LABELS = [
@@ -42,20 +46,33 @@ BAKER_LABELS = [
 
 
 def run(cmd: list[str]) -> int:
-    print(" ".join(cmd), flush=True)
+    print(shlex.join(cmd), flush=True)
     return subprocess.run(cmd, check=False).returncode
 
 
-def append_summary(json_path: Path, summary_path: Path) -> None:
+def load_row(json_path: Path) -> dict:
     try:
-        row = json.loads(json_path.read_text())
+        return json.loads(json_path.read_text())
     except FileNotFoundError:
-        row = {"json": str(json_path), "rc": "missing-json"}
+        return {"json": str(json_path), "rc": "missing-json"}
+
+
+def write_summary(json_paths: list[Path], summary_path: Path,
+                  workers: int | None) -> None:
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        rows = list(pool.map(load_row, json_paths))
+    with summary_path.open("w", encoding="utf-8") as handle:
+        for row in rows:
+            row.setdefault("json", "")
+            handle.write(json.dumps(row, sort_keys=True) + "\n")
+
+
+def append_summary_row(json_path: Path, summary_path: Path) -> None:
     with summary_path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(row, sort_keys=True) + "\n")
+        handle.write(json.dumps(load_row(json_path), sort_keys=True) + "\n")
 
 
-def baker_commands(args: argparse.Namespace) -> list[tuple[str, list[str], Path]]:
+def baker_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
     out: list[tuple[str, list[str], Path]] = []
     for label in BAKER_LABELS:
         base = args.baker_root / label / "initial"
@@ -109,7 +126,7 @@ def baker_commands(args: argparse.Namespace) -> list[tuple[str, list[str], Path]
     return out
 
 
-def hermes_commands(args: argparse.Namespace) -> list[tuple[str, list[str], Path]]:
+def hermes_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
     out: list[tuple[str, list[str], Path]] = []
     for spin_dir in ("singlet", "doublet"):
         root = args.hermes_fixtures / spin_dir
@@ -161,57 +178,62 @@ def hermes_commands(args: argparse.Namespace) -> list[tuple[str, list[str], Path
     return out
 
 
-def main() -> int:
-    repo = Path(__file__).resolve().parents[1]
-    parser = argparse.ArgumentParser()
-    parser.add_argument("campaign", choices=["baker", "hermes"])
-    parser.add_argument("--repo", type=Path, default=repo)
-    parser.add_argument("--out-dir", type=Path, default=Path("/tmp/gpr_optim_np6_campaign"))
-    parser.add_argument("--build-dir", default="build-local-readcon-release")
-    parser.add_argument("--pixi-env", default="scalapack")
-    parser.add_argument("--ranks", type=int, default=6)
-    parser.add_argument("--timeout-s", type=int, default=90)
-    parser.add_argument("--max-internal-wall-s", type=float, default=30.0)
-    parser.add_argument(
-        "--model",
-        type=Path,
-        default=repo / "bench_data/petmad/pet-mad-s-v1.5.0.pt",
-    )
-    parser.add_argument(
-        "--baker-root",
-        type=Path,
-        default=Path("/home/rgoswami/Git/Github/epfl/pixi_envs/repro/nebmmf_repro/eonRuns/resources/icFSM/baker"),
-    )
-    parser.add_argument(
-        "--hermes-fixtures",
-        type=Path,
-        default=repo.parent / "hermes_dimer_fixtures",
-    )
-    parser.add_argument("--list", action="store_true")
-    args = parser.parse_args()
+REPO = Path(__file__).resolve().parents[1]
 
+
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
+@click.argument("campaign", type=click.Choice(["baker", "hermes"]))
+@click.option("--repo", type=click.Path(path_type=Path), default=REPO,
+              show_default=True)
+@click.option("--out-dir", type=click.Path(path_type=Path),
+              default=Path("/tmp/gpr_optim_np6_campaign"), show_default=True)
+@click.option("--build-dir", default="build-local-readcon-release",
+              show_default=True)
+@click.option("--pixi-env", default="scalapack", show_default=True)
+@click.option("--ranks", type=int, default=6, show_default=True)
+@click.option("--timeout-s", type=int, default=90, show_default=True)
+@click.option("--max-internal-wall-s", type=float, default=30.0,
+              show_default=True)
+@click.option("--model", type=click.Path(path_type=Path),
+              default=REPO / "bench_data/petmad/pet-mad-s-v1.5.0.pt",
+              show_default=True)
+@click.option("--baker-root", type=click.Path(path_type=Path),
+              default=Path("/home/rgoswami/Git/Github/epfl/pixi_envs/repro/nebmmf_repro/eonRuns/resources/icFSM/baker"),
+              show_default=True)
+@click.option("--hermes-fixtures", type=click.Path(path_type=Path),
+              default=REPO.parent / "hermes_dimer_fixtures",
+              show_default=True)
+@click.option("--harvest-workers", type=int, default=None,
+              help="Process count for JSON summary harvesting.")
+@click.option("--list-cases", "list_cases", is_flag=True,
+              help="Print cases without running them.")
+def main(**kwargs: object) -> None:
+    args = SimpleNamespace(**kwargs)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     commands = baker_commands(args) if args.campaign == "baker" else hermes_commands(args)
-    if args.list:
+    if args.list_cases:
         for system, _, _ in commands:
-            print(system)
-        return 0
+            click.echo(system)
+        return
     if not commands:
-        print(f"no {args.campaign} cases found", file=sys.stderr)
-        return 2
+        raise click.ClickException(f"no {args.campaign} cases found")
 
     summary = args.out_dir / f"{args.campaign}_summary.jsonl"
     summary.write_text("", encoding="utf-8")
     status = 0
+    json_paths: list[Path] = []
     for system, cmd, json_path in commands:
-        print(f"==> {system}", flush=True)
+        click.echo(f"==> {system}")
         rc = run(cmd)
-        append_summary(json_path, summary)
+        json_paths.append(json_path)
+        append_summary_row(json_path, summary)
         if rc != 0:
             status = rc
-    print(summary)
-    return status
+    write_summary(json_paths, summary, args.harvest_workers)
+    click.echo(str(summary))
+    if status != 0:
+        raise SystemExit(status)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
