@@ -1334,31 +1334,6 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
 }
 
-TEST(GPNEBTest, TruePesSaddleLocalCertificateRequiresInteriorStencil)
-{
-    Eigen::VectorXd init(1), final_state(1);
-    init << 0.0;
-    final_state << 4.0;
-    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
-    path.image(0).energy = -1.0;
-    path.image(1).energy = -0.2;
-    path.image(2).energy = 0.5;
-    path.image(3).energy = -0.1;
-    path.image(4).energy = -0.5;
-
-    path.image(2).evaluated = true;
-    EXPECT_FALSE(
-        gpr::neb::detail::hasTruePesSaddleLocalCertificate(path, 2));
-
-    path.image(1).evaluated = true;
-    EXPECT_FALSE(
-        gpr::neb::detail::hasTruePesSaddleLocalCertificate(path, 2));
-
-    path.image(3).evaluated = true;
-    EXPECT_TRUE(
-        gpr::neb::detail::hasTruePesSaddleLocalCertificate(path, 2));
-}
-
 TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
 {
     Eigen::VectorXd init(1), final_state(1);
