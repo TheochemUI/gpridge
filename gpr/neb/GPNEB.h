@@ -509,6 +509,9 @@ namespace detail {
                                             double current_force,
                                             double restart_factor);
 
+[[nodiscard]] bool shouldUseOieBestClimbRestart(
+    bool ci_active, bool have_best_climb_positions, double best_climb_force);
+
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
                                               double best_path_force,
