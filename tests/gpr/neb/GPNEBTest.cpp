@@ -2871,10 +2871,11 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
     final_state << 4.0;
     gpr::neb::NEBPath path(init, final_state, 3, 1.0);  // 5 images, interior 1..3
 
-    // Image 2 is the posterior Bayes action even though its lower confidence
-    // bound does not dominate every interior image.
+    // Image 2 is the posterior Bayes action with majority posterior support
+    // even though its lower confidence bound does not dominate every interior
+    // image.
     path.image(1).energy = 1.0;
-    path.image(2).energy = 1.05;
+    path.image(2).energy = 1.35;
     path.image(3).energy = 0.9;
     path.image(1).posterior_variance = 0.04;
     path.image(2).posterior_variance = 0.04;
@@ -2884,8 +2885,17 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
     EXPECT_FALSE(gpr::neb::detail::ciPosteriorConfident(path, 1,
                                                         /*kappa=*/1.0));
 
+    // The argmin Bayes-risk image is not a confident handover when the union
+    // bound on challenger probability stays above the binary Bayes decision
+    // boundary. In that ambiguous state the NEB band should keep sampling
+    // instead of firing a dimer burst on a barely selected CI image.
+    path.image(2).energy = 1.05;
+    EXPECT_FALSE(gpr::neb::detail::ciPosteriorConfident(path, 2,
+                                                        /*kappa=*/1.0));
+
     // A nominal maximum with high posterior variance has larger challenger
     // risk than the better-supported image.
+    path.image(2).energy = 1.35;
     path.image(2).posterior_variance = 100.0;
     EXPECT_FALSE(gpr::neb::detail::ciPosteriorConfident(path, 2,
                                                         /*kappa=*/1.0));
