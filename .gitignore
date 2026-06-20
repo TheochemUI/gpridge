@@ -325,6 +325,8 @@ gpr_trace.txt
 # `pixi run -e scalapack install-mpip` / `install-tau`.
 .pixi/profilers/
 
+# Lean build and dependency tree.
+proofs/lean/.lake/
 
 # uv-managed lockfile (pixi.lock is the source of truth).
 uv.lock
