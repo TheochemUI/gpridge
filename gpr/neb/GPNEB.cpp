@@ -1284,10 +1284,10 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
     if (!ci_force_confident && !relaxed_force_ok) {
         return false;
     }
-    // In CI-only mode a local posterior certificate at the saddle starts the
-    // true-PES terminal sweep even while non-CI images carry large forces or
-    // variances. The convergence block still requires a current true saddle
-    // energy and true saddle force below conv_tol before accepting the run.
+    // A local posterior certificate at the saddle can arm the full-band sweep
+    // while non-CI images carry large forces or variances. The CI-only
+    // convergence block is separate and requires a current true saddle energy
+    // plus a true saddle force below conv_tol before accepting the run.
     if (ci_force_confident) return true;
     if (!ci_force_confident &&
         !posteriorVarianceConverged(max_chain_var, uncertainty_threshold)) {
@@ -2089,7 +2089,7 @@ void applyConfigToGP(const GPNEBConfig& config,
     // RFF-replace path (updateModelWithFullData) serves mean AND variance
     // from the RFF posterior for every mode (MAP included), so enable it
     // unconditionally. Above the design cutoff it replaces the exact
-    // dual-kernel eigensolve; below it, it is dormant (bit-identical).
+    // dual-kernel eigensolve; below it, it leaves the exact path active.
     gp.setRFFFeaturesRequested(config.rff_features);
 }
 
@@ -2636,16 +2636,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         //   un-evaluated at the top of the next round -- the oracle calls
         //   spread across the chain instead of latching one image.
         //
-        //   SWEEP (frozen_sweep == true): once the GP says the band force
-        //   is below conv_tol everywhere, FREEZE the band (skip the inner
-        //   relaxation) and confirm the remaining un-evaluated images on
-        //   the true PES one per round -- climbing image first, then by
-        //   descending variance. Convergence is only declared when EVERY
-        //   intermediate image carries a true oracle evaluation at its
-        //   current geometry (N_uneval == 0) AND the true max NEB force is
-        //   below conv_tol. This terminal sweep is what makes the method
-        //   image-count-independent: the saddle is never accepted until
-        //   its neighbours' tangents are confirmed on the true PES.
+        //   SWEEP (frozen_sweep == true): freeze the band after the GP-side
+        //   force and uncertainty certificates are met, then evaluate the
+        //   remaining current-geometry images on the true PES one per round:
+        //   climbing image first, then by descending variance. Sweep-mode
+        //   convergence requires true oracle data at every intermediate image
+        //   current geometry (N_uneval == 0) and a true max NEB force below
+        //   conv_tol. The CI-only OIE exit above is the cheaper saddle-focused
+        //   convergence path; this sweep is a full-band validation regime.
         //
         // path.image(i).evaluated is the per-image "evaluated at current
         // position" flag: refreshAllGpPath (the inner-loop refresh) clears
@@ -2655,19 +2653,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool frozen_sweep = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            // The terminal confirmation sweep (frozen_sweep) holds the band
+            // The full-band confirmation sweep (frozen_sweep) holds the band
             // geometry fixed and oracles one un-evaluated image per outer
             // until every intermediate image carries a true gradient
-            // (n_uneval == 0), at which point the MEP force gate fires.
+            // (n_uneval == 0), at which point the sweep-mode force gate fires.
             // restorePathPositions resets every image's evaluated flag to
             // false, so running it during the sweep wipes the accumulated
             // confirmations each outer -- the picker then re-oracles the same
             // image forever, n_uneval never reaches 0, and the run freezes
-            // bit-identical until the iteration cap. Skip the restore (and the
+            // until the iteration cap. Skip the restore (and the
             // reparametrization, which also perturbs the held geometry) while
             // the sweep is in progress; the cascade resumes once the sweep
-            // sets frozen_sweep=false (band confirmed wrong on the true PES ->
-            // relax again, or converged -> loop exits).
+            // rejects the current band on the true PES or reaches convergence.
             if (!frozen_sweep) {
             // Relax from the best (lowest whole-band max-force) band found so
             // far each outer -- CatLearn ML-NEB best-path restart
@@ -3155,9 +3152,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // max_inner_chain_uncertainty (eV^2). Energy variance
                 // because it is scale-invariant w.r.t. dof count,
                 // matching CatLearn's per-image uncertainty
-                // semantics. Image-count-independent: bounds the
-                // inner wandering distance regardless of how many
-                // beads are between the endpoints. The picker
+                // semantics. The bound is applied per image, so it
+                // does not scale with the number of beads between
+                // endpoints. The picker
                 // (post-loop) routes the oracle to the high-variance
                 // image at its current chain position; no revert.
                 //
@@ -3571,12 +3568,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             //   then descending posterior energy variance over images that
             //   still lack a true evaluation at their current geometry.
             //
-            // The oracle-data mask spreads the oracle across the chain and
-            // is what removes the image-count dependence: with N images every
-            // CI image is confirmed on the true PES, while ordinary images
-            // must either carry a true gradient or satisfy the same
-            // scale-free force/variance certificate used by the terminal
-            // sweep.
+            // The oracle-data mask spreads the oracle across the chain. In
+            // sweep mode, every CI image is confirmed on the true PES while
+            // ordinary images either carry a true gradient or satisfy the
+            // same scale-free force/variance certificate used by the selector.
             int secondary_idx = -1;  // canonical OIE: one oracle per round
             std::vector<char> image_evaluated(path.numImages(), 0);
             std::vector<char> image_observed_current(path.numImages(), 0);
@@ -4108,7 +4103,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // again with the new data.
                 frozen_sweep = (max_true_force_eval < config.conv_tol);
             } else {
-                // Exploring: enter the terminal sweep once the inner
+                // Exploring: enter the full-band sweep once the inner
                 // relaxation drove the GP band force below conv_tol
                 // everywhere (MATLAB normF_R < T_MEP), the posterior
                 // variance is below threshold, and any true-gradient
@@ -4124,8 +4119,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // start while far-from-saddle images are still uncertain; the
                 // force and energy-variance gates are kept separate (no
                 // dimensional mixing of an eV^2 variance into an eV/A force).
-                // The terminal sweep still confirms the saddle on the true PES,
-                // so force-precision termination is unchanged.
+                // The full-band sweep confirms selected images on the true PES
+                // without changing the CI-only convergence exit above.
                 const double ci_var =
                     (conv_ci_idx > 0 &&
                      conv_ci_idx < static_cast<int>(per_image_var.size()))
