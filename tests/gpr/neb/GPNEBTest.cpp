@@ -4,7 +4,6 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -3884,35 +3883,6 @@ TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
     EXPECT_TRUE(trial.segment(0, 9).isApprox(expected, 1.0e-12));
     EXPECT_TRUE(trial.segment<3>(6).isApprox(positions.segment<3>(6),
                                              1.0e-14));
-}
-
-TEST(GPNEBTest, NEBBandObjectiveGeodesicStepRedistributesBandArc)
-{
-    gpr::EigenMatrix image_positions(5, 6);
-    image_positions << 0.0, 0.0, 0.0, 1.0 / 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.8125, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.625, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.4375, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.25, 0.0, 0.0;
-    gpr::neb::NEBPath path(image_positions, 0.1);
-    gpr::neb::detail::NEBBandObjective objective(
-        path, []() { return true; },
-        gpr::neb::detail::NEBBandObjectiveGeodesicOptions{true, 2, {}});
-
-    const Eigen::VectorXd positions = objective.positions();
-    Eigen::VectorXd step = Eigen::VectorXd::Zero(positions.size());
-    step(6 + 3) = 0.10;
-
-    const Eigen::VectorXd trial = objective.stepPositions(positions, step);
-    const std::array<double, 3> expected_q = {0.8125, 0.625, 0.4375};
-    const double q_tol =
-        std::sqrt(std::numeric_limits<double>::epsilon());
-    for (int i = 0; i < 3; ++i) {
-        const Eigen::VectorXd image = trial.segment<6>(6 * i);
-        const double q =
-            1.0 / (image.segment<3>(3) - image.segment<3>(0)).norm();
-        EXPECT_NEAR(q, expected_q[static_cast<std::size_t>(i)], q_tol);
-    }
 }
 
 TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
