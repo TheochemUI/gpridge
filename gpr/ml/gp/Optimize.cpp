@@ -345,7 +345,8 @@ void GaussianProcessRegression::optimize(const Observation& observation)
     // redundant work. The layered path remains for the below-cutoff case
     // where the exact decompose ran and RFF only accelerates the mean.
     if (rff_features_requested_ > 0 && is_decomposed_succesfully &&
-        observation.E.size() > 0 && !rff_replaces_exact_) {
+        observation.E.size() > 0 && !rff_replaces_exact_ &&
+        !zblPriorMeanActive()) {
         // Overdetermined-BLR guard: the RFF design matrix has
         // n_obs * (1 + D) rows and D_rff columns. The Bayesian linear
         // regression needs the system to be at least 2x overdetermined
@@ -696,6 +697,8 @@ Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
                                                    opt_R_matrix, opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(opt_observation,
                                                  opt_energy_and_gradient);
+    subtractPriorMeanFromTargets(opt_observation.R, opt_observation.E.size(),
+                                 opt_energy_and_gradient);
     Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
     const OptimizationObjectiveFrame objective_frame =
         enterOptimizationObjectiveFrame(opt_energy_and_gradient,
@@ -1172,6 +1175,8 @@ bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
                                                    opt_R_matrix,
                                                    opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation, opt_y);
+    subtractPriorMeanFromTargets(full_observation.R, full_observation.E.size(),
+                                 opt_y);
 
     const Eigen::VectorXd raw_theta = sexpat_cov_func->combineParameters();
     Eigen::VectorXd theta_reference = raw_theta;
@@ -1345,6 +1350,8 @@ void GaussianProcessRegression::updateModelWithFullData(
                                                    R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(full_observation,
                                                  energy_and_gradient);
+    subtractPriorMeanFromTargets(full_observation.R, full_observation.E.size(),
+                                 energy_and_gradient);
     if (this->report_level >= 2) {
         log_man << "Full-data rebuild: assembled design rows=" << R_matrix.rows()
                 << " cols=" << R_matrix.cols()
@@ -1374,7 +1381,8 @@ void GaussianProcessRegression::updateModelWithFullData(
     // posterior well-conditioned (matches the layered-RFF gate). RFF
     // build failure falls through to the exact decompose.
     rff_replaces_exact_ = false;
-    if (rff_features_requested_ > 0 && full_observation.E.size() > 0) {
+    if (rff_features_requested_ > 0 && full_observation.E.size() > 0 &&
+        !zblPriorMeanActive()) {
         const Eigen::Index n_design =
             full_observation.R.rows() * (1 + full_observation.R.cols());
         if (n_design >= 2 * static_cast<Eigen::Index>(rff_features_requested_)) {
@@ -1454,6 +1462,7 @@ void GaussianProcessRegression::updateConfiguration(
     const AtomsConfiguration& conf_info)
 {
     this->atoms_config = conf_info;
+    configureZBLPriorMean(conf_info);
 
     if (sexpat_cov_func != nullptr) {
         sexpat_cov_func->setConfInfo(conf_info);
@@ -1485,6 +1494,8 @@ void GaussianProcessRegression::optimizeFactorized(
                                                    opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(observation,
                                                  opt_energy_and_gradient);
+    subtractPriorMeanFromTargets(observation.R, observation.E.size(),
+                                 opt_energy_and_gradient);
     standardizeTargets(opt_energy_and_gradient, observation.E.size());
 
     // Build the noiseless covariance matrix K_XX

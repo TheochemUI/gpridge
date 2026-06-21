@@ -284,6 +284,66 @@ EigenMatrix GaussianProcessRegression::rowsInTrainingFactorLayout(
     return permuteTrainingRows(input);
 }
 
+void GaussianProcessRegression::configureZBLPriorMean(
+    const AtomsConfiguration& conf_info)
+{
+    if (!use_zbl_prior_mean_) {
+        zbl_prior_mean_.reset();
+        return;
+    }
+
+    auto prior = std::make_unique<priors::ZBLPriorMean>(conf_info);
+    if (prior->active()) {
+        zbl_prior_mean_ = std::move(prior);
+    } else {
+        zbl_prior_mean_.reset();
+    }
+}
+
+void GaussianProcessRegression::subtractPriorMeanFromTargets(
+    const Coord& positions, Eigen::Index energy_count,
+    Eigen::VectorXd& targets) const
+{
+    if (!zblPriorMeanActive()) return;
+    zbl_prior_mean_->subtractFromTargets(positions, energy_count, targets);
+}
+
+void GaussianProcessRegression::addPriorMeanToObservation(
+    Observation& observation) const
+{
+    if (!zblPriorMeanActive()) return;
+    zbl_prior_mean_->addToObservation(observation);
+}
+
+void GaussianProcessRegression::residualEnergyStatistics(
+    const Observation& observation, double& mean, double& variance) const
+{
+    mean = 0.0;
+    variance = 0.0;
+    const Eigen::Index n = observation.E.size();
+    if (n <= 0) return;
+
+    double sum = 0.0;
+    double sumsq = 0.0;
+    const bool subtract_prior =
+        zblPriorMeanActive() && observation.R.rows() == n;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        double energy = observation.E(i);
+        if (subtract_prior)
+            energy -= zbl_prior_mean_->energy(observation.R.row(i));
+        sum += energy;
+        sumsq += energy * energy;
+    }
+    mean = sum / static_cast<double>(n);
+    if (n > 1) {
+        const double centered_sumsq =
+            sumsq - (sum * sum) / static_cast<double>(n);
+        variance = centered_sumsq > 0.0
+                       ? centered_sumsq / static_cast<double>(n - 1)
+                       : 0.0;
+    }
+}
+
 EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
     const EigenMatrix& input) const
 {
@@ -295,6 +355,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
                                            const AtomsConfiguration& conf_info)
 {
     this->atoms_config = conf_info;
+    configureZBLPriorMean(conf_info);
     fps_options.history = parameters.fps_history.value;
     fps_options.metric = parameters.fps_metric.value;
     PriorBase prior_parameters;
@@ -396,6 +457,7 @@ void GaussianProcessRegression::setHyperparameters(
         update_sqrt_prior_param) {
         invalidateObjectiveStationarityHessian();
     }
+    configureZBLPriorMean(conf_info);
 
     PriorBase prior_parameters;
 
@@ -422,12 +484,9 @@ void GaussianProcessRegression::setHyperparameters(
     double target_variance = 0.0;
     double sigma_E = 0.0;
     if (needs_output_statistics && has_energy) {
-        mean_y = all_obs.E.mean();
+        residualEnergyStatistics(all_obs, mean_y, target_variance);
     }
     if (needs_output_statistics && has_energy && all_obs.E.size() > 1) {
-        const double me = all_obs.E.mean();
-        target_variance = (all_obs.E.array() - me).square().sum() /
-                          static_cast<double>(all_obs.E.size() - 1);
         if (std::isfinite(target_variance) && target_variance > 0.0)
             sigma_E = std::sqrt(target_variance);
     }

@@ -6,7 +6,9 @@
 // The constants are the standard universal screening coefficients used by
 // Ziegler, Biersack and Littmark. For a recent comparison of repulsive
 // interatomic potentials, see Nordlund, Lehtola and Hobler,
-// DOI 10.1103/physreva.111.032818.
+// DOI 10.1103/physreva.111.032818. The residual-learning pattern follows
+// delta-ML, DOI 10.1021/acs.jctc.5b00099, and physically inspired GP priors,
+// DOI 10.1021/acs.jctc.2c00546.
 
 #ifndef GPR_PRIOR_ZBL_PRIOR_MEAN_H_
 #define GPR_PRIOR_ZBL_PRIOR_MEAN_H_
@@ -41,6 +43,18 @@ public:
     }
 
     [[nodiscard]] bool active() const noexcept { return active_; }
+
+    template <typename Derived>
+    [[nodiscard]] double energy(
+        const Eigen::MatrixBase<Derived>& positions) const
+    {
+        if (!dimensionMatches(positions.size())) return 0.0;
+        double out = 0.0;
+        visitPairs(
+            positions, [&](double pair_energy) { out += pair_energy; },
+            [](Eigen::Index, double) {});
+        return out;
+    }
 
     template <typename Derived>
     [[nodiscard]] ZBLPriorMeanEvaluation evaluate(

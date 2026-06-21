@@ -312,6 +312,9 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
                                                    opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
+    subtractPriorMeanFromTargets(optimization_observation.R,
+                                 optimization_observation.E.size(),
+                                 opt_energy_and_gradient);
     standardizeTargets(opt_energy_and_gradient,
                        optimization_observation.E.size());
 
