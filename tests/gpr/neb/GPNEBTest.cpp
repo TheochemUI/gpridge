@@ -1591,33 +1591,38 @@ TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
     EXPECT_FALSE(path.image(1).evaluated);
 }
 
-TEST(GPNEBTest, TrueForceBbCorrectionRequiresSameActiveCiWorsening)
+TEST(GPNEBTest, TrueForceBbCorrectionRequiresSameActiveUnconvergedCi)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldApplyOieTrueForceBbCorrection(
         /*ci_active=*/true, /*current_ci_oracle_updates_path=*/true,
         /*current_ci_idx=*/3, /*previous_ci_idx=*/3,
-        /*current_ci_force=*/1.2, /*previous_ci_force=*/1.0,
+        /*current_ci_force=*/0.08, /*previous_ci_force=*/0.12,
+        /*conv_tol=*/0.05,
         /*true_saddle_energy_certificate=*/true));
 
     EXPECT_FALSE(gpr::neb::detail::shouldApplyOieTrueForceBbCorrection(
         /*ci_active=*/true, /*current_ci_oracle_updates_path=*/true,
         /*current_ci_idx=*/3, /*previous_ci_idx=*/4,
-        /*current_ci_force=*/1.2, /*previous_ci_force=*/1.0,
+        /*current_ci_force=*/0.08, /*previous_ci_force=*/0.12,
+        /*conv_tol=*/0.05,
         /*true_saddle_energy_certificate=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldApplyOieTrueForceBbCorrection(
         /*ci_active=*/true, /*current_ci_oracle_updates_path=*/true,
         /*current_ci_idx=*/3, /*previous_ci_idx=*/3,
-        /*current_ci_force=*/1.0, /*previous_ci_force=*/1.0,
+        /*current_ci_force=*/0.04, /*previous_ci_force=*/0.12,
+        /*conv_tol=*/0.05,
         /*true_saddle_energy_certificate=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldApplyOieTrueForceBbCorrection(
         /*ci_active=*/true, /*current_ci_oracle_updates_path=*/false,
         /*current_ci_idx=*/3, /*previous_ci_idx=*/3,
-        /*current_ci_force=*/1.2, /*previous_ci_force=*/1.0,
+        /*current_ci_force=*/0.08, /*previous_ci_force=*/0.12,
+        /*conv_tol=*/0.05,
         /*true_saddle_energy_certificate=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldApplyOieTrueForceBbCorrection(
         /*ci_active=*/true, /*current_ci_oracle_updates_path=*/true,
         /*current_ci_idx=*/3, /*previous_ci_idx=*/3,
-        /*current_ci_force=*/1.2, /*previous_ci_force=*/1.0,
+        /*current_ci_force=*/0.08, /*previous_ci_force=*/0.12,
+        /*conv_tol=*/0.05,
         /*true_saddle_energy_certificate=*/false));
 }
 
