@@ -782,6 +782,12 @@ struct GlobalLBFGSOptions {
                                               Eigen::Index image_dof,
                                               double max_move);
 
+struct NEBBandObjectiveGeodesicOptions {
+    bool enabled = false;
+    int n_atoms = 0;
+    std::vector<char> moving_atoms;
+};
+
 class GlobalLBFGSObjective {
 public:
     virtual ~GlobalLBFGSObjective() = default;
@@ -793,6 +799,9 @@ public:
     [[nodiscard]] virtual Eigen::Index imageDof() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd difference(
         const Eigen::VectorXd& a, const Eigen::VectorXd& b) const;
+    [[nodiscard]] virtual Eigen::VectorXd stepPositions(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& step) const;
     [[nodiscard]] virtual double maxMotion(const Eigen::VectorXd& step) const;
     [[nodiscard]] virtual Eigen::VectorXd limitMotion(
         const Eigen::VectorXd& step, double max_move) const;
@@ -801,17 +810,22 @@ public:
 class NEBBandObjective final : public GlobalLBFGSObjective {
 public:
     explicit NEBBandObjective(NEBPath& path,
-                              std::function<bool()> refresh = {});
+                              std::function<bool()> refresh = {},
+                              NEBBandObjectiveGeodesicOptions geodesic = {});
 
     [[nodiscard]] Eigen::VectorXd positions() const override;
     [[nodiscard]] Eigen::VectorXd force() const override;
     void setPositions(const Eigen::VectorXd& positions) override;
     bool refresh(bool finite_difference_step) override;
     [[nodiscard]] Eigen::Index imageDof() const override;
+    [[nodiscard]] Eigen::VectorXd stepPositions(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& step) const override;
 
 private:
     NEBPath& path_;
     std::function<bool()> refresh_;
+    NEBBandObjectiveGeodesicOptions geodesic_;
     bool clean_ = false;
 };
 

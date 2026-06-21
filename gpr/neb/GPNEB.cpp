@@ -1444,6 +1444,12 @@ Eigen::VectorXd GlobalLBFGSObjective::difference(
     return a - b;
 }
 
+Eigen::VectorXd GlobalLBFGSObjective::stepPositions(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
+{
+    return positions + step;
+}
+
 double GlobalLBFGSObjective::maxMotion(const Eigen::VectorXd& step) const
 {
     return maxBandMotion(step, imageDof());
@@ -1455,9 +1461,12 @@ Eigen::VectorXd GlobalLBFGSObjective::limitMotion(
     return limitBandMotion(step, imageDof(), max_move);
 }
 
-NEBBandObjective::NEBBandObjective(NEBPath& path,
-                                   std::function<bool()> refresh)
-    : path_(path), refresh_(std::move(refresh))
+NEBBandObjective::NEBBandObjective(
+    NEBPath& path, std::function<bool()> refresh,
+    NEBBandObjectiveGeodesicOptions geodesic)
+    : path_(path),
+      refresh_(std::move(refresh)),
+      geodesic_(std::move(geodesic))
 {
 }
 
@@ -1518,6 +1527,33 @@ Eigen::Index NEBBandObjective::imageDof() const
 {
     if (path_.numImages() <= 2) return 0;
     return path_.image(1).positions.size();
+}
+
+Eigen::VectorXd NEBBandObjective::stepPositions(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
+{
+    if (!geodesic_.enabled) return positions + step;
+    if (positions.size() != step.size()) return positions + step;
+    const Eigen::Index per = imageDof();
+    if (per <= 0 ||
+        per != static_cast<Eigen::Index>(3 * geodesic_.n_atoms) ||
+        positions.size() % per != 0) {
+        return positions + step;
+    }
+
+    Eigen::VectorXd trial(positions.size());
+    try {
+        for (Eigen::Index offset = 0; offset < positions.size(); offset += per) {
+            trial.segment(offset, per) =
+                NEBPath::inverseDistanceGeodesicStep(
+                    geodesic_.n_atoms, geodesic_.moving_atoms,
+                    positions.segment(offset, per),
+                    step.segment(offset, per));
+        }
+    } catch (const std::invalid_argument&) {
+        return positions + step;
+    }
+    return trial.allFinite() ? trial : positions + step;
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
@@ -1645,8 +1681,8 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         const double force_norm = force.norm();
         if (force_norm > 0.0 && std::isfinite(force_norm)) {
             const Eigen::VectorXd unit = force / force_norm;
-            objective.setPositions(
-                positions + options_.finite_difference * unit);
+            objective.setPositions(objective.stepPositions(
+                positions, options_.finite_difference * unit));
             if (!objective.refresh(true)) {
                 objective.setPositions(positions);
                 (void)objective.refresh(false);
@@ -1767,7 +1803,7 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
     }
 
     const Eigen::VectorXd dr = getStep(objective, max_move, f, r);
-    objective.setPositions(r + dr);
+    objective.setPositions(objective.stepPositions(r, dr));
     r_prev_ = r;
     f_prev_ = f;
     ++iteration_;
@@ -2807,7 +2843,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 variance);
                         }, force_global_only);
             };
-            detail::NEBBandObjective band_objective(path, refreshAllGpPath);
+            detail::NEBBandObjective band_objective(
+                path, refreshAllGpPath,
+                detail::NEBBandObjectiveGeodesicOptions{
+                    config.sidpp_geodesic, config.n_atoms,
+                    config.moving_atoms});
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
@@ -2911,10 +2951,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                        : 1e-3;
                 auto hvp = [&band_objective, &x0_band,
                             eps](const Eigen::VectorXd& v) -> Eigen::VectorXd {
-                    band_objective.setPositions(x0_band + eps * v);
+                    band_objective.setPositions(
+                        band_objective.stepPositions(x0_band, eps * v));
                     band_objective.refresh(false);
                     Eigen::VectorXd f_plus = band_objective.force();
-                    band_objective.setPositions(x0_band - eps * v);
+                    band_objective.setPositions(
+                        band_objective.stepPositions(x0_band, -eps * v));
                     band_objective.refresh(false);
                     Eigen::VectorXd f_minus = band_objective.force();
                     band_objective.setPositions(x0_band);
