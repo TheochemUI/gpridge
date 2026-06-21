@@ -218,6 +218,31 @@ TEST(InternalCoordinateTest, LinearizedRetractionPreservesFrozenAtoms)
     EXPECT_TRUE(coords.values(moved).isApprox(target, 2.0e-7));
 }
 
+TEST(InternalCoordinateTest, LinearizedRetractionHandlesLinearTopology)
+{
+    Eigen::VectorXd x(12);
+    x << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        3.0, 0.0, 0.0;
+    const std::vector<std::pair<int, int>> bonds = {
+        {0, 1}, {1, 2}, {2, 3},
+    };
+    gpr::geometry::InternalCoordinateSet coords(
+        4, {1, 1, 1, 0},
+        gpr::geometry::primitiveTopologyFromBondGraph(4, bonds));
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(12);
+    step << 0.01, -0.02, 0.00,
+        -0.02, 0.01, 0.00,
+        0.01, 0.02, 0.00,
+        0.40, -0.30, 0.20;
+
+    const Eigen::VectorXd moved = coords.retractLinearized(x, step);
+
+    EXPECT_TRUE(moved.allFinite());
+    EXPECT_TRUE(moved.segment<3>(9).isApprox(x.segment<3>(9), 1.0e-14));
+}
+
 TEST(InternalCoordinateTest, ConstraintFreeBasisSpansNullspace)
 {
     Eigen::MatrixXd C(2, 4);
