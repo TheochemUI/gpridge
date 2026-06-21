@@ -3621,6 +3621,48 @@ private:
     Eigen::Index image_dof_;
 };
 
+TEST(GPNEBTest, OieMarkerFlipResetsInnerLbfgsHistory)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = true;
+        path.image(i).is_climbing = false;
+    }
+    path.image(1).energy = 5.0;
+    path.image(1).is_climbing = true;
+
+    Eigen::VectorXd r0(1), r1(1), f0(1), f1(1);
+    r0 << 1.0;
+    r1 << 0.9;
+    f0 << -1.0;
+    f1 << -0.9;
+    Eigen::VectorXd stiffness(1);
+    stiffness << 1.0;
+    QuadraticBandObjective objective(r1, stiffness, 1);
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer;
+    ASSERT_TRUE(optimizer.update(objective, r1, r0, f1, f0));
+    ASSERT_EQ(optimizer.historySize(), 1);
+
+    path.image(1).energy = 1.0;
+    path.image(3).energy = 8.0;
+    const auto marker_state =
+        gpr::neb::detail::refreshOieClimbingImageMarkerAndResetHistory(
+            /*ci_active=*/true, path, optimizer);
+
+    EXPECT_TRUE(marker_state.changed);
+    EXPECT_EQ(marker_state.previous_ci_idx, 1);
+    EXPECT_EQ(marker_state.current_ci_idx, 3);
+    EXPECT_EQ(optimizer.historySize(), 0);
+    EXPECT_EQ(optimizer.iteration(), 0);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_TRUE(path.image(3).is_climbing);
+}
+
 class ScriptedBandObjective final
     : public gpr::neb::detail::GlobalLBFGSObjective {
 public:
