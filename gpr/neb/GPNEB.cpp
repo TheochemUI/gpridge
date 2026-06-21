@@ -1616,6 +1616,34 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
     return trial.allFinite() ? trial : positions + step;
 }
 
+Eigen::VectorXd NEBBandObjective::difference(
+    const Eigen::VectorXd& a, const Eigen::VectorXd& b) const
+{
+    const Eigen::VectorXd cartesian =
+        GlobalLBFGSObjective::difference(a, b);
+    if (!geodesic_.enabled) return cartesian;
+    if (a.size() != b.size()) return cartesian;
+    const Eigen::Index per = imageDof();
+    if (per <= 0 ||
+        per != static_cast<Eigen::Index>(3 * geodesic_.n_atoms) ||
+        a.size() % per != 0) {
+        return cartesian;
+    }
+
+    Eigen::VectorXd tangent(a.size());
+    try {
+        for (Eigen::Index offset = 0; offset < a.size(); offset += per) {
+            tangent.segment(offset, per) =
+                NEBPath::inverseDistanceGeodesicLogStep(
+                    geodesic_.n_atoms, geodesic_.moving_atoms,
+                    b.segment(offset, per), a.segment(offset, per));
+        }
+    } catch (const std::invalid_argument&) {
+        return cartesian;
+    }
+    return tangent.allFinite() ? tangent : cartesian;
+}
+
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
     : options_(options)
 {
