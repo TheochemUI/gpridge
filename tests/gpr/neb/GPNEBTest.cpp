@@ -3751,7 +3751,7 @@ TEST(GPNEBTest, GlobalLBFGSAutoScaleUsesFiniteDifferenceCurvature)
     EXPECT_GE(objective.refresh_count, 2);
 }
 
-TEST(GPNEBTest, GlobalLBFGSTrustRadiusKeepsProjectedQuasiNewtonStep)
+TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
 {
     Eigen::VectorXd r(1), k(1);
     r << 1.0;
@@ -3766,11 +3766,12 @@ TEST(GPNEBTest, GlobalLBFGSTrustRadiusKeepsProjectedQuasiNewtonStep)
     ASSERT_TRUE(optimizer.step(objective, 1.0));
     const Eigen::VectorXd r_after_first = objective.positions();
     ASSERT_TRUE(objective.refresh(false));
+    const Eigen::VectorXd force_after_first = objective.force();
     ASSERT_TRUE(optimizer.step(objective, 0.05));
 
-    EXPECT_EQ(optimizer.historySize(), 1);
+    EXPECT_EQ(optimizer.historySize(), 0);
     EXPECT_TRUE(objective.positions().isApprox(
-        r_after_first + Eigen::VectorXd::Constant(1, -0.05), 1e-12));
+        r_after_first + 0.01 * force_after_first, 1e-12));
 }
 
 TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
