@@ -479,6 +479,30 @@ TEST(NEBPathTest, AnchoredInverseDistanceGeodesicReparametrizationKeepsSaddle)
     EXPECT_FALSE(path.image(3).evaluated);
 }
 
+TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationLeavesUniformBand)
+{
+    gpr::EigenMatrix image_positions(5, 6);
+    image_positions << 0.0, 0.0, 0.0, 1.0 / 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0 / 0.8125, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0 / 0.625, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0 / 0.4375, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.0 / 0.25, 0.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    path.image(2).energy = 1.25;
+    path.image(2).gradient.setConstant(0.5);
+    path.image(2).evaluated = true;
+    const Eigen::VectorXd before = path.image(2).positions;
+
+    const double deviation =
+        path.reparametrizeByInverseDistanceGeodesicArcLength(2);
+
+    EXPECT_NEAR(deviation, 0.0, std::sqrt(std::numeric_limits<double>::epsilon()));
+    EXPECT_TRUE(path.image(2).positions.isApprox(before));
+    EXPECT_DOUBLE_EQ(path.image(2).energy, 1.25);
+    EXPECT_DOUBLE_EQ(path.image(2).gradient(0), 0.5);
+    EXPECT_TRUE(path.image(2).evaluated);
+}
+
 TEST(NEBPathTest, MullerBrownPath)
 {
     // Create a path between two Muller-Brown minima
