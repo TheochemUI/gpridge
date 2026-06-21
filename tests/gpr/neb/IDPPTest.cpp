@@ -139,4 +139,51 @@ TEST(IDPPTest, GeodesicSidppProjectsOutFixedAtoms)
     }
 }
 
+namespace {
+double minOffDiagonalDistance(const Eigen::VectorXd& x, int n_atoms)
+{
+    const Eigen::MatrixXd d = gpr::neb::pairwiseDistances(x, n_atoms);
+    double m = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < n_atoms; ++i)
+        for (int j = i + 1; j < n_atoms; ++j) m = std::min(m, d(i, j));
+    return m;
+}
+}  // namespace
+
+TEST(IDPPTest, GeodesicSidppSeedIsClashFreeWhereCartesianCollapses)
+{
+    // Cold-start fix: a sequential-IDPP + geodesic seed band is clash-free, while a
+    // linear Cartesian interpolation can collapse a pair (an atom passing through a
+    // spectator). Proof: scripts/derive_geodesic_idpp_clash_free.py. Here atom 1
+    // approaches atom 0 (forming bond, r01 4->1) and sweeps past spectator atom 2.
+    Eigen::VectorXd initial(9);
+    initial << 0.0, 5.0, 0.0,
+        4.0, 0.0, 0.0,
+        2.0, 0.1, 0.0;
+    Eigen::VectorXd final_state(9);
+    final_state << 0.0, 5.0, 0.0,
+        0.0, 0.0, 0.0,
+        2.0, -0.1, 0.0;
+
+    // Linear Cartesian midpoint collapses the 1-2 pair (atom 1 sweeps through it).
+    const Eigen::VectorXd cartesian_mid = 0.5 * (initial + final_state);
+    EXPECT_LT(minOffDiagonalDistance(cartesian_mid, 3), 0.2);
+
+    // The endpoints themselves are clash-free; record their floor.
+    const double endpoint_floor = std::min(minOffDiagonalDistance(initial, 3),
+                                           minOffDiagonalDistance(final_state, 3));
+    EXPECT_GT(endpoint_floor, 0.9);
+
+    // Geodesic SIDPP keeps every interior image clash-free (no pair collapses far
+    // below the endpoint floor), unlike the Cartesian midpoint above.
+    const std::vector<Eigen::VectorXd> images =
+        gpr::neb::geodesicSidppInterpolation(initial, final_state,
+                                             /*n_images=*/5, /*n_atoms=*/3);
+    ASSERT_EQ(images.size(), 5u);
+    for (const auto& image: images) {
+        EXPECT_GT(minOffDiagonalDistance(image, 3), 0.8)
+            << "geodesic SIDPP seed image collapsed a pair";
+    }
+}
+
 }  // namespace
