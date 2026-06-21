@@ -749,6 +749,11 @@ struct OieCurrentObservationState {
     int ci_idx = -1;
 };
 
+struct OieClimbingImageActivationState {
+    bool ci_active = false;
+    int ci_idx = -1;
+};
+
 [[nodiscard]] OieCurrentObservationState
 restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
@@ -756,6 +761,13 @@ restoreOieCurrentObservationsAndMarker(
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated);
+
+[[nodiscard]] OieClimbingImageActivationState
+updateOieClimbingImageActivation(
+    const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
+    double current_true_force, double f0, double ci_candidate_variance,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling);
 
 [[nodiscard]] bool shouldStartTerminalSweep(
     double relaxed_gp_force, double max_chain_var, double uncertainty_threshold,
