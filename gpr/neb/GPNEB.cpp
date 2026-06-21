@@ -360,14 +360,6 @@ std::vector<int> selectOciHandoffStencilOracleTargets(
     return targets;
 }
 
-bool shouldOieCurrentPriorityPreemptRejectedProposal(
-    bool use_three_phase_picker, bool ci_active,
-    bool saddle_handoff_needs_ci_oracle)
-{
-    return use_three_phase_picker && ci_active &&
-           saddle_handoff_needs_ci_oracle;
-}
-
 bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
                                     int accepted_inner_steps,
                                     double relaxed_gp_force)
@@ -1276,7 +1268,7 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, bool current_priority_preempts_rejected,
+    int current_chain_priority_idx,
     bool* selected_by_rejected_proposal)
 {
     const std::vector<char> no_posterior_certificate;
@@ -1284,8 +1276,7 @@ int selectOieOracleTarget(
         n_images, frozen_sweep, ci_active, ci_idx, image_evaluated,
         image_observed_current, no_posterior_certificate, per_image_var,
         rejected_proposal_acquisition, variance_exceeded, max_var_idx,
-        current_chain_priority_idx, current_priority_preempts_rejected,
-        selected_by_rejected_proposal);
+        current_chain_priority_idx, selected_by_rejected_proposal);
 }
 
 int selectOieOracleTarget(
@@ -1296,16 +1287,18 @@ int selectOieOracleTarget(
     const std::vector<double>& per_image_var,
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
-    int current_chain_priority_idx, bool current_priority_preempts_rejected,
+    int current_chain_priority_idx,
     bool* selected_by_rejected_proposal)
 {
-    // Which arm selected the target decides WHERE the oracle is paid.
-    // The rejected-proposal (drift / trust-cert) arm samples the
-    // proposal position; every other arm samples the image's current
-    // chain position, the certification currency. Reporting the arm
-    // here keeps the caller from inferring it by index equality, which
-    // collides when the climbing image is also the drift image and
-    // silently starves the chain-position certificate.
+    // Koistinen OIE treats a rejected trust step as eval_next_i
+    // (10.1063/1.4986787, 10.1021/acs.jctc.9b00692): the proposal
+    // observation repairs the failed surrogate trial before CI or variance
+    // arms select another chain-position oracle. Which arm selected the
+    // target decides WHERE the oracle is paid. The rejected-proposal
+    // (drift / trust-cert) arm samples the proposal position; every other
+    // arm samples the image's current chain position, the certification
+    // currency. Reporting the arm here keeps the caller from inferring it
+    // by index equality.
     if (selected_by_rejected_proposal) *selected_by_rejected_proposal = false;
     const auto isInterior = [n_images](int idx) {
         return idx > 0 && idx < n_images - 1;
@@ -1359,11 +1352,6 @@ int selectOieOracleTarget(
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
 
-    if (current_priority_preempts_rejected &&
-        isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
-        return current_chain_priority_idx;
-    }
     if (rejected_proposal_acquisition &&
         isInterior(rejected_proposal_acquisition.image_index)) {
         if (selected_by_rejected_proposal) {
@@ -3542,9 +3530,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 image_posterior_certified_current, per_image_var,
                 rejected_proposal_acquisition, variance_exceeded, max_var_idx,
                 current_chain_priority_idx,
-                detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-                    config.use_three_phase_picker, ci_active,
-                    saddle_handoff_needs_ci_oracle),
                 &local_oracle_target_from_rejected_arm);
             const bool local_oracle_performed = local_worst_idx >= 0;
             const bool local_oracle_uses_rejected_proposal =
