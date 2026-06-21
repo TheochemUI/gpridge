@@ -501,6 +501,10 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
     int ci_idx, int n_images, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
+[[nodiscard]] double oieCurrentTrueForceCertificate(
+    const NEBPath& path, const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current);
+
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
                                                   int accepted_inner_steps,

@@ -718,6 +718,29 @@ double oieActivationOracleForce(bool oracle_updates_current_path,
     return std::numeric_limits<double>::infinity();
 }
 
+double oieCurrentTrueForceCertificate(
+    const NEBPath& path, const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current)
+{
+    double max_force = 0.0;
+    bool has_true_current_force = false;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const bool evaluated =
+            i < static_cast<int>(image_evaluated.size()) &&
+            image_evaluated[i] != 0;
+        const bool observed_current =
+            i < static_cast<int>(image_observed_current.size()) &&
+            image_observed_current[i] != 0;
+        if (!evaluated && !observed_current) continue;
+        const double force = path.nebForce(i).norm();
+        if (!std::isfinite(force) || force < 0.0) continue;
+        has_true_current_force = true;
+        max_force = std::max(max_force, force);
+    }
+    return has_true_current_force ? max_force
+                                  : std::numeric_limits<double>::infinity();
+}
+
 bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
                          double conv_tol, double inner_conv_tol,
                          const char* inner_exit)
@@ -1388,6 +1411,11 @@ int selectOieOracleTarget(
         }
         return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
     };
+
+    const bool activation_priority =
+        !ci_active && isInterior(current_chain_priority_idx) &&
+        !hasTrueCurrentOracleData(current_chain_priority_idx);
+    if (activation_priority) return current_chain_priority_idx;
 
     if (rejected_proposal_acquisition &&
         isInterior(rejected_proposal_acquisition.image_index)) {
@@ -2618,8 +2646,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::numeric_limits<double>::infinity();
         double last_outer_oracle_force =
             std::numeric_limits<double>::infinity();
-        double last_ci_activation_oracle_force =
-            std::numeric_limits<double>::infinity();
         std::optional<Eigen::VectorXd> previous_ci_oracle_position;
         std::optional<Eigen::VectorXd> previous_ci_oracle_force;
         std::optional<int> previous_ci_oracle_index;
@@ -3512,24 +3538,33 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 (ci_candidate_idx > 0 && ci_candidate_idx < n_im - 1)
                     ? per_image_var[ci_candidate_idx]
                     : std::numeric_limits<double>::infinity();
+            std::vector<char> image_evaluated(path.numImages(), 0);
+            std::vector<char> image_observed_current(path.numImages(), 0);
+            std::vector<char> image_posterior_certified_current(
+                path.numImages(), 0);
+            auto current_observation_state =
+                detail::restoreOieCurrentObservationsAndMarker(
+                    training_obs, path, ci_active, per_image_var,
+                    config.ucb_kappa, uncertainty_threshold,
+                    image_observed_current, image_evaluated);
+            int ci_idx = current_observation_state.ci_idx;
+            const double current_true_activation_force =
+                detail::oieCurrentTrueForceCertificate(
+                    path, image_evaluated, image_observed_current);
             // Adaptive climbing-image activation: fires once the latest
             // current true oracle force drops below the eOn-style
             // absolute/relative threshold. Non-CI variance is serviced by
             // the acquisition path while the CI is refined.
             if (detail::shouldActivateClimbingImage(
-                    config, ci_active, outer,
-                    last_ci_activation_oracle_force, f0_baseline,
+                    config, ci_active, outer, current_true_activation_force,
+                    f0_baseline,
                     ci_candidate_variance)) {
                 ci_active = true;
-            }
-            // Climbing-image reassignment. Standard CI-NEB tracks the
-            // current highest-energy true-PES image. In OIE, only a
-            // subset of current images carries oracle-grade energies, so
-            // active CI follows the highest evaluated interior image and
-            // falls back to the GP-energy maximum while the active chain
-            // has no current evaluated interior.
-            if (ci_active) {
                 detail::refreshOieClimbingImageMarker(
+                    ci_active, path, per_image_var, config.ucb_kappa,
+                    uncertainty_threshold);
+                path.computeNEBForces();
+                ci_idx = detail::selectOieClimbingImageIndex(
                     ci_active, path, per_image_var, config.ucb_kappa,
                     uncertainty_threshold);
             }
@@ -3573,16 +3608,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // ordinary images either carry a true gradient or satisfy the
             // same scale-free force/variance certificate used by the selector.
             int secondary_idx = -1;  // canonical OIE: one oracle per round
-            std::vector<char> image_evaluated(path.numImages(), 0);
-            std::vector<char> image_observed_current(path.numImages(), 0);
-            std::vector<char> image_posterior_certified_current(
-                path.numImages(), 0);
-            const auto current_observation_state =
-                detail::restoreOieCurrentObservationsAndMarker(
-                    training_obs, path, ci_active, per_image_var,
-                    config.ucb_kappa, uncertainty_threshold,
-                    image_observed_current, image_evaluated);
-            const int ci_idx = current_observation_state.ci_idx;
             for (int i = 0; i < path.numImages(); ++i) {
                 const double variance =
                     i < static_cast<int>(per_image_var.size())
@@ -3605,8 +3630,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.setPosteriorVarianceThreshold(uncertainty_threshold);
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
-                    config, ci_active, outer,
-                    last_ci_activation_oracle_force, f0_baseline);
+                    config, ci_active, outer, current_true_activation_force,
+                    f0_baseline);
             const bool saddle_handoff_needs_ci_oracle = [&]() {
                 if (!ci_active ||
                     !(ci_idx > 0 && ci_idx < path.numImages() - 1)) {
@@ -3919,10 +3944,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::min(smallest_oracle_force, oracle_target_force);
             }
             result.max_force_history.push_back(max_oracle_force);
+            for (int i = 0; i < n_imgs; ++i) {
+                if (path.image(i).evaluated) {
+                    if (i >= static_cast<int>(image_evaluated.size())) {
+                        image_evaluated.resize(n_imgs, 0);
+                    }
+                    image_evaluated[i] = 1;
+                }
+            }
             const double ci_activation_oracle_force =
-                detail::oieActivationOracleForce(
-                    oracle_updates_current_path, oracle_target_force,
-                    current_ci_oracle_updates_path, current_ci_oracle_force);
+                detail::oieCurrentTrueForceCertificate(
+                    path, image_evaluated, image_observed_current);
             f0_baseline = detail::updateInitialForceBaseline(
                 f0_baseline, ci_activation_oracle_force, ci_active);
             // Best-path tracking (CatLearn ML-NEB; see best_path_positions
@@ -3943,10 +3975,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
                 last_outer_oracle_force = max_oracle_force;
-            }
-            if (std::isfinite(ci_activation_oracle_force) &&
-                ci_activation_oracle_force > 0.0) {
-                last_ci_activation_oracle_force = ci_activation_oracle_force;
             }
             const double current_ci_merit_force =
                 detail::oieClimbMeritForce(
