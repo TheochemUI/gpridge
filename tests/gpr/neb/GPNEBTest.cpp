@@ -1932,6 +1932,37 @@ TEST(GPNEBTest, OieActiveClimbClimbsEvaluatedEnergyMaxNotGpSpike)
               2);
 }
 
+TEST(GPNEBTest, OieCandidateSwitchRequiresPosteriorDominance)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).evaluated = false;
+    }
+    path.image(1).energy = 10.0;
+    path.image(2).energy = 10.3;
+    path.image(3).energy = 8.0;
+
+    std::vector<double> variances(path.numImages(), 0.0);
+    variances[1] = 1.0;
+    variances[2] = 1.0;
+
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingCandidateIndex(
+                  path, /*current_candidate_idx=*/1, variances,
+                  /*confidence_width=*/1.0),
+              1);
+
+    path.image(2).energy = 12.5;
+    EXPECT_EQ(gpr::neb::detail::selectOieClimbingCandidateIndex(
+                  path, /*current_candidate_idx=*/1, variances,
+                  /*confidence_width=*/1.0),
+              2);
+}
+
 TEST(GPNEBTest, OieCurrentObservationStateUsesRestoredCiMarker)
 {
     Eigen::VectorXd init(1), final_state(1);
