@@ -114,6 +114,41 @@ TEST(InternalCoordinateTest, GraphTopologyBuildsBondsAnglesAndDihedrals)
     EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 1);
 }
 
+TEST(InternalCoordinateTest, GabrielGraphUsesActiveAtomsWithoutDistanceCutoff)
+{
+    Eigen::VectorXd x(9);
+    x << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        3.0, 0.0, 0.0;
+
+    const std::vector<std::pair<int, int>> all_bonds =
+        gpr::geometry::gabrielBondGraph(3, x);
+    const std::vector<std::pair<int, int>> moving_bonds =
+        gpr::geometry::gabrielBondGraph(3, x, {1, 0, 0});
+
+    ASSERT_EQ(all_bonds.size(), 2u);
+    EXPECT_EQ(all_bonds[0], std::make_pair(0, 1));
+    EXPECT_EQ(all_bonds[1], std::make_pair(1, 2));
+    ASSERT_EQ(moving_bonds.size(), 1u);
+    EXPECT_EQ(moving_bonds[0], std::make_pair(0, 1));
+}
+
+TEST(InternalCoordinateTest, GeometryTopologyExpandsGabrielGraph)
+{
+    Eigen::VectorXd x(12);
+    x << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        3.0, 0.0, 0.0;
+
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromGeometry(4, x);
+
+    EXPECT_EQ(gpr::geometry::countBonds(primitives), 3);
+    EXPECT_EQ(gpr::geometry::countAngles(primitives), 2);
+    EXPECT_EQ(gpr::geometry::countDihedrals(primitives), 1);
+}
+
 TEST(InternalCoordinateTest, LinearizedRetractionPreservesFrozenAtoms)
 {
     using gpr::geometry::InternalCoordinateSet;

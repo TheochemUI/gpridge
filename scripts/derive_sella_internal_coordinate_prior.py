@@ -32,6 +32,8 @@ def main() -> None:
     s1, s2 = sp.symbols("s1 s2", positive=True)
     q1, q2, q1r, q2r = sp.symbols("q1 q2 q1r q2r", real=True)
     c11, c12, c22 = sp.symbols("c11 c12 c22", real=True)
+    xi, xj, xk, shift = sp.symbols("xi xj xk shift", real=True)
+    scale = sp.symbols("scale", positive=True)
 
     d = sp.Matrix([bx - ax, by - ay, bz - az])
     r = sp.sqrt(d.dot(d))
@@ -72,6 +74,18 @@ def main() -> None:
     P = Ufree * Ufree.T
     require_true("constraint_basis_is_nullspace", sp.Eq(C * Ufree, sp.zeros(2, 1)))
     require_true("constraint_projector_is_idempotent", sp.Eq(P * P, P))
+
+    gabriel_margin = (xk - (xi + xj) / 2) ** 2 - (xj - xi) ** 2 / 4
+    xi_scaled = scale * xi + shift
+    xj_scaled = scale * xj + shift
+    xk_scaled = scale * xk + shift
+    gabriel_margin_scaled = (
+        xk_scaled - (xi_scaled + xj_scaled) / 2
+    ) ** 2 - (xj_scaled - xi_scaled) ** 2 / 4
+    require_zero(
+        "gabriel_margin_scale_translation_equivariance",
+        gabriel_margin_scaled - scale**2 * gabriel_margin,
+    )
 
     print("ALL_CHECKS_PASS")
 
