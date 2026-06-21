@@ -3054,7 +3054,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         return false;
                     }
                 }
-                const double noise_floor = gp.likelihoodNoiseVariance();
+                double noise_floor = gp.getLikGaussian().getSigma2();
+                if (!(noise_floor > 0.0) || !std::isfinite(noise_floor)) {
+                    noise_floor = gp.getSigma2();
+                }
                 if (!(noise_floor > 0.0) || !std::isfinite(noise_floor)) {
                     return true;
                 }
