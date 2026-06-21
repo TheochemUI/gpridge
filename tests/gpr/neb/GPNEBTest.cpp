@@ -2145,20 +2145,29 @@ TEST(GPNEBTest, CurrentChainPreemptsLowerDeficitRejectedProposal)
     EXPECT_TRUE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
         /*current_chain_priority_idx=*/6,
         /*current_chain_priority_score=*/4.0,
-        /*rejected_proposal_score=*/2.0));
+        /*rejected_proposal_score=*/2.0,
+        /*current_chain_has_saddle_refiner=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
+        /*current_chain_priority_idx=*/6,
+        /*current_chain_priority_score=*/4.0,
+        /*rejected_proposal_score=*/2.0,
+        /*current_chain_has_saddle_refiner=*/false));
     EXPECT_FALSE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
         /*current_chain_priority_idx=*/6,
         /*current_chain_priority_score=*/2.0,
-        /*rejected_proposal_score=*/2.0));
+        /*rejected_proposal_score=*/2.0,
+        /*current_chain_has_saddle_refiner=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
         /*current_chain_priority_idx=*/-1,
         /*current_chain_priority_score=*/4.0,
-        /*rejected_proposal_score=*/2.0));
+        /*rejected_proposal_score=*/2.0,
+        /*current_chain_has_saddle_refiner=*/true));
     EXPECT_FALSE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
         /*current_chain_priority_idx=*/6,
         /*current_chain_priority_score=*/4.0,
         /*rejected_proposal_score=*/
-        std::numeric_limits<double>::infinity()));
+        std::numeric_limits<double>::infinity(),
+        /*current_chain_has_saddle_refiner=*/true));
 }
 
 TEST(GPNEBTest, RestoreObservedImageIfPresentInstallsExactEnergyAndGradient)
