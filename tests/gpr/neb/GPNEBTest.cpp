@@ -2121,6 +2121,46 @@ TEST(GPNEBTest,
     EXPECT_TRUE(target.positions.isApprox(expected));
 }
 
+TEST(GPNEBTest, RejectedProposalAcquisitionReportsSelectedDeficit)
+{
+    Eigen::VectorXd proposed_positions(4);
+    proposed_positions << 0.0, 0.0, 1.0, 1.0;
+    const std::vector<double> proposal_scores = {
+        -std::numeric_limits<double>::infinity(), 2.5, 7.0};
+    const std::vector<char> eligible = {0, 1, 1};
+    const gpr::Observation training;
+
+    const auto target =
+        gpr::neb::detail::selectRejectedProposalAcquisitionTarget(
+            proposed_positions, /*image_dof=*/2, proposal_scores, eligible,
+            training, /*current_idx=*/1);
+
+    ASSERT_TRUE(target);
+    EXPECT_EQ(target.image_index, 1);
+    EXPECT_DOUBLE_EQ(target.score, 2.5);
+}
+
+TEST(GPNEBTest, CurrentChainPreemptsLowerDeficitRejectedProposal)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
+        /*current_chain_priority_idx=*/6,
+        /*current_chain_priority_score=*/4.0,
+        /*rejected_proposal_score=*/2.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
+        /*current_chain_priority_idx=*/6,
+        /*current_chain_priority_score=*/2.0,
+        /*rejected_proposal_score=*/2.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
+        /*current_chain_priority_idx=*/-1,
+        /*current_chain_priority_score=*/4.0,
+        /*rejected_proposal_score=*/2.0));
+    EXPECT_FALSE(gpr::neb::detail::shouldCurrentChainPreemptRejectedProposal(
+        /*current_chain_priority_idx=*/6,
+        /*current_chain_priority_score=*/4.0,
+        /*rejected_proposal_score=*/
+        std::numeric_limits<double>::infinity()));
+}
+
 TEST(GPNEBTest, RestoreObservedImageIfPresentInstallsExactEnergyAndGradient)
 {
     gpr::Observation training;
