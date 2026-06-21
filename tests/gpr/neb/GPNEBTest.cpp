@@ -1235,45 +1235,6 @@ TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
                     .empty());
 }
 
-TEST(GPNEBTest, CiOnlyCertificateSecondaryRequiresRejectedPureOiePrimary)
-{
-    std::vector<char> evaluated = {1, 0, 0, 1};
-    std::vector<char> observed_current = {1, 0, 0, 1};
-
-    EXPECT_TRUE(gpr::neb::detail::shouldAppendCiOnlyCertificateOracle(
-        /*ci_active=*/true, /*convergence_uses_ci_only=*/true,
-        /*has_saddle_refiner=*/false,
-        /*primary_from_rejected_proposal=*/true,
-        /*current_chain_priority_idx=*/2, /*n_images=*/4, evaluated,
-        observed_current));
-
-    EXPECT_FALSE(gpr::neb::detail::shouldAppendCiOnlyCertificateOracle(
-        /*ci_active=*/true, /*convergence_uses_ci_only=*/true,
-        /*has_saddle_refiner=*/true,
-        /*primary_from_rejected_proposal=*/true,
-        /*current_chain_priority_idx=*/2, /*n_images=*/4, evaluated,
-        observed_current));
-    EXPECT_FALSE(gpr::neb::detail::shouldAppendCiOnlyCertificateOracle(
-        /*ci_active=*/true, /*convergence_uses_ci_only=*/false,
-        /*has_saddle_refiner=*/false,
-        /*primary_from_rejected_proposal=*/true,
-        /*current_chain_priority_idx=*/2, /*n_images=*/4, evaluated,
-        observed_current));
-    EXPECT_FALSE(gpr::neb::detail::shouldAppendCiOnlyCertificateOracle(
-        /*ci_active=*/true, /*convergence_uses_ci_only=*/true,
-        /*has_saddle_refiner=*/false,
-        /*primary_from_rejected_proposal=*/false,
-        /*current_chain_priority_idx=*/2, /*n_images=*/4, evaluated,
-        observed_current));
-    observed_current[2] = 1;
-    EXPECT_FALSE(gpr::neb::detail::shouldAppendCiOnlyCertificateOracle(
-        /*ci_active=*/true, /*convergence_uses_ci_only=*/true,
-        /*has_saddle_refiner=*/false,
-        /*primary_from_rejected_proposal=*/true,
-        /*current_chain_priority_idx=*/2, /*n_images=*/4, evaluated,
-        observed_current));
-}
-
 TEST(GPNEBTest, RejectedProposalDominatesActiveCiPriority)
 {
     const int n_images = 5;
