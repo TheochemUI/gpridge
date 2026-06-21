@@ -3509,6 +3509,47 @@ private:
     Eigen::Index image_dof_;
 };
 
+class ScriptedBandObjective final
+    : public gpr::neb::detail::GlobalLBFGSObjective {
+public:
+    ScriptedBandObjective(Eigen::VectorXd positions,
+                          std::vector<Eigen::VectorXd> forces,
+                          Eigen::Index image_dof)
+        : positions_(std::move(positions)), forces_(std::move(forces)),
+          image_dof_(image_dof)
+    {
+        if (forces_.empty()) {
+            forces_.push_back(Eigen::VectorXd::Zero(positions_.size()));
+        }
+        force_ = Eigen::VectorXd::Zero(positions_.size());
+    }
+
+    Eigen::VectorXd positions() const override { return positions_; }
+    Eigen::VectorXd force() const override { return force_; }
+    void setPositions(const Eigen::VectorXd& positions) override
+    {
+        positions_ = positions;
+    }
+    bool refresh(bool finite_difference_step) override
+    {
+        (void)finite_difference_step;
+        const std::size_t idx =
+            std::min(refresh_count, forces_.size() - std::size_t{1});
+        force_ = forces_[idx];
+        ++refresh_count;
+        return true;
+    }
+    Eigen::Index imageDof() const override { return image_dof_; }
+
+    std::size_t refresh_count = 0;
+
+private:
+    Eigen::VectorXd positions_;
+    Eigen::VectorXd force_;
+    std::vector<Eigen::VectorXd> forces_;
+    Eigen::Index image_dof_;
+};
+
 TEST(GPNEBTest, TrustRejectedBandProposalRestoresAcceptedBand)
 {
     Eigen::VectorXd accepted(2), proposed(2), stiffness(2);
@@ -3731,6 +3772,33 @@ TEST(GPNEBTest, GlobalLBFGSDistanceResetFallsBackAlongForce)
     EXPECT_EQ(optimizer.historySize(), 0);
     EXPECT_TRUE(objective.positions().isApprox(
         r_after_first + 0.01 * force_after_first, 1e-12));
+}
+
+TEST(GPNEBTest, GlobalLBFGSPreservesHistoryAcrossInvalidBbPair)
+{
+    Eigen::VectorXd r0 = Eigen::VectorXd::Zero(2);
+    std::vector<Eigen::VectorXd> forces(3, Eigen::VectorXd::Zero(2));
+    forces[0] << 1.0, 0.0;
+    forces[1] << 0.5, 0.5;
+    forces[2] << 1.0, 1.0;
+    ScriptedBandObjective objective(r0, forces, 2);
+
+    gpr::neb::detail::GlobalLBFGSOptions options;
+    options.auto_scale = false;
+    options.distance_reset = false;
+    gpr::neb::detail::GlobalLBFGSOptimizer optimizer(options);
+
+    ASSERT_TRUE(optimizer.step(objective, 1.0));
+    EXPECT_EQ(optimizer.historySize(), 0);
+
+    ASSERT_TRUE(optimizer.step(objective, 1.0));
+    ASSERT_EQ(optimizer.historySize(), 1);
+    const double retained_curvature = optimizer.lastCurvatureDot();
+    EXPECT_GT(retained_curvature, 0.0);
+
+    ASSERT_TRUE(optimizer.step(objective, 1.0));
+    EXPECT_EQ(optimizer.historySize(), 1);
+    EXPECT_LT(optimizer.lastCurvatureDot(), 0.0);
 }
 
 // Build a 3-interior-image NEB path on a 1D harmonic-like surface
