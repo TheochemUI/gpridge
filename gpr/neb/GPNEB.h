@@ -587,11 +587,6 @@ refreshOieClimbingImageMarkerAndResetHistory(
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling);
 
-[[nodiscard]] int selectOieClimbingCandidateIndex(
-    const NEBPath& path, int current_candidate_idx,
-    const std::vector<double>& posterior_energy_variance,
-    double confidence_width);
-
 [[nodiscard]] bool restoreOiePathPositions(
     NEBPath& path, const std::vector<Eigen::VectorXd>& positions,
     bool preserve_climbing_marker);
