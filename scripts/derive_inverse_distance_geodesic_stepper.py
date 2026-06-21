@@ -56,6 +56,12 @@ def main() -> None:
         "gauss_newton_first_order_residual",
         first_order - sp.Matrix(jac).dot(delta),
     )
+    active_delta = sp.Matrix([dax, day, daz, dbx, dby, dbz])
+    q_target = q + sp.Matrix(jac).dot(active_delta)
+    require_zero(
+        "geodesic_retraction_linearized_target",
+        q_target - q - first_order,
+    )
 
     left_target = s0 + j * (sa - s0) / a
     right_target = sa + (j - a) * (sN - sa) / (n - a)
