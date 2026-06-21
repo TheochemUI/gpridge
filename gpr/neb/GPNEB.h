@@ -691,6 +691,7 @@ class GlobalLBFGSObjective;
 struct ProposalAcquisitionTarget {
     int image_index = -1;
     Eigen::VectorXd positions;
+    double score = std::numeric_limits<double>::infinity();
 
     [[nodiscard]] explicit operator bool() const
     {
@@ -724,6 +725,10 @@ selectRejectedProposalAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const gpr::Observation& training_obs, int current_idx);
+
+[[nodiscard]] bool shouldCurrentChainPreemptRejectedProposal(
+    int current_chain_priority_idx, double current_chain_priority_score,
+    double rejected_proposal_score);
 
 [[nodiscard]] int findRestorableObservationRow(const gpr::Observation& obs,
                                                const Image& image);
