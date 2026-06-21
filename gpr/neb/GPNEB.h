@@ -799,9 +799,6 @@ public:
     [[nodiscard]] virtual Eigen::Index imageDof() const = 0;
     [[nodiscard]] virtual Eigen::VectorXd difference(
         const Eigen::VectorXd& a, const Eigen::VectorXd& b) const;
-    [[nodiscard]] virtual Eigen::VectorXd interpolatePositions(
-        const Eigen::VectorXd& left, const Eigen::VectorXd& right,
-        double alpha) const;
     [[nodiscard]] virtual Eigen::VectorXd stepPositions(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& step) const;
@@ -821,9 +818,6 @@ public:
     void setPositions(const Eigen::VectorXd& positions) override;
     bool refresh(bool finite_difference_step) override;
     [[nodiscard]] Eigen::Index imageDof() const override;
-    [[nodiscard]] Eigen::VectorXd interpolatePositions(
-        const Eigen::VectorXd& left, const Eigen::VectorXd& right,
-        double alpha) const override;
     [[nodiscard]] Eigen::VectorXd stepPositions(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& step) const override;
