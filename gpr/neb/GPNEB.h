@@ -671,12 +671,6 @@ class GlobalLBFGSObjective;
     Eigen::VectorXd* rejected_positions = nullptr,
     const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {});
 
-[[nodiscard]] bool moveRejectedProposalToTrustBoundary(
-    GlobalLBFGSObjective& objective,
-    const Eigen::VectorXd& accepted_positions,
-    const std::function<bool()>& trust_at_current, int max_bisections = 12,
-    Eigen::VectorXd* boundary_positions = nullptr);
-
 [[nodiscard]] bool shouldProbeRejectedProposalVariance(bool step_certified,
                                                        bool drift_break);
 
