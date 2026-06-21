@@ -811,7 +811,7 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
 bool shouldApplyOieTrueForceBbCorrection(
     bool ci_active, bool current_ci_oracle_updates_path, int current_ci_idx,
     int previous_ci_idx, double current_ci_force, double previous_ci_force,
-    bool true_saddle_energy_certificate)
+    double conv_tol, bool true_saddle_energy_certificate)
 {
     if (!ci_active || !current_ci_oracle_updates_path) return false;
     if (!true_saddle_energy_certificate) return false;
@@ -819,13 +819,12 @@ bool shouldApplyOieTrueForceBbCorrection(
         current_ci_idx != previous_ci_idx) {
         return false;
     }
+    if (!(std::isfinite(conv_tol) && conv_tol >= 0.0)) return false;
     if (!(std::isfinite(current_ci_force) && current_ci_force >= 0.0 &&
           std::isfinite(previous_ci_force) && previous_ci_force >= 0.0)) {
         return false;
     }
-    return current_ci_force >
-           std::nextafter(previous_ci_force,
-                          std::numeric_limits<double>::infinity());
+    return current_ci_force > conv_tol;
 }
 
 double oieGpInnerTolerance(const GPNEBConfig& config,
@@ -4014,12 +4013,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 previous_ci_oracle_force
                     ? previous_ci_oracle_force->norm()
                     : std::numeric_limits<double>::infinity();
-            const bool ci_true_force_worsened =
+            const bool ci_true_force_needs_root_step =
                 detail::shouldApplyOieTrueForceBbCorrection(
                     ci_active, current_ci_oracle_updates_path, conv_ci_idx,
                     previous_ci_oracle_index.value_or(-1),
                     current_ci_oracle_force, previous_ci_oracle_force_norm,
-                    ci_true_saddle_energy_ok);
+                    config.conv_tol, ci_true_saddle_energy_ok);
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
@@ -4094,7 +4093,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_true_force_eval, config.conv_tol, ci_force_confident);
             }
             if (!result.converged && !config.outer_iter_hook &&
-                (ci_gp_min_trap || ci_true_force_worsened) &&
+                (ci_gp_min_trap || ci_true_force_needs_root_step) &&
                 current_ci_oracle_updates_path &&
                 previous_ci_oracle_position &&
                 previous_ci_oracle_force &&
