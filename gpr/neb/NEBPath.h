@@ -335,6 +335,19 @@ public:
         const Eigen::VectorXd& cartesian_step);
 
     /**
+     * @brief Interpolate between two geometries in inverse-distance space.
+     *
+     * Active atom-pair inverse distances follow
+     * ~(1 - alpha) q(left) + alpha q(right)~. Inactive Cartesian columns are
+     * held at the left geometry, so fixed-atom masks remain fixed during
+     * trust bisection and line-search interpolation.
+     */
+    [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicInterpolate(
+        int n_atoms, const std::vector<char>& moving_atoms,
+        const Eigen::VectorXd& left, const Eigen::VectorXd& right,
+        double alpha);
+
+    /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.
      *
      * The GP-OIE outer loop sets this each iteration to

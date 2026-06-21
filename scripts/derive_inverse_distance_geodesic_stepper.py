@@ -29,7 +29,8 @@ def main() -> None:
         "dax day daz dbx dby dbz", real=True
     )
     ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
-    t, s0, sa, sN = sp.symbols("t s0 sa sN", real=True)
+    t, s0, sa, sN, alpha = sp.symbols("t s0 sa sN alpha", real=True)
+    q_left, q_right = sp.symbols("q_left q_right", real=True)
     j, a, n = sp.symbols("j a n", integer=True, positive=True)
 
     d = sp.Matrix([bx - ax, by - ay, bz - az])
@@ -62,6 +63,11 @@ def main() -> None:
         "geodesic_retraction_linearized_target",
         q_target - q - first_order,
     )
+
+    q_interp = (1 - alpha) * q_left + alpha * q_right
+    require_zero("geodesic_interpolation_left_endpoint", q_interp.subs(alpha, 0) - q_left)
+    require_zero("geodesic_interpolation_right_endpoint", q_interp.subs(alpha, 1) - q_right)
+    require_zero("geodesic_interpolation_is_affine", sp.diff(q_interp, alpha, 2))
 
     left_target = s0 + j * (sa - s0) / a
     right_target = sa + (j - a) * (sN - sa) / (n - a)
