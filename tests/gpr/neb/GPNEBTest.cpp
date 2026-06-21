@@ -1206,6 +1206,36 @@ TEST(GPNEBTest, OieSaddleNeighborhoodCertificateBlocksUntrustedNeighbor)
               -1);
 }
 
+TEST(GPNEBTest, OieCurrentTrueForceCertificateIgnoresGpOnlyImages)
+{
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 6.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 5, 0.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+    }
+
+    path.image(1).gradient << 0.0, -100.0;
+    path.image(2).gradient << 0.0, -3.0;
+    path.image(3).gradient << 0.0, -7.5;
+    path.image(4).gradient << 0.0, -9.0;
+    path.computeNEBForces();
+
+    std::vector<char> evaluated(path.numImages(), 0);
+    std::vector<char> observed_current(path.numImages(), 0);
+    evaluated[2] = 1;
+    observed_current[3] = 1;
+
+    const double force =
+        gpr::neb::detail::oieCurrentTrueForceCertificate(
+            path, evaluated, observed_current);
+
+    EXPECT_NEAR(force, 7.5, 1e-12);
+}
+
 TEST(GPNEBTest, OciHandoffStencilTargetsOnlyMissingCurrentTrueRows)
 {
     std::vector<char> evaluated = {1, 0, 1, 0, 0, 1};
