@@ -55,7 +55,14 @@ TEST(CapiUqDispatch, DimerConfigDefaultsAreMapAndNoGate)
     EXPECT_EQ(c.use_psis_laplace, 0);
     EXPECT_EQ(c.use_psis_deterministic, 1);
     EXPECT_EQ(c.use_delta_method, 0);
+    EXPECT_EQ(c.use_zbl_prior_mean, 0);
     EXPECT_EQ(c.report_level, 0);
+}
+
+TEST(CapiUqDispatch, ModelConfigDefaultsDisableZblPriorMean)
+{
+    const gpr_model_config_t c = gpr_model_config_defaults();
+    EXPECT_EQ(c.use_zbl_prior_mean, 0);
 }
 
 TEST(CapiUqDispatch, DimerConfigDefaultsUseFixedEmdTrust)
@@ -96,6 +103,7 @@ TEST(CapiUqDispatch, NebConfigDefaultsUseAdaptiveEmdTrust)
     EXPECT_DOUBLE_EQ(c.trust_ratio_at_limit, 0.4);
     EXPECT_EQ(c.scalapack_block_size, 0);
     EXPECT_EQ(c.scalapack_nprow, 0);
+    EXPECT_EQ(c.use_zbl_prior_mean, 0);
 }
 
 TEST(CapiUqDispatch, NebConfigDefaultCiActivationMatchesNativeConfig)

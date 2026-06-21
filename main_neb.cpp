@@ -227,6 +227,7 @@ struct CliArgs {
     int per_image_min_train = 3;          // --neb-per-image-min-train
     int per_image_knn = 10;               // --neb-per-image-knn
     bool disable_output_norm = false;           // --gp-no-output-norm
+    bool use_zbl_prior_mean = false;            // --gp-zbl-prior-mean
     int scalapack_block_size = 0;               // --scalapack-block-size
     int scalapack_nprow = 0;                    // --scalapack-nprow
     bool profile_predict_mean = false;          // --profile-predict-mean
@@ -467,6 +468,8 @@ CliArgs parseCli(int argc, char** argv)
             a.per_image_knn = std::atoi(next("--neb-per-image-knn"));
         else if (std::strcmp(argv[i], "--gp-no-output-norm") == 0)
             a.disable_output_norm = bopt(next("--gp-no-output-norm"));
+        else if (std::strcmp(argv[i], "--gp-zbl-prior-mean") == 0)
+            a.use_zbl_prior_mean = bopt(next("--gp-zbl-prior-mean"));
         else if (std::strcmp(argv[i], "--scalapack-block-size") == 0)
             a.scalapack_block_size =
                 std::atoi(next("--scalapack-block-size"));
@@ -1199,6 +1202,7 @@ int main(int argc, char** argv)
     config.per_image_min_train = cli.per_image_min_train;
     config.per_image_knn = cli.per_image_knn;
     config.disable_output_normalization = cli.disable_output_norm;
+    config.use_zbl_prior_mean = cli.use_zbl_prior_mean;
     config.scalapack_block_size = cli.scalapack_block_size;
     config.scalapack_nprow = cli.scalapack_nprow;
     config.theta_shift_skip_tol = cli.theta_shift_skip_tol;

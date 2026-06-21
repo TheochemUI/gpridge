@@ -188,6 +188,9 @@ struct GPNEBConfig {
     // Disable output target standardization (raw E/G targets). Paired with the
     // HS-SVD backend (cond=1) to run normalization-free. --gp-no-output-norm.
     bool disable_output_normalization = false;
+    // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
+    // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
+    bool use_zbl_prior_mean = false;
     int rff_features = 0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
     // (0 = exact dense-inverse trace). Routed to the GP via applyConfigToGP.
