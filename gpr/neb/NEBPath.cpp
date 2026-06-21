@@ -894,6 +894,34 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
     return max_dev;
 }
 
+Eigen::VectorXd NEBPath::inverseDistanceGeodesicStep(
+    int n_atoms, const std::vector<char>& moving_atoms,
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& cartesian_step)
+{
+    if (positions.size() != cartesian_step.size()) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance geodesic step size mismatch");
+    }
+    if (!positions.allFinite() || !cartesian_step.allFinite()) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance geodesic step received invalid coordinates");
+    }
+    const auto system =
+        makeInverseDistanceSystem(n_atoms, positions.size(), moving_atoms);
+    Eigen::VectorXd active_step(
+        static_cast<Eigen::Index>(system.active_columns.size()));
+    Eigen::VectorXd start = positions;
+    for (Eigen::Index col = 0; col < active_step.size(); ++col) {
+        const Eigen::Index full_col =
+            system.active_columns[static_cast<std::size_t>(col)];
+        active_step(col) = cartesian_step(full_col);
+        start(full_col) += cartesian_step(full_col);
+    }
+    const Eigen::VectorXd target =
+        system.values(positions) + system.jacobianActive(positions) * active_step;
+    return solveInverseDistanceTarget(system, start, target);
+}
+
 double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
 {
     return reparametrizeFromCumulativeArc(s, -1);

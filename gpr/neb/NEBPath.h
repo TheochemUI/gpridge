@@ -322,6 +322,19 @@ public:
         int n_atoms, const std::vector<char>& moving_atoms, int anchor_index);
 
     /**
+     * @brief Apply one inverse-distance internal-coordinate retraction.
+     *
+     * The Cartesian step defines a linearized internal-coordinate target
+     * q(R) + J(R) dR for q_ab = 1 / ||R_a - R_b|| over active atom pairs.
+     * The target is mapped back to Cartesian coordinates with the same SVD
+     * Gauss-Newton solve used by the band geodesic reparameterizer.
+     */
+    [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicStep(
+        int n_atoms, const std::vector<char>& moving_atoms,
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& cartesian_step);
+
+    /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.
      *
      * The GP-OIE outer loop sets this each iteration to
