@@ -10,10 +10,11 @@ proposal does not exceed the fitted Gaussian likelihood noise variance,
 
     certified(x*)  <=>  v(x*) <= sigma_n^2 ,
 
-where v is the posterior predictive variance and sigma_n^2 is
-GaussianProcessRegression::likelihoodNoiseVariance(). The certificate is
-parameter-free: the threshold is a fitted hyperparameter, not an image-count,
-force, or wall-time constant.
+where v is the posterior predictive variance and sigma_n^2 is the fitted
+LikGaussian noise variance, falling back to the stored GP sigma2 only when the
+likelihood state is unavailable. The certificate is parameter-free: the
+threshold is a fitted hyperparameter, not an image-count, force, or wall-time
+constant.
 
 This script proves, for the single-observation SE posterior used as the model
 problem:
