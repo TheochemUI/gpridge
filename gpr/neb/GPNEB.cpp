@@ -628,37 +628,6 @@ int selectOieClimbingImageIndex(
     return evaluated > 0 ? evaluated : fallback;
 }
 
-int selectOieClimbingCandidateIndex(
-    const NEBPath& path, int current_candidate_idx,
-    const std::vector<double>& posterior_energy_variance,
-    double confidence_width)
-{
-    const int challenger_idx = path.highestEnergyImageIndex();
-    if (challenger_idx <= 0 || challenger_idx >= path.numImages() - 1) {
-        return challenger_idx;
-    }
-    if (current_candidate_idx <= 0 ||
-        current_candidate_idx >= path.numImages() - 1 ||
-        current_candidate_idx == challenger_idx) {
-        return challenger_idx;
-    }
-    const auto incumbent = oieClimbingArmEvidence(
-        path, posterior_energy_variance, current_candidate_idx,
-        confidence_width);
-    const auto challenger = oieClimbingArmEvidence(
-        path, posterior_energy_variance, challenger_idx, confidence_width);
-    if (!incumbent.valid() || !challenger.valid()) return challenger_idx;
-    if (!(confidence_width > 0.0 && std::isfinite(confidence_width))) {
-        return challenger_idx;
-    }
-    if (!std::isfinite(incumbent.upper) ||
-        !std::isfinite(challenger.lower)) {
-        return challenger_idx;
-    }
-    return challenger.lower > incumbent.upper ? challenger_idx
-                                              : current_candidate_idx;
-}
-
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path)
 {
     if (!ci_active) return;
@@ -2718,7 +2687,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         std::optional<Eigen::VectorXd> previous_ci_oracle_position;
         std::optional<Eigen::VectorXd> previous_ci_oracle_force;
         std::optional<int> previous_ci_oracle_index;
-        int oie_ci_candidate_idx = -1;
 
         // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
         // Koistinen 2019 JCTC 10.1021/acs.jctc.9b00692 atomic_GP_NEB_OIE.m;
@@ -3599,11 +3567,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // marker would otherwise lag in a lower-energy evaluated
             // image and the peak would stay confidently predicted but
             // never confirmed.
-            const int ci_candidate_idx =
-                detail::selectOieClimbingCandidateIndex(
-                    path, oie_ci_candidate_idx, per_image_var,
-                    config.ucb_kappa);
-            oie_ci_candidate_idx = ci_candidate_idx;
+            const int ci_candidate_idx = path.highestEnergyImageIndex();
             const double ci_candidate_gp_force =
                 (ci_candidate_idx > 0 &&
                  ci_candidate_idx < path.numImages() - 1)
