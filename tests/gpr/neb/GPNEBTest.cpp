@@ -14,6 +14,7 @@
 
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
+#include "../../../gpr/auxiliary/InternalCoordinates.h"
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -3909,6 +3910,51 @@ TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
     const Eigen::VectorXd expected =
         gpr::neb::NEBPath::inverseDistanceGeodesicStep(
             3, moving_atoms, positions.segment(0, 9), step.segment(0, 9));
+
+    EXPECT_TRUE(trial.segment(0, 9).isApprox(expected, 1.0e-12));
+    EXPECT_TRUE(trial.segment<3>(6).isApprox(positions.segment<3>(6),
+                                             1.0e-14));
+}
+
+TEST(GPNEBTest, NEBBandObjectiveUsesSharedInternalCoordinateTrialStep)
+{
+    gpr::EigenMatrix image_positions(3, 9);
+    image_positions << 0.0, 0.0, 0.0,
+        1.2, 0.1, 0.0,
+        0.2, 1.1, 0.3,
+        0.1, 0.0, 0.0,
+        1.25, 0.15, 0.0,
+        0.2, 1.1, 0.3,
+        0.2, 0.0, 0.0,
+        1.3, 0.2, 0.0,
+        0.2, 1.1, 0.3;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    const std::vector<char> moving_atoms = {1, 1, 0};
+    auto internals =
+        std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            3, moving_atoms,
+            std::vector<gpr::geometry::PrimitiveInternal>{
+                gpr::geometry::PrimitiveInternal::bond(0, 1),
+                gpr::geometry::PrimitiveInternal::angle(0, 1, 2)});
+
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = 3;
+    options.moving_atoms = moving_atoms;
+    options.internal_coordinates = internals;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, options);
+
+    const Eigen::VectorXd positions = objective.positions();
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(positions.size());
+    step.segment<9>(0) << 0.025, -0.010, 0.015,
+        -0.018, 0.020, -0.012,
+        0.40, -0.30, 0.20;
+
+    const Eigen::VectorXd trial = objective.stepPositions(positions, step);
+    const Eigen::VectorXd expected =
+        internals->retractLinearized(positions.segment(0, 9),
+                                     step.segment(0, 9));
 
     EXPECT_TRUE(trial.segment(0, 9).isApprox(expected, 1.0e-12));
     EXPECT_TRUE(trial.segment<3>(6).isApprox(positions.segment<3>(6),
