@@ -4,8 +4,6 @@
 
 #include "InternalCoordinates.h"
 
-#include <unsupported/Eigen/AutoDiff>
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -53,23 +51,31 @@ bool atomIsMoving(int atom, const std::vector<char>& moving_atoms)
            moving_atoms[static_cast<std::size_t>(atom)] != 0;
 }
 
-template <typename Scalar>
-Eigen::Matrix<Scalar, 3, 1>
-atomPosition(const std::vector<Scalar>& x, int atom)
+Eigen::Vector3d atomPosition(const Eigen::VectorXd& x, int atom)
 {
-    Eigen::Matrix<Scalar, 3, 1> out;
+    Eigen::Vector3d out;
     out << x[3 * atom], x[3 * atom + 1], x[3 * atom + 2];
     return out;
 }
 
-template <typename Scalar>
-Scalar primitiveValue(const PrimitiveInternal& primitive,
-                      const std::vector<Scalar>& x)
+void addAtomGradient(Eigen::VectorXd& gradient, int atom,
+                     const Eigen::Vector3d& value)
+{
+    gradient.segment<3>(3 * atom) += value;
+}
+
+double primitiveValue(const PrimitiveInternal& primitive,
+                      const Eigen::VectorXd& x)
 {
     if (primitive.kind == PrimitiveKind::Bond) {
         const auto a = atomPosition(x, primitive.atoms[0]);
         const auto b = atomPosition(x, primitive.atoms[1]);
-        return (b - a).norm();
+        const double r = (b - a).norm();
+        if (r <= std::numeric_limits<double>::min()) {
+            throw std::invalid_argument(
+                "internal coordinate bond has zero length");
+        }
+        return r;
     }
     if (primitive.kind == PrimitiveKind::Angle) {
         const auto a = atomPosition(x, primitive.atoms[0]);
@@ -77,7 +83,12 @@ Scalar primitiveValue(const PrimitiveInternal& primitive,
         const auto c = atomPosition(x, primitive.atoms[2]);
         const auto u = a - b;
         const auto v = c - b;
-        return acos(u.dot(v) / (u.norm() * v.norm()));
+        const double denom = u.norm() * v.norm();
+        if (denom <= std::numeric_limits<double>::min()) {
+            throw std::invalid_argument(
+                "internal coordinate angle has zero-length leg");
+        }
+        return std::acos(u.dot(v) / denom);
     }
 
     const auto a = atomPosition(x, primitive.atoms[0]);
@@ -89,9 +100,131 @@ Scalar primitiveValue(const PrimitiveInternal& primitive,
     const auto dx3 = d - c;
     const auto n1 = dx1.cross(dx2);
     const auto n2 = dx2.cross(dx3);
-    const Scalar numer = dx2.dot(n1.cross(n2));
-    const Scalar denom = dx2.norm() * n1.dot(n2);
-    return atan2(numer, denom);
+    const double numer = dx2.dot(n1.cross(n2));
+    const double denom = dx2.norm() * n1.dot(n2);
+    const double norm2 = numer * numer + denom * denom;
+    if (norm2 <= std::numeric_limits<double>::min()) {
+        throw std::invalid_argument(
+            "internal coordinate dihedral has degenerate plane");
+    }
+    return std::atan2(numer, denom);
+}
+
+void primitiveGradient(const PrimitiveInternal& primitive,
+                       const Eigen::VectorXd& x, Eigen::VectorXd& gradient)
+{
+    if (gradient.size() != x.size()) {
+        gradient.resize(x.size());
+    }
+    gradient.setZero();
+    if (primitive.kind == PrimitiveKind::Bond) {
+        const int ia = primitive.atoms[0];
+        const int ib = primitive.atoms[1];
+        const Eigen::Vector3d a = atomPosition(x, ia);
+        const Eigen::Vector3d b = atomPosition(x, ib);
+        const Eigen::Vector3d d = b - a;
+        const double r = d.norm();
+        if (r <= std::numeric_limits<double>::min()) {
+            throw std::invalid_argument(
+                "internal coordinate bond has zero length");
+        }
+        addAtomGradient(gradient, ia, -d / r);
+        addAtomGradient(gradient, ib, d / r);
+        return;
+    }
+
+    if (primitive.kind == PrimitiveKind::Angle) {
+        const int ia = primitive.atoms[0];
+        const int ib = primitive.atoms[1];
+        const int ic = primitive.atoms[2];
+        const Eigen::Vector3d a = atomPosition(x, ia);
+        const Eigen::Vector3d b = atomPosition(x, ib);
+        const Eigen::Vector3d c = atomPosition(x, ic);
+        const Eigen::Vector3d u = a - b;
+        const Eigen::Vector3d v = c - b;
+        const double ru = u.norm();
+        const double rv = v.norm();
+        const double denom = ru * rv;
+        if (denom <= std::numeric_limits<double>::min()) {
+            throw std::invalid_argument(
+                "internal coordinate angle has zero-length leg");
+        }
+        const double cos_theta = u.dot(v) / denom;
+        const double sin2 = 1.0 - cos_theta * cos_theta;
+        if (sin2 <= std::numeric_limits<double>::min()) {
+            throw std::invalid_argument(
+                "internal coordinate angle is collinear");
+        }
+        const double inv_sin = 1.0 / std::sqrt(sin2);
+        const Eigen::Vector3d dtheta_du =
+            -(v / denom - cos_theta * u / (ru * ru)) * inv_sin;
+        const Eigen::Vector3d dtheta_dv =
+            -(u / denom - cos_theta * v / (rv * rv)) * inv_sin;
+        addAtomGradient(gradient, ia, dtheta_du);
+        addAtomGradient(gradient, ib, -dtheta_du - dtheta_dv);
+        addAtomGradient(gradient, ic, dtheta_dv);
+        return;
+    }
+
+    const int ia = primitive.atoms[0];
+    const int ib = primitive.atoms[1];
+    const int ic = primitive.atoms[2];
+    const int id = primitive.atoms[3];
+    const Eigen::Vector3d a = atomPosition(x, ia);
+    const Eigen::Vector3d b = atomPosition(x, ib);
+    const Eigen::Vector3d c = atomPosition(x, ic);
+    const Eigen::Vector3d d = atomPosition(x, id);
+    const Eigen::Vector3d dx1 = b - a;
+    const Eigen::Vector3d dx2 = c - b;
+    const Eigen::Vector3d dx3 = d - c;
+    const double dx2_norm = dx2.norm();
+    if (dx2_norm <= std::numeric_limits<double>::min()) {
+        throw std::invalid_argument(
+            "internal coordinate dihedral has zero central bond");
+    }
+    const Eigen::Vector3d n1 = dx1.cross(dx2);
+    const Eigen::Vector3d n2 = dx2.cross(dx3);
+    const double numer = dx2.dot(n1.cross(n2));
+    const double denom_dihedral = dx2_norm * n1.dot(n2);
+    const double atan_norm2 = numer * numer + denom_dihedral * denom_dihedral;
+    if (atan_norm2 <= std::numeric_limits<double>::min()) {
+        throw std::invalid_argument(
+            "internal coordinate dihedral has degenerate plane");
+    }
+
+    const std::array<int, 4> atoms = {ia, ib, ic, id};
+    for (int local_atom = 0; local_atom < 4; ++local_atom) {
+        for (int dim = 0; dim < 3; ++dim) {
+            Eigen::Vector3d ddx1 = Eigen::Vector3d::Zero();
+            Eigen::Vector3d ddx2 = Eigen::Vector3d::Zero();
+            Eigen::Vector3d ddx3 = Eigen::Vector3d::Zero();
+            Eigen::Vector3d e = Eigen::Vector3d::Zero();
+            e(dim) = 1.0;
+            if (local_atom == 0) {
+                ddx1 -= e;
+            } else if (local_atom == 1) {
+                ddx1 += e;
+                ddx2 -= e;
+            } else if (local_atom == 2) {
+                ddx2 += e;
+                ddx3 -= e;
+            } else {
+                ddx3 += e;
+            }
+
+            const Eigen::Vector3d dn1 = ddx1.cross(dx2) + dx1.cross(ddx2);
+            const Eigen::Vector3d dn2 = ddx2.cross(dx3) + dx2.cross(ddx3);
+            const double dnumer =
+                ddx2.dot(n1.cross(n2)) +
+                dx2.dot(dn1.cross(n2) + n1.cross(dn2));
+            const double dnorm_dx2 = dx2.dot(ddx2) / dx2_norm;
+            const double ddenom =
+                dnorm_dx2 * n1.dot(n2) +
+                dx2_norm * (dn1.dot(n2) + n1.dot(dn2));
+            gradient(3 * atoms[static_cast<std::size_t>(local_atom)] + dim) =
+                (denom_dihedral * dnumer - numer * ddenom) / atan_norm2;
+        }
+    }
 }
 
 double wrapAngularResidual(double value)
@@ -315,15 +448,11 @@ Eigen::VectorXd
 InternalCoordinateSet::values(const Eigen::VectorXd& positions) const
 {
     validatePositions(positions);
-    std::vector<double> x(static_cast<std::size_t>(positions.size()));
-    for (Eigen::Index i = 0; i < positions.size(); ++i) {
-        x[static_cast<std::size_t>(i)] = positions(i);
-    }
     Eigen::VectorXd out(static_cast<Eigen::Index>(primitives_.size()));
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
         out(row) = primitiveValue(
-            primitives_[static_cast<std::size_t>(row)], x);
+            primitives_[static_cast<std::size_t>(row)], positions);
     }
     return out;
 }
@@ -332,25 +461,15 @@ Eigen::MatrixXd
 InternalCoordinateSet::jacobian(const Eigen::VectorXd& positions) const
 {
     validatePositions(positions);
-    using AD = Eigen::AutoDiffScalar<Eigen::VectorXd>;
-    std::vector<AD> x(static_cast<std::size_t>(positions.size()));
-    for (Eigen::Index i = 0; i < positions.size(); ++i) {
-        x[static_cast<std::size_t>(i)].value() = positions(i);
-        x[static_cast<std::size_t>(i)].derivatives() =
-            Eigen::VectorXd::Unit(positions.size(), i);
-    }
-
     Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
                       positions.size());
+    J.setZero();
+    Eigen::VectorXd gradient(positions.size());
     for (Eigen::Index row = 0;
          row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
-        const AD q = primitiveValue(primitives_[static_cast<std::size_t>(row)],
-                                    x);
-        if (q.derivatives().size() != positions.size()) {
-            throw std::runtime_error(
-                "internal coordinate derivative has invalid shape");
-        }
-        J.row(row) = q.derivatives().transpose();
+        primitiveGradient(primitives_[static_cast<std::size_t>(row)],
+                          positions, gradient);
+        J.row(row) = gradient.transpose();
     }
     return J;
 }
@@ -358,12 +477,20 @@ InternalCoordinateSet::jacobian(const Eigen::VectorXd& positions) const
 Eigen::MatrixXd
 InternalCoordinateSet::activeJacobian(const Eigen::VectorXd& positions) const
 {
-    const Eigen::MatrixXd Jfull = jacobian(positions);
-    Eigen::MatrixXd J(Jfull.rows(),
+    validatePositions(positions);
+    Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
                       static_cast<Eigen::Index>(active_columns_.size()));
-    for (Eigen::Index col = 0;
-         col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
-        J.col(col) = Jfull.col(active_columns_[static_cast<std::size_t>(col)]);
+    J.setZero();
+    Eigen::VectorXd full_gradient(positions.size());
+    for (Eigen::Index row = 0;
+         row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
+        primitiveGradient(primitives_[static_cast<std::size_t>(row)],
+                          positions, full_gradient);
+        for (Eigen::Index col = 0;
+             col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
+            J(row, col) =
+                full_gradient(active_columns_[static_cast<std::size_t>(col)]);
+        }
     }
     return J;
 }
