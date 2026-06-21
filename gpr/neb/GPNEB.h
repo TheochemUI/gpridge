@@ -632,6 +632,12 @@ void refreshOieClimbingImageMarker(
     const Eigen::VectorXd& current_position,
     const Eigen::VectorXd& current_force);
 
+[[nodiscard]] bool oieDirectionalSecantBracketsForceRoot(
+    const Eigen::VectorXd& previous_position,
+    const Eigen::VectorXd& previous_force,
+    const Eigen::VectorXd& current_position,
+    const Eigen::VectorXd& current_force);
+
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
                                const Eigen::VectorXd& previous_force,
