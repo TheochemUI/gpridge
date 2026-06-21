@@ -1192,8 +1192,9 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
 
 bool shouldCurrentChainPreemptRejectedProposal(
     int current_chain_priority_idx, double current_chain_priority_score,
-    double rejected_proposal_score)
+    double rejected_proposal_score, bool current_chain_has_saddle_refiner)
 {
+    if (!current_chain_has_saddle_refiner) return false;
     if (current_chain_priority_idx <= 0) return false;
     if (!(std::isfinite(current_chain_priority_score) &&
           std::isfinite(rejected_proposal_score))) {
@@ -3638,7 +3639,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 rejected_proposal_acquisition;
             if (detail::shouldCurrentChainPreemptRejectedProposal(
                     current_chain_priority_idx, current_chain_priority_score,
-                    rejected_proposal_acquisition.score)) {
+                    rejected_proposal_acquisition.score,
+                    saddle_handoff_needs_ci_oracle)) {
                 routed_rejected_proposal = {};
             }
             bool local_oracle_target_from_rejected_arm = false;
