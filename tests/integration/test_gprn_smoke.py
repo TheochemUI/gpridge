@@ -143,8 +143,13 @@ def _write_cuh2_endpoints(tmp_path: Path) -> tuple[Path, Path]:
     return reactant, product
 
 
-def _run_gprn(tmp_path: Path, extra_args: list[str], *,
-              timeout: int = 120) -> tuple[subprocess.CompletedProcess, Path]:
+def _run_gprn(
+    tmp_path: Path,
+    extra_args: list[str],
+    *,
+    timeout: int = 120,
+    max_iterations: str = "5",
+) -> tuple[subprocess.CompletedProcess, Path]:
     reactant, product = _write_endpoints(tmp_path)
     out_h5 = tmp_path / "gpr_neb_out.h5"
     cmd = [
@@ -153,7 +158,7 @@ def _run_gprn(tmp_path: Path, extra_args: list[str], *,
         "--product", str(product),
         "--nimages", "5",
         "--potential", "lj",
-        "--max-iterations", "5",
+        "--max-iterations", max_iterations,
         "--converged-force", "1.0",
         "--output", str(out_h5),
         *extra_args,
@@ -273,6 +278,23 @@ def test_gprn_gp_oie_can_seed_full_chain_explicitly(tmp_path: Path) -> None:
 
     total, endpoints, initial, outer = _oracle_call_breakdown(proc.stdout)
     assert (total, endpoints, initial, outer) == (7, 2, 5, 0)
+
+
+@pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
+def test_gprn_lj_chain_gp_oie_geodesic_sidpp(tmp_path: Path) -> None:
+    proc, out_h5 = _run_gprn(
+        tmp_path,
+        [
+            "--nebmode", "gp_oie",
+            "--uncertainty-mode", "map",
+            "--idpp", "true",
+            "--sidpp", "true",
+            "--sidpp-geodesic", "true",
+        ],
+        timeout=180,
+        max_iterations="1",
+    )
+    _assert_clean_exit(proc, out_h5)
 
 
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
