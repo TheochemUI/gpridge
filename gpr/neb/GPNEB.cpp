@@ -1679,15 +1679,11 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         const double denom = dr.dot(df);
         const double df_norm2 = df.squaredNorm();
         // Non-conservative NEB forces can yield non-positive curvature
-        // pairs. Such pairs invalidate the quasi-Newton model, so the
-        // optimizer resets and uses a capped force step instead of feeding
-        // an indefinite BB scale into the two-loop recursion.
-        if (!(denom > 0.0) || !std::isfinite(denom) ||
-            !(df_norm2 > 0.0) || !std::isfinite(df_norm2)) {
-            reset();
-            return objective.limitMotion(1000.0 * force, max_move);
-        }
-        if (options_.auto_scale) {
+        // pairs. Such pairs are not valid BB seeds, but they do not
+        // invalidate older accepted curvature pairs; update() already
+        // skips appending them to the L-BFGS history.
+        if (denom > 0.0 && std::isfinite(denom) && df_norm2 > 0.0 &&
+            std::isfinite(df_norm2) && options_.auto_scale) {
             H0 = gpr::optim::barzilaiBorweinInverseScale(dr, df, H0);
         }
     }
