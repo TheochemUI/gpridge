@@ -30,11 +30,11 @@ def main() -> None:
         raise SystemExit("BB inverse curvature is not exact for scalar linear force")
     if proof["root_residual"] != 0:
         raise SystemExit("BB true-force step does not reach the scalar root")
-    f_cur, conv_tol, unit = sp.symbols("f_cur conv_tol unit", positive=True)
-    nonconvergence_ratio = f_cur / conv_tol
-    scaled_ratio = (unit * f_cur) / (unit * conv_tol)
-    if sp.simplify(scaled_ratio - nonconvergence_ratio) != 0:
-        raise SystemExit("true-force nonconvergence trigger is not unit-invariant")
+    f_prev, f_cur, unit = sp.symbols("f_prev f_cur unit", positive=True)
+    dominance_ratio = f_cur / f_prev
+    scaled_ratio = (unit * f_cur) / (unit * f_prev)
+    if sp.simplify(scaled_ratio - dominance_ratio) != 0:
+        raise SystemExit("true-force dominance trigger is not unit-invariant")
     print("GP-OIE BB true-force correction reaches scalar linear root")
 
 
