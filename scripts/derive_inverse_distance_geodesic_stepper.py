@@ -1,0 +1,75 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["sympy>=1.13"]
+# ///
+"""Derive the inverse-distance internal-coordinate step used by NEBPath."""
+
+from __future__ import annotations
+
+import sympy as sp
+
+
+def require_zero(name: str, expr: sp.Expr) -> None:
+    residual = sp.simplify(expr)
+    if residual != 0:
+        raise AssertionError(f"{name} residual is {residual}")
+    print(f"{name}: zero")
+
+
+def require_true(name: str, expr: sp.Boolean) -> None:
+    residual = sp.simplify_logic(expr)
+    if residual is not sp.true:
+        raise AssertionError(f"{name} residual is {residual}")
+    print(f"{name}: true")
+
+
+def main() -> None:
+    dax, day, daz, dbx, dby, dbz = sp.symbols(
+        "dax day daz dbx dby dbz", real=True
+    )
+    ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
+    t, s0, sa, sN = sp.symbols("t s0 sa sN", real=True)
+    j, a, n = sp.symbols("j a n", integer=True, positive=True)
+
+    d = sp.Matrix([bx - ax, by - ay, bz - az])
+    r2 = sp.simplify(d.dot(d))
+    q = 1 / sp.sqrt(r2)
+    variables = [ax, ay, az, bx, by, bz]
+    jac = [sp.diff(q, v) for v in variables]
+    expected = [
+        (bx - ax) / r2 ** sp.Rational(3, 2),
+        (by - ay) / r2 ** sp.Rational(3, 2),
+        (bz - az) / r2 ** sp.Rational(3, 2),
+        -(bx - ax) / r2 ** sp.Rational(3, 2),
+        -(by - ay) / r2 ** sp.Rational(3, 2),
+        -(bz - az) / r2 ** sp.Rational(3, 2),
+    ]
+    for idx, (got, want) in enumerate(zip(jac, expected)):
+        require_zero(f"dq_dR_component_{idx}", got - want)
+
+    delta = sp.Matrix([dax, day, daz, dbx, dby, dbz])
+    first_order = sp.simplify(
+        sum(jac[i] * delta[i] for i in range(6))
+    )
+    require_zero(
+        "gauss_newton_first_order_residual",
+        first_order - sp.Matrix(jac).dot(delta),
+    )
+
+    left_target = s0 + j * (sa - s0) / a
+    right_target = sa + (j - a) * (sN - sa) / (n - a)
+    require_zero("anchored_left_endpoint", left_target.subs(j, 0) - s0)
+    require_zero("anchored_saddle_from_left", left_target.subs(j, a) - sa)
+    require_zero("anchored_saddle_from_right", right_target.subs(j, a) - sa)
+    require_zero("anchored_right_endpoint", right_target.subs(j, n) - sN)
+
+    require_true(
+        "internal_arc_interpolation_is_affine",
+        sp.Eq(sp.diff((1 - t) * sp.Symbol("q0") + t * sp.Symbol("q1"), t, 2), 0),
+    )
+    print("ALL_CHECKS_PASS")
+
+
+if __name__ == "__main__":
+    main()

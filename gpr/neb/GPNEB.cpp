@@ -2080,18 +2080,18 @@ void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config,
         path.image(0).positions.size() ==
             static_cast<Eigen::Index>(3 * config.n_atoms)) {
         try {
-            const auto factors = path.inverseDistanceSegmentMetricFactors(
-                config.n_atoms, config.moving_atoms);
             if (keep_anchor) {
-                (void)path.reparametrizeByMetricArcLengthKeepingImage(
-                    factors, anchor_idx);
+                (void)path
+                    .reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+                        config.n_atoms, config.moving_atoms, anchor_idx);
             } else {
-                (void)path.reparametrizeByMetricArcLength(factors);
+                (void)path.reparametrizeByInverseDistanceGeodesicArcLength(
+                    config.n_atoms, config.moving_atoms);
             }
             return;
         } catch (const std::invalid_argument&) {
             // Degenerate inverse-distance coordinates do not define a
-            // pullback metric. Cartesian arc length remains well-defined.
+            // geodesic update. Cartesian arc length remains well-defined.
         }
     }
     if (keep_anchor) {

@@ -421,6 +421,9 @@ TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationSpacesBondInverse)
     EXPECT_GT(before, 0.0);
     const double q0 = 1.0;
     const double q4 = 0.25;
+    const double q_tol = std::numeric_limits<double>::epsilon() *
+                         static_cast<double>(image_positions.cols() +
+                                             path.numImages());
     for (int i = 1; i < path.numImages() - 1; ++i) {
         const double q_expected =
             q0 + static_cast<double>(i) * (q4 - q0) /
@@ -429,8 +432,7 @@ TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationSpacesBondInverse)
             (path.image(i).positions.segment<3>(3) -
              path.image(i).positions.segment<3>(0))
                 .norm();
-        EXPECT_NEAR(1.0 / bond, q_expected,
-                    32.0 * std::numeric_limits<double>::epsilon());
+        EXPECT_NEAR(1.0 / bond, q_expected, q_tol);
         EXPECT_FALSE(path.image(i).evaluated);
     }
 }
@@ -468,10 +470,11 @@ TEST(NEBPathTest, AnchoredInverseDistanceGeodesicReparametrizationKeepsSaddle)
         1.0 / (path.image(3).positions.segment<3>(3) -
                path.image(3).positions.segment<3>(0))
                   .norm();
-    EXPECT_NEAR(q_left, q_left_expected,
-                32.0 * std::numeric_limits<double>::epsilon());
-    EXPECT_NEAR(q_right, q_right_expected,
-                32.0 * std::numeric_limits<double>::epsilon());
+    const double q_tol = std::numeric_limits<double>::epsilon() *
+                         static_cast<double>(image_positions.cols() +
+                                             path.numImages());
+    EXPECT_NEAR(q_left, q_left_expected, q_tol);
+    EXPECT_NEAR(q_right, q_right_expected, q_tol);
     EXPECT_FALSE(path.image(1).evaluated);
     EXPECT_FALSE(path.image(3).evaluated);
 }
