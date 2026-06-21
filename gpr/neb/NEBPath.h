@@ -335,6 +335,20 @@ public:
         const Eigen::VectorXd& cartesian_step);
 
     /**
+     * @brief Return the inverse-distance tangent step from left to right.
+     *
+     * The active Cartesian displacement is decomposed into the row space and
+     * null space of the inverse-distance Jacobian at left. The row-space
+     * component is replaced by the pseudoinverse step whose first-order
+     * inverse-distance change equals q(right) - q(left), while the null-space
+     * component is preserved. Retraction with inverseDistanceGeodesicStep()
+     * therefore targets the right geometry in internal coordinates.
+     */
+    [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicLogStep(
+        int n_atoms, const std::vector<char>& moving_atoms,
+        const Eigen::VectorXd& left, const Eigen::VectorXd& right);
+
+    /**
      * @brief Interpolate between two geometries in inverse-distance space.
      *
      * Active atom-pair inverse distances follow

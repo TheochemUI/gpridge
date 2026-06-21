@@ -64,6 +64,26 @@ def main() -> None:
         q_target - q - first_order,
     )
 
+    j0, j1, c0, c1, dq_exact = sp.symbols(
+        "j0 j1 c0 c1 dq_exact", real=True
+    )
+    jrow = sp.Matrix([[j0, j1]])
+    cart_step = sp.Matrix([c0, c1])
+    gram = (jrow * jrow.T)[0, 0]
+    pinv = jrow.T / gram
+    geodesic_log = cart_step + pinv * (dq_exact - (jrow * cart_step)[0])
+    null_preserved = geodesic_log - cart_step
+    require_zero(
+        "geodesic_log_matches_internal_delta",
+        (jrow * geodesic_log)[0] - dq_exact,
+    )
+    null_residual = (sp.eye(2) - pinv * jrow) * null_preserved
+    for idx, component in enumerate(null_residual):
+        require_zero(
+            f"geodesic_log_preserves_jacobian_nullspace_{idx}",
+            component,
+        )
+
     q_interp = (1 - alpha) * q_left + alpha * q_right
     require_zero("geodesic_interpolation_left_endpoint", q_interp.subs(alpha, 0) - q_left)
     require_zero("geodesic_interpolation_right_endpoint", q_interp.subs(alpha, 1) - q_right)
