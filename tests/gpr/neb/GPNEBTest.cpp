@@ -2509,14 +2509,10 @@ TEST(GPNEBTest, OieOracleTargetKeepsPosteriorCertifiedClimbingImage)
 
 TEST(GPNEBTest, TerminalSweepConfirmsPosteriorCertifiedImagesWithTrueData)
 {
-    // Posterior certification spares oracle calls in the exploring
-    // arms, but the terminal sweep exists to anchor convergence in
-    // true-PES data: a certified-but-never-evaluated image must still
-    // receive its confirmation oracle during the sweep. Skipping it
-    // leaves the sweep with nothing to oracle (returns -1) while the
-    // convergence count still lacks true data for that image, so the
-    // run either deadlocks or accepts a barrier certified only by the
-    // surrogate.
+    // In sweep mode, a posterior-certified image that lacks true data at its
+    // current geometry remains an oracle target. Posterior certification keeps
+    // exploration cheap; sweep selection still has to make progress through
+    // the current-geometry oracle mask.
     std::vector<char> evaluated = {1, 1, 0, 1, 1};
     std::vector<char> observed_current = {1, 1, 0, 1, 1};
     std::vector<char> posterior_certified_current = {0, 0, 1, 0, 0};
