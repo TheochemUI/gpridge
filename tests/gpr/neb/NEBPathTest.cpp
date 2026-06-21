@@ -503,6 +503,56 @@ TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationLeavesUniformBand)
     EXPECT_TRUE(path.image(2).evaluated);
 }
 
+TEST(NEBPathTest, InverseDistanceGeodesicStepMatchesLinearizedInternalTarget)
+{
+    Eigen::VectorXd positions(9);
+    positions << 0.0, 0.0, 0.0,
+        1.2, 0.1, 0.0,
+        0.2, 1.1, 0.3;
+    Eigen::VectorXd step(9);
+    step << 0.025, -0.010, 0.015,
+        -0.018, 0.020, -0.012,
+        0.40, -0.30, 0.20;
+    const std::vector<char> moving_atoms = {1, 1, 0};
+
+    const Eigen::VectorXd moved =
+        gpr::neb::NEBPath::inverseDistanceGeodesicStep(
+            3, moving_atoms, positions, step);
+
+    EXPECT_TRUE(moved.segment<3>(6).isApprox(positions.segment<3>(6),
+                                             1.0e-14));
+    for (int a = 0; a < 3; ++a) {
+        for (int b = a + 1; b < 3; ++b) {
+            const bool pair_active = moving_atoms[static_cast<std::size_t>(a)] ||
+                                     moving_atoms[static_cast<std::size_t>(b)];
+            if (!pair_active) continue;
+            const Eigen::Vector3d Ra = positions.segment<3>(3 * a);
+            const Eigen::Vector3d Rb = positions.segment<3>(3 * b);
+            const Eigen::Vector3d d = Rb - Ra;
+            const double r2 = d.squaredNorm();
+            const double inv_r3 = 1.0 / (r2 * std::sqrt(r2));
+            const Eigen::Vector3d grad_a = inv_r3 * d;
+            const Eigen::Vector3d grad_b = -grad_a;
+            const double dq =
+                (moving_atoms[static_cast<std::size_t>(a)]
+                     ? grad_a.dot(step.segment<3>(3 * a))
+                     : 0.0) +
+                (moving_atoms[static_cast<std::size_t>(b)]
+                     ? grad_b.dot(step.segment<3>(3 * b))
+                     : 0.0);
+            const double q_target = 1.0 / std::sqrt(r2) + dq;
+            const double q_moved =
+                1.0 / (moved.segment<3>(3 * b) -
+                       moved.segment<3>(3 * a))
+                          .norm();
+            const double q_tol =
+                std::sqrt(std::numeric_limits<double>::epsilon()) *
+                std::max(1.0, std::abs(q_target));
+            EXPECT_NEAR(q_moved, q_target, q_tol);
+        }
+    }
+}
+
 TEST(NEBPathTest, MullerBrownPath)
 {
     // Create a path between two Muller-Brown minima
