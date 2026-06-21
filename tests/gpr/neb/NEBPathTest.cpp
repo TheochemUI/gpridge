@@ -405,6 +405,77 @@ TEST(NEBPathTest, MetricSpacingDeviationTracksConstantPullbackArc)
                 std::sqrt(std::numeric_limits<double>::epsilon()));
 }
 
+TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationSpacesBondInverse)
+{
+    gpr::EigenMatrix image_positions(5, 6);
+    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.1, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.2, 0.0, 0.0,
+        0.0, 0.0, 0.0, 3.5, 0.0, 0.0,
+        0.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    const double before =
+        path.reparametrizeByInverseDistanceGeodesicArcLength(2);
+
+    EXPECT_GT(before, 0.0);
+    const double q0 = 1.0;
+    const double q4 = 0.25;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        const double q_expected =
+            q0 + static_cast<double>(i) * (q4 - q0) /
+                     static_cast<double>(path.numImages() - 1);
+        const double bond =
+            (path.image(i).positions.segment<3>(3) -
+             path.image(i).positions.segment<3>(0))
+                .norm();
+        EXPECT_NEAR(1.0 / bond, q_expected,
+                    32.0 * std::numeric_limits<double>::epsilon());
+        EXPECT_FALSE(path.image(i).evaluated);
+    }
+}
+
+TEST(NEBPathTest, AnchoredInverseDistanceGeodesicReparametrizationKeepsSaddle)
+{
+    gpr::EigenMatrix image_positions(5, 6);
+    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 1.05, 0.0, 0.0,
+        0.0, 0.0, 0.0, 2.0, 0.0, 0.0,
+        0.0, 0.0, 0.0, 3.8, 0.0, 0.0,
+        0.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    path.image(2).energy = 4.25;
+    path.image(2).gradient.setConstant(-0.125);
+    path.image(2).evaluated = true;
+
+    const double before =
+        path.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+            2, {}, 2);
+
+    EXPECT_GT(before, 0.0);
+    EXPECT_NEAR(path.image(2).positions(3), 2.0, 1.0e-15);
+    EXPECT_DOUBLE_EQ(path.image(2).energy, 4.25);
+    EXPECT_DOUBLE_EQ(path.image(2).gradient(0), -0.125);
+    EXPECT_TRUE(path.image(2).evaluated);
+
+    const double q_left_expected = 0.5 * (1.0 + 0.5);
+    const double q_right_expected = 0.5 * (0.5 + 0.25);
+    const double q_left =
+        1.0 / (path.image(1).positions.segment<3>(3) -
+               path.image(1).positions.segment<3>(0))
+                  .norm();
+    const double q_right =
+        1.0 / (path.image(3).positions.segment<3>(3) -
+               path.image(3).positions.segment<3>(0))
+                  .norm();
+    EXPECT_NEAR(q_left, q_left_expected,
+                32.0 * std::numeric_limits<double>::epsilon());
+    EXPECT_NEAR(q_right, q_right_expected,
+                32.0 * std::numeric_limits<double>::epsilon());
+    EXPECT_FALSE(path.image(1).evaluated);
+    EXPECT_FALSE(path.image(3).evaluated);
+}
+
 TEST(NEBPathTest, MullerBrownPath)
 {
     // Create a path between two Muller-Brown minima
