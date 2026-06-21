@@ -26,6 +26,33 @@ void validateAtomIndex(int atom, int n_atoms)
     }
 }
 
+void validateMovingAtoms(int n_atoms, const std::vector<char>& moving_atoms)
+{
+    if (!moving_atoms.empty() &&
+        static_cast<int>(moving_atoms.size()) != n_atoms) {
+        throw std::invalid_argument(
+            "internal coordinate moving-atom mask size mismatch");
+    }
+}
+
+void validateGeometryPositions(int n_atoms, const Eigen::VectorXd& positions)
+{
+    if (n_atoms < 0) {
+        throw std::invalid_argument("internal coordinate atom count is invalid");
+    }
+    if (positions.size() != static_cast<Eigen::Index>(3 * n_atoms) ||
+        !positions.allFinite()) {
+        throw std::invalid_argument(
+            "internal coordinate geometry has invalid shape or values");
+    }
+}
+
+bool atomIsMoving(int atom, const std::vector<char>& moving_atoms)
+{
+    return moving_atoms.empty() ||
+           moving_atoms[static_cast<std::size_t>(atom)] != 0;
+}
+
 template <typename Scalar>
 Eigen::Matrix<Scalar, 3, 1>
 atomPosition(const std::vector<Scalar>& x, int atom)
@@ -176,6 +203,51 @@ std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
     return primitives;
 }
 
+std::vector<std::pair<int, int>> gabrielBondGraph(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms)
+{
+    validateGeometryPositions(n_atoms, positions);
+    validateMovingAtoms(n_atoms, moving_atoms);
+
+    std::vector<std::pair<int, int>> bonds;
+    for (int a = 0; a < n_atoms; ++a) {
+        const Eigen::Vector3d xa = positions.segment<3>(3 * a);
+        for (int b = a + 1; b < n_atoms; ++b) {
+            if (!atomIsMoving(a, moving_atoms) &&
+                !atomIsMoving(b, moving_atoms)) {
+                continue;
+            }
+            const Eigen::Vector3d xb = positions.segment<3>(3 * b);
+            const Eigen::Vector3d midpoint = 0.5 * (xa + xb);
+            const double radius2 = 0.25 * (xb - xa).squaredNorm();
+            if (radius2 <= 0.0) {
+                throw std::invalid_argument(
+                    "internal coordinate geometry has coincident atoms");
+            }
+            bool blocked = false;
+            for (int k = 0; k < n_atoms; ++k) {
+                if (k == a || k == b) continue;
+                const Eigen::Vector3d xk = positions.segment<3>(3 * k);
+                if ((xk - midpoint).squaredNorm() < radius2) {
+                    blocked = true;
+                    break;
+                }
+            }
+            if (!blocked) bonds.emplace_back(a, b);
+        }
+    }
+    return bonds;
+}
+
+std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms)
+{
+    return primitiveTopologyFromBondGraph(
+        n_atoms, gabrielBondGraph(n_atoms, positions, moving_atoms));
+}
+
 int countBonds(const std::vector<PrimitiveInternal>& primitives)
 {
     return static_cast<int>(std::count_if(
@@ -209,11 +281,7 @@ InternalCoordinateSet::InternalCoordinateSet(
     if (n_atoms_ < 0) {
         throw std::invalid_argument("internal coordinate atom count is invalid");
     }
-    if (!moving_atoms_.empty() &&
-        static_cast<int>(moving_atoms_.size()) != n_atoms_) {
-        throw std::invalid_argument(
-            "internal coordinate moving-atom mask size mismatch");
-    }
+    validateMovingAtoms(n_atoms_, moving_atoms_);
     for (const auto& primitive: primitives_) {
         for (int i = 0; i < primitive.arity(); ++i) {
             validateAtomIndex(primitive.atoms[static_cast<std::size_t>(i)],

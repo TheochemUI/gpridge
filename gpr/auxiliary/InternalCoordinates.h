@@ -32,6 +32,12 @@ struct PrimitiveInternal {
 
 [[nodiscard]] std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
     int n_atoms, const std::vector<std::pair<int, int>>& bonds);
+[[nodiscard]] std::vector<std::pair<int, int>> gabrielBondGraph(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms = {});
+[[nodiscard]] std::vector<PrimitiveInternal> primitiveTopologyFromGeometry(
+    int n_atoms, const Eigen::VectorXd& positions,
+    const std::vector<char>& moving_atoms = {});
 
 [[nodiscard]] int countBonds(const std::vector<PrimitiveInternal>& primitives);
 [[nodiscard]] int countAngles(const std::vector<PrimitiveInternal>& primitives);
