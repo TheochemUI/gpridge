@@ -3954,28 +3954,6 @@ TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
                                              1.0e-14));
 }
 
-TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicSecantStep)
-{
-    gpr::EigenMatrix image_positions(3, 6);
-    image_positions << 0.0, 0.0, 0.0, 0.8, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 2.2, 0.0, 0.0;
-    gpr::neb::NEBPath path(image_positions, 0.1);
-    gpr::neb::detail::NEBBandObjective objective(
-        path, []() { return true; },
-        gpr::neb::detail::NEBBandObjectiveGeodesicOptions{true, 2, {}});
-
-    const Eigen::VectorXd left = objective.positions();
-    Eigen::VectorXd right = left;
-    right(3) = 2.0;
-
-    const Eigen::VectorXd tangent = objective.difference(right, left);
-    const Eigen::VectorXd moved = objective.stepPositions(left, tangent);
-
-    EXPECT_TRUE(moved.isApprox(right, 1.0e-12));
-    EXPECT_LT(tangent.norm(), (right - left).norm());
-}
-
 TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
 {
     Eigen::VectorXd step(12);

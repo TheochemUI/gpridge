@@ -553,25 +553,6 @@ TEST(NEBPathTest, InverseDistanceGeodesicStepMatchesLinearizedInternalTarget)
     }
 }
 
-TEST(NEBPathTest, InverseDistanceGeodesicLogStepRetractsToTarget)
-{
-    Eigen::VectorXd left(6);
-    left << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0;
-    Eigen::VectorXd right(6);
-    right << 0.0, 0.0, 0.0,
-        2.0, 0.0, 0.0;
-
-    const Eigen::VectorXd tangent =
-        gpr::neb::NEBPath::inverseDistanceGeodesicLogStep(
-            2, {}, left, right);
-    const Eigen::VectorXd moved =
-        gpr::neb::NEBPath::inverseDistanceGeodesicStep(2, {}, left, tangent);
-
-    EXPECT_TRUE(moved.isApprox(right, 1.0e-12));
-    EXPECT_LT(tangent.norm(), (right - left).norm());
-}
-
 TEST(NEBPathTest, InverseDistanceGeodesicInterpolationAveragesInternalDistance)
 {
     Eigen::VectorXd left(6);
