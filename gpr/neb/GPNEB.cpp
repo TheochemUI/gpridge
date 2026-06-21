@@ -324,16 +324,14 @@ double oieSaddleNeighborhoodCertificateDeficit(
     return deficit;
 }
 
-bool shouldExpandOciHandoffStencil(bool ci_active,
-                                   bool saddle_handoff_needs_ci_oracle,
-                                   double local_certificate_deficit)
+bool shouldExpandOieSaddleStencil(bool ci_active,
+                                  double local_certificate_deficit)
 {
-    return ci_active && saddle_handoff_needs_ci_oracle &&
-           std::isfinite(local_certificate_deficit) &&
+    return ci_active && std::isfinite(local_certificate_deficit) &&
            local_certificate_deficit > 1.0;
 }
 
-std::vector<int> selectOciHandoffStencilOracleTargets(
+std::vector<int> selectOieSaddleStencilOracleTargets(
     int ci_idx, int n_images, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current)
 {
@@ -3542,11 +3540,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 detail::oieSaddleCertificateDeficit(
                     ci_candidate_idx, path, per_image_var, config.conv_tol,
                     uncertainty_threshold);
+            const double saddle_neighborhood_certificate_deficit =
+                detail::oieSaddleNeighborhoodCertificateDeficit(
+                    ci_idx, path, per_image_var, config.conv_tol,
+                    uncertainty_threshold);
             const double current_chain_certificate_deficit = [&]() -> double {
                 if (saddle_handoff_needs_ci_oracle) {
-                    return detail::oieSaddleNeighborhoodCertificateDeficit(
-                        ci_idx, path, per_image_var, config.conv_tol,
-                        uncertainty_threshold);
+                    return saddle_neighborhood_certificate_deficit;
                 }
                 double deficit = 0.0;
                 if (!(config.conv_tol > 0.0) ||
@@ -3628,10 +3628,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                               << std::endl;
                 }
             }
-            // Canonical OIE pays one oracle image per outer iteration. OCI
-            // handoff additionally fills the missing current true rows in the
-            // CI force stencil because the dimer consumes that local NEB
-            // force certificate directly.
+            // Canonical OIE pays one oracle image per outer iteration for
+            // ordinary exploration. Active saddle refinement additionally
+            // fills the missing current true rows in the CI force stencil
+            // because the NEB force is a local triplet functional.
             // The proposal position is sampled only when the
             // rejected-proposal arm itself made the selection. A
             // certification arm (saddle-handoff preempt, current-chain
@@ -3668,11 +3668,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 appendOracleTarget(worst_idx, oracle_consensus.positions,
                                    oracle_uses_rejected_proposal);
             }
-            if (detail::shouldExpandOciHandoffStencil(
-                    ci_active, saddle_handoff_needs_ci_oracle,
-                    current_chain_certificate_deficit)) {
+            if (detail::shouldExpandOieSaddleStencil(
+                    ci_active, saddle_neighborhood_certificate_deficit)) {
                 const auto stencil_targets =
-                    detail::selectOciHandoffStencilOracleTargets(
+                    detail::selectOieSaddleStencilOracleTargets(
                         ci_idx, path.numImages(), image_evaluated,
                         image_observed_current);
                 for (const int stencil_idx: stencil_targets) {
