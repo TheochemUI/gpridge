@@ -3963,6 +3963,61 @@ TEST(GPNEBTest, NEBBandObjectiveUsesSharedInternalCoordinateTrialStep)
                                              1.0e-14));
 }
 
+TEST(GPNEBTest, GeodesicConfigBuildsSharedInternalCoordinatesFromBand)
+{
+    gpr::EigenMatrix image_positions(3, 12);
+    image_positions << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        3.0, 0.0, 0.0,
+        0.0, 0.1, 0.0,
+        1.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        3.0, 0.0, 0.0,
+        0.0, 0.2, 0.0,
+        1.0, 0.0, 0.0,
+        2.0, 0.0, 0.0,
+        3.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+
+    gpr::neb::GPNEBConfig config;
+    config.sidpp_geodesic = true;
+    config.n_atoms = 4;
+    config.moving_atoms = {1, 1, 1, 0};
+
+    auto internals =
+        gpr::neb::detail::makeGeodesicInternalCoordinatesForPath(path, config);
+    ASSERT_NE(internals, nullptr);
+    EXPECT_EQ(internals->numAtoms(), config.n_atoms);
+    EXPECT_EQ(gpr::geometry::countBonds(internals->primitives()), 3);
+    EXPECT_EQ(gpr::geometry::countAngles(internals->primitives()), 2);
+    EXPECT_EQ(gpr::geometry::countDihedrals(internals->primitives()), 1);
+
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = config.n_atoms;
+    options.moving_atoms = config.moving_atoms;
+    options.internal_coordinates = internals;
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; }, options);
+
+    const Eigen::VectorXd positions = objective.positions();
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(positions.size());
+    step.segment<12>(0) << 0.01, -0.02, 0.00,
+        -0.02, 0.01, 0.00,
+        0.01, 0.02, 0.00,
+        0.40, -0.30, 0.20;
+
+    const Eigen::VectorXd trial = objective.stepPositions(positions, step);
+    const Eigen::VectorXd expected =
+        internals->retractLinearized(positions.segment(0, 12),
+                                     step.segment(0, 12));
+
+    EXPECT_TRUE(trial.segment(0, 12).isApprox(expected, 1.0e-12));
+    EXPECT_TRUE(trial.segment<3>(9).isApprox(positions.segment<3>(9),
+                                             1.0e-14));
+}
+
 TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
 {
     Eigen::VectorXd step(12);
