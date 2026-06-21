@@ -259,4 +259,91 @@ TEST(InternalCoordinateTest, ConstraintFreeBasisSpansNullspace)
                     .isApprox(Eigen::MatrixXd::Identity(2, 2), 1.0e-13));
 }
 
+TEST(InternalCoordinateTest, RetractionContractsToLinearizedTarget)
+{
+    // p0fy gap (2): the Gauss-Newton retraction converges to the requested
+    // linearized internal-coordinate target, far tighter than the raw Cartesian
+    // step whose error is the O(step^2) curvature of the internal map.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const std::vector<char> moving_atoms = {1, 1, 0, 1};
+    InternalCoordinateSet coords(
+        4, moving_atoms,
+        {PrimitiveInternal::bond(0, 1),
+         PrimitiveInternal::angle(0, 1, 2),
+         PrimitiveInternal::dihedral(0, 1, 2, 3)});
+
+    const Eigen::VectorXd x = referencePositions();
+    Eigen::VectorXd step(12);
+    step << 0.03, -0.02, 0.04,
+        -0.05, 0.03, -0.02,
+        0.0, 0.0, 0.0,
+        -0.03, 0.04, 0.02;
+
+    const Eigen::VectorXd active_step = coords.activeStep(step);
+    const Eigen::VectorXd target =
+        coords.values(x) + coords.activeJacobian(x) * active_step;
+    const Eigen::VectorXd retracted = coords.retractLinearized(x, step);
+    const Eigen::VectorXd naive = x + step;  // un-retracted Cartesian step
+
+    const double res_ret = (coords.values(retracted) - target).norm();
+    const double res_naive = (coords.values(naive) - target).norm();
+
+    EXPECT_GT(res_naive, 1.0e-6);           // naive step carries real curvature error
+    EXPECT_LT(res_ret, 1.0e-7);             // retraction reaches the target
+    EXPECT_LT(res_ret, 0.05 * res_naive);   // and strictly contracts it
+}
+
+TEST(InternalCoordinateTest, RetractionIsStepFollowingNotMinimumNorm)
+{
+    // p0fy gap (3): characterizes the geodesic question. retractLinearized is NOT
+    // a minimum-norm (geodesic) step: it FOLLOWS the requested Cartesian step and
+    // only corrects the internal-coordinate target, so its displacement keeps the
+    // requested motion in the constraint nullspace rather than zeroing it. This
+    // test pins that behaviour: the nullspace component of the retracted step
+    // equals the nullspace component of the requested step (step-following), and
+    // is decidedly non-zero (so it is not the COD min-norm solution). Whether a
+    // true min-norm geodesic retraction is preferable for the band optimizer is a
+    // design question raised in the tracker; this asserts the current contract.
+    using gpr::geometry::InternalCoordinateSet;
+    using gpr::geometry::PrimitiveInternal;
+
+    const std::vector<char> moving_atoms = {1, 1, 0, 1};
+    InternalCoordinateSet coords(
+        4, moving_atoms,
+        {PrimitiveInternal::bond(0, 1),
+         PrimitiveInternal::angle(0, 1, 2),
+         PrimitiveInternal::dihedral(0, 1, 2, 3)});
+
+    const Eigen::VectorXd x = referencePositions();
+    Eigen::VectorXd step(12);
+    step << 0.03, -0.02, 0.04,
+        -0.05, 0.03, -0.02,
+        0.0, 0.0, 0.0,
+        -0.03, 0.04, 0.02;
+
+    const Eigen::VectorXd d_full = coords.retractLinearized(x, step) - x;
+    const std::vector<Eigen::Index>& cols = coords.activeColumns();
+    Eigen::VectorXd d_active(static_cast<Eigen::Index>(cols.size()));
+    for (Eigen::Index k = 0; k < d_active.size(); ++k) {
+        d_active(k) = d_full(cols[k]);
+    }
+    const Eigen::VectorXd requested_active = coords.activeStep(step);
+
+    const Eigen::MatrixXd Ja = coords.activeJacobian(x);
+    const Eigen::MatrixXd N = gpr::geometry::constraintFreeBasis(Ja);
+    ASSERT_GT(N.cols(), 0);  // 9 active dof, 3 internals => 6-dim nullspace
+
+    const Eigen::VectorXd null_retracted = N.transpose() * d_active;
+    const Eigen::VectorXd null_requested = N.transpose() * requested_active;
+
+    // approximately step-following: the retraction preserves the requested
+    // nullspace motion up to the small nonlinear Gauss-Newton drift (~4e-4 here).
+    EXPECT_LT((null_retracted - null_requested).norm(), 1.0e-3);
+    // and it is decidedly NOT the min-norm/geodesic solution: the nullspace part
+    // is large (~0.05 here), i.e. it does not take the shortest internal path.
+    EXPECT_GT(null_retracted.norm(), 1.0e-2);
+}
+
 }  // namespace
