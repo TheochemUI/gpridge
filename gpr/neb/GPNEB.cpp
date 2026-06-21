@@ -667,6 +667,21 @@ void refreshOieClimbingImageMarker(
     }
 }
 
+OieClimbingImageMarkerRefreshState
+refreshOieClimbingImageMarkerAndResetHistory(
+    bool ci_active, NEBPath& path, GlobalLBFGSOptimizer& optimizer)
+{
+    OieClimbingImageMarkerRefreshState state;
+    state.previous_ci_idx = activeClimbingMarkerIndex(path);
+    refreshOieClimbingImageMarker(ci_active, path);
+    state.current_ci_idx = activeClimbingMarkerIndex(path);
+    state.changed = state.previous_ci_idx != state.current_ci_idx;
+    if (state.changed) {
+        optimizer.reset();
+    }
+    return state;
+}
+
 bool restoreOiePathPositions(NEBPath& path,
                              const std::vector<Eigen::VectorXd>& positions,
                              bool preserve_climbing_marker)
@@ -2861,7 +2876,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         return false;
                     }
                 }
-                detail::refreshOieClimbingImageMarker(ci_active, path);
+                (void)detail::refreshOieClimbingImageMarkerAndResetHistory(
+                    ci_active, path, band_optimizer);
                 path.computeNEBForces();
                 max_inner = 0.0;
                 double ci_inner =
