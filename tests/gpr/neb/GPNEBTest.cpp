@@ -3793,6 +3793,56 @@ TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
                                              1.0e-14));
 }
 
+TEST(GPNEBTest, TrustBisectionUsesInverseDistanceGeodesicInterpolation)
+{
+    gpr::EigenMatrix image_positions(3, 6);
+    image_positions << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0,
+        0.0, 0.0, 0.0,
+        4.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; },
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions{
+            true, 2, {}});
+
+    const Eigen::VectorXd accepted = objective.positions();
+    Eigen::VectorXd proposed = accepted;
+    proposed.segment<3>(3) << 4.0, 0.0, 0.0;
+    objective.setPositions(proposed);
+
+    const double q_left = 1.0;
+    const double q_right = 0.25;
+    const double q_geodesic_mid = 0.5 * (q_left + q_right);
+    const Eigen::VectorXd cartesian_mid = accepted + 0.5 * (proposed - accepted);
+    const double q_cartesian_mid =
+        1.0 / (cartesian_mid.segment<3>(3) -
+               cartesian_mid.segment<3>(0))
+                  .norm();
+    const double q_gate = 0.5 * (q_geodesic_mid + q_cartesian_mid);
+    auto trust_at_current = [&path, q_gate]() {
+        const double q =
+            1.0 / (path.image(1).positions.segment<3>(3) -
+                   path.image(1).positions.segment<3>(0))
+                      .norm();
+        return q > q_gate;
+    };
+
+    Eigen::VectorXd rejected;
+    const bool certified = gpr::neb::detail::acceptTrustCertifiedProposal(
+        objective, accepted, trust_at_current, /*max_bisections=*/1,
+        &rejected);
+
+    ASSERT_TRUE(certified);
+    const double q_final =
+        1.0 / (path.image(1).positions.segment<3>(3) -
+               path.image(1).positions.segment<3>(0))
+                  .norm();
+    EXPECT_NEAR(q_final, q_geodesic_mid, 1.0e-12);
+}
+
 TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
 {
     Eigen::VectorXd step(12);
