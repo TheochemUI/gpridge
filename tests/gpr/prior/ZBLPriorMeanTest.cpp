@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include <gtest/gtest.h>
+
+#include <Eigen/Dense>
+#include <cmath>
+
+#include "../../../gpr/prior/ZBLPriorMean.h"
+#include "../../../structures/Structures.h"
+
+namespace gpr {
+namespace tests {
+namespace {
+
+gpr::AtomsConfiguration make_h2_config()
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.atoms_mov.type.resize(1, 2);
+    cfg.atoms_mov.type(0, 0) = 0;
+    cfg.atoms_mov.type(0, 1) = 0;
+    cfg.atomicNrs.resize(1, 2);
+    cfg.atomicNrs(0, 0) = 1;
+    cfg.atomicNrs(0, 1) = 1;
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+gpr::AtomsConfiguration make_unknown_dimer_config()
+{
+    gpr::AtomsConfiguration cfg = make_h2_config();
+    cfg.atomicNrs.setZero();
+    return cfg;
+}
+
+Eigen::RowVectorXd h2_positions(double distance_angstrom)
+{
+    Eigen::RowVectorXd positions(6);
+    positions << 0.0, 0.0, 0.0, distance_angstrom, 0.0, 0.0;
+    return positions;
+}
+
+gpr::Observation make_observation(const Eigen::RowVectorXd& positions,
+                                  double energy,
+                                  const Eigen::RowVectorXd& gradient)
+{
+    gpr::Observation obs;
+    obs.R.resize(1, positions.cols());
+    obs.R.row(0) = positions;
+    obs.E.resize(1, 1);
+    obs.E(0, 0) = energy;
+    obs.G.resize(1, gradient.cols());
+    obs.G.row(0) = gradient;
+    return obs;
+}
+
+}  // namespace
+
+TEST(ZBLPriorMean, PairEnergyDecreasesWithDistance)
+{
+    const gpr::priors::ZBLPriorMean prior(make_h2_config());
+    const double compressed_energy =
+        prior.evaluate(h2_positions(0.25)).energy;
+    const double covalent_energy = prior.evaluate(h2_positions(0.74)).energy;
+    const double separated_energy = prior.evaluate(h2_positions(3.0)).energy;
+
+    EXPECT_GT(compressed_energy, covalent_energy);
+    EXPECT_GT(covalent_energy, separated_energy);
+    EXPECT_GT(separated_energy, 0.0);
+}
+
+TEST(ZBLPriorMean, CartesianGradientMatchesCentralDifference)
+{
+    const gpr::priors::ZBLPriorMean prior(make_h2_config());
+    Eigen::RowVectorXd positions = h2_positions(0.74);
+    const auto analytic = prior.evaluate(positions);
+    const double h = std::cbrt(std::numeric_limits<double>::epsilon());
+
+    Eigen::RowVectorXd right = positions;
+    Eigen::RowVectorXd left = positions;
+    right(3) += h;
+    left(3) -= h;
+    const double finite_difference =
+        (prior.evaluate(right).energy - prior.evaluate(left).energy) /
+        (2.0 * h);
+
+    EXPECT_NEAR(analytic.gradient(3), finite_difference,
+                std::abs(finite_difference) * 1.0e-7);
+    EXPECT_NEAR(analytic.gradient(0), -analytic.gradient(3),
+                std::abs(analytic.gradient(3)) * 1.0e-12);
+}
+
+TEST(ZBLPriorMean, TargetSubtractAndPredictionRestoreRoundTrips)
+{
+    const gpr::priors::ZBLPriorMean prior(make_h2_config());
+    const Eigen::RowVectorXd positions = h2_positions(0.74);
+    Eigen::RowVectorXd gradient(6);
+    gradient << 0.3, 0.2, 0.1, -0.3, -0.2, -0.1;
+    const gpr::Observation raw = make_observation(positions, 4.2, gradient);
+
+    Eigen::VectorXd target(7);
+    target(0) = raw.E(0, 0);
+    target.tail(6) = raw.G.row(0).transpose();
+    prior.subtractFromTargets(raw.R, 1, target);
+
+    gpr::Observation residual = raw;
+    residual.E(0, 0) = target(0);
+    residual.G.row(0) = target.tail(6).transpose();
+    prior.addToObservation(residual);
+
+    ASSERT_EQ(residual.R.rows(), raw.R.rows());
+    ASSERT_EQ(residual.R.cols(), raw.R.cols());
+    ASSERT_EQ(residual.E.rows(), raw.E.rows());
+    ASSERT_EQ(residual.G.cols(), raw.G.cols());
+    EXPECT_TRUE(residual.R.isApprox(raw.R, 0.0));
+    EXPECT_NEAR(residual.E(0, 0), raw.E(0, 0),
+                std::abs(raw.E(0, 0)) * 1.0e-12);
+    EXPECT_TRUE(residual.G.isApprox(raw.G, raw.G.norm() * 1.0e-12));
+}
+
+TEST(ZBLPriorMean, UnknownAtomicNumbersDoNotContribute)
+{
+    const gpr::priors::ZBLPriorMean prior(make_unknown_dimer_config());
+    const auto evaluation = prior.evaluate(h2_positions(0.74));
+    EXPECT_FALSE(prior.active());
+    EXPECT_EQ(evaluation.energy, 0.0);
+    EXPECT_TRUE(evaluation.gradient.isZero(0.0));
+}
+
+}  // namespace tests
+}  // namespace gpr
