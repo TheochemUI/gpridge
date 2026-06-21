@@ -1169,9 +1169,6 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     if (current_positions.size() > 0) {
         target.image_index = current_idx;
         target.positions = std::move(current_positions);
-        target.score =
-            current_idx < n ? scores[current_idx]
-                            : std::numeric_limits<double>::infinity();
         return target;
     }
 
@@ -1184,22 +1181,9 @@ ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
             best_score = scores[i];
             target.image_index = i;
             target.positions = std::move(positions);
-            target.score = scores[i];
         }
     }
     return target;
-}
-
-bool shouldCurrentChainPreemptRejectedProposal(
-    int current_chain_priority_idx, double current_chain_priority_score,
-    double rejected_proposal_score)
-{
-    if (current_chain_priority_idx <= 0) return false;
-    if (!(std::isfinite(current_chain_priority_score) &&
-          std::isfinite(rejected_proposal_score))) {
-        return false;
-    }
-    return current_chain_priority_score > rejected_proposal_score;
 }
 
 int findRestorableObservationRow(const gpr::Observation& obs,
@@ -3630,36 +3614,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_candidate_idx, ci_certificate_deficit,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle);
-            const double current_chain_priority_score =
-                current_chain_priority_idx == ci_candidate_idx
-                    ? ci_certificate_deficit
-                    : current_chain_certificate_deficit;
-            detail::ProposalAcquisitionTarget routed_rejected_proposal =
-                rejected_proposal_acquisition;
-            if (detail::shouldCurrentChainPreemptRejectedProposal(
-                    current_chain_priority_idx, current_chain_priority_score,
-                    rejected_proposal_acquisition.score)) {
-                routed_rejected_proposal = {};
-            }
             bool local_oracle_target_from_rejected_arm = false;
             const int local_worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
-                routed_rejected_proposal, variance_exceeded, max_var_idx,
+                rejected_proposal_acquisition, variance_exceeded, max_var_idx,
                 current_chain_priority_idx,
                 &local_oracle_target_from_rejected_arm);
             const bool local_oracle_performed = local_worst_idx >= 0;
             const bool local_oracle_uses_rejected_proposal =
                 local_oracle_performed &&
                 local_oracle_target_from_rejected_arm &&
-                routed_rejected_proposal &&
-                local_worst_idx == routed_rejected_proposal.image_index;
+                rejected_proposal_acquisition &&
+                local_worst_idx == rejected_proposal_acquisition.image_index;
             Eigen::VectorXd local_oracle_positions;
             if (local_oracle_performed) {
                 local_oracle_positions =
                     local_oracle_uses_rejected_proposal
-                        ? routed_rejected_proposal.positions
+                        ? rejected_proposal_acquisition.positions
                         : path.image(local_worst_idx).positions;
             }
             const auto oracle_consensus =
