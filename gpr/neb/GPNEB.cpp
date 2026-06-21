@@ -2071,29 +2071,43 @@ double gpOieTrustThreshold(const GPNEBConfig& config, int n_training,
     return std::min(adaptive, physical_limit);
 }
 
-void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config,
-                                int anchor_idx = -1)
+bool reparametrizeGeodesicBandForConfig(NEBPath& path,
+                                        const GPNEBConfig& config,
+                                        int anchor_idx = -1)
 {
     const bool keep_anchor =
         anchor_idx > 0 && anchor_idx < path.numImages() - 1;
-    if (config.sidpp_geodesic && config.n_atoms > 1 &&
-        path.image(0).positions.size() ==
-            static_cast<Eigen::Index>(3 * config.n_atoms)) {
-        try {
-            if (keep_anchor) {
-                (void)path
-                    .reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
-                        config.n_atoms, config.moving_atoms, anchor_idx);
-            } else {
-                (void)path.reparametrizeByInverseDistanceGeodesicArcLength(
-                    config.n_atoms, config.moving_atoms);
-            }
-            return;
-        } catch (const std::invalid_argument&) {
-            // Degenerate inverse-distance coordinates do not define a
-            // geodesic update. Cartesian arc length remains well-defined.
-        }
+    if (!(config.sidpp_geodesic && config.n_atoms > 1 &&
+          path.image(0).positions.size() ==
+              static_cast<Eigen::Index>(3 * config.n_atoms))) {
+        return false;
     }
+    try {
+        if (keep_anchor) {
+            (void)path
+                .reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+                    config.n_atoms, config.moving_atoms, anchor_idx);
+        } else {
+            (void)path.reparametrizeByInverseDistanceGeodesicArcLength(
+                config.n_atoms, config.moving_atoms);
+        }
+        return true;
+    } catch (const std::invalid_argument&) {
+        return false;
+    }
+}
+
+void reparametrizeBandForConfig(NEBPath& path, const GPNEBConfig& config,
+                                int anchor_idx = -1)
+{
+    if (reparametrizeGeodesicBandForConfig(path, config, anchor_idx)) {
+        return;
+    }
+
+    const bool keep_anchor =
+        anchor_idx > 0 && anchor_idx < path.numImages() - 1;
+    // Degenerate inverse-distance coordinates do not define a geodesic
+    // update. Cartesian arc length remains well-defined.
     if (keep_anchor) {
         (void)path.reparametrizeByArcLengthKeepingImage(anchor_idx);
     } else {

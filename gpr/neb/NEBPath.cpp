@@ -850,6 +850,9 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
     const double total = s.back() - s.front();
     if (total <= std::numeric_limits<double>::min()) return 0.0;
     const double max_dev = spacingDeviationFromCumulativeArc(s, anchor_index);
+    if (max_dev <= std::sqrt(std::numeric_limits<double>::epsilon())) {
+        return max_dev;
+    }
 
     for (int j = 1; j < N - 1; ++j) {
         if (keep_anchor && j == anchor_index) continue;
