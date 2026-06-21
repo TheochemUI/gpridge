@@ -100,6 +100,47 @@ TEST(InternalCoordinateTest, ActiveJacobianRemovesFrozenAtomColumns)
     }
 }
 
+TEST(InternalCoordinateTest, BakerScaleJacobianMatchesCentralDifference)
+{
+    const int n_atoms = 8;
+    Eigen::VectorXd x(3 * n_atoms);
+    x << 0.000, 0.000, 0.000,
+        1.180, 0.080, 0.030,
+        1.760, 1.030, -0.110,
+        0.820, 1.760, 0.210,
+        -0.280, 1.240, -0.160,
+        -0.560, 0.210, 0.180,
+        2.660, 1.420, 0.260,
+        0.320, 2.780, -0.240;
+
+    const std::vector<std::pair<int, int>> bonds = {
+        {0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5},
+        {5, 0}, {2, 6}, {3, 7}, {1, 5}, {2, 5},
+    };
+    const auto primitives =
+        gpr::geometry::primitiveTopologyFromBondGraph(n_atoms, bonds);
+    gpr::geometry::InternalCoordinateSet coords(n_atoms, {}, primitives);
+
+    const Eigen::MatrixXd J = coords.jacobian(x);
+
+    ASSERT_EQ(J.rows(), static_cast<Eigen::Index>(primitives.size()));
+    ASSERT_EQ(J.cols(), x.size());
+    const double eps = std::sqrt(std::numeric_limits<double>::epsilon());
+    for (Eigen::Index row = 0; row < J.rows(); ++row) {
+        for (Eigen::Index col = 0; col < J.cols(); ++col) {
+            Eigen::VectorXd xp = x;
+            Eigen::VectorXd xm = x;
+            xp(col) += eps;
+            xm(col) -= eps;
+            const double fd = (coords.values(xp)(row) -
+                               coords.values(xm)(row)) /
+                              (2.0 * eps);
+            EXPECT_NEAR(J(row, col), fd, 5.0e-7)
+                << "row " << row << " col " << col;
+        }
+    }
+}
+
 TEST(InternalCoordinateTest, GraphTopologyBuildsBondsAnglesAndDihedrals)
 {
     const std::vector<std::pair<int, int>> bonds = {
