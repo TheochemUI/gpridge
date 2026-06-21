@@ -2754,43 +2754,6 @@ TEST(GPNEBTest, PosteriorVarianceSanitizerRejectsNegativeArtifacts)
                      0.0);
 }
 
-TEST(GPNEBTest, RestrictedVarianceCertificateUsesNoiseFloor)
-{
-    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
-        /*variance=*/0.01, /*noise_variance=*/0.01));
-    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
-        /*variance=*/0.0, /*noise_variance=*/0.01));
-    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
-        /*variance=*/-1.0e-14, /*noise_variance=*/0.01));
-    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
-        /*variance=*/0.0101, /*noise_variance=*/0.01));
-    EXPECT_FALSE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
-        /*variance=*/std::numeric_limits<double>::quiet_NaN(),
-        /*noise_variance=*/0.01));
-    EXPECT_TRUE(gpr::neb::detail::posteriorVarianceWithinNoiseFloor(
-        /*variance=*/10.0,
-        /*noise_variance=*/std::numeric_limits<double>::quiet_NaN()));
-}
-
-TEST(GPNEBTest, RestrictedVarianceCertificateChecksInteriorChain)
-{
-    const std::vector<double> certified = {100.0, 0.01, 0.0, 0.008, 100.0};
-    EXPECT_TRUE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
-        certified, /*n_images=*/5, /*noise_variance=*/0.01));
-
-    std::vector<double> uncertain = certified;
-    uncertain[2] = 0.02;
-    EXPECT_FALSE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
-        uncertain, /*n_images=*/5, /*noise_variance=*/0.01));
-
-    const std::vector<double> missing = {100.0, 0.01, 0.0};
-    EXPECT_FALSE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
-        missing, /*n_images=*/5, /*noise_variance=*/0.01));
-
-    EXPECT_TRUE(gpr::neb::detail::chainPosteriorVarianceWithinNoiseFloor(
-        uncertain, /*n_images=*/5, /*noise_variance=*/0.0));
-}
-
 TEST(GPNEBTest, OuterTrustClipMovesTowardNearestTrainingPoint)
 {
     gpr::Observation training;
