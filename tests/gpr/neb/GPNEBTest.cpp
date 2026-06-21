@@ -2434,9 +2434,9 @@ TEST(GPNEBTest,
               1);
 }
 
-TEST(GPNEBTest, OieOracleTargetServesRejectedProposalBeforePreCiPriority)
+TEST(GPNEBTest, OieOracleTargetServesRejectedProposalWhenPreCiPriorityIsCurrent)
 {
-    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> evaluated = {1, 0, 1, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
     gpr::neb::detail::ProposalAcquisitionTarget rejected;
