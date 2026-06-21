@@ -3895,10 +3895,12 @@ TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
         0.2, 1.1, 0.3;
     gpr::neb::NEBPath path(image_positions, 0.1);
     const std::vector<char> moving_atoms = {1, 1, 0};
+    gpr::neb::detail::NEBBandObjectiveGeodesicOptions options;
+    options.enabled = true;
+    options.n_atoms = 3;
+    options.moving_atoms = moving_atoms;
     gpr::neb::detail::NEBBandObjective objective(
-        path, []() { return true; },
-        gpr::neb::detail::NEBBandObjectiveGeodesicOptions{
-            true, 3, moving_atoms});
+        path, []() { return true; }, options);
 
     const Eigen::VectorXd positions = objective.positions();
     Eigen::VectorXd step = Eigen::VectorXd::Zero(positions.size());
