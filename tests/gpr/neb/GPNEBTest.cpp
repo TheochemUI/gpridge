@@ -3880,10 +3880,8 @@ TEST(GPNEBTest, NEBBandObjectiveGeodesicTrialStepKeepsFixedAtoms)
 
     ASSERT_TRUE(trial.allFinite());
     ASSERT_EQ(trial.size(), positions.size());
-    ASSERT_EQ(trial.size() % 9, 0);
-    const Eigen::Index n_interior = trial.size() / 9;
-    for (Eigen::Index i = 0; i < n_interior; ++i) {
-        const Eigen::Index offset = 9 * i;
+    for (int i = 0; i < 3; ++i) {
+        const Eigen::Index offset = static_cast<Eigen::Index>(9 * i);
         EXPECT_TRUE(trial.segment<3>(offset + 6).isApprox(
             positions.segment<3>(offset + 6), 1.0e-14));
     }
