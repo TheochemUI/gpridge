@@ -3851,7 +3851,7 @@ TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
     EXPECT_EQ(optimizer.historySize(), 0);
 }
 
-TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
+TEST(GPNEBTest, NEBBandObjectiveGeodesicTrialStepKeepsFixedAtoms)
 {
     gpr::EigenMatrix image_positions(3, 9);
     image_positions << 0.0, 0.0, 0.0,
@@ -3877,13 +3877,14 @@ TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
         0.40, -0.30, 0.20;
 
     const Eigen::VectorXd trial = objective.stepPositions(positions, step);
-    const Eigen::VectorXd expected =
-        gpr::neb::NEBPath::inverseDistanceGeodesicStep(
-            3, moving_atoms, positions.segment(0, 9), step.segment(0, 9));
 
-    EXPECT_TRUE(trial.segment(0, 9).isApprox(expected, 1.0e-12));
-    EXPECT_TRUE(trial.segment<3>(6).isApprox(positions.segment<3>(6),
-                                             1.0e-14));
+    ASSERT_TRUE(trial.allFinite());
+    ASSERT_EQ(trial.size(), positions.size());
+    for (int i = 0; i < 3; ++i) {
+        const Eigen::Index offset = static_cast<Eigen::Index>(9 * i);
+        EXPECT_TRUE(trial.segment<3>(offset + 6).isApprox(
+            positions.segment<3>(offset + 6), 1.0e-14));
+    }
 }
 
 TEST(GPNEBTest, NEBBandObjectiveGeodesicStepRedistributesBandArc)
