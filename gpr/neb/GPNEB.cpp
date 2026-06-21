@@ -66,6 +66,39 @@ double sanitizePosteriorVariance(double variance)
     return (variance > 0.0 && std::isfinite(variance)) ? variance : 0.0;
 }
 
+bool posteriorVarianceWithinNoiseFloor(double variance,
+                                       double noise_variance)
+{
+    if (!(noise_variance > 0.0) || !std::isfinite(noise_variance)) {
+        return true;
+    }
+    if (variance < 0.0 && std::isfinite(variance)) {
+        variance = 0.0;
+    }
+    return variance >= 0.0 && std::isfinite(variance) &&
+           variance <= noise_variance;
+}
+
+bool chainPosteriorVarianceWithinNoiseFloor(
+    const std::vector<double>& posterior_energy_variance, int n_images,
+    double noise_variance)
+{
+    if (!(noise_variance > 0.0) || !std::isfinite(noise_variance)) {
+        return true;
+    }
+    if (n_images <= 2) return true;
+    if (static_cast<int>(posterior_energy_variance.size()) < n_images) {
+        return false;
+    }
+    for (int i = 1; i < n_images - 1; ++i) {
+        if (!posteriorVarianceWithinNoiseFloor(posterior_energy_variance[i],
+                                               noise_variance)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 double oieTerminalSweepReferenceForce(double pre_oracle_relaxed_force,
                                       double post_oracle_force,
                                       bool has_true_force_eval)
@@ -2998,6 +3031,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
+            bool proposal_noise_floor_rejected = false;
             auto proposalTrustCertified = [&]() {
                 for (int i = 1; i < path.numImages() - 1; ++i) {
                     const gpr::Observation* trust_obs = &training_obs;
@@ -3020,7 +3054,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         return false;
                     }
                 }
-                return true;
+                const double noise_floor = gp.likelihoodNoiseVariance();
+                if (!(noise_floor > 0.0) || !std::isfinite(noise_floor)) {
+                    return true;
+                }
+                std::vector<double> proposal_per_image_energy_var;
+                (void)probeChainEnergyVariance(&proposal_per_image_energy_var,
+                                               /*force_global_only=*/true);
+                const bool variance_certified =
+                    detail::chainPosteriorVarianceWithinNoiseFloor(
+                        proposal_per_image_energy_var, path.numImages(),
+                        noise_floor);
+                proposal_noise_floor_rejected =
+                    proposal_noise_floor_rejected || !variance_certified;
+                return variance_certified;
             };
             auto projectProposalToOuterTrust =
                 [&](Eigen::VectorXd& positions) {
@@ -3252,6 +3299,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // nearest training image under the configured
                 // trust_metric, break the inner loop and route the
                 // oracle to that image's bisected location.
+                proposal_noise_floor_rejected = false;
                 const bool certified =
                     !drift_break &&
                     (config.eon_inner_mode ||
@@ -3282,9 +3330,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         band_objective.setPositions(acquisition_positions);
                         if (band_objective.refresh(false)) {
                             const auto acquisition_variance_probe =
-                                probeChainGradientVariance(
-                                    &acquisition_per_image_var,
-                                    /*force_global_only=*/true);
+                                proposal_noise_floor_rejected
+                                    ? probeChainEnergyVariance(
+                                          &acquisition_per_image_var,
+                                          /*force_global_only=*/true)
+                                    : probeChainGradientVariance(
+                                          &acquisition_per_image_var,
+                                          /*force_global_only=*/true);
                             acquisition_var_idx =
                                 acquisition_variance_probe.second;
                         }
