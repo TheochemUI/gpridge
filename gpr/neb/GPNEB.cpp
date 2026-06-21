@@ -21,6 +21,7 @@
 #include <limits>
 #include <numeric>
 #include <random>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -1851,6 +1852,44 @@ bool GlobalLBFGSOptimizer::step(GlobalLBFGSObjective& objective,
     return true;
 }
 
+std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
+makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
+                                       const GPNEBConfig& config)
+{
+    if (!(config.sidpp_geodesic && config.n_atoms > 0 &&
+          path.numImages() > 0)) {
+        return {};
+    }
+    const Eigen::Index dof = path.image(0).positions.size();
+    if (dof != static_cast<Eigen::Index>(3 * config.n_atoms)) {
+        return {};
+    }
+
+    std::set<std::pair<int, int>> bonds;
+    try {
+        for (int i = 0; i < path.numImages(); ++i) {
+            if (path.image(i).positions.size() != dof ||
+                !path.image(i).positions.allFinite()) {
+                return {};
+            }
+            // Gabriel edges use the open diametric-ball rule
+            // (doi:10.2307/2412323), giving a scale-free molecular
+            // neighbourhood graph without a covalent-radius multiplier.
+            const auto image_bonds = gpr::geometry::gabrielBondGraph(
+                config.n_atoms, path.image(i).positions, config.moving_atoms);
+            bonds.insert(image_bonds.begin(), image_bonds.end());
+        }
+        std::vector<std::pair<int, int>> union_bonds(
+            bonds.begin(), bonds.end());
+        return std::make_shared<gpr::geometry::InternalCoordinateSet>(
+            config.n_atoms, config.moving_atoms,
+            gpr::geometry::primitiveTopologyFromBondGraph(config.n_atoms,
+                                                          union_bonds));
+    } catch (const std::invalid_argument&) {
+        return {};
+    }
+}
+
 }  // namespace detail
 
 namespace {
@@ -2890,6 +2929,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             geodesic_options.enabled = config.sidpp_geodesic;
             geodesic_options.n_atoms = config.n_atoms;
             geodesic_options.moving_atoms = config.moving_atoms;
+            geodesic_options.internal_coordinates =
+                detail::makeGeodesicInternalCoordinatesForPath(path, config);
             detail::NEBBandObjective band_objective(
                 path, refreshAllGpPath, std::move(geodesic_options));
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
