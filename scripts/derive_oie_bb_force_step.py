@@ -24,12 +24,44 @@ def derive_scalar_bb_root_step() -> dict[str, sp.Expr]:
     }
 
 
+def derive_directional_bracket_root() -> dict[str, sp.Expr]:
+    phi_prev, phi_cur_abs, unit = sp.symbols(
+        "phi_prev phi_cur_abs unit", positive=True
+    )
+    phi_cur = -phi_cur_abs
+    segment_fraction = sp.simplify(phi_prev / (phi_prev - phi_cur))
+    current_step_fraction = sp.simplify(segment_fraction - 1)
+    scaled_segment_fraction = sp.simplify(
+        (unit * phi_prev) / (unit * phi_prev - unit * phi_cur)
+    )
+    return {
+        "segment_fraction": segment_fraction,
+        "current_step_fraction": current_step_fraction,
+        "scale_residual": sp.simplify(
+            scaled_segment_fraction - segment_fraction
+        ),
+        "positive_residual": sp.simplify(
+            segment_fraction - phi_prev / (phi_prev + phi_cur_abs)
+        ),
+        "below_one_residual": sp.simplify(
+            1 - segment_fraction - phi_cur_abs / (phi_prev + phi_cur_abs)
+        ),
+    }
+
+
 def main() -> None:
     proof = derive_scalar_bb_root_step()
     if sp.simplify(proof["alpha"] - 1 / sp.symbols("k", positive=True)) != 0:
         raise SystemExit("BB inverse curvature is not exact for scalar linear force")
     if proof["root_residual"] != 0:
         raise SystemExit("BB true-force step does not reach the scalar root")
+    bracket = derive_directional_bracket_root()
+    if bracket["scale_residual"] != 0:
+        raise SystemExit("directional secant bracket is not unit-invariant")
+    if bracket["positive_residual"] != 0:
+        raise SystemExit("directional root fraction is not positive")
+    if bracket["below_one_residual"] != 0:
+        raise SystemExit("directional root fraction is not below one")
     f_prev, f_cur, unit = sp.symbols("f_prev f_cur unit", positive=True)
     dominance_ratio = f_cur / f_prev
     scaled_ratio = (unit * f_cur) / (unit * f_prev)

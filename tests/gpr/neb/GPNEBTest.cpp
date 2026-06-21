@@ -1570,6 +1570,23 @@ TEST(GPNEBTest, OieBbForceCorrectionRejectsInvalidCurvature)
                      .has_value());
 }
 
+TEST(GPNEBTest, OieDirectionalSecantBracketsForceRoot)
+{
+    Eigen::VectorXd previous_position(1), current_position(1);
+    Eigen::VectorXd previous_force(1), current_force(1);
+    previous_position << 0.0;
+    current_position << 1.0;
+    previous_force << 1.0;
+    current_force << -0.25;
+
+    EXPECT_TRUE(gpr::neb::detail::oieDirectionalSecantBracketsForceRoot(
+        previous_position, previous_force, current_position, current_force));
+
+    current_force << 0.25;
+    EXPECT_FALSE(gpr::neb::detail::oieDirectionalSecantBracketsForceRoot(
+        previous_position, previous_force, current_position, current_force));
+}
+
 TEST(GPNEBTest, OieBbForceCorrectionMovesAndClipsCurrentImage)
 {
     Eigen::VectorXd initial(1), final_state(1);
