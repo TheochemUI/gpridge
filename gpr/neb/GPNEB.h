@@ -473,6 +473,10 @@ namespace detail {
     const GPNEBConfig& config, bool ci_active, int outer, double band_force,
     double f0);
 
+[[nodiscard]] std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
+makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
+                                       const GPNEBConfig& config);
+
 [[nodiscard]] int selectCurrentChainPriorityForOieOracle(
     bool ci_active, int ci_idx, bool ci_activation_needs_oracle,
     int ci_candidate_idx, double ci_certificate_deficit,
