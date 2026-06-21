@@ -165,11 +165,11 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
                                  int outer, double band_force, double f0,
                                  double ci_candidate_variance)
 {
-    // Adaptive activation uses the current whole-band force. The threshold is
-    // the eOn-style maximum of the absolute and relative gates, while the force
-    // input is the GP-OIE whole-band certificate. Candidate variance can
-    // request an oracle through shouldEvaluateClimbingImageCandidate; it does
-    // not block a force-certified activation.
+    // Adaptive activation uses a current true oracle force. The threshold is
+    // the eOn-style maximum of the absolute and relative gates. Candidate
+    // variance can request an oracle through
+    // shouldEvaluateClimbingImageCandidate; it does not block a
+    // force-certified activation.
     (void)ci_candidate_variance;
     return ciActivationForceGateReady(config, ci_active, outer, band_force,
                                       f0);
@@ -699,6 +699,22 @@ double updateInitialForceBaseline(double current_baseline,
         return oracle_force;
     }
     return current_baseline;
+}
+
+double oieActivationOracleForce(bool oracle_updates_current_path,
+                                double oracle_target_force,
+                                bool current_ci_oracle_updates_path,
+                                double current_ci_oracle_force)
+{
+    if (current_ci_oracle_updates_path && current_ci_oracle_force > 0.0 &&
+        std::isfinite(current_ci_oracle_force)) {
+        return current_ci_oracle_force;
+    }
+    if (oracle_updates_current_path && oracle_target_force > 0.0 &&
+        std::isfinite(oracle_target_force)) {
+        return oracle_target_force;
+    }
+    return std::numeric_limits<double>::infinity();
 }
 
 bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
@@ -2490,10 +2506,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // needed to get a true-PES barrier.
         int converged_worst_idx = -1;
         double smallest_oracle_force = std::numeric_limits<double>::infinity();
-        // Initial-path baseline F0 is the running max whole-band NEB force
-        // seen before the climbing image activates. The activation force is
-        // the latest whole-band oracle merit, so the relative criterion and
-        // the absolute ci_activation_tol gate use the same force scale.
+        // Initial-path baseline F0 uses current true oracle rows only.
+        // Mixed GP/true whole-band force remains the restart and convergence
+        // merit, but CI activation must not scale itself from GP-only spikes.
         double f0_baseline = 0.0;
         auto snapshotPathPositions = [&]() {
             std::vector<Eigen::VectorXd> positions(path.numImages());
@@ -2538,6 +2553,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         double best_climb_oracle_force =
             std::numeric_limits<double>::infinity();
         double last_outer_oracle_force =
+            std::numeric_limits<double>::infinity();
+        double last_ci_activation_oracle_force =
             std::numeric_limits<double>::infinity();
         std::optional<Eigen::VectorXd> previous_ci_oracle_position;
         std::optional<Eigen::VectorXd> previous_ci_oracle_force;
@@ -3431,12 +3448,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ? per_image_var[ci_candidate_idx]
                     : std::numeric_limits<double>::infinity();
             // Adaptive climbing-image activation: fires once the latest
-            // whole-band NEB force drops below the eOn-style absolute/relative
-            // threshold. Non-CI variance is serviced by the acquisition path
-            // while the CI is refined.
+            // current true oracle force drops below the eOn-style
+            // absolute/relative threshold. Non-CI variance is serviced by
+            // the acquisition path while the CI is refined.
             if (detail::shouldActivateClimbingImage(
-                    config, ci_active, outer, last_outer_oracle_force,
-                    f0_baseline, ci_candidate_variance)) {
+                    config, ci_active, outer,
+                    last_ci_activation_oracle_force, f0_baseline,
+                    ci_candidate_variance)) {
                 ci_active = true;
             }
             // Climbing-image reassignment. Standard CI-NEB tracks the
@@ -3524,8 +3542,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             path.setPosteriorVarianceThreshold(uncertainty_threshold);
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
-                    config, ci_active, outer, last_outer_oracle_force,
-                    f0_baseline);
+                    config, ci_active, outer,
+                    last_ci_activation_oracle_force, f0_baseline);
             const bool saddle_handoff_needs_ci_oracle = [&]() {
                 if (!ci_active ||
                     !(ci_idx > 0 && ci_idx < path.numImages() - 1)) {
@@ -3838,8 +3856,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     std::min(smallest_oracle_force, oracle_target_force);
             }
             result.max_force_history.push_back(max_oracle_force);
+            const double ci_activation_oracle_force =
+                detail::oieActivationOracleForce(
+                    oracle_updates_current_path, oracle_target_force,
+                    current_ci_oracle_updates_path, current_ci_oracle_force);
             f0_baseline = detail::updateInitialForceBaseline(
-                f0_baseline, max_oracle_force, ci_active);
+                f0_baseline, ci_activation_oracle_force, ci_active);
             // Best-path tracking (CatLearn ML-NEB; see best_path_positions
             // decl above). Snapshot the band whenever this outer's WHOLE-BAND
             // max NEB force (max over every intermediate image, true gradient
@@ -3858,6 +3880,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             if (std::isfinite(max_oracle_force) && max_oracle_force > 0.0) {
                 last_outer_oracle_force = max_oracle_force;
+            }
+            if (std::isfinite(ci_activation_oracle_force) &&
+                ci_activation_oracle_force > 0.0) {
+                last_ci_activation_oracle_force = ci_activation_oracle_force;
             }
             const double current_ci_merit_force =
                 detail::oieClimbMeritForce(
