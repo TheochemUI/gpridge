@@ -553,6 +553,35 @@ TEST(NEBPathTest, InverseDistanceGeodesicStepMatchesLinearizedInternalTarget)
     }
 }
 
+TEST(NEBPathTest, InverseDistanceGeodesicInterpolationAveragesInternalDistance)
+{
+    Eigen::VectorXd left(6);
+    left << 0.0, 0.0, 0.0,
+        1.0, 0.0, 0.0;
+    Eigen::VectorXd right(6);
+    right << 0.0, 0.0, 0.0,
+        4.0, 0.0, 0.0;
+
+    const double alpha = 0.25;
+    const Eigen::VectorXd middle =
+        gpr::neb::NEBPath::inverseDistanceGeodesicInterpolate(
+            2, {}, left, right, alpha);
+
+    const double q_left = 1.0;
+    const double q_right = 0.25;
+    const double q_expected = (1.0 - alpha) * q_left + alpha * q_right;
+    const double q_middle =
+        1.0 / (middle.segment<3>(3) - middle.segment<3>(0)).norm();
+
+    EXPECT_NEAR(q_middle, q_expected, 1.0e-12);
+    EXPECT_TRUE(gpr::neb::NEBPath::inverseDistanceGeodesicInterpolate(
+                    2, {}, left, right, 0.0)
+                    .isApprox(left, 1.0e-15));
+    EXPECT_TRUE(gpr::neb::NEBPath::inverseDistanceGeodesicInterpolate(
+                    2, {}, left, right, 1.0)
+                    .isApprox(right, 1.0e-15));
+}
+
 TEST(NEBPathTest, MullerBrownPath)
 {
     // Create a path between two Muller-Brown minima
