@@ -1067,6 +1067,21 @@ bool acceptTrustCertifiedProposal(
     return false;
 }
 
+bool moveRejectedProposalToTrustBoundary(
+    GlobalLBFGSObjective& objective,
+    const Eigen::VectorXd& accepted_positions,
+    const std::function<bool()>& trust_at_current, int max_bisections,
+    Eigen::VectorXd* boundary_positions)
+{
+    if (boundary_positions) boundary_positions->resize(0);
+    if (!acceptTrustCertifiedProposal(objective, accepted_positions,
+                                      trust_at_current, max_bisections)) {
+        return false;
+    }
+    if (boundary_positions) *boundary_positions = objective.positions();
+    return true;
+}
+
 bool shouldProbeRejectedProposalVariance(bool step_certified, bool drift_break)
 {
     return !step_certified && !drift_break;
@@ -3078,23 +3093,27 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // the training data before another oracle call.
                 const Eigen::VectorXd proposal_positions =
                     band_objective.positions();
-                double max_cumulative_drift = 0.0;
-                int max_drift_image = -1;
-                for (int i = 1; i < path.numImages() - 1; ++i) {
-                    EigenMatrix R_anchor(1,
-                        outer_start_image_positions[i].size());
-                    R_anchor.row(0) =
-                        outer_start_image_positions[i].transpose();
-                    drift_metric.setTrainingData(R_anchor);
-                    const double d_i =
-                        drift_metric.distanceToTraining(
-                            path.image(i).positions);
-                    if (std::isfinite(d_i) &&
-                        d_i > max_cumulative_drift) {
-                        max_cumulative_drift = d_i;
-                        max_drift_image = i;
+                auto currentCumulativeDrift = [&]() {
+                    double max_drift = 0.0;
+                    int max_image = -1;
+                    for (int i = 1; i < path.numImages() - 1; ++i) {
+                        EigenMatrix R_anchor(
+                            1, outer_start_image_positions[i].size());
+                        R_anchor.row(0) =
+                            outer_start_image_positions[i].transpose();
+                        drift_metric.setTrainingData(R_anchor);
+                        const double d_i =
+                            drift_metric.distanceToTraining(
+                                path.image(i).positions);
+                        if (std::isfinite(d_i) && d_i > max_drift) {
+                            max_drift = d_i;
+                            max_image = i;
+                        }
                     }
-                }
+                    return std::pair<double, int>{max_drift, max_image};
+                };
+                auto [max_cumulative_drift, max_drift_image] =
+                    currentCumulativeDrift();
                 const bool drift_break =
                     !config.eon_inner_mode &&
                     trust_threshold > 0.0 &&
@@ -3152,21 +3171,50 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                          &rejected_certification_positions,
                          projectProposalToOuterTrust));
                 if (!certified) {
-                    // drift_break: oracle the high-drift chain image
-                    // directly (the bisected certifier output is only
-                    // relevant when the per-step certifier rejected).
+                    Eigen::VectorXd drift_boundary_positions;
+                    int drift_boundary_image = max_drift_image;
+                    if (drift_break) {
+                        auto within_outer_trust = [&]() {
+                            const auto [drift, image] =
+                                currentCumulativeDrift();
+                            (void)image;
+                            return trust_threshold > 0.0 &&
+                                   std::isfinite(drift) &&
+                                   drift <= trust_threshold;
+                        };
+                        if (detail::moveRejectedProposalToTrustBoundary(
+                                band_objective, accepted_positions,
+                                within_outer_trust,
+                                /*max_bisections=*/12,
+                                &drift_boundary_positions) &&
+                            drift_boundary_positions.size() ==
+                                proposal_positions.size()) {
+                            const auto [boundary_drift, boundary_image] =
+                                currentCumulativeDrift();
+                            (void)boundary_drift;
+                            if (boundary_image > 0) {
+                                drift_boundary_image = boundary_image;
+                            }
+                        }
+                    }
+                    const bool use_drift_boundary_positions =
+                        drift_break &&
+                        drift_boundary_positions.size() ==
+                            proposal_positions.size();
                     const bool use_rejected_certification_positions =
                         !drift_break &&
                         rejected_certification_positions.size() ==
                             proposal_positions.size();
                     const Eigen::VectorXd acquisition_positions =
-                        use_rejected_certification_positions
+                        use_drift_boundary_positions
+                            ? drift_boundary_positions
+                        : use_rejected_certification_positions
                             ? rejected_certification_positions
                             : proposal_positions;
                     std::vector<double> acquisition_per_image_var(
                         path.numImages(), 0.0);
                     int acquisition_var_idx =
-                        drift_break ? max_drift_image : -1;
+                        drift_break ? drift_boundary_image : -1;
                     if (detail::shouldProbeRejectedProposalVariance(
                             certified, drift_break)) {
                         band_objective.setPositions(acquisition_positions);
