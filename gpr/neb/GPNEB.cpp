@@ -1777,6 +1777,12 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
     }
 
     const Eigen::VectorXd proposed = -z;
+    if (objective.maxMotion(proposed) >= max_move &&
+        options_.distance_reset) {
+        clearHistory();
+        return objective.limitMotion(H0 * force, max_move);
+    }
+
     const double proposed_norm = proposed.norm();
     const double force_norm = force.norm();
     if (proposed_norm > 0.0 && force_norm > 0.0 &&
@@ -1791,11 +1797,6 @@ Eigen::VectorXd GlobalLBFGSOptimizer::getStep(
         }
     }
 
-    // Trust-region L-BFGS projects an otherwise valid quasi-Newton
-    // proposal to the radius. The accepted displacement becomes the
-    // stored s vector, so retained curvature pairs remain valid model
-    // information; angle_reset above handles directions that oppose the
-    // current force.
     return objective.limitMotion(proposed, max_move);
 }
 
