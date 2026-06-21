@@ -116,32 +116,6 @@ InverseDistanceSystem makeInverseDistanceSystem(
     return system;
 }
 
-Eigen::VectorXd solveActiveLeastSquares(const Eigen::MatrixXd& J,
-                                        const Eigen::VectorXd& rhs)
-{
-    if (J.rows() != rhs.size()) {
-        throw std::invalid_argument(
-            "NEBPath inverse-distance least-squares size mismatch");
-    }
-    Eigen::JacobiSVD<Eigen::MatrixXd> svd(
-        J, Eigen::ComputeThinU | Eigen::ComputeThinV);
-    const Eigen::VectorXd singular = svd.singularValues();
-    if (singular.size() == 0) return Eigen::VectorXd::Zero(J.cols());
-    const double sigma_max = singular.cwiseAbs().maxCoeff();
-    if (!(sigma_max > 0.0) || !std::isfinite(sigma_max)) {
-        return Eigen::VectorXd::Zero(J.cols());
-    }
-    const double sv_cutoff =
-        std::numeric_limits<double>::epsilon() *
-        static_cast<double>(std::max(J.rows(), J.cols())) * sigma_max;
-    Eigen::VectorXd scaled = svd.matrixU().transpose() * rhs;
-    for (Eigen::Index i = 0; i < singular.size(); ++i) {
-        scaled(i) = (singular(i) > sv_cutoff) ? scaled(i) / singular(i)
-                                              : 0.0;
-    }
-    return svd.matrixV() * scaled;
-}
-
 Eigen::VectorXd solveInverseDistanceTarget(
     const InverseDistanceSystem& system, const Eigen::VectorXd& start,
     const Eigen::VectorXd& target)
@@ -164,8 +138,21 @@ Eigen::VectorXd solveInverseDistanceTarget(
         const Eigen::VectorXd residual = target - q;
         if (residual.norm() <= residual_tol) return x;
         const Eigen::MatrixXd J = system.jacobianActive(x);
-        const Eigen::VectorXd delta_active =
-            solveActiveLeastSquares(J, residual);
+        Eigen::JacobiSVD<Eigen::MatrixXd> svd(
+            J, Eigen::ComputeThinU | Eigen::ComputeThinV);
+        const Eigen::VectorXd singular = svd.singularValues();
+        if (singular.size() == 0) break;
+        const double sigma_max = singular.cwiseAbs().maxCoeff();
+        if (!(sigma_max > 0.0) || !std::isfinite(sigma_max)) break;
+        const double sv_cutoff =
+            std::numeric_limits<double>::epsilon() *
+            static_cast<double>(std::max(J.rows(), J.cols())) * sigma_max;
+        Eigen::VectorXd scaled = svd.matrixU().transpose() * residual;
+        for (Eigen::Index i = 0; i < singular.size(); ++i) {
+            scaled(i) = (singular(i) > sv_cutoff) ? scaled(i) / singular(i)
+                                                  : 0.0;
+        }
+        const Eigen::VectorXd delta_active = svd.matrixV() * scaled;
         if (delta_active.size() !=
                 static_cast<Eigen::Index>(system.active_columns.size()) ||
             !delta_active.allFinite() || delta_active.norm() == 0.0) {
@@ -933,45 +920,6 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicStep(
     const Eigen::VectorXd target =
         system.values(positions) + system.jacobianActive(positions) * active_step;
     return solveInverseDistanceTarget(system, start, target);
-}
-
-Eigen::VectorXd NEBPath::inverseDistanceGeodesicLogStep(
-    int n_atoms, const std::vector<char>& moving_atoms,
-    const Eigen::VectorXd& left, const Eigen::VectorXd& right)
-{
-    if (left.size() != right.size()) {
-        throw std::invalid_argument(
-            "NEBPath inverse-distance geodesic log size mismatch");
-    }
-    if (!left.allFinite() || !right.allFinite()) {
-        throw std::invalid_argument(
-            "NEBPath inverse-distance geodesic log received invalid coordinates");
-    }
-    const auto system =
-        makeInverseDistanceSystem(n_atoms, left.size(), moving_atoms);
-    Eigen::VectorXd right_active = left;
-    Eigen::VectorXd active_delta(
-        static_cast<Eigen::Index>(system.active_columns.size()));
-    for (Eigen::Index col = 0; col < active_delta.size(); ++col) {
-        const Eigen::Index full_col =
-            system.active_columns[static_cast<std::size_t>(col)];
-        right_active(full_col) = right(full_col);
-        active_delta(col) = right_active(full_col) - left(full_col);
-    }
-
-    const Eigen::MatrixXd J = system.jacobianActive(left);
-    const Eigen::VectorXd internal_delta =
-        system.values(right_active) - system.values(left);
-    const Eigen::VectorXd range_correction =
-        solveActiveLeastSquares(J, internal_delta - J * active_delta);
-    Eigen::VectorXd step = Eigen::VectorXd::Zero(left.size());
-    const Eigen::VectorXd active_step = active_delta + range_correction;
-    for (Eigen::Index col = 0; col < active_step.size(); ++col) {
-        const Eigen::Index full_col =
-            system.active_columns[static_cast<std::size_t>(col)];
-        step(full_col) = active_step(col);
-    }
-    return step;
 }
 
 Eigen::VectorXd NEBPath::inverseDistanceGeodesicInterpolate(
