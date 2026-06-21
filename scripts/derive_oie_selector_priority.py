@@ -21,11 +21,17 @@ def main() -> None:
     rejected, current, frozen, variance = sp.symbols(
         "rejected current frozen variance", boolean=True
     )
+    ci_only, refiner, current_missing = sp.symbols(
+        "ci_only refiner current_missing", boolean=True
+    )
 
     select_rejected = rejected
     select_current = ~rejected & current
     select_frozen = ~rejected & ~current & frozen
     select_variance = ~rejected & ~current & ~frozen & variance
+    append_current_secondary = (
+        rejected & current & ci_only & ~refiner & current_missing
+    )
 
     require_true(
         "rejected_proposal_dominates_current_chain_priority",
@@ -52,6 +58,24 @@ def main() -> None:
             | (select_current & select_frozen)
             | (select_current & select_variance)
             | (select_frozen & select_variance)
+        ),
+    )
+    require_true(
+        "ci_only_secondary_keeps_rejected_primary",
+        sp.Implies(append_current_secondary, select_rejected),
+    )
+    require_true(
+        "ci_only_secondary_requires_missing_current_data",
+        sp.Implies(
+            rejected & current & ci_only & ~refiner & ~current_missing,
+            ~append_current_secondary,
+        ),
+    )
+    require_true(
+        "ci_only_secondary_disabled_with_saddle_refiner",
+        sp.Implies(
+            rejected & current & ci_only & refiner & current_missing,
+            ~append_current_secondary,
         ),
     )
 
