@@ -564,20 +564,10 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
         const Eigen::VectorXd residual = residualToTarget(target, values(x));
         if (residual.norm() <= residual_tol) return x;
         const Eigen::MatrixXd J = activeJacobian(x);
-        Eigen::JacobiSVD<Eigen::MatrixXd> svd(
-            J, Eigen::ComputeThinU | Eigen::ComputeThinV);
-        const Eigen::VectorXd singular = svd.singularValues();
-        if (singular.size() == 0) break;
-        const double sigma_max = singular.cwiseAbs().maxCoeff();
-        if (!(sigma_max > 0.0) || !std::isfinite(sigma_max)) break;
-        const double cutoff =
-            std::numeric_limits<double>::epsilon() *
-            static_cast<double>(std::max(J.rows(), J.cols())) * sigma_max;
-        Eigen::VectorXd scaled = svd.matrixU().transpose() * residual;
-        for (Eigen::Index i = 0; i < singular.size(); ++i) {
-            scaled(i) = (singular(i) > cutoff) ? scaled(i) / singular(i) : 0.0;
-        }
-        const Eigen::VectorXd delta_active = svd.matrixV() * scaled;
+        if (J.rows() == 0 || J.cols() == 0) break;
+        Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(J);
+        if (cod.rank() == 0) break;
+        const Eigen::VectorXd delta_active = cod.solve(residual);
         if (delta_active.size() !=
                 static_cast<Eigen::Index>(active_columns_.size()) ||
             !delta_active.allFinite() || delta_active.norm() == 0.0) {
