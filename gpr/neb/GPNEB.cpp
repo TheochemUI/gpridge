@@ -1569,7 +1569,42 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
     } catch (const std::invalid_argument&) {
         return positions + step;
     }
-    return trial.allFinite() ? trial : positions + step;
+    if (!trial.allFinite() || step.squaredNorm() == 0.0) {
+        return trial.allFinite() ? trial : positions + step;
+    }
+
+    const int n_images = path_.numImages();
+    const int n_interior = n_images - 2;
+    const Eigen::Index expected_size =
+        static_cast<Eigen::Index>(n_interior) * per;
+    if (n_interior <= 0 || trial.size() != expected_size ||
+        path_.image(0).positions.size() != per ||
+        path_.image(n_images - 1).positions.size() != per) {
+        return trial;
+    }
+    try {
+        EigenMatrix trial_band(n_images, per);
+        trial_band.row(0) = path_.image(0).positions.transpose();
+        for (int i = 1; i < n_images - 1; ++i) {
+            trial_band.row(i) =
+                trial.segment(static_cast<Eigen::Index>(i - 1) * per, per)
+                    .transpose();
+        }
+        trial_band.row(n_images - 1) =
+            path_.image(n_images - 1).positions.transpose();
+
+        NEBPath projected(trial_band, 0.1);
+        (void)projected.reparametrizeByInverseDistanceGeodesicArcLength(
+            geodesic_.n_atoms, geodesic_.moving_atoms);
+        Eigen::VectorXd redistributed(trial.size());
+        for (int i = 1; i < n_images - 1; ++i) {
+            redistributed.segment(static_cast<Eigen::Index>(i - 1) * per, per) =
+                projected.image(i).positions;
+        }
+        return redistributed.allFinite() ? redistributed : trial;
+    } catch (const std::invalid_argument&) {
+        return trial;
+    }
 }
 
 GlobalLBFGSOptimizer::GlobalLBFGSOptimizer(GlobalLBFGSOptions options)
