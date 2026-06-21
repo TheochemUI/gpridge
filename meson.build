@@ -732,6 +732,7 @@ if get_option('do_install')
         'gpr/prior': [
             'PriorBase.h', 'PriorGaussian.h', 'PriorLogNormal.h',
             'PriorLogUnif.h', 'PriorSqrtt.h', 'PriorT.h', 'PriorUnif.h',
+            'ZBLPriorMean.h',
         ],
         'managers/io': [
             'ErrorManager.h', 'FileManager.h', 'FileManager.inl', 'LogManager.h',

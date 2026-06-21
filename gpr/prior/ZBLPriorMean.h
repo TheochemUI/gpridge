@@ -1,0 +1,203 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// ZBL screened-Coulomb prior mean for residual Gaussian-process targets.
+// The constants are the standard universal screening coefficients used by
+// Ziegler, Biersack and Littmark. For a recent comparison of repulsive
+// interatomic potentials, see Nordlund, Lehtola and Hobler,
+// DOI 10.1103/physreva.111.032818.
+
+#ifndef GPR_PRIOR_ZBL_PRIOR_MEAN_H_
+#define GPR_PRIOR_ZBL_PRIOR_MEAN_H_
+
+#include <Eigen/Core>
+
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <vector>
+
+#include "../../structures/Structures.h"
+
+namespace gpr {
+namespace priors {
+
+struct ZBLPriorMeanEvaluation {
+    double energy = 0.0;
+    Eigen::RowVectorXd gradient;
+};
+
+class ZBLPriorMean {
+public:
+    explicit ZBLPriorMean(const AtomsConfiguration& atoms_config)
+    {
+        atomic_numbers_.reserve(static_cast<std::size_t>(
+            std::max<Eigen::Index>(0, atoms_config.atomicNrs.size())));
+        for (Eigen::Index i = 0; i < atoms_config.atomicNrs.size(); ++i)
+            atomic_numbers_.push_back(static_cast<int>(atoms_config.atomicNrs(i)));
+        active_ = hasActivePair();
+    }
+
+    [[nodiscard]] bool active() const noexcept { return active_; }
+
+    template <typename Derived>
+    [[nodiscard]] ZBLPriorMeanEvaluation evaluate(
+        const Eigen::MatrixBase<Derived>& positions) const
+    {
+        ZBLPriorMeanEvaluation out;
+        out.gradient = Eigen::RowVectorXd::Zero(positions.size());
+        if (!dimensionMatches(positions.size())) return out;
+        visitPairs(
+            positions,
+            [&](double pair_energy) { out.energy += pair_energy; },
+            [&](Eigen::Index component, double value) {
+                out.gradient(component) += value;
+            });
+        return out;
+    }
+
+    void subtractFromTargets(const Coord& positions, Eigen::Index energy_count,
+                             Eigen::VectorXd& targets) const
+    {
+        if (!active_ || positions.rows() != energy_count ||
+            !dimensionMatches(positions.cols())) {
+            return;
+        }
+        const Eigen::Index required =
+            energy_count + positions.rows() * positions.cols();
+        if (targets.size() < required) return;
+
+        for (Eigen::Index row = 0; row < positions.rows(); ++row) {
+            visitPairs(
+                positions.row(row),
+                [&](double pair_energy) { targets(row) -= pair_energy; },
+                [&](Eigen::Index component, double value) {
+                    const Eigen::Index target_index =
+                        energy_count + row + component * positions.rows();
+                    targets(target_index) -= value;
+                });
+        }
+    }
+
+    void addToObservation(Observation& observation) const
+    {
+        if (!active_ || observation.E.rows() != observation.R.rows() ||
+            observation.G.rows() != observation.R.rows() ||
+            observation.G.cols() != observation.R.cols() ||
+            observation.E.cols() < 1 ||
+            !dimensionMatches(observation.R.cols())) {
+            return;
+        }
+
+        for (Eigen::Index row = 0; row < observation.R.rows(); ++row) {
+            visitPairs(
+                observation.R.row(row),
+                [&](double pair_energy) {
+                    observation.E(row, 0) += pair_energy;
+                },
+                [&](Eigen::Index component, double value) {
+                    observation.G(row, component) += value;
+                });
+        }
+    }
+
+private:
+    static constexpr double kCoulombEvAngstrom = 14.3996454784255;
+    static constexpr double kBohrAngstrom = 0.529177210903;
+    static constexpr double kScreeningLengthPrefactor = 0.88534;
+    static constexpr double kZExponent = 0.23;
+    static constexpr std::array<double, 4> kScreeningWeights = {
+        0.1818, 0.5099, 0.2802, 0.02817};
+    static constexpr std::array<double, 4> kScreeningExponents = {
+        3.2, 0.9423, 0.4029, 0.2016};
+
+    [[nodiscard]] bool hasActivePair() const noexcept
+    {
+        for (std::size_t i = 0; i < atomic_numbers_.size(); ++i) {
+            if (atomic_numbers_[i] <= 0) continue;
+            for (std::size_t j = i + 1; j < atomic_numbers_.size(); ++j) {
+                if (atomic_numbers_[j] > 0) return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] bool dimensionMatches(Eigen::Index size) const noexcept
+    {
+        return active_ &&
+               size == 3 * static_cast<Eigen::Index>(atomic_numbers_.size());
+    }
+
+    [[nodiscard]] static double screeningLength(int Zi, int Zj) noexcept
+    {
+        return kScreeningLengthPrefactor * kBohrAngstrom /
+               (std::pow(static_cast<double>(Zi), kZExponent) +
+                std::pow(static_cast<double>(Zj), kZExponent));
+    }
+
+    template <typename Positions, typename EnergyConsumer,
+              typename GradientConsumer>
+    void visitPairs(const Positions& positions, EnergyConsumer&& energy_consumer,
+                    GradientConsumer&& gradient_consumer) const
+    {
+        const std::size_t n_atoms = atomic_numbers_.size();
+        for (std::size_t i = 0; i < n_atoms; ++i) {
+            const int Zi = atomic_numbers_[i];
+            if (Zi <= 0) continue;
+            for (std::size_t j = i + 1; j < n_atoms; ++j) {
+                const int Zj = atomic_numbers_[j];
+                if (Zj <= 0) continue;
+
+                const Eigen::Index ix = static_cast<Eigen::Index>(3 * i);
+                const Eigen::Index jx = static_cast<Eigen::Index>(3 * j);
+                const double dx = positions(ix) - positions(jx);
+                const double dy = positions(ix + 1) - positions(jx + 1);
+                const double dz = positions(ix + 2) - positions(jx + 2);
+                const double r2 = dx * dx + dy * dy + dz * dz;
+                if (!(r2 > 0.0)) {
+                    energy_consumer(std::numeric_limits<double>::infinity());
+                    continue;
+                }
+                const double r = std::sqrt(r2);
+                const double a = screeningLength(Zi, Zj);
+                const double x = r / a;
+                double phi = 0.0;
+                double dphi_dx = 0.0;
+                for (std::size_t k = 0; k < kScreeningWeights.size(); ++k) {
+                    const double term =
+                        kScreeningWeights[k] *
+                        std::exp(-kScreeningExponents[k] * x);
+                    phi += term;
+                    dphi_dx -= kScreeningExponents[k] * term;
+                }
+                const double prefactor =
+                    kCoulombEvAngstrom * static_cast<double>(Zi) *
+                    static_cast<double>(Zj);
+                energy_consumer(prefactor * phi / r);
+
+                const double dV_dr =
+                    prefactor * (dphi_dx / (a * r) - phi / (r * r));
+                const double scale = dV_dr / r;
+                const double gx = scale * dx;
+                const double gy = scale * dy;
+                const double gz = scale * dz;
+                gradient_consumer(ix, gx);
+                gradient_consumer(ix + 1, gy);
+                gradient_consumer(ix + 2, gz);
+                gradient_consumer(jx, -gx);
+                gradient_consumer(jx + 1, -gy);
+                gradient_consumer(jx + 2, -gz);
+            }
+        }
+    }
+
+    std::vector<int> atomic_numbers_;
+    bool active_ = false;
+};
+
+}  // namespace priors
+}  // namespace gpr
+
+#endif  // GPR_PRIOR_ZBL_PRIOR_MEAN_H_
