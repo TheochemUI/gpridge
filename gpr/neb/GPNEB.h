@@ -577,6 +577,10 @@ void refreshOieClimbingImageMarker(
                                                 double oracle_force,
                                                 bool ci_active);
 
+[[nodiscard]] double oieActivationOracleForce(
+    bool oracle_updates_current_path, double oracle_target_force,
+    bool current_ci_oracle_updates_path, double current_ci_oracle_force);
+
 [[nodiscard]] bool posteriorVarianceExceedsTolerance(double max_variance,
                                                      double threshold);
 
