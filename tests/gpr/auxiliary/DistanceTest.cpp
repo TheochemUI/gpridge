@@ -1025,5 +1025,61 @@ TEST(SpaceFillingTest, HilbertPermutationSingleAtom)
     EXPECT_EQ(perm[0], 0u);
 }
 
+TEST_F(DistanceTest, EmdLocalNormEquivalenceAndHomogeneity)
+{
+    // p0fy: dist_emd returns max_t (1/n_t) OptAssign_t with a Euclidean ground
+    // distance. In the identity-assignment regime (steps below the swap radius)
+    // a single atom type gives EMD = (1/n) sum_i ||s_i||, which is locally
+    // norm-equivalent to the Cartesian step ||s|| with c1 = 1/n, c2 = 1/sqrt(n).
+    // Symbolic proof: scripts/derive_emd_trust_norm_equivalence.py.
+    const int n = 4;
+    const double base[4][3] = {
+        {0.0, 0.0, 0.0}, {3.0, 0.0, 0.0}, {0.0, 3.0, 0.0}, {0.0, 0.0, 3.0}};
+    const double sd[4][3] = {{0.05, -0.03, 0.02},
+                             {-0.04, 0.06, 0.01},
+                             {0.02, 0.05, -0.03},
+                             {-0.01, 0.02, 0.07}};
+    ::gpr::Coord x1, x2, x2b;
+    x1.resize(1, 3 * n);
+    x2.resize(1, 3 * n);
+    x2b.resize(1, 3 * n);
+    double snorm2 = 0.0;
+    double sum_atom_norm = 0.0;
+    for (int i = 0; i < n; ++i) {
+        ::gpr::coord::set(x1, 0, i, {base[i][0], base[i][1], base[i][2]});
+        ::gpr::coord::set(x2, 0, i,
+                          {base[i][0] + sd[i][0], base[i][1] + sd[i][1],
+                           base[i][2] + sd[i][2]});
+        ::gpr::coord::set(x2b, 0, i,
+                          {base[i][0] + 2.0 * sd[i][0], base[i][1] + 2.0 * sd[i][1],
+                           base[i][2] + 2.0 * sd[i][2]});
+        const double a2 = sd[i][0] * sd[i][0] + sd[i][1] * sd[i][1] +
+                          sd[i][2] * sd[i][2];
+        snorm2 += a2;
+        sum_atom_norm += std::sqrt(a2);
+    }
+    const double snorm = std::sqrt(snorm2);
+
+    ::gpr::AtomsConfiguration conf;
+    conf.atoms_mov.type.resize(1, n);
+    for (int i = 0; i < n; ++i) conf.atoms_mov.type(0, i) = 0;  // single type
+
+    ::gpr::FieldMatrixd d_self, d1, d1r, d2;
+    distance.dist_emd(x1, x1, conf, d_self);
+    distance.dist_emd(x1, x2, conf, d1);
+    distance.dist_emd(x2, x1, conf, d1r);
+    distance.dist_emd(x1, x2b, conf, d2);
+    const double emd = d1(0, 0);
+
+    EXPECT_NEAR(d_self(0, 0), 0.0, 1e-12);          // identity of indiscernibles
+    EXPECT_NEAR(emd, d1r(0, 0), 1e-12);             // symmetry
+    EXPECT_NEAR(emd, sum_atom_norm / n, 1e-9);      // identity-regime value
+    const double c1 = 1.0 / n;
+    const double c2 = 1.0 / std::sqrt(static_cast<double>(n));
+    EXPECT_GE(emd, c1 * snorm - 1e-9);              // lower norm-equivalence
+    EXPECT_LE(emd, c2 * snorm + 1e-9);              // upper norm-equivalence
+    EXPECT_NEAR(d2(0, 0), 2.0 * emd, 1e-9);         // positive homogeneity
+}
+
 } /* namespace tests */
 } /* namespace gpr */
