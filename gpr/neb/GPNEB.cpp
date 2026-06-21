@@ -808,6 +808,26 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
     return true;
 }
 
+bool shouldApplyOieTrueForceBbCorrection(
+    bool ci_active, bool current_ci_oracle_updates_path, int current_ci_idx,
+    int previous_ci_idx, double current_ci_force, double previous_ci_force,
+    bool true_saddle_energy_certificate)
+{
+    if (!ci_active || !current_ci_oracle_updates_path) return false;
+    if (!true_saddle_energy_certificate) return false;
+    if (current_ci_idx <= 0 || previous_ci_idx <= 0 ||
+        current_ci_idx != previous_ci_idx) {
+        return false;
+    }
+    if (!(std::isfinite(current_ci_force) && current_ci_force >= 0.0 &&
+          std::isfinite(previous_ci_force) && previous_ci_force >= 0.0)) {
+        return false;
+    }
+    return current_ci_force >
+           std::nextafter(previous_ci_force,
+                          std::numeric_limits<double>::infinity());
+}
+
 double oieGpInnerTolerance(const GPNEBConfig& config,
                            double smallest_oracle_force, bool ci_active)
 {
@@ -2554,6 +2574,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::numeric_limits<double>::infinity();
         std::optional<Eigen::VectorXd> previous_ci_oracle_position;
         std::optional<Eigen::VectorXd> previous_ci_oracle_force;
+        std::optional<int> previous_ci_oracle_index;
 
         // Canonical OIE control (Koistinen 2017 J.Chem.Phys.147.152720 /
         // Koistinen 2019 JCTC 10.1021/acs.jctc.9b00692 atomic_GP_NEB_OIE.m;
@@ -3986,6 +4007,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // a true-PES quantity.
             const bool ci_true_saddle_energy_ok =
                 detail::hasTruePesSaddleEnergyCertificate(path, conv_ci_idx);
+            const bool same_previous_ci_oracle =
+                previous_ci_oracle_index &&
+                *previous_ci_oracle_index == conv_ci_idx;
+            const double previous_ci_oracle_force_norm =
+                previous_ci_oracle_force
+                    ? previous_ci_oracle_force->norm()
+                    : std::numeric_limits<double>::infinity();
+            const bool ci_true_force_worsened =
+                detail::shouldApplyOieTrueForceBbCorrection(
+                    ci_active, current_ci_oracle_updates_path, conv_ci_idx,
+                    previous_ci_oracle_index.value_or(-1),
+                    current_ci_oracle_force, previous_ci_oracle_force_norm,
+                    ci_true_saddle_energy_ok);
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
@@ -4060,9 +4094,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_true_force_eval, config.conv_tol, ci_force_confident);
             }
             if (!result.converged && !config.outer_iter_hook &&
-                ci_gp_min_trap && current_ci_oracle_updates_path &&
+                (ci_gp_min_trap || ci_true_force_worsened) &&
+                current_ci_oracle_updates_path &&
                 previous_ci_oracle_position &&
                 previous_ci_oracle_force &&
+                same_previous_ci_oracle &&
                 conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1) {
                 if (detail::applyOieBbForceCorrection(
                         path, conv_ci_idx, *previous_ci_oracle_position,
@@ -4082,6 +4118,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 current_ci_oracle_force_vector.size() > 0) {
                 previous_ci_oracle_position = current_ci_oracle_position;
                 previous_ci_oracle_force = current_ci_oracle_force_vector;
+                previous_ci_oracle_index = conv_ci_idx;
             }
             // Per-outer-iter hook: the OCI-NEB MMF dimer burst. The
             // burst target is the current climbing image, which the
@@ -4138,6 +4175,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (!result.converged && !hook_converged && ci_gp_min_trap &&
                     previous_ci_oracle_position &&
                     previous_ci_oracle_force &&
+                    same_previous_ci_oracle &&
                     detail::hasTruePesSaddleEnergyCertificate(path,
                                                               hook_ci_idx)) {
                     if (detail::applyOieBbForceCorrection(
