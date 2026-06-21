@@ -1580,13 +1580,22 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
     Eigen::VectorXd trial(positions.size());
     try {
         for (Eigen::Index offset = 0; offset < positions.size(); offset += per) {
-            trial.segment(offset, per) =
-                NEBPath::inverseDistanceGeodesicStep(
-                    geodesic_.n_atoms, geodesic_.moving_atoms,
-                    positions.segment(offset, per),
-                    step.segment(offset, per));
+            if (geodesic_.internal_coordinates) {
+                trial.segment(offset, per) =
+                    geodesic_.internal_coordinates->retractLinearized(
+                        positions.segment(offset, per),
+                        step.segment(offset, per));
+            } else {
+                trial.segment(offset, per) =
+                    NEBPath::inverseDistanceGeodesicStep(
+                        geodesic_.n_atoms, geodesic_.moving_atoms,
+                        positions.segment(offset, per),
+                        step.segment(offset, per));
+            }
         }
     } catch (const std::invalid_argument&) {
+        return positions + step;
+    } catch (const std::runtime_error&) {
         return positions + step;
     }
     return trial.allFinite() ? trial : positions + step;
@@ -2877,11 +2886,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                 variance);
                         }, force_global_only);
             };
+            detail::NEBBandObjectiveGeodesicOptions geodesic_options;
+            geodesic_options.enabled = config.sidpp_geodesic;
+            geodesic_options.n_atoms = config.n_atoms;
+            geodesic_options.moving_atoms = config.moving_atoms;
             detail::NEBBandObjective band_objective(
-                path, refreshAllGpPath,
-                detail::NEBBandObjectiveGeodesicOptions{
-                    config.sidpp_geodesic, config.n_atoms,
-                    config.moving_atoms});
+                path, refreshAllGpPath, std::move(geodesic_options));
             detail::ProposalAcquisitionTarget rejected_proposal_acquisition;
             const double inner_variance_tolerance =
                 effective_inner_conv_tol * effective_inner_conv_tol;
