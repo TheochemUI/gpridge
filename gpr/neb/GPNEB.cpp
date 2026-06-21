@@ -360,6 +360,30 @@ std::vector<int> selectOciHandoffStencilOracleTargets(
     return targets;
 }
 
+bool shouldAppendCiOnlyCertificateOracle(
+    bool ci_active, bool convergence_uses_ci_only, bool has_saddle_refiner,
+    bool primary_from_rejected_proposal, int current_chain_priority_idx,
+    int n_images, const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current)
+{
+    if (!(ci_active && convergence_uses_ci_only)) return false;
+    if (has_saddle_refiner) return false;
+    if (!primary_from_rejected_proposal) return false;
+    if (current_chain_priority_idx <= 0 ||
+        current_chain_priority_idx >= n_images - 1) {
+        return false;
+    }
+    const bool evaluated =
+        current_chain_priority_idx <
+            static_cast<int>(image_evaluated.size()) &&
+        image_evaluated[current_chain_priority_idx] != 0;
+    const bool observed =
+        current_chain_priority_idx <
+            static_cast<int>(image_observed_current.size()) &&
+        image_observed_current[current_chain_priority_idx] != 0;
+    return !(evaluated || observed);
+}
+
 bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
                                     int accepted_inner_steps,
                                     double relaxed_gp_force)
@@ -3702,6 +3726,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (oracle_performed) {
                 appendOracleTarget(worst_idx, oracle_consensus.positions,
                                    oracle_uses_rejected_proposal);
+            }
+            if (detail::shouldAppendCiOnlyCertificateOracle(
+                    ci_active, config.climbing_image_converged_only,
+                    config.outer_iter_hook != nullptr,
+                    oracle_uses_rejected_proposal,
+                    current_chain_priority_idx, path.numImages(),
+                    image_evaluated, image_observed_current)) {
+                appendOracleTarget(current_chain_priority_idx,
+                                   path.image(current_chain_priority_idx)
+                                       .positions,
+                                   /*rejected_position=*/false);
             }
             if (detail::shouldExpandOciHandoffStencil(
                     ci_active, saddle_handoff_needs_ci_oracle,
