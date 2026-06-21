@@ -192,6 +192,7 @@ gpr_optim_sources = files(
     'gpr/auxiliary/Distance.cpp',
     'gpr/auxiliary/Gradient.cpp',
     'gpr/auxiliary/InverseDistanceDescriptor.cpp',
+    'gpr/auxiliary/InternalCoordinates.cpp',
     'gpr/auxiliary/ProblemSetUp.cpp',
     'gpr/covariance_functions/ConstantCF.cpp',
     'gpr/covariance_functions/SexpatCF.cpp',
