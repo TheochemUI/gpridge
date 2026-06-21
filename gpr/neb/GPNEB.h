@@ -610,13 +610,6 @@ refreshOieClimbingImageMarkerAndResetHistory(
 
 [[nodiscard]] double sanitizePosteriorVariance(double variance);
 
-[[nodiscard]] bool posteriorVarianceWithinNoiseFloor(double variance,
-                                                     double noise_variance);
-
-[[nodiscard]] bool chainPosteriorVarianceWithinNoiseFloor(
-    const std::vector<double>& posterior_energy_variance, int n_images,
-    double noise_variance);
-
 [[nodiscard]] double oieTerminalSweepReferenceForce(
     double pre_oracle_relaxed_force, double post_oracle_force,
     bool has_true_force_eval);
