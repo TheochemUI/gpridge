@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "InternalCoordinates.h"
+
+#include <unsupported/Eigen/AutoDiff>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <set>
+#include <stdexcept>
+
+namespace gpr {
+namespace geometry {
+
+namespace {
+
+constexpr double kPi = 3.141592653589793238462643383279502884;
+
+void validateAtomIndex(int atom, int n_atoms)
+{
+    if (atom < 0 || atom >= n_atoms) {
+        throw std::invalid_argument("internal coordinate atom index is invalid");
+    }
+}
+
+template <typename Scalar>
+Eigen::Matrix<Scalar, 3, 1>
+atomPosition(const std::vector<Scalar>& x, int atom)
+{
+    Eigen::Matrix<Scalar, 3, 1> out;
+    out << x[3 * atom], x[3 * atom + 1], x[3 * atom + 2];
+    return out;
+}
+
+template <typename Scalar>
+Scalar primitiveValue(const PrimitiveInternal& primitive,
+                      const std::vector<Scalar>& x)
+{
+    if (primitive.kind == PrimitiveKind::Bond) {
+        const auto a = atomPosition(x, primitive.atoms[0]);
+        const auto b = atomPosition(x, primitive.atoms[1]);
+        return (b - a).norm();
+    }
+    if (primitive.kind == PrimitiveKind::Angle) {
+        const auto a = atomPosition(x, primitive.atoms[0]);
+        const auto b = atomPosition(x, primitive.atoms[1]);
+        const auto c = atomPosition(x, primitive.atoms[2]);
+        const auto u = a - b;
+        const auto v = c - b;
+        return acos(u.dot(v) / (u.norm() * v.norm()));
+    }
+
+    const auto a = atomPosition(x, primitive.atoms[0]);
+    const auto b = atomPosition(x, primitive.atoms[1]);
+    const auto c = atomPosition(x, primitive.atoms[2]);
+    const auto d = atomPosition(x, primitive.atoms[3]);
+    const auto dx1 = b - a;
+    const auto dx2 = c - b;
+    const auto dx3 = d - c;
+    const auto n1 = dx1.cross(dx2);
+    const auto n2 = dx2.cross(dx3);
+    const Scalar numer = dx2.dot(n1.cross(n2));
+    const Scalar denom = dx2.norm() * n1.dot(n2);
+    return atan2(numer, denom);
+}
+
+double wrapAngularResidual(double value)
+{
+    if (!std::isfinite(value)) return value;
+    return std::remainder(value, 2.0 * kPi);
+}
+
+std::pair<int, int> normalizedBond(int a, int b)
+{
+    if (a == b) {
+        throw std::invalid_argument("internal coordinate bond is self-referential");
+    }
+    return (a < b) ? std::make_pair(a, b) : std::make_pair(b, a);
+}
+
+}  // namespace
+
+PrimitiveInternal PrimitiveInternal::bond(int a, int b)
+{
+    PrimitiveInternal out;
+    out.kind = PrimitiveKind::Bond;
+    out.atoms = {a, b, -1, -1};
+    return out;
+}
+
+PrimitiveInternal PrimitiveInternal::angle(int a, int b, int c)
+{
+    PrimitiveInternal out;
+    out.kind = PrimitiveKind::Angle;
+    out.atoms = {a, b, c, -1};
+    return out;
+}
+
+PrimitiveInternal PrimitiveInternal::dihedral(int a, int b, int c, int d)
+{
+    PrimitiveInternal out;
+    out.kind = PrimitiveKind::Dihedral;
+    out.atoms = {a, b, c, d};
+    return out;
+}
+
+int PrimitiveInternal::arity() const
+{
+    switch (kind) {
+        case PrimitiveKind::Bond:
+            return 2;
+        case PrimitiveKind::Angle:
+            return 3;
+        case PrimitiveKind::Dihedral:
+            return 4;
+    }
+    return 0;
+}
+
+std::vector<PrimitiveInternal> primitiveTopologyFromBondGraph(
+    int n_atoms, const std::vector<std::pair<int, int>>& bonds)
+{
+    if (n_atoms < 0) {
+        throw std::invalid_argument("internal coordinate atom count is invalid");
+    }
+
+    std::set<std::pair<int, int>> unique_bonds;
+    for (const auto& bond: bonds) {
+        validateAtomIndex(bond.first, n_atoms);
+        validateAtomIndex(bond.second, n_atoms);
+        unique_bonds.insert(normalizedBond(bond.first, bond.second));
+    }
+
+    std::vector<std::vector<int>> neighbours(static_cast<std::size_t>(n_atoms));
+    std::vector<PrimitiveInternal> primitives;
+    primitives.reserve(unique_bonds.size());
+    for (const auto& bond: unique_bonds) {
+        primitives.push_back(PrimitiveInternal::bond(bond.first, bond.second));
+        neighbours[static_cast<std::size_t>(bond.first)].push_back(bond.second);
+        neighbours[static_cast<std::size_t>(bond.second)].push_back(bond.first);
+    }
+    for (auto& atoms: neighbours) std::sort(atoms.begin(), atoms.end());
+
+    for (int center = 0; center < n_atoms; ++center) {
+        const auto& atoms = neighbours[static_cast<std::size_t>(center)];
+        for (std::size_t i = 0; i < atoms.size(); ++i) {
+            for (std::size_t k = i + 1; k < atoms.size(); ++k) {
+                primitives.push_back(
+                    PrimitiveInternal::angle(atoms[i], center, atoms[k]));
+            }
+        }
+    }
+
+    std::set<std::array<int, 4>> unique_dihedrals;
+    for (const auto& bond: unique_bonds) {
+        const int b = bond.first;
+        const int c = bond.second;
+        for (const int a: neighbours[static_cast<std::size_t>(b)]) {
+            if (a == c) continue;
+            for (const int d: neighbours[static_cast<std::size_t>(c)]) {
+                if (d == b || d == a) continue;
+                std::array<int, 4> forward = {a, b, c, d};
+                std::array<int, 4> reverse = {d, c, b, a};
+                unique_dihedrals.insert(std::min(forward, reverse));
+            }
+        }
+    }
+    for (const auto& atoms: unique_dihedrals) {
+        primitives.push_back(PrimitiveInternal::dihedral(
+            atoms[0], atoms[1], atoms[2], atoms[3]));
+    }
+
+    return primitives;
+}
+
+int countBonds(const std::vector<PrimitiveInternal>& primitives)
+{
+    return static_cast<int>(std::count_if(
+        primitives.begin(), primitives.end(),
+        [](const PrimitiveInternal& p) { return p.kind == PrimitiveKind::Bond; }));
+}
+
+int countAngles(const std::vector<PrimitiveInternal>& primitives)
+{
+    return static_cast<int>(std::count_if(
+        primitives.begin(), primitives.end(), [](const PrimitiveInternal& p) {
+            return p.kind == PrimitiveKind::Angle;
+        }));
+}
+
+int countDihedrals(const std::vector<PrimitiveInternal>& primitives)
+{
+    return static_cast<int>(std::count_if(
+        primitives.begin(), primitives.end(), [](const PrimitiveInternal& p) {
+            return p.kind == PrimitiveKind::Dihedral;
+        }));
+}
+
+InternalCoordinateSet::InternalCoordinateSet(
+    int n_atoms, std::vector<char> moving_atoms,
+    std::vector<PrimitiveInternal> primitives)
+    : n_atoms_(n_atoms),
+      moving_atoms_(std::move(moving_atoms)),
+      primitives_(std::move(primitives))
+{
+    if (n_atoms_ < 0) {
+        throw std::invalid_argument("internal coordinate atom count is invalid");
+    }
+    if (!moving_atoms_.empty() &&
+        static_cast<int>(moving_atoms_.size()) != n_atoms_) {
+        throw std::invalid_argument(
+            "internal coordinate moving-atom mask size mismatch");
+    }
+    for (const auto& primitive: primitives_) {
+        for (int i = 0; i < primitive.arity(); ++i) {
+            validateAtomIndex(primitive.atoms[static_cast<std::size_t>(i)],
+                              n_atoms_);
+        }
+    }
+
+    active_columns_.reserve(static_cast<std::size_t>(3 * n_atoms_));
+    for (int atom = 0; atom < n_atoms_; ++atom) {
+        const bool moving =
+            moving_atoms_.empty() ||
+            moving_atoms_[static_cast<std::size_t>(atom)] != 0;
+        if (!moving) continue;
+        for (int dim = 0; dim < 3; ++dim) {
+            active_columns_.push_back(3 * atom + dim);
+        }
+    }
+}
+
+void InternalCoordinateSet::validatePositions(
+    const Eigen::VectorXd& positions) const
+{
+    if (positions.size() != static_cast<Eigen::Index>(3 * n_atoms_) ||
+        !positions.allFinite()) {
+        throw std::invalid_argument(
+            "internal coordinate positions have invalid shape or values");
+    }
+}
+
+Eigen::VectorXd
+InternalCoordinateSet::values(const Eigen::VectorXd& positions) const
+{
+    validatePositions(positions);
+    std::vector<double> x(static_cast<std::size_t>(positions.size()));
+    for (Eigen::Index i = 0; i < positions.size(); ++i) {
+        x[static_cast<std::size_t>(i)] = positions(i);
+    }
+    Eigen::VectorXd out(static_cast<Eigen::Index>(primitives_.size()));
+    for (Eigen::Index row = 0;
+         row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
+        out(row) = primitiveValue(
+            primitives_[static_cast<std::size_t>(row)], x);
+    }
+    return out;
+}
+
+Eigen::MatrixXd
+InternalCoordinateSet::jacobian(const Eigen::VectorXd& positions) const
+{
+    validatePositions(positions);
+    using AD = Eigen::AutoDiffScalar<Eigen::VectorXd>;
+    std::vector<AD> x(static_cast<std::size_t>(positions.size()));
+    for (Eigen::Index i = 0; i < positions.size(); ++i) {
+        x[static_cast<std::size_t>(i)].value() = positions(i);
+        x[static_cast<std::size_t>(i)].derivatives() =
+            Eigen::VectorXd::Unit(positions.size(), i);
+    }
+
+    Eigen::MatrixXd J(static_cast<Eigen::Index>(primitives_.size()),
+                      positions.size());
+    for (Eigen::Index row = 0;
+         row < static_cast<Eigen::Index>(primitives_.size()); ++row) {
+        const AD q = primitiveValue(primitives_[static_cast<std::size_t>(row)],
+                                    x);
+        if (q.derivatives().size() != positions.size()) {
+            throw std::runtime_error(
+                "internal coordinate derivative has invalid shape");
+        }
+        J.row(row) = q.derivatives().transpose();
+    }
+    return J;
+}
+
+Eigen::MatrixXd
+InternalCoordinateSet::activeJacobian(const Eigen::VectorXd& positions) const
+{
+    const Eigen::MatrixXd Jfull = jacobian(positions);
+    Eigen::MatrixXd J(Jfull.rows(),
+                      static_cast<Eigen::Index>(active_columns_.size()));
+    for (Eigen::Index col = 0;
+         col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
+        J.col(col) = Jfull.col(active_columns_[static_cast<std::size_t>(col)]);
+    }
+    return J;
+}
+
+Eigen::VectorXd
+InternalCoordinateSet::activeStep(const Eigen::VectorXd& full_step) const
+{
+    if (full_step.size() != static_cast<Eigen::Index>(3 * n_atoms_) ||
+        !full_step.allFinite()) {
+        throw std::invalid_argument(
+            "internal coordinate step has invalid shape or values");
+    }
+    Eigen::VectorXd step(static_cast<Eigen::Index>(active_columns_.size()));
+    for (Eigen::Index col = 0;
+         col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
+        step(col) = full_step(active_columns_[static_cast<std::size_t>(col)]);
+    }
+    return step;
+}
+
+Eigen::VectorXd InternalCoordinateSet::residualToTarget(
+    const Eigen::VectorXd& target, const Eigen::VectorXd& current) const
+{
+    if (target.size() != current.size() ||
+        target.size() != static_cast<Eigen::Index>(primitives_.size())) {
+        throw std::invalid_argument(
+            "internal coordinate target has invalid shape");
+    }
+    Eigen::VectorXd residual = target - current;
+    for (Eigen::Index row = 0; row < residual.size(); ++row) {
+        const auto kind = primitives_[static_cast<std::size_t>(row)].kind;
+        if (kind == PrimitiveKind::Angle || kind == PrimitiveKind::Dihedral) {
+            residual(row) = wrapAngularResidual(residual(row));
+        }
+    }
+    return residual;
+}
+
+Eigen::VectorXd InternalCoordinateSet::retractLinearized(
+    const Eigen::VectorXd& positions,
+    const Eigen::VectorXd& cartesian_step) const
+{
+    validatePositions(positions);
+    if (cartesian_step.size() != positions.size() ||
+        !cartesian_step.allFinite()) {
+        throw std::invalid_argument(
+            "internal coordinate retraction step has invalid shape or values");
+    }
+
+    const Eigen::VectorXd target =
+        values(positions) + activeJacobian(positions) * activeStep(cartesian_step);
+    Eigen::VectorXd x = positions;
+    for (Eigen::Index col = 0;
+         col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
+        const Eigen::Index full_col =
+            active_columns_[static_cast<std::size_t>(col)];
+        x(full_col) += cartesian_step(full_col);
+    }
+    Eigen::VectorXd best = x;
+    double best_residual = residualToTarget(target, values(x)).norm();
+    const double residual_tol =
+        std::numeric_limits<double>::epsilon() *
+        std::max(1.0, target.norm()) *
+        std::max<double>(
+            1.0, static_cast<double>(target.size() + active_columns_.size()));
+    if (best_residual <= residual_tol) return best;
+
+    const int max_steps =
+        std::max<int>(1, static_cast<int>(active_columns_.size()));
+    for (int iter = 0; iter < max_steps; ++iter) {
+        const Eigen::VectorXd residual = residualToTarget(target, values(x));
+        if (residual.norm() <= residual_tol) return x;
+        const Eigen::MatrixXd J = activeJacobian(x);
+        Eigen::JacobiSVD<Eigen::MatrixXd> svd(
+            J, Eigen::ComputeThinU | Eigen::ComputeThinV);
+        const Eigen::VectorXd singular = svd.singularValues();
+        if (singular.size() == 0) break;
+        const double sigma_max = singular.cwiseAbs().maxCoeff();
+        if (!(sigma_max > 0.0) || !std::isfinite(sigma_max)) break;
+        const double cutoff =
+            std::numeric_limits<double>::epsilon() *
+            static_cast<double>(std::max(J.rows(), J.cols())) * sigma_max;
+        Eigen::VectorXd scaled = svd.matrixU().transpose() * residual;
+        for (Eigen::Index i = 0; i < singular.size(); ++i) {
+            scaled(i) = (singular(i) > cutoff) ? scaled(i) / singular(i) : 0.0;
+        }
+        const Eigen::VectorXd delta_active = svd.matrixV() * scaled;
+        if (delta_active.size() !=
+                static_cast<Eigen::Index>(active_columns_.size()) ||
+            !delta_active.allFinite() || delta_active.norm() == 0.0) {
+            break;
+        }
+
+        bool accepted = false;
+        double alpha = 1.0;
+        for (int ls = 0; ls < std::numeric_limits<double>::digits; ++ls) {
+            Eigen::VectorXd trial = x;
+            for (Eigen::Index col = 0; col < delta_active.size(); ++col) {
+                trial(active_columns_[static_cast<std::size_t>(col)]) +=
+                    alpha * delta_active(col);
+            }
+            if (!trial.allFinite()) {
+                alpha *= 0.5;
+                continue;
+            }
+            const double trial_residual =
+                residualToTarget(target, values(trial)).norm();
+            if (std::isfinite(trial_residual) &&
+                trial_residual < best_residual) {
+                x = trial;
+                best = trial;
+                best_residual = trial_residual;
+                accepted = true;
+                break;
+            }
+            alpha *= 0.5;
+        }
+        if (!accepted || best_residual <= residual_tol) break;
+    }
+    return best;
+}
+
+Eigen::MatrixXd
+constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian)
+{
+    if (constraint_jacobian.cols() == 0) return Eigen::MatrixXd();
+    if (constraint_jacobian.rows() == 0) {
+        return Eigen::MatrixXd::Identity(constraint_jacobian.cols(),
+                                         constraint_jacobian.cols());
+    }
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(
+        constraint_jacobian, Eigen::ComputeFullV);
+    const Eigen::VectorXd singular = svd.singularValues();
+    int rank = 0;
+    if (singular.size() > 0) {
+        const double sigma_max = singular.cwiseAbs().maxCoeff();
+        const double cutoff =
+            std::numeric_limits<double>::epsilon() *
+            static_cast<double>(std::max(constraint_jacobian.rows(),
+                                         constraint_jacobian.cols())) *
+            sigma_max;
+        for (Eigen::Index i = 0; i < singular.size(); ++i) {
+            if (singular(i) > cutoff) ++rank;
+        }
+    }
+    return svd.matrixV().rightCols(
+        static_cast<Eigen::Index>(constraint_jacobian.cols() - rank));
+}
+
+}  // namespace geometry
+}  // namespace gpr
