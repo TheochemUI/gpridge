@@ -638,6 +638,11 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& current_force,
                                double conv_tol, double max_step);
 
+[[nodiscard]] bool shouldApplyOieTrueForceBbCorrection(
+    bool ci_active, bool current_ci_oracle_updates_path, int current_ci_idx,
+    int previous_ci_idx, double current_ci_force, double previous_ci_force,
+    bool true_saddle_energy_certificate);
+
 [[nodiscard]] double oieGpInnerTolerance(const GPNEBConfig& config,
                                          double smallest_oracle_force,
                                          bool ci_active);
