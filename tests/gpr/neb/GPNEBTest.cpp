@@ -1249,20 +1249,21 @@ TEST(GPNEBTest, RejectedProposalDominatesActiveCiPriority)
     rejected.image_index = 3;
     rejected.positions = Eigen::VectorXd::Ones(3);
 
+    bool from_rejected_arm = false;
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
                   ci_idx, evaluated, observed_current, posterior_certified,
                   variance, rejected, /*variance_exceeded=*/true,
                   /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
-                  /*current_priority_preempts_rejected=*/true),
+                  &from_rejected_arm),
               3);
+    EXPECT_TRUE(from_rejected_arm);
 
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
                   ci_idx, evaluated, observed_current, posterior_certified,
                   variance, rejected, /*variance_exceeded=*/true,
-                  /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
-                  /*current_priority_preempts_rejected=*/false),
+                  /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx),
               3);
 
     evaluated[ci_idx] = 1;
@@ -1270,32 +1271,8 @@ TEST(GPNEBTest, RejectedProposalDominatesActiveCiPriority)
                   n_images, /*frozen_sweep=*/false, /*ci_active=*/true,
                   ci_idx, evaluated, observed_current, posterior_certified,
                   variance, rejected, /*variance_exceeded=*/true,
-                  /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx,
-                  /*current_priority_preempts_rejected=*/true),
+                  /*max_var_idx=*/3, /*current_chain_priority_idx=*/ci_idx),
               3);
-}
-
-TEST(GPNEBTest, ThreePhasePreemptsRejectedOnlyForSaddleHandoff)
-{
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-            /*use_three_phase_picker=*/true, /*ci_active=*/true,
-            /*saddle_handoff_needs_ci_oracle=*/false));
-
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-            /*use_three_phase_picker=*/true, /*ci_active=*/true,
-            /*saddle_handoff_needs_ci_oracle=*/true));
-
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-            /*use_three_phase_picker=*/false, /*ci_active=*/true,
-            /*saddle_handoff_needs_ci_oracle=*/true));
-
-    EXPECT_FALSE(
-        gpr::neb::detail::shouldOieCurrentPriorityPreemptRejectedProposal(
-            /*use_three_phase_picker=*/true, /*ci_active=*/false,
-            /*saddle_handoff_needs_ci_oracle=*/true));
 }
 
 TEST(GPNEBTest, TruePesSaddleEnergyRejectsNegativeEndpointBarriers)
@@ -2238,15 +2215,9 @@ TEST(GPNEBTest,
 TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
 {
     // The climbing image (2) is simultaneously the drift image carried
-    // by the rejected-proposal arm. With the saddle-handoff preempt
-    // active, the certification arm selects index 2 and must report
-    // that the rejected-proposal arm did NOT make the selection: the
-    // oracle then samples the chain position (the certification
-    // currency), not the drift proposal. Inferring the arm by index
-    // equality misroutes every such oracle to the proposal position,
-    // the image never becomes evaluated, and the saddle handoff and
-    // MMF hook starve while the oracle re-samples a region the GP
-    // already predicts exactly.
+    // by the rejected-proposal arm. The rejected arm still owns the
+    // selection because its proposal position is the corrective
+    // observation for a failed surrogate trial.
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
     std::vector<char> observed_current = {1, 0, 0, 0, 1};
     std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
@@ -2254,7 +2225,7 @@ TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
     rejected.image_index = 2;
     rejected.positions = Eigen::VectorXd::Ones(2);
 
-    bool from_rejected_arm = true;
+    bool from_rejected_arm = false;
     EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
                   /*n_images=*/5, /*frozen_sweep=*/false,
                   /*ci_active=*/true, /*ci_idx=*/2, evaluated,
@@ -2262,22 +2233,22 @@ TEST(GPNEBTest, OieOracleTargetReportsSelectingArmOnIndexCollision)
                   /*variance_exceeded=*/false,
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/2,
-                  /*current_priority_preempts_rejected=*/true,
-                  &from_rejected_arm),
-              2);
-    EXPECT_FALSE(from_rejected_arm);
-
-    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
-                  /*n_images=*/5, /*frozen_sweep=*/false,
-                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
-                  observed_current, variances, rejected,
-                  /*variance_exceeded=*/false,
-                  /*max_var_idx=*/3,
-                  /*current_chain_priority_idx=*/2,
-                  /*current_priority_preempts_rejected=*/false,
                   &from_rejected_arm),
               2);
     EXPECT_TRUE(from_rejected_arm);
+
+    from_rejected_arm = true;
+    rejected.image_index = -1;
+    EXPECT_EQ(gpr::neb::detail::selectOieOracleTarget(
+                  /*n_images=*/5, /*frozen_sweep=*/false,
+                  /*ci_active=*/true, /*ci_idx=*/2, evaluated,
+                  observed_current, variances, rejected,
+                  /*variance_exceeded=*/false,
+                  /*max_var_idx=*/3,
+                  /*current_chain_priority_idx=*/2,
+                  &from_rejected_arm),
+              2);
+    EXPECT_FALSE(from_rejected_arm);
 }
 
 TEST(GPNEBTest,
