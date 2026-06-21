@@ -995,6 +995,42 @@ TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
         /*f0=*/5.0));
 }
 
+TEST(GPNEBTest, OieActivationUpdateRefreshesMarkerFromCurrentCertificate)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.phase1_min_iter = 4;
+    cfg.ci_activation_factor = 0.2;
+    cfg.ci_activation_tol = 0.0;
+
+    Eigen::VectorXd init(2), final_state(2);
+    init << 0.0, 0.0;
+    final_state << 4.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 0.0);
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).gradient = Eigen::VectorXd::Zero(2);
+        path.image(i).evaluated = false;
+        path.image(i).is_climbing = false;
+    }
+    path.image(1).energy = 1.0;
+    path.image(1).evaluated = true;
+    path.image(2).energy = 4.0;
+    path.image(2).evaluated = true;
+
+    const std::vector<double> variance(path.numImages(), 0.0);
+    const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
+        cfg, path, /*ci_active=*/false, /*outer=*/4,
+        /*current_true_force=*/0.5, /*f0=*/10.0,
+        /*ci_candidate_variance=*/0.0, variance,
+        /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
+
+    EXPECT_TRUE(state.ci_active);
+    EXPECT_EQ(state.ci_idx, 2);
+    EXPECT_FALSE(path.image(1).is_climbing);
+    EXPECT_TRUE(path.image(2).is_climbing);
+}
+
 TEST(GPNEBTest, OieCurrentChainPriorityCoversActivationAndActiveCi)
 {
     // Activation override wins regardless of deficits.
