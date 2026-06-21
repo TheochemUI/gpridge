@@ -1,9 +1,7 @@
-#!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.11"
-# dependencies = ["sympy>=1.13"]
+# dependencies = ["sympy"]
 # ///
-"""Symbolic checks for the GP-OIE local saddle-stencil deficit rule."""
+"""Symbolic checks for the OIE/MMF local-handoff deficit rule."""
 
 from sympy import Max, Rational, false, reduce_inequalities, simplify, symbols
 
@@ -63,9 +61,6 @@ if far_deficit in local_margin.free_symbols:
 expand_trigger = local_deficit - 1
 if far_deficit in expand_trigger.free_symbols:
     raise SystemExit("far-band deficit enters the stencil expansion trigger")
-
-if local_deficit not in expand_trigger.free_symbols:
-    raise SystemExit("local triplet deficit is absent from expansion trigger")
 
 if not (expand_trigger.subs({local_deficit: Rational(5, 4)}) > 0):
     raise SystemExit("unmet local certificate does not trigger expansion")

@@ -488,10 +488,11 @@ namespace detail {
     const std::vector<double>& posterior_energy_variance, double conv_tol,
     double variance_threshold);
 
-[[nodiscard]] bool shouldExpandOieSaddleStencil(
-    bool ci_active, double local_certificate_deficit);
+[[nodiscard]] bool shouldExpandOciHandoffStencil(
+    bool ci_active, bool saddle_handoff_needs_ci_oracle,
+    double local_certificate_deficit);
 
-[[nodiscard]] std::vector<int> selectOieSaddleStencilOracleTargets(
+[[nodiscard]] std::vector<int> selectOciHandoffStencilOracleTargets(
     int ci_idx, int n_images, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
