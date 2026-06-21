@@ -1027,8 +1027,8 @@ bool acceptTrustCertifiedProposal(
     for (int iter = 0; iter < n_bisect; ++iter) {
         const double alpha = 0.5 * (lo + hi);
         const Eigen::VectorXd trial_positions =
-            accepted_positions +
-            alpha * (proposed_positions - accepted_positions);
+            objective.interpolatePositions(accepted_positions,
+                                           proposed_positions, alpha);
         objective.setPositions(trial_positions);
         if (!objective.refresh(false)) {
             recordRejectedPositions(trial_positions);
@@ -1444,6 +1444,13 @@ Eigen::VectorXd GlobalLBFGSObjective::difference(
     return a - b;
 }
 
+Eigen::VectorXd GlobalLBFGSObjective::interpolatePositions(
+    const Eigen::VectorXd& left, const Eigen::VectorXd& right,
+    double alpha) const
+{
+    return left + alpha * (right - left);
+}
+
 Eigen::VectorXd GlobalLBFGSObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
@@ -1527,6 +1534,36 @@ Eigen::Index NEBBandObjective::imageDof() const
 {
     if (path_.numImages() <= 2) return 0;
     return path_.image(1).positions.size();
+}
+
+Eigen::VectorXd NEBBandObjective::interpolatePositions(
+    const Eigen::VectorXd& left, const Eigen::VectorXd& right,
+    double alpha) const
+{
+    const Eigen::VectorXd cartesian = GlobalLBFGSObjective::interpolatePositions(
+        left, right, alpha);
+    if (!geodesic_.enabled) return cartesian;
+    if (left.size() != right.size()) return cartesian;
+    const Eigen::Index per = imageDof();
+    if (per <= 0 ||
+        per != static_cast<Eigen::Index>(3 * geodesic_.n_atoms) ||
+        left.size() % per != 0) {
+        return cartesian;
+    }
+
+    Eigen::VectorXd trial(left.size());
+    try {
+        for (Eigen::Index offset = 0; offset < left.size(); offset += per) {
+            trial.segment(offset, per) =
+                NEBPath::inverseDistanceGeodesicInterpolate(
+                    geodesic_.n_atoms, geodesic_.moving_atoms,
+                    left.segment(offset, per), right.segment(offset, per),
+                    alpha);
+        }
+    } catch (const std::invalid_argument&) {
+        return cartesian;
+    }
+    return trial.allFinite() ? trial : cartesian;
 }
 
 Eigen::VectorXd NEBBandObjective::stepPositions(
