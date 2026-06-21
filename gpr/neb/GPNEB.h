@@ -550,6 +550,14 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
 [[nodiscard]] bool hasTruePesSaddleEnergyCertificate(const NEBPath& path,
                                                      int saddle_index);
 
+class GlobalLBFGSOptimizer;
+
+struct OieClimbingImageMarkerRefreshState {
+    int previous_ci_idx = -1;
+    int current_ci_idx = -1;
+    bool changed = false;
+};
+
 void refreshOieClimbingImageMarker(bool ci_active, NEBPath& path);
 
 void refreshOieClimbingImageMarker(
@@ -561,6 +569,10 @@ void refreshOieClimbingImageMarker(
     bool ci_active, NEBPath& path,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling);
+
+[[nodiscard]] OieClimbingImageMarkerRefreshState
+refreshOieClimbingImageMarkerAndResetHistory(
+    bool ci_active, NEBPath& path, GlobalLBFGSOptimizer& optimizer);
 
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
