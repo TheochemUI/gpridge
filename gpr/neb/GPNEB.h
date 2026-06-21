@@ -836,6 +836,8 @@ public:
     [[nodiscard]] Eigen::VectorXd stepPositions(
         const Eigen::VectorXd& positions,
         const Eigen::VectorXd& step) const override;
+    [[nodiscard]] Eigen::VectorXd difference(
+        const Eigen::VectorXd& a, const Eigen::VectorXd& b) const override;
 
 private:
     NEBPath& path_;
