@@ -303,6 +303,25 @@ public:
         int n_atoms, const std::vector<char>& moving_atoms) const;
 
     /**
+     * @brief Redistribute the band by solving inverse-distance targets.
+     *
+     * Builds q_ab(R) = 1 / ||R_a - R_b|| for every active atom pair, spaces the
+     * chain uniformly in q-space arc length, then maps each target q back to
+     * Cartesian coordinates with an SVD Gauss-Newton internal-coordinate step.
+     * This is the NEB reparameterization analogue of the geodesic internal
+     * coordinate update in Hermes et al. (doi:10.1063/5.0060146).
+     */
+    double reparametrizeByInverseDistanceGeodesicArcLength(int n_atoms);
+    double reparametrizeByInverseDistanceGeodesicArcLength(
+        int n_atoms, const std::vector<char>& moving_atoms);
+
+    /**
+     * @brief Anchor-preserving inverse-distance geodesic reparameterization.
+     */
+    double reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+        int n_atoms, const std::vector<char>& moving_atoms, int anchor_index);
+
+    /**
      * @brief Set the signal-scaled posterior-variance confidence threshold.
      *
      * The GP-OIE outer loop sets this each iteration to
