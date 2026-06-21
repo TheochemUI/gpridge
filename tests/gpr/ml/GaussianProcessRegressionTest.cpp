@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "../../../gpr/observation_models/LikGaussian.h"
+#include "../../../gpr/prior/ZBLPriorMean.h"
 #include "gpr/auxiliary/AdditionalFunctionality.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include "gpr/linalg/DistributedState.h"
@@ -186,6 +187,44 @@ struct TrainingGeometryInputs {
     Eigen::VectorXd w;
     Eigen::VectorXd y;
 };
+
+gpr::AtomsConfiguration makeH2ZblConfig()
+{
+    gpr::AtomsConfiguration cfg;
+    cfg.atoms_mov.type.resize(1, 2);
+    cfg.atoms_mov.type.setZero();
+    cfg.atomicNrs.resize(1, 2);
+    cfg.atomicNrs.setConstant(1);
+    cfg.pairtype.resize(1, 1);
+    cfg.pairtype(0, 0) = 0;
+    cfg.n_pt = 1;
+    return cfg;
+}
+
+Eigen::RowVectorXd h2ZblPositions(double distance_angstrom)
+{
+    Eigen::RowVectorXd positions(6);
+    positions << 0.0, 0.0, 0.0, distance_angstrom, 0.0, 0.0;
+    return positions;
+}
+
+gpr::Observation makeZblPriorObservation(
+    const gpr::priors::ZBLPriorMean& prior,
+    const std::vector<double>& distances_angstrom)
+{
+    gpr::Observation obs;
+    obs.R.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 6);
+    obs.E.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 1);
+    obs.G.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 6);
+    for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
+        obs.R.row(row) = h2ZblPositions(
+            distances_angstrom[static_cast<std::size_t>(row)]);
+        const auto evaluation = prior.evaluate(obs.R.row(row));
+        obs.E(row, 0) = evaluation.energy;
+        obs.G.row(row) = evaluation.gradient;
+    }
+    return obs;
+}
 
 TrainingGeometryInputs configureTrainingGeometryModel(
     gpr::GaussianProcessRegression& model,
@@ -690,6 +729,37 @@ TEST_F(GaussianProcessRegressionTest, initializeCopiesRuntimeControls)
     EXPECT_EQ(this->getScalapackBlockSize(), 32);
     EXPECT_EQ(this->getScalapackNprow(), 2);
     EXPECT_EQ(this->getCutlassPluginPath(), "/tmp/libgpr_cutlass_gemm.so");
+}
+
+TEST_F(GaussianProcessRegressionTest,
+       ZBLPriorMeanPredictsPhysicalMeanForZeroResidualTargets)
+{
+    const gpr::AtomsConfiguration cfg = makeH2ZblConfig();
+    const gpr::priors::ZBLPriorMean prior(cfg);
+    const gpr::Observation obs =
+        makeZblPriorObservation(prior, {0.74, 1.10, 1.60});
+
+    gpr::InputParameters params;
+    this->initialize(params, cfg);
+    this->setUseZBLPriorMean(true);
+    this->setDisableOutputNormalization(true);
+    this->setHyperparameters(obs, cfg);
+    this->updateModelWithFullData(obs);
+
+    gpr::Observation query;
+    query.R.resize(1, 6);
+    query.R.row(0) = h2ZblPositions(0.52);
+    query.E.resize(1, 1);
+    query.E.setZero();
+    query.G.resize(1, 6);
+    query.G.setZero();
+    this->calculatePotentialDispatched(query);
+
+    const auto expected = prior.evaluate(query.R.row(0));
+    EXPECT_NEAR(query.E(0, 0), expected.energy,
+                std::abs(expected.energy) * 1.0e-12);
+    EXPECT_TRUE(query.G.isApprox(expected.gradient,
+                                 expected.gradient.norm() * 1.0e-12));
 }
 
 TEST_F(GaussianProcessRegressionTest, DefaultsUseHssvdStableObjective)
