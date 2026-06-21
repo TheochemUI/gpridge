@@ -778,6 +778,37 @@ std::optional<double> oieBbForceStepLength(
     return alpha;
 }
 
+bool oieDirectionalSecantBracketsForceRoot(
+    const Eigen::VectorXd& previous_position,
+    const Eigen::VectorXd& previous_force,
+    const Eigen::VectorXd& current_position,
+    const Eigen::VectorXd& current_force)
+{
+    if (previous_position.size() == 0 ||
+        previous_position.size() != current_position.size() ||
+        previous_force.size() != current_force.size() ||
+        previous_force.size() != current_position.size()) {
+        return false;
+    }
+    if (!previous_position.allFinite() || !current_position.allFinite() ||
+        !previous_force.allFinite() || !current_force.allFinite()) {
+        return false;
+    }
+
+    const Eigen::VectorXd displacement = current_position - previous_position;
+    const double step_norm2 = displacement.squaredNorm();
+    if (!(step_norm2 > 0.0) || !std::isfinite(step_norm2)) return false;
+
+    const double previous_component = previous_force.dot(displacement);
+    const double current_component = current_force.dot(displacement);
+    if (!std::isfinite(previous_component) ||
+        !std::isfinite(current_component)) {
+        return false;
+    }
+    return (previous_component < 0.0 && current_component > 0.0) ||
+           (previous_component > 0.0 && current_component < 0.0);
+}
+
 bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                const Eigen::VectorXd& previous_position,
                                const Eigen::VectorXd& previous_force,
@@ -4020,6 +4051,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     previous_ci_oracle_index.value_or(-1),
                     current_ci_oracle_force, previous_ci_oracle_force_norm,
                     ci_true_saddle_energy_ok);
+            const bool ci_true_force_bracketed =
+                ci_active && current_ci_oracle_updates_path &&
+                ci_true_saddle_energy_ok && same_previous_ci_oracle &&
+                previous_ci_oracle_position && previous_ci_oracle_force &&
+                std::isfinite(current_ci_oracle_force) &&
+                current_ci_oracle_force > config.conv_tol &&
+                detail::oieDirectionalSecantBracketsForceRoot(
+                    *previous_ci_oracle_position, *previous_ci_oracle_force,
+                    current_ci_oracle_position,
+                    current_ci_oracle_force_vector);
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
@@ -4094,7 +4135,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     max_true_force_eval, config.conv_tol, ci_force_confident);
             }
             if (!result.converged && !config.outer_iter_hook &&
-                (ci_gp_min_trap || ci_true_force_worsened) &&
+                (ci_gp_min_trap || ci_true_force_worsened ||
+                 ci_true_force_bracketed) &&
                 current_ci_oracle_updates_path &&
                 previous_ci_oracle_position &&
                 previous_ci_oracle_force &&
