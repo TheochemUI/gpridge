@@ -18,17 +18,15 @@ def require_true(name: str, expr: sp.Boolean) -> None:
 
 
 def main() -> None:
-    rejected, current, refiner, frozen, variance = sp.symbols(
-        "rejected current refiner frozen variance", boolean=True
+    rejected, current, frozen, variance = sp.symbols(
+        "rejected current frozen variance", boolean=True
     )
     rejected_deficit, current_deficit, unit = sp.symbols(
         "rejected_deficit current_deficit unit", positive=True
     )
     current_dominates_rejected = current_deficit > rejected_deficit
 
-    select_current = current & (
-        ~rejected | (refiner & current_dominates_rejected)
-    )
+    select_current = current & (~rejected | current_dominates_rejected)
     select_rejected = rejected & ~select_current
     select_frozen = ~rejected & ~current & frozen
     select_variance = ~rejected & ~current & ~frozen & variance
@@ -36,15 +34,8 @@ def main() -> None:
     require_true(
         "current_chain_preempts_lower_deficit_rejected_proposal",
         sp.Implies(
-            rejected & current & refiner & current_dominates_rejected,
+            rejected & current & current_dominates_rejected,
             select_current & ~select_rejected,
-        ),
-    )
-    require_true(
-        "rejected_proposal_keeps_priority_without_saddle_refiner",
-        sp.Implies(
-            rejected & current & ~refiner & current_dominates_rejected,
-            select_rejected & ~select_current,
         ),
     )
     require_true(

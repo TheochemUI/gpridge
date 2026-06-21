@@ -728,7 +728,7 @@ selectRejectedProposalAcquisitionTarget(
 
 [[nodiscard]] bool shouldCurrentChainPreemptRejectedProposal(
     int current_chain_priority_idx, double current_chain_priority_score,
-    double rejected_proposal_score, bool current_chain_has_saddle_refiner);
+    double rejected_proposal_score);
 
 [[nodiscard]] int findRestorableObservationRow(const gpr::Observation& obs,
                                                const Image& image);
