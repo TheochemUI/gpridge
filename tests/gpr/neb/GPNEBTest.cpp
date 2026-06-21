@@ -1450,6 +1450,30 @@ TEST(GPNEBTest, InitialForceBaselineDoesNotGrowOnLaterExcursions)
                      15.0);
 }
 
+TEST(GPNEBTest, CiActivationForceUsesOnlyCurrentTrueOracleRows)
+{
+    EXPECT_FALSE(std::isfinite(gpr::neb::detail::oieActivationOracleForce(
+        /*oracle_updates_current_path=*/false,
+        /*oracle_target_force=*/145.0,
+        /*current_ci_oracle_updates_path=*/false,
+        /*current_ci_oracle_force=*/std::numeric_limits<double>::infinity())));
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieActivationOracleForce(
+                         /*oracle_updates_current_path=*/true,
+                         /*oracle_target_force=*/4.0,
+                         /*current_ci_oracle_updates_path=*/false,
+                         /*current_ci_oracle_force=*/
+                         std::numeric_limits<double>::infinity()),
+                     4.0);
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieActivationOracleForce(
+                         /*oracle_updates_current_path=*/true,
+                         /*oracle_target_force=*/4.0,
+                         /*current_ci_oracle_updates_path=*/true,
+                         /*current_ci_oracle_force=*/2.5),
+                     2.5);
+}
+
 TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldFlagGpMinTrap(
