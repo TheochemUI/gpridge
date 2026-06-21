@@ -2075,6 +2075,9 @@ bool reparametrizeGeodesicBandForConfig(NEBPath& path,
                                         const GPNEBConfig& config,
                                         int anchor_idx = -1)
 {
+    // Inverse-distance geodesic stepping follows the internal-coordinate
+    // pullback used by geodesic optimizers (10.1063/5.0060146) and Sella
+    // saddle workflows (10.1021/acs.jctc.2c00395).
     const bool keep_anchor =
         anchor_idx > 0 && anchor_idx < path.numImages() - 1;
     if (!(config.sidpp_geodesic && config.n_atoms > 1 &&
@@ -2603,6 +2606,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                            hook_reparam_anchor_idx);
                 hook_reparam_pending = false;
                 hook_reparam_anchor_idx = -1;
+            } else {
+                (void)reparametrizeGeodesicBandForConfig(path, config);
             }
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();
