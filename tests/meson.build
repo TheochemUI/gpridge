@@ -27,6 +27,8 @@ test_array = [  #
     ['test_observation', files('data_types/ObservationTest.cpp')],
     ['test_distance', files('gpr/auxiliary/DistanceTest.cpp')],
     ['test_gradient', files('gpr/auxiliary/GradientTest.cpp')],
+    ['test_internal_coordinates',
+        files('gpr/auxiliary/InternalCoordinateTest.cpp')],
     ['test_problemsetup', 'gpr/auxiliary/ProblemSetUpTest.cpp'],
     ['test_sexpatcf', files('gpr/covariance_functions/SexpatCFTest.cpp')],
     ['test_constantcf', files('gpr/covariance_functions/ConstantCFTest.cpp')],
