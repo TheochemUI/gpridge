@@ -32,6 +32,7 @@
 #include "../covariance_functions/ConstantCF.h"
 #include "../covariance_functions/SexpatCF.h"
 #include "../observation_models/LikGaussian.h"
+#include "../prior/ZBLPriorMean.h"
 #include "BayesianModelAveraging.h"  // for BMAPrediction (out-param of runBMAGrid)
 #include "RFFModel.h"  // RFFModel for the layered RFF predict path
 #include "gpr/Enums.h"
@@ -761,6 +762,16 @@ public:
     [[nodiscard]] bool getDisableOutputNormalization() const noexcept
     {
         return disable_output_normalization_;
+    }
+
+    void setUseZBLPriorMean(bool use)
+    {
+        use_zbl_prior_mean_ = use;
+        configureZBLPriorMean(atoms_config);
+    }
+    [[nodiscard]] bool getUseZBLPriorMean() const noexcept
+    {
+        return use_zbl_prior_mean_;
     }
 
     void setLogTrainingGeometry(bool enabled) noexcept
@@ -2154,6 +2165,20 @@ private:
 
     // When true, setHyperparameters leaves y_scale_=1, y_mean_=0 (raw targets).
     bool disable_output_normalization_ = false;
+    bool use_zbl_prior_mean_ = false;
+    std::unique_ptr<priors::ZBLPriorMean> zbl_prior_mean_;
+    void configureZBLPriorMean(const AtomsConfiguration& conf_info);
+    [[nodiscard]] bool zblPriorMeanActive() const noexcept
+    {
+        return use_zbl_prior_mean_ && zbl_prior_mean_ &&
+               zbl_prior_mean_->active();
+    }
+    void subtractPriorMeanFromTargets(const Coord& positions,
+                                      Eigen::Index energy_count,
+                                      Eigen::VectorXd& targets) const;
+    void addPriorMeanToObservation(Observation& observation) const;
+    void residualEnergyStatistics(const Observation& observation,
+                                  double& mean, double& variance) const;
     StableBasisND hssvd_basis_;
     bool hssvd_basis_valid_ = false;
     // Descriptor standardization (mean, length scale per feature) used when the

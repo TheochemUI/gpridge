@@ -190,6 +190,7 @@ typedef struct {
     int report_level;          /**< 0=silent, 1=summary, 2=verbose. Default: 0 */
     double tp_hyperprior_a;    /**< TP inverse-gamma shape. Default: 1e-20 */
     double tp_hyperprior_b;    /**< TP inverse-gamma scale. Default: 1e-20 */
+    int use_zbl_prior_mean;    /**< Residual ZBL GP prior mean. Default: 0 */
 } gpr_model_config_t;
 
 gpr_model_config_t gpr_model_config_defaults(void);
@@ -290,6 +291,7 @@ typedef struct {
     int use_psis_laplace;        /**< Default: 0 (false) */
     int use_psis_deterministic;  /**< Default: 1 (true; only fires when use_psis_laplace) */
     int use_delta_method;        /**< Default: 0 (false) */
+    int use_zbl_prior_mean;      /**< Residual ZBL GP prior mean. Default: 0 */
 
     int report_level;          /**< 0=silent, 1=summary. Default: 0 */
     int es_use_adaptive_threshold; /**< 0=fixed EMD threshold, 1=adaptive. Default: 0 */
@@ -408,6 +410,7 @@ typedef struct {
     int use_psis_laplace;                        /**< 0=off, 1=on. Default: 0 */
     int use_psis_deterministic;                  /**< Axial-grid sampler. Default: 1 */
     int use_delta_method;                        /**< INLA-Delta variance. Default: 0 */
+    int use_zbl_prior_mean;                      /**< Residual ZBL GP prior mean. Default: 0 */
     int rff_features;                            /**< 0=off, >0 enables RFF. Default: 0 */
     gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
     gpr_hyperparameter_objective_t hyperparameter_objective; /**< Default: GPR_HOBJ_NLML */

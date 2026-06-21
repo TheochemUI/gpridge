@@ -542,7 +542,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(
     // uncertainty_mode_. Below the cutoff this is false and the
     // mode-specific dispatch below runs unchanged (the LAPLACE_SLICE arm
     // keeps its own layered-RFF fast path).
-    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
+    if (rff_replaces_exact_ && rff_model_.isBuilt() && !zblPriorMeanActive()) {
         calculatePotentialRFF(image1);
         return;
     }
@@ -570,7 +570,8 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             // calculatePotentialLaplaceSlice() (the slice mixture mean)
             // is kept reachable for off-dispatch benches and the unit
             // test fixture; it just isn't on the production hot path.
-            if (rff_features_ > 0 && rff_model_.isBuilt()) {
+            if (rff_features_ > 0 && rff_model_.isBuilt() &&
+                !zblPriorMeanActive()) {
                 calculatePotentialRFF(image1);
             } else {
                 calculatePotential(image1);
@@ -601,6 +602,7 @@ void GaussianProcessRegression::calculatePotentialDispatched(
             image1.E.array() = y_scale_ * image1.E.array() + y_mean_;
         if (image1.G.size() > 0) image1.G.array() *= y_scale_;
     }
+    addPriorMeanToObservation(image1);
 }
 
 }  // namespace gpr

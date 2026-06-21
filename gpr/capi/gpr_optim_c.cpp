@@ -250,6 +250,7 @@ gpr_model_config_t gpr_model_config_defaults(void)
     c.report_level = 0;
     c.tp_hyperprior_a = 1e-20;
     c.tp_hyperprior_b = 1e-20;
+    c.use_zbl_prior_mean = 0;
     return c;
 }
 
@@ -374,6 +375,7 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void)
     c.use_psis_laplace = 0;        // false; LAPLACE_SLICE uses doubling slice by default
     c.use_psis_deterministic = 1;  // true; only fires when use_psis_laplace=1
     c.use_delta_method = 0;        // false; opt-in for INLA-Delta variance
+    c.use_zbl_prior_mean = 0;
     c.report_level = 0;
     return c;
 }
@@ -404,6 +406,7 @@ gpr_neb_config_t gpr_neb_config_defaults(void)
     c.use_psis_laplace = 0;
     c.use_psis_deterministic = 1;
     c.use_delta_method = 0;
+    c.use_zbl_prior_mean = 0;
     c.rff_features = 0;
     c.scalapack_block_size = 0;
     c.scalapack_nprow = 0;
@@ -551,6 +554,7 @@ int gpr_model_init(gpr_model_t model, const gpr_model_config_t* config,
     }
 
     model->model->initialize(params, model->atoms_config);
+    model->model->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     model->initialized = true;
     model->trained = false;
 
@@ -1060,6 +1064,7 @@ int gpr_dimer_search(
             break;
         case 0: default: gpr->setUncertaintyMode(gpr::UncertaintyMode::MAP);
         }
+        gpr->setUseZBLPriorMean(config->use_zbl_prior_mean != 0);
     }
     if (config->variance_accept_tau > 0.0) {
         dimer.setVarianceAcceptTau(config->variance_accept_tau);
@@ -1191,6 +1196,7 @@ gpr_neb_t gpr_neb_search(
     neb_cfg.use_psis_laplace = (config->use_psis_laplace != 0);
     neb_cfg.use_psis_deterministic = (config->use_psis_deterministic != 0);
     neb_cfg.use_delta_method = (config->use_delta_method != 0);
+    neb_cfg.use_zbl_prior_mean = (config->use_zbl_prior_mean != 0);
     neb_cfg.rff_features = config->rff_features;
     neb_cfg.scalapack_block_size = config->scalapack_block_size;
     neb_cfg.scalapack_nprow = config->scalapack_nprow;
