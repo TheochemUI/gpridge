@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import shlex
 import subprocess
+import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -202,12 +203,26 @@ def hermes_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
 REPO = Path(__file__).resolve().parents[1]
 
 
+def hex_time_stamp() -> str:
+    return f"{time.time_ns():x}"
+
+
+def default_campaign_out_dir(campaign: str, stamp: str | None = None) -> Path:
+    return Path("/tmp") / f"gpr_optim_{campaign}_{stamp or hex_time_stamp()}"
+
+
+def resolve_campaign_out_dir(campaign: str, explicit: Path | None) -> Path:
+    if explicit is not None:
+        return explicit
+    return default_campaign_out_dir(campaign)
+
+
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.argument("campaign", type=click.Choice(["baker", "hermes"]))
 @click.option("--repo", type=click.Path(path_type=Path), default=REPO,
               show_default=True)
 @click.option("--out-dir", type=click.Path(path_type=Path),
-              default=Path("/tmp/gpr_optim_np6_campaign"), show_default=True)
+              default=None, show_default="hex timestamp under /tmp")
 @click.option("--build-dir", default="build-local-readcon-release",
               show_default=True)
 @click.option("--pixi-env", default="scalapack", show_default=True)
@@ -234,6 +249,7 @@ REPO = Path(__file__).resolve().parents[1]
               help="Print cases without running them.")
 def main(**kwargs: object) -> None:
     args = SimpleNamespace(**kwargs)
+    args.out_dir = resolve_campaign_out_dir(args.campaign, args.out_dir)
     if args.variants and args.campaign != "baker":
         raise click.ClickException("--variants applies only to baker")
     selected_variants = split_csv(args.variants)
