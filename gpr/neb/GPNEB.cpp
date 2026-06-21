@@ -1281,6 +1281,29 @@ OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     return state;
 }
 
+OieClimbingImageActivationState updateOieClimbingImageActivation(
+    const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
+    double current_true_force, double f0, double ci_candidate_variance,
+    const std::vector<double>& posterior_energy_variance,
+    double confidence_width, double variance_ceiling)
+{
+    OieClimbingImageActivationState state;
+    state.ci_active = ci_active;
+    if (shouldActivateClimbingImage(config, ci_active, outer,
+                                    current_true_force, f0,
+                                    ci_candidate_variance)) {
+        state.ci_active = true;
+        refreshOieClimbingImageMarker(state.ci_active, path,
+                                      posterior_energy_variance,
+                                      confidence_width, variance_ceiling);
+        path.computeNEBForces();
+    }
+    state.ci_idx = selectOieClimbingImageIndex(
+        state.ci_active, path, posterior_energy_variance, confidence_width,
+        variance_ceiling);
+    return state;
+}
+
 bool posteriorCertifiesCurrentImage(bool ci_active, int ci_idx, int image_idx,
                                     double neb_force, double variance,
                                     double variance_threshold,
@@ -3551,23 +3574,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const double current_true_activation_force =
                 detail::oieCurrentTrueForceCertificate(
                     path, image_evaluated, image_observed_current);
-            // Adaptive climbing-image activation: fires once the latest
-            // current true oracle force drops below the eOn-style
-            // absolute/relative threshold. Non-CI variance is serviced by
-            // the acquisition path while the CI is refined.
-            if (detail::shouldActivateClimbingImage(
-                    config, ci_active, outer, current_true_activation_force,
-                    f0_baseline,
-                    ci_candidate_variance)) {
-                ci_active = true;
-                detail::refreshOieClimbingImageMarker(
-                    ci_active, path, per_image_var, config.ucb_kappa,
+            const auto activation_state =
+                detail::updateOieClimbingImageActivation(
+                    config, path, ci_active, outer,
+                    current_true_activation_force, f0_baseline,
+                    ci_candidate_variance, per_image_var, config.ucb_kappa,
                     uncertainty_threshold);
-                path.computeNEBForces();
-                ci_idx = detail::selectOieClimbingImageIndex(
-                    ci_active, path, per_image_var, config.ucb_kappa,
-                    uncertainty_threshold);
-            }
+            ci_active = activation_state.ci_active;
+            ci_idx = activation_state.ci_idx;
 
             // Acquisition. worst_idx is chosen from the frozen sweep,
             // trust-certified rejected proposal, or Phase-1 acquisition
@@ -3927,7 +3941,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             };
             auto [max_oracle_force, max_oracle_force_idx] =
                 wholeBandMaxNebForce();
-            const double oracle_target_force =
+            double oracle_target_force =
                 oracle_updates_current_path
                     ? path.nebForce(worst_idx).norm()
                     : std::numeric_limits<double>::infinity();
@@ -3938,12 +3952,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_ci_oracle_force_vector.norm();
                 current_ci_oracle_position = path.image(ci_idx).positions;
             }
-            if (std::isfinite(oracle_target_force) &&
-                oracle_target_force > 0.0) {
-                smallest_oracle_force =
-                    std::min(smallest_oracle_force, oracle_target_force);
-            }
-            result.max_force_history.push_back(max_oracle_force);
             for (int i = 0; i < n_imgs; ++i) {
                 if (path.image(i).evaluated) {
                     if (i >= static_cast<int>(image_evaluated.size())) {
@@ -3957,6 +3965,46 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path, image_evaluated, image_observed_current);
             f0_baseline = detail::updateInitialForceBaseline(
                 f0_baseline, ci_activation_oracle_force, ci_active);
+            const bool ci_was_active = ci_active;
+            const auto post_oracle_activation_state =
+                detail::updateOieClimbingImageActivation(
+                    config, path, ci_active, outer,
+                    ci_activation_oracle_force, f0_baseline,
+                    ci_candidate_variance, per_image_var, config.ucb_kappa,
+                    uncertainty_threshold);
+            ci_active = post_oracle_activation_state.ci_active;
+            ci_idx = post_oracle_activation_state.ci_idx;
+            if (!ci_was_active && ci_active) {
+                const auto refreshed_force = wholeBandMaxNebForce();
+                max_oracle_force = refreshed_force.first;
+                max_oracle_force_idx = refreshed_force.second;
+                oracle_target_force =
+                    oracle_updates_current_path
+                        ? path.nebForce(worst_idx).norm()
+                        : std::numeric_limits<double>::infinity();
+            }
+            current_ci_oracle_updates_path = false;
+            if (ci_idx > 0 && ci_idx < n_imgs - 1) {
+                for (std::size_t k = 0; k < oracle_indices.size(); ++k) {
+                    if (oracle_rejected_position[k] == 0 &&
+                        oracle_indices[k] == ci_idx) {
+                        current_ci_oracle_updates_path = true;
+                        current_ci_oracle_force_vector =
+                            path.nebForce(ci_idx);
+                        current_ci_oracle_force =
+                            current_ci_oracle_force_vector.norm();
+                        current_ci_oracle_position =
+                            path.image(ci_idx).positions;
+                        break;
+                    }
+                }
+            }
+            if (std::isfinite(oracle_target_force) &&
+                oracle_target_force > 0.0) {
+                smallest_oracle_force =
+                    std::min(smallest_oracle_force, oracle_target_force);
+            }
+            result.max_force_history.push_back(max_oracle_force);
             // Best-path tracking (CatLearn ML-NEB; see best_path_positions
             // decl above). Snapshot the band whenever this outer's WHOLE-BAND
             // max NEB force (max over every intermediate image, true gradient
