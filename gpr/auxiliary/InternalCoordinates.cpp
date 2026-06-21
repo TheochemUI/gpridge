@@ -540,8 +540,29 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             "internal coordinate retraction step has invalid shape or values");
     }
 
-    const Eigen::VectorXd target =
-        values(positions) + activeJacobian(positions) * activeStep(cartesian_step);
+    const Eigen::VectorXd active_step = activeStep(cartesian_step);
+    std::vector<std::size_t> regular_rows;
+    std::vector<double> target_values;
+    Eigen::VectorXd full_gradient(positions.size());
+    for (std::size_t row = 0; row < primitives_.size(); ++row) {
+        try {
+            const double value = primitiveValue(primitives_[row], positions);
+            primitiveGradient(primitives_[row], positions, full_gradient);
+            Eigen::VectorXd active_gradient(
+                static_cast<Eigen::Index>(active_columns_.size()));
+            for (Eigen::Index col = 0;
+                 col < static_cast<Eigen::Index>(active_columns_.size());
+                 ++col) {
+                active_gradient(col) =
+                    full_gradient(
+                        active_columns_[static_cast<std::size_t>(col)]);
+            }
+            regular_rows.push_back(row);
+            target_values.push_back(value + active_gradient.dot(active_step));
+        } catch (const std::invalid_argument&) {
+        }
+    }
+
     Eigen::VectorXd x = positions;
     for (Eigen::Index col = 0;
          col < static_cast<Eigen::Index>(active_columns_.size()); ++col) {
@@ -549,8 +570,64 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
             active_columns_[static_cast<std::size_t>(col)];
         x(full_col) += cartesian_step(full_col);
     }
+    if (regular_rows.empty()) return x;
+
+    Eigen::VectorXd target(static_cast<Eigen::Index>(target_values.size()));
+    for (Eigen::Index row = 0; row < target.size(); ++row) {
+        target(row) = target_values[static_cast<std::size_t>(row)];
+    }
+    const auto subsetValues = [&](const Eigen::VectorXd& pos,
+                                  Eigen::VectorXd& out) {
+        out.resize(static_cast<Eigen::Index>(regular_rows.size()));
+        for (Eigen::Index row = 0; row < out.size(); ++row) {
+            const std::size_t primitive_row =
+                regular_rows[static_cast<std::size_t>(row)];
+            try {
+                out(row) =
+                    primitiveValue(primitives_[primitive_row], pos);
+            } catch (const std::invalid_argument&) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const auto subsetResidual = [&](const Eigen::VectorXd& current) {
+        Eigen::VectorXd residual = target - current;
+        for (Eigen::Index row = 0; row < residual.size(); ++row) {
+            const auto kind =
+                primitives_[regular_rows[static_cast<std::size_t>(row)]].kind;
+            if (kind == PrimitiveKind::Angle ||
+                kind == PrimitiveKind::Dihedral) {
+                residual(row) = wrapAngularResidual(residual(row));
+            }
+        }
+        return residual;
+    };
+    const auto subsetActiveJacobian = [&](const Eigen::VectorXd& pos,
+                                          Eigen::MatrixXd& J) {
+        J.resize(static_cast<Eigen::Index>(regular_rows.size()),
+                 static_cast<Eigen::Index>(active_columns_.size()));
+        Eigen::VectorXd gradient(pos.size());
+        for (Eigen::Index row = 0; row < J.rows(); ++row) {
+            const std::size_t primitive_row =
+                regular_rows[static_cast<std::size_t>(row)];
+            try {
+                primitiveGradient(primitives_[primitive_row], pos, gradient);
+            } catch (const std::invalid_argument&) {
+                return false;
+            }
+            for (Eigen::Index col = 0; col < J.cols(); ++col) {
+                J(row, col) =
+                    gradient(active_columns_[static_cast<std::size_t>(col)]);
+            }
+        }
+        return true;
+    };
+
     Eigen::VectorXd best = x;
-    double best_residual = residualToTarget(target, values(x)).norm();
+    Eigen::VectorXd current_values;
+    if (!subsetValues(x, current_values)) return best;
+    double best_residual = subsetResidual(current_values).norm();
     const double residual_tol =
         std::numeric_limits<double>::epsilon() *
         std::max(1.0, target.norm()) *
@@ -561,9 +638,11 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
     const int max_steps =
         std::max<int>(1, static_cast<int>(active_columns_.size()));
     for (int iter = 0; iter < max_steps; ++iter) {
-        const Eigen::VectorXd residual = residualToTarget(target, values(x));
+        if (!subsetValues(x, current_values)) break;
+        const Eigen::VectorXd residual = subsetResidual(current_values);
         if (residual.norm() <= residual_tol) return x;
-        const Eigen::MatrixXd J = activeJacobian(x);
+        Eigen::MatrixXd J;
+        if (!subsetActiveJacobian(x, J)) break;
         if (J.rows() == 0 || J.cols() == 0) break;
         Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixXd> cod(J);
         if (cod.rank() == 0) break;
@@ -586,8 +665,12 @@ Eigen::VectorXd InternalCoordinateSet::retractLinearized(
                 alpha *= 0.5;
                 continue;
             }
-            const double trial_residual =
-                residualToTarget(target, values(trial)).norm();
+            Eigen::VectorXd trial_values;
+            if (!subsetValues(trial, trial_values)) {
+                alpha *= 0.5;
+                continue;
+            }
+            const double trial_residual = subsetResidual(trial_values).norm();
             if (std::isfinite(trial_residual) &&
                 trial_residual < best_residual) {
                 x = trial;
