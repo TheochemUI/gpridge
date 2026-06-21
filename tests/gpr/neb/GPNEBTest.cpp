@@ -3758,6 +3758,41 @@ TEST(GPNEBTest, GlobalLBFGSNEBObjectiveFirstStepUsesDefaultScaling)
     EXPECT_EQ(optimizer.historySize(), 0);
 }
 
+TEST(GPNEBTest, NEBBandObjectiveUsesInverseDistanceGeodesicTrialStep)
+{
+    gpr::EigenMatrix image_positions(3, 9);
+    image_positions << 0.0, 0.0, 0.0,
+        1.2, 0.1, 0.0,
+        0.2, 1.1, 0.3,
+        0.1, 0.0, 0.0,
+        1.25, 0.15, 0.0,
+        0.2, 1.1, 0.3,
+        0.2, 0.0, 0.0,
+        1.3, 0.2, 0.0,
+        0.2, 1.1, 0.3;
+    gpr::neb::NEBPath path(image_positions, 0.1);
+    const std::vector<char> moving_atoms = {1, 1, 0};
+    gpr::neb::detail::NEBBandObjective objective(
+        path, []() { return true; },
+        gpr::neb::detail::NEBBandObjectiveGeodesicOptions{
+            true, 3, moving_atoms});
+
+    const Eigen::VectorXd positions = objective.positions();
+    Eigen::VectorXd step = Eigen::VectorXd::Zero(positions.size());
+    step.segment<9>(0) << 0.025, -0.010, 0.015,
+        -0.018, 0.020, -0.012,
+        0.40, -0.30, 0.20;
+
+    const Eigen::VectorXd trial = objective.stepPositions(positions, step);
+    const Eigen::VectorXd expected =
+        gpr::neb::NEBPath::inverseDistanceGeodesicStep(
+            3, moving_atoms, positions.segment(0, 9), step.segment(0, 9));
+
+    EXPECT_TRUE(trial.segment(0, 9).isApprox(expected, 1.0e-12));
+    EXPECT_TRUE(trial.segment<3>(6).isApprox(positions.segment<3>(6),
+                                             1.0e-14));
+}
+
 TEST(GPNEBTest, GlobalLBFGSLimitsMolecularAtomMotion)
 {
     Eigen::VectorXd step(12);
