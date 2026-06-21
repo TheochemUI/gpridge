@@ -922,6 +922,44 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicStep(
     return solveInverseDistanceTarget(system, start, target);
 }
 
+Eigen::VectorXd NEBPath::inverseDistanceGeodesicInterpolate(
+    int n_atoms, const std::vector<char>& moving_atoms,
+    const Eigen::VectorXd& left, const Eigen::VectorXd& right, double alpha)
+{
+    if (left.size() != right.size()) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance interpolation size mismatch");
+    }
+    if (!left.allFinite() || !right.allFinite() || !std::isfinite(alpha)) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance interpolation received invalid coordinates");
+    }
+    if (alpha < 0.0 || alpha > 1.0) {
+        throw std::invalid_argument(
+            "NEBPath inverse-distance interpolation requires alpha in [0, 1]");
+    }
+    if (alpha == 0.0) return left;
+
+    const auto system =
+        makeInverseDistanceSystem(n_atoms, left.size(), moving_atoms);
+    Eigen::VectorXd right_active = left;
+    Eigen::VectorXd start = left;
+    for (Eigen::Index col = 0;
+         col < static_cast<Eigen::Index>(system.active_columns.size()); ++col) {
+        const Eigen::Index full_col =
+            system.active_columns[static_cast<std::size_t>(col)];
+        right_active(full_col) = right(full_col);
+        start(full_col) =
+            (1.0 - alpha) * left(full_col) + alpha * right(full_col);
+    }
+    if (alpha == 1.0) return right_active;
+
+    const Eigen::VectorXd target =
+        (1.0 - alpha) * system.values(left) +
+        alpha * system.values(right_active);
+    return solveInverseDistanceTarget(system, start, target);
+}
+
 double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s)
 {
     return reparametrizeFromCumulativeArc(s, -1);
