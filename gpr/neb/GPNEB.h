@@ -496,10 +496,6 @@ namespace detail {
     int ci_idx, int n_images, const std::vector<char>& image_evaluated,
     const std::vector<char>& image_observed_current);
 
-[[nodiscard]] bool shouldOieCurrentPriorityPreemptRejectedProposal(
-    bool use_three_phase_picker, bool ci_active,
-    bool saddle_handoff_needs_ci_oracle);
-
 [[nodiscard]] bool shouldRetainOieRestartSnapshot(bool ci_active,
                                                   const char* inner_exit,
                                                   int accepted_inner_steps,
@@ -701,7 +697,6 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
-    bool current_priority_preempts_rejected = false,
     bool* selected_by_rejected_proposal = nullptr);
 
 [[nodiscard]] int selectOieOracleTarget(
@@ -713,7 +708,6 @@ struct ProposalAcquisitionTarget {
     const ProposalAcquisitionTarget& rejected_proposal_acquisition,
     bool variance_exceeded, int max_var_idx,
     int current_chain_priority_idx = -1,
-    bool current_priority_preempts_rejected = false,
     bool* selected_by_rejected_proposal = nullptr);
 
 [[nodiscard]] ProposalAcquisitionTarget
