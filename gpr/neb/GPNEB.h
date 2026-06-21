@@ -34,6 +34,7 @@
 #include "AcquisitionStrategy.h"
 #include "NEBPath.h"
 #include "Session.h"                // gpr::neb::ActiveLearningSession
+#include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/Enums.h"              // gpr::HyperparameterOptimizationMode
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
@@ -795,6 +796,8 @@ struct NEBBandObjectiveGeodesicOptions {
     bool enabled = false;
     int n_atoms = 0;
     std::vector<char> moving_atoms;
+    std::shared_ptr<const gpr::geometry::InternalCoordinateSet>
+        internal_coordinates;
 };
 
 class GlobalLBFGSObjective {
