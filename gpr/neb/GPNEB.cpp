@@ -179,9 +179,9 @@ bool shouldActivateClimbingImage(const GPNEBConfig& config, bool ci_active,
 bool ciActivationForceGateReady(const GPNEBConfig& config, bool ci_active,
                                 int outer, double band_force, double f0)
 {
+    (void)outer;
     if (!config.climbing_image || ci_active ||
-        outer < config.phase1_min_iter || f0 <= 0.0 ||
-        !std::isfinite(f0) || band_force <= 0.0 ||
+        f0 <= 0.0 || !std::isfinite(f0) || band_force <= 0.0 ||
         !std::isfinite(band_force)) {
         return false;
     }
@@ -214,8 +214,8 @@ bool shouldSampleCurrentChainForCiActivation(const GPNEBConfig& config,
                                              bool ci_active, int outer,
                                              double band_force, double f0)
 {
-    if (!config.climbing_image || ci_active ||
-        outer < config.phase1_min_iter) {
+    (void)outer;
+    if (!config.climbing_image || ci_active) {
         return false;
     }
     if (f0 <= 0.0 || !std::isfinite(f0)) return true;
@@ -2762,8 +2762,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 have_latest_climb_positions;
             const bool use_latest_equal =
                 !use_latest_climb &&
-                ci_active && have_latest_equal_positions &&
-                outer >= config.phase1_min_iter;
+                ci_active && have_latest_equal_positions;
             if (use_best_climb_restart) {
                 restorePathPositions(best_climb_positions);
             } else if (use_best_restart) {
