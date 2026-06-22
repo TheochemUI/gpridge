@@ -496,7 +496,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                  hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
         ++distributed_hssvd_dual_kernel_factorizations_for_testing_;
-        hssvd_dual_driver = "scalapack_svd";
+        hssvd_dual_driver = "canonical_dual_bcast";
         hssvd_dual_factorized = true;
     }
 #endif
