@@ -202,6 +202,12 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                 "potential": variant.get("potential", potential),
                 "model": variant.get("model", model),
             }
+            # Optional band-tension overrides: propagate only when set so the
+            # NEB sys-args carry the same spring constants the run was tuned
+            # with (omitting them silently selects a different saddle).
+            for _opt in ("spring_constant", "spring_constant_min"):
+                if _opt in variant or _opt in spec:
+                    system[_opt] = float(variant.get(_opt, spec.get(_opt)))
             if label in baseline_parity:
                 system["parity"] = dict(baseline_parity[label])
             systems[sysname] = system
