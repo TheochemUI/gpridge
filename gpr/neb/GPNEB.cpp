@@ -501,6 +501,14 @@ int highestEvaluatedInteriorImageIndex(const NEBPath& path)
     return best;
 }
 
+bool oieActivationCandidateTripletEvaluated(const NEBPath& path, int candidate)
+{
+    if (candidate <= 0 || candidate >= path.numImages() - 1) return false;
+    return path.image(candidate - 1).evaluated &&
+           path.image(candidate).evaluated &&
+           path.image(candidate + 1).evaluated;
+}
+
 struct OieClimbingArmEvidence {
     int index = -1;
     bool current_exact = false;
@@ -1315,10 +1323,12 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
         variance_ceiling);
     const bool posterior_peak_confident = detail::ciPosteriorConfident(
         path, activation_candidate_idx, confidence_width);
+    const bool local_triplet_evaluated =
+        oieActivationCandidateTripletEvaluated(path, activation_candidate_idx);
     if (shouldActivateClimbingImage(config, ci_active, outer,
                                     current_true_force, f0,
                                     ci_candidate_variance) &&
-        posterior_peak_confident) {
+        posterior_peak_confident && local_triplet_evaluated) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
                                       posterior_energy_variance,
