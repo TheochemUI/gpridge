@@ -790,8 +790,12 @@ TEST(ScalapackBackendTest,
 
     constexpr double sigma2 = 1.0e-6;
     gpr::StableBasisND serial;
-    serial.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
-                           /*sv_chop_tol=*/0.0);
+    if (!serial.factorizeKernelLapackRrr(K, /*sv_rtol=*/0.0,
+                                         /*sv_abs_tol=*/0.0,
+                                         /*sv_chop_tol=*/0.0)) {
+        serial.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                               /*sv_chop_tol=*/0.0);
+    }
     gpr::StableBasisND distributed;
     ASSERT_TRUE(distributed.factorizeKernelDistributed(
         K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0, /*sv_chop_tol=*/0.0));
