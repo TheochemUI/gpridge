@@ -122,6 +122,9 @@ rule run_one_trial:
             + "/{system}/{cfg}/np{ranks}/trial{trial}/run.log",
         json=config["paths"]["results"]
             + "/{system}/{cfg}/np{ranks}/trial{trial}/run.json",
+    benchmark:
+        config["paths"]["results"]
+            + "/{system}/{cfg}/np{ranks}/trial{trial}/benchmark.tsv"
     input:
         runner="workflow/scripts/run_one.sh",
         binary=_tracked_bin_input,
@@ -134,14 +137,9 @@ rule run_one_trial:
         build_dir=config["paths"]["build_dir"],
         pixi_env=config["paths"]["pixi_env"],
     resources:
-        # sbatch reserves N tasks * 1 cpu on a single node; the
-        # wrapper invokes mpirun -np N which uses PRRTE to launch
-        # N MPI ranks reading the slurm allocation via env vars.
-        # All ranks land on one node so ScaLAPACK's MPI_Allreduce
-        # uses shared-memory transport (cross-node MPI was 300x
-        # slower in the A/B sbatch smoke). libtorch is pinned
-        # single-threaded per the determinism fix
-        # (OMP_NUM_THREADS=1 in run_one.sh).
+        # Keep all ranks on one node so MPI collectives stay inside
+        # shared-memory transport for these small dense GP matrices.
+        # The wrapper pins libtorch to one thread per rank.
         tasks=lambda wc: int(wc.ranks),
         cpus_per_task=1,
         nodes=1,

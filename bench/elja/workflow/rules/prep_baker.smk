@@ -1,35 +1,42 @@
 # Stage Baker icFSM NEB fixtures from a sibling nebmmf_repro clone.
 # Use the upstream-prepared aligned endpoints at
 # {system}/initial/ipath_000.con (reactant) and
-# {system}/initial/ipath_001.con (product). These were produced by
-# the eOn pipeline that handles IRC derivation from the saved TS
-# plus IRA permutation matching (see gprd_orchestrator/workflow/
-# rules/prepare_neb.smk and eon_orchestrator/workflow/rules/
-# align_endpoints.smk for the upstream prep).
-#
-# A previous version of this rule converted raw initial.xyz +
-# ts.xyz from the same directory; that was wrong on TWO counts:
-#   1. ts.xyz is the saddle, not the product -- using it as
-#      product.con asks NEB to find a saddle BETWEEN the reactant
-#      and the actual saddle (meaningless).
-#   2. raw XYZ pairs have no atom-permutation matching across
-#      bond rearrangements, breaking the NEB linear interpolation.
-# All baker_* sweeps run before this commit's fixture refresh are
-# invalid as a result.
+# {system}/initial/ipath_001.con (product). These endpoints come from
+# the eOn pipeline that handles IRC derivation from the saved TS plus
+# IRA permutation matching.
 
 import os
 import shutil
 from pathlib import Path
 
 
+def _baker_label(sysname, body):
+    """Return the fixture label for a Baker NEB system."""
+    if body.get("kind") != "neb":
+        return None
+    if body.get("baker_label"):
+        return str(body["baker_label"])
+    reactant = body.get("reactant")
+    if not reactant:
+        return None
+    parent = Path(str(reactant)).parent.name
+    return parent if parent else None
+
+
 def _baker_systems():
-    """Return the list of Baker system names referenced as kind=neb in
-    config['systems'] (prefix 'baker_')."""
-    return [
-        sysname[len("baker_"):]
-        for sysname, body in config["systems"].items()
-        if sysname.startswith("baker_") and body.get("kind") == "neb"
-    ]
+    """Return Baker fixture labels referenced by NEB benchmark systems."""
+    labels = []
+    seen = set()
+    keep_systems = set(config.get("restrict_systems") or config["systems"].keys())
+    for sysname, body in config["systems"].items():
+        if sysname not in keep_systems:
+            continue
+        label = _baker_label(sysname, body)
+        if label is None or label in seen:
+            continue
+        seen.add(label)
+        labels.append(label)
+    return labels
 
 
 # Sibling clone of nebmmf_repro on Elja. The IRA-aligned + IRC-

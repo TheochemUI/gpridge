@@ -19,6 +19,7 @@ Run on Elja with sbatch:
 Generated layout under results/:
     results/{system}/{config}/np{ranks}/trial{t}/run.log
     results/{system}/{config}/np{ranks}/trial{t}/run.json
+    results/{system}/{config}/np{ranks}/trial{t}/benchmark.tsv
     results/summary.csv
     results/summary.md
 """

@@ -54,6 +54,10 @@ Paper campaign layout:
   Sella/Hermes dimer matrix at =np=16=.
 - =pixi run elja-scaling-reps= runs a short representative subset at
   =np=1,2,4,8,16= for strong-scaling figures.
+- =pixi run validate-baker05-np-parity= dry-runs the focused
+  Baker05 GP-OCI-OIE np=1,2,6 reproducer.
+- =pixi run elja-baker05-np-parity= submits that focused reproducer on
+  Elja.
 
 Single-system fast loop (just d016):
 
@@ -88,6 +92,7 @@ profile_history.csv                              cachegrind/mpip ledger
 results/
   {system}/{config}/np{ranks}/trial{t}/run.log    raw gprd output
   {system}/{config}/np{ranks}/trial{t}/run.json   parsed: wall, evals, accurate calls, endpoint
+  {system}/{config}/np{ranks}/trial{t}/benchmark.tsv  Snakemake wall/memory metrics
   summary.csv                                     all records
   summary.md                                      per-system markdown table
 #+end_example
