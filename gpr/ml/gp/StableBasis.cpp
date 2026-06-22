@@ -87,19 +87,20 @@ Eigen::ArrayXd stablePosteriorShrinkage(const Eigen::ArrayXd& signal_eigvals,
         std::numeric_limits<double>::epsilon();
     if (!(neps > 0.0 && neps < 1.0)) return shrink;
     const double gamma_n = neps / (1.0 - neps);
+    const double eigengap_tol = std::sqrt(gamma_n);
 
     Eigen::Index first = 0;
     while (first < shrink.size()) {
         Eigen::Index last = first + 1;
-        double lo = shrink(first);
-        double hi = shrink(first);
+        double lo = signal_eigvals(first);
+        double hi = signal_eigvals(first);
         while (last < shrink.size()) {
-            const double candidate = shrink(last);
+            const double candidate = signal_eigvals(last);
             const double next_lo = std::min(lo, candidate);
             const double next_hi = std::max(hi, candidate);
-            const double scale =
-                std::max(1.0, std::max(std::abs(next_lo), std::abs(next_hi)));
-            if (next_hi - next_lo > gamma_n * scale) break;
+            const double scale = std::max(std::abs(next_lo), std::abs(next_hi));
+            if (scale <= 0.0 || next_hi - next_lo > eigengap_tol * scale)
+                break;
             lo = next_lo;
             hi = next_hi;
             ++last;
