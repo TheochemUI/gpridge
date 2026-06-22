@@ -575,6 +575,32 @@ void GaussianProcessRegression::setHyperparameters(
             }
             if (conf_info.n_pt > 0) seed_length_scale_ = acc / conf_info.n_pt;
         }
+
+        // Penalized-Complexity length-scale prior (Fuglstad et al. 2019):
+        // per-pairtype rate lambda_k = -rho0_k * ln(alpha) with rho0_k tied to
+        // the per-case data length scale just seeded, alpha = P(rho_k < rho0_k).
+        // Conditions the SCG MLL objective against length-scale collapse into a
+        // near-singular kernel (the silylene force blow-up). Env-gated while the
+        // (rho0 fraction, alpha) calibration is validated against the converging
+        // Baker systems; promoted to a config flag once fixed.
+        if (const char* pc_alpha_env = std::getenv("GPR_PC_ALPHA")) {
+            const double alpha = std::atof(pc_alpha_env);
+            const char* frac_env = std::getenv("GPR_PC_RHO0_FRAC");
+            const double rho0_frac = frac_env ? std::atof(frac_env) : 1.0;
+            if (alpha > 0.0 && alpha < 1.0 && conf_info.n_pt > 0) {
+                Eigen::VectorXd lambda(conf_info.n_pt);
+                const auto& lsref = sexpat_cov_func->getLengthScaleRef();
+                for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                    const double rho0 = rho0_frac * (*(lsref.data() + k));
+                    lambda(k) = (rho0 > 0.0) ? -rho0 * std::log(alpha) : 0.0;
+                }
+                sexpat_cov_func->setPcLengthScalePrior(lambda);
+            } else {
+                sexpat_cov_func->clearPcLengthScalePrior();
+            }
+        } else {
+            sexpat_cov_func->clearPcLengthScalePrior();
+        }
     }
 
     if (update_sqrt_prior_param &&

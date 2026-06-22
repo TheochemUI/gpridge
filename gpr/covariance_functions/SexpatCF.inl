@@ -94,6 +94,18 @@ inline void SexpatCF::clearHierarchicalPrior()
     hierarchical_s2_log_ = 0.0;
 }
 
+inline void SexpatCF::setPcLengthScalePrior(const Eigen::VectorXd& lambda)
+{
+    pc_lambda_ = lambda;
+    use_pc_lengthscale_prior_ = (lambda.size() > 0);
+}
+
+inline void SexpatCF::clearPcLengthScalePrior()
+{
+    use_pc_lengthscale_prior_ = false;
+    pc_lambda_.resize(0);
+}
+
 inline Eigen::VectorXd SexpatCF::combineParameters()
 {
     Eigen::VectorXd res(1 + lengthScale.size());
