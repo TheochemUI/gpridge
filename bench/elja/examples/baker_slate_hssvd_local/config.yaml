@@ -66,7 +66,10 @@ generated_baker_systems:
   spring_constant_min: 0.972
   idpp: true
   sidpp: true
-  sidpp_geodesic: true
+  # geodesic SIDPP made 02/16 np-sensitive (np1 found wrong saddles: 02 2.51 vs
+  # 0.27, 16 0.078 vs 0.28) while non-geodesic is np-stable and matches the v150
+  # reference for all systems; keep the validated non-geodesic initial path.
+  sidpp_geodesic: false
   use_mmf: true
   potential: metatomic
   model: bench_data/petmad/pet-mad-s-v1.5.0.pt
