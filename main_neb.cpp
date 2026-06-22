@@ -29,6 +29,7 @@
 #include "gpr/auxiliary/ChainRealign.h"
 #include "gpr/auxiliary/IRAAlign.h"
 #include "gpr/neb/GPNEB.h"
+#include "gpr/neb/LazyPotentialOracle.h"
 #include "gpr/neb/NEBPath.h"
 #include "gpr/neb/OCINEBController.h"
 #include "gpr/neb/OieOracleConsensus.h"
@@ -628,48 +629,12 @@ LoadedFrame loadCon(const char* path)
 }
 #endif
 
-// ---- NEB oracle wrapping a PotentialWrapper -------------------------
-
 // Total wall-clock seconds spent inside the true-potential oracle
 // (pot.force), summed across every GP-NEB outer pick and CI-dimer burst.
 // Compared against the end-to-end Elapsed time, this splits the run into
 // oracle vs GP/host work so the actual wall bottleneck is measured, not
 // assumed. Printed at the end of a writer-rank-0 run.
 double g_oracle_seconds = 0.0;
-
-gpr::neb::NEBOracle makeOracle(pot::PotentialWrapper& pot,
-                               const std::vector<int>& atomic_numbers,
-                               const std::array<double, 9>& box,
-                               int& oracle_call_counter)
-{
-    return [&, atomic_numbers, box](const Eigen::VectorXd& positions)
-               -> std::pair<double, Eigen::VectorXd> {
-        const long n_atoms = static_cast<long>(atomic_numbers.size());
-        if (positions.size() != 3 * n_atoms) {
-            throw std::runtime_error(
-                "oracle: positions size mismatch with atom count");
-        }
-        std::vector<double> R(positions.data(),
-                              positions.data() + positions.size());
-        std::vector<double> F(static_cast<size_t>(positions.size()), 0.0);
-        double U = 0.0;
-        double variance = 0.0;
-        const auto oracle_t0 = std::chrono::steady_clock::now();
-        pot.force(n_atoms, R.data(), atomic_numbers.data(), F.data(), &U,
-                  &variance, box.data());
-        g_oracle_seconds +=
-            std::chrono::duration<double>(std::chrono::steady_clock::now() -
-                                          oracle_t0)
-                .count();
-        Eigen::VectorXd grad(positions.size());
-        // pot.force writes F = -dE/dR (forces); the NEB oracle expects
-        // gradients dE/dR.
-        for (Eigen::Index k = 0; k < positions.size(); ++k)
-            grad[k] = -F[static_cast<size_t>(k)];
-        ++oracle_call_counter;
-        return {U, grad};
-    };
-}
 
 gpr::neb::NEBMode parseNebMode(const std::string& s)
 {
@@ -1090,22 +1055,44 @@ int main(int argc, char** argv)
         product.positions, product.atomic_numbers, product.atom_ids,
         product.moving_atoms);
 
+    bool potential_available = cli.potential == "lj" ||
+                               cli.potential == "cuh2";
+#ifdef RGPOT_HAS_XTB
+    potential_available =
+        potential_available || cli.potential == "xtb" ||
+        cli.potential == "gfn2" || cli.potential == "gfnff";
+#endif
+#ifdef RGPOT_HAS_METATOMIC
+    potential_available = potential_available || cli.potential == "metatomic";
+    if (cli.potential == "metatomic" && !cli.model_path) {
+        std::cerr << "--model required for metatomic\n";
+        std::exit(1);
+    }
+#endif
+    if (!potential_available) {
+        std::cerr << "unknown potential: " << cli.potential << "\n";
+        std::exit(1);
+    }
+
     int oracle_calls = 0;
-    pot::PotentialWrapper potential = [&] {
-        if (cli.potential == "lj") {
+    const std::string potential_name = cli.potential;
+    const char* model_path = cli.model_path;
+    const std::string device = cli.device;
+    auto potential_factory = [potential_name, model_path, device] {
+        if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
         }
-        if (cli.potential == "cuh2") {
+        if (potential_name == "cuh2") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::CuH2Pot>());
         }
 #ifdef RGPOT_HAS_XTB
-        if (cli.potential == "xtb" || cli.potential == "gfn2") {
+        if (potential_name == "xtb" || potential_name == "gfn2") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::XTBPot>());
         }
-        if (cli.potential == "gfnff") {
+        if (potential_name == "gfnff") {
             rgpot::XTBConfig cfg;
             cfg.method = rgpot::GFNMethod::GFNFF;
             return pot::PotentialWrapper::from_rgpot(
@@ -1113,27 +1100,24 @@ int main(int argc, char** argv)
         }
 #endif
 #ifdef RGPOT_HAS_METATOMIC
-        if (cli.potential == "metatomic") {
-            if (!cli.model_path) {
-                std::cerr << "--model required for metatomic\n";
-                std::exit(1);
-            }
+        if (potential_name == "metatomic") {
             configureMetatomicTorchThreads();
             rgpot::MetatomicConfig mcfg;
-            mcfg.model_path = cli.model_path;
-            mcfg.device = cli.device;
+            mcfg.model_path = model_path;
+            mcfg.device = device;
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::MetatomicPot>(mcfg));
         }
 #endif
-        std::cerr << "unknown potential: " << cli.potential << "\n";
+        std::cerr << "unknown potential: " << potential_name << "\n";
         std::exit(1);
-    }();
+    };
 
     // Reactant and product share the same atomic-number list (NEB
     // assumption); the oracle bakes that in.
-    auto oracle = makeOracle(potential, reactant.atomic_numbers, reactant.box,
-                             oracle_calls);
+    auto oracle = gpr::neb::makeLazyPotentialOracle(
+        std::move(potential_factory), reactant.atomic_numbers, reactant.box,
+        oracle_calls, &g_oracle_seconds);
 
     gpr::neb::GPNEBConfig config;
     config.mode = parseNebMode(cli.nebmode);
