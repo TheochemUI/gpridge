@@ -1,0 +1,69 @@
+# Baker 24-system NEB sweep, LOCAL (non-SLURM), on the SLATE distributed
+# backend, validated HS-SVD/no-output-norm MAP+SCG config, geodesic SIDPP
+# initial path, strong-scaling rank grid. Goal: all systems green at np>1
+# with no regression vs np=1 + strong scaling.
+#
+#   pixi run -- snakemake all -d bench/elja/workflow \
+#       --configfile ../examples/baker_slate_hssvd_local/config.yaml --cores 6
+---
+configs:
+  map_scg_hssvd_nonorm:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: [--gp-hssvd, "true", --gp-no-output-norm, "true",
+            --inner-unc-relative, "0.5"]
+    notes: "Validated MAP+SCG HS-SVD no-norm; inner-unc-relative 0.5."
+
+paths:
+  repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
+  build_dir: build-slate-real
+  results: results/baker_slate_hssvd_local
+
+# Local IRA-aligned / IRC-derived ipath endpoints for prep_baker.
+nebmmf_repro_root: "/home/rgoswami/Git/Github/epfl/soapneb/eonRuns/resources/icFSM/baker"
+
+# Strong-scaling grid: np=1 reference + np=2,4,6 for scaling + np>1 convergence.
+ranks: [1, 2, 4, 6]
+trials: 1
+
+parity:
+  require_nonnegative_barriers: true
+
+restrict_configs: [map_scg_hssvd_nonorm]
+
+generated_baker_systems:
+  labels:
+    - 01_hcn
+    - 02_hcch
+    - 03_h2co
+    - 04_ch3o
+    - 05_cyclopropyl
+    - 06_bicyclobutane
+    - 08_formyloxyethyl
+    - 09_parentdielsalder
+    - 10_tetrazine
+    - 11_trans_butadiene
+    - 12_ethane_h2_abstraction
+    - 13_hf_abstraction
+    - 14_vinyl_alcohol
+    - 15_hocl
+    - 16_h2po4_anion
+    - 17_claisen
+    - 18_silylene_insertion
+    - 19_hnccs
+    - 20_hconh3_cation
+    - 21_acrolein_rot
+    - 22_hconhoh
+    - 23_hcn_h2
+    - 24_h2cnh
+    - 25_hcnh2
+  nimages: 18
+  converged_force: 0.0514221
+  max_iterations: 70
+  idpp: true
+  sidpp: true
+  sidpp_geodesic: true
+  use_mmf: true
+  potential: metatomic
+  model: bench_data/petmad/pet-mad-s-v1.5.0.pt
+  restrict_systems: true
