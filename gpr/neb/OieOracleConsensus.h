@@ -8,6 +8,7 @@
 #include <Eigen/Dense>
 #include <array>
 #include <cstdint>
+#include <stdexcept>
 #include <vector>
 
 #ifdef GPR_HAVE_MPI
@@ -25,6 +26,79 @@ struct OieOracleConsensus {
 
     [[nodiscard]] bool has_oracle() const noexcept { return image_index >= 0; }
 };
+
+struct OwnedImageState {
+    std::vector<char> valid;
+    std::vector<double> energy;
+    std::vector<double> variance;
+    Eigen::MatrixXd gradient;
+};
+
+inline int ownerRankForImage(int image_index, int nprocs)
+{
+    if (nprocs <= 1 || image_index < 0) return 0;
+    return image_index % nprocs;
+}
+
+inline OwnedImageState allreduceOwnedImageState(
+    const OwnedImageState& local_state)
+{
+    const Eigen::Index n_images =
+        static_cast<Eigen::Index>(local_state.valid.size());
+    if (static_cast<Eigen::Index>(local_state.energy.size()) != n_images ||
+        static_cast<Eigen::Index>(local_state.variance.size()) != n_images ||
+        local_state.gradient.rows() != n_images) {
+        throw std::invalid_argument(
+            "owned image state has inconsistent image dimensions");
+    }
+
+    OwnedImageState consensus = local_state;
+
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return consensus;
+
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (nprocs <= 1) return consensus;
+
+    const int n = static_cast<int>(n_images);
+    std::vector<int> valid_local(static_cast<std::size_t>(n), 0);
+    std::vector<int> valid_global(static_cast<std::size_t>(n), 0);
+    for (int i = 0; i < n; ++i) {
+        valid_local[static_cast<std::size_t>(i)] =
+            local_state.valid[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
+    }
+    MPI_Allreduce(valid_local.data(), valid_global.data(), n, MPI_INT,
+                  MPI_MAX, MPI_COMM_WORLD);
+    consensus.valid.resize(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        consensus.valid[static_cast<std::size_t>(i)] =
+            valid_global[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
+    }
+
+    consensus.energy.assign(static_cast<std::size_t>(n), 0.0);
+    consensus.variance.assign(static_cast<std::size_t>(n), 0.0);
+    if (n > 0) {
+        MPI_Allreduce(local_state.energy.data(), consensus.energy.data(), n,
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        MPI_Allreduce(local_state.variance.data(), consensus.variance.data(), n,
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+
+    const Eigen::Index n_grad = local_state.gradient.size();
+    consensus.gradient.resize(local_state.gradient.rows(),
+                              local_state.gradient.cols());
+    if (n_grad > 0) {
+        MPI_Allreduce(local_state.gradient.data(), consensus.gradient.data(),
+                      static_cast<int>(n_grad), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+    }
+#endif
+
+    return consensus;
+}
 
 inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
                                            int root_rank = 0)
