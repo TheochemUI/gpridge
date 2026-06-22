@@ -852,6 +852,72 @@ def test_baker05_np_parity_reproducer_fans_out_ranks(tmp_path):
     assert "--sidpp-geodesic true" in output
 
 
+def test_paper_reproducer_front_door_fans_out_full_campaign(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "all",
+            "--configfile",
+            "config/paper_campaign.yaml",
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/repro",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "run_one_trial          548" in output
+    assert "../repro/results/paper_hssvd_full_oie_np16" in output
+    assert "baker_gp_oie_01_hcn/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
+    assert "baker_gp_oci_oie_25_hcnh2/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
+    assert "hermes_singlet_000/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
+    assert "hermes_doublet_234/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
+
+
+def test_paper_reproducer_scaling_front_door_fans_out_representatives(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "all",
+            "--configfile",
+            "config/scaling_representatives.yaml",
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/repro",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "run_one_trial           40" in output
+    for ranks in (1, 2, 4, 8, 16):
+        assert f"baker_gp_oie_01_hcn/map_scg_hssvd_nonorm/np{ranks}/trial1/run.json" in output
+        assert f"hermes_doublet_001/map_scg_hssvd_nonorm/np{ranks}/trial1/run.json" in output
+
+
 def test_baker05_np_parity_prep_uses_nebmmf_label(tmp_path):
     if shutil.which("snakemake") is None:
         pytest.skip("snakemake is not installed")

@@ -1,0 +1,19 @@
+# -*- mode: snakemake; -*-
+"""Paper reproducer entrypoint.
+
+The benchmark rules live in bench/elja/workflow. Keep that directory as the
+Snakemake workdir so rule-relative scripts, wrappers, and logs stay shared with
+the cluster workflow, while configs in bench/repro select the paper campaign
+matrix and write results under bench/repro/results.
+"""
+
+from snakemake.utils import min_version
+
+
+min_version("9.0")
+
+
+workdir: "../elja"
+
+
+include: "../../elja/workflow/Snakefile"
