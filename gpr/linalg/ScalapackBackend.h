@@ -290,22 +290,30 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
     std::vector<double> Zloc = st.alloc_local(n, n, descZ);
     std::vector<double> Wvec(static_cast<size_t>(n), 0.0);
 
+    auto pdsyev_symmetric_eigen = [&]() {
+        int one = 1, info = 0, lwork = -1;
+        double wq = 0.0;
+        pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
+                Zloc.data(), &one, &one, descZ, &wq, &lwork, &info);
+        if (info != 0) return false;
+        lwork = static_cast<int>(std::max(1.0, wq));
+        std::vector<double> work(static_cast<size_t>(lwork), 0.0);
+        pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
+                Zloc.data(), &one, &one, descZ, work.data(), &lwork, &info);
+        return info == 0;
+    };
+
 #ifdef GPR_LINALG_SLATE
-    if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(), descZ,
-                                   Wvec)) {
+    if (st.nprow() == st.npcol()) {
+        if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
+                                       descZ, Wvec)) {
+            return false;
+        }
+    } else if (!pdsyev_symmetric_eigen()) {
         return false;
     }
 #else
-    int one = 1, info = 0, lwork = -1;
-    double wq = 0.0;
-    pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
-            Zloc.data(), &one, &one, descZ, &wq, &lwork, &info);
-    if (info != 0) return false;
-    lwork = static_cast<int>(std::max(1.0, wq));
-    std::vector<double> work(static_cast<size_t>(lwork), 0.0);
-    pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
-            Zloc.data(), &one, &one, descZ, work.data(), &lwork, &info);
-    if (info != 0) return false;
+    if (!pdsyev_symmetric_eigen()) return false;
 #endif
 
     eigenvectors = st.gather(Zloc.data(), descZ, n, n);
