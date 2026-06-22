@@ -18,8 +18,10 @@ stay identical between local dry-runs and Slurm runs.
 |------+--------|
 | =pixi run validate= | Dry-run the full paper campaign. |
 | =pixi run validate-scaling= | Dry-run the representative strong-scaling campaign. |
+| =pixi run validate-baker05= | Dry-run the focused Baker05 np=1 smoke. |
 | =pixi run local= | Run the full campaign with local Snakemake cores. |
 | =pixi run local-scaling= | Run the representative strong-scaling campaign locally. |
+| =pixi run local-baker05= | Run the focused Baker05 np=1 smoke locally. |
 | =pixi run elja= | Submit the full campaign through Snakemake's Slurm executor. |
 | =pixi run elja-scaling= | Submit the representative strong-scaling campaign. |
 
@@ -34,6 +36,11 @@ The scaling campaign fans out 40 cells:
 - Baker =01_hcn= and =02_hcch= for both GP-OIE variants.
 - Two singlet and two doublet Hermes dimers.
 - =np=1,2,4,8,16= for every selected system.
+
+The Baker05 smoke fans out 2 cells at =np=1=:
+
+- =baker_gp_oie_05_cyclopropyl=.
+- =baker_gp_oci_oie_05_cyclopropyl=.
 
 * Fixture Prep
 
