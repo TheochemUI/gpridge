@@ -362,6 +362,56 @@ std::vector<int> selectOciHandoffStencilOracleTargets(
     return targets;
 }
 
+std::vector<int> selectOieActivationTripletOracleTargets(
+    int ci_candidate_idx, int n_images,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current,
+    const std::vector<double>& posterior_energy_variance)
+{
+    std::vector<int> targets;
+    if (ci_candidate_idx <= 0 || ci_candidate_idx >= n_images - 1) {
+        return targets;
+    }
+    auto has_true_current_data = [&](int idx) {
+        const bool evaluated =
+            idx >= 0 && idx < static_cast<int>(image_evaluated.size()) &&
+            image_evaluated[idx] != 0;
+        const bool observed =
+            idx >= 0 &&
+            idx < static_cast<int>(image_observed_current.size()) &&
+            image_observed_current[idx] != 0;
+        return evaluated || observed;
+    };
+    if (!has_true_current_data(ci_candidate_idx)) {
+        targets.push_back(ci_candidate_idx);
+    }
+
+    const int neighbor_indices[2] = {ci_candidate_idx - 1,
+                                     ci_candidate_idx + 1};
+    std::vector<std::pair<int, double>> missing_neighbors;
+    for (const int idx: neighbor_indices) {
+        if (idx <= 0 || idx >= n_images - 1) continue;
+        if (has_true_current_data(idx)) continue;
+        const double variance =
+            idx < static_cast<int>(posterior_energy_variance.size())
+                ? posterior_energy_variance[idx]
+                : -std::numeric_limits<double>::infinity();
+        missing_neighbors.push_back({idx, variance});
+    }
+    std::sort(missing_neighbors.begin(), missing_neighbors.end(),
+              [](const auto& lhs, const auto& rhs) {
+                  const bool lhs_finite = std::isfinite(lhs.second);
+                  const bool rhs_finite = std::isfinite(rhs.second);
+                  if (lhs_finite != rhs_finite) return lhs_finite;
+                  if (lhs.second != rhs.second) return lhs.second > rhs.second;
+                  return lhs.first < rhs.first;
+              });
+    for (const auto& target: missing_neighbors) {
+        targets.push_back(target.first);
+    }
+    return targets;
+}
+
 bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
                                     int accepted_inner_steps,
                                     double relaxed_gp_force)
@@ -3805,10 +3855,25 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(i).posterior_variance = variance;
             }
             path.setPosteriorVarianceThreshold(uncertainty_threshold);
+            const auto ci_activation_triplet_targets =
+                !ci_active
+                    ? detail::selectOieActivationTripletOracleTargets(
+                          ci_candidate_idx, path.numImages(),
+                          image_evaluated, image_observed_current,
+                          per_image_var)
+                    : std::vector<int>{};
+            const int ci_activation_triplet_idx =
+                ci_activation_triplet_targets.empty()
+                    ? -1
+                    : ci_activation_triplet_targets.front();
             const bool ci_activation_needs_oracle =
                 detail::shouldSampleCurrentChainForCiActivation(
                     config, ci_active, outer, current_true_activation_force,
-                    f0_baseline);
+                    f0_baseline) ||
+                ci_activation_triplet_idx > 0;
+            const int ci_activation_priority_idx =
+                ci_activation_triplet_idx > 0 ? ci_activation_triplet_idx
+                                              : ci_candidate_idx;
             const bool saddle_handoff_needs_ci_oracle = [&]() {
                 if (!ci_active ||
                     !(ci_idx > 0 && ci_idx < path.numImages() - 1)) {
@@ -3859,7 +3924,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             const int current_chain_priority_idx =
                 detail::selectCurrentChainPriorityForOieOracle(
                     ci_active, ci_idx, ci_activation_needs_oracle,
-                    ci_candidate_idx, ci_certificate_deficit,
+                    ci_activation_priority_idx, ci_certificate_deficit,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle);
             bool local_oracle_target_from_rejected_arm = false;
@@ -3950,6 +4015,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (oracle_performed) {
                 appendOracleTarget(worst_idx, oracle_consensus.positions,
                                    oracle_uses_rejected_proposal);
+            }
+            if (!ci_active) {
+                for (const int stencil_idx: ci_activation_triplet_targets) {
+                    appendOracleTarget(stencil_idx,
+                                       path.image(stencil_idx).positions,
+                                       /*rejected_position=*/false);
+                }
             }
             if (detail::shouldExpandOciHandoffStencil(
                     ci_active, saddle_handoff_needs_ci_oracle,
