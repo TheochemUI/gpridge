@@ -55,6 +55,10 @@ public:
                                double*, double*, const int*, const int*,
                                const int*, double*, const int*, const int*,
                                const int*, double*, const int*, int*);
+    using pdsyev_t = void (*)(const char*, const char*, const int*, double*,
+                              const int*, const int*, const int*, double*,
+                              double*, const int*, const int*, const int*,
+                              double*, const int*, int*);
     using pdpotrf_t = void (*)(const char*, const int*, double*, const int*,
                                const int*, const int*, int*);
     using pdpotri_t = void (*)(const char*, const int*, double*, const int*,
@@ -90,6 +94,7 @@ public:
     numroc_t numroc = nullptr;
     Cpdgemr2d_t Cpdgemr2d = nullptr;
     pdgesvd_t pdgesvd = nullptr;
+    pdsyev_t pdsyev = nullptr;
     pdpotrf_t pdpotrf = nullptr;
     pdpotri_t pdpotri = nullptr;
     pdtrsm_t pdtrsm = nullptr;
@@ -145,6 +150,7 @@ private:
         ok &= bind(numroc, "numroc_");
         ok &= bind(Cpdgemr2d, "Cpdgemr2d");
         ok &= bind(pdgesvd, "pdgesvd_");
+        ok &= bind(pdsyev, "pdsyev_");
         ok &= bind(pdpotrf, "pdpotrf_");
         ok &= bind(pdpotri, "pdpotri_");
         ok &= bind(pdtrsm, "pdtrsm_");
@@ -228,6 +234,16 @@ inline void pdgesvd_(const char* jobu, const char* jobvt, const int* m,
                                                   desca, s, u, iu, ju, descu, vt,
                                                   ivt, jvt, descvt, work, lwork,
                                                   info);
+}
+inline void pdsyev_(const char* jobz, const char* uplo, const int* n,
+                    double* a, const int* ia, const int* ja, const int* desca,
+                    double* w, double* z, const int* iz, const int* jz,
+                    const int* descz, double* work, const int* lwork,
+                    int* info)
+{
+    gpr::linalg::ScalapackLib::instance().pdsyev(
+        jobz, uplo, n, a, ia, ja, desca, w, z, iz, jz, descz, work, lwork,
+        info);
 }
 inline void pdpotrf_(const char* uplo, const int* n, double* a, const int* ia,
                      const int* ja, const int* desca, int* info)
