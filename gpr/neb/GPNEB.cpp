@@ -5,6 +5,7 @@
 #include "GPNEB.h"
 
 #include "IDPP.h"
+#include "OCINEBController.h"
 #include "OieOracleConsensus.h"
 
 #ifdef GPR_HAVE_MPI
@@ -1304,9 +1305,20 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
 {
     OieClimbingImageActivationState state;
     state.ci_active = ci_active;
+    for (int i = 0; i < path.numImages(); ++i) {
+        if (i < static_cast<int>(posterior_energy_variance.size())) {
+            path.image(i).posterior_variance = posterior_energy_variance[i];
+        }
+    }
+    const int activation_candidate_idx = selectOieClimbingImageIndex(
+        /*ci_active=*/false, path, posterior_energy_variance, confidence_width,
+        variance_ceiling);
+    const bool posterior_peak_confident = detail::ciPosteriorConfident(
+        path, activation_candidate_idx, confidence_width);
     if (shouldActivateClimbingImage(config, ci_active, outer,
                                     current_true_force, f0,
-                                    ci_candidate_variance)) {
+                                    ci_candidate_variance) &&
+        posterior_peak_confident) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
                                       posterior_energy_variance,
