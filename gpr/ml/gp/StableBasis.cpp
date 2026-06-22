@@ -76,6 +76,44 @@ Eigen::Index keptSingularRankWithChop(const Eigen::VectorXd& S, double cutoff,
     return std::min(rank, chopped);
 }
 
+Eigen::ArrayXd stablePosteriorShrinkage(const Eigen::ArrayXd& signal_eigvals,
+                                        double sigma2, Eigen::Index nobs)
+{
+    Eigen::ArrayXd shrink = signal_eigvals / (signal_eigvals + sigma2);
+    if (shrink.size() <= 1 || !(sigma2 > 0.0)) return shrink;
+
+    const double neps =
+        static_cast<double>(std::max<Eigen::Index>(1, nobs)) *
+        std::numeric_limits<double>::epsilon();
+    if (!(neps > 0.0 && neps < 1.0)) return shrink;
+    const double gamma_n = neps / (1.0 - neps);
+
+    Eigen::Index first = 0;
+    while (first < shrink.size()) {
+        Eigen::Index last = first + 1;
+        double lo = shrink(first);
+        double hi = shrink(first);
+        while (last < shrink.size()) {
+            const double candidate = shrink(last);
+            const double next_lo = std::min(lo, candidate);
+            const double next_hi = std::max(hi, candidate);
+            const double scale =
+                std::max(1.0, std::max(std::abs(next_lo), std::abs(next_hi)));
+            if (next_hi - next_lo > gamma_n * scale) break;
+            lo = next_lo;
+            hi = next_hi;
+            ++last;
+        }
+        if (last - first > 1) {
+            const double block =
+                shrink.segment(first, last - first).mean();
+            shrink.segment(first, last - first).setConstant(block);
+        }
+        first = last;
+    }
+    return shrink;
+}
+
 double symmetricEigenUpperBound(const Eigen::MatrixXd& sym)
 {
     if (sym.rows() != sym.cols())
@@ -1999,7 +2037,9 @@ Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
     // yields A_E(x*) W p = A_E(x*) A_train^T (K+sigma2 I)^{-1} y without
     // forming alpha.
     const Eigen::ArrayXd s2 = Sr_.array().square();
-    return ((s2 / (s2 + sigma2)) * (Psi_.transpose() * y).array()).matrix();
+    const Eigen::ArrayXd shrink =
+        stablePosteriorShrinkage(s2, sigma2, Psi_.rows());
+    return (shrink * (Psi_.transpose() * y).array()).matrix();
 }
 
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
@@ -2014,13 +2054,20 @@ StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
         hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
                               : Eigen::ArrayXd(Sr_.array().square() + sigma2);
     const Eigen::ArrayXd s2 = mu - sigma2;
-    const Eigen::VectorXd noisy_projected = Psi_ * (z.array() / mu).matrix();
+    const Eigen::ArrayXd shrink =
+        stablePosteriorShrinkage(s2, sigma2, Psi_.rows());
+    Eigen::ArrayXd projected_inverse = mu.inverse();
+    for (Eigen::Index i = 0; i < projected_inverse.size(); ++i) {
+        if (s2(i) > 0.0) projected_inverse(i) = shrink(i) / s2(i);
+    }
+    const Eigen::VectorXd noisy_projected =
+        Psi_ * (projected_inverse * z.array()).matrix();
     const Eigen::VectorXd orthogonal_projected = Psi_ * z;
 
     StableBasisPosteriorWeights weights;
     weights.alpha =
         noisy_projected + (1.0 / sigma2) * (y - orthogonal_projected);
-    weights.reduced = ((s2 / mu) * z.array()).matrix();
+    weights.reduced = (shrink * z.array()).matrix();
     return weights;
 }
 
