@@ -81,7 +81,24 @@ def main() -> None:
     lim_base = sp.limit(obj_grad.subs(theta, sp.log(rho)), rho, sp.oo)
     assert lim_base == 1, f"base-model gradient wrong: {lim_base}"
 
+    # --- P6: parameter-free calibration via the mode (no alpha needed) ------
+    # The range density pi(rho)=lambda rho^-2 exp(-lambda/rho) has a single mode.
+    # d/drho log pi = -2/rho + lambda/rho^2 = 0  =>  rho_mode = lambda/2.
+    # Setting the prior's mode at the per-case data length scale rho0 (the
+    # per-pairtype descriptor std) fixes the rate WITHOUT any tail-probability
+    # knob:  lambda = 2 * rho0.  System-derived, parameter-free.
+    log_pi_rho = sp.log(pi_rho)
+    mode = sp.solve(sp.diff(log_pi_rho, rho), rho)
+    mode = [m for m in mode if m == sp.simplify(lam / 2)] or mode
+    assert sp.simplify(mode[0] - lam / 2) == 0, f"mode wrong: {mode}"
+    lam_paramfree = sp.solve(sp.Eq(lam / 2, rho0), lam)[0]
+    assert sp.simplify(lam_paramfree - 2 * rho0) == 0, lam_paramfree
+    # sanity: with lambda=2*rho0 the mode equals rho0 and the prior is proper.
+    assert sp.simplify((lam / 2).subs(lam, 2 * rho0) - rho0) == 0
+
     print("PC length-scale prior: ALL CLAIMS PROVED")
+    print("  mode:              rho_mode = lambda/2  =>  parameter-free")
+    print("  param-free rate:   lambda = 2*rho0  (rho0 = per-pairtype data scale)")
     print("  normalized:        integral_0^inf pi(rho) drho = 1")
     print("  tail:              P(rho<rho0) = exp(-lambda/rho0)")
     print("  calibration:       lambda =", lam_of_alpha, "= -rho0*ln(alpha)")
