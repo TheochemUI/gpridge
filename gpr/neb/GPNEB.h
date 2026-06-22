@@ -114,10 +114,6 @@ struct GPNEBConfig {
     // activation.
     double unc_convergence = 0.05;
 
-    // Minimum number of outer iters of pure exploration before the
-    // CI transition is allowed to fire. The force-baseline predicate
-    // and outer >= phase1_min_iter must both hold for activation.
-    int phase1_min_iter = 10;
     int n_atoms = 0;  // for IDPP
     bool use_idpp = true;
     bool use_sidpp = false;  // sequential IDPP for initial path

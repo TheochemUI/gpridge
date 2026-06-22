@@ -891,7 +891,6 @@ TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
 
     // F0 = 5.0 -> relative threshold 0.2 * 5.0 = 1.0. The
@@ -908,7 +907,6 @@ TEST(GPNEBTest, AdaptiveActivationHasNoOuterCountLatch)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
     cfg.ci_activation_tol = 0.5;
 
@@ -921,11 +919,9 @@ TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
 
-    // Before phase1_min_iter.
-    EXPECT_FALSE(gpr::neb::detail::shouldActivateClimbingImage(
+    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
         cfg, false, 9, /*true_force=*/0.9, /*f0=*/5.0,
         /*ci_candidate_variance=*/0.01));
     // True force at/above the adaptive threshold (0.2 * 5.0 = 1.0).
@@ -959,7 +955,6 @@ TEST(GPNEBTest, AdaptiveActivationUsesEonThresholdWithWholeBandForce)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.8;
     cfg.ci_activation_tol = 0.5;
 
@@ -978,7 +973,6 @@ TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
 
     EXPECT_TRUE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
@@ -993,7 +987,7 @@ TEST(GPNEBTest, AdaptiveActivationRequestsCurrentChainForceWhenGateIsStale)
 
     EXPECT_FALSE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
         cfg, false, 10, /*true_force=*/0.4, /*f0=*/5.0));
-    EXPECT_FALSE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
+    EXPECT_TRUE(gpr::neb::detail::shouldSampleCurrentChainForCiActivation(
         cfg, false, 9, /*true_force=*/std::numeric_limits<double>::infinity(),
         /*f0=*/5.0));
 
@@ -1012,7 +1006,6 @@ TEST(GPNEBTest, OieActivationUpdateRefreshesMarkerFromCurrentCertificate)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 4;
     cfg.ci_activation_factor = 0.2;
     cfg.ci_activation_tol = 0.0;
 
@@ -1410,7 +1403,6 @@ TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
     cfg.unc_convergence = 0.05;
 
@@ -1458,7 +1450,6 @@ TEST(GPNEBTest, CiCandidateVarianceUsesEffectiveSignalScale)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.climbing_image = true;
-    cfg.phase1_min_iter = 10;
     cfg.ci_activation_factor = 0.2;
     cfg.unc_convergence = 0.05;
 
