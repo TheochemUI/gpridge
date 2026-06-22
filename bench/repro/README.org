@@ -1,0 +1,76 @@
+#+TITLE: GPOptim Paper Reproducer
+#+AUTHOR: Rohit Goswami
+#+OPTIONS: toc:nil num:nil
+
+This directory is the paper-facing Snakemake reproducer for the HS-SVD
+GP-OIE/GP-OCI-OIE Baker NEB and Sella/Hermes dimer benchmark matrix. It mirrors
+the =nebmmf_repro= shape: a =pixi.toml= front door, campaign YAMLs, a
+=workflow/Snakefile= entrypoint, and Snakemake-owned =results/= outputs.
+
+The executable benchmark rules remain in =../elja/workflow=. The reproducer
+Snakefile sets =../elja= as the Snakemake workdir, then includes the shared
+workflow so wrapper scripts, materializers, benchmark TSVs, and summary parsing
+stay identical between local dry-runs and Slurm runs.
+
+* Campaigns
+
+| Task | Matrix |
+|------+--------|
+| =pixi run validate= | Dry-run the full paper campaign. |
+| =pixi run validate-scaling= | Dry-run the representative strong-scaling campaign. |
+| =pixi run local= | Run the full campaign with local Snakemake cores. |
+| =pixi run local-scaling= | Run the representative strong-scaling campaign locally. |
+| =pixi run elja= | Submit the full campaign through Snakemake's Slurm executor. |
+| =pixi run elja-scaling= | Submit the representative strong-scaling campaign. |
+
+The full campaign fans out 548 cells at =np=16=:
+
+- 24 Baker GP-OIE NEB systems.
+- 24 Baker GP-OCI-OIE NEB systems.
+- 500 Sella/Hermes dimers.
+
+The scaling campaign fans out 40 cells:
+
+- Baker =01_hcn= and =02_hcch= for both GP-OIE variants.
+- Two singlet and two doublet Hermes dimers.
+- =np=1,2,4,8,16= for every selected system.
+
+* Fixture Prep
+
+Stage Baker endpoints from the =nebmmf_repro= icFSM output:
+
+#+begin_src bash
+pixi run prep-baker
+#+end_src
+
+Stage Hermes dimer fixtures from the Sella-SI archive and the eOn displacement
+root:
+
+#+begin_src bash
+pixi run prep-hermes
+#+end_src
+
+The campaign configs inherit the shared base paths in =../elja/config/config.yaml=.
+Override =paths.repo=, =nebmmf_repro_root=, =hermes_zip=, or
+=hermes_displacement_root= on the Snakemake command line when running outside
+the cluster checkout.
+
+* Outputs
+
+#+begin_example
+results/
+  paper_hssvd_full_oie_np16/
+    {system}/{config}/np{ranks}/trial{t}/run.log
+    {system}/{config}/np{ranks}/trial{t}/run.json
+    {system}/{config}/np{ranks}/trial{t}/benchmark.tsv
+    summary.csv
+    summary.md
+  paper_hssvd_scaling_reps/
+    ...
+benchmark_history.csv
+benchmark_history.org
+#+end_example
+
+Run =pixi run history= after campaign outputs exist to refresh the
+supplement-ready benchmark ledger from all configured reproducer rows and
+available summaries.
