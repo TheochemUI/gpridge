@@ -990,6 +990,7 @@ def test_paper_reproducer_baker05_smoke_front_door_fans_out_two_cells(tmp_path):
     assert "../repro/results/baker05_np1_smoke" in output
     assert "baker_gp_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
     assert "baker_gp_oci_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
+    assert f"--repo {ROOT}" in output
 
 
 def test_paper_reproducer_archive_front_door_includes_summary_history_and_archive(
