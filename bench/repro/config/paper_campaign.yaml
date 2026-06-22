@@ -27,6 +27,7 @@ configs:
         OIE namespaces.
 
 paths:
+  repo: ../..
   results: ../repro/results/paper_hssvd_full_oie_np16
 
 ranks: [16]

@@ -4,6 +4,11 @@ tuple and writes the parsed result to a JSON record."""
 
 import os
 
+
+def _repo_root(wc=None):
+    return os.path.abspath(config["paths"]["repo"])
+
+
 def _cfg_flags(wc):
     """Compose the gprd CLI flags for a config name. Values must be free of
     shell metacharacters; the wrapper word-splits on whitespace."""
@@ -52,7 +57,7 @@ def _sys_args(wc):
     """Build the binary-specific CLI args for `system`. The kind field
     (dimer | neb) dispatches between gprd and gprn shapes."""
     s = config["systems"][wc.system]
-    repo = config["paths"]["repo"]
+    repo = _repo_root()
     kind = s.get("kind", "dimer")
     if kind == "dimer":
         parts = [
@@ -96,9 +101,7 @@ def _bin_name(wc):
 
 
 def _bin_path(wc):
-    return os.path.join(config["paths"]["repo"],
-                        config["paths"]["build_dir"],
-                        _bin_name(wc))
+    return os.path.join(_repo_root(), config["paths"]["build_dir"], _bin_name(wc))
 
 
 def _tracked_bin_input(wc):
@@ -133,7 +136,7 @@ rule run_one_trial:
         parity_flags=_parity_flags,
         sys_args=_sys_args,
         bin_name=_bin_name,
-        repo=config["paths"]["repo"],
+        repo=_repo_root,
         build_dir=config["paths"]["build_dir"],
         pixi_env=config["paths"]["pixi_env"],
     resources:

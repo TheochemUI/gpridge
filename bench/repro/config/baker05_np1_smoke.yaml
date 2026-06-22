@@ -25,6 +25,7 @@ configs:
         restricted to the cyclopropyl system at np=1.
 
 paths:
+  repo: ../..
   results: ../repro/results/baker05_np1_smoke
 
 ranks: [1]
