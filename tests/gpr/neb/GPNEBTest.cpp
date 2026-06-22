@@ -955,8 +955,20 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
             /*ci_candidate_variance=*/confident_variance[2],
             confident_variance, /*confidence_width=*/1.0,
             /*variance_ceiling=*/1.0);
-    EXPECT_TRUE(confident.ci_active);
-    EXPECT_EQ(confident.ci_idx, 2);
+    EXPECT_FALSE(confident.ci_active);
+
+    path.image(1).evaluated = true;
+    path.image(2).evaluated = true;
+    path.image(3).evaluated = true;
+    const auto certified_triplet =
+        gpr::neb::detail::updateOieClimbingImageActivation(
+            cfg, path, /*ci_active=*/false, /*outer=*/0,
+            /*current_true_force=*/0.4, /*f0=*/5.0,
+            /*ci_candidate_variance=*/confident_variance[2],
+            confident_variance, /*confidence_width=*/1.0,
+            /*variance_ceiling=*/1.0);
+    EXPECT_TRUE(certified_triplet.ci_active);
+    EXPECT_EQ(certified_triplet.ci_idx, 2);
 }
 
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
@@ -1067,6 +1079,7 @@ TEST(GPNEBTest, OieActivationUpdateRefreshesMarkerFromCurrentCertificate)
     path.image(1).evaluated = true;
     path.image(2).energy = 4.0;
     path.image(2).evaluated = true;
+    path.image(3).evaluated = true;
 
     const std::vector<double> variance(path.numImages(), 0.0);
     const auto state = gpr::neb::detail::updateOieClimbingImageActivation(
