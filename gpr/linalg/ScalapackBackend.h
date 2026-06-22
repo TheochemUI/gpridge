@@ -271,6 +271,50 @@ inline bool distributed_thin_svd(const EigenMatrix& A, EigenMatrix& U,
     return true;
 }
 
+inline bool distributed_symmetric_eigen(const EigenMatrix& A,
+                                        Eigen::VectorXd& eigenvalues,
+                                        EigenMatrix& eigenvectors)
+{
+    auto& st = DistributedState::instance();
+    st.initialize();
+    if (A.rows() != A.cols()) return false;
+    const int n = static_cast<int>(A.rows());
+    if (n == 0) {
+        eigenvalues.resize(0);
+        eigenvectors.resize(0, 0);
+        return true;
+    }
+
+    int descA[9], descZ[9];
+    std::vector<double> Aloc = st.scatter(A, n, n, descA);
+    std::vector<double> Zloc = st.alloc_local(n, n, descZ);
+    std::vector<double> Wvec(static_cast<size_t>(n), 0.0);
+
+#ifdef GPR_LINALG_SLATE
+    if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(), descZ,
+                                   Wvec)) {
+        return false;
+    }
+#else
+    int one = 1, info = 0, lwork = -1;
+    double wq = 0.0;
+    pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
+            Zloc.data(), &one, &one, descZ, &wq, &lwork, &info);
+    if (info != 0) return false;
+    lwork = static_cast<int>(std::max(1.0, wq));
+    std::vector<double> work(static_cast<size_t>(lwork), 0.0);
+    pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
+            Zloc.data(), &one, &one, descZ, work.data(), &lwork, &info);
+    if (info != 0) return false;
+#endif
+
+    eigenvectors = st.gather(Zloc.data(), descZ, n, n);
+    eigenvalues = Eigen::Map<Eigen::VectorXd>(Wvec.data(), n);
+    return eigenvectors.rows() == n && eigenvectors.cols() == n &&
+           eigenvalues.size() == n && eigenvectors.allFinite() &&
+           eigenvalues.allFinite();
+}
+
 // Mode-distributed thin SVD (#89, the strong-scaling entry). Each rank passes
 // the CONTIGUOUS column block it owns: A_local is m x count for the modes in
 // DistributedState::col_block_range, so the (~60%) per-rank design build never

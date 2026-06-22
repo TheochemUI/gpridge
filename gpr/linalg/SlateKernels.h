@@ -8,6 +8,7 @@
 #ifdef GPR_LINALG_SLATE
 
 #include <cstddef>
+#include <vector>
 
 namespace gpr {
 namespace linalg {
@@ -21,6 +22,8 @@ bool potri_lower(double* local_a, const int* desc, int n);
 bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
                      double* local_b, const int* desc_b, int nrhs,
                      bool transpose);
+bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
+                const int* desc_z, std::vector<double>& eigenvalues);
 bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
                                       int cached_n);
 void resetTriangularSolveCallsForTesting();

@@ -169,6 +169,35 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
     }
 }
 
+bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
+                const int* desc_z, std::vector<double>& eigenvalues)
+{
+    auto& st = DistributedState::instance();
+    try {
+        configure_nested_blas_threading();
+        const DescriptorGrid a_grid = descriptor_grid(desc_a);
+        const DescriptorGrid z_grid = descriptor_grid(desc_z);
+        auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
+            slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc_a, n),
+            descriptor_row_block_size(desc_a), slate::GridOrder::Row,
+            a_grid.nprow, a_grid.npcol, st.world_comm());
+        auto Z = slate::Matrix<double>::fromScaLAPACK(
+            n, n, local_z, descriptor_leading_dim(desc_z, n),
+            descriptor_row_block_size(desc_z), descriptor_col_block_size(desc_z),
+            slate::GridOrder::Row, z_grid.nprow, z_grid.npcol,
+            st.world_comm());
+        eigenvalues.clear();
+        slate::heev(A, eigenvalues, Z, host_task_options());
+        return static_cast<int>(eigenvalues.size()) == n;
+    } catch (const std::exception& e) {
+        if (st.is_root()) {
+            std::fprintf(stderr, "[gpr::linalg::slate_heev] %s\n", e.what());
+        }
+        eigenvalues.clear();
+        return false;
+    }
+}
+
 bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
                                       int cached_n)
 {
