@@ -31,6 +31,8 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
 #include <utility>
 #include <vector>
 
@@ -125,6 +127,38 @@ void GaussianProcessRegression::refreshPosteriorWeights(
                  hssvd_basis_.singularValues().array().square())
                     .matrix();
             refreshHssvdDualForceJacobianWeights();
+            if (std::getenv("GPR_TRACE_DUALW")) {
+                static int dbg_calls = 0;
+                if (dbg_calls++ < 4) {
+                    int rk = 0, np = 1;
+#ifdef GPR_HAVE_MPI
+                    int up = 0;
+                    MPI_Initialized(&up);
+                    if (up) {
+                        MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+                        MPI_Comm_size(MPI_COMM_WORLD, &np);
+                    }
+#endif
+                    std::fprintf(
+                        stderr,
+                        "[DUALW] call=%d np=%d rk=%d rank=%ld nobs=%ld "
+                        "sigma2=%.17g y.norm=%.17g p.norm=%.17g "
+                        "S0=%.17g Smin=%.17g dualw.norm=%.17g dualw.max=%.17g\n",
+                        dbg_calls - 1, np, rk,
+                        (long)hssvd_basis_.rank(),
+                        (long)hssvd_basis_.numObs(), total_sigma2, y.norm(),
+                        hssvd_p_.norm(),
+                        hssvd_basis_.singularValues().size() > 0
+                            ? hssvd_basis_.singularValues()(0)
+                            : 0.0,
+                        hssvd_basis_.singularValues().size() > 0
+                            ? hssvd_basis_.singularValues()(
+                                  hssvd_basis_.singularValues().size() - 1)
+                            : 0.0,
+                        hssvd_dual_predict_weights_.norm(),
+                        hssvd_dual_predict_weights_.cwiseAbs().maxCoeff());
+                }
+            }
         } else {
             hssvd_dual_predict_weights_.resize(0);
             hssvd_dual_force_jacobian_weights_.resize(0, 0);
