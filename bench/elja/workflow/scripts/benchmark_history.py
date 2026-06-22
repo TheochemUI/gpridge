@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import os
 import re
 import sys
 from collections import defaultdict
@@ -124,13 +125,44 @@ def load_yaml(path: Path) -> dict[str, Any]:
     return data
 
 
+def relpath_from(base: Path, path: Path) -> str:
+    return os.path.relpath(path.resolve(), base.resolve())
+
+
 def suite_name(bench_dir: Path, config_path: Path) -> str:
-    rel = config_path.relative_to(bench_dir)
+    bench_dir = bench_dir.resolve()
+    config_path = config_path.resolve()
+    if config_path == (bench_dir / "config/config.yaml").resolve():
+        return "base"
+    try:
+        rel = config_path.relative_to(bench_dir)
+    except ValueError:
+        try:
+            rel = config_path.relative_to(bench_dir.parent)
+        except ValueError:
+            rel = Path(relpath_from(bench_dir, config_path))
     if rel == Path("config/config.yaml"):
         return "base"
     if rel.name == "config.yaml":
         return str(rel.parent).replace("/", ":")
     return str(rel).replace("/", ":")
+
+
+def resolve_config_paths(
+    bench_dir: Path, config_paths: list[Path] | None
+) -> list[Path]:
+    if config_paths is None:
+        base_path = bench_dir / "config/config.yaml"
+        return [base_path] + sorted((bench_dir / "examples").glob("*/config.yaml"))
+    resolved = []
+    for path in config_paths:
+        resolved.append(path if path.is_absolute() else bench_dir / path)
+    return resolved
+
+
+def resolve_bench_path(bench_dir: Path, value: str) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else bench_dir / path
 
 
 def float_or_none(value: Any) -> float | None:
@@ -346,19 +378,28 @@ def trial_cell(row: dict[str, Any]) -> str:
     return f"{accepted}/{screened}/{failed}/{n_trials}"
 
 
-def collect_rows(bench_dir: Path) -> list[dict[str, Any]]:
+def collect_rows(
+    bench_dir: Path, config_paths: list[Path] | None = None
+) -> list[dict[str, Any]]:
     base_path = bench_dir / "config/config.yaml"
     base_cfg = load_yaml(base_path)
-    config_paths = [base_path] + sorted((bench_dir / "examples").glob("*/config.yaml"))
+    selected_config_paths = resolve_config_paths(bench_dir, config_paths)
     rows: list[dict[str, Any]] = []
 
-    for cfg_path in config_paths:
-        cfg = base_cfg if cfg_path == base_path else deep_merge(base_cfg, load_yaml(cfg_path))
+    for cfg_path in selected_config_paths:
+        cfg_path = cfg_path.resolve()
+        cfg = (
+            base_cfg
+            if cfg_path == base_path.resolve()
+            else deep_merge(base_cfg, load_yaml(cfg_path))
+        )
         materialize_generated_baker_systems(cfg)
         materialize_generated_hermes_systems(cfg)
 
         suite = suite_name(bench_dir, cfg_path)
-        results_dir = bench_dir / cfg.get("paths", {}).get("results", "results")
+        results_dir = resolve_bench_path(
+            bench_dir, cfg.get("paths", {}).get("results", "results")
+        )
         summary = load_summary(results_dir / "summary.csv")
         systems = cfg.get("systems", {})
         configs = cfg.get("configs", {})
@@ -397,8 +438,8 @@ def collect_rows(bench_dir: Path) -> list[dict[str, Any]]:
                         continue
                     row = {
                         "suite": suite,
-                        "config_file": str(cfg_path.relative_to(bench_dir)),
-                        "results_dir": str(results_dir.relative_to(bench_dir)),
+                        "config_file": relpath_from(bench_dir, cfg_path),
+                        "results_dir": relpath_from(bench_dir, results_dir),
                         "system": system,
                         "ranks": int(rank),
                         "config": cfg_name,
@@ -421,8 +462,8 @@ def collect_rows(bench_dir: Path) -> list[dict[str, Any]]:
                 rows.append(
                     {
                         "suite": suite,
-                        "config_file": str(cfg_path.relative_to(bench_dir)),
-                        "results_dir": str(results_dir.relative_to(bench_dir)),
+                        "config_file": relpath_from(bench_dir, cfg_path),
+                        "results_dir": relpath_from(bench_dir, results_dir),
                         "system": ",".join(str(s) for s in keep_systems),
                         "ranks": ",".join(str(r) for r in ranks),
                         "config": cfg_name,
@@ -617,9 +658,16 @@ def main() -> None:
     )
     parser.add_argument("--output", type=Path, default=Path("benchmark_history.org"))
     parser.add_argument("--csv", type=Path, default=Path("benchmark_history.csv"))
+    parser.add_argument(
+        "--config-path",
+        action="append",
+        type=Path,
+        dest="config_paths",
+        help="benchmark config to collect; repeat for multiple explicit configs",
+    )
     args = parser.parse_args()
 
-    rows = collect_rows(args.bench_dir)
+    rows = collect_rows(args.bench_dir, args.config_paths)
     rows = merge_prior_history_rows(rows, load_prior_history_rows(args.csv))
     profile_rows = load_profile_rows(args.bench_dir)
     write_csv(args.csv, rows)

@@ -4,6 +4,8 @@
 # full campaign, with a small Baker/Sella subset on np=1,2,4,8,16.
 ---
 
+repro_config_file: ../repro/config/scaling_representatives.yaml
+
 configs:
   map_scg_hssvd_nonorm:
     uncertainty_mode: map
