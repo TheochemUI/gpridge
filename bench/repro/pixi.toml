@@ -24,9 +24,9 @@ lint = "yamllint config/*.yaml"
 
 [dependencies]
 python = ">=3.11,<3.13"
-snakemake = ">=9.0"
 yamllint = "*"
 
 [pypi-dependencies]
+snakemake = ">=9.0"
 snakemake-executor-plugin-slurm = "*"
 polars = "*"
