@@ -1127,6 +1127,11 @@ public:
     {
         return assembleHssvdDualEnergyCrossCovariance(positions, Kstar);
     }
+    [[nodiscard]] bool assembleHssvdDualFullCrossCovarianceForTesting(
+        const EigenMatrix& positions, EigenMatrix& Kstar) const
+    {
+        return assembleHssvdDualFullCrossCovariance(positions, Kstar, nullptr);
+    }
     [[nodiscard]] bool assembleHssvdDualTrainingKernelForTesting(
         EigenMatrix& kernel) const
     {
@@ -2237,6 +2242,9 @@ private:
     void refreshHssvdDualForceJacobianWeights();
     [[nodiscard]] bool assembleHssvdDualEnergyCrossCovariance(
         const EigenMatrix& positions, EigenMatrix& Kstar) const;
+    [[nodiscard]] bool assembleHssvdDualFullCrossCovariance(
+        const EigenMatrix& positions, EigenMatrix& Kstar,
+        Eigen::VectorXd* prior_diag) const;
     void calculateEnergyVarianceHssvd(Observation& image1);
     void calculateEnergyVarianceHssvdDual(Observation& image1);
     void calculateVarianceHssvdDual(Observation& image1);
