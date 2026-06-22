@@ -644,26 +644,31 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     }
 
     const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
-    Eigen::MatrixXd U;
-    Eigen::MatrixXd V;
-    Eigen::VectorXd lambda;
-    if (!gpr::linalg::distributed_thin_svd(sym, U, lambda, V) ||
-        lambda.size() == 0 || U.rows() != kernel.rows()) {
+    Eigen::MatrixXd evecs_asc;
+    Eigen::VectorXd evals_asc;
+    if (!gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc) ||
+        evals_asc.size() == 0 || evecs_asc.rows() != kernel.rows()) {
         rank_ = 0;
         Psi_.resize(kernel.rows(), 0);
         Sr_.resize(0);
         return false;
     }
 
-    const Eigen::Index n = lambda.size();
+    const Eigen::Index n = evals_asc.size();
     Eigen::VectorXd S(n);
-    for (Eigen::Index i = 0; i < n; ++i)
-        S(i) = std::sqrt(std::max(0.0, lambda(i)));
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const Eigen::Index src = n - 1 - i;
+        S(i) = std::sqrt(std::max(0.0, evals_asc(src)));
+    }
 
     rank_ = static_cast<int>(keptSingularRankWithChop(
         S, dualKernelSingularCutoff(S, sv_rtol, sv_abs_tol), sv_chop_tol));
     Sr_ = S.head(rank_);
-    Psi_ = U.leftCols(rank_);
+    Psi_.resize(kernel.rows(), rank_);
+    for (Eigen::Index i = 0; i < rank_; ++i) {
+        const Eigen::Index src = n - 1 - i;
+        Psi_.col(i) = evecs_asc.col(src);
+    }
     condition_number_ = rank_ > 0 ? 1.0 : 0.0;
     return true;
 }
