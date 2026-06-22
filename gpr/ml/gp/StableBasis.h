@@ -207,11 +207,11 @@ public:
     bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
                                        double sigma2);
 #ifdef GPR_LINALG_SCALAPACK
-    // Distributed exact dual-kernel factorization. The kernel is symmetric
-    // positive semidefinite, so the distributed SVD of K returns the kernel
-    // eigenbasis and singular values lambda_i; the HS-SVD signal singulars are
-    // sqrt(lambda_i). Psi remains orthonormal, preserving cond(Psi)=1 while
-    // moving the cubic factorization off the rank-replicated LAPACK path.
+    // Canonical distributed exact dual-kernel factorization. The kernel is
+    // symmetric positive semidefinite, so a single deterministic eigensystem
+    // of K defines the kernel eigenbasis and singular values lambda_i. The
+    // HS-SVD signal singulars are sqrt(lambda_i); Psi remains orthonormal,
+    // preserving cond(Psi)=1 without rank-local basis choices.
     bool factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
                                     double sv_rtol = 1e-13,
                                     double sv_abs_tol = 0.0,
