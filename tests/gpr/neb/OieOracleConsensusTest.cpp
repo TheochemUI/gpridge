@@ -10,7 +10,6 @@
 
 #include "../../../gpr/linalg/DistributedState.h"
 #include "../../../gpr/neb/LazyPotentialOracle.h"
-#include "../../../gpr/neb/NEBOraclePotential.h"
 #include "../../../gpr/neb/OieOracleConsensus.h"
 
 #ifdef GPR_HAVE_MPI
@@ -281,48 +280,4 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleConstructsOnlyOnCallerRank)
 #endif
     EXPECT_EQ(total_constructs, 1);
     EXPECT_GE(oracle_seconds, 0.0);
-}
-
-TEST(OieOracleConsensusTest,
-     PotentialWrapperFromOracleEvaluatesOnceAcrossRanks)
-{
-    initializeMpiIfAvailable();
-    if (mpiSize() < 2) GTEST_SKIP() << "requires more than one MPI rank";
-
-    int local_calls = 0;
-    auto oracle = [&local_calls](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
-        ++local_calls;
-        return {x.squaredNorm(), 2.0 * x};
-    };
-    auto potential = gpr::neb::makePotentialWrapperFromOracle(oracle);
-
-    const int atomic_numbers[2] = {1, 1};
-    const double box[9] = {10.0, 0.0, 0.0, 0.0, 10.0,
-                           0.0,  0.0, 0.0, 10.0};
-    const double positions[6] = {1.0, 0.0, 0.0, 0.0, 2.0, 0.0};
-    double forces[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
-    double energy = 0.0;
-    double variance = 1.0;
-
-    potential.force(2, positions, atomic_numbers, forces, &energy, &variance,
-                    box);
-
-    EXPECT_DOUBLE_EQ(energy, 5.0);
-    EXPECT_DOUBLE_EQ(forces[0], -2.0);
-    EXPECT_DOUBLE_EQ(forces[1], 0.0);
-    EXPECT_DOUBLE_EQ(forces[2], 0.0);
-    EXPECT_DOUBLE_EQ(forces[3], 0.0);
-    EXPECT_DOUBLE_EQ(forces[4], -4.0);
-    EXPECT_DOUBLE_EQ(forces[5], 0.0);
-    EXPECT_DOUBLE_EQ(variance, 0.0);
-
-    int total_calls = 0;
-#ifdef GPR_HAVE_MPI
-    MPI_Allreduce(&local_calls, &total_calls, 1, MPI_INT, MPI_SUM,
-                  MPI_COMM_WORLD);
-#else
-    total_calls = local_calls;
-#endif
-    EXPECT_EQ(total_calls, 1);
 }
