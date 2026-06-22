@@ -685,8 +685,40 @@ bool StableBasisND::factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
     const Eigen::MatrixXd sym = 0.5 * (kernel + kernel.transpose());
     Eigen::MatrixXd evecs_asc;
     Eigen::VectorXd evals_asc;
-    if (!gpr::linalg::distributed_symmetric_eigen(sym, evals_asc, evecs_asc) ||
-        evals_asc.size() == 0 || evecs_asc.rows() != kernel.rows()) {
+    if (kernel.rows() >
+        static_cast<Eigen::Index>(std::numeric_limits<int>::max())) {
+        rank_ = 0;
+        Psi_.resize(kernel.rows(), 0);
+        Sr_.resize(0);
+        return false;
+    }
+    auto& st = gpr::linalg::DistributedState::instance();
+    st.initialize();
+    int eigensystem_ok = 0;
+    if (st.is_root()) {
+        eigensystem_ok = fastAllEigenpairs(sym, evals_asc, evecs_asc) ? 1 : 0;
+        if (eigensystem_ok == 0) {
+            Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(sym);
+            if (es.info() == Eigen::Success && es.eigenvalues().size() > 0) {
+                evals_asc = es.eigenvalues();
+                evecs_asc = es.eigenvectors();
+                eigensystem_ok = 1;
+            }
+        }
+    }
+    MPI_Bcast(&eigensystem_ok, 1, MPI_INT, 0, st.world_comm());
+    const int n_int = static_cast<int>(kernel.rows());
+    if (eigensystem_ok != 0) {
+        if (!st.is_root()) {
+            evals_asc.resize(n_int);
+            evecs_asc.resize(n_int, n_int);
+        }
+        MPI_Bcast(evals_asc.data(), n_int, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(evecs_asc.data(), n_int * n_int, MPI_DOUBLE, 0,
+                  st.world_comm());
+    }
+    if (eigensystem_ok == 0 || evals_asc.size() == 0 ||
+        evecs_asc.rows() != kernel.rows()) {
         rank_ = 0;
         Psi_.resize(kernel.rows(), 0);
         Sr_.resize(0);
