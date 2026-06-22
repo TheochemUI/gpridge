@@ -827,7 +827,39 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (!std::isfinite(helped_emd_disp) ||
          helped_emd_disp > burst_disp_cap);
 
-    if (dimer.getConverged() && !helped_ran_away) {
+    // Energy-descent guard (no magic; compared to the band's OWN images): the
+    // climbing image is the band maximum, so a saddle REFINEMENT must remain the
+    // maximum. If the dimer's converged energy drops below the highest OTHER
+    // interior image, it followed a spurious downhill mode off the saddle into a
+    // lower basin (Baker24 np6: dimer drops from a band peak to -3.2 eV; band-only
+    // converges to 1.767). Reject and keep the band CI (still the true peak).
+    double max_other_interior_e = -std::numeric_limits<double>::infinity();
+    for (int j = 1; j < path.numImages() - 1; ++j) {
+        if (j == ci_image_idx) continue;
+        const Image& im = path.image(j);
+        if (im.evaluated && std::isfinite(im.energy) &&
+            im.energy > max_other_interior_e)
+            max_other_interior_e = im.energy;
+    }
+    const double refined_ci_energy = dimer.getFinalEnergy() + e0;
+    const bool burst_descended_off_saddle =
+        std::isfinite(max_other_interior_e) && std::isfinite(refined_ci_energy) &&
+        refined_ci_energy < max_other_interior_e;
+
+    if (dimer.getConverged() && !helped_ran_away && burst_descended_off_saddle) {
+        // Descended off the saddle into a lower basin: reject and restore.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped rejected "
+                      << "(descended off saddle: " << refined_ci_energy
+                      << " < band peak " << max_other_interior_e
+                      << "), restored CI position" << std::endl;
+        }
+    } else if (dimer.getConverged() && !helped_ran_away) {
         // Helped: the dimer reached the saddle-force criterion. Write
         // the converged configuration back and cache the mode.
         cached_mode_ = finalMode;
@@ -924,6 +956,22 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << "(min curv = " << best_curv
                           << ", no accepted force-improving phase), restored "
                           << "CI position" << std::endl;
+            }
+        } else if (std::isfinite(max_other_interior_e) &&
+                   std::isfinite(history[recovery_phase].energy + e0) &&
+                   (history[recovery_phase].energy + e0) <
+                       max_other_interior_e) {
+            // Recovery phase descended below the band peak -> off the saddle into
+            // a lower basin. Reject and restore the band CI.
+            path.image(ci_image_idx).positions = savedPositions;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = pre_force;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: recovery rejected "
+                          << "(descended off saddle: "
+                          << (history[recovery_phase].energy + e0)
+                          << " < band peak " << max_other_interior_e
+                          << "), restored CI position" << std::endl;
             }
         } else {
             const atmd::AtomicDimer::DimerPhaseRecord& best =
