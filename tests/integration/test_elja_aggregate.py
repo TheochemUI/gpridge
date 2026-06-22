@@ -606,6 +606,48 @@ def test_benchmark_history_replaces_stale_plan_rows_after_results_dir_change():
     ]
 
 
+def test_benchmark_history_collects_explicit_repro_config(tmp_path):
+    history = _load_benchmark_history()
+    bench_dir = tmp_path / "bench/elja"
+    (bench_dir / "config").mkdir(parents=True)
+    (bench_dir / "examples").mkdir()
+    (bench_dir / "config/config.yaml").write_text(
+        """
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+    notes: Base arm.
+paths:
+  results: results/base
+ranks: [1]
+trials: 1
+systems:
+  d016:
+    kind: dimer
+"""
+    )
+    repro_config = tmp_path / "bench/repro/config/probe.yaml"
+    repro_config.parent.mkdir(parents=True)
+    repro_config.write_text(
+        """
+paths:
+  results: ../repro/results/probe
+restrict_configs: [map_scg]
+restrict_systems: [d016]
+"""
+    )
+
+    rows = history.collect_rows(bench_dir, [repro_config])
+
+    assert len(rows) == 1
+    assert rows[0]["suite"] == "repro:config:probe.yaml"
+    assert rows[0]["config_file"] == "../repro/config/probe.yaml"
+    assert rows[0]["results_dir"] == "../repro/results/probe"
+    assert rows[0]["system"] == "d016"
+
+
 def test_dimer_force_norm_override_reaches_run_command(tmp_path):
     if shutil.which("snakemake") is None:
         pytest.skip("snakemake is not installed")
@@ -948,6 +990,42 @@ def test_paper_reproducer_baker05_smoke_front_door_fans_out_two_cells(tmp_path):
     assert "../repro/results/baker05_np1_smoke" in output
     assert "baker_gp_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
     assert "baker_gp_oci_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
+
+
+def test_paper_reproducer_archive_front_door_includes_summary_history_and_archive(
+    tmp_path,
+):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "repro_archive",
+            "--configfile",
+            "config/baker05_np1_smoke.yaml",
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/repro",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "run_one_trial            2" in output
+    assert "aggregate_summary" in output
+    assert "repro_history" in output
+    assert "repro_archive" in output
+    assert "../repro/results/baker05_np1_smoke/benchmark_history.csv" in output
+    assert "../repro/results/baker05_np1_smoke/repro_archive.tar.xz" in output
 
 
 def test_baker05_np_parity_prep_uses_nebmmf_label(tmp_path):
