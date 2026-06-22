@@ -353,6 +353,47 @@ TEST_F(ProblemSetUpTest, SetPairTypeMov)
         << "Value of pairtype(1, 1) is not equal to zero.";
 }
 
+// A singleton species (one atom of a type) forms no self-pair, so its self
+// pairtype must NOT be allocated. Mirrors silylene insertion (C2 Si1 H...):
+// expect Si-C, Si-H, C-C, C-H but never Si-Si. Allocating a phantom Si-Si
+// pairtype would add an unpopulated descriptor dimension and a spurious
+// length-scale hyperparameter, corrupting the kernel for the Si system.
+TEST_F(ProblemSetUpTest, SetPairTypeMovSkipsSingletonSelfPair)
+{
+    gpr::FieldMatrixIdx atomtype_mov;
+    gpr::Index_t n_pt = 0;
+    gpr::FieldMatrixi pairtype;
+
+    // types: 0,0 (two C), 1 (one Si, singleton), 2,2,2 (three H)
+    atomtype_mov.resize(1, 6);
+    atomtype_mov(0, 0) = 0;
+    atomtype_mov(0, 1) = 0;
+    atomtype_mov(0, 2) = 1;
+    atomtype_mov(0, 3) = 2;
+    atomtype_mov(0, 4) = 2;
+    atomtype_mov(0, 5) = 2;
+
+    pairtype.resize(3, 3);
+    pairtype.setConstant(EMPTY);
+
+    setup.setPairtypeForMovingAtoms(atomtype_mov, n_pt, pairtype);
+
+    // Populated pairtypes: 0-0, 0-1, 0-2, 1-2, 2-2  => 5 total.
+    EXPECT_EQ(n_pt, 5) << "Expected exactly the 5 pairtypes that have pairs.";
+    // The singleton species (type 1 = Si) has no self-pair.
+    EXPECT_EQ(pairtype(1, 1), EMPTY)
+        << "Si-Si pairtype must not be allocated for a singleton Si.";
+    // Every pairtype that DOES have atom pairs must be allocated.
+    EXPECT_NE(pairtype(0, 0), EMPTY) << "C-C pairtype missing.";
+    EXPECT_NE(pairtype(0, 1), EMPTY) << "C-Si pairtype missing.";
+    EXPECT_NE(pairtype(0, 2), EMPTY) << "C-H pairtype missing.";
+    EXPECT_NE(pairtype(1, 2), EMPTY) << "Si-H pairtype missing.";
+    EXPECT_NE(pairtype(2, 2), EMPTY) << "H-H pairtype missing.";
+    // Symmetry.
+    EXPECT_EQ(pairtype(1, 0), pairtype(0, 1)) << "pairtype not symmetric.";
+    EXPECT_EQ(pairtype(2, 1), pairtype(1, 2)) << "pairtype not symmetric.";
+}
+
 TEST_F(ProblemSetUpTest, generalPotential)
 {
     gpr::Observation middle_point;
