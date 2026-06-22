@@ -904,6 +904,19 @@ TEST(GPNEBTest, AdaptiveBaselineActivatesClimbingImage)
         /*ci_candidate_variance=*/0.01));
 }
 
+TEST(GPNEBTest, AdaptiveActivationHasNoOuterCountLatch)
+{
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.phase1_min_iter = 10;
+    cfg.ci_activation_factor = 0.2;
+    cfg.ci_activation_tol = 0.5;
+
+    EXPECT_TRUE(gpr::neb::detail::shouldActivateClimbingImage(
+        cfg, false, 0, /*true_force=*/0.9, /*f0=*/5.0,
+        /*ci_candidate_variance=*/0.01));
+}
+
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
