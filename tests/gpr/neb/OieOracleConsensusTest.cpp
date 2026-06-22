@@ -157,3 +157,70 @@ TEST(OieOracleConsensusTest, BroadcastsRootEndpointAssignmentState)
     EXPECT_EQ(atom_ids, (std::vector<uint64_t>{42, 99}));
     EXPECT_EQ(moving_atoms, (std::vector<char>{1, 0}));
 }
+
+TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
+{
+    initializeMpiIfAvailable();
+    if (mpiSize() < 2) GTEST_SKIP() << "requires more than one MPI rank";
+
+    const int rank = mpiRank();
+    const int nprocs = mpiSize();
+    const int n_images = 7;
+    const int dof = 3;
+
+    gpr::neb::detail::OwnedImageState local;
+    local.valid.assign(static_cast<std::size_t>(n_images), 0);
+    local.energy.assign(static_cast<std::size_t>(n_images), 0.0);
+    local.variance.assign(static_cast<std::size_t>(n_images), 0.0);
+    local.gradient = Eigen::MatrixXd::Zero(n_images, dof);
+
+    int local_owned = 0;
+    for (int image = 0; image < n_images; ++image) {
+        const int owner =
+            gpr::neb::detail::ownerRankForImage(image, nprocs);
+        if (owner != rank) continue;
+        ++local_owned;
+        local.valid[static_cast<std::size_t>(image)] = 1;
+        local.energy[static_cast<std::size_t>(image)] =
+            10.0 * image + owner;
+        local.variance[static_cast<std::size_t>(image)] =
+            0.25 * image + 0.5 * owner;
+        for (int c = 0; c < dof; ++c) {
+            local.gradient(image, c) =
+                100.0 * image + 10.0 * owner + c;
+        }
+    }
+
+    int global_owned = 0;
+#ifdef GPR_HAVE_MPI
+    MPI_Allreduce(&local_owned, &global_owned, 1, MPI_INT, MPI_SUM,
+                  MPI_COMM_WORLD);
+#else
+    global_owned = local_owned;
+#endif
+    ASSERT_EQ(global_owned, n_images);
+    EXPECT_LT(local_owned, n_images);
+
+    const auto consensus =
+        gpr::neb::detail::allreduceOwnedImageState(local);
+
+    ASSERT_EQ(consensus.valid.size(), static_cast<std::size_t>(n_images));
+    ASSERT_EQ(consensus.energy.size(), static_cast<std::size_t>(n_images));
+    ASSERT_EQ(consensus.variance.size(), static_cast<std::size_t>(n_images));
+    ASSERT_EQ(consensus.gradient.rows(), n_images);
+    ASSERT_EQ(consensus.gradient.cols(), dof);
+
+    for (int image = 0; image < n_images; ++image) {
+        const int owner =
+            gpr::neb::detail::ownerRankForImage(image, nprocs);
+        EXPECT_EQ(consensus.valid[static_cast<std::size_t>(image)], 1);
+        EXPECT_DOUBLE_EQ(consensus.energy[static_cast<std::size_t>(image)],
+                         10.0 * image + owner);
+        EXPECT_DOUBLE_EQ(consensus.variance[static_cast<std::size_t>(image)],
+                         0.25 * image + 0.5 * owner);
+        for (int c = 0; c < dof; ++c) {
+            EXPECT_DOUBLE_EQ(consensus.gradient(image, c),
+                             100.0 * image + 10.0 * owner + c);
+        }
+    }
+}
