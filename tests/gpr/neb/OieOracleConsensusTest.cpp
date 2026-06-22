@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../../../gpr/linalg/DistributedState.h"
+#include "../../../gpr/neb/LazyPotentialOracle.h"
 #include "../../../gpr/neb/OieOracleConsensus.h"
 
 #ifdef GPR_HAVE_MPI
@@ -223,4 +224,60 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
                              100.0 * image + 10.0 * owner + c);
         }
     }
+}
+
+TEST(OieOracleConsensusTest, LazyPotentialOracleConstructsOnlyOnCallerRank)
+{
+    initializeMpiIfAvailable();
+    if (mpiSize() < 2) GTEST_SKIP() << "requires more than one MPI rank";
+
+    const int rank = mpiRank();
+    int local_constructs = 0;
+    int oracle_calls = 0;
+    double oracle_seconds = 0.0;
+    const std::vector<int> atomic_numbers = {1, 1};
+    const std::array<double, 9> box = {10.0, 0.0, 0.0, 0.0, 10.0,
+                                       0.0,  0.0, 0.0, 10.0};
+
+    auto oracle = gpr::neb::makeLazyPotentialOracle(
+        [&local_constructs]() {
+            ++local_constructs;
+            return pot::PotentialWrapper(
+                [](long N, const double* R, const int*, double* F, double* U,
+                   double*, const double*) {
+                    double energy = 0.0;
+                    for (long i = 0; i < 3 * N; ++i) {
+                        energy += R[i] * R[i];
+                        F[i] = -2.0 * R[i];
+                    }
+                    if (U) *U = energy;
+                });
+        },
+        atomic_numbers, box, oracle_calls, &oracle_seconds);
+
+    EXPECT_EQ(local_constructs, 0);
+
+    if (rank == 0) {
+        Eigen::VectorXd x(6);
+        x << 1.0, 0.0, 0.0, 0.0, 2.0, 0.0;
+        const auto first = oracle(x);
+        const auto second = oracle(x);
+        EXPECT_DOUBLE_EQ(first.first, 5.0);
+        EXPECT_DOUBLE_EQ(second.first, 5.0);
+        EXPECT_EQ(oracle_calls, 2);
+        EXPECT_EQ(local_constructs, 1);
+    } else {
+        EXPECT_EQ(oracle_calls, 0);
+        EXPECT_EQ(local_constructs, 0);
+    }
+
+    int total_constructs = 0;
+#ifdef GPR_HAVE_MPI
+    MPI_Allreduce(&local_constructs, &total_constructs, 1, MPI_INT, MPI_SUM,
+                  MPI_COMM_WORLD);
+#else
+    total_constructs = local_constructs;
+#endif
+    EXPECT_EQ(total_constructs, 1);
+    EXPECT_GE(oracle_seconds, 0.0);
 }
