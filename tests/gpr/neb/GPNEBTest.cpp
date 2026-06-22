@@ -915,6 +915,50 @@ TEST(GPNEBTest, AdaptiveActivationHasNoOuterCountLatch)
         /*ci_candidate_variance=*/0.01));
 }
 
+TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 4.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    path.image(1).energy = 1.0;
+    path.image(2).energy = 1.05;
+    path.image(3).energy = 0.9;
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.ci_activation_factor = 0.2;
+    cfg.ci_activation_tol = 0.0;
+
+    std::vector<double> ambiguous_variance(path.numImages(), 0.0);
+    ambiguous_variance[1] = 100.0;
+    ambiguous_variance[2] = 100.0;
+    ambiguous_variance[3] = 100.0;
+    const auto ambiguous =
+        gpr::neb::detail::updateOieClimbingImageActivation(
+            cfg, path, /*ci_active=*/false, /*outer=*/0,
+            /*current_true_force=*/0.4, /*f0=*/5.0,
+            /*ci_candidate_variance=*/ambiguous_variance[2],
+            ambiguous_variance, /*confidence_width=*/1.0,
+            /*variance_ceiling=*/1.0);
+    EXPECT_FALSE(ambiguous.ci_active);
+
+    path.image(2).energy = 1.35;
+    std::vector<double> confident_variance(path.numImages(), 0.0);
+    confident_variance[1] = 0.04;
+    confident_variance[2] = 0.04;
+    confident_variance[3] = 0.04;
+    const auto confident =
+        gpr::neb::detail::updateOieClimbingImageActivation(
+            cfg, path, /*ci_active=*/false, /*outer=*/0,
+            /*current_true_force=*/0.4, /*f0=*/5.0,
+            /*ci_candidate_variance=*/confident_variance[2],
+            confident_variance, /*confidence_width=*/1.0,
+            /*variance_ceiling=*/1.0);
+    EXPECT_TRUE(confident.ci_active);
+    EXPECT_EQ(confident.ci_idx, 2);
+}
+
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
