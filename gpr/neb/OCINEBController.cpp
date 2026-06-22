@@ -545,6 +545,40 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     // Save pre-MMF position so PositiveCurvature can restore it.
     Eigen::VectorXd savedPositions = path.image(ci_image_idx).positions;
+
+    // Data-derived burst-displacement cap (no magic): a saddle refinement must
+    // not translate the climbing image farther than one chain spacing -- the mean
+    // EMD between adjacent band images. The fixed cfg_.max_burst_displacement
+    // (0.5) is looser than the chain spacing on tight bands, so a dimer that
+    // follows a spurious downhill mode of the rank-count-variant surrogate into a
+    // NEIGHBOURING basin still passes the run-away guard; its observations then
+    // pollute the global band GP and collapse the whole band (the np6 cyclopropyl
+    // run lands a 0.11 eV spurious saddle while pure GP-OIE finds 2.32). Capping
+    // at the chain spacing keeps every burst (CI move and retained observations)
+    // within the reaction tube, so the band cannot collapse, while still allowing
+    // the burst to refine the local saddle (the acceleration the hard cells need).
+    double chain_spacing = 0.0;
+    {
+        int n_pairs = 0;
+        for (int j = 0; j < path.numImages() - 1; ++j) {
+            const Eigen::VectorXd& a = path.image(j).positions;
+            const Eigen::VectorXd& b = path.image(j + 1).positions;
+            if (a.size() == b.size() && a.size() > 0) {
+                const double d = emdDistance(a, b, session.atoms_config);
+                if (std::isfinite(d)) {
+                    chain_spacing += d;
+                    ++n_pairs;
+                }
+            }
+        }
+        if (n_pairs > 0) chain_spacing /= n_pairs;
+    }
+    const double burst_disp_cap =
+        (cfg_.max_burst_displacement > 0.0 && chain_spacing > 0.0)
+            ? std::min(cfg_.max_burst_displacement, chain_spacing)
+            : (chain_spacing > 0.0 ? chain_spacing
+                                   : cfg_.max_burst_displacement);
+
     path.computeNEBForces();
     const double pre_neb_force = path.nebForce(ci_image_idx).norm();
     const double pre_force = path.image(ci_image_idx).gradient.size() > 0
@@ -781,9 +815,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             ? emdDistance(dimer_final_pos, savedPositions, session.atoms_config)
             : std::numeric_limits<double>::infinity();
     const bool helped_ran_away =
-        cfg_.max_burst_displacement > 0.0 &&
+        burst_disp_cap > 0.0 &&
         (!std::isfinite(helped_emd_disp) ||
-         helped_emd_disp > cfg_.max_burst_displacement);
+         helped_emd_disp > burst_disp_cap);
 
     if (dimer.getConverged() && !helped_ran_away) {
         // Helped: the dimer reached the saddle-force criterion. Write
@@ -817,7 +851,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped rejected "
                       << "(EMD displacement " << helped_emd_disp << " > cap "
-                      << cfg_.max_burst_displacement
+                      << burst_disp_cap
                       << "), restored CI position" << std::endl;
         }
     } else if (!found_saddle_mode) {
@@ -869,7 +903,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                  /*displacement=*/phase_disp});
         }
         const int recovery_phase = detail::chooseMmfRecoveryPhase(
-            recovery_candidates, pre_neb_force, cfg_.max_burst_displacement,
+            recovery_candidates, pre_neb_force, burst_disp_cap,
             current_threshold_, cfg_.keep_force_improving_burst);
         has_cached_mode_ = false;
         result.status =
@@ -934,7 +968,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
              staged_dimer_observations) {
             if (!detail::shouldRetainMmfObservation(
                     staged.positions, savedPositions, session.atoms_config,
-                    cfg_.max_burst_displacement)) {
+                    burst_disp_cap)) {
                 continue;
             }
             session.appendObservation(ci_image_idx, staged.positions,
