@@ -918,6 +918,38 @@ def test_paper_reproducer_scaling_front_door_fans_out_representatives(tmp_path):
         assert f"hermes_doublet_001/map_scg_hssvd_nonorm/np{ranks}/trial1/run.json" in output
 
 
+def test_paper_reproducer_baker05_smoke_front_door_fans_out_two_cells(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "all",
+            "--configfile",
+            "config/baker05_np1_smoke.yaml",
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/repro",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "run_one_trial            2" in output
+    assert "../repro/results/baker05_np1_smoke" in output
+    assert "baker_gp_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
+    assert "baker_gp_oci_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
+
+
 def test_baker05_np_parity_prep_uses_nebmmf_label(tmp_path):
     if shutil.which("snakemake") is None:
         pytest.skip("snakemake is not installed")
