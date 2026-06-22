@@ -25,8 +25,15 @@
 
 #include <Eigen/Dense>
 
+#include <stdexcept>
+#include <utility>
+
 #include "GPNEB.h"
 #include "gpr/potentials/PotentialWrapper.h"
+
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
 
 namespace gpr {
 namespace neb {
@@ -41,14 +48,51 @@ inline pot::PotentialWrapper makePotentialWrapperFromOracle(
         [oracle = std::move(oracle)](
             long N, const double* R, const int* /*atomicNrs*/, double* F,
             double* U, double* variance, const double* /*box*/) mutable {
-            Eigen::VectorXd positions(3 * N);
-            for (long i = 0; i < 3 * N; ++i) positions(i) = R[i];
+            const Eigen::Index dim = static_cast<Eigen::Index>(3 * N);
+            Eigen::VectorXd positions(dim);
+            for (Eigen::Index i = 0; i < dim; ++i) positions(i) = R[i];
 
-            auto [energy, gradient] = oracle(positions);
+            int rank = 0;
+            int nprocs = 1;
+            int mpi_up = 0;
+#ifdef GPR_HAVE_MPI
+            MPI_Initialized(&mpi_up);
+            if (mpi_up) {
+                MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+                MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+            }
+#endif
+
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            if (rank == 0) {
+                auto evaluated = oracle(positions);
+                energy = evaluated.first;
+                gradient = std::move(evaluated.second);
+            }
+
+#ifdef GPR_HAVE_MPI
+            if (mpi_up && nprocs > 1) {
+                MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, MPI_COMM_WORLD);
+                int gradient_size =
+                    rank == 0 ? static_cast<int>(gradient.size()) : 0;
+                MPI_Bcast(&gradient_size, 1, MPI_INT, 0, MPI_COMM_WORLD);
+                gradient.resize(gradient_size);
+                if (gradient_size > 0) {
+                    MPI_Bcast(gradient.data(), gradient_size, MPI_DOUBLE, 0,
+                              MPI_COMM_WORLD);
+                }
+            }
+#endif
+
+            if (gradient.size() != dim) {
+                throw std::runtime_error(
+                    "NEB oracle gradient size mismatch in potential adapter");
+            }
 
             if (U) *U = energy;
             // Force = -gradient. Dimer reads from F.
-            for (long i = 0; i < 3 * N; ++i) F[i] = -gradient(i);
+            for (Eigen::Index i = 0; i < dim; ++i) F[i] = -gradient(i);
             // The dimer's variance arm is left unfilled (the NEB oracle
             // is the true PES, no surrogate variance to report).
             if (variance) *variance = 0.0;
