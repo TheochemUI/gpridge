@@ -2465,6 +2465,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         auto localEligible = [&](int i) {
             return session && session->imageModelEligibleForPrediction(i);
         };
+        int image_state_rank = 0;
+        int image_state_nprocs = 1;
+#ifdef GPR_HAVE_MPI
+        {
+            int mpi_up = 0;
+            MPI_Initialized(&mpi_up);
+            if (mpi_up) {
+                MPI_Comm_rank(MPI_COMM_WORLD, &image_state_rank);
+                MPI_Comm_size(MPI_COMM_WORLD, &image_state_nprocs);
+            }
+        }
+#endif
+        auto ownsImageState = [&](int image_idx) {
+            return detail::ownerRankForImage(image_idx, image_state_nprocs) ==
+                   image_state_rank;
+        };
 
         auto makeProbe = [&](int i) {
             gpr::Observation probe;
@@ -2492,6 +2508,69 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     any_required = any_required || required[i] != 0;
                 }
                 if (!any_required) return;
+                if (gp.hasReusableHssvdPosterior()) {
+                    const int dof =
+                        static_cast<int>(path.image(0).positions.size());
+                    detail::OwnedImageState local_state;
+                    local_state.valid.assign(
+                        static_cast<std::size_t>(n_im), 0);
+                    local_state.energy.assign(
+                        static_cast<std::size_t>(n_im), 0.0);
+                    local_state.variance.assign(
+                        static_cast<std::size_t>(n_im), 0.0);
+                    local_state.gradient =
+                        Eigen::MatrixXd::Zero(n_im, dof);
+                    auto compute_owned =
+                        [&](gpr::GaussianProcessRegression& model) {
+                            for (int i = 1; i < n_im - 1; ++i) {
+                                if (!required[i] || !ownsImageState(i)) {
+                                    continue;
+                                }
+                                gpr::Observation potential = makeProbe(i);
+                                model.calculatePotentialDispatched(potential);
+                                local_state.valid[static_cast<std::size_t>(i)] =
+                                    1;
+                                local_state.energy[static_cast<std::size_t>(i)] =
+                                    observationEnergy(potential);
+                                const Eigen::VectorXd gradient =
+                                    observationGradient(potential);
+                                if (gradient.size() == dof) {
+                                    local_state.gradient.row(i) =
+                                        gradient.transpose();
+                                } else {
+                                    local_state.energy
+                                        [static_cast<std::size_t>(i)] =
+                                        std::numeric_limits<double>::quiet_NaN();
+                                }
+                            }
+                        };
+                    if (session) {
+                        auto model = session->acquireGlobalModel();
+                        compute_owned(model.gp());
+                    } else {
+                        compute_owned(gp);
+                    }
+                    const auto consensus =
+                        detail::allreduceOwnedImageState(local_state);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        global_potential[i] = makeProbe(i);
+                        global_potential[i].E.resize(1, 1);
+                        global_potential[i].G.resize(1, dof);
+                        if (consensus.valid[static_cast<std::size_t>(i)] == 0) {
+                            global_potential[i].E(0, 0) =
+                                std::numeric_limits<double>::quiet_NaN();
+                            global_potential[i].G.setConstant(
+                                std::numeric_limits<double>::quiet_NaN());
+                            continue;
+                        }
+                        global_potential[i].E(0, 0) =
+                            consensus.energy[static_cast<std::size_t>(i)];
+                        global_potential[i].G.row(0) =
+                            consensus.gradient.row(i);
+                    }
+                    return;
+                }
                 if (session) {
                     auto model = session->acquireGlobalModel();
                     for (int i = 1; i < n_im - 1; ++i) {
@@ -2521,6 +2600,52 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     any_required = any_required || required[i] != 0;
                 }
                 if (!any_required) return;
+                if (gp.hasReusableHssvdPosterior()) {
+                    const int dof =
+                        static_cast<int>(path.image(0).positions.size());
+                    detail::OwnedImageState local_state;
+                    local_state.valid.assign(
+                        static_cast<std::size_t>(n_im), 0);
+                    local_state.energy.assign(
+                        static_cast<std::size_t>(n_im), 0.0);
+                    local_state.variance.assign(
+                        static_cast<std::size_t>(n_im), 0.0);
+                    local_state.gradient =
+                        Eigen::MatrixXd::Zero(n_im, dof);
+                    auto compute_owned =
+                        [&](gpr::GaussianProcessRegression& model) {
+                            for (int i = 1; i < n_im - 1; ++i) {
+                                if (!required[i] || !ownsImageState(i)) {
+                                    continue;
+                                }
+                                gpr::Observation probe = makeProbe(i);
+                                model.calculateEnergyVarianceDispatched(probe);
+                                const double score = scoreVariance(probe);
+                                local_state.valid[static_cast<std::size_t>(i)] =
+                                    1;
+                                local_state.variance
+                                    [static_cast<std::size_t>(i)] =
+                                    score > 0.0 ? score : nan;
+                            }
+                        };
+                    if (session) {
+                        auto model = session->acquireGlobalModel();
+                        compute_owned(model.gp());
+                    } else {
+                        compute_owned(gp);
+                    }
+                    const auto consensus =
+                        detail::allreduceOwnedImageState(local_state);
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        if (!required[i]) continue;
+                        global_variance[i] =
+                            consensus.valid[static_cast<std::size_t>(i)] != 0
+                                ? consensus.variance
+                                      [static_cast<std::size_t>(i)]
+                                : nan;
+                    }
+                    return;
+                }
                 auto compute_with = [&](gpr::GaussianProcessRegression& model) {
                     for (int i = 1; i < n_im - 1; ++i) {
                         if (!required[i]) continue;
