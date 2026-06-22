@@ -90,6 +90,10 @@ struct MmfRecoveryCandidate {
     const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
     const gpr::AtomsConfiguration& atoms_config, double max_displacement);
 
+[[nodiscard]] bool shouldCommitMmfObservation(
+    const Eigen::VectorXd& positions, const Eigen::VectorXd& anchor,
+    const gpr::AtomsConfiguration& atoms_config, double max_displacement);
+
 [[nodiscard]] double successThresholdAfterMmf(double handoff_force,
                                               double mmf_force,
                                               double baseline_threshold);

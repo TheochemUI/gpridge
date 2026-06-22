@@ -402,6 +402,15 @@ bool shouldRetainMmfObservation(const Eigen::VectorXd& positions,
     return std::isfinite(displacement) && displacement <= max_displacement;
 }
 
+bool shouldCommitMmfObservation(const Eigen::VectorXd& positions,
+                                const Eigen::VectorXd& anchor,
+                                const gpr::AtomsConfiguration& atoms_config,
+                                double max_displacement)
+{
+    return shouldRetainMmfObservation(positions, anchor, atoms_config,
+                                      max_displacement);
+}
+
 }  // namespace detail
 
 OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
@@ -541,7 +550,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     MMFRunResult result;
     trap_surface_updated_ = false;
     std::vector<StagedDimerObservation> staged_dimer_observations;
-    bool commit_burst_observations = false;
 
     // Save pre-MMF position so PositiveCurvature can restore it.
     Eigen::VectorXd savedPositions = path.image(ci_image_idx).positions;
@@ -831,7 +839,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         path.image(ci_image_idx).evaluated = true;
         result.newForce = g_final.norm();
         result.status = MMFStatus::Helped;
-        commit_burst_observations = true;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
@@ -941,7 +948,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             path.image(ci_image_idx).gradient = best_grad;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = best_force;
-            commit_burst_observations = true;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: "
                           << (hit_step_budget ? "step-budget" : "alignment")
@@ -957,23 +963,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     const Eigen::Index observation_count_before = session.training_obs.R.rows();
-    if (commit_burst_observations) {
-        for (const StagedDimerObservation& staged:
-             staged_dimer_observations) {
-            session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient);
+    for (const StagedDimerObservation& staged: staged_dimer_observations) {
+        if (!detail::shouldCommitMmfObservation(
+                staged.positions, savedPositions, session.atoms_config,
+                burst_disp_cap)) {
+            continue;
         }
-    } else {
-        for (const StagedDimerObservation& staged:
-             staged_dimer_observations) {
-            if (!detail::shouldRetainMmfObservation(
-                    staged.positions, savedPositions, session.atoms_config,
-                    burst_disp_cap)) {
-                continue;
-            }
-            session.appendObservation(ci_image_idx, staged.positions,
-                                      staged.energy, staged.gradient);
-        }
+        session.appendObservation(ci_image_idx, staged.positions,
+                                  staged.energy, staged.gradient);
     }
     if (session.training_obs.R.rows() > observation_count_before) {
         session.refreshCovarianceCache();
