@@ -24,6 +24,27 @@ def require_zero(name: str, expr: sp.Expr) -> None:
 
 
 def main() -> None:
+    image_index, num_images = sp.symbols("image_index num_images", integer=True)
+    two_sided_interior_stencil = sp.reduce_inequalities(
+        [
+            image_index - 1 > 0,
+            image_index + 1 < num_images - 1,
+        ],
+        image_index,
+    )
+    expected_stencil_domain = sp.And(
+        image_index > 1, image_index < num_images - 2
+    )
+    mismatch = sp.simplify_logic(
+        sp.Xor(two_sided_interior_stencil, expected_stencil_domain)
+    )
+    if mismatch != sp.false:
+        raise AssertionError(
+            "interior stencil domain mismatch: "
+            f"{two_sided_interior_stencil}"
+        )
+    print(f"two_sided_interior_stencil: {two_sided_interior_stencil}")
+
     x_im1, y_im1, x_i, y_i, x_ip1, y_ip1 = sp.symbols(
         "x_im1 y_im1 x_i y_i x_ip1 y_ip1", real=True
     )

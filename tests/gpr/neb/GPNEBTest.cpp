@@ -971,6 +971,55 @@ TEST(GPNEBTest, OieActivationRequiresPosteriorMajorityPeak)
     EXPECT_EQ(certified_triplet.ci_idx, 2);
 }
 
+TEST(GPNEBTest, OieActivationRequiresInteriorCurrentTriplet)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 5.0;
+    gpr::neb::NEBPath path(init, final_state, 4, 1.0);
+
+    for (int i = 0; i < path.numImages(); ++i) {
+        path.image(i).energy = 0.0;
+        path.image(i).posterior_variance = 0.0;
+        path.image(i).evaluated = false;
+    }
+    path.image(0).evaluated = true;
+    path.image(1).evaluated = true;
+    path.image(2).evaluated = true;
+    path.image(path.numImages() - 1).evaluated = true;
+
+    path.image(1).energy = 2.0;
+    path.image(2).energy = 1.0;
+    path.image(3).energy = 0.7;
+    path.image(4).energy = 0.4;
+
+    gpr::neb::GPNEBConfig cfg;
+    cfg.climbing_image = true;
+    cfg.ci_activation_factor = 0.2;
+    cfg.ci_activation_tol = 0.0;
+
+    const std::vector<double> variance(path.numImages(), 0.0);
+    const auto endpoint_adjacent =
+        gpr::neb::detail::updateOieClimbingImageActivation(
+            cfg, path, /*ci_active=*/false, /*outer=*/0,
+            /*current_true_force=*/0.4, /*f0=*/5.0,
+            /*ci_candidate_variance=*/0.0, variance,
+            /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
+    EXPECT_FALSE(endpoint_adjacent.ci_active);
+
+    path.image(1).energy = 1.0;
+    path.image(2).energy = 2.0;
+    path.image(3).evaluated = true;
+    const auto interior =
+        gpr::neb::detail::updateOieClimbingImageActivation(
+            cfg, path, /*ci_active=*/false, /*outer=*/0,
+            /*current_true_force=*/0.4, /*f0=*/5.0,
+            /*ci_candidate_variance=*/0.0, variance,
+            /*confidence_width=*/0.0, /*variance_ceiling=*/1.0);
+    EXPECT_TRUE(interior.ci_active);
+    EXPECT_EQ(interior.ci_idx, 2);
+}
+
 TEST(GPNEBTest, AdaptiveActivationRejectsUnrelaxedAndInactiveCases)
 {
     gpr::neb::GPNEBConfig cfg;
@@ -1209,6 +1258,26 @@ TEST(GPNEBTest, OieActivationTripletOracleTargetsCompleteCandidateStencil)
                     /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
                     observed_current, variance)
                     .empty());
+}
+
+TEST(GPNEBTest, OieActivationTripletOracleTargetsRequireInteriorCenter)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 0, 1};
+    std::vector<char> observed_current = evaluated;
+    std::vector<double> variance = {0.0, 0.9, 0.6, 0.3, 0.1, 0.0};
+
+    EXPECT_TRUE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                    /*ci_candidate_idx=*/1, /*n_images=*/6, evaluated,
+                    observed_current, variance)
+                    .empty());
+    EXPECT_TRUE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                    /*ci_candidate_idx=*/4, /*n_images=*/6, evaluated,
+                    observed_current, variance)
+                    .empty());
+    EXPECT_FALSE(gpr::neb::detail::selectOieActivationTripletOracleTargets(
+                     /*ci_candidate_idx=*/2, /*n_images=*/6, evaluated,
+                     observed_current, variance)
+                     .empty());
 }
 
 TEST(GPNEBTest,

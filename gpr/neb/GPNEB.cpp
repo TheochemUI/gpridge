@@ -369,7 +369,7 @@ std::vector<int> selectOieActivationTripletOracleTargets(
     const std::vector<double>& posterior_energy_variance)
 {
     std::vector<int> targets;
-    if (ci_candidate_idx <= 0 || ci_candidate_idx >= n_images - 1) {
+    if (ci_candidate_idx <= 1 || ci_candidate_idx >= n_images - 2) {
         return targets;
     }
     auto has_true_current_data = [&](int idx) {
@@ -553,7 +553,7 @@ int highestEvaluatedInteriorImageIndex(const NEBPath& path)
 
 bool oieActivationCandidateTripletEvaluated(const NEBPath& path, int candidate)
 {
-    if (candidate <= 0 || candidate >= path.numImages() - 1) return false;
+    if (candidate <= 1 || candidate >= path.numImages() - 2) return false;
     return path.image(candidate - 1).evaluated &&
            path.image(candidate).evaluated &&
            path.image(candidate + 1).evaluated;
