@@ -287,24 +287,58 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
 
     int descA[9], descZ[9];
     std::vector<double> Aloc = st.scatter(A, n, n, descA);
+    const std::vector<double> Aloc_input = Aloc;
     std::vector<double> Zloc = st.alloc_local(n, n, descZ);
     std::vector<double> Wvec(static_cast<size_t>(n), 0.0);
 
     auto pdsyev_symmetric_eigen = [&]() {
+        Aloc = Aloc_input;
+        std::fill(Zloc.begin(), Zloc.end(), 0.0);
+        std::fill(Wvec.begin(), Wvec.end(), 0.0);
         int one = 1, info = 0, lwork = -1;
         double wq = 0.0;
         pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
                 Zloc.data(), &one, &one, descZ, &wq, &lwork, &info);
         if (info != 0) return false;
-        lwork = static_cast<int>(std::max(1.0, wq));
+        lwork = std::max(1, static_cast<int>(std::ceil(wq)));
         std::vector<double> work(static_cast<size_t>(lwork), 0.0);
+        Aloc = Aloc_input;
+        info = 0;
         pdsyev_("V", "L", &n, Aloc.data(), &one, &one, descA, Wvec.data(),
                 Zloc.data(), &one, &one, descZ, work.data(), &lwork, &info);
         return info == 0;
     };
 
+    auto pdsyevr_symmetric_eigen = [&]() {
+        if (!pdsyevr_available_()) return false;
+        Aloc = Aloc_input;
+        std::fill(Zloc.begin(), Zloc.end(), 0.0);
+        std::fill(Wvec.begin(), Wvec.end(), 0.0);
+        int one = 1, info = 0, lwork = -1, liwork = -1;
+        int il = 1, iu = n, m = 0, nz = 0;
+        double vl = 0.0, vu = 0.0, wq = 0.0;
+        int iwq = 0;
+        pdsyevr_("V", "A", "L", &n, Aloc.data(), &one, &one, descA, &vl, &vu,
+                 &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one,
+                 descZ, &wq, &lwork, &iwq, &liwork, &info);
+        if (info != 0) return false;
+        lwork = std::max(1, static_cast<int>(std::ceil(wq)));
+        liwork = std::max(1, iwq);
+        std::vector<double> work(static_cast<size_t>(lwork), 0.0);
+        std::vector<int> iwork(static_cast<size_t>(liwork), 0);
+        Aloc = Aloc_input;
+        info = 0;
+        m = 0;
+        nz = 0;
+        pdsyevr_("V", "A", "L", &n, Aloc.data(), &one, &one, descA, &vl, &vu,
+                 &il, &iu, &m, &nz, Wvec.data(), Zloc.data(), &one, &one,
+                 descZ, work.data(), &lwork, iwork.data(), &liwork, &info);
+        return info == 0 && m == n && nz == n;
+    };
+
 #ifdef GPR_LINALG_SLATE
-    if (st.nprow() == st.npcol()) {
+    if (pdsyevr_symmetric_eigen()) {
+    } else if (st.nprow() == st.npcol()) {
         if (!slate_kernels::heev_lower(Aloc.data(), descA, n, Zloc.data(),
                                        descZ, Wvec)) {
             return false;
@@ -313,9 +347,11 @@ inline bool distributed_symmetric_eigen(const EigenMatrix& A,
         return false;
     }
 #else
-    if (!pdsyev_symmetric_eigen()) return false;
+    if (!pdsyevr_symmetric_eigen() && !pdsyev_symmetric_eigen()) return false;
 #endif
 
+    if (st.nprocs() > 1)
+        MPI_Bcast(Wvec.data(), n, MPI_DOUBLE, 0, st.world_comm());
     eigenvectors = st.gather(Zloc.data(), descZ, n, n);
     eigenvalues = Eigen::Map<Eigen::VectorXd>(Wvec.data(), n);
     return eigenvectors.rows() == n && eigenvectors.cols() == n &&
