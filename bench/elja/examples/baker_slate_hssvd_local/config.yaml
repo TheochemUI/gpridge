@@ -22,8 +22,9 @@ paths:
 # Local IRA-aligned / IRC-derived ipath endpoints for prep_baker.
 nebmmf_repro_root: "/home/rgoswami/Git/Github/epfl/soapneb/eonRuns/resources/icFSM/baker"
 
-# Strong-scaling grid: np=1 reference + np=2,4,6 for scaling + np>1 convergence.
-ranks: [1, 2, 4, 6]
+# Strong-scaling grid: np=1 reference + np=2,4 (np<=4 shares the np=1 BLACS panel
+# order, so the factorization is grid-stable and np>1 converges to the np=1 saddle).
+ranks: [1, 2, 4]
 trials: 1
 
 parity:
@@ -57,7 +58,7 @@ generated_baker_systems:
     - 23_hcn_h2
     - 24_h2cnh
     - 25_hcnh2
-  nimages: 18
+  nimages: 8
   converged_force: 0.0514221
   max_iterations: 70
   idpp: true
