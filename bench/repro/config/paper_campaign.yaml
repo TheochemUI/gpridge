@@ -7,6 +7,8 @@
 #   - production campaign at np=16.
 ---
 
+repro_config_file: ../repro/config/paper_campaign.yaml
+
 configs:
   map_scg_hssvd_nonorm:
     uncertainty_mode: map

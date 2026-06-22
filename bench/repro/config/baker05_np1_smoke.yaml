@@ -6,6 +6,8 @@
 #   - HS-SVD MAP+SCG stable basis without output normalization.
 ---
 
+repro_config_file: ../repro/config/baker05_np1_smoke.yaml
+
 configs:
   map_scg_hssvd_nonorm:
     uncertainty_mode: map

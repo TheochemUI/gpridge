@@ -22,6 +22,12 @@ stay identical between local dry-runs and Slurm runs.
 | =pixi run local= | Run the full campaign with local Snakemake cores. |
 | =pixi run local-scaling= | Run the representative strong-scaling campaign locally. |
 | =pixi run local-baker05= | Run the focused Baker05 np=1 smoke locally. |
+| =pixi run history= | Refresh the full-campaign benchmark-history ledger. |
+| =pixi run history-scaling= | Refresh the scaling benchmark-history ledger. |
+| =pixi run history-baker05= | Refresh the Baker05 smoke benchmark-history ledger. |
+| =pixi run archive= | Package the full-campaign outputs and reproducer files. |
+| =pixi run archive-scaling= | Package the scaling outputs and reproducer files. |
+| =pixi run archive-baker05= | Package the Baker05 smoke outputs and reproducer files. |
 | =pixi run elja= | Submit the full campaign through Snakemake's Slurm executor. |
 | =pixi run elja-scaling= | Submit the representative strong-scaling campaign. |
 
@@ -72,12 +78,13 @@ results/
     {system}/{config}/np{ranks}/trial{t}/benchmark.tsv
     summary.csv
     summary.md
+    benchmark_history.csv
+    benchmark_history.org
+    repro_archive.tar.xz
   paper_hssvd_scaling_reps/
     ...
-benchmark_history.csv
-benchmark_history.org
 #+end_example
 
-Run =pixi run history= after campaign outputs exist to refresh the
-supplement-ready benchmark ledger from all configured reproducer rows and
-available summaries.
+The history and archive tasks are Snakemake targets. They depend on the
+campaign summary, so they rerun the required benchmark cells before writing
+the ledger or archive when outputs are missing or stale.
