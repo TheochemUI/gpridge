@@ -474,7 +474,7 @@ setsid bash -c '
                 -x OPENBLAS_NUM_THREADS -x MKL_NUM_THREADS \
                 -x HDF5_USE_FILE_LOCKING \
                 -x GPR_NO_PC -x GPR_PC -x GPR_PC_ALPHA -x GPR_TRACE_LS \
-                -x GPR_FORCE_SERIAL_DUAL -x GPR_INTERNAL_TRUST \
+                -x GPR_FORCE_SERIAL_DUAL -x GPR_INTERNAL_TRUST -x GPR_COND_CAP \
                 "$BIN" $SYS_ARGS $CFG_FLAGS
         fi
     } 2>&1 | tee "$LOG" >"$DIAG_LOG"

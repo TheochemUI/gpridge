@@ -17,6 +17,7 @@
 #include <Eigen/SVD>
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <random>
 #include <vector>
@@ -2075,9 +2076,41 @@ Eigen::VectorXd StableBasisND::posteriorMeanReducedCoeffs(
     return (shrink * (Psi_.transpose() * y).array()).matrix();
 }
 
+namespace {
+// Condition-capped noise floor (opt-in: GPR_COND_CAP). The np>1 trajectory
+// divergence on ill-conditioned kernels (e.g. silylene 18) traces to the
+// smallest singular values S_min^2 -- which collapse toward 0 when a near-
+// constant pairtype's length scale collapses -- being perturbed at the ulp
+// level by the distributed factorization's rank grouping; the SCG then
+// amplifies that into a different theta optimum. Lifting the effective noise so
+// the eigenvalue condition number kappa = (S_max^2 + sigma2)/(S_min^2 + sigma2)
+// cannot exceed a numerical-reliability bound makes the marginal-likelihood
+// insensitive to those divergent tiny modes (so np>1 reproduces np=1) while
+// leaving WELL-conditioned kernels untouched (floor <= 0 -> no change), so it
+// does not trade systems the way a uniform length-scale prior does.
+//
+// kappa_target is machine-derived, NOT tuned: a symmetric eigensolve loses
+// ~log10(kappa) digits, so capping at 1/sqrt(eps) retains ~half the float64
+// mantissa -- the standard well-posedness threshold. No magic constant.
+inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2)
+{
+    if (std::getenv("GPR_COND_CAP") == nullptr || Sr.size() == 0) return sigma2;
+    const double kappa_target =
+        1.0 / std::sqrt(std::numeric_limits<double>::epsilon());
+    const double s2_max = Sr(0) * Sr(0);  // Sr is descending
+    const double s2_min = Sr(Sr.size() - 1) * Sr(Sr.size() - 1);
+    // (s2_max + f)/(s2_min + f) <= kappa_target  =>
+    //   f >= (s2_max - kappa_target s2_min)/(kappa_target - 1).
+    const double floor =
+        (s2_max - kappa_target * s2_min) / (kappa_target - 1.0);
+    return (std::isfinite(floor) && floor > sigma2) ? floor : sigma2;
+}
+}  // namespace
+
 StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
     const Eigen::VectorXd& y, double sigma2) const
 {
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
     const Eigen::VectorXd z = Psi_.transpose() * y;
     // mu_i = S_i^2 + sigma2, the eigenvalues of K + sigma2 I. When the basis
     // was built from the noisy kernel directly (factorizeNoisyKernel), use the
@@ -2107,6 +2140,7 @@ StableBasisPosteriorWeights StableBasisND::noisyPosteriorWeights(
 Eigen::VectorXd StableBasisND::solveNoisy(const Eigen::VectorXd& y,
                                           double sigma2) const
 {
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
     // (K + sigma2 I)^{-1} y with K = Psi diag(S^2) Psi^T (Psi orthonormal):
     //   = Psi diag(1/(S^2+sigma2)) (Psi^T y) + (1/sigma2)(y - Psi (Psi^T y)).
     // mu_i = S_i^2 + sigma2; the noisy-objective path stores mu_i directly so
@@ -2266,6 +2300,7 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensityDirectionalDerivati
 
 double StableBasisND::logDetNoisy(double sigma2) const
 {
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
     // eigenvalues of K+sigma2 I: S_i^2+sigma2 (i<rank), sigma2 (the rest).
     // The noisy-objective path stores mu_i = eig(K+sigma2 I) directly (no mode
     // dropped, rank == nobs), so sum log(mu_i) is the exact log-determinant.
