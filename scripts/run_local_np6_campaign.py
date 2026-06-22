@@ -135,7 +135,7 @@ def baker_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
                 "--sys-args",
                 sys_args,
                 "--cfg-flags",
-                "--uncertainty-mode map --hyperparameter-mode scg --gp-hssvd true --gp-no-output-norm true",
+                f"--uncertainty-mode {args.uncertainty_mode} --hyperparameter-mode scg --gp-hssvd true --gp-no-output-norm true",
                 "--max-internal-wall-s",
                 str(args.max_internal_wall_s),
                 "--require-nonnegative-barriers",
@@ -192,7 +192,7 @@ def hermes_commands(args: SimpleNamespace) -> list[tuple[str, list[str], Path]]:
                 "--sys-args",
                 sys_args,
                 "--cfg-flags",
-                "--uncertainty-mode map --hyperparameter-mode scg --gp-hssvd true --gp-no-output-norm true",
+                f"--uncertainty-mode {args.uncertainty_mode} --hyperparameter-mode scg --gp-hssvd true --gp-no-output-norm true",
                 "--max-internal-wall-s",
                 str(args.max_internal_wall_s),
             ]
@@ -241,6 +241,7 @@ def resolve_campaign_out_dir(campaign: str, explicit: Path | None) -> Path:
               show_default=True)
 @click.option("--harvest-workers", type=int, default=None,
               help="Process count for JSON summary harvesting.")
+@click.option("--uncertainty-mode", "uncertainty_mode", default="map", show_default=True)
 @click.option("--labels", default=None,
               help="Comma-separated Baker labels or Hermes spin/case labels.")
 @click.option("--variants", default=None,
