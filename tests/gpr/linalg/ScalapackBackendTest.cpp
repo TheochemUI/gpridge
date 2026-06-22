@@ -39,6 +39,23 @@ gpr::EigenMatrix gather_cached_L(bool broadcast_result = false)
     }
     return L;
 }
+
+class ScopedDistributedGrid {
+public:
+    ScopedDistributedGrid(int block_size, int nprow)
+    {
+        auto& st = gpr::linalg::DistributedState::instance();
+        st.configure(block_size, nprow);
+        st.initialize();
+    }
+
+    ~ScopedDistributedGrid()
+    {
+        auto& st = gpr::linalg::DistributedState::instance();
+        st.configure(0, 0);
+        st.initialize();
+    }
+};
 #endif
 
 }  // namespace
@@ -724,5 +741,83 @@ TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
     const Eigen::VectorXd mu_s = serial.predictEnergy(Xstar, p_s);
     const Eigen::VectorXd mu_d = dist.predictEnergy(Xstar, p_d);
     EXPECT_LT((mu_s - mu_d).norm(), 1e-9);
+}
+
+TEST(ScalapackBackendTest,
+     DistributedDualKernelFactorizationMatchesSerialPosteriorAction)
+{
+    int mpi_size = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &mpi_size);
+    if (mpi_size != 6) {
+        GTEST_SKIP() << "six-rank distributed grid contract";
+    }
+    ScopedDistributedGrid grid(/*block_size=*/4, /*nprow=*/2);
+
+    constexpr Eigen::Index n = 36;
+    constexpr Eigen::Index r = 18;
+    gpr::EigenMatrix Z(n, r);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = 0; j < r; ++j) {
+            Z(i, j) =
+                std::sin(0.17 * static_cast<double>((i + 1) * (j + 2))) +
+                0.3 * std::cos(0.11 * static_cast<double>(i + 3 * j + 1));
+        }
+    }
+    const Eigen::HouseholderQR<gpr::EigenMatrix> qr(Z);
+    const gpr::EigenMatrix Q =
+        qr.householderQ() * gpr::EigenMatrix::Identity(n, r);
+
+    Eigen::VectorXd eig(r);
+    for (Eigen::Index i = 0; i < r; ++i) {
+        const double band = static_cast<double>(i / 3);
+        const double split = static_cast<double>(i % 3);
+        eig(i) = std::pow(0.38, band) * (1.0 + 2.0e-10 * split);
+    }
+    const gpr::EigenMatrix K = Q * eig.asDiagonal() * Q.transpose();
+
+    Eigen::VectorXd y(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        y(i) = std::sin(0.23 * static_cast<double>(i + 1)) +
+               0.4 * std::cos(0.07 * static_cast<double>(i * i + 3));
+    }
+    gpr::EigenMatrix rhs(n, 5);
+    for (Eigen::Index i = 0; i < rhs.rows(); ++i) {
+        for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
+            rhs(i, j) =
+                std::cos(0.13 * static_cast<double>((i + 2) * (j + 1)));
+        }
+    }
+
+    constexpr double sigma2 = 1.0e-6;
+    gpr::StableBasisND serial;
+    serial.factorizeKernel(K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
+                           /*sv_chop_tol=*/0.0);
+    gpr::StableBasisND distributed;
+    ASSERT_TRUE(distributed.factorizeKernelDistributed(
+        K, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0, /*sv_chop_tol=*/0.0));
+
+    const gpr::EigenMatrix K_serial = serial.reconstructKernel(true);
+    const gpr::EigenMatrix K_distributed = distributed.reconstructKernel(true);
+    const double kernel_rel =
+        (K_distributed - K_serial).norm() / std::max(1.0, K_serial.norm());
+
+    const gpr::StableBasisPosteriorWeights serial_weights =
+        serial.noisyPosteriorWeights(y, sigma2);
+    const gpr::StableBasisPosteriorWeights distributed_weights =
+        distributed.noisyPosteriorWeights(y, sigma2);
+    const Eigen::VectorXd serial_mu = K * serial_weights.alpha;
+    const Eigen::VectorXd distributed_mu = K * distributed_weights.alpha;
+    const double mu_rel =
+        (distributed_mu - serial_mu).norm() / std::max(1.0, serial_mu.norm());
+    const Eigen::VectorXd serial_quad =
+        serial.noisyRangeSelfQuadratic(rhs, sigma2);
+    const Eigen::VectorXd distributed_quad =
+        distributed.noisyRangeSelfQuadratic(rhs, sigma2);
+    const double quad_rel = (distributed_quad - serial_quad).norm() /
+                            std::max(1.0, serial_quad.norm());
+
+    EXPECT_LE(kernel_rel, 1.0e-10) << "kernel_rel=" << kernel_rel;
+    EXPECT_LE(mu_rel, 1.0e-10) << "mu_rel=" << mu_rel;
+    EXPECT_LE(quad_rel, 1.0e-10) << "quad_rel=" << quad_rel;
 }
 #endif
