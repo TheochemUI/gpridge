@@ -178,6 +178,7 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
             sysname = f"{prefix}_{label}"
             system = {
                 "kind": "neb",
+                "baker_label": label,
                 "reactant": f"../baker_neb_fixtures/{label}/reactant.con",
                 "product": f"../baker_neb_fixtures/{label}/product.con",
                 "nimages": int(variant.get("nimages", spec.get("nimages", 18))),

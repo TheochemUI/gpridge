@@ -16,6 +16,12 @@ BENCHMARK_HISTORY = ROOT / "bench/elja/workflow/scripts/benchmark_history.py"
 MAKE_HERMES_INPUTS = ROOT / "bench/elja/workflow/scripts/make_hermes_inputs.py"
 
 
+def _snakemake_env(tmp_path: Path) -> dict[str, str]:
+    cache = tmp_path / "cache"
+    cache.mkdir()
+    return {**os.environ, "XDG_CACHE_HOME": str(cache)}
+
+
 def _load_aggregate() -> ModuleType:
     spec = importlib.util.spec_from_file_location("elja_aggregate", AGGREGATE)
     assert spec is not None
@@ -337,6 +343,7 @@ resources:
             "--printshellcmds",
         ],
         cwd=ROOT / "bench/elja",
+        env=_snakemake_env(tmp_path),
         text=True,
         capture_output=True,
         check=False,
@@ -655,6 +662,7 @@ resources:
             "--printshellcmds",
         ],
         cwd=ROOT / "bench/elja",
+        env=_snakemake_env(tmp_path),
         text=True,
         capture_output=True,
         check=False,
@@ -723,6 +731,7 @@ resources:
             "--printshellcmds",
         ],
         cwd=ROOT / "bench/elja",
+        env=_snakemake_env(tmp_path),
         text=True,
         capture_output=True,
         check=False,
@@ -731,6 +740,158 @@ resources:
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
     assert "--max-evals 23 --max-accurate-calls 23" in output
+
+
+def test_run_one_trial_declares_snakemake_benchmark(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    repo = tmp_path / "repo"
+    build = repo / "build"
+    build.mkdir(parents=True)
+    binary = build / "gprd"
+    binary.write_text("#!/usr/bin/env bash\nexit 0\n")
+    binary.chmod(0o755)
+
+    results = tmp_path / "results"
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        f"""
+configs:
+  map_scg:
+    uncertainty_mode: map
+    hyperparameter_mode: scg
+    flags: []
+paths:
+  repo: "{repo}"
+  build_dir: "build"
+  results: "{results}"
+  pixi_env: scalapack
+ranks: [1]
+trials: 1
+restrict_configs: [map_scg]
+restrict_systems: [d016]
+systems:
+  d016:
+    kind: dimer
+    pos: pos.con
+    orient: direction.dat
+    config_bin: params.bin
+    potential: metatomic
+    model: model.pt
+resources:
+  default_runtime: 90
+  default_mem_mb: 120000
+"""
+    )
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "--configfile",
+            str(config),
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/elja",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert (
+        f"benchmark: {results}/d016/map_scg/np1/trial1/benchmark.tsv"
+        in output
+    )
+
+
+def test_baker05_np_parity_reproducer_fans_out_ranks(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "--configfile",
+            "examples/baker05_np_parity/config.yaml",
+            "--cores",
+            "1",
+            "--dry-run",
+            "--printshellcmds",
+        ],
+        cwd=ROOT / "bench/elja",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "Job stats:" in output
+    assert "run_one_trial            3" in output
+    for ranks in (1, 2, 6):
+        assert (
+            "results/repro_baker05_np_parity/"
+            "baker_gp_oci_oie_05_cyclopropyl/"
+            f"map_scg_hssvd_nonorm/np{ranks}/trial1/run.json"
+            in output
+        )
+        assert f"--ranks {ranks}" in output
+    assert "--bin-name gprn" in output
+    assert "--use-mmf true" in output
+    assert "--sidpp-geodesic true" in output
+
+
+def test_baker05_np_parity_prep_uses_nebmmf_label(tmp_path):
+    if shutil.which("snakemake") is None:
+        pytest.skip("snakemake is not installed")
+
+    root = tmp_path / "nebmmf_repro/eonRuns/resources/icFSM/baker"
+    source = root / "05_cyclopropyl/initial"
+    source.mkdir(parents=True)
+    (source / "ipath_000.con").write_text("reactant\n")
+    (source / "ipath_001.con").write_text("product\n")
+
+    proc = subprocess.run(
+        [
+            "snakemake",
+            "-s",
+            "workflow/Snakefile",
+            "--configfile",
+            "examples/baker05_np_parity/config.yaml",
+            "--cores",
+            "1",
+            "--dry-run",
+            "prep_baker_all",
+            "--printshellcmds",
+            "--config",
+            f"nebmmf_repro_root={root}",
+        ],
+        cwd=ROOT / "bench/elja",
+        env=_snakemake_env(tmp_path),
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert (
+        f"{root}/"
+        "05_cyclopropyl/initial/ipath_000.con"
+        in output
+    )
+    assert "gp_oci_oie_05_cyclopropyl/initial/ipath_000.con" not in output
 
 
 def test_suite_slots_distinguish_dimer_and_neb_jobs():
@@ -821,6 +982,7 @@ resources:
             "mtime",
         ],
         cwd=ROOT / "bench/elja",
+        env=_snakemake_env(tmp_path),
         text=True,
         capture_output=True,
         check=False,
