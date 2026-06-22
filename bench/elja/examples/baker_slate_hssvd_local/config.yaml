@@ -11,8 +11,9 @@ configs:
     uncertainty_mode: map
     hyperparameter_mode: scg
     flags: [--gp-hssvd, "true", --gp-no-output-norm, "true",
-            --inner-unc-relative, "0.5"]
-    notes: "Validated MAP+SCG HS-SVD no-norm; inner-unc-relative 0.5."
+            --inner-unc-relative, "0.5", --endpoint-assign, "false"]
+    notes: "Validated MAP+SCG HS-SVD no-norm; inner-unc-relative 0.5;
+            endpoint-assign false (re-assigning endpoints picks wrong saddles)."
 
 paths:
   repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
@@ -59,8 +60,10 @@ generated_baker_systems:
     - 24_h2cnh
     - 25_hcnh2
   nimages: 8
-  converged_force: 0.0514221
+  converged_force: 0.05
   max_iterations: 70
+  spring_constant: 9.72
+  spring_constant_min: 0.972
   idpp: true
   sidpp: true
   sidpp_geodesic: true
