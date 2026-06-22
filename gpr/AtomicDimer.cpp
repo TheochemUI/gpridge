@@ -105,6 +105,94 @@ double maxPredictiveForceVariance(const gpr::Coord& gradient_variance,
     }
 }
 
+bool mpiWorld(int& rank, int& nprocs)
+{
+    rank = 0;
+    nprocs = 1;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return false;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    return nprocs > 1;
+#else
+    return false;
+#endif
+}
+
+template <typename Matrix>
+void broadcastDenseMatrix(Matrix& matrix, int root_rank = 0)
+{
+    int rank = 0;
+    int nprocs = 1;
+    if (!mpiWorld(rank, nprocs)) return;
+
+#ifdef GPR_LINALG_SCALAPACK
+    int shape[2] = {0, 0};
+    if (rank == root_rank) {
+        shape[0] = static_cast<int>(matrix.rows());
+        shape[1] = static_cast<int>(matrix.cols());
+    }
+    MPI_Bcast(shape, 2, MPI_INT, root_rank, MPI_COMM_WORLD);
+    if (rank != root_rank) {
+        matrix.resize(shape[0], shape[1]);
+    }
+    const int count = shape[0] * shape[1];
+    if (count > 0) {
+        MPI_Bcast(matrix.data(), count, MPI_DOUBLE, root_rank,
+                  MPI_COMM_WORLD);
+    }
+#endif
+}
+
+void broadcastObservation(gpr::Observation& obs, int root_rank = 0)
+{
+    broadcastDenseMatrix(obs.R, root_rank);
+    broadcastDenseMatrix(obs.E, root_rank);
+    broadcastDenseMatrix(obs.G, root_rank);
+}
+
+bool broadcastBool(bool value, int root_rank = 0)
+{
+    int rank = 0;
+    int nprocs = 1;
+    if (!mpiWorld(rank, nprocs)) return value;
+
+#ifdef GPR_LINALG_SCALAPACK
+    int flag = value ? 1 : 0;
+    MPI_Bcast(&flag, 1, MPI_INT, root_rank, MPI_COMM_WORLD);
+    return flag != 0;
+#else
+    return value;
+#endif
+}
+
+double broadcastDouble(double value, int root_rank = 0)
+{
+    int rank = 0;
+    int nprocs = 1;
+    if (!mpiWorld(rank, nprocs)) return value;
+
+#ifdef GPR_LINALG_SCALAPACK
+    MPI_Bcast(&value, 1, MPI_DOUBLE, root_rank, MPI_COMM_WORLD);
+#endif
+    return value;
+}
+
+void broadcastIndex(gpr::Index_t& value, int root_rank = 0)
+{
+    int rank = 0;
+    int nprocs = 1;
+    if (!mpiWorld(rank, nprocs)) return;
+
+#ifdef GPR_LINALG_SCALAPACK
+    long long wire = static_cast<long long>(value);
+    MPI_Bcast(&wire, 1, MPI_LONG_LONG, root_rank, MPI_COMM_WORLD);
+    value = static_cast<gpr::Index_t>(wire);
+#endif
+}
+
 Eigen::MatrixXd projectedCartesianBasis(const gpr::Coord& R, Eigen::Index dof)
 {
     std::vector<Eigen::VectorXd> basis;
@@ -2430,6 +2518,16 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             stop_dimer_gp, middle_point, orient, R_latest_conv, R_previous,
             orient_latest_conv, orient_previous, R_new, num_esmax, num_es1,
             outer_iter);
+        broadcastObservation(middle_point);
+        broadcastDenseMatrix(orient);
+        broadcastDenseMatrix(R_latest_conv);
+        broadcastDenseMatrix(R_previous);
+        broadcastDenseMatrix(orient_latest_conv);
+        broadcastDenseMatrix(orient_previous);
+        broadcastDenseMatrix(R_new);
+        curvature = broadcastDouble(curvature);
+        broadcastIndex(num_esmax);
+        broadcastIndex(num_es1);
         if (use_first_hssvd_mode_as_alignment_reference && orient.size() > 0 &&
             orient.allFinite()) {
             alignment_reference = orient;
@@ -2441,12 +2539,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
         // not advance the handback counter; only an actual EMD-rejected
         // oracle row does.
         bool midpoint_appended = false;
-        const bool midpoint_from_surrogate =
+        bool midpoint_from_surrogate =
             maybeSkipAccurateViaVariance(middle_point);
+        midpoint_from_surrogate = broadcastBool(midpoint_from_surrogate);
         if (!midpoint_from_surrogate) {
             midpoint_appended =
                 evaluateAccurateEnergyAndForce(middle_point, potential);
         }
+        midpoint_appended = broadcastBool(midpoint_appended);
+        broadcastObservation(middle_point);
+        broadcastObservation(all_obs);
+        markObservedDataChanged();
 
         const bool rotation_uninformative =
             alignment_abort_tol_ > 0.0 &&
@@ -2467,6 +2570,10 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
                 appendConvergenceCertificateObservation(middle_point);
             }
         }
+        final_force_converged = broadcastBool(final_force_converged);
+        broadcastObservation(middle_point);
+        broadcastObservation(all_obs);
+        markObservedDataChanged();
 
         // Record this phase in the dimer trajectory history. The
         // OCI-NEB recovery mechanism scans this history for the
@@ -2515,11 +2622,17 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             }
             updateLocation(orient, middle_point.R, image1.R);
             const bool must_oracle_structural_image1 = !midpoint_appended;
-            if (must_oracle_structural_image1 ||
-                !maybeSkipAccurateViaVariance(
-                    image1, DimerOracleProbeRole::StructuralImage1)) {
+            bool image1_from_surrogate =
+                !must_oracle_structural_image1 &&
+                maybeSkipAccurateViaVariance(
+                    image1, DimerOracleProbeRole::StructuralImage1);
+            image1_from_surrogate = broadcastBool(image1_from_surrogate);
+            if (!image1_from_surrogate) {
                 evaluateAccurateEnergyAndForce(image1, potential);
             }
+            broadcastObservation(image1);
+            broadcastObservation(all_obs);
+            markObservedDataChanged();
         }
         if (rotation_uninformative) {
             ++consecutive_uninformative_rotations_;
