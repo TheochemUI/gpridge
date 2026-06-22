@@ -1707,7 +1707,23 @@ Eigen::Index NEBBandObjective::imageDof() const
 Eigen::VectorXd NEBBandObjective::stepPositions(
     const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const
 {
-    if (!geodesic_.enabled) return positions + step;
+    // Internal-coordinate constrained step (Sella restricted_step.MaxInternalStep
+    // + retraction). Limits the per-image step so the largest linearised
+    // internal-coordinate change (bond/angle) stays within an internal trust
+    // radius, then retracts the (possibly scaled) step back onto the
+    // internal-coordinate manifold. This keeps the band/dimer relaxation from
+    // stepping into broken geometries that the GP then learns (the silylene
+    // force blow-up / sub-reactant collapses). Applied whenever an internal-
+    // coordinate set is available and a trust radius is configured, independent
+    // of the geodesic-SIDPP initial-path option. Env-gated (GPR_INTERNAL_TRUST,
+    // Angstrom/radian) during validation before promotion to a config flag.
+    const char* internal_trust_env = std::getenv("GPR_INTERNAL_TRUST");
+    const double internal_trust =
+        internal_trust_env != nullptr ? std::atof(internal_trust_env) : 0.0;
+    const bool constrained_step = internal_trust > 0.0 &&
+                                  geodesic_.internal_coordinates != nullptr;
+
+    if (!geodesic_.enabled && !constrained_step) return positions + step;
     if (positions.size() != step.size()) return positions + step;
     const Eigen::Index per = imageDof();
     if (per <= 0 ||
@@ -1719,17 +1735,30 @@ Eigen::VectorXd NEBBandObjective::stepPositions(
     Eigen::VectorXd trial(positions.size());
     try {
         for (Eigen::Index offset = 0; offset < positions.size(); offset += per) {
+            const Eigen::VectorXd p = positions.segment(offset, per);
+            Eigen::VectorXd s = step.segment(offset, per);
+            if (constrained_step) {
+                // MaxInternalStep trust region: scale the Cartesian step so the
+                // largest linearised internal-coordinate change |B s|_inf does
+                // not exceed the internal trust radius.
+                const Eigen::MatrixXd B =
+                    geodesic_.internal_coordinates->jacobian(p);
+                if (B.cols() == s.size() && B.rows() > 0) {
+                    const Eigen::VectorXd ds_int = B * s;
+                    const double max_int = ds_int.size() > 0
+                                               ? ds_int.cwiseAbs().maxCoeff()
+                                               : 0.0;
+                    if (std::isfinite(max_int) && max_int > internal_trust)
+                        s *= internal_trust / max_int;
+                }
+            }
             if (geodesic_.internal_coordinates) {
                 trial.segment(offset, per) =
-                    geodesic_.internal_coordinates->retractLinearized(
-                        positions.segment(offset, per),
-                        step.segment(offset, per));
+                    geodesic_.internal_coordinates->retractLinearized(p, s);
             } else {
                 trial.segment(offset, per) =
                     NEBPath::inverseDistanceGeodesicStep(
-                        geodesic_.n_atoms, geodesic_.moving_atoms,
-                        positions.segment(offset, per),
-                        step.segment(offset, per));
+                        geodesic_.n_atoms, geodesic_.moving_atoms, p, s);
             }
         }
     } catch (const std::invalid_argument&) {

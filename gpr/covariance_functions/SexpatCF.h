@@ -586,6 +586,12 @@ public:
     /// Restores the global-GP zero-prior branch.
     inline void clearHierarchicalPrior();
 
+    /// Penalized-Complexity length-scale prior for the global GP. @p lambda is
+    /// the per-pairtype PC rate (lambda_k = -rho0_k * ln(alpha)); element k
+    /// applies to lengthScale[k]. magnSigma2 is left unpenalised.
+    inline void setPcLengthScalePrior(const Eigen::VectorXd& lambda);
+    inline void clearPcLengthScalePrior();
+
     [[nodiscard]] bool hasHierarchicalPrior() const
     {
         return use_hierarchical_prior_;
@@ -645,6 +651,16 @@ private:
     bool use_hierarchical_prior_ = false;
     Eigen::VectorXd hierarchical_mu_log_;
     double hierarchical_s2_log_ = 0.0;
+
+    // Penalized-Complexity (PC) prior on each per-pairtype length scale
+    // (Simpson et al. 2017; Fuglstad et al. 2019, JASA). For the range rho:
+    //   pi(rho) = lambda * rho^-2 * exp(-lambda/rho),  P(rho<rho0)=exp(-lambda/rho0).
+    // Base model rho->inf (smoothest GP), so mass is penalised AWAY from small
+    // rho: conditions the MLL/MAP objective so the optimiser cannot collapse a
+    // length scale into a near-singular kernel (the silylene force blow-up).
+    // One rate per pairtype keyed to the per-case data scale; empty => off.
+    bool use_pc_lengthscale_prior_ = false;
+    Eigen::VectorXd pc_lambda_;  // per-pairtype PC-prior rate lambda_k
 };
 
 } /* namespace gpr */

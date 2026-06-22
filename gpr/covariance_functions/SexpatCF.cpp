@@ -243,10 +243,25 @@ double SexpatCF::calculateLogPrior()
                0.5 * sq / s2;
     }
 
-    // Global GP: flat / data-driven kernel priors are zero. The stored
-    // prior parameters remain settable and readable for callers that inspect
-    // configuration, while the NLML objective keeps regularisation in the
-    // SCG barrier/prior terms.
+    // Global GP: Penalized-Complexity length-scale prior, if set. In the packed
+    // log-space parameters (theta = log rho) the PC range prior transforms
+    // (Jacobian drho/dtheta = rho) to
+    //   log pi_theta = log(lambda) - log(rho) - lambda/rho.
+    // As rho -> 0 the -lambda/rho term -> -inf, conditioning the optimiser never
+    // to collapse a length scale into a near-singular kernel. magnSigma2
+    // (index 0) is unpenalised.
+    if (use_pc_lengthscale_prior_ &&
+        pc_lambda_.size() == lengthScale.size()) {
+        double lp = 0.0;
+        for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
+            const double rho = *(lengthScale.data() + n);
+            const double lam = pc_lambda_(n);
+            if (lam > 0.0 && rho > 0.0)
+                lp += std::log(lam) - std::log(rho) - lam / rho;
+        }
+        return lp;
+    }
+    // Otherwise flat; regularisation stays in the SCG barrier terms.
     return 0.0;
 }
 
@@ -279,11 +294,20 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
         return lpg;
     }
 
-    // Global GP gradient mirror: kernel prior contribution is zero
-    // (the principled priors live in SCG.inl; the kernel's flat
-    // PriorGaussian / PriorSqrtt is dropped to avoid double-counting).
+    // Global GP gradient mirror. Zero unless the PC length-scale prior is set:
+    // d/dtheta log pi_theta = -1 + lambda/rho per length scale (magnSigma2,
+    // index 0, unpenalised). As rho -> 0 this -> +inf, pushing the optimiser
+    // away from collapse.
     lpg.resize(1, 1 + num_length_scales);
     lpg.setZero();
+    if (use_pc_lengthscale_prior_ &&
+        pc_lambda_.size() == num_length_scales) {
+        for (Eigen::Index n = 0; n < num_length_scales; ++n) {
+            const double rho = *(lengthScale.data() + n);
+            const double lam = pc_lambda_(n);
+            if (lam > 0.0 && rho > 0.0) lpg(0, 1 + n) = -1.0 + lam / rho;
+        }
+    }
     return lpg;
 }
 
