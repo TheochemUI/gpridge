@@ -1456,6 +1456,16 @@ void GaussianProcessRegression::updateModelWithFullData(
                        sexpat_cov_func->getLengthScaleRef().size())
                 << "\n";
     }
+    if (std::getenv("GPR_TRACE_LS") != nullptr) {
+        const auto& ls = sexpat_cov_func->getLengthScaleRef();
+        std::fprintf(stderr, "[GPR_TRACE_LS] N=%lld magnSigma2=%.6g ls=[",
+                     static_cast<long long>(full_observation.R.rows()),
+                     sexpat_cov_func->getMagnSigma2());
+        for (Eigen::Index k = 0; k < ls.size(); ++k)
+            std::fprintf(stderr, "%s%.6g", k ? " " : "", *(ls.data() + k));
+        std::fprintf(stderr, "] sigma2n=%.6g\n",
+                     lik_gaussian ? lik_gaussian->getSigma2() : -1.0);
+    }
 }
 
 void GaussianProcessRegression::updateConfiguration(
