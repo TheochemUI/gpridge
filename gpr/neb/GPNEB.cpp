@@ -929,10 +929,26 @@ bool shouldApplyOieTrueForceBbCorrection(
 double oieGpInnerTolerance(const GPNEBConfig& config,
                            double smallest_oracle_force, bool ci_active)
 {
+    // The GP-surrogate NEB force must converge a factor (gp_tol_divisor) BELOW
+    // the true-force tolerance conv_tol. The GP slightly underestimates the true
+    // PES force at a sharp/flat saddle, so if the inner loop stops at conv_tol
+    // the dimer-refined true force lands just above it and the run never reports
+    // converged (Baker 08/24: GP CI force 0.014 < 0.05 but true force ~0.06).
+    // Flooring the inner tolerance at conv_tol/divisor (not at conv_tol itself)
+    // gives the margin that absorbs the GP's underestimate; it applies during CI
+    // climbing too (the floor below is what the climbing_image_converged_only
+    // path returns).
+    const double margin_divisor =
+        (config.gp_tol_divisor > 1.0 && std::isfinite(config.gp_tol_divisor))
+            ? config.gp_tol_divisor
+            : 10.0;
     const double floor_tol =
-        (config.inner_conv_tol > 0.0 && std::isfinite(config.inner_conv_tol))
-            ? config.inner_conv_tol
-            : std::max(0.0, config.conv_tol);
+        (config.conv_tol > 0.0 && std::isfinite(config.conv_tol))
+            ? config.conv_tol / margin_divisor
+            : ((config.inner_conv_tol > 0.0 &&
+                std::isfinite(config.inner_conv_tol))
+                   ? config.inner_conv_tol
+                   : 0.0);
     if (ci_active && config.climbing_image_converged_only) return floor_tol;
     if (!(config.gp_tol_divisor > 0.0) ||
         !std::isfinite(smallest_oracle_force) ||
