@@ -1061,9 +1061,12 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
     // it. Mirrors eOn: force_tolerance is the NEB's convergence
     // criterion, NOT a separate MMF setting.
     OCINEBConfig oci_config = oci_config_in;
-    if (oci_config.force_tolerance <= 0.0) {
-        oci_config.force_tolerance = neb_config.conv_tol;
-    }
+    // Unified convergence: the dimer-refined climbing image is accepted under
+    // the SAME force criterion as the NEB band, so the OCI dimer always
+    // inherits the NEB conv_tol rather than carrying a separate MMF tolerance.
+    // (Avoids the two-criterion mismatch where the band converges at conv_tol
+    // but the dimer chases a different threshold.)
+    oci_config.force_tolerance = neb_config.conv_tol;
 
     auto controller = std::make_shared<OCINEBController>(oci_config);
     int total_oracle_calls = 0;
