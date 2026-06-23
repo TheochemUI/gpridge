@@ -303,7 +303,7 @@ struct GPNEBConfig {
                                    // inner relaxation does not run
                                    // tighter than the outer
                                    // convergence requires.
-    double gp_tol_divisor = 3.0;   // GP-OIE adaptive inner tolerance
+    double gp_tol_divisor = 10.0;  // GP-OIE adaptive inner tolerance
                                    // divisor near convergence. Far
                                    // from convergence the effective
                                    // divisor relaxes toward 2; the
