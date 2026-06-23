@@ -521,6 +521,7 @@ void NEBPath::computeNEBForces()
             const double d_minus =
                 (images_[i].positions - images_[i - 1].positions).norm();
             double F_spring;
+            Eigen::VectorXd F_dneb = Eigen::VectorXd::Zero(grad.size());
             if (use_geometric_spring_) {
                 // Geometric (cubic-potential) spring: U_s = (k/3)
                 // sum ||R_{i+1}-R_i||^3 -> F_par = k*(d_n^2 - d_p^2)
@@ -534,9 +535,52 @@ void NEBPath::computeNEBForces()
                 const double k_plus = kSpring(i + 1);
                 const double k_minus = kSpring(i);
                 F_spring = k_plus * d_plus - k_minus * d_minus;
+                // Doubly-nudged elastic band (Trygubenko-Wales 2004,
+                // doi:10.1063/1.1636455). The improved-tangent NEB above keeps
+                // only the PARALLEL spring force, so a band fold/kink (the GP-OIE
+                // overfit-force 93 deg kink on tetrazine that the per-image
+                // internal-coordinate retraction cannot unfold) is left with no
+                // restoring force. DNEB adds the PERPENDICULAR spring component,
+                // projected off the perpendicular true force so it cannot
+                // override the minimum-energy-path direction. It vanishes on a
+                // straight band (perpendicular spring -> 0), so converged paths
+                // and well-behaved systems are unaffected.
+                const Eigen::VectorXd seg_plus =
+                    images_[i + 1].positions - images_[i].positions;
+                const Eigen::VectorXd seg_minus =
+                    images_[i - 1].positions - images_[i].positions;
+                // Trygubenko-Wales switching function f(phi) =
+                // 0.5*(1 + cos phi), phi the angle between the incoming and
+                // outgoing segments: 0 on a straight band (segments
+                // antiparallel, cos -> -1) so DNEB is OFF where the path is
+                // already straight (it must not add transverse force to a
+                // converged image, e.g. the endpoint-adjacent images), 1 on a
+                // fold (segments parallel, cos -> +1) where the kink restoring
+                // force is needed.
+                const double sp_norm = seg_plus.norm();
+                const double sm_norm = seg_minus.norm();
+                double switch_f = 0.0;
+                if (sp_norm > 1e-12 && sm_norm > 1e-12) {
+                    const double cos_phi =
+                        seg_plus.dot(seg_minus) / (sp_norm * sm_norm);
+                    switch_f = 0.5 * (1.0 + cos_phi);
+                }
+                if (switch_f > 0.0) {
+                    const Eigen::VectorXd F_spring_full =
+                        k_plus * seg_plus + k_minus * seg_minus;
+                    Eigen::VectorXd F_spring_perp =
+                        F_spring_full - F_spring_full.dot(tau) * tau;
+                    const double fp_norm = F_perp.norm();
+                    if (fp_norm > 1e-12) {
+                        const Eigen::VectorXd fperp_hat = F_perp / fp_norm;
+                        F_spring_perp -=
+                            F_spring_perp.dot(fperp_hat) * fperp_hat;
+                    }
+                    F_dneb = switch_f * F_spring_perp;
+                }
             }
 
-            neb_forces_[i] = F_perp + F_spring * tau;
+            neb_forces_[i] = F_perp + F_spring * tau + F_dneb;
         }
     }
 }
