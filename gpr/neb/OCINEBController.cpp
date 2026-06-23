@@ -1022,7 +1022,25 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     // ---- Final convergence + reset-optimizer decision ----
-    if (threshold_post_force < cfg_.force_tolerance) {
+    // Per the MMFRunResult.newForce contract: the climbing image is
+    // saddle-converged when the dimer's achieved min-mode-projected TRUE force
+    // is below the unified tolerance. result.newForce is the dimer's own
+    // oracled force at the (negative-curvature) refined CI. The recomputed band
+    // NEB force (threshold_post_force) carries GP-recompute and tangent/spring
+    // coupling that can hold a genuinely saddle-converged CI above tolerance --
+    // the true force is already < conv_tol but the band gate never accepts it,
+    // so the dimer re-probes EMD-degenerate geometries (no new data) and the
+    // band drift-recertifies every outer: a limit cycle that either never
+    // converges or burns dozens of oracle calls on a flat saddle. Accept the
+    // smaller of the dimer's true force and the band force; the GPNEB-side
+    // saddle-energy certificate (hasTruePesSaddleEnergyCertificate) is the
+    // backstop against premature acceptance at a non-maximum.
+    const double achieved_force =
+        (std::isfinite(result.newForce) && result.newForce > 0.0)
+            ? std::min(result.newForce, threshold_post_force)
+            : threshold_post_force;
+    if (std::isfinite(achieved_force) &&
+        achieved_force < cfg_.force_tolerance) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
