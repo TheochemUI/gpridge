@@ -30,11 +30,12 @@ struct InverseDistanceSystem {
             const auto& pair = pairs[static_cast<std::size_t>(row)];
             const Eigen::Vector3d Ra = x.segment<3>(3 * pair.first);
             const Eigen::Vector3d Rb = x.segment<3>(3 * pair.second);
-            const double r = (Rb - Ra).norm();
-            if (r <= std::numeric_limits<double>::min()) {
-                throw std::invalid_argument(
-                    "NEBPath inverse-distance geodesic has a degenerate atom pair");
-            }
+            // Numerical floor (not a physical parameter): keep 1/r finite for a
+            // near-coincident pair so the retraction can pull the collision back
+            // instead of aborting. A huge 1/r still signals the collapse to the
+            // Newton solve. Throwing here defeated the retraction's purpose and
+            // crashed Baker 05/23 whose bands transiently bring a pair to ~0.
+            const double r = std::max((Rb - Ra).norm(), 1.0e-10);
             q(row) = 1.0 / r;
         }
         return q;
@@ -52,11 +53,9 @@ struct InverseDistanceSystem {
             const Eigen::Vector3d Ra = x.segment<3>(3 * a);
             const Eigen::Vector3d Rb = x.segment<3>(3 * b);
             const Eigen::Vector3d d = Rb - Ra;
-            const double r2 = d.squaredNorm();
-            if (r2 <= std::numeric_limits<double>::min()) {
-                throw std::invalid_argument(
-                    "NEBPath inverse-distance geodesic has a degenerate atom pair");
-            }
+            // Numerical floor (see values()): keep 1/r^3 finite for a
+            // near-coincident pair so the retraction Jacobian stays defined.
+            const double r2 = std::max(d.squaredNorm(), 1.0e-20);
             const double inv_r3 = 1.0 / (r2 * std::sqrt(r2));
             const Eigen::Vector3d grad_a = inv_r3 * d;
             Jfull.block<1, 3>(row, 3 * a) = grad_a.transpose();
