@@ -319,6 +319,25 @@ public:
         const Eigen::VectorXd& y, double sigma2,
         const Eigen::MatrixXd& dK) const;
 
+    // Full dense noisy inverse (K+sigma2 I)^-1 from the HS-SVD representation.
+    Eigen::MatrixXd noisyInverse(double sigma2) const;
+    // PER-GEOMETRY-BLOCK Gaussian leave-one-out: each `group` holds the row
+    // indices of one geometry's joint observations (its energy AND all its
+    // gradient rows). Leaving out a whole geometry (not a single row) is the
+    // correct derivative-GP LOO -- a per-row LOO leaves out one gradient
+    // component while keeping the same geometry's energy + other components,
+    // which trivially predict the held-out row, so the per-row score is blind
+    // to a collapsing length scale (the energy fit is fine, the force/curvature
+    // is not). The block score penalizes the collapse that blows up 1/ls^4 in
+    // the dimer Hessian.  NLPD_B = 0.5[|B|log2pi - logdet(Cinv_BB)
+    //   + alpha_B^T (Cinv_BB)^-1 alpha_B], alpha=(K+sigma2 I)^-1 y.
+    double leaveOneOutNegativeLogPredictiveDensityGrouped(
+        const Eigen::VectorXd& y, double sigma2,
+        const std::vector<std::vector<Eigen::Index>>& groups) const;
+    double leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+        const Eigen::VectorXd& y, double sigma2, const Eigen::MatrixXd& dK,
+        const std::vector<std::vector<Eigen::Index>>& groups) const;
+
     // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha
     // sums ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries
     // reach ~1e5-1e7 for the ill-conditioned gradient-enhanced kernel -> ~6

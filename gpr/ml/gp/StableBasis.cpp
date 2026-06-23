@@ -2305,6 +2305,127 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensityDirectionalDerivati
     return derivative;
 }
 
+Eigen::MatrixXd StableBasisND::noisyInverse(double sigma2) const
+{
+    sigma2 = conditionFlooredSigma2(Sr_, sigma2);
+    // (K+sigma2 I)^-1 = Psi diag(1/(S^2+sigma2)) Psi^T + (1/sigma2)(I-Psi Psi^T)
+    const Eigen::Index n = Psi_.rows();
+    if (n == 0 || Psi_.cols() != Sr_.size() || !(sigma2 > 0.0)) {
+        return Eigen::MatrixXd();
+    }
+    const Eigen::ArrayXd mu =
+        hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
+                              : Eigen::ArrayXd(Sr_.array().square() + sigma2);
+    const Eigen::ArrayXd d = mu.inverse() - (1.0 / sigma2);
+    Eigen::MatrixXd inv =
+        Eigen::MatrixXd::Identity(n, n) * (1.0 / sigma2);
+    inv.noalias() += Psi_ * d.matrix().asDiagonal() * Psi_.transpose();
+    return inv;
+}
+
+double StableBasisND::leaveOneOutNegativeLogPredictiveDensityGrouped(
+    const Eigen::VectorXd& y, double sigma2,
+    const std::vector<std::vector<Eigen::Index>>& groups) const
+{
+    if (y.size() != Psi_.rows() || !(sigma2 > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
+    const Eigen::MatrixXd Cinv = noisyInverse(sigma2);
+    if (alpha.size() != y.size() || Cinv.rows() != y.size()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const double log_two_pi = std::log(2.0 * std::acos(-1.0));
+    double nlp = 0.0;
+    for (const auto& g : groups) {
+        const Eigen::Index b = static_cast<Eigen::Index>(g.size());
+        if (b <= 0) continue;
+        Eigen::MatrixXd M(b, b);  // Cinv_BB
+        Eigen::VectorXd aB(b);
+        for (Eigen::Index r = 0; r < b; ++r) {
+            aB(r) = alpha(g[static_cast<size_t>(r)]);
+            for (Eigen::Index c = 0; c < b; ++c)
+                M(r, c) = Cinv(g[static_cast<size_t>(r)],
+                               g[static_cast<size_t>(c)]);
+        }
+        // Condition-floor ridge: a redundant geometry block makes Cinv_BB
+        // near-singular so its inverse (the LOO predictive covariance) blows up
+        // and the score/gradient go pathological (the 19/24 divergence). Floor
+        // the smallest eigenvalue at max_diag*sqrt(eps) so cond(M) <= 1/sqrt(eps).
+        const double ridge =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            std::max(1e-300, M.diagonal().cwiseAbs().maxCoeff());
+        M.diagonal().array() += ridge;
+        const Eigen::LDLT<Eigen::MatrixXd> ldlt(M);
+        if (ldlt.info() != Eigen::Success)
+            return std::numeric_limits<double>::quiet_NaN();
+        const Eigen::VectorXd Sa = ldlt.solve(aB);  // (Cinv_BB)^-1 alpha_B
+        const double logdetM = ldlt.vectorD().array().abs().log().sum();
+        const double quad = aB.dot(Sa);
+        if (!std::isfinite(logdetM) || !std::isfinite(quad))
+            return std::numeric_limits<double>::quiet_NaN();
+        nlp += 0.5 * (static_cast<double>(b) * log_two_pi - logdetM + quad);
+    }
+    return nlp;
+}
+
+double StableBasisND::
+    leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+        const Eigen::VectorXd& y, double sigma2, const Eigen::MatrixXd& dK,
+        const std::vector<std::vector<Eigen::Index>>& groups) const
+{
+    if (y.size() != Psi_.rows() || !(sigma2 > 0.0) ||
+        dK.rows() != Psi_.rows() || dK.cols() != Psi_.rows()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
+    const Eigen::VectorXd dalpha = -solveNoisy(dK * alpha, sigma2);
+    const Eigen::MatrixXd Cinv = noisyInverse(sigma2);
+    if (Cinv.rows() != y.size()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    // dCinv = -Cinv dK Cinv (the sandwich). Form once.
+    const Eigen::MatrixXd S = Cinv * (dK * Cinv);  // = Cinv dK Cinv
+    double deriv = 0.0;
+    for (const auto& g : groups) {
+        const Eigen::Index b = static_cast<Eigen::Index>(g.size());
+        if (b <= 0) continue;
+        Eigen::MatrixXd M(b, b);     // Cinv_BB
+        Eigen::MatrixXd dM(b, b);    // d(Cinv_BB) = -S_BB
+        Eigen::VectorXd aB(b), daB(b);
+        for (Eigen::Index r = 0; r < b; ++r) {
+            const Eigen::Index gr = g[static_cast<size_t>(r)];
+            aB(r) = alpha(gr);
+            daB(r) = dalpha(gr);
+            for (Eigen::Index c = 0; c < b; ++c) {
+                const Eigen::Index gc = g[static_cast<size_t>(c)];
+                M(r, c) = Cinv(gr, gc);
+                dM(r, c) = -S(gr, gc);
+            }
+        }
+        // Same condition-floor ridge as the value (treated as a constant in
+        // theta -- the ridge is O(sqrt(eps)) so its dtheta term is negligible).
+        const double ridge =
+            std::sqrt(std::numeric_limits<double>::epsilon()) *
+            std::max(1e-300, M.diagonal().cwiseAbs().maxCoeff());
+        M.diagonal().array() += ridge;
+        const Eigen::LDLT<Eigen::MatrixXd> ldlt(M);
+        if (ldlt.info() != Eigen::Success)
+            return std::numeric_limits<double>::quiet_NaN();
+        const Eigen::MatrixXd Sig = ldlt.solve(Eigen::MatrixXd::Identity(b, b));
+        const Eigen::VectorXd Sa = Sig * aB;  // Sigma alpha_B
+        // d(-logdet M) = -tr(Sigma dM)
+        const double dlogdet = -(Sig * dM).trace();
+        // d(alpha_B^T Sigma alpha_B) = 2 alpha_B^T Sigma dalpha_B
+        //                              - (Sigma alpha_B)^T dM (Sigma alpha_B)
+        const double dquad = 2.0 * Sa.dot(daB) - Sa.dot(dM * Sa);
+        if (!std::isfinite(dlogdet) || !std::isfinite(dquad))
+            return std::numeric_limits<double>::quiet_NaN();
+        deriv += 0.5 * (dlogdet + dquad);
+    }
+    return deriv;
+}
+
 double StableBasisND::logDetNoisy(double sigma2) const
 {
     sigma2 = conditionFlooredSigma2(Sr_, sigma2);
