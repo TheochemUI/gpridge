@@ -1713,6 +1713,14 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*max_gp_force=*/0.08, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05, /*inner_exit=*/"trust_cert"));
 
+    // Flat-saddle freeze regression: the true force (0.082) sits in the band
+    // (conv_tol, 2*conv_tol) with the GP reporting ~0 (0.0028). The excess
+    // above tolerance (0.0306) dwarfs the GP force, so the trap must fire and
+    // keep drawing bursts instead of freezing above tolerance.
+    EXPECT_TRUE(gpr::neb::detail::shouldFlagGpMinTrap(
+        /*max_gp_force=*/0.0028, /*oracle_force=*/0.082,
+        /*conv_tol=*/0.0514221, /*inner_conv_tol=*/0.05));
+
     EXPECT_FALSE(gpr::neb::detail::shouldFlagGpMinTrap(
         /*max_gp_force=*/0.08, /*oracle_force=*/0.2, /*conv_tol=*/0.05,
         /*inner_conv_tol=*/0.05));
@@ -3244,19 +3252,36 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorMinimizesAcceptedNebForce)
               -1);
 }
 
-TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
+TEST(OCINEBControllerTest, SuccessThresholdTracksTowardTolerance)
 {
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
-                         /*handoff_force=*/0.264721,
-                         /*mmf_force=*/0.141864,
-                         /*baseline_threshold=*/2.636255),
-                     0.264721);
+    // After a force-improving burst the trigger tracks the geometric mean of
+    // the post-burst force and the tolerance, so a climbing image still above
+    // tolerance keeps drawing bursts (threshold < post-burst force) instead of
+    // freezing at the pre-burst handoff force the post-burst force never
+    // re-exceeds.
+    const double force_tolerance = 0.0514221;
+    const double t1 = gpr::neb::detail::successThresholdAfterMmf(
+        /*handoff_force=*/0.264721,
+        /*mmf_force=*/0.141864, force_tolerance,
+        /*baseline_threshold=*/2.636255);
+    EXPECT_DOUBLE_EQ(t1, std::sqrt(0.141864 * force_tolerance));
+    EXPECT_LT(t1, 0.141864);            // re-bursts: below the post-burst force
+    EXPECT_GT(t1, force_tolerance);     // stops once at tolerance
 
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
-                         /*handoff_force=*/4.0,
-                         /*mmf_force=*/1.0,
-                         /*baseline_threshold=*/2.0),
-                     2.0);
+    // Capped by the baseline trigger when the geometric mean exceeds it.
+    const double t2 = gpr::neb::detail::successThresholdAfterMmf(
+        /*handoff_force=*/4.0,
+        /*mmf_force=*/1.0, force_tolerance,
+        /*baseline_threshold=*/0.2);
+    EXPECT_DOUBLE_EQ(t2, 0.2);
+
+    // At convergence the trigger collapses to the post-burst force (no spurious
+    // re-burst once below tolerance).
+    const double t3 = gpr::neb::detail::successThresholdAfterMmf(
+        /*handoff_force=*/0.1,
+        /*mmf_force=*/0.04, force_tolerance,
+        /*baseline_threshold=*/2.0);
+    EXPECT_DOUBLE_EQ(t3, 0.04);
 }
 
 TEST(OCINEBControllerTest, RejectedRecoveryBackoffRequiresGeometricProgress)
