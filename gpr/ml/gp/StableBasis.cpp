@@ -2505,7 +2505,17 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
         const Eigen::VectorXd p = Psi_.transpose() * ks;
         const Eigen::VectorXd sol = Psi_ * (d.matrix().asDiagonal() * p) +
                                     (1.0 / sigma2) * (ks - Psi_ * p);
-        var(i) = overall_scale_ - ks.dot(sol);
+        // Prior self-covariance k(x*,x*) is the self inner-product of the SAME
+        // affine feature map used for the cross-covariance Kstar = A_E A_train^T;
+        // anything else breaks the GP posterior-variance identity
+        // var = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k*. The constant overall_scale_
+        // assumes a stationary k(x,x), which the affine/no-output-norm design is
+        // not: at an extrapolation geometry the true self-norm exceeds
+        // overall_scale_, so the constant form underestimates the variance and
+        // the GP reports false confidence far from training data (the band then
+        // relaxes into a GP-extrapolation clash that acquisition never corrects).
+        const double kself = A_E.row(i).squaredNorm();
+        var(i) = kself - ks.dot(sol);
     }
     return var;
 }
