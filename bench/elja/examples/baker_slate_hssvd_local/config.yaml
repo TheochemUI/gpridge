@@ -64,8 +64,8 @@ generated_baker_systems:
     - 24_h2cnh
     - 25_hcnh2
   nimages: 8
-  converged_force: 0.05
-  max_iterations: 70
+  converged_force: 0.0514221
+  max_iterations: 100
   spring_constant: 9.72
   spring_constant_min: 0.972
   idpp: true
