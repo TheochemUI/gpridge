@@ -475,6 +475,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
 #endif
                 chol_ok = linalg::cholesky(C, L);
             }
+            const double obj_cnorm =
+                (std::getenv("GPR_TRACE_OBJ") != nullptr) ? C.norm() : 0.0;
             if (chol_ok) {
                 const EigenMatrix& Q = objective_basis.leftSingularVectors();
                 // shrink_i = lambda_i/(lambda_i+sigma2) = 1 - sigma2/mu_i,
@@ -533,6 +535,26 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     is_decomposed_succesfully = true;
 
                     const Index_t n = static_cast<Index_t>(x.rows());
+                    if (std::getenv("GPR_TRACE_OBJ") != nullptr) {
+                        static int obj_dbg = 0;
+                        if (obj_dbg++ < 14) {
+                            int rk = 0, np = 0;
+                            MPI_Initialized(&np);
+                            if (np) {
+                                MPI_Comm_rank(MPI_COMM_WORLD, &rk);
+                                MPI_Comm_size(MPI_COMM_WORLD, &np);
+                            } else {
+                                np = 1;
+                            }
+                            if (rk == 0)
+                                std::fprintf(
+                                    stderr,
+                                    "[OBJ] np=%d n=%lld ynorm=%.17g "
+                                    "Cnorm=%.17g logdet=%.17g quad=%.17g\n",
+                                    np, (long long)n, y.norm(), obj_cnorm,
+                                    logdet, quad);
+                        }
+                    }
                     const double edata =
                         0.5 * static_cast<double>(n) *
                             std::log(2.0 * M_PI) +
@@ -757,9 +779,48 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     stampHssvdObjective();
 
     const Eigen::Index n = y.size();
+    // Per-geometry blocks: rows sharing an x_ind value are one geometry's joint
+    // observations (energy + all gradient rows). Leaving out a whole geometry is
+    // the correct derivative-GP LOO; a per-row LOO is blind to length-scale
+    // collapse (same-geometry rows pin the held-out row), which lets ls -> 0 and
+    // blows up the dimer Hessian (~1/ls^4). x_ind is permuted into the factor
+    // layout to match the basis rows.
+    const Eigen::VectorXd x_ind_factor =
+        permuted_factor_layout ? permuteTrainingVector(x_ind) : x_ind;
+    std::vector<std::vector<Eigen::Index>> loo_groups;
+    {
+        std::unordered_map<long long, std::size_t> geom_to_group;
+        for (Eigen::Index i = 0; i < x_ind_factor.size(); ++i) {
+            const long long gid =
+                static_cast<long long>(std::llround(x_ind_factor(i)));
+            auto it = geom_to_group.find(gid);
+            if (it == geom_to_group.end()) {
+                geom_to_group.emplace(gid, loo_groups.size());
+                loo_groups.emplace_back(1, i);
+            } else {
+                loo_groups[it->second].push_back(i);
+            }
+        }
+    }
+    // Per-geometry block-LOO (leave out a geometry's energy AND all its gradient
+    // rows together) is the correct derivative-GP LOO -- a per-row LOO is blind
+    // to length-scale collapse because same-geometry rows pin the held-out row,
+    // letting ls->0 and blowing up the dimer Hessian ~1/ls^4. It fixes the
+    // wrong-channel holdout 10 and (with the PC prior) 19. But the block-LOO
+    // objective landscape still drives the SCG to a pathological theta for some
+    // ill-conditioned systems (19/24 standalone) and the dense block inverse is
+    // O(n^3); a condition-floor ridge stabilizes the inverse but not the
+    // landscape. OPT-IN (GPR_BLOCK_LOO) pending the landscape/PC-coupling and
+    // speed work; the stable per-row score remains the default. Needs >=8 blocks
+    // (early outers have too few geometries to calibrate).
+    const bool use_block_loo =
+        std::getenv("GPR_BLOCK_LOO") != nullptr && loo_groups.size() >= 8;
     const double loo_data =
-        loo_basis.leaveOneOutNegativeLogPredictiveDensity(y_factor,
-                                                          total_sigma2);
+        use_block_loo
+            ? loo_basis.leaveOneOutNegativeLogPredictiveDensityGrouped(
+                  y_factor, total_sigma2, loo_groups)
+            : loo_basis.leaveOneOutNegativeLogPredictiveDensity(y_factor,
+                                                                total_sigma2);
     if (!std::isfinite(loo_data)) {
         fail();
         return;
@@ -797,9 +858,13 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
         dK = 0.5 * (dK + dK.transpose().eval());
 
         const double derivative =
-            loo_basis
-                .leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
-                    y_factor, total_sigma2, dK);
+            use_block_loo
+                ? loo_basis
+                      .leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+                          y_factor, total_sigma2, dK, loo_groups)
+                : loo_basis
+                      .leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
+                          y_factor, total_sigma2, dK);
         if (!std::isfinite(derivative)) {
             fail();
             return;
