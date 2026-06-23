@@ -11,13 +11,18 @@ configs:
     uncertainty_mode: map
     hyperparameter_mode: scg
     flags: [--gp-hssvd, "true", --gp-no-output-norm, "true",
-            --inner-unc-relative, "0.5", --endpoint-assign, "false",
-            --hyperparameter-objective, "loo"]
+            --inner-unc-relative, "0.5", --endpoint-assign, "false"]
     notes: "Validated MAP+SCG HS-SVD no-norm; inner-unc-relative 0.5;
             endpoint-assign false (re-assigning endpoints picks wrong saddles);
-            hyperparameter-objective loo = gradient-aware LOO-CV empirical-Bayes
-            (penalizes length-scale/magnSigma2 collapse per system; fixes the
-            ill-conditioned drifters 08/16 without over-smoothing 05/14)."
+            hyperparameter-objective NLML (default, marginal-likelihood /
+            evidence). The earlier LOO-CV objective over-smoothed the rotation
+            system 11 (trans->cis-butadiene): it fit too large a length-scale,
+            so the SE kernel reported low posterior variance at a high-energy
+            twisted geometry, the climbing band relaxed into that GP-confident
+            clash (barrier 2-60 eV), and acquisition never sampled it. NLML
+            fits the length-scale from the marginal likelihood and converges 11
+            to the physical 0.18 eV barrier; 08/16 (the drifters LOO was added
+            for) still converge under NLML, so the LOO override is dropped."
 
 paths:
   repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
