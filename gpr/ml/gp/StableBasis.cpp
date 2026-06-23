@@ -2331,23 +2331,39 @@ double StableBasisND::leaveOneOutNegativeLogPredictiveDensityGrouped(
         return std::numeric_limits<double>::quiet_NaN();
     }
     const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
-    const Eigen::MatrixXd Cinv = noisyInverse(sigma2);
-    if (alpha.size() != y.size() || Cinv.rows() != y.size()) {
+    if (alpha.size() != y.size()) {
         return std::numeric_limits<double>::quiet_NaN();
     }
+    // Block-diagonal of (K+sigma2 I)^-1 WITHOUT forming the dense n x n inverse.
+    // noisyInverse() = (1/s) I + Psi diag(d) Psi^T,  d = 1/mu - 1/s; grouped LOO
+    // needs only the b x b diagonal blocks Cinv_BB, so build each directly from
+    // the b x r rows of Psi: Cinv_BB = (1/s) I_b + Psi_B diag(d) Psi_B^T. This is
+    // O(sum_B b^2 r) with no O(n^2 r) inverse assembly and no O(n^2) storage --
+    // the per-eval cost the earlier dense path made O(n^3) at full rank.
+    const double sig_f = conditionFlooredSigma2(Sr_, sigma2);
+    const Eigen::Index rrank = Sr_.size();
+    if (Psi_.rows() != y.size() || Psi_.cols() != rrank || !(sig_f > 0.0)) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const Eigen::ArrayXd mu =
+        hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
+                              : Eigen::ArrayXd(Sr_.array().square() + sig_f);
+    const Eigen::ArrayXd d = mu.inverse() - (1.0 / sig_f);
     const double log_two_pi = std::log(2.0 * std::acos(-1.0));
     double nlp = 0.0;
     for (const auto& g : groups) {
         const Eigen::Index b = static_cast<Eigen::Index>(g.size());
         if (b <= 0) continue;
-        Eigen::MatrixXd M(b, b);  // Cinv_BB
+        Eigen::MatrixXd PB(b, rrank);  // Psi rows for this block
         Eigen::VectorXd aB(b);
         for (Eigen::Index r = 0; r < b; ++r) {
-            aB(r) = alpha(g[static_cast<size_t>(r)]);
-            for (Eigen::Index c = 0; c < b; ++c)
-                M(r, c) = Cinv(g[static_cast<size_t>(r)],
-                               g[static_cast<size_t>(c)]);
+            const Eigen::Index idx = g[static_cast<size_t>(r)];
+            aB(r) = alpha(idx);
+            PB.row(r) = Psi_.row(idx);
         }
+        Eigen::MatrixXd M =
+            (PB * d.matrix().asDiagonal()) * PB.transpose();  // low-rank part
+        M.diagonal().array() += 1.0 / sig_f;                  // + (1/s) I_b
         // Condition-floor ridge: a redundant geometry block makes Cinv_BB
         // near-singular so its inverse (the LOO predictive covariance) blows up
         // and the score/gradient go pathological (the 19/24 divergence). Floor
@@ -2380,29 +2396,48 @@ double StableBasisND::
     }
     const Eigen::VectorXd alpha = solveNoisy(y, sigma2);
     const Eigen::VectorXd dalpha = -solveNoisy(dK * alpha, sigma2);
-    const Eigen::MatrixXd Cinv = noisyInverse(sigma2);
-    if (Cinv.rows() != y.size()) {
+    // Block diagonals of Cinv and the sandwich S = Cinv dK Cinv WITHOUT the dense
+    // O(n^3) products. With Cinv = q I + P D P^T (q = 1/s, P = Psi, D = diag(d)):
+    //   Cinv_BB = q I_b + P_B D P_B^T
+    //   S_BB = q^2 dK_BB + q[(dKP)_B D P_B^T + P_B D (dKP)_B^T] + P_B (D G D) P_B^T
+    // with dKP = dK P (n x r) and G = P^T dK P (r x r) formed once. Cost O(n^2 r)
+    // (r = retained HS-SVD rank), replacing the dense Cinv dK Cinv sandwich.
+    const double sig_f = conditionFlooredSigma2(Sr_, sigma2);
+    const Eigen::Index rrank = Sr_.size();
+    if (alpha.size() != y.size() || dalpha.size() != y.size() ||
+        Psi_.rows() != y.size() || Psi_.cols() != rrank || !(sig_f > 0.0)) {
         return std::numeric_limits<double>::quiet_NaN();
     }
-    // dCinv = -Cinv dK Cinv (the sandwich). Form once.
-    const Eigen::MatrixXd S = Cinv * (dK * Cinv);  // = Cinv dK Cinv
+    const double q = 1.0 / sig_f;
+    const Eigen::ArrayXd mu =
+        hasNoisyEigenvalues() ? Eigen::ArrayXd(noisy_eigvals_.array())
+                              : Eigen::ArrayXd(Sr_.array().square() + sig_f);
+    const Eigen::VectorXd dvec = (mu.inverse() - q).matrix();
+    const Eigen::MatrixXd dKP = dK * Psi_;  // n x r
+    const Eigen::MatrixXd DGD =
+        dvec.asDiagonal() * (Psi_.transpose() * dKP) * dvec.asDiagonal();  // r x r
     double deriv = 0.0;
     for (const auto& g : groups) {
         const Eigen::Index b = static_cast<Eigen::Index>(g.size());
         if (b <= 0) continue;
-        Eigen::MatrixXd M(b, b);     // Cinv_BB
-        Eigen::MatrixXd dM(b, b);    // d(Cinv_BB) = -S_BB
+        Eigen::MatrixXd PB(b, rrank), dKPB(b, rrank), dKBB(b, b);
         Eigen::VectorXd aB(b), daB(b);
         for (Eigen::Index r = 0; r < b; ++r) {
             const Eigen::Index gr = g[static_cast<size_t>(r)];
             aB(r) = alpha(gr);
             daB(r) = dalpha(gr);
-            for (Eigen::Index c = 0; c < b; ++c) {
-                const Eigen::Index gc = g[static_cast<size_t>(c)];
-                M(r, c) = Cinv(gr, gc);
-                dM(r, c) = -S(gr, gc);
-            }
+            PB.row(r) = Psi_.row(gr);
+            dKPB.row(r) = dKP.row(gr);
+            for (Eigen::Index c = 0; c < b; ++c)
+                dKBB(r, c) = dK(gr, g[static_cast<size_t>(c)]);
         }
+        const Eigen::MatrixXd PBD = PB * dvec.asDiagonal();  // b x r  (P_B D)
+        Eigen::MatrixXd M = PBD * PB.transpose();            // Cinv_BB low-rank part
+        M.diagonal().array() += q;                           // + q I_b
+        const Eigen::MatrixXd term2 = dKPB * PBD.transpose();  // (dKP)_B D P_B^T
+        const Eigen::MatrixXd dM =
+            -(q * q * dKBB + q * (term2 + term2.transpose()) +
+              PB * DGD * PB.transpose());  // = -S_BB
         // Same condition-floor ridge as the value (treated as a constant in
         // theta -- the ridge is O(sqrt(eps)) so its dtheta term is negligible).
         const double ridge =
