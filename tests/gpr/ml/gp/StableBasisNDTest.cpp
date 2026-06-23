@@ -1499,3 +1499,46 @@ TEST_CASE("StableBasisND: GOLDEN MASTER full pipeline (regression lock)",
     CHECK(mu(1) == Catch::Approx(GOLDEN_MU1).epsilon(1e-6));
     CHECK(gr(0, 0) == Catch::Approx(GOLDEN_G00).epsilon(1e-6));
 }
+
+TEST_CASE("StableBasisND: block-LOO directional derivative vs finite diff",
+          "[blockloo]")
+{
+    std::mt19937 rng(7);
+    std::normal_distribution<double> nd(0.0, 1.0);
+    const int n = 8;
+    Eigen::MatrixXd A(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) A(i, j) = nd(rng);
+    Eigen::MatrixXd K = A * A.transpose();
+    K.diagonal().array() += 2.0;  // well-conditioned, full rank (no SVD chop)
+    const double sigma2 = 0.1;
+    Eigen::VectorXd y(n);
+    for (int i = 0; i < n; ++i) y(i) = nd(rng);
+    // two geometry blocks
+    std::vector<std::vector<Eigen::Index>> groups = {{0, 1, 2, 3},
+                                                     {4, 5, 6, 7}};
+    Eigen::MatrixXd dKa(n, n);
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j) dKa(i, j) = nd(rng);
+    const Eigen::MatrixXd dK = 0.5 * (dKa + dKa.transpose());
+
+    gpr::StableBasisND sb;
+    sb.factorizeKernel(K, 0.0, 0.0, 0.0);
+    const double ana =
+        sb.leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+            y, sigma2, dK, groups);
+
+    const double eps = 1e-6;
+    gpr::StableBasisND sp, sm;
+    sp.factorizeKernel((K + eps * dK).eval(), 0.0, 0.0, 0.0);
+    sm.factorizeKernel((K - eps * dK).eval(), 0.0, 0.0, 0.0);
+    const double vp =
+        sp.leaveOneOutNegativeLogPredictiveDensityGrouped(y, sigma2, groups);
+    const double vm =
+        sm.leaveOneOutNegativeLogPredictiveDensityGrouped(y, sigma2, groups);
+    const double num = (vp - vm) / (2.0 * eps);
+
+    std::printf("[blockloo] analytic=%.8g numerical=%.8g diff=%.3g\n", ana, num,
+                std::abs(ana - num));
+    REQUIRE(std::abs(ana - num) < 1e-2 * (1.0 + std::abs(num)));
+}
