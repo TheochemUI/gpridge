@@ -2094,7 +2094,14 @@ namespace {
 // mantissa -- the standard well-posedness threshold. No magic constant.
 inline double conditionFlooredSigma2(const Eigen::VectorXd& Sr, double sigma2)
 {
-    if (std::getenv("GPR_COND_CAP") == nullptr || Sr.size() == 0) return sigma2;
+    // Default ON: the floor is a no-op on well-conditioned kernels (floor <= 0
+    // -> the well-posedness bound kappa <= 1/sqrt(eps) already holds, so it
+    // returns sigma2 unchanged) and only lifts the noise on ill-conditioned
+    // kernels whose tiny modes drive the np>1 / FP-sensitive saddle drift.
+    // Because it does not perturb well-conditioned systems it cannot trade them
+    // (unlike a uniform length-scale prior). Opt-out via GPR_NO_COND_CAP.
+    if (std::getenv("GPR_NO_COND_CAP") != nullptr || Sr.size() == 0)
+        return sigma2;
     const double kappa_target =
         1.0 / std::sqrt(std::numeric_limits<double>::epsilon());
     const double s2_max = Sr(0) * Sr(0);  // Sr is descending

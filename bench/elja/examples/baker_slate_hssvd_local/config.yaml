@@ -11,9 +11,13 @@ configs:
     uncertainty_mode: map
     hyperparameter_mode: scg
     flags: [--gp-hssvd, "true", --gp-no-output-norm, "true",
-            --inner-unc-relative, "0.5", --endpoint-assign, "false"]
+            --inner-unc-relative, "0.5", --endpoint-assign, "false",
+            --hyperparameter-objective, "loo"]
     notes: "Validated MAP+SCG HS-SVD no-norm; inner-unc-relative 0.5;
-            endpoint-assign false (re-assigning endpoints picks wrong saddles)."
+            endpoint-assign false (re-assigning endpoints picks wrong saddles);
+            hyperparameter-objective loo = gradient-aware LOO-CV empirical-Bayes
+            (penalizes length-scale/magnSigma2 collapse per system; fixes the
+            ill-conditioned drifters 08/16 without over-smoothing 05/14)."
 
 paths:
   repo: "/home/rgoswami/Git/Github/TheochemUI/gpr_optim"
