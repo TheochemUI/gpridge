@@ -70,10 +70,15 @@ generated_baker_systems:
   spring_constant_min: 0.972
   idpp: true
   sidpp: true
-  # geodesic SIDPP made 02/16 np-sensitive (np1 found wrong saddles: 02 2.51 vs
-  # 0.27, 16 0.078 vs 0.28) while non-geodesic is np-stable and matches the v150
-  # reference for all systems; keep the validated non-geodesic initial path.
-  sidpp_geodesic: false
+  # Geodesic SIDPP is REQUIRED, not optional: it enables the Sella
+  # internal-coordinate retraction (geodesic_options.enabled = sidpp_geodesic,
+  # GPNEB.cpp:3233) which is the bond-collapse guard. With it off the band takes
+  # plain Cartesian steps and the reactive pair collapses at an endpoint-adjacent
+  # image -> 10/19/20 fail. With it on (and the retraction's near-coincident-pair
+  # crash fixed by a numerical floor in NEBPath), 01/02/03/05/14/16/23 stay
+  # correct AND 10/19/20 converge. The earlier "geodesic breaks 02/16" was the
+  # pre-spring-fix config, not geodesic.
+  sidpp_geodesic: true
   use_mmf: true
   potential: metatomic
   model: bench_data/petmad/pet-mad-s-v1.5.0.pt
