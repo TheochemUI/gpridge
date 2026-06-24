@@ -356,6 +356,72 @@ Eigen::MatrixXd StableBasis1D::eigenfunctions(const Eigen::VectorXd& x) const
     return Phi;
 }
 
+void StableBasis1D::eigenfunctionsWithEpsDerivative(
+    const Eigen::VectorXd& x, Eigen::MatrixXd& Phi,
+    Eigen::MatrixXd& dPhi_deps) const
+{
+    // Carries the normalized psi recurrence and its d/d(eps) in parallel; the
+    // env/u/beta eps-derivatives are the closed forms verified in
+    // scripts/derive_hssvd_eps_gradient.py.
+    const Eigen::Index m = x.size();
+    Phi.resize(m, N_);
+    dPhi_deps.resize(m, N_);
+    if (N_ <= 0) return;
+    const double dbeta = 2.0 * eps_ / (alpha_ * alpha_ * beta_ * beta_ * beta_);
+    const double ddelta2 = alpha_ * alpha_ * beta_ * dbeta;
+    const Eigen::ArrayXd u = (alpha_ * beta_) * x.array();
+    const Eigen::ArrayXd du = (alpha_ * dbeta) * x.array();  // d u/d eps
+    const Eigen::ArrayXd env = (-delta2_ * x.array().square()).exp();
+    const Eigen::ArrayXd denv =
+        env * (-x.array().square() * ddelta2);  // d env/d eps
+    const double sb = std::sqrt(beta_);
+    const double dsb = dbeta / (2.0 * sb);  // d sqrt(beta)/d eps
+
+    Eigen::ArrayXd psi_prev = Eigen::ArrayXd::Constant(m, sb);   // psi_0
+    Eigen::ArrayXd dpsi_prev = Eigen::ArrayXd::Constant(m, dsb);
+    Phi.col(0) = (env * psi_prev).matrix();
+    dPhi_deps.col(0) = (denv * psi_prev + env * dpsi_prev).matrix();
+    if (N_ >= 2) {
+        Eigen::ArrayXd psi_cur = std::sqrt(2.0) * sb * u;  // psi_1
+        Eigen::ArrayXd dpsi_cur = std::sqrt(2.0) * (dsb * u + sb * du);
+        Phi.col(1) = (env * psi_cur).matrix();
+        dPhi_deps.col(1) = (denv * psi_cur + env * dpsi_cur).matrix();
+        for (int n = 1; n + 1 < N_; ++n) {
+            const double a = std::sqrt(2.0 / (n + 1));
+            const double b = std::sqrt(static_cast<double>(n) / (n + 1));
+            Eigen::ArrayXd psi_next = a * (u * psi_cur) - b * psi_prev;
+            Eigen::ArrayXd dpsi_next =
+                a * (du * psi_cur + u * dpsi_cur) - b * dpsi_prev;
+            Phi.col(n + 1) = (env * psi_next).matrix();
+            dPhi_deps.col(n + 1) =
+                (denv * psi_next + env * dpsi_next).matrix();
+            psi_prev = psi_cur;
+            psi_cur = psi_next;
+            dpsi_prev = dpsi_cur;
+            dpsi_cur = dpsi_next;
+        }
+    }
+}
+
+Eigen::VectorXd StableBasis1D::sqrtLambdaEpsDerivative() const
+{
+    Eigen::VectorXd out(N_);
+    if (N_ <= 0) return out;
+    const double dbeta = 2.0 * eps_ / (alpha_ * alpha_ * beta_ * beta_ * beta_);
+    const double ddelta2 = alpha_ * alpha_ * beta_ * dbeta;
+    const double denom = alpha_ * alpha_ + delta2_ + eps_ * eps_;
+    const double ddenom = ddelta2 + 2.0 * eps_;
+    const double lam0 = std::sqrt(alpha_ * alpha_ / denom);
+    const double r = eps_ * eps_ / denom;
+    const double dlam0 = -alpha_ * ddenom / (2.0 * std::pow(denom, 1.5));
+    const double dr = (2.0 * eps_ * denom - eps_ * eps_ * ddenom) / (denom * denom);
+    for (int n = 0; n < N_; ++n) {
+        out(n) = sqrt_lam_(n) *
+                 (dlam0 / (2.0 * lam0) + static_cast<double>(n) * dr / (2.0 * r));
+    }
+    return out;
+}
+
 void StableBasis1D::factorize(const Eigen::VectorXd& x, double eps,
                               double alpha, int n_extra, double sv_rtol)
 {
