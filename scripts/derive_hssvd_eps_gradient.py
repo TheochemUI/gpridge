@@ -86,3 +86,27 @@ for k in range(NMAX):
     ok = ok and match
     print(f"  dphi_{k}/deps recurrence == exact:", match)
 print("ALL dphi/deps recurrence matches exact:", ok)
+
+# --- force-row eps-derivative: d/deps of phi_n'(x) (the spatial gradient) ---
+# eigen1dSecond computes phi_n'(x) = env (alpha*beta*sqrt(2n) psi_{n-1} - 2 delta2 x psi_n).
+# We need d/deps of that for the gradient-enhanced (force) design rows.
+print("\n=== force-row d/deps verification ===")
+dphidx = [sp.diff(phi(k), x) for k in range(NMAX)]
+# parallel recurrence form: reuse psi, dpsi (eps-derivs) already built above
+ok2 = True
+for k in range(NMAX):
+    # analytic via the deriv formula + product/chain rule
+    # phi_k' = env*(alpha*beta*sqrt(2k) psi_{k-1} - 2 delta2 x psi_k)
+    psi_km1 = psi[k - 1] if k >= 1 else sp.Integer(0)
+    dpsi_km1 = dpsi[k - 1] if k >= 1 else sp.Integer(0)
+    sqrt2k = sp.sqrt(2 * k)
+    inner = alpha * beta * sqrt2k * psi_km1 - 2 * delta2 * x * psi[k]
+    dinner = (alpha * (sp.diff(beta, eps) * sqrt2k * psi_km1
+                       + beta * sqrt2k * dpsi_km1)
+              - 2 * x * (sp.diff(delta2, eps) * psi[k] + delta2 * dpsi[k]))
+    dphidx_recur = denv * inner + env * dinner
+    dphidx_exact = sp.diff(dphidx[k], eps)
+    match = sp.simplify(dphidx_recur - dphidx_exact) == 0
+    ok2 = ok2 and match
+    print(f"  d(phi_{k}')/deps recurrence == exact:", match)
+print("ALL d(phi')/deps recurrence matches exact:", ok2)
