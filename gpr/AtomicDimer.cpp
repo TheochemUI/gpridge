@@ -2172,12 +2172,29 @@ bool AtomicDimer::appendObservationIfInformative(const gpr::Observation& obs)
     // its IMSPE score is a screening value for EMD-gray candidates. The
     // full posterior remains the admission certificate for appending a
     // near-duplicate observation.
+    // Relative-gain floor: a near-duplicate (EMD-gray) row is only worth an
+    // appended observation if its posterior-variance reduction beats the
+    // noise-to-signal ratio in RELATIVE terms. exact_score > sigma_n2 alone is
+    // too weak -- sigma_n2 is a tiny absolute floor, so a flat-variance system
+    // (e.g. an over-smoothed length-scale on the simplest cases) admits a stream
+    // of zero-information near-duplicates (relative_gain ~ 1e-9) and never makes
+    // progress. relative_gain = score/chain_trace and the floor sigma_n2/magn are
+    // both GP-derived (no magic constant); informative rows clear it by orders.
+    const double magn_for_gain =
+        (gpr_model != nullptr)
+            ? gpr_model->getSexpAtCovarianceFunction().getMagnSigma2()
+            : 0.0;
+    const double rel_gain_floor =
+        (magn_for_gain > 0.0 && std::isfinite(magn_for_gain))
+            ? sigma_n2 / magn_for_gain
+            : 0.0;
     const bool exact_informative =
         imspe_informative &&
         (!needs_exact_confirmation ||
          computeImspeAdmissionScore(obs.R, exact_score, exact_relative_gain,
                                     false)) &&
-        exact_score > sigma_n2;
+        exact_score > sigma_n2 && std::isfinite(exact_relative_gain) &&
+        exact_relative_gain > rel_gain_floor;
 
     if (!exact_informative) {
         // The oracle call is already paid for. A low IMSPE score says the
