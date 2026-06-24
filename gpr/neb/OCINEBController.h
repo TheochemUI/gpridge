@@ -171,11 +171,13 @@ struct OCINEBConfig {
     /// burst first. Default 1000.
     long max_steps = 1000;
 
-    /// Alignment tolerance alpha_tol. The dimer is initialized along
-    /// the NEB tangent; the burst runs while the rotated axis stays
-    /// aligned, |d.tau| >= angle_tol, and aborts when alignment drops
-    /// below it. Default 0.85.
-    double angle_tol = 0.85;
+    /// Alignment COSINE tolerance alpha_tol (|mode . tangent|, a cosine in
+    /// [0,1], NOT a rotation angle -- distinct from the dimer min-mode rotation
+    /// omega used for saddle certification). The dimer is initialized along the
+    /// NEB tangent; the burst runs while the rotated axis stays aligned,
+    /// |d.tau| >= alignment_cos_tol, and aborts when alignment drops below it.
+    /// Default 0.85.
+    double alignment_cos_tol = 0.85;
 
     /// Force tolerance used for the "already converged, no need
     /// to fire MMF" gate inside ~shouldTrigger~. Default mirrors

@@ -686,7 +686,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // OCI-NEB alignment-governed termination. The dimer axis stays
         // aligned with the tangent that seeds the burst; the phase budget
         // is a safety cap.
-        dimer.setAlignmentAbortTol(cfg_.angle_tol);
+        dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
         // Posterior-variance acceptance gate + IMSPE soft-skip. The
         // variance gate is the primary control on dimer oracle traffic:
         // a dimer outer phase only queries the true potential where the
@@ -766,7 +766,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
-        dimer.setAlignmentAbortTol(cfg_.angle_tol);
+        dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
         {
             atmd::AtomicDimer::VarianceGateConfig vg =
                 dimer.getVarianceGateConfig();
