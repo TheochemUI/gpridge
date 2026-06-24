@@ -461,6 +461,23 @@ private:
     }
 
     /**
+     * @brief True iff the converged min-mode is angle-certified: a converged
+     * phase recorded a finite rotation omega within the dimer's own true-PES
+     * rotation tolerance (stop_citeria_dimer.angle_rotation) AND the converged
+     * curvature is negative (a real saddle direction). Uses the tolerance the
+     * dimer already rotated to -- no new constant.
+     */
+    bool isMinModeAngleCertified() const noexcept
+    {
+        return final_converged_ &&
+               std::isfinite(final_rotation_omega_) &&
+               stop_citeria_dimer.angle_rotation > 0.0 &&
+               final_rotation_omega_ <= stop_citeria_dimer.angle_rotation &&
+               std::isfinite(latest_mode_curvature_) &&
+               latest_mode_curvature_ < 0.0;
+    }
+
+    /**
      * @brief Check if the iteration limit reached and print warning.
      * @param iter_counter Current iteration counter
      * @param iter_limit Iteration limit

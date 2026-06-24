@@ -61,6 +61,15 @@ struct MMFRunResult {
     MMFStatus status = MMFStatus::Skipped;
     /// Alignment of final mode to current path tangent.
     double alignment = 0.0;
+    /// Min-mode rotational angle (radians) at the converged saddle, from
+    /// AtomicDimer::getFinalRotationAngle(). NaN if the burst did not converge.
+    double final_rotation_omega = std::numeric_limits<double>::quiet_NaN();
+    /// True iff the dimer min-mode is angle-certified at the saddle: the burst
+    /// found a negative-curvature mode AND final_rotation_omega is within the
+    /// rotation tolerance. The caller may then accept the saddle on angle +
+    /// curvature rather than on the force-only gate (flat / late saddles whose
+    /// force lingers in the (conv_tol, 2 conv_tol) band).
+    bool min_mode_angle_certified = false;
 };
 
 struct OCINEBConfig;
