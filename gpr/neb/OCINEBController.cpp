@@ -641,7 +641,15 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // active-learning samples before this hook fires, so the
     // per-image attach is the common path. Fall back to the global GP
     // only if the per-image surrogate is missing.
+    // The global band GP inherits the full distributed dataset and runs on the
+    // distributed (ScaLAPACK) backend; the per-image GP is ~5x slower
+    // (per-image Eigen-Cholesky maintenance + unstable theta on the clustered
+    // burst rows). The burst's scopedParameterRestore reinstalls the entry
+    // theta afterward, so the only stated reason for the per-image route
+    // (re-anchoring the global theta on burst rows) is already protected. Route
+    // to the global GP by default; per-image stays an explicit opt-in.
     const bool per_image_ready =
+        !neb_config.dimer_use_global_gp &&
         session.imageModelEligibleForPrediction(ci_image_idx);
 
     atmd::AtomicDimer dimer;
