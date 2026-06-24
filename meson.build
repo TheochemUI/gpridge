@@ -204,6 +204,7 @@ gpr_optim_sources = files(
     'gpr/linalg/ProbeExecutor.cpp',
     'gpr/capi/gpr_optim_c.cpp',
     'gpr/neb/AcquisitionStrategy.cpp',
+    'gpr/neb/oie/AcquisitionPolicy.cpp',
     'gpr/neb/GPNEB.cpp',
     'gpr/neb/IDPP.cpp',
     'gpr/neb/NEBPath.cpp',

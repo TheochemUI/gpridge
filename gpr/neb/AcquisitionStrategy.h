@@ -40,6 +40,17 @@ enum class AcquisitionType {
     ExpectedImprovement, // EI for argmax-E saddle finding (R&W §5.4.1).
                          // Picks the chain image with the highest
                          // (mu - mu_best) Phi(z) + sigma phi(z).
+    PriorityCascade,     // The legacy hand-ordered OIE selector (the
+                         // current default behaviour of the OIE outer
+                         // loop). Named explicitly so it remains
+                         // selectable when other arms are added.
+    TPE,                 // Tree-structured Parzen Estimator over the
+                         // discrete interior-image index axis
+                         // (docs/orgmode/design/oie_tpe_acquisition.org).
+                         // Good/bad density ratio on a standardized
+                         // information-gain utility; explore/exploit from
+                         // the GP-UCB beta_t schedule (no kappa, no magic
+                         // thresholds).
 };
 
 /**

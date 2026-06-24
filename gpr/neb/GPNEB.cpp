@@ -7,6 +7,7 @@
 #include "IDPP.h"
 #include "OCINEBController.h"
 #include "OieOracleConsensus.h"
+#include "oie/AcquisitionPolicy.h"
 
 #ifdef GPR_HAVE_MPI
 #include <mpi.h>
@@ -3982,13 +3983,42 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle);
             bool local_oracle_target_from_rejected_arm = false;
-            const int local_worst_idx = detail::selectOieOracleTarget(
+            int local_worst_idx = detail::selectOieOracleTarget(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
                 image_posterior_certified_current, per_image_var,
                 rejected_proposal_acquisition, variance_exceeded, max_var_idx,
                 current_chain_priority_idx,
                 &local_oracle_target_from_rejected_arm);
+            // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
+            // the variance-acquisition tier ONLY; the rejected-trust latch and
+            // the CI-activation / frozen-sweep arms preempt it exactly as the
+            // priority cascade does (design doc Target Selection item 1). When
+            // none of those higher-priority arms made the selection, the TPE
+            // pick over the standardized information-gain utility supplies the
+            // spatial choice and the GP-UCB beta_t schedule supplies the
+            // explore/exploit balance (no kappa, no magic thresholds).
+            if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
+                !local_oracle_target_from_rejected_arm &&
+                !ci_activation_needs_oracle) {
+                const int n_im_tpe = path.numImages();
+                std::vector<double> tpe_energies(n_im_tpe, 0.0);
+                std::vector<double> tpe_force(n_im_tpe, 0.0);
+                for (int i = 0; i < n_im_tpe; ++i) {
+                    tpe_energies[i] = path.image(i).energy;
+                    if (i >= 1 && i < n_im_tpe - 1) {
+                        const double f = path.nebForce(i).norm();
+                        tpe_force[i] = std::isfinite(f) ? f : 0.0;
+                    }
+                }
+                const oie::TpePickResult tpe = oie::selectTpeOracleTarget(
+                    tpe_energies, per_image_var, tpe_force,
+                    /*force_variance=*/{}, outer + 1);
+                if (tpe.image_index > 0 &&
+                    tpe.image_index < n_im_tpe - 1) {
+                    local_worst_idx = tpe.image_index;
+                }
+            }
             const bool local_oracle_performed = local_worst_idx >= 0;
             const bool local_oracle_uses_rejected_proposal =
                 local_oracle_performed &&
