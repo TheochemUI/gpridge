@@ -36,6 +36,8 @@ test_array = [  #
     ['test_neb', files('gpr/neb/NEBPathTest.cpp')],
     ['test_neb_acquisition_strategy',
         files('gpr/neb/AcquisitionStrategyTest.cpp')],
+    ['test_neb_acquisition_policy',
+        files('gpr/neb/AcquisitionPolicyTest.cpp')],
     ['test_neb_idpp', files('gpr/neb/IDPPTest.cpp')],
     ['test_gpneb', files('gpr/neb/GPNEBTest.cpp')],
     ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
