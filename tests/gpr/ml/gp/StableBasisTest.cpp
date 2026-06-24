@@ -84,8 +84,31 @@ int main()
     std::printf("max|s_direct - s_hssvd|= %.3e   (diagnostic: measures the direct"
                 " surrogate's error)\n", max_pred_diff);
     std::printf("HS-SVD train RMSE      = %.3e\n", train_rmse);
+    // --- d phi/d eps and d sqrt(lambda)/d eps vs central finite difference
+    //     (tensor-dA path; closed forms in scripts/derive_hssvd_eps_gradient.py).
+    bool eps_ok = true;
+    {
+        const double he = 1e-6;
+        gpr::StableBasis1D s0, sp, sm;
+        s0.factorize(x, eps, alpha, /*n_extra=*/12);
+        sp.factorize(x, eps + he, alpha, /*n_extra=*/12);
+        sm.factorize(x, eps - he, alpha, /*n_extra=*/12);
+        Eigen::MatrixXd Phi0, dPhi0, Phip, Phim, dtmp;
+        s0.eigenfunctionsWithEpsDerivative(x, Phi0, dPhi0);
+        sp.eigenfunctionsWithEpsDerivative(x, Phip, dtmp);
+        sm.eigenfunctionsWithEpsDerivative(x, Phim, dtmp);
+        const Eigen::MatrixXd dPhi_fd = (Phip - Phim) / (2.0 * he);
+        const Eigen::VectorXd dsl = s0.sqrtLambdaEpsDerivative();
+        const Eigen::VectorXd dsl_fd =
+            (sp.sqrtLambda() - sm.sqrtLambda()) / (2.0 * he);
+        const double phi_err = (dPhi0 - dPhi_fd).cwiseAbs().maxCoeff();
+        const double sl_err = (dsl - dsl_fd).cwiseAbs().maxCoeff();
+        std::printf("[eps_grad] max|dPhi-fd|=%.3e max|dsqrtlam-fd|=%.3e\n",
+                    phi_err, sl_err);
+        eps_ok = (phi_err < 1e-6) && (sl_err < 1e-6);
+    }
     const bool ok = (condPsi < condK / 1e3) && (max_err_target < 1e-6) &&
-                    (train_rmse < 1e-8);
+                    (train_rmse < 1e-8) && eps_ok;
     std::printf("\nSTABLE_BASIS_CPP_PASS=%d\n", ok ? 1 : 0);
     return ok ? 0 : 1;
 }
