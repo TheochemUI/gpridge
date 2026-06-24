@@ -526,6 +526,10 @@ void GaussianProcessRegression::setHyperparameters(
         // image-count-free and carries no Cartesian range divisor.
         Eigen::VectorXd ls_k(conf_info.n_pt);
         bool have_descriptor_scale = false;
+        // Data-derived width of the two-sided length-scale prior (GPR_LS_PRIOR):
+        // the mean squared coefficient of variation of the descriptors, i.e. the
+        // data's own relative log-scale spread. No magic number.
+        double ls_prior_s2_log = 0.0;
         if (has_positions && all_obs.R.rows() > 0) {
             const std::vector<int> fpt =
                 InverseDistanceDescriptor::featurePairtypes(conf_info);
@@ -547,16 +551,24 @@ void GaussianProcessRegression::setHyperparameters(
                 }
             }
             have_descriptor_scale = true;
+            double cv2_sum = 0.0;
+            int cv2_cnt = 0;
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
                 double s = 0.0;
                 if (cnt(k) > 1) {
                     const double mk = sum(k) / cnt(k);
                     const double vk = sumsq(k) / cnt(k) - mk * mk;
                     s = vk > 0.0 ? std::sqrt(vk) : 0.0;
+                    if (std::isfinite(mk) && std::abs(mk) > 0.0 && s > 0.0) {
+                        const double cv = s / std::abs(mk);
+                        cv2_sum += cv * cv;
+                        ++cv2_cnt;
+                    }
                 }
                 ls_k(k) = s;
                 if (!(std::isfinite(s) && s > 0.0)) have_descriptor_scale = false;
             }
+            if (cv2_cnt > 0) ls_prior_s2_log = cv2_sum / cv2_cnt;
         }
 
         if (have_descriptor_scale) {
@@ -596,7 +608,33 @@ void GaussianProcessRegression::setHyperparameters(
         // strong regresses 14), so it cannot be the default; it is exposed as an
         // opt-in conditioning aid pending a per-system-safe formulation.
         constexpr double kPcTailAlpha = 0.01;  // universal 1% confidence level
-        if (std::getenv("GPR_PC") != nullptr && conf_info.n_pt > 0) {
+        // GPR_LS_PRIOR: TWO-SIDED log-Gaussian length-scale prior centred on the
+        // chemistry scale rho0_k (per-pairtype descriptor std) with width
+        // ls_prior_s2_log = the data's own relative log-spread (mean squared
+        // coefficient of variation). Unlike the one-sided PC prior it penalises
+        // BOTH collapse (l<<rho0 -> posterior variance pins at prior, system 20)
+        // and over-smoothing (l>>rho0 -> mislocated saddle/drift, system 10),
+        // with NO magic tail probability. Reuses the hierarchical-Gaussian prior
+        // (log(theta) ~ N(mu_log, s2_log I)); mu_log[0]=log(magnSigma2) keeps the
+        // standardized signal variance lightly centred at its current value.
+        const bool use_ls_prior =
+            std::getenv("GPR_LS_PRIOR") != nullptr && conf_info.n_pt > 0 &&
+            have_descriptor_scale && ls_prior_s2_log > 0.0 &&
+            std::isfinite(ls_prior_s2_log);
+        if (use_ls_prior) {
+            const auto& lsref = sexpat_cov_func->getLengthScaleRef();
+            Eigen::VectorXd mu_log(conf_info.n_pt + 1);
+            const double ms2 = sexpat_cov_func->getMagnSigma2();
+            mu_log(0) = (std::isfinite(ms2) && ms2 > 0.0) ? std::log(ms2) : 0.0;
+            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                const double lk = *(lsref.data() + k);
+                mu_log(k + 1) =
+                    (std::isfinite(lk) && lk > 0.0) ? std::log(lk) : 0.0;
+            }
+            sexpat_cov_func->clearPcLengthScalePrior();
+            sexpat_cov_func->setHierarchicalPrior(mu_log, ls_prior_s2_log);
+        } else if (std::getenv("GPR_PC") != nullptr && conf_info.n_pt > 0) {
+            sexpat_cov_func->clearHierarchicalPrior();
             Eigen::VectorXd lambda(conf_info.n_pt);
             const auto& lsref = sexpat_cov_func->getLengthScaleRef();
             bool any = false;
@@ -612,6 +650,7 @@ void GaussianProcessRegression::setHyperparameters(
             else
                 sexpat_cov_func->clearPcLengthScalePrior();
         } else {
+            sexpat_cov_func->clearHierarchicalPrior();
             sexpat_cov_func->clearPcLengthScalePrior();
         }
     }
