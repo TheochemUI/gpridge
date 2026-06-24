@@ -553,6 +553,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     // Save pre-MMF position so PositiveCurvature can restore it.
     Eigen::VectorXd savedPositions = path.image(ci_image_idx).positions;
+    // Seed CI energy (absolute PES). The band placed the climbing image near
+    // the true saddle, which sits strictly above both endpoints. A burst that
+    // force-converges along a poorly-aligned min-mode can translate the CI down
+    // a negative-curvature SHOULDER whose energy dips below this seed (and below
+    // a band endpoint), which the GPNEB true-PES saddle-energy certificate then
+    // correctly rejects -- the run grinds to the iteration cap. Used below to
+    // refuse committing such a downhill, un-angle-certified Helped geometry.
+    const bool savedCiEnergyValid = path.image(ci_image_idx).evaluated &&
+                                    std::isfinite(path.image(ci_image_idx).energy);
+    const double savedCiEnergy = path.image(ci_image_idx).energy;
 
     // Data-derived burst-displacement cap (no magic): a saddle refinement must
     // not translate the climbing image farther than one chain spacing -- the mean
@@ -835,14 +845,39 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (!std::isfinite(helped_emd_disp) ||
          helped_emd_disp > burst_disp_cap);
 
-    if (dimer.getConverged() && !helped_ran_away) {
-        // Helped: the dimer reached the saddle-force criterion. Write
-        // the converged configuration back and cache the mode.
+    const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
+    result.final_rotation_omega = dimer.getFinalRotationAngle();
+    const bool dimerAngleCertified =
+        found_saddle_mode && dimer.isMinModeAngleCertified();
+    // Basin guard. The dimer force-converged but its min-mode is NOT
+    // angle-certified (negative curvature + rotation aligned to the true
+    // lowest-curvature eigenvector), AND it translated the climbing image to a
+    // geometry whose absolute energy fell below the seed CI energy. That is the
+    // signature of a wrong-direction descent off a poorly-aligned mode onto a
+    // negative-curvature shoulder below a band endpoint -- exactly what the
+    // GPNEB saddle-energy certificate rejects. A genuine saddle sits above the
+    // seed, so committing this geometry only drags the band off the saddle
+    // basin and grinds the run to the iteration cap. Refuse the commit and
+    // restore the band-placed CI; the burst can re-trigger with a fresh mode.
+    // The strict inequality (no tolerance) keeps a flat saddle that converges
+    // at the seed energy acceptable; only an actual downhill move is rejected.
+    const bool helped_descended_below_seed =
+        savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
+        dimerFinalEnergy < savedCiEnergy;
+    const bool helped_wrong_mode_downhill =
+        helped_descended_below_seed && !dimerAngleCertified;
+
+    if (dimer.getConverged() && !helped_ran_away &&
+        !helped_wrong_mode_downhill) {
+        // Helped: the dimer reached the saddle-force criterion and either kept
+        // the climbing image at/above the seed energy or certified the saddle
+        // on its min-mode angle + curvature. Write the converged configuration
+        // back and cache the mode.
         cached_mode_ = finalMode;
         has_cached_mode_ = true;
         const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
         path.image(ci_image_idx).positions = dimer_final_pos;
-        path.image(ci_image_idx).energy = dimer.getFinalEnergy() + e0;
+        path.image(ci_image_idx).energy = dimerFinalEnergy;
         path.image(ci_image_idx).gradient = g_final;
         path.image(ci_image_idx).evaluated = true;
         result.newForce = g_final.norm();
@@ -855,9 +890,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // omega + curvature. This lets a flat / late saddle whose force lingers
         // in (conv_tol, 2 conv_tol) be accepted on the geometry of the saddle,
         // not on a force gate the band recompute never clears.
-        result.final_rotation_omega = dimer.getFinalRotationAngle();
-        result.min_mode_angle_certified =
-            found_saddle_mode && dimer.isMinModeAngleCertified();
+        result.min_mode_angle_certified = dimerAngleCertified;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
@@ -866,6 +899,25 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << ", angle_certified="
                       << (result.min_mode_angle_certified ? 1 : 0) << ")"
                       << std::endl;
+        }
+    } else if (dimer.getConverged() && !helped_ran_away &&
+               helped_wrong_mode_downhill) {
+        // Force-converged on a poorly-aligned min-mode that descended below the
+        // seed CI energy: a wrong-direction step onto a negative-curvature
+        // shoulder below a band endpoint. Reject and restore the band-placed CI
+        // so the saddle basin is preserved; do not certify convergence.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        result.min_mode_angle_certified = false;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped rejected "
+                      << "(unaligned min-mode descended below seed CI energy: "
+                      << dimerFinalEnergy << " < " << savedCiEnergy
+                      << ", omega=" << result.final_rotation_omega
+                      << "), restored CI position" << std::endl;
         }
     } else if (dimer.getConverged() && helped_ran_away) {
         // The dimer reported convergence but translated the CI past the
