@@ -847,10 +847,25 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         path.image(ci_image_idx).evaluated = true;
         result.newForce = g_final.norm();
         result.status = MMFStatus::Helped;
+        // Angle/curvature saddle certificate. The dimer converged to a
+        // negative-curvature mode whose axis is rotation-aligned with the true
+        // lowest-curvature eigenvector (omega within the dimer's own rotation
+        // tolerance). found_saddle_mode is the burst-history negative-curvature
+        // check; isMinModeAngleCertified() couples it with the converged
+        // omega + curvature. This lets a flat / late saddle whose force lingers
+        // in (conv_tol, 2 conv_tol) be accepted on the geometry of the saddle,
+        // not on a force gate the band recompute never clears.
+        result.final_rotation_omega = dimer.getFinalRotationAngle();
+        result.min_mode_angle_certified =
+            found_saddle_mode && dimer.isMinModeAngleCertified();
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
-                      << result.newForce << ")" << std::endl;
+                      << result.newForce
+                      << ", omega=" << result.final_rotation_omega
+                      << ", angle_certified="
+                      << (result.min_mode_angle_certified ? 1 : 0) << ")"
+                      << std::endl;
         }
     } else if (dimer.getConverged() && helped_ran_away) {
         // The dimer reported convergence but translated the CI past the
@@ -1027,8 +1042,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (std::isfinite(result.newForce) && result.newForce > 0.0)
             ? std::min(result.newForce, threshold_post_force)
             : threshold_post_force;
-    if (std::isfinite(achieved_force) &&
-        achieved_force < cfg_.force_tolerance) {
+    // Saddle acceptance is angle/curvature-primary with force as a SECONDARY
+    // criterion. A flat or late saddle (force lingering in the
+    // (conv_tol, 2 conv_tol) band) is accepted once the dimer min-mode is
+    // angle-certified (negative curvature + rotation aligned to the lowest
+    // eigenvector); otherwise the force gate accepts it when the achieved true
+    // force is below conv_tol. The GPNEB-side true-PES saddle-energy
+    // certificate (hasTruePesSaddleEnergyCertificate) remains the backstop
+    // against accepting a non-maximum, applied where result.converged is set.
+    const bool force_certified =
+        std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
+    if (result.min_mode_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
