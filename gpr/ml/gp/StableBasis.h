@@ -70,6 +70,18 @@ public:
         return rank_;
     }
 
+    // Eigenfunctions phi_n(x) and their shape-parameter (hyperparameter)
+    // derivative d phi_n/d eps, evaluated together via the normalized recurrence
+    // carried in parallel. Closed forms verified in
+    // scripts/derive_hssvd_eps_gradient.py. Needed for the tensor dA path:
+    // dA = dPhi diag(sqrt_lam) + Phi diag(d sqrt_lam/d eps).
+    void eigenfunctionsWithEpsDerivative(const Eigen::VectorXd& x,
+                                         Eigen::MatrixXd& Phi,
+                                         Eigen::MatrixXd& dPhi_deps) const;
+    // d sqrt(lambda_n)/d eps, length N.
+    Eigen::VectorXd sqrtLambdaEpsDerivative() const;
+    const Eigen::VectorXd& sqrtLambda() const { return sqrt_lam_; }
+
 private:
     // Hermite-Gaussian eigenfunctions phi_n(x), n=0..N-1, at the points x.
     // Stably-scaled three-term recurrence (avoids 2^n n! overflow).
