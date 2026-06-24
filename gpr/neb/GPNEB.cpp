@@ -4697,8 +4697,35 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         }
                         return true;
                     };
-                const bool hook_moved_chain =
+                // Reparam (redistribute + reset L-BFGS) only when the hook
+                // moved the band beyond the trust radius, measured in the same
+                // earth-mover's metric the drift certifier uses (the paper ties
+                // the SIDPP arc redistribution and the trust ball to one active
+                // path geometry). A sub-trust-radius nudge -- e.g. the dimer
+                // burst refining a near-saddle climbing image -- does not change
+                // the arc-length distribution enough to justify discarding the
+                // L-BFGS curvature pairs and the burst's own CI progress.
+                bool hook_moved_chain =
                     !positions_match(pre_hook_positions, post_hook_positions);
+                if (hook_moved_chain && trust_threshold > 0.0) {
+                    gpr::TrustRadius hook_metric;
+                    hook_metric.setAtomsConfiguration(atoms_config);
+                    hook_metric.setDistanceMetric(config.trust_metric);
+                    double hook_max_move = 0.0;
+                    for (int i = 1;
+                         i < path.numImages() - 1 &&
+                         i < static_cast<int>(pre_hook_positions.size());
+                         ++i) {
+                        EigenMatrix R_anchor(1, pre_hook_positions[i].size());
+                        R_anchor.row(0) = pre_hook_positions[i].transpose();
+                        hook_metric.setTrainingData(R_anchor);
+                        const double d_i = hook_metric.distanceToTraining(
+                            post_hook_positions[i]);
+                        if (std::isfinite(d_i) && d_i > hook_max_move)
+                            hook_max_move = d_i;
+                    }
+                    hook_moved_chain = hook_max_move > trust_threshold;
+                }
                 hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
                 if (hook_moved_chain) {
                     hook_reparam_anchor_idx = hook_ci_idx;
