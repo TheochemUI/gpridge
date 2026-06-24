@@ -485,6 +485,15 @@ public:
     // loss.
     Eigen::MatrixXd reconstructKernel(bool truncated) const;
 
+    // Energy tensor eigenfunctions Phi (m x N) and their derivative w.r.t. the
+    // j-th descriptor dimension's shape parameter, d Phi/d eps_j (tensor-dA
+    // step 2): the same product as eigenTensor with dim j's 1D table swapped for
+    // its eps-derivative. The building block for dA = dPhi diag(sqrt_lam) +
+    // Phi diag(d sqrt_lam/d eps).
+    void eigenTensorEpsDerivative(const Eigen::MatrixXd& X, int j,
+                                  Eigen::MatrixXd& Phi,
+                                  Eigen::MatrixXd& dPhi_eps) const;
+
 private:
     // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
     // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
@@ -493,6 +502,11 @@ private:
                  Eigen::VectorXd& deriv) const;
     void eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
                        Eigen::VectorXd& deriv, Eigen::VectorXd& second) const;
+    // phi_n(x_k) and its shape-parameter derivative d phi_n/d eps_k (tensor-dA
+    // step 2). Same verified closed forms as StableBasis1D (see
+    // scripts/derive_hssvd_eps_gradient.py), per descriptor dimension.
+    void eigen1dEpsDerivative(double xk, int dim, Eigen::VectorXd& val,
+                              Eigen::VectorXd& dval_eps) const;
     // Tensor eigenfunctions Phi (m x N) and, if want_grad, per-dimension
     // gradients dPhi[j] (m x N) for all points X over the multi-index set.
     void eigenTensor(const Eigen::MatrixXd& X, bool want_grad,

@@ -1542,3 +1542,35 @@ TEST_CASE("StableBasisND: block-LOO directional derivative vs finite diff",
                 std::abs(ana - num));
     REQUIRE(std::abs(ana - num) < 1e-2 * (1.0 + std::abs(num)));
 }
+
+TEST_CASE("StableBasisND: eigenTensorEpsDerivative dPhi/deps_j vs finite diff",
+          "[stable_basis_nd][eps_grad]")
+{
+    // Tensor-dA step 2 building block: ND d Phi/d eps_j (tensor product with
+    // dim j's 1D table swapped for its eps-derivative) vs central finite diff.
+    const int d = 2, M = 5, maxdeg = 4, j = 0;
+    Eigen::MatrixXd X(M, d);
+    X << 0.10, -0.30, 0.50, 0.20, -0.40, 0.70, 0.00, -0.60, 0.25, 0.15;
+    Eigen::VectorXd eps(d);
+    eps << 0.6, 0.9;
+    const double alpha = 1.0, scale = 1.3, h = 1e-6;
+    std::vector<Eigen::MatrixXd> jac(M, Eigen::MatrixXd(d, 0));  // energy-only
+
+    gpr::StableBasisND b;
+    b.factorizeGPCartesian(X, eps, alpha, scale, maxdeg, jac);
+    Eigen::MatrixXd Phi, dPhi;
+    b.eigenTensorEpsDerivative(X, j, Phi, dPhi);
+
+    Eigen::VectorXd epsp = eps, epsm = eps;
+    epsp(j) += h;
+    epsm(j) -= h;
+    gpr::StableBasisND bp, bm;
+    bp.factorizeGPCartesian(X, epsp, alpha, scale, maxdeg, jac);
+    bm.factorizeGPCartesian(X, epsm, alpha, scale, maxdeg, jac);
+    Eigen::MatrixXd Php, Phm, dtmp;
+    bp.eigenTensorEpsDerivative(X, j, Php, dtmp);
+    bm.eigenTensorEpsDerivative(X, j, Phm, dtmp);
+    const double err = (dPhi - (Php - Phm) / (2.0 * h)).cwiseAbs().maxCoeff();
+    std::printf("[nd_eps_grad] max|dPhi/deps_j - fd| = %.3e\n", err);
+    REQUIRE(err < 1e-6);
+}

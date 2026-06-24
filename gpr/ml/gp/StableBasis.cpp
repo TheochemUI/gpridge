@@ -1325,6 +1325,46 @@ void StableBasisND::eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
     }
 }
 
+void StableBasisND::eigen1dEpsDerivative(double xk, int dim,
+                                         Eigen::VectorXd& val,
+                                         Eigen::VectorXd& dval_eps) const
+{
+    // phi_n and d phi_n/d eps_k via the normalized psi recurrence carried in
+    // parallel with its eps-derivative; closed forms verified in
+    // scripts/derive_hssvd_eps_gradient.py and StableBasis1D's finite-diff test.
+    const int P = max_degree_;
+    const double beta = beta_(dim);
+    const double delta2 = delta2_(dim);
+    const double eps = eps_(dim);
+    const double u = alpha_ * beta * xk;
+    const double env = std::exp(-delta2 * xk * xk);
+    const double dbeta = 2.0 * eps / (alpha_ * alpha_ * beta * beta * beta);
+    const double ddelta2 = alpha_ * alpha_ * beta * dbeta;
+    const double du = alpha_ * dbeta * xk;
+    const double denv = env * (-(xk * xk) * ddelta2);
+    const double sb = std::sqrt(beta);
+    const double dsb = dbeta / (2.0 * sb);
+    val.resize(P + 1);
+    dval_eps.resize(P + 1);
+    Eigen::VectorXd psi(P + 1), dpsi(P + 1);
+    psi(0) = sb;
+    dpsi(0) = dsb;
+    if (P >= 1) {
+        psi(1) = std::sqrt(2.0) * sb * u;
+        dpsi(1) = std::sqrt(2.0) * (dsb * u + sb * du);
+    }
+    for (int n = 1; n < P; ++n) {
+        const double a = std::sqrt(2.0 / (n + 1));
+        const double b = std::sqrt(static_cast<double>(n) / (n + 1));
+        psi(n + 1) = a * u * psi(n) - b * psi(n - 1);
+        dpsi(n + 1) = a * (du * psi(n) + u * dpsi(n)) - b * dpsi(n - 1);
+    }
+    for (int n = 0; n <= P; ++n) {
+        val(n) = env * psi(n);
+        dval_eps(n) = denv * psi(n) + env * dpsi(n);
+    }
+}
+
 void StableBasisND::eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
                                 Eigen::MatrixXd& Phi,
                                 std::vector<Eigen::MatrixXd>& dPhi) const
@@ -1357,6 +1397,40 @@ void StableBasisND::eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
                     p *= (k == j) ? D[i][k](midx_(c, k)) : V[i][k](midx_(c, k));
                 dPhi[j](i, c) = p;
             }
+}
+
+void StableBasisND::eigenTensorEpsDerivative(const Eigen::MatrixXd& X, int j,
+                                             Eigen::MatrixXd& Phi,
+                                             Eigen::MatrixXd& dPhi_eps) const
+{
+    const Eigen::Index m = X.rows();
+    const Eigen::Index N = midx_.rows();
+    // Per-(point,dim) 1D tables; dim j also carries d phi_n/d eps_j.
+    std::vector<std::vector<Eigen::VectorXd>> V(m);
+    std::vector<Eigen::VectorXd> dVj(m);
+    for (Eigen::Index i = 0; i < m; ++i) {
+        V[i].resize(dim_);
+        for (int k = 0; k < dim_; ++k) {
+            if (k == j) {
+                eigen1dEpsDerivative(X(i, k), k, V[i][k], dVj[i]);
+            } else {
+                Eigen::VectorXd d;
+                eigen1d(X(i, k), k, V[i][k], d);
+            }
+        }
+    }
+    Phi.setOnes(m, N);
+    dPhi_eps.setZero(m, N);
+    for (Eigen::Index c = 0; c < N; ++c)
+        for (Eigen::Index i = 0; i < m; ++i) {
+            double p = 1.0, dp = 1.0;  // product rule: dim j uses d phi/d eps_j
+            for (int k = 0; k < dim_; ++k) {
+                p *= V[i][k](midx_(c, k));
+                dp *= (k == j) ? dVj[i](midx_(c, k)) : V[i][k](midx_(c, k));
+            }
+            Phi(i, c) = p;
+            dPhi_eps(i, c) = dp;
+        }
 }
 
 void StableBasisND::buildSqrtLamAndPrune(const Eigen::VectorXd& r,
