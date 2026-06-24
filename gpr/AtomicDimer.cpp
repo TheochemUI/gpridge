@@ -2610,6 +2610,24 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             R_latest_conv = middle_point.R;
             orient_latest_conv = orient;
             final_converged_ = true;
+            // Record the min-mode rotational angle at the converged midpoint so
+            // a caller (the OCI/MMF hook) can certify the saddle on the dimer
+            // axis alignment + negative curvature, not on force alone. omega is
+            // the rotation angle of the current orient under the true-PES
+            // rotation force (same estimator as isRotationalConvergenceReached).
+            {
+                dimer::Dimer omega_dimer(dimer_sep, is_subsystem(atoms_config));
+                gpr::Coord G01_loc = middle_point.G;
+                gpr::field::appendRows(G01_loc, image1.G);
+                gpr::Coord F_rot_omega;
+                omega_dimer.rotateForce(G01_loc, orient, F_rot_omega);
+                const double omega = omega_dimer.estimateRotationalAngle(
+                    orient, G01_loc, F_rot_omega);
+                final_rotation_omega_ =
+                    std::isfinite(omega) ? omega
+                                         : std::numeric_limits<double>::infinity();
+            }
+            latest_mode_curvature_ = curvature;
             log_man << "Final convergence obtained after " << outer_iter + 1
                     << " relaxation phases (total number of image evaluations: "
                     << getNumEvaluations() << ").\n";

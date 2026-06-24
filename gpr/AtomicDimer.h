@@ -441,6 +441,26 @@ private:
     gpr::Index_t getNumEvaluations();
 
     /**
+     * @brief Min-mode rotational angle omega (radians) at the converged
+     * midpoint, or NaN if no converged phase recorded it. A small omega means
+     * the dimer axis is aligned with the true lowest-curvature eigenvector, so
+     * the caller can certify a flat saddle on angle + negative curvature rather
+     * than force alone.
+     */
+    double getFinalRotationAngle() const noexcept
+    {
+        return final_rotation_omega_;
+    }
+
+    /**
+     * @brief Curvature of the converged min-mode (negative at a saddle).
+     */
+    double getLatestModeCurvature() const noexcept
+    {
+        return latest_mode_curvature_;
+    }
+
+    /**
      * @brief Check if the iteration limit reached and print warning.
      * @param iter_counter Current iteration counter
      * @param iter_limit Iteration limit
@@ -586,6 +606,13 @@ private:
     gpr::Coord orient_final;
     bool final_converged_ = false;
     double latest_mode_curvature_ = 0.0;
+    // Rotational angle omega (radians) of the min-mode at the converged
+    // midpoint, recorded alongside final_converged_. A small omega certifies
+    // that the dimer axis is aligned with the true lowest-curvature eigenvector
+    // (the saddle's reaction coordinate), so a flat saddle whose force sits in
+    // the (conv_tol, 2 conv_tol) band can be accepted on the angle + negative
+    // curvature instead of force alone. NaN until a converged phase records it.
+    double final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
 
     /**
      * @brief Number of initial observations for counting new evaluations.
