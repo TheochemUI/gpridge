@@ -826,23 +826,14 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
         max_gp_force < inner_conv_tol;
     const bool trust_fixed =
         inner_exit != nullptr && std::strcmp(inner_exit, "trust_cert") == 0;
-    // The surrogate is confidently wrong when the amount by which the TRUE
-    // force exceeds the convergence tolerance is larger than the force the GP
-    // itself reports: the GP's error then dwarfs its own estimate. Gating on
-    // inner_conv_tol instead demanded the true force exceed conv_tol by a full
-    // inner-tolerance (~conv_tol), so a climbing image whose true force sits in
-    // the band (conv_tol, 2*conv_tol) -- e.g. a flat saddle at 0.082 with
-    // conv_tol 0.051 -- never flagged the trap and froze above tolerance while
-    // the GP reported ~0. Comparing the excess to the GP force is the true-force
-    // stop criterion the user requires, and stays numerical-noise safe: an
-    // image essentially at tolerance has excess below its own GP force.
-    const bool oracle_mismatch_exceeds_gp_force =
-        conv_tol >= 0.0 && std::isfinite(oracle_force) &&
-        std::isfinite(conv_tol) && std::isfinite(max_gp_force) &&
-        max_gp_force >= 0.0 && (oracle_force - conv_tol) > max_gp_force;
+    const bool oracle_mismatch_exceeds_inner_resolution =
+        conv_tol >= 0.0 && inner_conv_tol > 0.0 &&
+        std::isfinite(oracle_force) && std::isfinite(conv_tol) &&
+        std::isfinite(inner_conv_tol) &&
+        (oracle_force - conv_tol) > inner_conv_tol;
     return conv_tol >= 0.0 && std::isfinite(oracle_force) &&
            std::isfinite(conv_tol) && (gp_force_fixed || trust_fixed) &&
-           oracle_mismatch_exceeds_gp_force;
+           oracle_mismatch_exceeds_inner_resolution;
 }
 
 bool shouldInvalidateOieClimbRestartSnapshot(
