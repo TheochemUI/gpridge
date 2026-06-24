@@ -971,6 +971,21 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             path.image(ci_image_idx).gradient = best_grad;
             path.image(ci_image_idx).evaluated = true;
             result.newForce = best_force;
+            // Curvature + force saddle certificate for a burst that exhausted
+            // its phase/step budget without the dimer declaring full
+            // convergence (the common 08/20 path: the dimer finds a clear
+            // negative-curvature mode and drives the chain NEB force down, but
+            // a flat / late saddle keeps the raw force in the
+            // (conv_tol, 2 conv_tol) band so getConverged() never fires).
+            // best.curvature < 0 certifies the recovered geometry is a
+            // saddle direction; recovery_neb_force < conv_tol certifies the
+            // position. Together they accept the saddle on geometry instead of
+            // grinding the band to the iteration cap. The GPNEB-side true-PES
+            // saddle-energy certificate remains the backstop.
+            result.min_mode_angle_certified =
+                std::isfinite(best.curvature) && best.curvature < 0.0 &&
+                std::isfinite(recovery_neb_force) &&
+                recovery_neb_force < cfg_.force_tolerance;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: "
                           << (hit_step_budget ? "step-budget" : "alignment")
@@ -980,7 +995,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                           << best.curvature
                           << ", NEB force " << pre_neb_force << " -> "
                           << recovery_neb_force << ", raw force " << pre_force
-                          << " -> " << best_force << ")" << std::endl;
+                          << " -> " << best_force
+                          << ", saddle_certified="
+                          << (result.min_mode_angle_certified ? 1 : 0) << ")"
+                          << std::endl;
             }
         }
     }
