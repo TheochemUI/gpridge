@@ -171,6 +171,14 @@ struct GPNEBConfig {
     // the driver can emit con-v2 trace frames. Off by default to bound the
     // result size; enabled together with the con-v2 trace request.
     bool record_band_trace_geometry = false;
+    // Route the OCI/MMF dimer burst to the GLOBAL band GP (inherits the full
+    // distributed band dataset) instead of the CI image's per-image GP. The
+    // per-image Eigen-Cholesky surrogate is ~5x slower than the global
+    // distributed (ScaLAPACK) GP and carries unstable per-image theta on
+    // clustered burst rows; the burst's scoped parameter restore reinstalls the
+    // entry theta afterward, so the global route is safe. Default on; per-image
+    // remains available as an explicit opt-in (set false).
+    bool dimer_use_global_gp = true;
     bool has_initial_path = false;
     EigenMatrix initial_path;
 
