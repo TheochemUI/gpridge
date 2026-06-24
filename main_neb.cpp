@@ -552,7 +552,10 @@ CliArgs parseCli(int argc, char** argv)
                "[--nimages N] --potential <name> [--model path.pt] "
                "[--nebmode standard|aie|oie|gp_oie] [--converged-force eV/A] "
                "[--max-iterations N] [--neb-max-inner-iter N] "
-               "[--output gpr_neb_out.h5] [--write-con neb.con]\n";
+               "[--output gpr_neb_out.h5] [--write-con neb.con] "
+               "[--acquisition priorityCascade|tpe|ucb|imspe|ei|max_variance"
+               "|thompson] [--trace-band-history true] "
+               "[--trace-con neb_trace.con]\n";
         std::exit(1);
     }
     return a;
