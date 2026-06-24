@@ -262,9 +262,7 @@ struct CliArgs {
     double trust_delta_explore = 0.35;          // --trust-delta-explore
     int trust_half_life = 50;                   // --trust-half-life
     double trust_ratio_at_limit = 0.4;          // --trust-ratio-at-limit
-    bool use_prune = true;                      // --use-prune (forwarded
-                                                // into InputParameters via
-                                                // the gp_setup callback)
+    bool use_prune = false;                     // --use-prune (opt-in)
     double variance_accept_tau = 0.0;           // --variance-accept-tau
     double variance_accept_tau_relative =
         -1.0;                               // --variance-accept-tau-relative
