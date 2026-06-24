@@ -2615,6 +2615,26 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             // axis alignment + negative curvature, not on force alone. omega is
             // the rotation angle of the current orient under the true-PES
             // rotation force (same estimator as isRotationalConvergenceReached).
+            //
+            // The rotation residual is only a valid TS test on a stencil whose
+            // image 1 sits at midpoint + dimer_sep * orient with the SAME orient
+            // as the converged midpoint. The per-phase image-1 evaluation runs
+            // AFTER this convergence check, so image1.G here still belongs to
+            // the previous phase's orientation: computing omega against it
+            // reports the residual of a mismatched dimer and can read large
+            // (omega ~ 0.65 rad) even when the installed mode is aligned, or
+            // small when it is not. Refresh image 1 at the converged midpoint
+            // and current orient on the true potential first, so the recorded
+            // omega is the genuine true-PES rotation residual at the accepted
+            // geometry. One oracle call, paid once per converged burst; it is
+            // what makes isMinModeAngleCertified() a real saddle test rather
+            // than a stale-stencil artefact.
+            updateLocation(orient, middle_point.R, image1.R);
+            evaluateAccurateEnergyAndForce(image1, potential,
+                                           /*apply_emd_dedup=*/false);
+            broadcastObservation(image1);
+            broadcastObservation(all_obs);
+            markObservedDataChanged();
             {
                 dimer::Dimer omega_dimer(dimer_sep, is_subsystem(atoms_config));
                 gpr::Coord G01_loc = middle_point.G;
