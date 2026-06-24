@@ -4339,6 +4339,48 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             result.outer_iterations = outer + 1;
 
+            // Per-outer band trace (opt-in). Snapshot the predicted band
+            // energies, the per-image posterior ENERGY variance that drives
+            // max-variance acquisition (per_image_var, from the dual HS-SVD
+            // energy-variance path when active), the NEB force norms, and the
+            // live GP hyperparameters. A variance-collapse failure shows here
+            // as a LOW posterior_energy_variance at the unsampled saddle ridge.
+            if (config.record_band_trace) {
+                OieBandTraceRecord rec;
+                rec.outer = outer;
+                const int n_trace = path.numImages();
+                rec.energies.resize(n_trace);
+                rec.posterior_energy_variance.assign(n_trace, 0.0);
+                rec.neb_force_norm.assign(n_trace, 0.0);
+                for (int i = 0; i < n_trace; ++i) {
+                    rec.energies[i] = path.image(i).energy;
+                    if (i >= 1 && i < n_trace - 1) {
+                        if (i < static_cast<int>(per_image_var.size()))
+                            rec.posterior_energy_variance[i] = per_image_var[i];
+                        const double f = path.nebForce(i).norm();
+                        rec.neb_force_norm[i] = std::isfinite(f) ? f : 0.0;
+                    }
+                }
+                rec.magn_sigma2 =
+                    gp.getSexpAtCovarianceFunction().getMagnSigma2();
+                rec.sigma2_noise = gp.getSigma2();
+                const auto& ls = gp.getSexpAtCovarianceFunction()
+                                     .getLengthScaleRef();
+                rec.length_scales.resize(static_cast<std::size_t>(ls.size()));
+                for (Eigen::Index k = 0; k < ls.size(); ++k)
+                    rec.length_scales[static_cast<std::size_t>(k)] =
+                        *(ls.data() + k);
+                if (config.record_band_trace_geometry) {
+                    rec.positions.resize(static_cast<std::size_t>(n_trace));
+                    for (int i = 0; i < n_trace; ++i) {
+                        const auto& p = path.image(i).positions;
+                        rec.positions[static_cast<std::size_t>(i)].assign(
+                            p.data(), p.data() + p.size());
+                    }
+                }
+                result.band_trace.push_back(std::move(rec));
+            }
+
             // Canonical OIE convergence + sweep control (Koistinen 2017 /
             // 2019 atomic_GP_NEB_OIE.m N_uneval==0 gate). Count the
             // intermediate images that still lack TRUE oracle data at
