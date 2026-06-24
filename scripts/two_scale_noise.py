@@ -1,3 +1,4 @@
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.10"
 # dependencies = ["sympy", "numpy"]
@@ -13,7 +14,7 @@ rows) and sigma2_G (gradient rows). Two facts to establish:
       energy-scaled -- so a separate gradient OUTPUT scale is inconsistent,
       but a separate NOISE scale is consistent (only reweights the fit).
   (2) The NLML gradient w.r.t. each noise scale is
-        d/dsigma2_b NLML = 0.5*( ||alpha_b||^2 - tr_b[(K+D)^-1] )
+        d/dsigma2_b NLML = 0.5*( tr_b[(K+D)^-1] - ||alpha_b||^2 )
       where alpha=(K+D)^-1 y, _b restricts to the block's rows, and
       D = diag(sigma2_E on energy rows, sigma2_G on gradient rows).
 """
@@ -40,8 +41,8 @@ dE_sp = sp.diff(nlml, sE)
 dG_sp = sp.diff(nlml, sG)
 okE = sp.simplify(dE_an - dE_sp) == 0
 okG = sp.simplify(dG_an - dG_sp) == 0
-print("NLML d/dsigma2_E  matches 0.5(||alpha_E||^2 - tr_E Cinv):", okE)
-print("NLML d/dsigma2_G  matches 0.5(||alpha_G||^2 - tr_G Cinv):", okG)
+print("NLML d/dsigma2_E  matches 0.5(tr_E Cinv - ||alpha_E||^2):", okE)
+print("NLML d/dsigma2_G  matches 0.5(tr_G Cinv - ||alpha_G||^2):", okG)
 
 # ---- (1) derivative-GP: separate OUTPUT scale is inconsistent ----
 # Model latent f. Energy obs E~=f, gradient obs G~=f'. If we standardize
