@@ -163,6 +163,14 @@ struct GPNEBConfig {
     bool use_triplet = false;  // evaluate i-1, i, i+1
     unsigned int seed = 42;
     bool verbose = true;
+    // Record a per-outer-iteration band trace (energies, posterior energy
+    // variance, hyperparameters) into GPNEBResult::band_trace. Off by default;
+    // the driver enables it from the unified config Trace.bandHistory field.
+    bool record_band_trace = false;
+    // Additionally retain per-(outer,image) geometries in each trace record so
+    // the driver can emit con-v2 trace frames. Off by default to bound the
+    // result size; enabled together with the con-v2 trace request.
+    bool record_band_trace_geometry = false;
     bool has_initial_path = false;
     EigenMatrix initial_path;
 
@@ -958,6 +966,42 @@ private:
 }  // namespace detail
 
 /**
+ * @brief Per-outer-iteration diagnostic snapshot of the GP-OIE band.
+ *
+ * One record is appended per outer iteration when GPNEBConfig::record_band_trace
+ * is set. It captures the quantities needed to diagnose a variance-driven band
+ * collapse: the predicted band energies, the per-image posterior ENERGY
+ * variance that drives max-variance acquisition, and the live GP
+ * hyperparameters (signal magnitude, per-pairtype length scales, likelihood
+ * noise). A correct GP must report HIGH posterior variance at an unsampled
+ * saddle ridge; a low variance there is the over-confident-extrapolation
+ * signature that lets the band slide past the saddle without sampling it.
+ *
+ * Geometries are stored per (outer, image) only when the driver also requested
+ * con-v2 trace frames, keyed by the same outer index.
+ */
+struct OieBandTraceRecord {
+    int outer = 0;
+    // Whole-band, indexed by full image id [0 .. n_images-1]. Endpoints
+    // included so the saddle_exists predicate (interior max > max endpoints)
+    // is reconstructable offline.
+    std::vector<double> energies;
+    // Posterior ENERGY variance per image (same indexing). Interior entries
+    // are the values acquisition scores; endpoints are 0.
+    std::vector<double> posterior_energy_variance;
+    // NEB force norm per image (same indexing), GP-true where evaluated.
+    std::vector<double> neb_force_norm;
+    // Live GP hyperparameters at this outer iteration.
+    double magn_sigma2 = 0.0;            // signal variance (sexpat magnSigma2)
+    double sigma2_noise = 0.0;           // likelihood noise sigma2
+    std::vector<double> length_scales;   // per-pairtype length scales
+    // Flat per-image geometries [n_images][3*N_atoms], stored only when the
+    // driver requested con-v2 trace frames (kept empty otherwise to bound the
+    // result size). Indexed by full image id.
+    std::vector<std::vector<double>> positions;
+};
+
+/**
  * @brief Result of GP-NEB optimization.
  */
 struct GPNEBResult {
@@ -998,6 +1042,11 @@ struct GPNEBResult {
     // recomputing from the path.
     double reverse_barrier_energy = 0.0;
     std::vector<double> max_force_history;
+    // Per-outer-iteration band trace (energies, posterior variance,
+    // hyperparameters). Populated only when GPNEBConfig::record_band_trace is
+    // set; empty otherwise. Used by the driver's h5 / con-v2 trace writers and
+    // by the variance-collapse diagnosis.
+    std::vector<OieBandTraceRecord> band_trace;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const

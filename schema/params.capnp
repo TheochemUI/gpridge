@@ -315,6 +315,15 @@ struct Trace {
   # writer in main_neb.cpp::writePathCon. Drives the h5 extension that
   # mirrors the band into a discoverable con file.
   geometriesConV2 @1 :Bool = false;
+  # Record a per-outer-iteration band history (predicted band energies,
+  # per-image posterior ENERGY variance, NEB force norms, and the live GP
+  # hyperparameters) into the h5 /trace group and, when geometriesConV2 is
+  # also set, into a per-(outer,image) con-v2 trace file. The variance trace
+  # is the diagnosis surface for a band collapsing past an unsampled saddle:
+  # a correct GP reports HIGH variance at the unsampled ridge. Maps to
+  # --trace-band-history (+ --trace-con for the geometry frames). Off by
+  # default; recording costs O(n_outer * n_images) doubles.
+  bandHistory @2 :Bool = false;
 }
 
 # ---------------------------------------------------------------------
