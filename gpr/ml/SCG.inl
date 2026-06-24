@@ -59,8 +59,21 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     const bool use_magn_ceiling = y.size() > 0;
     double y_var = 0.0;
     if (use_magn_ceiling) {
-        const double y_mean = y.mean();
-        y_var = (y.array() - y_mean).square().mean();
+        // Anchor the magnSigma2 prior/ceiling to the ENERGY signal variance,
+        // not Var([E ; G]). y concatenates the energies (one per configuration,
+        // contiguous head) with the Cartesian gradients; x is N_cfg*(D+1) x
+        // (D+1), so the energy block is the leading y.size()/x.cols() entries.
+        // The gradients are far larger and far more numerous, so a single
+        // Var(y) is force-dominated: it inflates the ceiling and lets
+        // magnSigma2 chase the gradient scale, over-smoothing the energy until
+        // the predicted interior band goes flat. Peel the energy block when the
+        // [E;G] split is exact; fall back to the whole vector otherwise.
+        const Eigen::Index dcol = x.cols();
+        Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
+        if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
+            n_e = y.size();
+        const double y_mean = y.head(n_e).mean();
+        y_var = (y.head(n_e).array() - y_mean).square().mean();
     }
     const double signal_variance = use_magn_ceiling ? std::max(y_var, 1e-6)
                                                     : 1.0;
