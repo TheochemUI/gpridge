@@ -411,6 +411,11 @@ CliArgs parseCli(int argc, char** argv)
                 a.acquisition = gpr::neb::AcquisitionType::MaxVariance;
             else if (std::strcmp(v, "thompson") == 0)
                 a.acquisition = gpr::neb::AcquisitionType::ThompsonSampling;
+            else if (std::strcmp(v, "priorityCascade") == 0 ||
+                     std::strcmp(v, "priority_cascade") == 0)
+                a.acquisition = gpr::neb::AcquisitionType::PriorityCascade;
+            else if (std::strcmp(v, "tpe") == 0)
+                a.acquisition = gpr::neb::AcquisitionType::TPE;
         } else if (std::strcmp(argv[i], "--no-three-phase-picker") == 0)
             a.use_three_phase_picker = false;
         else if (std::strcmp(argv[i], "--three-phase-picker") == 0)
