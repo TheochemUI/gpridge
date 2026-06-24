@@ -102,6 +102,44 @@ public:
     /* *********************************** */
     /* ************* Getters ************* */
     /* *********************************** */
+
+    /**
+     * @brief Min-mode rotational angle omega (radians) at the converged
+     * midpoint, or NaN if no converged phase recorded it. A small omega means
+     * the dimer axis is aligned with the true lowest-curvature eigenvector, so
+     * the caller can certify a flat saddle on angle + negative curvature rather
+     * than force alone.
+     */
+    double getFinalRotationAngle() const noexcept
+    {
+        return final_rotation_omega_;
+    }
+
+    /**
+     * @brief Curvature of the converged min-mode (negative at a saddle).
+     */
+    double getLatestModeCurvature() const noexcept
+    {
+        return latest_mode_curvature_;
+    }
+
+    /**
+     * @brief True iff the converged min-mode is angle-certified: a converged
+     * phase recorded a finite rotation omega within the dimer's own true-PES
+     * rotation tolerance (stop_citeria_dimer.angle_rotation) AND the converged
+     * curvature is negative (a real saddle direction). Uses the tolerance the
+     * dimer already rotated to -- no new constant.
+     */
+    bool isMinModeAngleCertified() const noexcept
+    {
+        return final_converged_ &&
+               std::isfinite(final_rotation_omega_) &&
+               stop_citeria_dimer.angle_rotation > 0.0 &&
+               final_rotation_omega_ <= stop_citeria_dimer.angle_rotation &&
+               std::isfinite(latest_mode_curvature_) &&
+               latest_mode_curvature_ < 0.0;
+    }
+
     /**
      * @brief Return final force at the middle point.
      */
@@ -439,43 +477,6 @@ private:
      * @brief Return total number of evaluations passed.
      */
     gpr::Index_t getNumEvaluations();
-
-    /**
-     * @brief Min-mode rotational angle omega (radians) at the converged
-     * midpoint, or NaN if no converged phase recorded it. A small omega means
-     * the dimer axis is aligned with the true lowest-curvature eigenvector, so
-     * the caller can certify a flat saddle on angle + negative curvature rather
-     * than force alone.
-     */
-    double getFinalRotationAngle() const noexcept
-    {
-        return final_rotation_omega_;
-    }
-
-    /**
-     * @brief Curvature of the converged min-mode (negative at a saddle).
-     */
-    double getLatestModeCurvature() const noexcept
-    {
-        return latest_mode_curvature_;
-    }
-
-    /**
-     * @brief True iff the converged min-mode is angle-certified: a converged
-     * phase recorded a finite rotation omega within the dimer's own true-PES
-     * rotation tolerance (stop_citeria_dimer.angle_rotation) AND the converged
-     * curvature is negative (a real saddle direction). Uses the tolerance the
-     * dimer already rotated to -- no new constant.
-     */
-    bool isMinModeAngleCertified() const noexcept
-    {
-        return final_converged_ &&
-               std::isfinite(final_rotation_omega_) &&
-               stop_citeria_dimer.angle_rotation > 0.0 &&
-               final_rotation_omega_ <= stop_citeria_dimer.angle_rotation &&
-               std::isfinite(latest_mode_curvature_) &&
-               latest_mode_curvature_ < 0.0;
-    }
 
     /**
      * @brief Check if the iteration limit reached and print warning.
