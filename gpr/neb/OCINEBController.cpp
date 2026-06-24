@@ -73,7 +73,6 @@ int chooseMmfRecoveryPhase(
 }
 
 double successThresholdAfterMmf(double handoff_force, double mmf_force,
-                                double force_tolerance,
                                 double baseline_threshold)
 {
     if (!std::isfinite(handoff_force) || handoff_force <= 0.0)
@@ -82,19 +81,7 @@ double successThresholdAfterMmf(double handoff_force, double mmf_force,
         mmf_force >= handoff_force)
         return baseline_threshold;
 
-    // Track the trigger toward the force tolerance (geometric mean of the
-    // post-burst force and the tolerance), mirroring the rejected-burst
-    // backoff. Gating at the pre-burst handoff force freezes a climbing image
-    // whose true force keeps improving but stays above tolerance: the
-    // post-burst force never re-exceeds the handoff when the band cannot relax
-    // the CI further, so no further burst fires and the CI flatlines above
-    // conv_tol. The geometric mean stays below the post-burst force while it
-    // exceeds tolerance (so the next outer re-bursts) and collapses to the
-    // tolerance at convergence (so no spurious burst once converged).
-    double threshold = (std::isfinite(force_tolerance) && force_tolerance > 0.0 &&
-                        mmf_force > force_tolerance)
-                           ? std::sqrt(mmf_force * force_tolerance)
-                           : mmf_force;
+    double threshold = handoff_force;
     if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
         threshold = std::min(threshold, baseline_threshold);
     return threshold;
@@ -194,19 +181,13 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
-    // A posterior-updated trap fires regardless of surrogate confidence: the
-    // inner relaxation has stalled at a GP fixed point whose TRUE force is
-    // still above tolerance, so the surrogate cannot drive it further.
-    // trap_detected already encodes "GP force < tol AND true force > tol", so
-    // this must be checked BEFORE the convForce gate below -- convForce is the
-    // surrogate (GP) NEB force, which at a confident fixed point is far below
-    // tolerance and would otherwise early-return, freezing the CI above the
-    // true-force tolerance forever (it stops drawing bursts and never moves).
-    // The stop decision belongs to the true force, carried here by the trap.
+    if (convForce <= cfg.force_tolerance) return false;
+    // A posterior-updated trap fires regardless of surrogate confidence:
+    // the inner relaxation has stalled at a GP fixed point whose true force
+    // is still above tolerance, so the surrogate cannot drive it further.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    if (convForce <= cfg.force_tolerance) return false;
     const double handover_force_surplus = convForce - cfg.force_tolerance;
     if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
           handover_force_surplus > cfg.force_tolerance)) {
@@ -548,8 +529,7 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
 {
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
     current_threshold_ =
-        detail::successThresholdAfterMmf(convForce, newForce,
-                                         cfg_.force_tolerance, max_threshold);
+        detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
     trap_backoff_active_ = false;
     trap_surface_updated_ = false;
 }

@@ -96,7 +96,6 @@ struct MmfRecoveryCandidate {
 
 [[nodiscard]] double successThresholdAfterMmf(double handoff_force,
                                               double mmf_force,
-                                              double force_tolerance,
                                               double baseline_threshold);
 
 [[nodiscard]] double rejectedMmfBackoffThreshold(double current_force,
