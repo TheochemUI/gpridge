@@ -191,6 +191,12 @@ struct CliArgs {
                                             // frame readcon spec-v2 path
                                             // with per-image energy +
                                             // neb_band/neb_bead metadata)
+    // --trace-band-history: record a per-outer band trace (energies, per-image
+    // posterior energy variance, hyperparameters) into the h5 /trace group and,
+    // when --write-con is also given, into the con-v2 trace file. Off by
+    // default (Trace.bandHistory = false in the unified schema).
+    bool trace_band_history = false;        // --trace-band-history
+    const char* trace_con_output = nullptr; // --trace-con neb_trace.con
     std::string device = "cpu";             // --device cpu|cuda  (metatomic)
 
     // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
@@ -421,6 +427,12 @@ CliArgs parseCli(int argc, char** argv)
             a.output = next("--output");
         else if (std::strcmp(argv[i], "--write-con") == 0)
             a.con_output = next("--write-con");
+        else if (std::strcmp(argv[i], "--trace-band-history") == 0)
+            a.trace_band_history = bopt(next("--trace-band-history"));
+        else if (std::strcmp(argv[i], "--no-trace-band-history") == 0)
+            a.trace_band_history = false;
+        else if (std::strcmp(argv[i], "--trace-con") == 0)
+            a.trace_con_output = next("--trace-con");
         else if (std::strcmp(argv[i], "--device") == 0)
             a.device = next("--device");
         // --- Mirror of gprd CLI flags (see main.cpp parseCli) ----------
@@ -822,6 +834,40 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     dump.dump("/summary/imspe_fixed_theta_refreshes", &n_fixed_theta, 1);
     dump.dump("/summary/converged", &conv, 1);
     dump.dump("/summary/max_energy_image", &max_idx, 1);
+
+    // Per-outer band history (opt-in via --trace-band-history). One group per
+    // outer iteration holding the predicted band energies, the per-image
+    // posterior ENERGY variance that drives max-variance acquisition, the NEB
+    // force norms, and the live GP hyperparameters (magnSigma2, per-pairtype
+    // length scales, likelihood noise). A variance-collapse failure shows as a
+    // LOW /trace/<outer>/posterior_energy_variance at the unsampled saddle
+    // ridge while /trace/<outer>/energies dips below the endpoints.
+    if (!result.band_trace.empty()) {
+        const double n_trace =
+            static_cast<double>(result.band_trace.size());
+        dump.dump("/trace/n_records", &n_trace, 1);
+        for (const auto& rec : result.band_trace) {
+            const std::string base = "/trace/" + std::to_string(rec.outer);
+            const double outer_d = static_cast<double>(rec.outer);
+            dump.dump(base + "/outer", &outer_d, 1);
+            if (!rec.energies.empty())
+                dump.dump(base + "/energies", rec.energies.data(),
+                          rec.energies.size());
+            if (!rec.posterior_energy_variance.empty())
+                dump.dump(base + "/posterior_energy_variance",
+                          rec.posterior_energy_variance.data(),
+                          rec.posterior_energy_variance.size());
+            if (!rec.neb_force_norm.empty())
+                dump.dump(base + "/neb_force_norm",
+                          rec.neb_force_norm.data(),
+                          rec.neb_force_norm.size());
+            dump.dump(base + "/magn_sigma2", &rec.magn_sigma2, 1);
+            dump.dump(base + "/sigma2_noise", &rec.sigma2_noise, 1);
+            if (!rec.length_scales.empty())
+                dump.dump(base + "/length_scales", rec.length_scales.data(),
+                          rec.length_scales.size());
+        }
+    }
 }
 #endif
 
@@ -935,6 +981,110 @@ void writePathCon(const char* path, const gpr::neb::GPNEBResult& result,
         readcon::free_rkr_frame(frame);
     }
     if (!ok) std::cerr << "write-con: failed writing " << path << "\n";
+
+    readcon::free_rkr_writer(writer);
+    readcon::free_c_frame(tmpl);
+    readcon::free_rkr_frame(tmpl_frame);
+}
+
+// Multi-frame con-v2 writer for the per-outer band history. Emits one frame
+// per (outer, image) carrying a JSON header with the outer index, the band
+// position (neb_bead), the predicted energy, the per-image posterior ENERGY
+// variance, and the NEB force norm, so the variance-collapse diagnosis can be
+// reconstructed and visualized from the con trace alone. Requires the run to
+// have recorded geometries (config.record_band_trace_geometry).
+void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
+                   const char* reactant_path)
+{
+    if (path == nullptr || result.band_trace.empty()) return;
+
+    readcon::RKRConFrame* tmpl_frame =
+        readcon::rkr_read_first_frame(reactant_path);
+    if (!tmpl_frame) {
+        std::cerr << "trace-con: could not re-read " << reactant_path << "\n";
+        return;
+    }
+    readcon::CFrame* tmpl = readcon::rkr_frame_to_c_frame(tmpl_frame);
+    if (!tmpl) {
+        readcon::free_rkr_frame(tmpl_frame);
+        std::cerr << "trace-con: could not parse " << reactant_path << "\n";
+        return;
+    }
+    readcon::RKRConFrameWriter* writer =
+        readcon::create_writer_from_path_c(path);
+    if (!writer) {
+        readcon::free_c_frame(tmpl);
+        readcon::free_rkr_frame(tmpl_frame);
+        std::cerr << "trace-con: could not open " << path << "\n";
+        return;
+    }
+
+    const double cell[3] = {tmpl->cell[0], tmpl->cell[1], tmpl->cell[2]};
+    const double angles[3] = {tmpl->angles[0], tmpl->angles[1],
+                              tmpl->angles[2]};
+    const auto n_atoms = tmpl->num_atoms;
+
+    bool ok = true;
+    for (const auto& rec : result.band_trace) {
+        const int n_images = static_cast<int>(rec.positions.size());
+        for (int i = 0; i < n_images && ok; ++i) {
+            const auto& pos = rec.positions[static_cast<size_t>(i)];
+            if (pos.size() != static_cast<size_t>(3 * n_atoms)) {
+                ok = false;
+                break;
+            }
+            const double energy =
+                i < static_cast<int>(rec.energies.size()) ? rec.energies[i]
+                                                          : 0.0;
+            const double var =
+                i < static_cast<int>(rec.posterior_energy_variance.size())
+                    ? rec.posterior_energy_variance[i]
+                    : 0.0;
+            const double fnorm =
+                i < static_cast<int>(rec.neb_force_norm.size())
+                    ? rec.neb_force_norm[i]
+                    : 0.0;
+            char meta[256];
+            std::snprintf(meta, sizeof meta,
+                          "{\"energy\": %.17g, \"units\": \"eV\", "
+                          "\"neb_band\": %d, \"neb_bead\": %d, "
+                          "\"posterior_energy_variance\": %.17g, "
+                          "\"neb_force_norm\": %.17g}",
+                          energy, rec.outer, i, var, fnorm);
+            readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
+                cell, angles, "Generated by gprn (band trace)", meta, "", "");
+            if (!builder) {
+                ok = false;
+                break;
+            }
+            for (std::size_t a = 0; a < n_atoms && ok; ++a) {
+                const auto& atom = tmpl->atoms[a];
+                const auto z = atom.atomic_number;
+                const char* symbol =
+                    (z >= 1 && z <= 103) ? kElementSymbols[z] : "X";
+                if (readcon::rkr_frame_add_atom(
+                        builder, symbol, pos[3 * a], pos[3 * a + 1],
+                        pos[3 * a + 2], atom.is_fixed, atom.atom_id,
+                        atom.mass) != 0) {
+                    ok = false;
+                }
+            }
+            if (!ok) {
+                readcon::free_rkr_frame_builder(builder);
+                break;
+            }
+            readcon::RKRConFrame* frame =
+                readcon::rkr_frame_builder_build(builder);
+            if (!frame) {
+                ok = false;
+                break;
+            }
+            const readcon::RKRConFrame* frames[] = {frame};
+            if (readcon::rkr_writer_extend(writer, frames, 1) != 0) ok = false;
+            readcon::free_rkr_frame(frame);
+        }
+    }
+    if (!ok) std::cerr << "trace-con: failed writing " << path << "\n";
 
     readcon::free_rkr_writer(writer);
     readcon::free_c_frame(tmpl);
@@ -1155,6 +1305,9 @@ int main(int argc, char** argv)
         cli.imspe_refit_skip_relative_tol;
     config.seed_full_chain = cli.seed_full_chain;
     config.evals_per_iter = cli.evals_per_iter;
+    config.record_band_trace = cli.trace_band_history;
+    config.record_band_trace_geometry =
+        cli.trace_band_history && cli.trace_con_output != nullptr;
     config.seed = cli.seed;
     config.n_atoms = static_cast<int>(reactant.atomic_numbers.size());
     config.moving_atoms.assign(reactant.moving_atoms.size(), 1);
@@ -1384,6 +1537,11 @@ int main(int argc, char** argv)
         if (result.path) ensure_image_ids(result.path->numImages());
         writePathCon(cli.con_output, result, cli.reactant_file, *image_ids);
         std::cout << "Con path written to: " << cli.con_output << "\n";
+    }
+    if (writer_rank == 0 && cli.trace_con_output != nullptr) {
+        writeTraceCon(cli.trace_con_output, result, cli.reactant_file);
+        std::cout << "Band-trace con written to: " << cli.trace_con_output
+                  << " (" << result.band_trace.size() << " outer records)\n";
     }
 #ifdef GPR_LINALG_SCALAPACK
     // Synchronise on the rank-0 HDF5 write before MPI_Finalize so the other
