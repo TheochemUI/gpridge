@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file AcquisitionPolicy.cpp
+ * @brief Implementation of the TPE-style OIE acquisition.
+ *
+ * Direct C++ port of refs/tpe_oie_prototype.py. The numerics match the
+ * prototype kernel-for-kernel: the 1-D Parzen estimator with Optuna's
+ * adjacency-gap bandwidth + magic-clip, the single-pseudo-observation prior,
+ * consider_endpoints=False on the good estimator, the gamma quantile split,
+ * the softmax kernel weights, and the GP-UCB beta_t schedule.
+ */
+
+#include "gpr/neb/oie/AcquisitionPolicy.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <numeric>
+
+namespace gpr {
+namespace neb {
+namespace oie {
+
+namespace {
+
+constexpr double kPi = 3.14159265358979323846;
+
+// Optuna's quantile split size: min(ceil(0.1 n), 25). The 0.1 and 25 are the
+// reference algorithm's own definition (default_gamma, Optuna sampler.py:55),
+// not problem tunables.
+int defaultGamma(int n)
+{
+    const int q = static_cast<int>(std::ceil(0.1 * static_cast<double>(n)));
+    return std::min(q, 25);
+}
+
+// Per-channel standardization: (a - mean) / std across the interior images.
+// Returns zeros when the channel is constant (std == 0), so a flat channel
+// contributes nothing rather than NaNs.
+std::vector<double> standardize(const std::vector<double>& a)
+{
+    const std::size_t n = a.size();
+    std::vector<double> z(n, 0.0);
+    if (n == 0) return z;
+    double mean = 0.0;
+    for (double v : a) mean += v;
+    mean /= static_cast<double>(n);
+    double var = 0.0;
+    for (double v : a) var += (v - mean) * (v - mean);
+    var /= static_cast<double>(n);  // population std, matching numpy default
+    const double sd = std::sqrt(var);
+    if (!(sd > 0.0)) return z;
+    for (std::size_t i = 0; i < n; ++i) z[i] = (a[i] - mean) / sd;
+    return z;
+}
+
+// 1-D Parzen estimator log-density at each integer query index, Optuna's
+// adjacency-gap bandwidth + magic-clip, plus the single-pseudo-observation
+// uniform prior. Mirrors parzen_log_pdf() in the prototype exactly.
+//
+// `mus` are the observation locations (interior indices, as doubles). The
+// query points are 0 .. M-1. `kernel_weights`, when non-empty, weights each
+// data kernel (the OIE utility-rank ramp); empty means equal weights.
+// `consider_endpoints=false` makes a boundary kernel take its interior
+// neighbour gap (sharp recommendation for a lone best point).
+std::vector<double> parzenLogPdf(const std::vector<double>& query,
+                                 const std::vector<double>& mus, double low,
+                                 double high,
+                                 const std::vector<double>& kernel_weights,
+                                 bool consider_endpoints)
+{
+    const std::size_t n = mus.size();
+    std::vector<double> mu_all;
+    std::vector<double> sig_all;
+    std::vector<double> w;
+
+    if (n == 0) {
+        mu_all = {0.5 * (low + high)};
+        sig_all = {high - low};
+        w = {1.0};
+    } else {
+        // sort the mus, remembering the original order to scatter sigmas back
+        std::vector<std::size_t> order(n);
+        std::iota(order.begin(), order.end(), 0);
+        std::sort(order.begin(), order.end(),
+                  [&](std::size_t a, std::size_t b) { return mus[a] < mus[b]; });
+        std::vector<double> sorted_mus(n);
+        for (std::size_t i = 0; i < n; ++i) sorted_mus[i] = mus[order[i]];
+
+        // padded = [low, sorted_mus..., high]
+        std::vector<double> padded(n + 2);
+        padded[0] = low;
+        for (std::size_t i = 0; i < n; ++i) padded[i + 1] = sorted_mus[i];
+        padded[n + 1] = high;
+
+        // sigma per (sorted) kernel = max(gap to left, gap to right)
+        std::vector<double> sig_sorted(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const double left = padded[i + 1] - padded[i];
+            const double right = padded[i + 2] - padded[i + 1];
+            sig_sorted[i] = std::max(left, right);
+        }
+        if (!consider_endpoints && n >= 1) {
+            if (n >= 2) {
+                sig_sorted.front() = padded[2] - padded[1];
+                sig_sorted.back() = padded[n] - padded[n - 1];
+            } else {
+                sig_sorted.front() = 0.0;  // clipped up to minsigma below
+            }
+        }
+
+        // scatter sigmas back to the original mu order
+        std::vector<double> sigmas(n);
+        for (std::size_t i = 0; i < n; ++i) sigmas[order[i]] = sig_sorted[i];
+
+        // magic-clip: [(high-low)/min(100, 1+n_kernels), high-low]
+        const std::size_t n_kernels = n + 1;
+        const double width = high - low;
+        const double minsigma =
+            width / std::min(100.0, 1.0 + static_cast<double>(n_kernels));
+        for (std::size_t i = 0; i < n; ++i)
+            sigmas[i] = std::min(std::max(sigmas[i], minsigma), width);
+
+        // data kernels + a single uniform prior pseudo-observation
+        mu_all.resize(n + 1);
+        sig_all.resize(n + 1);
+        for (std::size_t i = 0; i < n; ++i) {
+            mu_all[i] = mus[i];
+            sig_all[i] = sigmas[i];
+        }
+        mu_all[n] = 0.5 * (low + high);
+        sig_all[n] = width;
+
+        // base weights normalized to n pseudo-counts, then +1 prior count
+        std::vector<double> base(n, 1.0);
+        if (!kernel_weights.empty() && kernel_weights.size() == n)
+            base = kernel_weights;
+        double bsum = 0.0;
+        for (double v : base) bsum += v;
+        if (!(bsum > 0.0)) {
+            base.assign(n, 1.0);
+            bsum = static_cast<double>(n);
+        }
+        w.resize(n + 1);
+        for (std::size_t i = 0; i < n; ++i)
+            w[i] = base[i] / bsum * static_cast<double>(n);
+        w[n] = 1.0;
+    }
+
+    // normalize the mixture weights
+    double wsum = 0.0;
+    for (double v : w) wsum += v;
+    for (double& v : w) v /= wsum;
+
+    // log of the weighted Gaussian mixture at each query point, log-sum-exp
+    const std::size_t k = mu_all.size();
+    std::vector<double> out(query.size(), 0.0);
+    const double log_2pi = std::log(2.0 * kPi);
+    for (std::size_t qi = 0; qi < query.size(); ++qi) {
+        const double q = query[qi];
+        double m = -std::numeric_limits<double>::infinity();
+        std::vector<double> log_comp(k);
+        for (std::size_t j = 0; j < k; ++j) {
+            const double z = (q - mu_all[j]) / sig_all[j];
+            log_comp[j] = std::log(w[j]) - 0.5 * log_2pi -
+                          std::log(sig_all[j]) - 0.5 * z * z;
+            if (log_comp[j] > m) m = log_comp[j];
+        }
+        double s = 0.0;
+        for (std::size_t j = 0; j < k; ++j) s += std::exp(log_comp[j] - m);
+        out[qi] = m + std::log(s);
+    }
+    return out;
+}
+
+// interior slice [1 .. n-2] of a whole-band vector
+std::vector<double> interiorOf(const std::vector<double>& whole)
+{
+    if (whole.size() <= 2) return {};
+    return std::vector<double>(whole.begin() + 1, whole.end() - 1);
+}
+
+}  // namespace
+
+double ucbBeta(int outer_iter, int n_candidates)
+{
+    const int t = std::max(outer_iter, 1);
+    const double delta = 1.0 / static_cast<double>(t);
+    const double nd = static_cast<double>(std::max(n_candidates, 1));
+    const double td = static_cast<double>(t);
+    const double beta =
+        2.0 * std::log(nd * td * td * kPi * kPi / (6.0 * delta));
+    return std::sqrt(std::max(beta, 0.0));
+}
+
+bool saddleExists(const std::vector<double>& energies)
+{
+    const std::vector<double> interior = interiorOf(energies);
+    if (interior.empty()) return false;
+    const double imax = *std::max_element(interior.begin(), interior.end());
+    const double e0 = energies.front();
+    const double en = energies.back();
+    return imax > std::max(e0, en);
+}
+
+bool confidenceMet(const std::vector<double>& energies,
+                   const std::vector<double>& posterior_energy_variance,
+                   int outer_iter)
+{
+    const std::vector<double> ivar = interiorOf(posterior_energy_variance);
+    if (ivar.empty()) return false;
+    double max_std = 0.0;
+    for (double v : ivar) max_std = std::max(max_std, std::sqrt(std::max(v, 0.0)));
+    const double beta = ucbBeta(outer_iter, static_cast<int>(ivar.size()));
+    if (energies.empty()) return false;
+    const double emax = *std::max_element(energies.begin(), energies.end());
+    const double emin = *std::min_element(energies.begin(), energies.end());
+    const double span = emax - emin;
+    if (!(span > 0.0)) return false;
+    return beta * max_std <= span;
+}
+
+std::vector<double> oieUtility(
+    const std::vector<double>& energies,
+    const std::vector<double>& posterior_energy_variance,
+    const std::vector<double>& force_norm,
+    const std::vector<double>& force_variance, int outer_iter, bool confident)
+{
+    const std::vector<double> e_int = interiorOf(energies);
+    const std::vector<double> ev_int = interiorOf(posterior_energy_variance);
+    const std::vector<double> f_int = interiorOf(force_norm);
+    const std::vector<double> fv_int =
+        force_variance.empty() ? std::vector<double>(e_int.size(), 0.0)
+                               : interiorOf(force_variance);
+    const std::size_t m = e_int.size();
+    std::vector<double> util(m, 0.0);
+    if (m == 0) return util;
+
+    const double beta = ucbBeta(outer_iter, static_cast<int>(m));
+    const std::vector<double> z_ev = standardize(ev_int);
+    const std::vector<double> z_fv = standardize(fv_int);
+    if (!confident) {
+        // explore-only: reduce whole-band uncertainty first
+        for (std::size_t i = 0; i < m; ++i)
+            util[i] = beta * (z_ev[i] + z_fv[i]);
+        return util;
+    }
+    // confident: exploit energy (saddle) + residual force + exploration
+    const std::vector<double> z_e = standardize(e_int);
+    const std::vector<double> z_f = standardize(f_int);
+    for (std::size_t i = 0; i < m; ++i)
+        util[i] = (z_e[i] + z_f[i]) + beta * (z_ev[i] + z_fv[i]);
+    return util;
+}
+
+int tpePick(const std::vector<double>& interior_utility)
+{
+    const int m = static_cast<int>(interior_utility.size());
+    if (m <= 0) return -1;
+    if (m == 1) return 0;
+    const double low = 0.0;
+    const double high = static_cast<double>(m - 1);
+
+    // descending-utility order
+    std::vector<int> idx(m);
+    std::iota(idx.begin(), idx.end(), 0);
+    std::sort(idx.begin(), idx.end(), [&](int a, int b) {
+        return interior_utility[a] > interior_utility[b];
+    });
+    const int n_below = std::max(defaultGamma(m), 1);
+
+    std::vector<double> good;
+    std::vector<double> good_util;
+    std::vector<double> bad;
+    for (int r = 0; r < m; ++r) {
+        if (r < n_below) {
+            good.push_back(static_cast<double>(idx[r]));
+            good_util.push_back(interior_utility[idx[r]]);
+        } else {
+            bad.push_back(static_cast<double>(idx[r]));
+        }
+    }
+
+    // weight each good kernel by softmax over its utility (the OIE analogue of
+    // Optuna's default_weights recency ramp: better objective -> heavier).
+    std::vector<double> gw(good_util.size(), 1.0);
+    if (!good_util.empty()) {
+        const double gmax =
+            *std::max_element(good_util.begin(), good_util.end());
+        for (std::size_t i = 0; i < good_util.size(); ++i)
+            gw[i] = std::exp(good_util[i] - gmax);
+    }
+
+    std::vector<double> candidates(m);
+    std::iota(candidates.begin(), candidates.end(), 0.0);
+    const std::vector<double> log_l = parzenLogPdf(
+        candidates, good, low, high, gw, /*consider_endpoints=*/false);
+    const std::vector<double> log_g = parzenLogPdf(
+        candidates, bad, low, high, /*kernel_weights=*/{},
+        /*consider_endpoints=*/true);
+
+    int best = 0;
+    double best_score = -std::numeric_limits<double>::infinity();
+    for (int x = 0; x < m; ++x) {
+        const double score = log_l[x] - log_g[x];
+        if (score > best_score) {
+            best_score = score;
+            best = x;
+        }
+    }
+    return best;
+}
+
+TpePickResult selectTpeOracleTarget(
+    const std::vector<double>& energies,
+    const std::vector<double>& posterior_energy_variance,
+    const std::vector<double>& force_norm,
+    const std::vector<double>& force_variance, int outer_iter)
+{
+    TpePickResult res;
+    const int n_images = static_cast<int>(energies.size());
+    if (n_images <= 2) return res;  // no interior images
+
+    res.confident =
+        confidenceMet(energies, posterior_energy_variance, outer_iter);
+    res.saddle_exists = saddleExists(energies);
+    res.interior_utility =
+        oieUtility(energies, posterior_energy_variance, force_norm,
+                   force_variance, outer_iter, res.confident);
+
+    if (res.confident && res.saddle_exists) {
+        // exploit: CI candidate must be the true interior max above endpoints
+        const std::vector<double> e_int = interiorOf(energies);
+        int imax = 0;
+        double vmax = -std::numeric_limits<double>::infinity();
+        for (std::size_t i = 0; i < e_int.size(); ++i) {
+            if (e_int[i] > vmax) {
+                vmax = e_int[i];
+                imax = static_cast<int>(i);
+            }
+        }
+        res.image_index = imax + 1;
+        res.from_ci_saddle = true;
+        return res;
+    }
+
+    const int interior_idx = tpePick(res.interior_utility);
+    res.image_index = interior_idx >= 0 ? interior_idx + 1 : -1;
+    res.from_ci_saddle = false;
+    return res;
+}
+
+}  // namespace oie
+}  // namespace neb
+}  // namespace gpr
