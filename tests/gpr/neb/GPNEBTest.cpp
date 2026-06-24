@@ -2174,26 +2174,29 @@ TEST(GPNEBTest, OieRestorePreservesActiveClimbingMarker)
     EXPECT_FALSE(path.image(2).is_climbing);
 }
 
-TEST(GPNEBTest, OieGpInnerToleranceLoosensFarFromConvergence)
+TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.conv_tol = 0.05;
     cfg.inner_conv_tol = 0.05;
     cfg.gp_tol_divisor = 3.0;
 
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
-                         cfg, std::numeric_limits<double>::infinity(),
-                         /*ci_active=*/false),
-                     0.05);
+    const double floor_tol = cfg.conv_tol / cfg.gp_tol_divisor;
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::oieGpInnerTolerance(
+            cfg, std::numeric_limits<double>::infinity(),
+            /*ci_active=*/false),
+        floor_tol);
     EXPECT_NEAR(gpr::neb::detail::oieGpInnerTolerance(
                     cfg, 5.0, /*ci_active=*/false),
                 2.5, 1e-12);
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
-                         cfg, 0.05, /*ci_active=*/false),
-                     0.05);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::oieGpInnerTolerance(cfg, 0.05,
+                                              /*ci_active=*/false),
+        floor_tol);
 }
 
-TEST(GPNEBTest, OieGpInnerToleranceUsesOuterToleranceInClimbPhase)
+TEST(GPNEBTest, OieGpInnerToleranceUsesSurrogateFloorInClimbPhase)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.conv_tol = 0.05;
@@ -2202,7 +2205,7 @@ TEST(GPNEBTest, OieGpInnerToleranceUsesOuterToleranceInClimbPhase)
 
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
                          cfg, 5.0, /*ci_active=*/true),
-                     0.05);
+                     cfg.conv_tol / cfg.gp_tol_divisor);
 }
 
 TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
