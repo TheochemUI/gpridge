@@ -3490,21 +3490,43 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                 }
                 Eigen::VectorXd rejected_certification_positions;
-                // Per-step trust gate via proposalTrustCertified. If
-                // any chain image drifts beyond trust_radius from its
-                // nearest training image under the configured
-                // trust_metric, break the inner loop and route the
-                // oracle to that image's bisected location.
+                // Per-step trust gate via proposalTrustCertified. The certifier
+                // bisects toward the proposal and commits the largest
+                // trust-certified step (or projects the band onto the trust
+                // boundary), so the accepted band ADVANCES by a bounded step
+                // every outer instead of reverting to the outer-start
+                // geometry.
+                //
+                // The cumulative-drift signal (drift_break) is the same
+                // trust-envelope guard at whole-band granularity; letting it
+                // hard-break before the per-step certifier ran stalled the
+                // outer loop: a collapsed band that must travel more than
+                // trust_radius to relax reverted to its start every outer,
+                // re-drifted identically, and exhausted the iteration budget
+                // (08/20 ran the full 100 outers with exit=drift each time and
+                // never converged). The per-step certifier already keeps the
+                // band inside trust by construction, so drift_break routes the
+                // acquisition oracle to the high-drift image without
+                // suppressing the bounded advance.
                 const bool certified =
-                    !drift_break &&
-                    (config.eon_inner_mode ||
-                     detail::acceptTrustCertifiedProposal(
-                         band_objective, accepted_positions,
-                         proposalTrustCertified,
-                         /*max_bisections=*/12,
-                         &rejected_certification_positions,
-                         projectProposalToOuterTrust));
-                if (!certified) {
+                    config.eon_inner_mode ||
+                    detail::acceptTrustCertifiedProposal(
+                        band_objective, accepted_positions,
+                        proposalTrustCertified,
+                        /*max_bisections=*/12,
+                        &rejected_certification_positions,
+                        projectProposalToOuterTrust);
+                // Keep a bounded certified advance on a drift break so the next
+                // outer starts from a band that has moved toward relaxation;
+                // the advance is trust-certified by construction and cannot run
+                // away. Reverting it is what stalled 08/20.
+                const bool keep_certified_drift_advance =
+                    certified && drift_break && !config.eon_inner_mode;
+                Eigen::VectorXd certified_drift_positions;
+                if (keep_certified_drift_advance) {
+                    certified_drift_positions = band_objective.positions();
+                }
+                if (!certified || drift_break) {
                     // drift_break: oracle the high-drift chain image
                     // directly (the bisected certifier output is only
                     // relevant when the per-step certifier rejected).
@@ -3594,7 +3616,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             acquisition_positions, band_objective.imageDof(),
                             proposal_acquisition_score, proposal_eligible,
                             training_obs, acquisition_var_idx);
-                    band_objective.setPositions(accepted_positions);
+                    // Keep the bounded certified advance on a drift break;
+                    // otherwise revert to the outer-start accepted band (the
+                    // non-advancing trust-cert rejection path).
+                    band_objective.setPositions(
+                        keep_certified_drift_advance
+                            ? certified_drift_positions
+                            : accepted_positions);
                     (void)band_objective.refresh(false);
                     band_optimizer.reset();
                     inner_exit = drift_break ? "drift" : "trust_cert";
@@ -3841,6 +3869,46 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     uncertainty_threshold);
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
+
+            // TPE CI activation by the saddle-exists predicate (design doc
+            // oie_tpe_acquisition.org "strict-interior-max-above-endpoints CI
+            // constraint"). The cascade's band-force activation gate
+            // (ciActivationForceGateReady: band_force < max(ci_activation_tol,
+            // ci_activation_factor*f0)) never fires for a LATE transition state
+            // whose saddle-image NEB force stays several eV/A (e.g. Baker 20,
+            // interior max at the product-adjacent image): ci_active stays 0,
+            // the dimer never engages, and the band grinds to the iteration
+            // cap. Under acquisition=tpe the CI is activated whenever an
+            // interior image is a true energy maximum strictly above BOTH
+            // endpoints (no single-hump assumption), independent of band force,
+            // so the dimer refines that saddle. The predicate is data-derived
+            // (a pure energy comparison); no threshold.
+            if (config.acquisition == AcquisitionType::TPE && !ci_active &&
+                config.climbing_image) {
+                const int n_im_sad = path.numImages();
+                std::vector<double> sad_energies(n_im_sad, 0.0);
+                for (int i = 0; i < n_im_sad; ++i)
+                    sad_energies[i] = path.image(i).energy;
+                // saddle_exists := interior max strictly above BOTH endpoints.
+                // Activation is independent of band force and of the global
+                // confidence gate (a late TS never satisfies the band-force
+                // gate, and the band need not be globally confident for the
+                // dimer to begin refining the indicated saddle).
+                if (oie::saddleExists(sad_energies)) {
+                    int sad_idx = -1;
+                    double sad_e = -std::numeric_limits<double>::infinity();
+                    for (int i = 1; i < n_im_sad - 1; ++i) {
+                        if (sad_energies[i] > sad_e) {
+                            sad_e = sad_energies[i];
+                            sad_idx = i;
+                        }
+                    }
+                    if (sad_idx > 0 && sad_idx < n_im_sad - 1) {
+                        ci_active = true;
+                        ci_idx = sad_idx;
+                    }
+                }
+            }
 
             // Acquisition. worst_idx is chosen from the frozen sweep,
             // trust-certified rejected proposal, or Phase-1 acquisition
