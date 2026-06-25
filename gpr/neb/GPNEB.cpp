@@ -2988,10 +2988,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // next outer's starting geometry, where it would compound. The
             // L-BFGS history is reset below regardless, so curvature pairs
             // never carry across the restart.
+            // Revert to the greedy lowest-CI-force anchor ONLY when the band
+            // actually left the trust region (force exploded past the existing
+            // divergence factor) -- the case the anchor exists to catch (the
+            // 552 eV 18-image blowup above). Inside trust the trust-certified
+            // advance (latest_climb_positions) is bounded by construction and
+            // cannot blow up, so carry it forward and let the CI walk to the
+            // saddle non-monotonically instead of pinning the band one trust
+            // radius from the anchor every outer (stranded 01/08/23/24 at a
+            // correct saddle the band could never reach).
+            const bool climb_band_diverged =
+                detail::shouldUseBestPathRestart(
+                    best_climb_oracle_force, last_outer_oracle_force,
+                    config.best_path_restart_factor);
             const bool use_best_climb_restart =
                 detail::shouldUseOieBestClimbRestart(
                     ci_active, have_best_climb_positions,
-                    best_climb_oracle_force);
+                    best_climb_oracle_force) &&
+                (climb_band_diverged || !have_latest_climb_positions);
             const bool use_best_restart =
                 !use_best_climb_restart &&
                 detail::shouldUseBestPathRestart(
