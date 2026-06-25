@@ -25,7 +25,7 @@ protected:
 
     gpr::BayesianModelAveraging::KernelBuilder makeBuilder()
     {
-        return [&](double ls, double noise)
+        return [&](double ls, double /*noise*/)
             -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
             int n = 3;
             gpr::EigenMatrix K(n, n);

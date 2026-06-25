@@ -78,7 +78,7 @@ protected:
     // Kernel builder for BMA (returns tuple)
     gpr::BayesianModelAveraging::KernelBuilder makeBMAKernelBuilder()
     {
-        return [this](double ls, double noise)
+        return [this](double ls, double /*noise*/)
             -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
             const int n = static_cast<int>(y.size());
             gpr::EigenMatrix K(n, n);

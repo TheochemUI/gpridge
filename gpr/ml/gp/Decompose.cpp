@@ -754,10 +754,10 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
                 tile_cov.noalias() += tile_temp;
             }
 
-            for (Index_t local_j = 0; local_j < tile_size; ++local_j) {
-                const int global_j = col_start + static_cast<int>(local_j);
-                for (Index_t local_i = 0; local_i < tile_size; ++local_i) {
-                    const int global_i = row_start + static_cast<int>(local_i);
+            for (int local_j = 0; local_j < tile_size; ++local_j) {
+                const int global_j = col_start + local_j;
+                for (int local_i = 0; local_i < tile_size; ++local_i) {
+                    const int global_i = row_start + local_i;
                     if (!st.owns_global_entry(global_i, global_j)) continue;
                     const int dist_i = st.local_index_for_global(
                         global_i, st.block_size(), st.myrow(), st.nprow());
