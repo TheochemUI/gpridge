@@ -1765,6 +1765,43 @@ TEST_F(GaussianProcessRegressionTest,
               1.0e-6 * gradient_scale);
 }
 
+#ifdef GPR_LINALG_SCALAPACK
+TEST_F(GaussianProcessRegressionTest,
+       HssvdObjectiveContractionsKeepReplicatedDenseCholesky)
+{
+    auto &st = gpr::linalg::DistributedState::instance();
+    st.configure(0, 0);
+
+    const TrainingGeometryInputs inputs =
+        configureTrainingGeometryModel(*this, conf_info);
+
+    gpr::TrainingKernelGeometry geom;
+    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
+                                                   geom));
+
+    double hssvd_energy = 0.0;
+    Eigen::VectorXd hssvd_gradient;
+    gpr::EnergyAndGradient hssvd(hssvd_energy, hssvd_gradient);
+    this->setHssvdBackend(true);
+    this->setHssvdObjectiveContractions(true);
+    this->setHssvdDualLapackRrr(true);
+    this->evaluateEnergyAndGradientFromGeometry(inputs.w, geom, this->x1,
+                                                this->x1_ind, inputs.y, hssvd);
+
+    ASSERT_TRUE(std::isfinite(hssvd.energy));
+    ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
+    EXPECT_EQ(this->getL().rows(), inputs.y.size());
+    EXPECT_EQ(this->getL().cols(), inputs.y.size());
+
+    Eigen::VectorXd gradient_after;
+    ASSERT_TRUE(this->evaluateGradientAfterEnergyFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y, gradient_after));
+    ASSERT_EQ(gradient_after.rows(), hssvd.gradient.rows());
+    EXPECT_NEAR(0.0, (gradient_after - hssvd.gradient).cwiseAbs().maxCoeff(),
+                1.0e-9);
+}
+#endif
+
 TEST_F(GaussianProcessRegressionTest,
        DirectEnergyUsesHssvdObjectiveContractions)
 {
