@@ -75,31 +75,6 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     constexpr double student_t_nu = 4.0;
     constexpr double student_t_sigma_sq = 1.0;
     constexpr double student_t_norm = 0.5 * (student_t_nu + 1.0);
-    // Gradient signal-variance ceiling (length-scale collapse guard). A
-    // derivative GP's gradient signal variance is magnSigma2/ls_k^2; when a
-    // length scale collapses (silylene ls->3e-3) it blows up to ~magnSigma2/ls^2
-    // (force ~1774) and the band drifts. The free NLML overfits near-duplicate
-    // band rows into that collapse. Penalize ONLY the over-prediction direction
-    // -- magnSigma2/ls_k^2 ABOVE the data's own force variance var(G) -- as a
-    // one-sided hinge, so a calibrated or under-smoothed system (14) is never
-    // perturbed (that two-sidedness is why the PC/LS priors traded). Data-
-    // derived target; no magic number. (scripts/ls_collapse_analysis.py)
-    bool cons_on = std::getenv("GPR_CONSISTENCY") != nullptr && x.cols() > 0 &&
-                   y.size() > 0;
-    double cons_log_varG = 0.0;
-    Eigen::Index cons_n_e = 0;
-    if (cons_on) {
-        cons_n_e = y.size() / x.cols();
-        if (cons_n_e > 0 && cons_n_e < y.size() &&
-            cons_n_e * x.cols() == y.size()) {
-            const auto yg = y.tail(y.size() - cons_n_e);
-            const double mg = yg.mean();
-            const double vg = (yg.array() - mg).square().mean();
-            cons_log_varG = std::log(std::max(vg, 1e-12));
-        } else {
-            cons_on = false;
-        }
-    }
     if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
     if (settings.common.report_level >= 1 && use_magn_ceiling)
@@ -154,29 +129,6 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                 gradient(i) += bayes_prior_weight *
                                ((2.0 * student_t_norm) * ell_sq / denom_ls -
                                 1.0);
-            }
-        }
-
-        if (cons_on) {
-            // One-sided hinge: penalize log(magnSigma2/ls_k^2) - log var(G)
-            // only when positive (the GP over-predicts the force variance =
-            // length-scale collapse). Precision ~ n_G/2 so it competes with the
-            // NLML data term that drives the collapse.
-            const Eigen::Index npt =
-                std::max<Eigen::Index>(1, w_current.size() - 1);
-            const double wG =
-                0.5 *
-                static_cast<double>(
-                    std::max<Eigen::Index>(1, y.size() - cons_n_e)) /
-                static_cast<double>(npt);
-            for (Eigen::Index i = 1; i < w_current.size(); ++i) {
-                const double r =
-                    w_current(0) - 2.0 * w_current(i) - cons_log_varG;
-                if (r > 0.0) {
-                    energy += wG * 0.5 * r * r;
-                    gradient(0) += wG * r;
-                    gradient(i) += wG * (-2.0) * r;
-                }
             }
         }
 
