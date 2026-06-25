@@ -20,9 +20,9 @@ NoiseGridSearch::NoiseGridSearch(int n_grid, int n_refine,
 namespace {
 
 struct GridResult {
-    double best_log_noise;
-    double best_value;
-    int best_idx;
+    double best_log_noise = 0.0;
+    double best_value = std::numeric_limits<double>::infinity();
+    int best_idx = 0;
 };
 
 template <typename Fn>

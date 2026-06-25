@@ -44,8 +44,14 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
                 score = variances[i];
                 break;
 
+            case AcquisitionType::PriorityCascade:
+            case AcquisitionType::TPE:
             case AcquisitionType::IMSPE:
             case AcquisitionType::ExpectedImprovement:
+                // PriorityCascade and TPE are chain-level selectors whose
+                // full logic lives in GPNEB.cpp; reached through this
+                // per-image helper they fall back to variance-greedy
+                // scoring, identical to the marginal IMSPE/EI ranking.
                 // This helper only receives marginal variances. Under the
                 // diagonal posterior model, IMSPE gain is v^2/(v+s_n^2)
                 // and neutral-mean EI is sigma/sqrt(2*pi), so both rank
