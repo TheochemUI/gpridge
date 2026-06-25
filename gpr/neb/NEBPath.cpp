@@ -370,9 +370,14 @@ void NEBPath::initializeSIDPPGeodesic(
 {
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
+    // Same decoupled unit IDPP spring as initializeSIDPP: the geodesic
+    // inverse-distance relaxation runs on the normalized pair-distance
+    // surface, so feeding the physical NEB k_max (up to ~9.72) over-stiffens
+    // it and distorts the path into a higher-saddle basin.
+    constexpr double kIdppSpring = 1.0;
     auto new_positions = geodesicSidppInterpolation(
         images_[0].positions, images_.back().positions,
-        n_int, n_atoms, moving_atoms, spring_constant_, alpha);
+        n_int, n_atoms, moving_atoms, kIdppSpring, alpha);
     for (int i = 0; i < n_int; ++i) {
         images_[i + 1].positions = new_positions[i];
     }
