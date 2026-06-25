@@ -191,7 +191,7 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                 "idpp": bool(variant.get("idpp", spec.get("idpp", True))),
                 "sidpp": bool(variant.get("sidpp", spec.get("sidpp", True))),
                 "sidpp_geodesic": bool(
-                    variant.get("sidpp_geodesic", spec.get("sidpp_geodesic", False))
+                    variant.get("sidpp_geodesic", spec.get("sidpp_geodesic", True))
                 ),
                 "geometric_spring": bool(
                     variant.get(
