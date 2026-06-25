@@ -538,9 +538,12 @@ void GaussianProcessRegression::setHyperparameters(
             Eigen::VectorXd sumsq = Eigen::VectorXd::Zero(conf_info.n_pt);
             Eigen::VectorXi cnt = Eigen::VectorXi::Zero(conf_info.n_pt);
             Eigen::VectorXd phi;
+            std::vector<Eigen::VectorXd> phi_rows;
+            phi_rows.reserve(static_cast<size_t>(all_obs.R.rows()));
             for (Eigen::Index r = 0; r < all_obs.R.rows(); ++r) {
                 Coord xr = all_obs.R.row(r);
                 InverseDistanceDescriptor::compute(xr, conf_info, phi);
+                phi_rows.push_back(phi);
                 for (int f = 0; f < d_feat && f < phi.size(); ++f) {
                     const int k = fpt[f];
                     if (k < 0 || k >= static_cast<int>(conf_info.n_pt))
@@ -551,24 +554,41 @@ void GaussianProcessRegression::setHyperparameters(
                 }
             }
             have_descriptor_scale = true;
-            double cv2_sum = 0.0;
-            int cv2_cnt = 0;
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
                 double s = 0.0;
                 if (cnt(k) > 1) {
                     const double mk = sum(k) / cnt(k);
                     const double vk = sumsq(k) / cnt(k) - mk * mk;
                     s = vk > 0.0 ? std::sqrt(vk) : 0.0;
-                    if (std::isfinite(mk) && std::abs(mk) > 0.0 && s > 0.0) {
-                        const double cv = s / std::abs(mk);
-                        cv2_sum += cv * cv;
-                        ++cv2_cnt;
-                    }
                 }
                 ls_k(k) = s;
                 if (!(std::isfinite(s) && s > 0.0)) have_descriptor_scale = false;
             }
-            if (cv2_cnt > 0) ls_prior_s2_log = cv2_sum / cv2_cnt;
+            // Prior width = var(log pairwise descriptor distance): the actual
+            // spread of length scales present in the band, NOT the per-pairtype
+            // descriptor-value CV^2. CV^2 collapses for a rigid simple system
+            // (01 HCN) -> pins l -> flat posterior variance -> the acquisition
+            // admits near-duplicates to the wall cap. Pairwise distances stay
+            // informative even when each descriptor value barely varies. Data-
+            // derived, no magic number.
+            double dlog_sum = 0.0, dlog_sq = 0.0;
+            long npair = 0;
+            for (size_t a = 0; a < phi_rows.size(); ++a)
+                for (size_t b = a + 1; b < phi_rows.size(); ++b) {
+                    const double d = (phi_rows[a] - phi_rows[b]).norm();
+                    if (d > 0.0 && std::isfinite(d)) {
+                        const double ld = std::log(d);
+                        dlog_sum += ld;
+                        dlog_sq += ld * ld;
+                        ++npair;
+                    }
+                }
+            if (npair > 1) {
+                const double m = dlog_sum / static_cast<double>(npair);
+                const double v =
+                    dlog_sq / static_cast<double>(npair) - m * m;
+                if (std::isfinite(v) && v > 0.0) ls_prior_s2_log = v;
+            }
         }
 
         if (have_descriptor_scale) {
