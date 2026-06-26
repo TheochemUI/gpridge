@@ -51,6 +51,16 @@ enum class AcquisitionType {
                          // information-gain utility; explore/exploit from
                          // the GP-UCB beta_t schedule (no kappa, no magic
                          // thresholds).
+    PSBAX,               // Posterior-Sampling Bayesian Algorithm Execution
+                         // (Cheng et al. NeurIPS 2024, arXiv:2410.20596;
+                         // InfoBAX, Neiswanger et al. ICML 2021,
+                         // arXiv:2104.09460). Samples the chain posterior
+                         // covariance, runs the highest-interior-image saddle
+                         // algorithm on each draw, and queries the image of
+                         // maximal saddle-position disagreement (p_i*sigma_i).
+                         // Non-degenerate even when MAP per-image variance is
+                         // flat. Chain-level selector; logic in
+                         // gpr/neb/oie/AcquisitionPolicy.cpp.
 };
 
 /**
