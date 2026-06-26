@@ -1165,8 +1165,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else {
         updateThresholdBackoff(threshold_pre_force);
+        // Snapshot PRE-burst training size: rejected bursts may still stage
+        // dimer rows; the information gate must wait for OIE (or a later
+        // successful lease) to grow the set beyond that baseline, not for
+        // the failed lease's own staged rows.
         noteMmfRejectTrainingSnapshot(
-            static_cast<std::size_t>(session.training_obs.R.rows()));
+            static_cast<std::size_t>(observation_count_before));
     }
 
     // ---- Final convergence + reset-optimizer decision ----
