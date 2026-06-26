@@ -133,7 +133,10 @@ struct GPNEBConfig {
     // auto-softens dense chains. Lets the GP-NEB use significantly
     // more images without the small-spacing + stiff-k explosion.
     bool use_geometric_spring = false;
-    AcquisitionType acquisition = AcquisitionType::IMSPE;
+    // Default TPE: scores accuracy deficit (force residual + force UQ) with
+    // saddle energy, not IMSPE energy-variance reduction alone (see
+    // oie::oieUtility). IMSPE remains available via --acquisition imspe.
+    AcquisitionType acquisition = AcquisitionType::TPE;
     // Three-phase dispatch (Phase 1: IMSPE pick; Phase 2: CI image;
     // Phase 3: dimer via outer_iter_hook). When false, falls through
     // to the legacy cascade (variance / force-targeted / rejected-
