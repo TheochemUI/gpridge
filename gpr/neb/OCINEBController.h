@@ -111,24 +111,12 @@ struct MmfRecoveryCandidate {
                                                  double force_tolerance,
                                                  double baseline_threshold);
 
-/// After this many consecutive restore/reject MMF bursts, suppress further
-/// non-trap triggers so GP-OIE can acquire data (Baker 05/16 reject loops).
-[[nodiscard]] inline int mmfMaxConsecutiveRejectsBeforeSuppress()
-{
-    return 2;
-}
-
-/// True when the controller should refuse another MMF burst because the last
-/// ~consecutive_rejects~ attempts restored the CI without force progress.
-[[nodiscard]] bool shouldSuppressMmfAfterConsecutiveRejects(
-    int consecutive_rejects,
-    int max_consecutive = mmfMaxConsecutiveRejectsBeforeSuppress());
-
-/// Geometric backoff raised by consecutive rejects (sqrt then * 2^{streak-1}),
-/// still capped by ~baseline_threshold~ when finite and positive.
-[[nodiscard]] double rejectedMmfBackoffThresholdStreak(
-    double current_force, double force_tolerance, double baseline_threshold,
-    int consecutive_rejects);
+/// After a restore/reject MMF burst at force F_reject, suppress another
+/// non-trap MMF until the CI NEB force strictly improves (F < F_reject) or
+/// the GP posterior is updated (new oracle rows). No strike counters.
+[[nodiscard]] bool shouldSuppressMmfUntilForceImproves(
+    double conv_force, double force_at_last_reject, bool mmf_backoff_active,
+    bool posterior_updated_since_reject);
 
 [[nodiscard]] double mmfThresholdForce(double neb_force, double raw_force);
 
@@ -145,7 +133,8 @@ struct MmfRecoveryCandidate {
                                     bool trap_detected,
                                     bool trap_backoff_active,
                                     bool trap_surface_updated = false,
-                                    int consecutive_rejects = 0);
+                                    double force_at_last_reject =
+                                        std::numeric_limits<double>::quiet_NaN());
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -383,9 +372,10 @@ private:
     bool mmf_attempted_ = false;
     bool trap_backoff_active_ = false;
     bool trap_surface_updated_ = false;
-    /// Count of consecutive MMF bursts that restored the CI without NEB-force
-    /// improvement (recovery rejected / Helped rejected / positive curvature).
-    int mmf_consecutive_rejects_ = 0;
+    /// CI NEB/raw force at the last restore/reject MMF; NaN if none. Next
+    /// non-trap MMF waits for strictly lower force or a posterior update.
+    double force_at_last_mmf_reject_ =
+        std::numeric_limits<double>::quiet_NaN();
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI
