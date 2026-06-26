@@ -3349,7 +3349,7 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-TEST(OCINEBControllerTest, RejectSuppressesUntilTrainingGrowsPastSnapshot)
+TEST(OCINEBControllerTest, RejectSuppressesUntilTwoTrainingGrowthSteps)
 {
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::advanceMmfInformationGateOnTrainingGrowth;
@@ -3358,14 +3358,21 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilTrainingGrowsPastSnapshot)
 
     constexpr std::size_t kSnap = 40;
     EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
-        MmfInformationGate::AwaitingTrainingGrowth));
+        MmfInformationGate::AwaitingFirstTrainingGrowth));
+    EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
+        MmfInformationGate::AwaitingSecondTrainingGrowth));
     EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(MmfInformationGate::Open));
 
+    bool refresh = false;
     EXPECT_EQ(advanceMmfInformationGateOnTrainingGrowth(
-                  MmfInformationGate::AwaitingTrainingGrowth, kSnap, kSnap),
-              MmfInformationGate::AwaitingTrainingGrowth);
+                  MmfInformationGate::AwaitingFirstTrainingGrowth, kSnap + 1,
+                  kSnap, &refresh),
+              MmfInformationGate::AwaitingSecondTrainingGrowth);
+    EXPECT_TRUE(refresh);
+    refresh = false;
     EXPECT_EQ(advanceMmfInformationGateOnTrainingGrowth(
-                  MmfInformationGate::AwaitingTrainingGrowth, kSnap + 1, kSnap),
+                  MmfInformationGate::AwaitingSecondTrainingGrowth, kSnap + 2,
+                  kSnap + 1, &refresh),
               MmfInformationGate::Open);
 
     gpr::neb::OCINEBConfig cfg;
@@ -3375,15 +3382,13 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilTrainingGrowsPastSnapshot)
 
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, F, true, 1, 16, true, 0.0, false, true, false,
-        MmfInformationGate::AwaitingTrainingGrowth));
+        MmfInformationGate::AwaitingFirstTrainingGrowth));
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F, true, 1, 16, true, 0.0, false, true, false,
         MmfInformationGate::Open));
-
-    // Trap + surface update: fire even while gate awaits training.
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F, true, 1, 16, false, 0.0, true, true, true,
-        MmfInformationGate::AwaitingTrainingGrowth));
+        MmfInformationGate::AwaitingFirstTrainingGrowth));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)

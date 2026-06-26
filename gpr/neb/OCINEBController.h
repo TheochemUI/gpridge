@@ -113,21 +113,21 @@ struct MmfRecoveryCandidate {
                                                  double force_tolerance,
                                                  double baseline_threshold);
 
-/// Information gate after a restore/reject MMF lease (BAX / Koistinen): do not
-/// re-run the dimer until OIE has grown the training set past the pre-burst
-/// snapshot (failed leases may stage rows; snapshot is pre-burst so those do
-/// not count as new information).
+/// Information gate after restore/reject (BAX / Koistinen). Pre-burst ntrain
+/// snapshot; failed lease staged rows do not count. Two OIE growth steps
+/// before re-lease cuts MMF reject tax (15_hocl) while force-improving
+/// recovery keeps 16 progressing.
 enum class MmfInformationGate : std::uint8_t {
-    Open = 0,                     ///< may fire on Bayes CI certificate
-    AwaitingTrainingGrowth = 1,   ///< rejected; need ntrain > pre-burst snapshot
+    Open = 0,
+    AwaitingFirstTrainingGrowth = 1,
+    AwaitingSecondTrainingGrowth = 2,
 };
 
-/// After OIE grows training past the reject snapshot, return Open.
+/// Advance on training growth; refresh_snapshot set when moving First->Second.
 [[nodiscard]] MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     MmfInformationGate gate, std::size_t ntrain_now,
-    std::size_t ntrain_at_last_reject);
+    std::size_t ntrain_at_last_reject, bool* refresh_snapshot);
 
-/// True when non-trap MMF must wait for more training information.
 [[nodiscard]] bool shouldSuppressMmfUntilTrainingGrows(
     MmfInformationGate gate);
 
