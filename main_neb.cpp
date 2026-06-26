@@ -1136,15 +1136,25 @@ void writeTraceCon(const char* path, const gpr::neb::GPNEBResult& result,
 
 int main(int argc, char** argv)
 {
-    // BLAS threading default: this binary parallelizes across MPI
-    // ranks, and the GP host code issues large numbers of small dense
-    // operations whose multithreaded dispatch costs more than the
-    // arithmetic (thread fan-out + spin barriers dominated profiles
-    // ~25x over the same run with one BLAS thread, and threaded
-    // reductions make results depend on the thread count). Default the
-    // canonical BLAS knobs to one thread per rank; an explicit value in
-    // the environment wins.
+    // Parallelism policy (Baker 16 layer isolation, 2026-06-26):
+    //
+    //   * OMP on OUR disjoint-write loops (Distance rows, Sexpat blocks) is
+    //     deterministic: each thread owns distinct outputs; OMP count did NOT
+    //     flip the 0.99 vs 0.17 basin (A=OMP4/BLAS1 wrong, B=OMP1/BLAS4 good
+    //     -- BLAS alone decided). Keep OMP_NUM_THREADS as a performance knob.
+    //   * OpenBLAS/MKL GEMM association trees ARE parameterized by the BLAS
+    //     thread count (chunk partition = f(T)); that is a structural input,
+    //     not a race. We do NOT solve that by nuking all parallelism.
+    //   * Default BLAS to 1 thread so the host GP path uses the serial
+    //     left-fold association (reproducible, matches MPI-across-ranks
+    //     scaling). An explicit OPENBLAS_NUM_THREADS / MKL_NUM_THREADS in
+    //     the environment still wins for throughput experiments. Correctness
+    //     under T>1 is the algorithm's job (conditioning, geodesic SIDPP,
+    //     trust region) -- see scripts/derive_blas_thread_reduction_tree.py
+    //     and the partition-invariant binned-sum identity there. MPI supplies
+    //     the real multi-core scaling across ranks / images / systems.
     setenv("OPENBLAS_NUM_THREADS", "1", /*overwrite=*/0);
+    setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
 
 #ifdef GPR_LINALG_SCALAPACK
