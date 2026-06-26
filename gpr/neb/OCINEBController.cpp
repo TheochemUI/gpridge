@@ -90,6 +90,23 @@ double successThresholdAfterMmf(double handoff_force, double mmf_force,
 double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
                                    double baseline_threshold)
 {
+    return rejectedMmfBackoffThresholdStreak(current_force, force_tolerance,
+                                             baseline_threshold,
+                                             /*consecutive_rejects=*/1);
+}
+
+bool shouldSuppressMmfAfterConsecutiveRejects(int consecutive_rejects,
+                                              int max_consecutive)
+{
+    if (max_consecutive <= 0) return false;
+    return consecutive_rejects >= max_consecutive;
+}
+
+double rejectedMmfBackoffThresholdStreak(double current_force,
+                                         double force_tolerance,
+                                         double baseline_threshold,
+                                         int consecutive_rejects)
+{
     if (!std::isfinite(current_force) || current_force <= 0.0)
         return baseline_threshold;
     if (!std::isfinite(force_tolerance) || force_tolerance <= 0.0 ||
@@ -97,6 +114,13 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
         return baseline_threshold;
 
     double threshold = std::sqrt(current_force * force_tolerance);
+    // Each additional consecutive reject doubles the geometric threshold so
+    // the handover bar rises fast and GP-OIE can spend oracles on the band
+    // instead of another doomed dimer (PROBE5 05/16: 4–6 rejects / 120s TO).
+    const int streak = std::max(1, consecutive_rejects);
+    if (streak > 1) {
+        threshold *= std::ldexp(1.0, streak - 1);  // * 2^{streak-1}
+    }
     if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
         threshold = std::min(threshold, baseline_threshold);
     return threshold;
@@ -175,7 +199,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
-                      bool trap_surface_updated)
+                      bool trap_surface_updated, int consecutive_rejects)
 {
     (void)current_threshold;
     if (!cfg.use_mmf || !ci_active) return false;
@@ -185,8 +209,12 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     // A posterior-updated trap fires regardless of surrogate confidence:
     // the inner relaxation has stalled at a GP fixed point whose true force
     // is still above tolerance, so the surrogate cannot drive it further.
+    // Trap retries also bypass consecutive-reject suppression (fresh local GP).
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
+    }
+    if (shouldSuppressMmfAfterConsecutiveRejects(consecutive_rejects)) {
+        return false;
     }
     const double handover_force_surplus = convForce - cfg.force_tolerance;
     if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
@@ -479,7 +507,8 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
-        trap_backoff_active_, trap_surface_updated_);
+        trap_backoff_active_, trap_surface_updated_,
+        mmf_consecutive_rejects_);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -532,13 +561,16 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
     trap_backoff_active_ = false;
     trap_surface_updated_ = false;
+    mmf_consecutive_rejects_ = 0;
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
 {
+    ++mmf_consecutive_rejects_;
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
-    current_threshold_ = detail::rejectedMmfBackoffThreshold(
-        convForce, cfg_.force_tolerance, max_threshold);
+    current_threshold_ = detail::rejectedMmfBackoffThresholdStreak(
+        convForce, cfg_.force_tolerance, max_threshold,
+        mmf_consecutive_rejects_);
     trap_backoff_active_ = true;
 }
 
