@@ -3345,49 +3345,59 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-TEST(OCINEBControllerTest, ConsecutiveRejectSuppressesNonTrapMmf)
+TEST(OCINEBControllerTest, RejectSuppressesUntilForceImprovesOrPosteriorUpdates)
 {
-    using gpr::neb::detail::mmfMaxConsecutiveRejectsBeforeSuppress;
-    using gpr::neb::detail::rejectedMmfBackoffThresholdStreak;
-    using gpr::neb::detail::shouldSuppressMmfAfterConsecutiveRejects;
+    using gpr::neb::detail::shouldSuppressMmfUntilForceImproves;
     using gpr::neb::detail::shouldTriggerMmf;
 
-    EXPECT_FALSE(shouldSuppressMmfAfterConsecutiveRejects(0));
-    EXPECT_FALSE(shouldSuppressMmfAfterConsecutiveRejects(1));
-    EXPECT_TRUE(shouldSuppressMmfAfterConsecutiveRejects(
-        mmfMaxConsecutiveRejectsBeforeSuppress()));
-    EXPECT_TRUE(shouldSuppressMmfAfterConsecutiveRejects(3));
-
-    // Streak multiplies geometric backoff (still capped by baseline).
-    const double base = rejectedMmfBackoffThresholdStreak(
-        /*current_force=*/4.0, /*force_tolerance=*/0.05,
-        /*baseline_threshold=*/10.0, /*consecutive_rejects=*/1);
-    const double streak2 = rejectedMmfBackoffThresholdStreak(
-        4.0, 0.05, 10.0, /*consecutive_rejects=*/2);
-    EXPECT_DOUBLE_EQ(base, std::sqrt(4.0 * 0.05));
-    EXPECT_DOUBLE_EQ(streak2, 2.0 * base);
+    const double F_reject = 0.105088;
+    // Same force after restore: suppress (no progress, no new GP data).
+    EXPECT_TRUE(shouldSuppressMmfUntilForceImproves(
+        F_reject, F_reject, /*mmf_backoff_active=*/true,
+        /*posterior_updated_since_reject=*/false));
+    // Strictly better CI force: allow retry.
+    EXPECT_FALSE(shouldSuppressMmfUntilForceImproves(
+        0.09, F_reject, /*mmf_backoff_active=*/true,
+        /*posterior_updated_since_reject=*/false));
+    // Posterior updated (new oracle rows): allow retry at same force.
+    EXPECT_FALSE(shouldSuppressMmfUntilForceImproves(
+        F_reject, F_reject, /*mmf_backoff_active=*/true,
+        /*posterior_updated_since_reject=*/true));
+    // No backoff active: never suppress.
+    EXPECT_FALSE(shouldSuppressMmfUntilForceImproves(
+        F_reject, F_reject, /*mmf_backoff_active=*/false,
+        /*posterior_updated_since_reject=*/false));
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
+    const double geom_thresh =
+        std::sqrt(F_reject * cfg.force_tolerance);  // adaptive threshold
 
-    // Confident CI but two prior rejects: suppress non-trap MMF so GP-OIE runs.
+    // Confident but still at reject force with backoff: no MMF (GP-OIE runs).
     EXPECT_FALSE(shouldTriggerMmf(
-        cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
-        /*current_threshold=*/0.0, /*trap_detected=*/false,
-        /*trap_backoff_active=*/true,
-        /*trap_surface_updated=*/false,
-        /*consecutive_rejects=*/mmfMaxConsecutiveRejectsBeforeSuppress()));
+        cfg, F_reject, /*ci_active=*/true, /*climbingImage=*/1,
+        /*numImages=*/16, /*ci_posterior_confident=*/true,
+        /*current_threshold=*/geom_thresh, /*trap_detected=*/false,
+        /*trap_backoff_active=*/true, /*trap_surface_updated=*/false,
+        /*force_at_last_reject=*/F_reject));
 
-    // Trap with surface update still fires (fresh local GP path).
+    // Force improved below reject force, still above tol+surplus and adaptive
+    // threshold: allow (surplus must exceed force_tolerance as handover gate).
     EXPECT_TRUE(shouldTriggerMmf(
-        cfg, /*convForce=*/0.105088, /*ci_active=*/true,
-        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/false,
-        /*current_threshold=*/0.0, /*trap_detected=*/true,
-        /*trap_backoff_active=*/true,
-        /*trap_surface_updated=*/true,
-        /*consecutive_rejects=*/mmfMaxConsecutiveRejectsBeforeSuppress()));
+        cfg, /*convForce=*/0.12, /*ci_active=*/true, /*climbingImage=*/1,
+        /*numImages=*/16, /*ci_posterior_confident=*/true,
+        /*current_threshold=*/geom_thresh, /*trap_detected=*/false,
+        /*trap_backoff_active=*/true, /*trap_surface_updated=*/false,
+        /*force_at_last_reject=*/0.20));
+
+    // Trap + posterior surface update: fire even without force improvement.
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F_reject, /*ci_active=*/true, /*climbingImage=*/1,
+        /*numImages=*/16, /*ci_posterior_confident=*/false,
+        /*current_threshold=*/geom_thresh, /*trap_detected=*/true,
+        /*trap_backoff_active=*/true, /*trap_surface_updated=*/true,
+        /*force_at_last_reject=*/F_reject));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
