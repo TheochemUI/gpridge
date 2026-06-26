@@ -3345,6 +3345,51 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
+TEST(OCINEBControllerTest, ConsecutiveRejectSuppressesNonTrapMmf)
+{
+    using gpr::neb::detail::mmfMaxConsecutiveRejectsBeforeSuppress;
+    using gpr::neb::detail::rejectedMmfBackoffThresholdStreak;
+    using gpr::neb::detail::shouldSuppressMmfAfterConsecutiveRejects;
+    using gpr::neb::detail::shouldTriggerMmf;
+
+    EXPECT_FALSE(shouldSuppressMmfAfterConsecutiveRejects(0));
+    EXPECT_FALSE(shouldSuppressMmfAfterConsecutiveRejects(1));
+    EXPECT_TRUE(shouldSuppressMmfAfterConsecutiveRejects(
+        mmfMaxConsecutiveRejectsBeforeSuppress()));
+    EXPECT_TRUE(shouldSuppressMmfAfterConsecutiveRejects(3));
+
+    // Streak multiplies geometric backoff (still capped by baseline).
+    const double base = rejectedMmfBackoffThresholdStreak(
+        /*current_force=*/4.0, /*force_tolerance=*/0.05,
+        /*baseline_threshold=*/10.0, /*consecutive_rejects=*/1);
+    const double streak2 = rejectedMmfBackoffThresholdStreak(
+        4.0, 0.05, 10.0, /*consecutive_rejects=*/2);
+    EXPECT_DOUBLE_EQ(base, std::sqrt(4.0 * 0.05));
+    EXPECT_DOUBLE_EQ(streak2, 2.0 * base);
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+
+    // Confident CI but two prior rejects: suppress non-trap MMF so GP-OIE runs.
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, /*convForce=*/0.105088, /*ci_active=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/true,
+        /*current_threshold=*/0.0, /*trap_detected=*/false,
+        /*trap_backoff_active=*/true,
+        /*trap_surface_updated=*/false,
+        /*consecutive_rejects=*/mmfMaxConsecutiveRejectsBeforeSuppress()));
+
+    // Trap with surface update still fires (fresh local GP path).
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, /*convForce=*/0.105088, /*ci_active=*/true,
+        /*climbingImage=*/1, /*numImages=*/16, /*ci_posterior_confident=*/false,
+        /*current_threshold=*/0.0, /*trap_detected=*/true,
+        /*trap_backoff_active=*/true,
+        /*trap_surface_updated=*/true,
+        /*consecutive_rejects=*/mmfMaxConsecutiveRejectsBeforeSuppress()));
+}
+
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
 {
     gpr::neb::OCINEBConfig cfg;
