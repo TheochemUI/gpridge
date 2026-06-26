@@ -3966,6 +3966,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 path.image(i).posterior_variance = variance;
             }
             path.setPosteriorVarianceThreshold(uncertainty_threshold);
+            // Anchor the activation/CI-handoff oracle on the CI candidate (the
+            // energy-peak triplet whose peak-1/peak/peak+1 images gate climbing
+            // image activation). The activation triplet must keep oracling this
+            // triplet so the peak variance drops and the peak becomes
+            // posterior-confident; diverting it to the acquisition pick is
+            // self-reinforcing and starves CI activation on the systems that
+            // converge via CI.
             const auto ci_activation_triplet_targets =
                 !ci_active
                     ? detail::selectOieActivationTripletOracleTargets(
@@ -4067,9 +4074,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         tpe_force[i] = std::isfinite(f) ? f : 0.0;
                     }
                 }
+                // Feed the real per-image gradient (force) variance into the
+                // TPE explore arm. NEB convergence is force-driven, so the
+                // gradient-uncertainty trace is the acquisition-relevant
+                // confidence channel; passing it (rather than an empty vector)
+                // lets the explore-only utility rank images by force
+                // uncertainty instead of energy variance alone.
+                std::vector<double> tpe_force_variance(n_im_tpe, 0.0);
+                probeChainGradientVariance(&tpe_force_variance);
                 const oie::TpePickResult tpe = oie::selectTpeOracleTarget(
                     tpe_energies, per_image_var, tpe_force,
-                    /*force_variance=*/{}, outer + 1);
+                    tpe_force_variance, outer + 1);
                 if (tpe.image_index > 0 &&
                     tpe.image_index < n_im_tpe - 1) {
                     local_worst_idx = tpe.image_index;
