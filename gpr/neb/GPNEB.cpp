@@ -3880,8 +3880,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // endpoints (no single-hump assumption), independent of band force,
             // so the dimer refines that saddle. The predicate is data-derived
             // (a pure energy comparison); no threshold.
-            if (config.acquisition == AcquisitionType::TPE && !ci_active &&
-                config.climbing_image) {
+            if ((config.acquisition == AcquisitionType::TPE ||
+                 config.acquisition == AcquisitionType::PSBAX) &&
+                !ci_active && config.climbing_image) {
                 const int n_im_sad = path.numImages();
                 std::vector<double> sad_energies(n_im_sad, 0.0);
                 for (int i = 0; i < n_im_sad; ++i)
@@ -4088,6 +4089,46 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (tpe.image_index > 0 &&
                     tpe.image_index < n_im_tpe - 1) {
                     local_worst_idx = tpe.image_index;
+                }
+            }
+            // PS-BAX acquisition (opt-in). Same priority gating as the TPE arm.
+            // Draw band-energy samples from the existing chain posterior
+            // covariance, run the highest-interior-image saddle algorithm on
+            // each, and query the image of maximal saddle-position disagreement
+            // (Cheng et al. NeurIPS 2024 arXiv:2410.20596; InfoBAX Neiswanger
+            // et al. ICML 2021 arXiv:2104.09460). Non-degenerate even when MAP
+            // per-image variance is flat. Reuses calculateChainPosteriorCovariance
+            // -- no new GP infrastructure.
+            if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
+                !local_oracle_target_from_rejected_arm &&
+                !ci_activation_needs_oracle) {
+                const int n_im_ps = path.numImages();
+                if (n_im_ps > 2) {
+                    EigenMatrix chain_pos(n_im_ps - 2,
+                                          path.image(0).positions.size());
+                    std::vector<double> interior_mean(n_im_ps - 2, 0.0);
+                    for (int i = 1; i < n_im_ps - 1; ++i) {
+                        chain_pos.row(i - 1) =
+                            path.image(i).positions.transpose();
+                        interior_mean[i - 1] = path.image(i).energy;
+                    }
+                    if (session) {
+                        session->ensureSingletonForGlobal();
+                    }
+                    EigenMatrix K_post_ps;
+                    gp.calculateChainPosteriorCovariance(chain_pos, K_post_ps);
+                    const std::uint64_t ps_seed =
+                        (static_cast<std::uint64_t>(outer + 1) << 32) ^
+                        static_cast<std::uint64_t>(n_im_ps);
+                    const oie::PsBaxPickResult ps =
+                        oie::selectPsBaxOracleTarget(interior_mean, K_post_ps,
+                                                     /*num_samples=*/256,
+                                                     ps_seed);
+                    if (ps.image_index >= 0 &&
+                        ps.image_index + 1 > 0 &&
+                        ps.image_index + 1 < n_im_ps - 1) {
+                        local_worst_idx = ps.image_index + 1;
+                    }
                 }
             }
             const bool local_oracle_performed = local_worst_idx >= 0;

@@ -15,10 +15,14 @@
 
 #include "gpr/neb/oie/AcquisitionPolicy.h"
 
+#include <Eigen/Dense>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <numeric>
+#include <random>
+#include <vector>
 
 namespace gpr {
 namespace neb {
@@ -350,6 +354,105 @@ TpePickResult selectTpeOracleTarget(
     const int interior_idx = tpePick(res.interior_utility);
     res.image_index = interior_idx >= 0 ? interior_idx + 1 : -1;
     res.from_ci_saddle = false;
+    return res;
+}
+
+PsBaxPickResult selectPsBaxOracleTarget(
+    const std::vector<double>& interior_energy_mean,
+    const Eigen::MatrixXd& K_post, int num_samples, std::uint64_t seed)
+{
+    PsBaxPickResult res;
+    const int m = static_cast<int>(interior_energy_mean.size());
+    if (m <= 0) return res;  // no interior images
+    res.saddle_prob.assign(static_cast<std::size_t>(m), 0.0);
+    res.score.assign(static_cast<std::size_t>(m), 0.0);
+    if (K_post.rows() != m || K_post.cols() != m) return res;  // shape guard
+    if (m == 1) {
+        res.image_index = 0;
+        res.modal_index = 0;
+        res.saddle_prob[0] = 1.0;
+        res.score[0] = std::sqrt(std::max(0.0, K_post(0, 0)));
+        return res;
+    }
+
+    // Symmetrize (FP guard) and eigendecompose. K_post = K_qq - k_*^T K^{-1}
+    // k_* is PSD in exact arithmetic but only PSD-up-to-roundoff and possibly
+    // singular (rank-deficient when the per-image variance is flat/collapsed).
+    // Cholesky would fail on a zero eigenvalue; the self-adjoint
+    // eigendecomposition is the robust square root: K_post = V diag(lam) V^T,
+    // A = V diag(sqrt(max(lam,0))), so e = mu + A z, z ~ N(0,I) has covariance
+    // A A^T = the clamped K_post.
+    const Eigen::MatrixXd Ksym = 0.5 * (K_post + K_post.transpose());
+    Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd> es(Ksym);
+    Eigen::VectorXd sqrt_lam = es.eigenvalues();
+    for (int i = 0; i < m; ++i)
+        sqrt_lam[i] = std::sqrt(std::max(0.0, sqrt_lam[i]));
+    const Eigen::MatrixXd A = es.eigenvectors() * sqrt_lam.asDiagonal();
+
+    Eigen::VectorXd mu(m);
+    for (int i = 0; i < m; ++i) mu[i] = interior_energy_mean[i];
+
+    // Deterministic RNG seeded from the caller's counter (no time, no
+    // random_device): identical (mean, K_post, seed) -> identical pick.
+    std::mt19937_64 rng(seed);
+    std::normal_distribution<double> gauss(0.0, 1.0);
+
+    const int S = std::max(num_samples, 1);
+    std::vector<long> counts(static_cast<std::size_t>(m), 0);
+    Eigen::VectorXd z(m);
+    for (int s = 0; s < S; ++s) {
+        for (int i = 0; i < m; ++i) z[i] = gauss(rng);
+        const Eigen::VectorXd e = mu + A * z;
+        // Saddle algorithm on this posterior surface sample: the discrete
+        // saddle is the highest-energy interior image (the climbing-image
+        // candidate). The per-image acquisition needs only the index.
+        int amax = 0;
+        double vmax = e[0];
+        for (int i = 1; i < m; ++i)
+            if (e[i] > vmax) {
+                vmax = e[i];
+                amax = i;
+            }
+        counts[static_cast<std::size_t>(amax)] += 1;
+    }
+
+    // Empirical saddle-location distribution p_i and modal (consensus) saddle.
+    int modal = 0;
+    long modal_count = -1;
+    for (int i = 0; i < m; ++i) {
+        res.saddle_prob[static_cast<std::size_t>(i)] =
+            static_cast<double>(counts[static_cast<std::size_t>(i)]) /
+            static_cast<double>(S);
+        if (counts[static_cast<std::size_t>(i)] > modal_count) {
+            modal_count = counts[static_cast<std::size_t>(i)];
+            modal = i;
+        }
+    }
+    res.modal_index = modal;
+
+    // PS-BAX disagreement score: the InfoBAX expected-information-gain
+    // decomposition (Neiswanger 2021) specialized to the executed saddle
+    // algorithm, score_i = p_i * sigma_i, sigma_i = sqrt(K_post(i,i)). Oracle
+    // where the executions disagree (p_i in (0,1)) AND the surface is
+    // resolvably uncertain (sigma_i large). Non-degenerate when per-image MAP
+    // variance is flat: then score_i is proportional to p_i and the modal
+    // saddle is picked, never an all-ties stall.
+    int best = -1;
+    double best_score = -1.0;
+    for (int i = 0; i < m; ++i) {
+        const double sig = std::sqrt(std::max(0.0, K_post(i, i)));
+        const double sc = res.saddle_prob[static_cast<std::size_t>(i)] * sig;
+        res.score[static_cast<std::size_t>(i)] = sc;
+        if (sc > best_score) {
+            best_score = sc;
+            best = i;
+        }
+    }
+    // Confident-delta fallback: a delta saddle-location distribution with flat
+    // variance makes every score 0; query the consensus (modal) saddle so the
+    // acquisition still advances rather than returning -1.
+    if (!(best_score > 0.0)) best = res.modal_index;
+    res.image_index = best;
     return res;
 }
 
