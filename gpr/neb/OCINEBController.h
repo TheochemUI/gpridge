@@ -111,12 +111,12 @@ struct MmfRecoveryCandidate {
                                                  double force_tolerance,
                                                  double baseline_threshold);
 
-/// After a restore/reject MMF burst at force F_reject, suppress another
-/// non-trap MMF until the CI NEB force strictly improves (F < F_reject) or
-/// the GP posterior is updated (new oracle rows). No strike counters.
-[[nodiscard]] bool shouldSuppressMmfUntilForceImproves(
-    double conv_force, double force_at_last_reject, bool mmf_backoff_active,
-    bool posterior_updated_since_reject);
+/// After a restore/reject MMF burst, suppress another non-trap MMF until the
+/// GP posterior is updated (new oracle / staged dimer rows). Information
+/// gate only — no force-level or strike counters (Koistinen/Raggi: act on
+/// surrogate uncertainty / new data, not ad-hoc force thresholds).
+[[nodiscard]] bool shouldSuppressMmfUntilPosteriorUpdate(
+    bool mmf_backoff_active, bool posterior_updated_since_reject);
 
 [[nodiscard]] double mmfThresholdForce(double neb_force, double raw_force);
 
@@ -132,9 +132,7 @@ struct MmfRecoveryCandidate {
                                     double current_threshold,
                                     bool trap_detected,
                                     bool trap_backoff_active,
-                                    bool trap_surface_updated = false,
-                                    double force_at_last_reject =
-                                        std::numeric_limits<double>::quiet_NaN());
+                                    bool trap_surface_updated = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -372,10 +370,6 @@ private:
     bool mmf_attempted_ = false;
     bool trap_backoff_active_ = false;
     bool trap_surface_updated_ = false;
-    /// CI NEB/raw force at the last restore/reject MMF; NaN if none. Next
-    /// non-trap MMF waits for strictly lower force or a posterior update.
-    double force_at_last_mmf_reject_ =
-        std::numeric_limits<double>::quiet_NaN();
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI
