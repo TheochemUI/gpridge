@@ -110,7 +110,8 @@ bool confidenceMet(const std::vector<double>& energies,
  *
  * Standardizes each channel (energy, |F|, VarE, VarF) across the interior
  * images, then combines exploit (energy toward the saddle + residual NEB
- * force) and explore (posterior energy + force variance) weighted by the
+ * force accuracy via force posterior variance — not mean |F|) and explore
+ * (energy variance as PE coupling) weighted by the
  * GP-UCB beta_t schedule. When the band is not yet globally confident the
  * energy-exploit term is dropped so variance reduction dominates
  * (explore-then-exploit ordering).
