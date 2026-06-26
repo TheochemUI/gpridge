@@ -90,40 +90,35 @@ double successThresholdAfterMmf(double handoff_force, double mmf_force,
 double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
                                    double baseline_threshold)
 {
-    return rejectedMmfBackoffThresholdStreak(current_force, force_tolerance,
-                                             baseline_threshold,
-                                             /*consecutive_rejects=*/1);
-}
-
-bool shouldSuppressMmfAfterConsecutiveRejects(int consecutive_rejects,
-                                              int max_consecutive)
-{
-    if (max_consecutive <= 0) return false;
-    return consecutive_rejects >= max_consecutive;
-}
-
-double rejectedMmfBackoffThresholdStreak(double current_force,
-                                         double force_tolerance,
-                                         double baseline_threshold,
-                                         int consecutive_rejects)
-{
     if (!std::isfinite(current_force) || current_force <= 0.0)
         return baseline_threshold;
     if (!std::isfinite(force_tolerance) || force_tolerance <= 0.0 ||
         current_force <= force_tolerance)
         return baseline_threshold;
 
+    // Geometric mean of the failed handoff force and the convergence
+    // tolerance (eOn-style adaptive MMF threshold): lies strictly between
+    // tol and F so a later trigger requires either a better band force or
+    // the force_at_last_reject gate below.
     double threshold = std::sqrt(current_force * force_tolerance);
-    // Each additional consecutive reject doubles the geometric threshold so
-    // the handover bar rises fast and GP-OIE can spend oracles on the band
-    // instead of another doomed dimer (PROBE5 05/16: 4–6 rejects / 120s TO).
-    const int streak = std::max(1, consecutive_rejects);
-    if (streak > 1) {
-        threshold *= std::ldexp(1.0, streak - 1);  // * 2^{streak-1}
-    }
     if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
         threshold = std::min(threshold, baseline_threshold);
     return threshold;
+}
+
+bool shouldSuppressMmfUntilForceImproves(double conv_force,
+                                         double force_at_last_reject,
+                                         bool mmf_backoff_active,
+                                         bool posterior_updated_since_reject)
+{
+    if (!mmf_backoff_active) return false;
+    if (posterior_updated_since_reject) return false;
+    if (!std::isfinite(force_at_last_reject) || force_at_last_reject <= 0.0)
+        return false;
+    if (!std::isfinite(conv_force)) return true;
+    // Need strictly lower CI force than the failed burst (progress on the
+    // true NEB residual) before spending another dimer lease.
+    return !(conv_force < force_at_last_reject);
 }
 
 double mmfThresholdForce(double neb_force, double raw_force)
@@ -199,9 +194,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
-                      bool trap_surface_updated, int consecutive_rejects)
+                      bool trap_surface_updated, double force_at_last_reject)
 {
-    (void)current_threshold;
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
@@ -209,11 +203,18 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     // A posterior-updated trap fires regardless of surrogate confidence:
     // the inner relaxation has stalled at a GP fixed point whose true force
     // is still above tolerance, so the surrogate cannot drive it further.
-    // Trap retries also bypass consecutive-reject suppression (fresh local GP).
+    // Fresh local GP (trap_surface_updated) also clears the reject gate.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    if (shouldSuppressMmfAfterConsecutiveRejects(consecutive_rejects)) {
+    // After a restore/reject: wait for CI force to improve or for new GP data
+    // (Bayesian posterior refresh). Do not gate on current_threshold here:
+    // that value is also the initial baseline*trigger_factor and the recovery
+    // acceptance bar inside chooseMmfRecoveryPhase, not a pre-trigger floor.
+    (void)current_threshold;
+    if (shouldSuppressMmfUntilForceImproves(convForce, force_at_last_reject,
+                                            trap_backoff_active,
+                                            trap_surface_updated)) {
         return false;
     }
     const double handover_force_surplus = convForce - cfg.force_tolerance;
@@ -221,10 +222,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
           handover_force_surplus > cfg.force_tolerance)) {
         return false;
     }
-    // Posterior handover requires a localized surrogate saddle and a force
-    // residual that exceeds the NEB/MMF convergence resolution. Otherwise the
-    // dimer acts as a costly convergence certifier instead of a saddle-search
-    // correction.
+    // Posterior handover: CI is Bayes-best band maximum (risk < 1/2 and
+    // best among images). Without it the dimer certifies convergence only.
     return ci_posterior_confident;
 }
 
@@ -508,7 +507,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
         trap_backoff_active_, trap_surface_updated_,
-        mmf_consecutive_rejects_);
+        force_at_last_mmf_reject_);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -561,17 +560,17 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
     trap_backoff_active_ = false;
     trap_surface_updated_ = false;
-    mmf_consecutive_rejects_ = 0;
+    force_at_last_mmf_reject_ = std::numeric_limits<double>::quiet_NaN();
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
 {
-    ++mmf_consecutive_rejects_;
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
-    current_threshold_ = detail::rejectedMmfBackoffThresholdStreak(
-        convForce, cfg_.force_tolerance, max_threshold,
-        mmf_consecutive_rejects_);
+    current_threshold_ = detail::rejectedMmfBackoffThreshold(
+        convForce, cfg_.force_tolerance, max_threshold);
     trap_backoff_active_ = true;
+    trap_surface_updated_ = false;
+    force_at_last_mmf_reject_ = convForce;
 }
 
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
