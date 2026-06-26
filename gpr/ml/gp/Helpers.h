@@ -269,19 +269,4 @@ inline double applyPrincipledDiagonalNugget(EigenMatrix& K, Eigen::Index n_x,
     return eta;
 }
 
-inline bool principledNuggetEnabled()
-{
-    return std::getenv("GPR_PRINCIPLED_NUGGET") != nullptr;
-}
-
-inline double principledKappaMaxFromEnv()
-{
-    const char* s = std::getenv("GPR_KAPPA_MAX");
-    if (s != nullptr) {
-        const double v = std::atof(s);
-        if (v > 1.0) return v;
-    }
-    return principledKappaMaxDefault();
-}
-
 }  // namespace gpr::detail

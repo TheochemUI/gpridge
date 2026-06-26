@@ -2290,6 +2290,9 @@ void applyConfigToGP(const GPNEBConfig& config,
     gp.setHssvdLocalPosteriorActiveSetSize(config.hssvd_local_posterior_active_set_size);
     gp.setDisableOutputNormalization(config.disable_output_normalization);
     gp.setUseZBLPriorMean(config.use_zbl_prior_mean);
+    gp.setUseLsPrior(config.use_ls_prior);
+    gp.setPrincipledNugget(config.principled_nugget);
+    gp.setKappaMax(config.kappa_max);
     if (config.scalapack_block_size > 0)
         gp.setScalapackBlockSize(config.scalapack_block_size);
     if (config.scalapack_nprow > 0)
@@ -2907,19 +2910,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         image_trust.setDistanceMetric(config.trust_metric);
 
         // Scale-free trust region (TuRBO/LABCAT fraction-of-spread), behind
-        // GPR_SCALEFREE_TRUST (default OFF -> no regression). The radius is
+        // config.scalefree_trust (default OFF -> no regression). The radius is
         // anchored to tau * median EMD pairwise spread of the training set,
         // so it auto-rescales per system and tau stays a dimensionless O(1)
-        // knob (GPR_SCALEFREE_TAU overrides it for sweeps without a rebuild).
+        // knob (config.scalefree_tau sets it for sweeps without a rebuild).
         // Re-anchored only on the first outer iteration that has >=2 training
         // rows; later outers keep the learned radius (no re-anchor drift).
-        const bool scalefree_trust_enabled =
-            std::getenv("GPR_SCALEFREE_TRUST") != nullptr;
+        const bool scalefree_trust_enabled = config.scalefree_trust;
         ScaleFreeTrustConfig sftr_cfg;
-        if (const char* tau_env = std::getenv("GPR_SCALEFREE_TAU")) {
-            const double tau_val = std::atof(tau_env);
-            if (std::isfinite(tau_val) && tau_val > 0.0) sftr_cfg.tau = tau_val;
-        }
+        if (std::isfinite(config.scalefree_tau) && config.scalefree_tau > 0.0)
+            sftr_cfg.tau = config.scalefree_tau;
         ScaleFreeTrustRegion sftr(sftr_cfg);
 
         // Index of the image the convergence gate last oracled. When

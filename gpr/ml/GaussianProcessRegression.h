@@ -764,6 +764,22 @@ public:
         return disable_output_normalization_;
     }
 
+    // Two-sided log-Gaussian length-scale prior (was env GPR_LS_PRIOR).
+    void setUseLsPrior(bool use) noexcept { use_ls_prior_ = use; }
+    [[nodiscard]] bool getUseLsPrior() const noexcept { return use_ls_prior_; }
+
+    // Marchildon-Zingg principled diagonal nugget (was env GPR_PRINCIPLED_NUGGET).
+    void setPrincipledNugget(bool use) noexcept { principled_nugget_ = use; }
+    [[nodiscard]] bool getPrincipledNugget() const noexcept
+    {
+        return principled_nugget_;
+    }
+
+    // Condition-number cap for the principled nugget (was env GPR_KAPPA_MAX).
+    // 0 (or <=1) selects detail::principledKappaMaxDefault() at the call site.
+    void setKappaMax(double kappa_max) noexcept { kappa_max_ = kappa_max; }
+    [[nodiscard]] double getKappaMax() const noexcept { return kappa_max_; }
+
     void setUseZBLPriorMean(bool use)
     {
         use_zbl_prior_mean_ = use;
@@ -1956,6 +1972,11 @@ private:
         HyperparameterObjectiveMode::NLML;
     bool has_been_optimized_ = false;
     bool theta_includes_likelihood_noise_ = false;
+    // Length-scale prior / principled-nugget conditioning knobs. Config-routed
+    // (GPRSetup or applyConfigToGP), never env vars.
+    bool use_ls_prior_ = false;
+    bool principled_nugget_ = false;
+    double kappa_max_ = 0.0;
 
     // Warm-start trust update for SCG hyperparameter optimisation.
     // Once the first SCG fit succeeds we cap subsequent fits at

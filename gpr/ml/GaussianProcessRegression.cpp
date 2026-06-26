@@ -526,7 +526,7 @@ void GaussianProcessRegression::setHyperparameters(
         // image-count-free and carries no Cartesian range divisor.
         Eigen::VectorXd ls_k(conf_info.n_pt);
         bool have_descriptor_scale = false;
-        // Data-derived width of the two-sided length-scale prior (GPR_LS_PRIOR):
+        // Data-derived width of the two-sided length-scale prior (use_ls_prior_):
         // the mean squared coefficient of variation of the descriptors, i.e. the
         // data's own relative log-scale spread. No magic number.
         double ls_prior_s2_log = 0.0;
@@ -628,7 +628,7 @@ void GaussianProcessRegression::setHyperparameters(
         // strong regresses 14), so it cannot be the default; it is exposed as an
         // opt-in conditioning aid pending a per-system-safe formulation.
         constexpr double kPcTailAlpha = 0.01;  // universal 1% confidence level
-        // GPR_LS_PRIOR: TWO-SIDED log-Gaussian length-scale prior centred on the
+        // use_ls_prior_: TWO-SIDED log-Gaussian length-scale prior centred on the
         // chemistry scale rho0_k (per-pairtype descriptor std) with width
         // ls_prior_s2_log = the data's own relative log-spread (mean squared
         // coefficient of variation). Unlike the one-sided PC prior it penalises
@@ -637,7 +637,7 @@ void GaussianProcessRegression::setHyperparameters(
         // with NO magic tail probability. Reuses the hierarchical-Gaussian prior
         // (log(theta) ~ N(mu_log, s2_log I)); mu_log[0]=log(magnSigma2) keeps the
         // standardized signal variance lightly centred at its current value.
-        // OPT-IN (GPR_LS_PRIOR): fixes length-scale collapse (20) + over-smoothing
+        // OPT-IN (use_ls_prior_): fixes length-scale collapse (20) + over-smoothing
         // (10) and improves oracle counts on most Baker systems, BUT the current
         // CV^2 width over-constrains the simplest system (01 HCN: tiny descriptor
         // CV^2 -> prior pins l too hard -> flat variance -> the acquisition admits
@@ -645,7 +645,7 @@ void GaussianProcessRegression::setHyperparameters(
         // the width is made robust (e.g. var(log descriptor distances)) and the
         // FULL set (incl. 01) is re-validated.
         const bool use_ls_prior =
-            std::getenv("GPR_LS_PRIOR") != nullptr && conf_info.n_pt > 0 &&
+            use_ls_prior_ && conf_info.n_pt > 0 &&
             have_descriptor_scale && ls_prior_s2_log > 0.0 &&
             std::isfinite(ls_prior_s2_log);
         if (use_ls_prior) {

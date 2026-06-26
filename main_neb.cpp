@@ -273,6 +273,14 @@ struct CliArgs {
     double mmf_imspe_soft_threshold = 0.0;  // --mmf-imspe-soft-threshold
     double imspe_refit_skip_relative_tol =
         0.0;  // --imspe-refit-skip-relative-tol
+    // Scale-free trust region + GP conditioning knobs (replace the former
+    // GPR_SCALEFREE_TRUST / GPR_SCALEFREE_TAU / GPR_LS_PRIOR /
+    // GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX env toggles). No env vars.
+    bool scalefree_trust = false;       // --scalefree-trust
+    double scalefree_tau = 0.5;         // --scalefree-tau
+    bool ls_prior = false;              // --ls-prior
+    bool principled_nugget = false;     // --principled-nugget
+    double kappa_max = 0.0;             // --kappa-max
 };
 
 CliArgs parseCli(int argc, char** argv)
@@ -545,6 +553,16 @@ CliArgs parseCli(int argc, char** argv)
                              "--imspe-refit-skip-relative-tol") == 0)
             a.imspe_refit_skip_relative_tol =
                 std::atof(next("--imspe-refit-skip-relative-tol"));
+        else if (std::strcmp(argv[i], "--scalefree-trust") == 0)
+            a.scalefree_trust = bopt(next("--scalefree-trust"));
+        else if (std::strcmp(argv[i], "--scalefree-tau") == 0)
+            a.scalefree_tau = std::atof(next("--scalefree-tau"));
+        else if (std::strcmp(argv[i], "--ls-prior") == 0)
+            a.ls_prior = bopt(next("--ls-prior"));
+        else if (std::strcmp(argv[i], "--principled-nugget") == 0)
+            a.principled_nugget = bopt(next("--principled-nugget"));
+        else if (std::strcmp(argv[i], "--kappa-max") == 0)
+            a.kappa_max = std::atof(next("--kappa-max"));
     }
     if (!a.reactant_file || !a.product_file) {
         std::cerr
@@ -555,7 +573,10 @@ CliArgs parseCli(int argc, char** argv)
                "[--output gpr_neb_out.h5] [--write-con neb.con] "
                "[--acquisition priorityCascade|tpe|psbax|ucb|imspe|ei|"
                "max_variance|thompson] [--trace-band-history true] "
-               "[--trace-con neb_trace.con]\n";
+               "[--trace-con neb_trace.con] "
+               "[--scalefree-trust true|false] [--scalefree-tau <double>] "
+               "[--ls-prior true|false] [--principled-nugget true|false] "
+               "[--kappa-max <double>]\n";
         std::exit(1);
     }
     return a;
@@ -1367,6 +1388,11 @@ int main(int argc, char** argv)
     config.trust_delta_explore = cli.trust_delta_explore;
     config.trust_half_life = cli.trust_half_life;
     config.trust_ratio_at_limit = cli.trust_ratio_at_limit;
+    config.scalefree_trust = cli.scalefree_trust;
+    config.scalefree_tau = cli.scalefree_tau;
+    config.use_ls_prior = cli.ls_prior;
+    config.principled_nugget = cli.principled_nugget;
+    config.kappa_max = cli.kappa_max;
 
     // Build the GP-setup callback only when a GP-OIE spelling is requested.
     // Standard / AIE / OIE legacy branches don't touch the GP and
