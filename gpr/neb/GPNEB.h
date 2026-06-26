@@ -210,8 +210,11 @@ struct GPNEBConfig {
     //   bounding cond(K) <= kappa_max (was GPR_PRINCIPLED_NUGGET). kappa_max:
     //   that cap; 0 (or <=1) selects detail::principledKappaMaxDefault() (was
     //   GPR_KAPPA_MAX).
-    bool use_ls_prior = false;
-    bool principled_nugget = false;
+    // Default ON: Karvonen–Oates (NLML ill-posed on noiseless stationary
+    // kernels) + Baker trajectory audit (kappa thrash without prior).
+    bool use_ls_prior = true;
+    // Default ON: Marchildon–Zingg GE-GP conditioning (Baker kappa audit).
+    bool principled_nugget = true;
     double kappa_max = 0.0;
     int rff_features = 0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
