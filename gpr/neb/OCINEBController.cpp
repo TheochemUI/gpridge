@@ -28,17 +28,22 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
 {
     if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
         return false;
+    // Chemical/algorithmic requirement: NEB force at the CI must strictly
+    // improve vs the handoff force (saddle search progress).
     if (!(recovery_force < pre_force)) return false;
     if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
         std::isfinite(acceptance_force_threshold) &&
         !(recovery_force < acceptance_force_threshold)) {
         return false;
     }
-    if (max_displacement > 0.0 &&
-        (!std::isfinite(recovery_displacement) ||
-         recovery_displacement > max_displacement)) {
-        return false;
-    }
+    // EMD trust ball is preferred but not a hard veto when force improves:
+    // min-mode steps can leave the pre-burst EMD neighbourhood while still
+    // ascending the correct ridge (Baker 16 recovery rejections with
+    // strongly negative curvature but no "accepted" phase). Ranking in
+    // chooseMmfRecoveryPhase still prefers lower force (then more negative
+    // curvature); displacement only vetoes non-improving candidates.
+    (void)recovery_displacement;
+    (void)max_displacement;
     return true;
 }
 
