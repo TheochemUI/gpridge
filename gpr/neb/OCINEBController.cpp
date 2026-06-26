@@ -545,7 +545,8 @@ void OCINEBController::updateThresholdBackoff(double convForce)
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                    NEBOracle& oracle,
                                    const GPNEBConfig& neb_config,
-                                   ActiveLearningSession& session)
+                                   ActiveLearningSession& session,
+                                   bool trap_detected)
 {
     MMFRunResult result;
     trap_surface_updated_ = false;
@@ -664,7 +665,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     atmd::AtomicDimer dimer;
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
-    if (has_gp) {
+    // A trapped CI (GP min-mode force ~0 while the true force is above tol) sits
+    // at the over-smoothed global GP's fixed point. Leasing that same smoothed
+    // GP re-traps the dimer at the wrong, flat saddle. Route a trapped burst to
+    // a FRESH local surrogate (the standalone gprd path: AtomicDimer fits its
+    // own theta on the oracle rows it gathers around the CI), so the min-mode
+    // tracks the true saddle. The harvested rows are staged back so the global
+    // band GP also sharpens. Normal (untrapped) bursts keep leasing the session
+    // GP, which is far cheaper.
+    const bool lease_session_gp = has_gp && !trap_detected;
+    if (lease_session_gp) {
         ActiveLearningSession::ModelLease model = [&]() {
             if (per_image_ready) {
                 return session.acquireImageModel(ci_image_idx);
@@ -791,8 +801,36 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         dimer.execute(potential);
         result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
         mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
-        // staged_dimer_observations stays empty -> the commit loop below is a
-        // no-op; there is no session GP to update.
+
+        // When a session GP exists (the trapped-CI route), stage EVERY fresh
+        // dimer row (the burst started from empty_obs, so all rows are new
+        // oracle evaluations) back into the active set so the global band GP
+        // sharpens around the saddle the fresh local fit just located. In the
+        // genuine no-GP modes (Standard/AIE) has_gp is false, nothing is staged
+        // and the commit loop below is a no-op.
+        if (has_gp) {
+            gpr::Coord& dimer_R =
+                dimer.getMidPointCoordForAllObservationPointsRef();
+            gpr::FieldMatrixd& dimer_E =
+                dimer.getEnergyForAllObservationPointsRef();
+            gpr::Coord& dimer_G =
+                dimer.getGradientForAllObservationPointsRef();
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            const gpr::Index_t n_total =
+                static_cast<gpr::Index_t>(dimer_E.rows());
+            for (gpr::Index_t k = 0; k < n_total; ++k) {
+                StagedDimerObservation staged;
+                staged.positions.resize(dimer_R.cols());
+                for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                    staged.positions(j) = dimer_R(k, j);
+                staged.gradient.resize(dimer_G.cols());
+                for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                    staged.gradient(j) = dimer_G(k, j);
+                staged.energy = dimer_E(k, 0) + e0;
+                staged_dimer_observations.push_back(std::move(staged));
+            }
+        }
     }
 
     // ---- Recovery configuration from the dimer trajectory history --
@@ -1215,8 +1253,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return;
         }
 
-        auto burst =
-            controller->run(path, ci_image_idx, oracle, neb_config, sess);
+        auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
+                                     sess, trap_detected);
         total_oracle_calls += burst.oracle_calls;
         ++bursts_fired;
         if (burst.convergedAfterMMF) converged = true;
