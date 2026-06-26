@@ -478,6 +478,15 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     if (kernel.rows() <= 0 || kernel.rows() != kernel.cols() ||
         !kernel.allFinite())
         return fail();
+    // Marchildon-Zingg principled nugget on the dual kernel HS-SVD factorizes
+    // (complements the SV cap, orthogonal to it). The lik noise was removed
+    // above, so this regularizes the bare gradient-enhanced kernel. Off unless
+    // GPR_PRINCIPLED_NUGGET is set.
+    if (gpr::detail::principledNuggetEnabled()) {
+        (void)gpr::detail::applyPrincipledDiagonalNugget(
+            kernel, N_im, D_cart, gpr::detail::principledKappaMaxFromEnv(),
+            /*gradient_enhanced=*/true);
+    }
     clearHssvdBasisState();
     const char* hssvd_dual_driver = "eigen";
     bool hssvd_dual_factorized = false;
@@ -2637,6 +2646,20 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
             double corr = K_sum * K_sum / denom;
             C.diagonal().array() += corr;
         }
+    }
+
+    // Marchildon-Zingg principled nugget (arXiv:2307.05855): bound
+    // cond(K_tilde + eta I) <= kappa_max with a data-driven nugget, folded
+    // onto C so the existing forward/back solve yields the un-preconditioned
+    // weights. Off unless GPR_PRINCIPLED_NUGGET is set (no default regression).
+    if (gpr::detail::principledNuggetEnabled()) {
+        const Eigen::Index d_desc = x.cols() - 1;
+        const Eigen::Index repeat = d_desc + 1;
+        const Eigen::Index n_obs = C.rows();
+        const bool grad_enh = repeat > 1 && n_obs % repeat == 0;
+        const Eigen::Index n_x = grad_enh ? n_obs / repeat : n_obs;
+        (void)gpr::detail::applyPrincipledDiagonalNugget(
+            C, n_x, d_desc, gpr::detail::principledKappaMaxFromEnv(), grad_enh);
     }
 
     if (linalg::cholesky(C, L)) {

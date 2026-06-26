@@ -11,7 +11,9 @@
 
 #include <Eigen/Core>
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -188,6 +190,98 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
 #endif
 
     return true;
+}
+
+// --- Marchildon & Zingg principled nugget (arXiv:2307.05855, GpGradPy) ---
+//
+// Bounds cond(K_tilde + eta I) <= kappa_max for the (gradient-enhanced)
+// kernel via a DATA-DRIVEN nugget, with no tuned scale. K_tilde =
+// P^{-1} K P^{-1}, P = sqrt(diag(K)) is the symmetric Jacobi preconditioner
+// that turns K into a unit-diagonal correlation matrix.
+
+// Numerical-stability ceiling for cond(K_tilde + eta I). An SPD Cholesky
+// solve has relative error ~ eps * cond; capping cond at 1/sqrt(eps)
+// ~ 6.7e7 keeps the relative solve error near sqrt(eps) ~ 1.5e-8, i.e. it
+// preserves half of the 16 double-precision digits. This is a stability
+// BOUND derived from machine epsilon, not a tuned length/scale parameter.
+inline double principledKappaMaxDefault()
+{
+    return 1.0 / std::sqrt(std::numeric_limits<double>::epsilon());
+}
+
+// eta = n_x (d+1) / (kappa_max - 1) for the gradient-enhanced kernel
+// (matrix dimension N = n_x (d+1)); eta = n_x / (kappa_max - 1) gradient-
+// free. After symmetric Jacobi preconditioning K_tilde has unit diagonal,
+// so trace(K_tilde) = N and lambda_max(K_tilde) <= N; adding eta I gives
+// cond <= (N + eta) / eta = 1 + N/eta, and eta = N/(kappa_max - 1) makes
+// this <= kappa_max.
+inline double computePrincipledNugget(Eigen::Index n_x, Eigen::Index d,
+                                      double kappa_max,
+                                      bool gradient_enhanced = true)
+{
+    if (!(kappa_max > 1.0) || n_x <= 0) return 0.0;
+    const double N =
+        gradient_enhanced
+            ? static_cast<double>(n_x) * static_cast<double>(d + 1)
+            : static_cast<double>(n_x);
+    return N / (kappa_max - 1.0);
+}
+
+// Symmetric Jacobi preconditioner P = sqrt(diag(K)); returns the unit-
+// diagonal correlation matrix K_tilde = P^{-1} K P^{-1} and P. Used for the
+// condition-number diagnostic and the proof. The production solve uses the
+// algebraically folded form below.
+inline bool symmetricJacobiPrecondition(const EigenMatrix& K,
+                                        EigenMatrix& K_tilde,
+                                        Eigen::VectorXd& P)
+{
+    if (K.rows() != K.cols() || K.rows() == 0) return false;
+    const Eigen::Index n = K.rows();
+    P.resize(n);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        const double dd = K(i, i);
+        if (!(dd > 0.0)) return false;
+        P(i) = std::sqrt(dd);
+    }
+    const Eigen::VectorXd inv = P.cwiseInverse();
+    K_tilde = inv.asDiagonal() * K * inv.asDiagonal();
+    return true;
+}
+
+// Apply the principled nugget in place, folding the preconditioner back
+// onto the original kernel:
+//   K_tilde + eta I = P^{-1} (K + eta P^2) P^{-1},  P^2 = diag(K),
+// so K(i,i) += eta * K(i,i) regularizes K such that its symmetric Jacobi
+// preconditioning is exactly K_tilde + eta I. Cholesky is invariant under
+// symmetric diagonal scaling (chol(D A D) = D chol(A), van der Sluis 1969),
+// so the folded factor inherits the kappa_max-bounded backward stability,
+// and the standard solve alpha = (K + eta diag(K))^{-1} y is already the
+// un-preconditioned mean weight (the P factors cancel). Returns eta.
+inline double applyPrincipledDiagonalNugget(EigenMatrix& K, Eigen::Index n_x,
+                                            Eigen::Index d, double kappa_max,
+                                            bool gradient_enhanced = true)
+{
+    if (K.rows() != K.cols() || K.rows() == 0) return 0.0;
+    const double eta =
+        computePrincipledNugget(n_x, d, kappa_max, gradient_enhanced);
+    if (!(eta > 0.0)) return 0.0;
+    for (Eigen::Index i = 0; i < K.rows(); ++i) K(i, i) += eta * K(i, i);
+    return eta;
+}
+
+inline bool principledNuggetEnabled()
+{
+    return std::getenv("GPR_PRINCIPLED_NUGGET") != nullptr;
+}
+
+inline double principledKappaMaxFromEnv()
+{
+    const char* s = std::getenv("GPR_KAPPA_MAX");
+    if (s != nullptr) {
+        const double v = std::atof(s);
+        if (v > 1.0) return v;
+    }
+    return principledKappaMaxDefault();
 }
 
 }  // namespace gpr::detail
