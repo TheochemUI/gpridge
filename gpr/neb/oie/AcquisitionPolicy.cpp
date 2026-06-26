@@ -246,17 +246,25 @@ std::vector<double> oieUtility(
     const double beta = ucbBeta(outer_iter, static_cast<int>(m));
     const std::vector<double> z_ev = standardize(ev_int);
     const std::vector<double> z_fv = standardize(fv_int);
+    const std::vector<double> z_f = standardize(f_int);
+    // Accuracy-first OIE (not pure uncertainty reduction): NEB converges on
+    // FORCE residual (accuracy of the MEP/saddle), not energy variance.
+    // Prefer images with large predicted |F| (inaccurate so far) and large
+    // force-variance (unknown accuracy). Energy variance alone is a poor
+    // proxy for TS quality (MAP posteriors are often nearly flat in E-var
+    // while forces still distinguish images) — Bergstra TPE / Optuna score
+    // the *objective*; here the objective is force accuracy + saddle energy.
     if (!confident) {
-        // explore-only: reduce whole-band uncertainty first
+        // Cold start: learn where forces are wrong/unknown first.
         for (std::size_t i = 0; i < m; ++i)
-            util[i] = beta * (z_ev[i] + z_fv[i]);
+            util[i] = z_f[i] + beta * (z_fv[i] + 0.5 * z_ev[i]);
         return util;
     }
-    // confident: exploit energy (saddle) + residual force + exploration
+    // Confident band maximum exists: exploit high energy (saddle locus) and
+    // high residual force (accuracy deficit), explore with force UQ primarily.
     const std::vector<double> z_e = standardize(e_int);
-    const std::vector<double> z_f = standardize(f_int);
     for (std::size_t i = 0; i < m; ++i)
-        util[i] = (z_e[i] + z_f[i]) + beta * (z_ev[i] + z_fv[i]);
+        util[i] = (z_e[i] + z_f[i]) + beta * (z_fv[i] + 0.5 * z_ev[i]);
     return util;
 }
 
