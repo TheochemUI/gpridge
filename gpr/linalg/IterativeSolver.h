@@ -7,8 +7,9 @@
  * @brief Preconditioned conjugate gradient (PCG) solver for symmetric
  *        positive-definite systems. Replaces the Cholesky factor + pdtrsm
  *        path of the strong-scaling-limited regime with a matrix-free
- *        Krylov solver whose dominant cost is rank-local matvec plus one
- *        Allreduce per iteration for the inner product.
+ *        Krylov solver. The CG state and the caller-supplied matvec are
+ *        replicated across ranks, so the per-iteration inner products are
+ *        taken on local replicated vectors with no cross-rank reduction.
  *
  * Reference: Wenger, Pleiss, Reuther, Hennig, Cunningham, "Reducing the
  * variance of Gaussian process hyperparameter optimisation with
@@ -19,10 +20,11 @@
  * sense).
  *
  * Determinism: bit-identical results across rank counts when (a) the
- * matvec callback is bit-deterministic, (b) the preconditioner is
- * bit-deterministic, (c) the inner-product reduction uses
- * ordered_sum_bcast or an equivalent fixed-tree reduction. The solver
- * itself runs the same loop on every rank with replicated state.
+ * matvec callback is bit-deterministic and returns a replicated result,
+ * and (b) the preconditioner is bit-deterministic. The solver runs the
+ * same loop on every rank with replicated state and takes the inner
+ * products locally, so the floating-point trajectory does not depend on
+ * the rank count.
  */
 
 #ifndef GPR_LINALG_ITERATIVE_SOLVER_H_
@@ -57,35 +59,36 @@ struct PCGSettings {
     bool log_progress = false; ///< Emit per-iteration residual to stderr
 };
 
-/// Fixed-tree global inner product. Bit-deterministic across rank counts
-/// because we route through ordered_sum_bcast (Gather + long-double sum
-/// on rank 0 + Bcast). At single-rank builds this collapses to the local
-/// dot product.
+/// Inner product over the replicated CG state. The solver runs the same
+/// loop on every rank with x, r, p, z held identically replicated, and
+/// apply_A returns an already-assembled (replicated) matvec, so each
+/// rank's long-double dot is the full inner product. No cross-rank
+/// reduction is taken: summing the P identical replicated copies would
+/// scale every dot by P (harmless in the alpha/beta ratios) but the
+/// long-double accumulation of P identical doubles rounds differently
+/// per rank count, so a reduction here makes the CG trajectory match
+/// only within a fixed-P group. Returning the local replicated dot is
+/// bit-identical at every rank count.
 [[nodiscard]] inline double pcg_dot(
     const Eigen::VectorXd& a, const Eigen::VectorXd& b)
 {
     assert(a.size() == b.size());
-    double local = 0.0;
     const Eigen::Index n = a.size();
     long double accum = 0.0L;
     for (Eigen::Index i = 0; i < n; ++i) {
         accum += static_cast<long double>(a(i)) *
                  static_cast<long double>(b(i));
     }
-    local = static_cast<double>(accum);
-#ifdef GPR_LINALG_SCALAPACK
-    ordered_sum_bcast(&local, 1);
-#endif
-    return local;
+    return static_cast<double>(accum);
 }
 
 /// Preconditioned conjugate gradient on a SPD matrix A whose action on a
 /// vector is given by @p apply_A. The preconditioner inverse is
 /// @p apply_M_inv. Both are evaluated once per CG iteration.
 ///
-/// The full CG state (x, r, p, z) is replicated on every rank; only the
-/// matvec inside @p apply_A and the inner products inside the loop need
-/// to invoke MPI. Each iteration performs:
+/// The full CG state (x, r, p, z) is replicated on every rank; @p apply_A
+/// returns a replicated matvec, so the inner products inside the loop are
+/// taken locally without MPI. Each iteration performs:
 ///
 ///   - 1 matvec     A @ p
 ///   - 1 precondit  z = M^{-1} r
@@ -93,10 +96,9 @@ struct PCGSettings {
 ///   - 2 axpy       x += alpha p; r -= alpha A p
 ///   - 1 vec sum    p = z + beta p
 ///
-/// The reduction order in pcg_dot is fixed (long double accumulation in
-/// rank order via ordered_sum_bcast), so the floating-point trajectory
-/// of CG is bit-identical at every rank count when the matvec and
-/// preconditioner are also bit-identical.
+/// pcg_dot accumulates in long double over the replicated vector, so the
+/// floating-point trajectory of CG is bit-identical at every rank count
+/// when the matvec and preconditioner are also bit-identical.
 inline PCGResult preconditioned_cg(
     const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& apply_A,
     const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& apply_M_inv,
