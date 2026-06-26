@@ -944,23 +944,46 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     result.final_rotation_omega = dimer.getFinalRotationAngle();
     const bool dimerAngleCertified =
         found_saddle_mode && dimer.isMinModeAngleCertified();
+    // NEB force at the dimer endpoint (chain objective), same metric as
+    // force-improving recovery. Used to override the energy-only basin guard.
+    const double helped_neb_force = [&]() -> double {
+        if (!(dimer.getConverged() &&
+              dimer_final_pos.size() == savedPositions.size() &&
+              dimer_final_pos.size() > 0)) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        detail::ScopedImageState restore(path, ci_image_idx);
+        path.image(ci_image_idx).positions = dimer_final_pos;
+        path.image(ci_image_idx).energy = dimerFinalEnergy;
+        path.image(ci_image_idx).gradient = g_final;
+        path.image(ci_image_idx).evaluated = true;
+        path.computeNEBForces();
+        return path.nebForce(ci_image_idx).norm();
+    }();
+    const bool helped_force_improves =
+        std::isfinite(helped_neb_force) && std::isfinite(pre_neb_force) &&
+        helped_neb_force < pre_neb_force;
     // Basin guard. The dimer force-converged but its min-mode is NOT
     // angle-certified (negative curvature + rotation aligned to the true
     // lowest-curvature eigenvector), AND it translated the climbing image to a
     // geometry whose absolute energy fell below the seed CI energy. That is the
     // signature of a wrong-direction descent off a poorly-aligned mode onto a
     // negative-curvature shoulder below a band endpoint -- exactly what the
-    // GPNEB saddle-energy certificate rejects. A genuine saddle sits above the
-    // seed, so committing this geometry only drags the band off the saddle
-    // basin and grinds the run to the iteration cap. Refuse the commit and
-    // restore the band-placed CI; the burst can re-trigger with a fresh mode.
-    // The strict inequality (no tolerance) keeps a flat saddle that converges
-    // at the seed energy acceptable; only an actual downhill move is rejected.
+    // GPNEB saddle-energy certificate rejects. Exception (force-first, same
+    // principle as MMF recovery): if the chain NEB force at the CI strictly
+    // improves, commit anyway — multi-saddle ridges (Baker 16) often sit
+    // slightly below the seed energy while the residual still descends.
+    // Refuse only when energy descends AND force does not improve AND the
+    // mode is uncertified; restore the band-placed CI so the burst can
+    // re-trigger with a fresh mode. Strict energy inequality (no tolerance)
+    // keeps a flat saddle that converges at the seed energy acceptable.
     const bool helped_descended_below_seed =
         savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
         dimerFinalEnergy < savedCiEnergy;
     const bool helped_wrong_mode_downhill =
-        helped_descended_below_seed && !dimerAngleCertified;
+        helped_descended_below_seed && !dimerAngleCertified &&
+        !helped_force_improves;
 
     if (dimer.getConverged() && !helped_ran_away &&
         !helped_wrong_mode_downhill) {
