@@ -106,19 +106,14 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
     return threshold;
 }
 
-bool shouldSuppressMmfUntilForceImproves(double conv_force,
-                                         double force_at_last_reject,
-                                         bool mmf_backoff_active,
-                                         bool posterior_updated_since_reject)
+bool shouldSuppressMmfUntilPosteriorUpdate(bool mmf_backoff_active,
+                                           bool posterior_updated_since_reject)
 {
-    if (!mmf_backoff_active) return false;
-    if (posterior_updated_since_reject) return false;
-    if (!std::isfinite(force_at_last_reject) || force_at_last_reject <= 0.0)
-        return false;
-    if (!std::isfinite(conv_force)) return true;
-    // Need strictly lower CI force than the failed burst (progress on the
-    // true NEB residual) before spending another dimer lease.
-    return !(conv_force < force_at_last_reject);
+    // Information criterion: a failed MMF lease did not change the band
+    // geometry (restore). Re-leasing the same GP posterior is wasteful
+    // (PROBE5 05/16 reject loops). Wait for new observations so Bayes risk
+    // / variance are recomputed (ciPosteriorConfident is not stale).
+    return mmf_backoff_active && !posterior_updated_since_reject;
 }
 
 double mmfThresholdForce(double neb_force, double raw_force)
@@ -194,36 +189,30 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
-                      bool trap_surface_updated, double force_at_last_reject)
+                      bool trap_surface_updated)
 {
+    (void)current_threshold;  // recovery acceptance only (chooseMmfRecoveryPhase)
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
-    if (convForce <= cfg.force_tolerance) return false;
-    // A posterior-updated trap fires regardless of surrogate confidence:
-    // the inner relaxation has stalled at a GP fixed point whose true force
-    // is still above tolerance, so the surrogate cannot drive it further.
-    // Fresh local GP (trap_surface_updated) also clears the reject gate.
+    // Problem convergence criterion (NEB force tol), not an MMF policy knob.
+    if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
+          convForce > cfg.force_tolerance)) {
+        return false;
+    }
+    // Trap: GP fixed point vs true force — lease fresh local GP when the
+    // surface was updated, else allow first trap attempt.
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    // After a restore/reject: wait for CI force to improve or for new GP data
-    // (Bayesian posterior refresh). Do not gate on current_threshold here:
-    // that value is also the initial baseline*trigger_factor and the recovery
-    // acceptance bar inside chooseMmfRecoveryPhase, not a pre-trigger floor.
-    (void)current_threshold;
-    if (shouldSuppressMmfUntilForceImproves(convForce, force_at_last_reject,
-                                            trap_backoff_active,
-                                            trap_surface_updated)) {
+    // After restore/reject: no second dimer on the same posterior (InfoBAX /
+    // Koistinen: acquire information before re-running the algorithm).
+    if (shouldSuppressMmfUntilPosteriorUpdate(trap_backoff_active,
+                                              trap_surface_updated)) {
         return false;
     }
-    const double handover_force_surplus = convForce - cfg.force_tolerance;
-    if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
-          handover_force_surplus > cfg.force_tolerance)) {
-        return false;
-    }
-    // Posterior handover: CI is Bayes-best band maximum (risk < 1/2 and
-    // best among images). Without it the dimer certifies convergence only.
+    // Posterior handover certificate: CI minimizes Bayes risk for "band
+    // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
     return ci_posterior_confident;
 }
 
@@ -506,8 +495,7 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
-        trap_backoff_active_, trap_surface_updated_,
-        force_at_last_mmf_reject_);
+        trap_backoff_active_, trap_surface_updated_);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -560,17 +548,16 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
     trap_backoff_active_ = false;
     trap_surface_updated_ = false;
-    force_at_last_mmf_reject_ = std::numeric_limits<double>::quiet_NaN();
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
 {
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
+    // Keep geometric-mean bar for recovery phase selection only.
     current_threshold_ = detail::rejectedMmfBackoffThreshold(
         convForce, cfg_.force_tolerance, max_threshold);
     trap_backoff_active_ = true;
     trap_surface_updated_ = false;
-    force_at_last_mmf_reject_ = convForce;
 }
 
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
@@ -1274,6 +1261,11 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             outer_iter);
 
         controller->recordMmfHandoffForce(conv_force);
+        // GP-OIE already acquired oracle data this outer (hook runs after the
+        // OIE pick). That is a posterior information update: clear the
+        // "no MMF on stale GP" suppress so Bayes risk is evaluated on the
+        // refreshed surrogate (not a force threshold).
+        controller->recordMmfPosteriorUpdate();
 
         if (!controller->shouldTrigger(
                 conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
