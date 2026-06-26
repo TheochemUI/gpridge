@@ -13,6 +13,21 @@ gpr_optim_extra_sources = []
 gpr_optim_link_with = []
 gpr_optim_incdirs = [include_directories('include'), include_directories('.')]
 cpp_compiler = meson.get_compiler('cpp')
+
+# Build-to-build FP reproducibility. GCC and Clang default to
+# -ffp-contract=fast for C++, which fuses a*b+c into a single FMA whenever
+# the target ISA exposes one. Whether a given expression gets contracted
+# then depends on the -march level (FMA absent on e.g. -march=nocona,
+# present on AVX2+ targets) and on inlining decisions, so two builds of
+# identical source can round differently. The GP kernel solve here is
+# ill-conditioned, so an FMA-level rounding change (~1e-15) amplifies into
+# percent-level posterior-variance shifts and flips the convergence verdict
+# on borderline NEB systems. Pinning contraction off makes every build
+# evaluate a*b+c with two roundings regardless of -march or inlining, so
+# any two builds of the same source produce bit-identical trajectories.
+if cpp_compiler.has_argument('-ffp-contract=off')
+    gpr_optim_args += ['-ffp-contract=off']
+endif
 dl_dep = cpp_compiler.find_library('dl', required: false)
 if dl_dep.found()
     gpr_optim_deps += dl_dep
