@@ -246,25 +246,26 @@ std::vector<double> oieUtility(
     const double beta = ucbBeta(outer_iter, static_cast<int>(m));
     const std::vector<double> z_ev = standardize(ev_int);
     const std::vector<double> z_fv = standardize(fv_int);
-    const std::vector<double> z_f = standardize(f_int);
-    // Accuracy-first OIE (not pure uncertainty reduction): NEB converges on
-    // FORCE residual (accuracy of the MEP/saddle), not energy variance.
-    // Prefer images with large predicted |F| (inaccurate so far) and large
-    // force-variance (unknown accuracy). Energy variance alone is a poor
-    // proxy for TS quality (MAP posteriors are often nearly flat in E-var
-    // while forces still distinguish images) — Bergstra TPE / Optuna score
-    // the *objective*; here the objective is force accuracy + saddle energy.
-    if (!confident) {
-        // Cold start: learn where forces are wrong/unknown first.
-        for (std::size_t i = 0; i < m; ++i)
-            util[i] = z_f[i] + beta * (z_fv[i] + 0.5 * z_ev[i]);
-        return util;
+    // Optuna/TPE objective = FORCE ACCURACY (how well the GP knows forces),
+    // not mean |F| and not energy-variance reduction alone. Large predicted
+    // |F| can be arbitrarily wrong GP extrapolation ("shit forces") and must
+    // not drive the black-box score. To improve force accuracy we sample
+    // where the GP is uncertain about forces (force posterior variance), with
+    // energy variance as a secondary PE-coupling explore term — Bergstra 2011
+    // / Optuna TPE on the true objective; acquisition is variance of that
+    // objective's GP channel (forces), not the mean residual magnitude.
+    (void)f_int;  // mean force is not an accuracy oracle
+    (void)e_int;  // saddle locus is handled by CI / confidenceMet, not TPE util
+    for (std::size_t i = 0; i < m; ++i) {
+        // Primary: force UQ (unknown accuracy). Secondary: energy UQ (PE error
+        // couples into forces). beta_t schedules explore vs exploit density
+        // ratio inside tpePick; here util is the per-image objective score.
+        util[i] = z_fv[i] + beta * z_ev[i];
+        if (!confident) {
+            // Cold start: still only variance channels (no mean |F| lure).
+            util[i] = beta * (z_fv[i] + z_ev[i]);
+        }
     }
-    // Confident band maximum exists: exploit high energy (saddle locus) and
-    // high residual force (accuracy deficit), explore with force UQ primarily.
-    const std::vector<double> z_e = standardize(e_int);
-    for (std::size_t i = 0; i < m; ++i)
-        util[i] = (z_e[i] + z_f[i]) + beta * (z_fv[i] + 0.5 * z_ev[i]);
     return util;
 }
 
