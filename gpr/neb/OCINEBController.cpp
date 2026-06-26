@@ -111,15 +111,28 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
     return threshold;
 }
 
-bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate,
-                                         std::size_t ntrain_now,
-                                         std::size_t ntrain_at_last_reject)
+MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
+    MmfInformationGate gate, std::size_t ntrain_now,
+    std::size_t ntrain_at_last_reject, bool* refresh_snapshot)
 {
-    // BAX / Koistinen: do not re-execute the dimer algorithm on an unchanged
-    // training set. A restore/reject left the band geometry fixed; only new
-    // oracle rows change the GP posterior (Bayes risk, variance).
-    if (gate != MmfInformationGate::AwaitingTrainingGrowth) return false;
-    return ntrain_now <= ntrain_at_last_reject;
+    if (refresh_snapshot) *refresh_snapshot = false;
+    if (gate == MmfInformationGate::Open) return gate;
+    if (!(ntrain_now > ntrain_at_last_reject)) return gate;
+    // First OIE after reject: still withhold MMF (one row is not enough
+    // information to justify another dimer lease). Second growth: open.
+    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth) {
+        if (refresh_snapshot) *refresh_snapshot = true;
+        return MmfInformationGate::AwaitingSecondTrainingGrowth;
+    }
+    if (gate == MmfInformationGate::AwaitingSecondTrainingGrowth) {
+        return MmfInformationGate::Open;
+    }
+    return gate;
+}
+
+bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
+{
+    return gate != MmfInformationGate::Open;
 }
 
 double mmfThresholdForce(double neb_force, double raw_force)
@@ -195,8 +208,7 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
-                      bool trap_surface_updated, MmfInformationGate info_gate,
-                      std::size_t ntrain_now, std::size_t ntrain_at_last_reject)
+                      bool trap_surface_updated, MmfInformationGate info_gate)
 {
     (void)current_threshold;  // recovery acceptance only (chooseMmfRecoveryPhase)
     if (!cfg.use_mmf || !ci_active) return false;
@@ -215,9 +227,9 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    // After restore/reject: no dimer until training set grows (new information).
-    if (shouldSuppressMmfUntilTrainingGrows(info_gate, ntrain_now,
-                                            ntrain_at_last_reject)) {
+    // After restore/reject: two OIE information steps before another non-trap
+    // MMF (force-accuracy TPE must inform the posterior twice).
+    if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
@@ -502,11 +514,11 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      bool trap_detected,
                                      std::size_t ntrain_now) const
 {
+    (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
-        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
-        ntrain_now, ntrain_at_last_mmf_reject_);
+        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -516,8 +528,16 @@ void OCINEBController::recordMmfPosteriorUpdate()
 
 void OCINEBController::noteMmfRejectTrainingSnapshot(std::size_t ntrain)
 {
-    mmf_info_gate_ = detail::MmfInformationGate::AwaitingTrainingGrowth;
+    mmf_info_gate_ = detail::MmfInformationGate::AwaitingFirstTrainingGrowth;
     ntrain_at_last_mmf_reject_ = ntrain;
+}
+
+void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
+{
+    bool refresh = false;
+    mmf_info_gate_ = detail::advanceMmfInformationGateOnTrainingGrowth(
+        mmf_info_gate_, ntrain_now, ntrain_at_last_mmf_reject_, &refresh);
+    if (refresh) ntrain_at_last_mmf_reject_ = ntrain_now;
 }
 
 bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
@@ -1291,6 +1311,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         controller->recordMmfHandoffForce(conv_force);
         const std::size_t ntrain_now =
             static_cast<std::size_t>(sess.training_obs.R.rows());
+        // OIE already ran this outer: advance two-step information gate.
+        controller->noteMmfTrainingGrowth(ntrain_now);
 
         if (!controller->shouldTrigger(
                 conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
