@@ -322,9 +322,14 @@ public:
     /// harvest result + status + alignment. Writes the
     /// dimer-translated coord into ~path.image(ci_image_idx)~
     /// on Helped; restores pre-kick coord on PositiveCurvature.
+    /// ~trap_detected~ routes a trapped-CI burst to a FRESH local surrogate
+    /// (the standalone gprd path) instead of leasing the over-smoothed session
+    /// GP: at a GP fixed-point trap the leased global theta would just re-trap
+    /// the dimer, so a sharp local fit on fresh oracle rows is required.
     MMFRunResult run(NEBPath& path, int ci_image_idx, NEBOracle& oracle,
                      const GPNEBConfig& neb_config,
-                     ActiveLearningSession& session);
+                     ActiveLearningSession& session,
+                     bool trap_detected = false);
 
     /// Current adaptive trigger threshold (eOn ~current_threshold_~).
     double threshold() const
