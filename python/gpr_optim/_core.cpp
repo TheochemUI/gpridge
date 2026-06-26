@@ -906,7 +906,10 @@ NB_MODULE(_core, m) {
       .value("ThompsonSampling", gpr::neb::AcquisitionType::ThompsonSampling)
       .value("IMSPE", gpr::neb::AcquisitionType::IMSPE)
       .value("ExpectedImprovement",
-             gpr::neb::AcquisitionType::ExpectedImprovement);
+             gpr::neb::AcquisitionType::ExpectedImprovement)
+      .value("PriorityCascade", gpr::neb::AcquisitionType::PriorityCascade)
+      .value("TPE", gpr::neb::AcquisitionType::TPE)
+      .value("PSBAX", gpr::neb::AcquisitionType::PSBAX);
 
   nb::class_<gpr::neb::GPNEBConfig>(
       m, "GPNEBConfig",
