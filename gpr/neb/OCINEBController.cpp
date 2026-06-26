@@ -113,13 +113,17 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
 
 MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     MmfInformationGate gate, std::size_t ntrain_now,
-    std::size_t ntrain_at_last_reject)
+    std::size_t ntrain_at_last_reject, bool* refresh_snapshot)
 {
+    if (refresh_snapshot) *refresh_snapshot = false;
     if (gate == MmfInformationGate::Open) return gate;
-    if (gate == MmfInformationGate::AwaitingTrainingGrowth &&
-        ntrain_now > ntrain_at_last_reject) {
-        return MmfInformationGate::Open;
+    if (!(ntrain_now > ntrain_at_last_reject)) return gate;
+    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth) {
+        if (refresh_snapshot) *refresh_snapshot = true;
+        return MmfInformationGate::AwaitingSecondTrainingGrowth;
     }
+    if (gate == MmfInformationGate::AwaitingSecondTrainingGrowth)
+        return MmfInformationGate::Open;
     return gate;
 }
 
