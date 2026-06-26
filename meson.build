@@ -240,6 +240,7 @@ gpr_optim_sources = files(
     'gpr/ml/RandomFourierFeatures.cpp',
     'gpr/ml/RFFModel.cpp',
     'gpr/ml/StudentTProcessRegression.cpp',
+    'gpr/ml/ScaleFreeTrustRegion.cpp',
     'gpr/ml/TrustRadius.cpp',
     'gpr/observation_models/LikGaussian.cpp',
     'gpr/optimization/GPMinimizer.cpp',
