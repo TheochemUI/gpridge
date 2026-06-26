@@ -735,8 +735,16 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     kernel = 0.5 * (kernel + kernel.transpose().eval());
 
     StableBasisND loo_basis;
-    loo_basis.factorizeKernel(kernel, /*sv_rtol=*/0.0, /*sv_abs_tol=*/0.0,
-                              /*sv_chop_tol=*/0.0);
+    // sqrt(eps) relative cutoff (NOT 0.0): a zero cutoff keeps singular modes
+    // down to the float64 noise floor whose 1/S reinjection makes the LOO
+    // objective depend on BLAS blocking (thread count), drifting the SCG theta
+    // it feeds. sqrt(eps) drops only sub-precision noise and bounds the basis
+    // condition at 1/sqrt(eps) = kappa_max, matching the dual-kernel cutoff in
+    // factorizeStableBasisFromTraining; the colPivHouseholderQr solve is
+    // rank-robust so the LOO residuals stay exact on the retained modes.
+    const double loo_sv_rtol = std::sqrt(std::numeric_limits<double>::epsilon());
+    loo_basis.factorizeKernel(kernel, /*sv_rtol=*/loo_sv_rtol,
+                              /*sv_abs_tol=*/0.0, /*sv_chop_tol=*/0.0);
     if (loo_basis.rank() <= 0 || loo_basis.numObs() != y.size()) {
         fail();
         return;
