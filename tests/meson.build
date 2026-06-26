@@ -40,6 +40,8 @@ test_array = [  #
         files('gpr/neb/AcquisitionPolicyTest.cpp')],
     ['test_neb_ps_bax_acquisition',
         files('gpr/neb/PsBaxAcquisitionTest.cpp')],
+    ['test_scalefree_trust',
+        files('gpr/neb/ScaleFreeTrustRegionTest.cpp')],
     ['test_neb_idpp', files('gpr/neb/IDPPTest.cpp')],
     ['test_gpneb', files('gpr/neb/GPNEBTest.cpp')],
     ['test_gpneb_trust_guard', files('gpr/neb/TrustGuardTest.cpp')],
