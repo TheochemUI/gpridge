@@ -115,8 +115,8 @@ struct MmfRecoveryCandidate {
 
 /// Information gate after restore/reject (BAX / Koistinen). Pre-burst ntrain
 /// snapshot; failed lease staged rows do not count. Two OIE growth steps
-/// before re-lease; force-first Helped/recovery carries multi-saddle progress
-/// (Baker 16) without relaxing the gate on simple ridges (15_hocl).
+/// before re-lease cuts MMF reject tax (15_hocl) while force-improving
+/// recovery keeps 16 progressing.
 enum class MmfInformationGate : std::uint8_t {
     Open = 0,
     AwaitingFirstTrainingGrowth = 1,
