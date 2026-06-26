@@ -90,6 +90,16 @@ struct GPRSetup {
     double tol_fun;
     double tol_X;
     uint8_t optimization_alg;
+    // Two-sided log-Gaussian length-scale prior centred on the per-pairtype
+    // chemistry scale (Decompose-time hierarchical prior). Was env GPR_LS_PRIOR.
+    bool ls_prior;
+    // Marchildon-Zingg principled diagonal nugget on the (dual) kernel before
+    // factorization, bounding cond(K_tilde + eta I) <= kappa_max. Was env
+    // GPR_PRINCIPLED_NUGGET.
+    bool principled_nugget;
+    // Condition-number cap for the principled nugget. 0 (or <=1) means use
+    // detail::principledKappaMaxDefault(). Was env GPR_KAPPA_MAX.
+    double kappa_max;
 
     GPRSetup()
     {
@@ -103,6 +113,9 @@ struct GPRSetup {
         tol_fun = 0.;
         tol_X = 0.;
         optimization_alg = 0;
+        ls_prior = false;
+        principled_nugget = false;
+        kappa_max = 0.;
     }
 };
 
