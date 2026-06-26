@@ -3191,12 +3191,14 @@ TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
         /*acceptance_force_threshold=*/-1.0,
         /*keep_force_improving_burst=*/true));
 
-    EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
+    // Force improvement is sufficient even when EMD exceeds the burst ball.
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/0.8, /*recovery_force=*/0.4,
         /*recovery_displacement=*/0.7, /*max_displacement=*/0.5,
         /*acceptance_force_threshold=*/-1.0,
         /*keep_force_improving_burst=*/true));
 
+    // Without keep_force_improving, must also beat acceptance_force_threshold.
     EXPECT_FALSE(gpr::neb::detail::shouldAcceptMmfRecovery(
         /*pre_force=*/227.098, /*recovery_force=*/226.86,
         /*recovery_displacement=*/0.006,
@@ -3234,17 +3236,19 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorMinimizesAcceptedNebForce)
          /*displacement=*/0.1},
     };
 
+    // Best force among negative-curvature improvers (phase 3: 0.3), EMD not veto.
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   candidates, /*pre_force=*/7.0, /*max_displacement=*/0.5,
                   /*acceptance_force_threshold=*/-1.0,
                   /*keep_force_improving_burst=*/true),
-              4);
+              3);
 
+    // pre_force=4: phases 0/1/4 worse or equal force; 2 positive curv; 3 improves.
     EXPECT_EQ(gpr::neb::detail::chooseMmfRecoveryPhase(
                   candidates, /*pre_force=*/4.0, /*max_displacement=*/0.5,
                   /*acceptance_force_threshold=*/-1.0,
                   /*keep_force_improving_burst=*/true),
-              -1);
+              3);
 }
 
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
