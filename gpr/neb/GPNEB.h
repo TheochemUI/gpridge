@@ -444,8 +444,9 @@ struct GPNEBConfig {
     // the EMD trust radius is anchored to scalefree_tau * median pairwise EMD
     // spread of the training set, so tau stays a dimensionless O(1) knob that
     // auto-rescales per system. Replaces the former GPR_SCALEFREE_TRUST /
-    // GPR_SCALEFREE_TAU env toggles (no env vars).
-    bool scalefree_trust = false;
+    // GPR_SCALEFREE_TAU env toggles (no env vars). Default ON for Baker
+    // drift class (08/16/20).
+    bool scalefree_trust = true;
     double scalefree_tau = 0.5;
 
     // GP-OIE handoff bridge: caller supplies a callback that builds the
