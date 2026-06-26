@@ -1663,6 +1663,9 @@ inline void GaussianProcessRegression::setParameters(const GPRSetup& parameters)
     theta_includes_likelihood_noise_ = false;
     jitter_sigma2 = parameters.jitter_sigma2;
     optimization_alg = parameters.optimization_alg;
+    use_ls_prior_ = parameters.ls_prior;
+    principled_nugget_ = parameters.principled_nugget;
+    kappa_max_ = parameters.kappa_max;
     hyperparameter_optimization_mode_ =
         (parameters.optimization_alg == INLA_opt)
             ? HyperparameterOptimizationMode::INLA

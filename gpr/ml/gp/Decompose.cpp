@@ -481,10 +481,13 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // Marchildon-Zingg principled nugget on the dual kernel HS-SVD factorizes
     // (complements the SV cap, orthogonal to it). The lik noise was removed
     // above, so this regularizes the bare gradient-enhanced kernel. Off unless
-    // GPR_PRINCIPLED_NUGGET is set.
-    if (gpr::detail::principledNuggetEnabled()) {
+    // principled_nugget_ is configured (GPRSetup / applyConfigToGP).
+    if (principled_nugget_) {
+        const double kappa = (kappa_max_ > 1.0)
+                                 ? kappa_max_
+                                 : gpr::detail::principledKappaMaxDefault();
         (void)gpr::detail::applyPrincipledDiagonalNugget(
-            kernel, N_im, D_cart, gpr::detail::principledKappaMaxFromEnv(),
+            kernel, N_im, D_cart, kappa,
             /*gradient_enhanced=*/true);
     }
     clearHssvdBasisState();
@@ -2651,15 +2654,19 @@ bool GaussianProcessRegression::decomposeCovarianceMatrix(
     // Marchildon-Zingg principled nugget (arXiv:2307.05855): bound
     // cond(K_tilde + eta I) <= kappa_max with a data-driven nugget, folded
     // onto C so the existing forward/back solve yields the un-preconditioned
-    // weights. Off unless GPR_PRINCIPLED_NUGGET is set (no default regression).
-    if (gpr::detail::principledNuggetEnabled()) {
+    // weights. Off unless principled_nugget_ is configured
+    // (GPRSetup / applyConfigToGP), no default regression.
+    if (principled_nugget_) {
         const Eigen::Index d_desc = x.cols() - 1;
         const Eigen::Index repeat = d_desc + 1;
         const Eigen::Index n_obs = C.rows();
         const bool grad_enh = repeat > 1 && n_obs % repeat == 0;
         const Eigen::Index n_x = grad_enh ? n_obs / repeat : n_obs;
-        (void)gpr::detail::applyPrincipledDiagonalNugget(
-            C, n_x, d_desc, gpr::detail::principledKappaMaxFromEnv(), grad_enh);
+        const double kappa = (kappa_max_ > 1.0)
+                                 ? kappa_max_
+                                 : gpr::detail::principledKappaMaxDefault();
+        (void)gpr::detail::applyPrincipledDiagonalNugget(C, n_x, d_desc, kappa,
+                                                         grad_enh);
     }
 
     if (linalg::cholesky(C, L)) {

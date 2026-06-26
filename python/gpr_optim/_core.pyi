@@ -297,6 +297,11 @@ class GPNEBConfig:
     trust_delta_explore: float
     trust_half_life: int
     trust_ratio_at_limit: float
+    scalefree_trust: bool
+    scalefree_tau: float
+    use_ls_prior: bool
+    principled_nugget: bool
+    kappa_max: float
     gp_setup: Callable[..., None] | None
 
     def __init__(self) -> None: ...

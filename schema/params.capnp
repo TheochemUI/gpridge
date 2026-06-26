@@ -225,6 +225,12 @@ struct HsSvd {
   dualLapackRrr @4 :Bool = true;             # --gp-hssvd-dual-lapack-rrr (dual N_obs x N_obs route)
   localActiveSetSize @5 :Int32 = 0;          # --gp-hssvd-local-active-set-size
   localPosteriorActiveSetSize @6 :Int32 = 0; # --gp-hssvd-local-posterior-active-set-size
+  # Marchildon-Zingg principled diagonal nugget (arXiv:2307.05855): bound
+  # cond(K_tilde + eta I) <= kappaMax with a data-driven nugget, folded onto
+  # the kernel before factorization (dense AND dual HS-SVD paths). Was env
+  # GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX.
+  principledNugget @7 :Bool = false;         # --principled-nugget
+  kappaMax @8 :Float64 = 0.0;                # --kappa-max (0 / <=1 = principledKappaMaxDefault())
 }
 
 # Distributed / accelerated linear-algebra backends. Carried over from
@@ -503,6 +509,13 @@ struct NebParams {
   thetaShiftSkipTol @29 :Float64 = 0.0;  # --theta-shift-skip-tol
   thetaShiftSkipAuto @30 :Bool = false;  # --theta-shift-skip-auto
   gpWarmStartMaxIter @31 :Int32 = 3;     # --gp-warm-start-max-iter
+
+  # Scale-free trust region (TuRBO/LABCAT fraction-of-spread). The EMD trust
+  # radius is anchored to scalefreeTau * median pairwise EMD spread of the
+  # training set, so tau stays a dimensionless O(1) knob. Was env
+  # GPR_SCALEFREE_TRUST / GPR_SCALEFREE_TAU.
+  scalefreeTrust @35 :Bool = false;      # --scalefree-trust
+  scalefreeTau @36 :Float64 = 0.5;       # --scalefree-tau
 
   # Sub-blocks.
   lbfgs @32 :NebLbfgs;                    # --neb-lbfgs-*

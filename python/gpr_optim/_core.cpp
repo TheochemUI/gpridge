@@ -1020,6 +1020,11 @@ NB_MODULE(_core, m) {
       .def_rw("trust_half_life", &gpr::neb::GPNEBConfig::trust_half_life)
       .def_rw("trust_ratio_at_limit",
               &gpr::neb::GPNEBConfig::trust_ratio_at_limit)
+      .def_rw("scalefree_trust", &gpr::neb::GPNEBConfig::scalefree_trust)
+      .def_rw("scalefree_tau", &gpr::neb::GPNEBConfig::scalefree_tau)
+      .def_rw("use_ls_prior", &gpr::neb::GPNEBConfig::use_ls_prior)
+      .def_rw("principled_nugget", &gpr::neb::GPNEBConfig::principled_nugget)
+      .def_rw("kappa_max", &gpr::neb::GPNEBConfig::kappa_max)
       .def_rw("gp_setup", &gpr::neb::GPNEBConfig::gp_setup,
               "Callback void(InputParameters&, AtomsConfiguration&) that "
               "populates the (parameters, atoms_config) pair gpNEB needs to "

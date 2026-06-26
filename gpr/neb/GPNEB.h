@@ -203,6 +203,16 @@ struct GPNEBConfig {
     // Residual-GP prior mean: train on E/G minus the ZBL repulsive pair prior
     // and add it back at prediction. The kernel and HS-SVD basis are unchanged.
     bool use_zbl_prior_mean = false;
+    // GP conditioning knobs forwarded onto the GP-OIE GaussianProcessRegression
+    // via applyConfigToGP. Each replaces a former getenv toggle (no env vars).
+    // use_ls_prior: two-sided chemistry-centred log-Gaussian length-scale prior
+    //   (was GPR_LS_PRIOR). principled_nugget: Marchildon-Zingg diagonal nugget
+    //   bounding cond(K) <= kappa_max (was GPR_PRINCIPLED_NUGGET). kappa_max:
+    //   that cap; 0 (or <=1) selects detail::principledKappaMaxDefault() (was
+    //   GPR_KAPPA_MAX).
+    bool use_ls_prior = false;
+    bool principled_nugget = false;
+    double kappa_max = 0.0;
     int rff_features = 0;
     // Hutchinson stochastic-trace probes for the hyperparameter gradient
     // (0 = exact dense-inverse trace). Routed to the GP via applyConfigToGP.
@@ -427,6 +437,13 @@ struct GPNEBConfig {
     double trust_delta_explore = 0.35;
     int trust_half_life = 50;
     double trust_ratio_at_limit = 0.4;
+    // Scale-free trust region (TuRBO/LABCAT fraction-of-spread). When enabled
+    // the EMD trust radius is anchored to scalefree_tau * median pairwise EMD
+    // spread of the training set, so tau stays a dimensionless O(1) knob that
+    // auto-rescales per system. Replaces the former GPR_SCALEFREE_TRUST /
+    // GPR_SCALEFREE_TAU env toggles (no env vars).
+    bool scalefree_trust = false;
+    double scalefree_tau = 0.5;
 
     // GP-OIE handoff bridge: caller supplies a callback that builds the
     // (parameters, atoms_config) pair the GP needs to .initialize().
