@@ -74,6 +74,29 @@ int chooseMmfRecoveryPhase(
             best_curvature = candidate.curvature;
         }
     }
+    if (best_phase >= 0) return best_phase;
+
+    // Fallback: no strict force improvement — still commit the least-force
+    // negative-curvature history point so the band advances (reject thrash
+    // on multi-atom Baker cells otherwise restores CI and burns oracles).
+    best_force = std::numeric_limits<double>::infinity();
+    best_curvature = std::numeric_limits<double>::infinity();
+    for (const MmfRecoveryCandidate& candidate: candidates) {
+        if (!std::isfinite(candidate.curvature) ||
+            !(candidate.curvature < 0.0)) {
+            continue;
+        }
+        if (!std::isfinite(candidate.recovery_force)) continue;
+        if (candidate.recovery_force < best_force ||
+            (candidate.recovery_force == best_force &&
+             candidate.curvature < best_curvature)) {
+            best_phase = candidate.phase;
+            best_force = candidate.recovery_force;
+            best_curvature = candidate.curvature;
+        }
+    }
+    (void)pre_force;
+    (void)max_displacement;
     return best_phase;
 }
 

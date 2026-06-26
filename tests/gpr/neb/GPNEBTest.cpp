@@ -3349,6 +3349,33 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
+// When no phase strictly improves force, still advance CI to the best
+// negative-curvature history point (least NEB force). Reject thrash on
+// large Baker cells (08/09) wastes dimer oracles with no band progress.
+TEST(OCINEBControllerTest, RecoveryFallsBackToBestNegativeCurvaturePhase)
+{
+    using gpr::neb::detail::MmfRecoveryCandidate;
+    using gpr::neb::detail::chooseMmfRecoveryPhase;
+
+    std::vector<MmfRecoveryCandidate> candidates = {
+        {/*phase=*/0, /*curvature=*/-10.0, /*recovery_force=*/5.0,
+         /*displacement=*/0.1},
+        {/*phase=*/1, /*curvature=*/-20.0, /*recovery_force=*/4.5,
+         /*displacement=*/0.2},
+        {/*phase=*/2, /*curvature=*/1.0, /*recovery_force=*/3.0,
+         /*displacement=*/0.1},
+    };
+    // All neg-curv forces worse than pre_force=4.0; phase 1 is least bad.
+    EXPECT_EQ(chooseMmfRecoveryPhase(candidates, /*pre_force=*/4.0,
+                                     /*max_displacement=*/1.0,
+                                     /*acceptance_force_threshold=*/0.0,
+                                     /*keep_force_improving_burst=*/true),
+              1);
+    // Empty / only positive curvature: still no phase.
+    candidates = {{0, 2.0, 1.0, 0.1}};
+    EXPECT_EQ(chooseMmfRecoveryPhase(candidates, 4.0, 1.0, 0.0, true), -1);
+}
+
 // Adaptive lease threshold (reject backoff): residual must strictly exceed
 // the backoff force scale before a non-trap MMF lease. Trap still bypasses.
 // Geometric-mean backoff sqrt(F * tol) leaves room above tol so progress is
