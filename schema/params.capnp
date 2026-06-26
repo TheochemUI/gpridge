@@ -1,5 +1,11 @@
 @0xcb672719fc31b8e4;
 
+# Emit into gpr::schema so the unified-schema symbols (InputParameters,
+# AcquisitionType, ...) do not collide with the legacy global-namespace
+# gprd_params.capnp root that the dimer loader still consumes.
+using Cxx = import "/capnp/c++.capnp";
+$Cxx.namespace("gpr::schema");
+
 # =====================================================================
 # Unified InputParameters schema for the whole gpr_optim project.
 #

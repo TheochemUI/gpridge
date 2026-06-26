@@ -421,4 +421,23 @@ if get_option('use_capnp')
         workdir: meson.project_source_root(),
         env: test_env,
     )
+    test(
+        'test_capnp_neb_loader',
+        executable(
+            'test_capnp_neb_loader',
+            # gen_capnp_unified[1] = params.capnp.h: a source-list entry so meson
+            # generates the unified-schema header before this TU (which includes
+            # it) compiles. Only the header is listed; the .c++ is compiled once
+            # in param_capnp (linked transitively via capnp_fileloader).
+            sources: [files('managers/io/CapnpNebLoaderTest.cpp'),
+                      gen_capnp_unified[1]],
+            dependencies: [test_deps, capnp_rpc_dep],
+            include_directories: gpr_optim_incdirs,
+            link_with: [libgpr_optim, capnp_fileloader],
+            cpp_args: test_args,
+            link_language: 'cpp',
+        ),
+        workdir: meson.project_source_root(),
+        env: test_env,
+    )
 endif
