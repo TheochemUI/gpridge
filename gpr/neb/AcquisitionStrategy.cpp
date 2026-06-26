@@ -46,6 +46,7 @@ int selectNextImage(const std::vector<Eigen::VectorXd>& neb_forces,
 
             case AcquisitionType::PriorityCascade:
             case AcquisitionType::TPE:
+            case AcquisitionType::PSBAX:
             case AcquisitionType::IMSPE:
             case AcquisitionType::ExpectedImprovement:
                 // PriorityCascade and TPE are chain-level selectors whose
