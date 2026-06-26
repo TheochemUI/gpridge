@@ -872,13 +872,12 @@ int main(int argc, char** argv)
 {
     // BLAS threading default: this binary parallelizes across MPI
     // ranks, and the GP host code issues large numbers of small dense
-    // operations whose multithreaded dispatch costs more than the
-    // arithmetic (thread fan-out + spin barriers dominated profiles
-    // ~25x over the same run with one BLAS thread, and threaded
-    // reductions make results depend on the thread count). Default the
-    // canonical BLAS knobs to one thread per rank; an explicit value in
-    // the environment wins.
+    // Parallelism policy: see main_neb.cpp. Default BLAS/OMP to one thread
+    // per rank (env wins); real scaling is MPI across ranks. OMP on our
+    // disjoint-write loops is safe; BLAS T is a GEMM-association input --
+    // algorithm must be basin-stable under that, not "pin the world to 1".
     setenv("OPENBLAS_NUM_THREADS", "1", /*overwrite=*/0);
+    setenv("MKL_NUM_THREADS", "1", /*overwrite=*/0);
     setenv("OMP_NUM_THREADS", "1", /*overwrite=*/0);
 
 #ifdef GPR_LINALG_SCALAPACK
