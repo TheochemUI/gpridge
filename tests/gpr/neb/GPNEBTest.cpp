@@ -3349,6 +3349,44 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
+// Adaptive lease threshold (reject backoff): residual must strictly exceed
+// the backoff force scale before a non-trap MMF lease. Trap still bypasses.
+// Geometric-mean backoff sqrt(F * tol) leaves room above tol so progress is
+// not permanently deadlocked at the reject force (15_hocl late residual).
+TEST(OCINEBControllerTest, AdaptiveThresholdBlocksLeaseBelowBackoffScale)
+{
+    using gpr::neb::detail::rejectedMmfBackoffThreshold;
+    using gpr::neb::detail::shouldTriggerMmf;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    const double F = 0.170828;
+    const double backoff = rejectedMmfBackoffThreshold(F, cfg.force_tolerance,
+                                                       /*baseline=*/1.19132);
+    ASSERT_GT(backoff, 0.0);
+    ASSERT_LT(backoff, F);
+
+    // Residual still at the failed handoff force but below a higher prior
+    // threshold (success threshold left over): no non-trap lease.
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, F, /*ci_active=*/true, /*climbingImage=*/1, /*numImages=*/8,
+        /*ci_posterior_confident=*/true, /*current_threshold=*/0.297106,
+        /*trap_detected=*/false, /*trap_backoff_active=*/false,
+        /*trap_surface_updated=*/false));
+
+    // Same residual above the geometric-mean backoff: lease allowed when
+    // confident and gate open.
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F, true, 1, 8, true, backoff * 0.5, false, false, false));
+
+    // Trap still fires even when residual is below adaptive threshold.
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F, true, 1, 8, false, /*current_threshold=*/0.297106,
+        /*trap_detected=*/true, /*trap_backoff_active=*/false,
+        /*trap_surface_updated=*/false));
+}
+
 TEST(OCINEBControllerTest, RejectSuppressesUntilTwoTrainingGrowthSteps)
 {
     using gpr::neb::detail::MmfInformationGate;
