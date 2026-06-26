@@ -276,7 +276,7 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
 
     StableBasisND appended_basis;
     if (!appended_basis.factorizeKernelAppend(
-            hssvd_basis_, cross, new_kernel, /*sv_rtol=*/1e-13, sv_abs_tol,
+            hssvd_basis_, cross, new_kernel, /*sv_rtol=*/std::sqrt(std::numeric_limits<double>::epsilon()), sv_abs_tol,
             hssvd_dual_chop_tol_))
         return false;
 
@@ -491,20 +491,33 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
             /*gradient_enhanced=*/true);
     }
     clearHssvdBasisState();
+    // Relative singular-value cutoff for the stable-basis truncation. The legacy
+    // 1e-13 sat at the float64 noise floor: the marginal retained mode was within
+    // BLAS-blocking precision (~1e-13) of the keep/drop threshold, so the number
+    // of retained modes -- and hence the basis -- changed with the BLAS thread
+    // count (the kernel gemm rounds differently when blocked), tipping the
+    // saddle search into a different basin (system 16: barrier 0.99 at BLAS<=2 vs
+    // 0.166 at BLAS=4). sqrt(eps) places the cutoff far above that noise floor so
+    // the rank decision is reduction-order invariant, and it bounds the retained
+    // basis condition number at 1/sqrt(eps) = kappa_max (the same principled
+    // machine-epsilon bound as the Marchildon-Zingg nugget); modes below it are
+    // genuine sub-precision noise that 1/S would otherwise amplify.
+    const double hssvd_sv_rtol =
+        std::sqrt(std::numeric_limits<double>::epsilon());
     const char* hssvd_dual_driver = "eigen";
     bool hssvd_dual_factorized = false;
     if (hssvd_dual_randomized_sketch_ > 0) {
         ++hssvd_full_factorizations_for_testing_;
         hssvd_basis_.factorizeKernelRandomized(
             kernel, hssvd_dual_randomized_sketch_, /*n_power_iter=*/2,
-            /*sv_rtol=*/1e-13, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
+            /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
         hssvd_dual_driver = "randomized";
         hssvd_dual_factorized = true;
     }
 #ifdef GPR_LINALG_SCALAPACK
     else if (linalg::DistributedState::instance().nprocs() > 1 &&
              hssvd_basis_.factorizeKernelDistributed(
-                 kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                 kernel, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
                  hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
         ++distributed_hssvd_dual_kernel_factorizations_for_testing_;
@@ -514,7 +527,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
 #endif
     else if (hssvd_dual_lapack_rrr_ &&
                hssvd_basis_.factorizeKernelLapackRrr(
-                   kernel, /*sv_rtol=*/1e-13, hssvd_sv_abs_tol,
+                   kernel, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
                    hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
         hssvd_dual_driver =
@@ -523,7 +536,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         hssvd_dual_factorized = true;
     } else {
         ++hssvd_full_factorizations_for_testing_;
-        hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/1e-13,
+        hssvd_basis_.factorizeKernel(kernel, /*sv_rtol=*/hssvd_sv_rtol,
                                      hssvd_sv_abs_tol, hssvd_dual_chop_tol_);
         hssvd_dual_factorized = true;
     }
@@ -648,7 +661,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     ++hssvd_full_factorizations_for_testing_;
     hssvd_basis_.factorizeGPCartesianAffine(
         U, eps, /*alpha=*/1.0, magn, hssvd_max_degree, jac_tangent, jac_normal,
-        /*component_major=*/true, /*sv_rtol=*/1e-13,
+        /*component_major=*/true, /*sv_rtol=*/hssvd_sv_rtol,
         /*sketch_size=*/hssvd_initial_sketch, /*n_power_iter=*/2,
         /*mode_prune_rtol=*/1e-13, hssvd_sv_abs_tol);
     if (report_level >= 2) {
