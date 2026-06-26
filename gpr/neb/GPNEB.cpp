@@ -863,11 +863,25 @@ bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
         max_gp_force < inner_conv_tol;
     const bool trust_fixed =
         inner_exit != nullptr && std::strcmp(inner_exit, "trust_cert") == 0;
+    // Surrogate chaos trap (Baker 16 class): GP CI force is much larger than
+    // the true force and the inner loop exited on drift/itercap -- the global
+    // GP is not a fixed point but is still a bad lease for OCI (fresh local
+    // GP recovers; leasing the global GP burns dimer oracles on recovery-
+    // rejected bursts). Route to trap_detected => empty_obs local fit.
+    const bool surrogate_chaos =
+        inner_exit != nullptr &&
+        (std::strcmp(inner_exit, "drift") == 0 ||
+         std::strcmp(inner_exit, "itercap") == 0 ||
+         std::strcmp(inner_exit, "unc_halt") == 0) &&
+        std::isfinite(max_gp_force) && std::isfinite(oracle_force) &&
+        max_gp_force > 0.0 && oracle_force > 0.0 &&
+        max_gp_force > 2.0 * std::max(oracle_force, conv_tol);
     const bool oracle_mismatch_exceeds_inner_resolution =
         conv_tol >= 0.0 && inner_conv_tol > 0.0 &&
         std::isfinite(oracle_force) && std::isfinite(conv_tol) &&
         std::isfinite(inner_conv_tol) &&
         (oracle_force - conv_tol) > inner_conv_tol;
+    if (surrogate_chaos) return true;
     return conv_tol >= 0.0 && std::isfinite(oracle_force) &&
            std::isfinite(conv_tol) && (gp_force_fixed || trust_fixed) &&
            oracle_mismatch_exceeds_inner_resolution;
