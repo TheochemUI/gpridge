@@ -114,16 +114,24 @@ struct MmfRecoveryCandidate {
                                                  double baseline_threshold);
 
 /// Information gate after a restore/reject MMF lease (BAX / Koistinen): do not
-/// re-run the dimer on an unchanged training posterior.
+/// re-run the dimer until the training posterior has been informed twice
+/// (two OIE growth steps), so a single oracle row cannot immediately re-lease
+/// a doomed MMF (PROBE5 15_hocl reject tax).
 enum class MmfInformationGate : std::uint8_t {
-    Open = 0,                   ///< may fire on Bayes CI certificate
-    AwaitingTrainingGrowth = 1, ///< rejected; need ntrain > snapshot
+    Open = 0,                      ///< may fire on Bayes CI certificate
+    AwaitingFirstTrainingGrowth = 1,  ///< rejected; need ntrain > snapshot
+    AwaitingSecondTrainingGrowth = 2, ///< one OIE since reject; need another
 };
 
-/// True when gate is AwaitingTrainingGrowth and training has not grown.
-[[nodiscard]] bool shouldSuppressMmfUntilTrainingGrows(
+/// Advance the gate when training grows; returns the new gate and whether
+/// ntrain_at_reject should be refreshed to ntrain_now (mid-cycle).
+[[nodiscard]] MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     MmfInformationGate gate, std::size_t ntrain_now,
-    std::size_t ntrain_at_last_reject);
+    std::size_t ntrain_at_last_reject, bool* refresh_snapshot);
+
+/// True when non-trap MMF must wait for more training information.
+[[nodiscard]] bool shouldSuppressMmfUntilTrainingGrows(
+    MmfInformationGate gate);
 
 [[nodiscard]] double mmfThresholdForce(double neb_force, double raw_force);
 
@@ -138,8 +146,7 @@ enum class MmfInformationGate : std::uint8_t {
     long climbingImage, long numImages, bool ci_posterior_confident,
     double current_threshold, bool trap_detected, bool trap_backoff_active,
     bool trap_surface_updated = false,
-    MmfInformationGate info_gate = MmfInformationGate::Open,
-    std::size_t ntrain_now = 0, std::size_t ntrain_at_last_reject = 0);
+    MmfInformationGate info_gate = MmfInformationGate::Open);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -316,8 +323,11 @@ public:
     /// posterior used by the trap decision.
     void recordMmfPosteriorUpdate();
 
-    /// Enter AwaitingTrainingGrowth with a snapshot of the training size.
+    /// Enter AwaitingFirstTrainingGrowth with a snapshot of the training size.
     void noteMmfRejectTrainingSnapshot(std::size_t ntrain);
+
+    /// OIE grew the training set: advance the two-step information gate.
+    void noteMmfTrainingGrowth(std::size_t ntrain_now);
 
     /// True iff the GP-NEB picker should spend its current oracle on the
     /// climbing image so the MMF hook can run with a true CI force.
