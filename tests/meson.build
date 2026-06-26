@@ -67,6 +67,7 @@ test_array = [  #
     ['test_rff', files('gpr/ml/RandomFourierFeaturesTest.cpp')],
     ['test_rff_model', files('gpr/ml/RFFModelTest.cpp')],
     ['test_trust', files('gpr/ml/TrustRadiusTest.cpp')],
+    ['test_principled_nugget', files('gpr/ml/PrincipledNuggetTest.cpp')],
     # test_gpminimizer registered separately below with extended timeout
 
     ['test_likgauss', files('gpr/observation_models/LikGaussianTest.cpp')],
