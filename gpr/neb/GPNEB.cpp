@@ -29,6 +29,7 @@
 
 #include "../auxiliary/Distance.h"
 #include "gpr/ml/GaussianProcessRegression.h"
+#include "gpr/ml/ScaleFreeTrustRegion.h"
 #include "gpr/ml/TrustRadius.h"
 #include "gpr/optimization/LBFGS.h"
 #include "structures/Structures.h"
@@ -61,6 +62,42 @@ double effectivePosteriorVarianceThreshold(const GPNEBConfig& config,
     const double signal = *signal_variance;
     if (!(signal > 0.0) || !std::isfinite(signal)) return base;
     return base * signal;
+}
+
+// Median EMD pairwise distance over the training set, the anchor for the
+// scale-free trust radius. dist_emd builds the full n x n EMD matrix between
+// the training rows and themselves; the strict-upper-triangle median is the
+// system-size-adaptive spread the radius scales with. EMD is positively
+// homogeneous of degree 1 in the coordinate differences, so the median EMD
+// scales linearly with the system, mirroring the Euclidean property the
+// ScaleFreeTrustRegion derivation relies on. Returns 0 when fewer than two
+// rows or the backend yields no usable pairwise entry.
+double emdMedianPairwiseDistance(const gpr::Coord& R_train,
+                                 const gpr::AtomsConfiguration& atoms_config)
+{
+    const Eigen::Index n = R_train.rows();
+    if (n < 2) return 0.0;
+    gpr::FieldMatrixd pair;
+    aux::Distance distance;
+    distance.dist_emd(R_train, R_train, atoms_config, pair);
+    if (pair.rows() != n || pair.cols() != n) return 0.0;
+    std::vector<double> vals;
+    vals.reserve(static_cast<std::size_t>(n) * (n - 1) / 2);
+    for (Eigen::Index i = 0; i < n; ++i) {
+        for (Eigen::Index j = i + 1; j < n; ++j) {
+            const double d = pair(i, j);
+            if (std::isfinite(d) && d > 0.0) vals.push_back(d);
+        }
+    }
+    if (vals.empty()) return 0.0;
+    const std::size_t mid = vals.size() / 2;
+    std::nth_element(vals.begin(), vals.begin() + mid, vals.end());
+    double median = vals[mid];
+    if (vals.size() % 2 == 0) {
+        const double lo = *std::max_element(vals.begin(), vals.begin() + mid);
+        median = 0.5 * (lo + median);
+    }
+    return median;
 }
 
 double sanitizePosteriorVariance(double variance)
@@ -2869,6 +2906,22 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         image_trust.setAtomsConfiguration(atoms_config);
         image_trust.setDistanceMetric(config.trust_metric);
 
+        // Scale-free trust region (TuRBO/LABCAT fraction-of-spread), behind
+        // GPR_SCALEFREE_TRUST (default OFF -> no regression). The radius is
+        // anchored to tau * median EMD pairwise spread of the training set,
+        // so it auto-rescales per system and tau stays a dimensionless O(1)
+        // knob (GPR_SCALEFREE_TAU overrides it for sweeps without a rebuild).
+        // Re-anchored only on the first outer iteration that has >=2 training
+        // rows; later outers keep the learned radius (no re-anchor drift).
+        const bool scalefree_trust_enabled =
+            std::getenv("GPR_SCALEFREE_TRUST") != nullptr;
+        ScaleFreeTrustConfig sftr_cfg;
+        if (const char* tau_env = std::getenv("GPR_SCALEFREE_TAU")) {
+            const double tau_val = std::atof(tau_env);
+            if (std::isfinite(tau_val) && tau_val > 0.0) sftr_cfg.tau = tau_val;
+        }
+        ScaleFreeTrustRegion sftr(sftr_cfg);
+
         // Index of the image the convergence gate last oracled. When
         // the run converges this is the saddle (in Phase 2 it is the
         // latched climbing image), and path.image(converged_worst_idx)
@@ -3026,9 +3079,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }  // end if (!frozen_sweep): restore/reparam skipped during sweep
             band_optimizer.reset();
             trust.setTrainingData(training_obs.R);
-            const double trust_threshold = gpOieTrustThreshold(
+            double trust_threshold = gpOieTrustThreshold(
                 config, static_cast<int>(training_obs.R.rows()),
                 config.n_atoms);
+            // Scale-free override: replace the fixed/adaptive EMD radius with
+            // tau * median EMD pairwise spread, anchored once (first outer with
+            // >=2 training rows). sftr.radius() == 0.0 means not yet anchored.
+            if (scalefree_trust_enabled && training_obs.R.rows() >= 2) {
+                if (sftr.radius() <= 0.0) {
+                    const double emd_median = detail::emdMedianPairwiseDistance(
+                        training_obs.R, atoms_config);
+                    if (std::isfinite(emd_median) && emd_median > 0.0) {
+                        sftr.initFromTrainingSpread(emd_median);
+                    }
+                }
+                if (sftr.radius() > 0.0) {
+                    trust_threshold = sftr.radius();
+                }
+            }
             // Refresh each intermediate image's local GP neighbourhood:
             // the EMD k-nearest global observations to that image's
             // current position. Recomputed every outer iteration so the
