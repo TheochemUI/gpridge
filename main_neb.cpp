@@ -36,6 +36,9 @@
 #include "gpr/neb/Session.h"
 #include "gpr/potentials/PotentialWrapper.h"
 #include "managers/io/H5Dump.h"
+#ifdef USE_CAPNP
+#include "managers/io/CapnProtoManager.h"
+#endif
 #include "managers/io/ReadConLoader.h"  // brings in structures/Structures.h
 #include "rgpot/CuH2/CuH2Pot.hpp"
 #include "rgpot/LennardJones/LJPot.hpp"
@@ -94,6 +97,10 @@ void configureMetatomicTorchThreads()
 struct CliArgs {
     const char* reactant_file = nullptr;  // --reactant r.con
     const char* product_file = nullptr;   // --product p.con
+    // Unified-schema (params.capnp) binary config. When set, its NebParams +
+    // GP-conditioning blocks override the NEB knobs after CLI parsing (capnp
+    // is authoritative for the NEB config; path/potential flags still apply).
+    const char* config_file = nullptr;    // --config params.bin
     int n_images = 8;                     // --nimages
     std::string potential = "lj";         // --potential
     const char* model_path = nullptr;     // --model
@@ -302,6 +309,8 @@ CliArgs parseCli(int argc, char** argv)
             a.reactant_file = next("--reactant");
         else if (std::strcmp(argv[i], "--product") == 0)
             a.product_file = next("--product");
+        else if (std::strcmp(argv[i], "--config") == 0)
+            a.config_file = next("--config");
         else if (std::strcmp(argv[i], "--nimages") == 0)
             a.n_images = std::atoi(next("--nimages"));
         else if (std::strcmp(argv[i], "--potential") == 0)
@@ -576,7 +585,7 @@ CliArgs parseCli(int argc, char** argv)
                "[--trace-con neb_trace.con] "
                "[--scalefree-trust true|false] [--scalefree-tau <double>] "
                "[--ls-prior true|false] [--principled-nugget true|false] "
-               "[--kappa-max <double>]\n";
+               "[--kappa-max <double>] [--config params.bin]\n";
         std::exit(1);
     }
     return a;
@@ -1393,6 +1402,22 @@ int main(int argc, char** argv)
     config.use_ls_prior = cli.ls_prior;
     config.principled_nugget = cli.principled_nugget;
     config.kappa_max = cli.kappa_max;
+
+    // Unified-schema capnp override: when --config is given, the NebParams +
+    // GP-conditioning blocks in the binary are authoritative for the NEB knobs
+    // (applied after the CLI mapping so a config file is reproducible without
+    // re-specifying every flag). The endpoint/potential/model paths stay on the
+    // CLI. Guarded by USE_CAPNP; without the capnp build the flag is inert.
+#ifdef USE_CAPNP
+    if (cli.config_file != nullptr) {
+        gpr::io::loadNebConfigFromCapnp(cli.config_file, config);
+    }
+#else
+    if (cli.config_file != nullptr) {
+        std::cerr << "--config requires a build with use_capnp=true\n";
+        std::exit(1);
+    }
+#endif
 
     // Build the GP-setup callback only when a GP-OIE spelling is requested.
     // Standard / AIE / OIE legacy branches don't touch the GP and
