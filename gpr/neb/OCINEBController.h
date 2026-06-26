@@ -27,9 +27,11 @@
 
 #include <Eigen/Dense>
 
+#include <cstdint>
 #include <limits>
 #include <unordered_map>
 #include <vector>
+#include <cstddef>
 
 #include "GPNEB.h"
 #include "Session.h"
@@ -111,12 +113,17 @@ struct MmfRecoveryCandidate {
                                                  double force_tolerance,
                                                  double baseline_threshold);
 
-/// After a restore/reject MMF burst, suppress another non-trap MMF until the
-/// GP posterior is updated (new oracle / staged dimer rows). Information
-/// gate only — no force-level or strike counters (Koistinen/Raggi: act on
-/// surrogate uncertainty / new data, not ad-hoc force thresholds).
-[[nodiscard]] bool shouldSuppressMmfUntilPosteriorUpdate(
-    bool mmf_backoff_active, bool posterior_updated_since_reject);
+/// Information gate after a restore/reject MMF lease (BAX / Koistinen): do not
+/// re-run the dimer on an unchanged training posterior.
+enum class MmfInformationGate : std::uint8_t {
+    Open = 0,                   ///< may fire on Bayes CI certificate
+    AwaitingTrainingGrowth = 1, ///< rejected; need ntrain > snapshot
+};
+
+/// True when gate is AwaitingTrainingGrowth and training has not grown.
+[[nodiscard]] bool shouldSuppressMmfUntilTrainingGrows(
+    MmfInformationGate gate, std::size_t ntrain_now,
+    std::size_t ntrain_at_last_reject);
 
 [[nodiscard]] double mmfThresholdForce(double neb_force, double raw_force);
 
@@ -126,13 +133,13 @@ struct MmfRecoveryCandidate {
 [[nodiscard]] bool ciPosteriorConfident(const NEBPath& path, int ci_idx,
                                         double kappa);
 
-[[nodiscard]] bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
-                                    bool ci_active, long climbingImage,
-                                    long numImages, bool ci_posterior_confident,
-                                    double current_threshold,
-                                    bool trap_detected,
-                                    bool trap_backoff_active,
-                                    bool trap_surface_updated = false);
+[[nodiscard]] bool shouldTriggerMmf(
+    const OCINEBConfig& cfg, double convForce, bool ci_active,
+    long climbingImage, long numImages, bool ci_posterior_confident,
+    double current_threshold, bool trap_detected, bool trap_backoff_active,
+    bool trap_surface_updated = false,
+    MmfInformationGate info_gate = MmfInformationGate::Open,
+    std::size_t ntrain_now = 0, std::size_t ntrain_at_last_reject = 0);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -302,18 +309,23 @@ public:
     /// on the surrogate), so the trap is its own trigger path.
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
                        long numImages, bool ci_posterior_confident,
-                       bool trap_detected = false) const;
+                       bool trap_detected = false,
+                       std::size_t ntrain_now = 0) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.
     void recordMmfPosteriorUpdate();
+
+    /// Enter AwaitingTrainingGrowth with a snapshot of the training size.
+    void noteMmfRejectTrainingSnapshot(std::size_t ntrain);
 
     /// True iff the GP-NEB picker should spend its current oracle on the
     /// climbing image so the MMF hook can run with a true CI force.
     bool wantsCurrentCiOracle(double convForce, bool ci_active,
                               long climbingImage, long numImages,
                               int outerIter, bool ci_posterior_confident,
-                              bool trap_detected = false);
+                              bool trap_detected = false,
+                              std::size_t ntrain_now = 0);
 
     /// Track the current climbing image: on a CI-index change, persist the
     /// outgoing image's adaptive trigger state and restore the incoming
@@ -370,6 +382,8 @@ private:
     bool mmf_attempted_ = false;
     bool trap_backoff_active_ = false;
     bool trap_surface_updated_ = false;
+    detail::MmfInformationGate mmf_info_gate_ = detail::MmfInformationGate::Open;
+    std::size_t ntrain_at_last_mmf_reject_ = 0;
 
     // Mode caching: previous burst's converged eigenvector seeds
     // the next, dramatically cuts rotation cost when the CI

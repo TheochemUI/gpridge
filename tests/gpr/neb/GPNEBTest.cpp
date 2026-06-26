@@ -3345,43 +3345,39 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-TEST(OCINEBControllerTest, RejectSuppressesUntilPosteriorUpdate)
+TEST(OCINEBControllerTest, RejectSuppressesUntilTrainingGrows)
 {
-    using gpr::neb::detail::shouldSuppressMmfUntilPosteriorUpdate;
+    using gpr::neb::detail::MmfInformationGate;
+    using gpr::neb::detail::shouldSuppressMmfUntilTrainingGrows;
     using gpr::neb::detail::shouldTriggerMmf;
 
-    EXPECT_TRUE(shouldSuppressMmfUntilPosteriorUpdate(
-        /*mmf_backoff_active=*/true, /*posterior_updated_since_reject=*/false));
-    EXPECT_FALSE(shouldSuppressMmfUntilPosteriorUpdate(
-        /*mmf_backoff_active=*/true, /*posterior_updated_since_reject=*/true));
-    EXPECT_FALSE(shouldSuppressMmfUntilPosteriorUpdate(
-        /*mmf_backoff_active=*/false, /*posterior_updated_since_reject=*/false));
+    constexpr std::size_t kSnap = 40;
+    EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
+        MmfInformationGate::AwaitingTrainingGrowth, kSnap, kSnap));
+    EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(
+        MmfInformationGate::AwaitingTrainingGrowth, kSnap + 1, kSnap));
+    EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(
+        MmfInformationGate::Open, kSnap, kSnap));
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
     const double F = 0.105088;
 
-    // Confident but backoff without new posterior: GP-OIE acquires data first.
+    // Same ntrain after reject: no MMF (OIE must acquire first).
     EXPECT_FALSE(shouldTriggerMmf(
-        cfg, F, /*ci_active=*/true, /*climbingImage=*/1, /*numImages=*/16,
-        /*ci_posterior_confident=*/true, /*current_threshold=*/0.0,
-        /*trap_detected=*/false, /*trap_backoff_active=*/true,
-        /*trap_surface_updated=*/false));
+        cfg, F, true, 1, 16, true, 0.0, false, true, false,
+        MmfInformationGate::AwaitingTrainingGrowth, kSnap, kSnap));
 
-    // Posterior updated (staged rows / oracle): allow confident handover again.
+    // Training grew: confident handover allowed.
     EXPECT_TRUE(shouldTriggerMmf(
-        cfg, F, /*ci_active=*/true, /*climbingImage=*/1, /*numImages=*/16,
-        /*ci_posterior_confident=*/true, /*current_threshold=*/0.0,
-        /*trap_detected=*/false, /*trap_backoff_active=*/true,
-        /*trap_surface_updated=*/true));
+        cfg, F, true, 1, 16, true, 0.0, false, true, false,
+        MmfInformationGate::AwaitingTrainingGrowth, kSnap + 3, kSnap));
 
-    // Trap + surface update: fire without requiring ci_posterior_confident.
+    // Trap + surface update: fire without Bayes CI certificate.
     EXPECT_TRUE(shouldTriggerMmf(
-        cfg, F, /*ci_active=*/true, /*climbingImage=*/1, /*numImages=*/16,
-        /*ci_posterior_confident=*/false, /*current_threshold=*/0.0,
-        /*trap_detected=*/true, /*trap_backoff_active=*/true,
-        /*trap_surface_updated=*/true));
+        cfg, F, true, 1, 16, false, 0.0, true, true, true,
+        MmfInformationGate::AwaitingTrainingGrowth, kSnap, kSnap));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)

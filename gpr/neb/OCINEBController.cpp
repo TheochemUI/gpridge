@@ -106,14 +106,15 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
     return threshold;
 }
 
-bool shouldSuppressMmfUntilPosteriorUpdate(bool mmf_backoff_active,
-                                           bool posterior_updated_since_reject)
+bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate,
+                                         std::size_t ntrain_now,
+                                         std::size_t ntrain_at_last_reject)
 {
-    // Information criterion: a failed MMF lease did not change the band
-    // geometry (restore). Re-leasing the same GP posterior is wasteful
-    // (PROBE5 05/16 reject loops). Wait for new observations so Bayes risk
-    // / variance are recomputed (ciPosteriorConfident is not stale).
-    return mmf_backoff_active && !posterior_updated_since_reject;
+    // BAX / Koistinen: do not re-execute the dimer algorithm on an unchanged
+    // training set. A restore/reject left the band geometry fixed; only new
+    // oracle rows change the GP posterior (Bayes risk, variance).
+    if (gate != MmfInformationGate::AwaitingTrainingGrowth) return false;
+    return ntrain_now <= ntrain_at_last_reject;
 }
 
 double mmfThresholdForce(double neb_force, double raw_force)
@@ -189,15 +190,19 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
-                      bool trap_surface_updated)
+                      bool trap_surface_updated, MmfInformationGate info_gate,
+                      std::size_t ntrain_now, std::size_t ntrain_at_last_reject)
 {
     (void)current_threshold;  // recovery acceptance only (chooseMmfRecoveryPhase)
     if (!cfg.use_mmf || !ci_active) return false;
     if (climbingImage <= 0 || climbingImage > numImages) return false;
     if (!std::isfinite(convForce)) return false;
-    // Problem convergence criterion (NEB force tol), not an MMF policy knob.
+    // Problem convergence criterion: force above tol. Handover resolution
+    // (eOn): residual must exceed one force_tolerance unit so MMF is not a
+    // convergence certifier on noise-scale residuals (not an ad-hoc MMF knob).
     if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
-          convForce > cfg.force_tolerance)) {
+          convForce > cfg.force_tolerance &&
+          (convForce - cfg.force_tolerance) > cfg.force_tolerance)) {
         return false;
     }
     // Trap: GP fixed point vs true force — lease fresh local GP when the
@@ -205,10 +210,9 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    // After restore/reject: no second dimer on the same posterior (InfoBAX /
-    // Koistinen: acquire information before re-running the algorithm).
-    if (shouldSuppressMmfUntilPosteriorUpdate(trap_backoff_active,
-                                              trap_surface_updated)) {
+    // After restore/reject: no dimer until training set grows (new information).
+    if (shouldSuppressMmfUntilTrainingGrows(info_gate, ntrain_now,
+                                            ntrain_at_last_reject)) {
         return false;
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
@@ -490,12 +494,14 @@ void OCINEBController::recordMmfHandoffForce(double handoff_force)
 bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      long climbingImage, long numImages,
                                      bool ci_posterior_confident,
-                                     bool trap_detected) const
+                                     bool trap_detected,
+                                     std::size_t ntrain_now) const
 {
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
-        trap_backoff_active_, trap_surface_updated_);
+        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
+        ntrain_now, ntrain_at_last_mmf_reject_);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -503,11 +509,18 @@ void OCINEBController::recordMmfPosteriorUpdate()
     trap_surface_updated_ = true;
 }
 
+void OCINEBController::noteMmfRejectTrainingSnapshot(std::size_t ntrain)
+{
+    mmf_info_gate_ = detail::MmfInformationGate::AwaitingTrainingGrowth;
+    ntrain_at_last_mmf_reject_ = ntrain;
+}
+
 bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
                                             long climbingImage, long numImages,
                                             int outerIter,
                                             bool ci_posterior_confident,
-                                            bool trap_detected)
+                                            bool trap_detected,
+                                            std::size_t ntrain_now)
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
@@ -515,7 +528,7 @@ bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
     const bool trap_retry_needs_oracle = trap_surface_updated_;
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
-                         trap_detected || trap_retry_needs_oracle);
+                         trap_detected || trap_retry_needs_oracle, ntrain_now);
 }
 
 void OCINEBController::updateStability(long climbingImage)
@@ -548,16 +561,20 @@ void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
         detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
     trap_backoff_active_ = false;
     trap_surface_updated_ = false;
+    mmf_info_gate_ = detail::MmfInformationGate::Open;
+    ntrain_at_last_mmf_reject_ = 0;
 }
 
 void OCINEBController::updateThresholdBackoff(double convForce)
 {
     const double max_threshold = baseline_force_ * cfg_.trigger_factor;
-    // Keep geometric-mean bar for recovery phase selection only.
+    // Geometric-mean bar for recovery phase selection only (eOn adaptive).
     current_threshold_ = detail::rejectedMmfBackoffThreshold(
         convForce, cfg_.force_tolerance, max_threshold);
     trap_backoff_active_ = true;
     trap_surface_updated_ = false;
+    // Training snapshot is set by the caller (run / outer hook) via
+    // noteMmfRejectTrainingSnapshot — gate transitions there.
 }
 
 MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
@@ -1148,6 +1165,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         updateThresholdSuccess(threshold_pre_force, threshold_post_force);
     } else {
         updateThresholdBackoff(threshold_pre_force);
+        noteMmfRejectTrainingSnapshot(
+            static_cast<std::size_t>(session.training_obs.R.rows()));
     }
 
     // ---- Final convergence + reset-optimizer decision ----
@@ -1261,18 +1280,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                             outer_iter);
 
         controller->recordMmfHandoffForce(conv_force);
-        // GP-OIE already acquired oracle data this outer (hook runs after the
-        // OIE pick). That is a posterior information update: clear the
-        // "no MMF on stale GP" suppress so Bayes risk is evaluated on the
-        // refreshed surrogate (not a force threshold).
-        controller->recordMmfPosteriorUpdate();
+        const std::size_t ntrain_now =
+            static_cast<std::size_t>(sess.training_obs.R.rows());
 
         if (!controller->shouldTrigger(
                 conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2),
                 detail::ciPosteriorConfident(path, ci_image_idx,
                                              neb_config.ucb_kappa),
-                trap_detected)) {
+                trap_detected, ntrain_now)) {
             return;
         }
 
