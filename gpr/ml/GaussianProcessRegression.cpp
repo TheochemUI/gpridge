@@ -651,8 +651,39 @@ void GaussianProcessRegression::setHyperparameters(
         if (use_ls_prior) {
             const auto& lsref = sexpat_cov_func->getLengthScaleRef();
             Eigen::VectorXd mu_log(conf_info.n_pt + 1);
+            // Anchor the magnSigma2 (signal-variance) prior MEAN to the data's
+            // energy spread -- a STABLE scale -- not the drifting current
+            // magnSigma2. Re-centering the prior on getMagnSigma2() each refit
+            // imposes no constraint on the amplitude: SCG ratchets magnSigma2 up
+            // on a rough PES and the posterior variance (proportional to
+            // magnSigma2) blows up unboundedly (system 20: max posterior var ->
+            // 1e5, the band steps into extrapolation and never relaxes so the CI
+            // never activates). var(observed energies) is the textbook GP signal-
+            // variance scale and is data-derived (no magic number); the prior now
+            // pulls the amplitude back toward the data scale instead of chasing
+            // it. Falls back to the current magnSigma2 only if the energy spread
+            // is unavailable/degenerate.
+            double e_mean = 0.0, e_sq = 0.0;
+            long e_n = 0;
+            for (Eigen::Index r = 0; r < all_obs.E.rows(); ++r)
+                for (Eigen::Index c = 0; c < all_obs.E.cols(); ++c) {
+                    const double ev = all_obs.E(r, c);
+                    if (std::isfinite(ev)) {
+                        e_mean += ev;
+                        e_sq += ev * ev;
+                        ++e_n;
+                    }
+                }
+            double signal_var = 0.0;
+            if (e_n > 1) {
+                e_mean /= static_cast<double>(e_n);
+                signal_var = e_sq / static_cast<double>(e_n) - e_mean * e_mean;
+            }
             const double ms2 = sexpat_cov_func->getMagnSigma2();
-            mu_log(0) = (std::isfinite(ms2) && ms2 > 0.0) ? std::log(ms2) : 0.0;
+            mu_log(0) =
+                (std::isfinite(signal_var) && signal_var > 0.0)
+                    ? std::log(signal_var)
+                    : ((std::isfinite(ms2) && ms2 > 0.0) ? std::log(ms2) : 0.0);
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
                 const double lk = *(lsref.data() + k);
                 mu_log(k + 1) =
