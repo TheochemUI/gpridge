@@ -1614,6 +1614,16 @@ int main(int argc, char** argv)
 #ifdef GPR_LINALG_SCALAPACK
     MPI_Finalize();
 #endif
-    return overall_converged ? 0 : 2;
+    const int exit_code = overall_converged ? 0 : 2;
+    // All results are computed, written, and the HDF5 file is closed (the
+    // H5Dumper in writePathH5 is scope-destroyed); MPI is finalized. The
+    // remaining C++ static-destructor phase tears down dlopen'd ScaLAPACK/BLACS,
+    // libtorch, and HDF5 global state in an order that aborts (SIGABRT/134) on
+    // the distributed build -- a teardown-only failure that does not affect any
+    // output. Flush the streams and _Exit with the real code, skipping those
+    // destructors, so the process returns the convergence verdict cleanly.
+    std::cout.flush();
+    std::cerr.flush();
+    std::_Exit(exit_code);
 #endif  // USE_READCON
 }
