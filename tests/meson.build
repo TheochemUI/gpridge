@@ -100,6 +100,7 @@ test_array = [  #
     ['test_permutation_utils', files('gpr/PermutationUtilsTest.cpp')],
     ['test_probe_executor', files('gpr/linalg/ProbeExecutorTest.cpp')],
     ['test_cusolver_eigh', files('gpr/linalg/CusolverEighTest.cpp')],
+    ['test_fp_contraction', files('gpr/FpContractionTest.cpp')],
 ]
 
 # KernelInverseTest.cpp under a distributed backend gates four tests on
