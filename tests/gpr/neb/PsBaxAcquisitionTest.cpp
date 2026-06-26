@@ -19,6 +19,9 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <vector>
 
 #include "../../../gpr/neb/oie/AcquisitionPolicy.h"
@@ -136,4 +139,88 @@ TEST(PsBaxAcquisitionTest, ShapeGuards)
     const PsBaxPickResult mismatch =
         selectPsBaxOracleTarget(mean, wrong, 256, 0ULL);
     EXPECT_EQ(mismatch.image_index, -1);
+}
+
+namespace {
+double spread(const std::vector<double>& p)  // max - min
+{
+    double lo = p.front(), hi = p.front();
+    for (double v : p) {
+        lo = std::min(lo, v);
+        hi = std::max(hi, v);
+    }
+    return hi - lo;
+}
+}  // namespace
+
+// The whole reason PS-BAX draws from K_post via an eigen square root rather than
+// independent per-image draws: OFF-DIAGONAL correlations reshape the saddle
+// distribution even when the mean is flat and every marginal variance is equal.
+// A diagonal-only posterior with the same (flat) mean and diagonal is uniform up
+// to MC noise; the correlated posterior is measurably non-uniform. MaxVariance,
+// seeing only the constant diagonal, ties on both.
+TEST(PsBaxAcquisitionTest, NonDiagonalCovarianceShiftsSaddleDistribution)
+{
+    const int m = 5;
+    const std::vector<double> mean(m, 0.0);  // flat: only the covariance speaks
+
+    Eigen::MatrixXd K_diag = Eigen::MatrixXd::Identity(m, m);  // iid -> uniform
+    Eigen::MatrixXd K_corr(m, m);                              // AR(1) Toeplitz
+    const double rho = 0.9;
+    for (int i = 0; i < m; ++i)
+        for (int j = 0; j < m; ++j)
+            K_corr(i, j) = std::pow(rho, std::abs(i - j));  // unit diagonal
+
+    const int S = 8192;  // tight MC so the off-diagonal signal clears noise
+    const PsBaxPickResult d = selectPsBaxOracleTarget(mean, K_diag, S, 2024ULL);
+    const PsBaxPickResult c = selectPsBaxOracleTarget(mean, K_corr, S, 2024ULL);
+
+    // Same diagonal => identical marginal variances => MaxVariance cannot tell
+    // them apart; both diagonals are unit.
+    for (int i = 0; i < m; ++i) EXPECT_DOUBLE_EQ(K_diag(i, i), K_corr(i, i));
+
+    // iid posterior is uniform within MC noise; correlated posterior is not.
+    EXPECT_LT(spread(d.saddle_prob), 0.05);
+    EXPECT_GT(spread(c.saddle_prob), spread(d.saddle_prob) + 0.05);
+}
+
+// PSD-but-SINGULAR K_post (rank-deficient: two images perfectly correlated ->
+// one zero eigenvalue). Cholesky would fail; the self-adjoint square root with
+// max(0,lambda) clamping must yield finite scores and a valid pick.
+TEST(PsBaxAcquisitionTest, SingularCovarianceProducesFiniteValidPick)
+{
+    const int m = 4;
+    std::vector<double> mean{0.0, 1.0, 1.0, 0.0};
+    Eigen::MatrixXd K = Eigen::MatrixXd::Identity(m, m);
+    K(1, 2) = K(2, 1) = 1.0;  // [[1,1],[1,1]] block -> eigenvalue 0 (singular)
+    ASSERT_LT(std::abs(K.determinant()), 1e-12);  // confirm rank-deficient
+
+    const PsBaxPickResult r = selectPsBaxOracleTarget(mean, K, 512, 7ULL);
+    EXPECT_NE(r.image_index, -1);
+    ASSERT_EQ(r.saddle_prob.size(), static_cast<std::size_t>(m));
+    double s = 0.0;
+    for (std::size_t i = 0; i < r.saddle_prob.size(); ++i) {
+        EXPECT_TRUE(std::isfinite(r.saddle_prob[i]));
+        EXPECT_TRUE(std::isfinite(r.score[i]));
+        s += r.saddle_prob[i];
+    }
+    EXPECT_NEAR(s, 1.0, 1e-12);
+}
+
+// num_samples <= 0 clamps to one draw (S = max(num_samples, 1)): still a valid,
+// normalized one-hot saddle distribution, never a -1 stall or a crash.
+TEST(PsBaxAcquisitionTest, NumSamplesClampToValidPick)
+{
+    const Fixture f;
+    for (int ns : {0, 1}) {
+        const PsBaxPickResult r =
+            selectPsBaxOracleTarget(f.mean, f.kpost(), ns, 3ULL);
+        EXPECT_NE(r.image_index, -1) << "num_samples=" << ns;
+        double s = 0.0;
+        for (double p : r.saddle_prob) {
+            EXPECT_GE(p, 0.0);
+            s += p;
+        }
+        EXPECT_NEAR(s, 1.0, 1e-12) << "num_samples=" << ns;
+    }
 }
