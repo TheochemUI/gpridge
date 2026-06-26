@@ -3349,39 +3349,52 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-TEST(OCINEBControllerTest, RejectSuppressesUntilTrainingGrows)
+TEST(OCINEBControllerTest, RejectSuppressesUntilTwoTrainingGrowthSteps)
 {
     using gpr::neb::detail::MmfInformationGate;
+    using gpr::neb::detail::advanceMmfInformationGateOnTrainingGrowth;
     using gpr::neb::detail::shouldSuppressMmfUntilTrainingGrows;
     using gpr::neb::detail::shouldTriggerMmf;
 
     constexpr std::size_t kSnap = 40;
     EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
-        MmfInformationGate::AwaitingTrainingGrowth, kSnap, kSnap));
-    EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(
-        MmfInformationGate::AwaitingTrainingGrowth, kSnap + 1, kSnap));
-    EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(
-        MmfInformationGate::Open, kSnap, kSnap));
+        MmfInformationGate::AwaitingFirstTrainingGrowth));
+    EXPECT_TRUE(shouldSuppressMmfUntilTrainingGrows(
+        MmfInformationGate::AwaitingSecondTrainingGrowth));
+    EXPECT_FALSE(shouldSuppressMmfUntilTrainingGrows(MmfInformationGate::Open));
+
+    bool refresh = false;
+    auto g1 = advanceMmfInformationGateOnTrainingGrowth(
+        MmfInformationGate::AwaitingFirstTrainingGrowth, kSnap + 1, kSnap,
+        &refresh);
+    EXPECT_EQ(g1, MmfInformationGate::AwaitingSecondTrainingGrowth);
+    EXPECT_TRUE(refresh);
+    refresh = false;
+    auto g2 = advanceMmfInformationGateOnTrainingGrowth(
+        MmfInformationGate::AwaitingSecondTrainingGrowth, kSnap + 2, kSnap + 1,
+        &refresh);
+    EXPECT_EQ(g2, MmfInformationGate::Open);
+    EXPECT_FALSE(refresh);
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
     const double F = 0.105088;
 
-    // Same ntrain after reject: no MMF (OIE must acquire first).
     EXPECT_FALSE(shouldTriggerMmf(
         cfg, F, true, 1, 16, true, 0.0, false, true, false,
-        MmfInformationGate::AwaitingTrainingGrowth, kSnap, kSnap));
-
-    // Training grew: confident handover allowed.
+        MmfInformationGate::AwaitingFirstTrainingGrowth));
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, F, true, 1, 16, true, 0.0, false, true, false,
+        MmfInformationGate::AwaitingSecondTrainingGrowth));
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F, true, 1, 16, true, 0.0, false, true, false,
-        MmfInformationGate::AwaitingTrainingGrowth, kSnap + 3, kSnap));
+        MmfInformationGate::Open));
 
-    // Trap + surface update: fire without Bayes CI certificate.
+    // Trap + surface update: fire even while gate awaits training.
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F, true, 1, 16, false, 0.0, true, true, true,
-        MmfInformationGate::AwaitingTrainingGrowth, kSnap, kSnap));
+        MmfInformationGate::AwaitingFirstTrainingGrowth));
 }
 
 TEST(OCINEBControllerTest, CurrentCiOraclePriorityTracksMmfTrigger)
