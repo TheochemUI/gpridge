@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 #include <stdexcept>
 #include <utility>
@@ -558,16 +559,50 @@ void NEBPath::enableClimbingImage()
 
 int NEBPath::highestEnergyImageIndex() const
 {
+    // Prefer a strict interior local maximum (E[i] > E[i-1] and E[i] > E[i+1])
+    // over a non-peak high-energy shoulder. On multi-saddle bands the global
+    // argmax can sit on a plateau edge or a secondary high ridge (Baker 16
+    // hi wandered 2..8 while the TS was a single peak); locking the CI to a
+    // true local max keeps the climb on the reaction coordinate the geodesic
+    // SIDPP path seeded. Tie-break: highest energy, then lowest index.
     if (numImages() <= 2) return -1;
-    int best = 1;
-    double best_e = images_[1].energy;
-    for (int i = 2; i < numImages() - 1; ++i) {
-        if (images_[i].energy > best_e) {
-            best_e = images_[i].energy;
-            best = i;
+    int best_peak = -1;
+    double best_peak_e = -std::numeric_limits<double>::infinity();
+    int best_any = 1;
+    double best_any_e = images_[1].energy;
+    for (int i = 1; i < numImages() - 1; ++i) {
+        const double e = images_[i].energy;
+        if (e > best_any_e) {
+            best_any_e = e;
+            best_any = i;
+        }
+        const bool local_max =
+            e > images_[i - 1].energy && e > images_[i + 1].energy;
+        if (local_max &&
+            (best_peak < 0 || e > best_peak_e ||
+             (e == best_peak_e && i < best_peak))) {
+            best_peak_e = e;
+            best_peak = i;
         }
     }
-    return best;
+    return best_peak >= 0 ? best_peak : best_any;
+}
+
+int NEBPath::highestEnergyImageIndexPreferring(int preferred) const
+{
+    // Once CI is active, keep it on the previous climbing image while that
+    // image remains a local max -- prevents CI index thrash (geometry G1)
+    // that forces OCI bursts to re-seed min-mode every outer (43 dimer
+    // oracles vs 34 neb on Baker 16). If preferred is no longer a peak,
+    // fall back to highestEnergyImageIndex().
+    if (numImages() <= 2) return -1;
+    if (preferred > 0 && preferred < numImages() - 1) {
+        const double e = images_[preferred].energy;
+        const bool still_peak = e > images_[preferred - 1].energy &&
+                                e > images_[preferred + 1].energy;
+        if (still_peak) return preferred;
+    }
+    return highestEnergyImageIndex();
 }
 
 EigenMatrix NEBPath::intermediatePositions() const

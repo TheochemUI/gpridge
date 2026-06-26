@@ -132,6 +132,9 @@ public:
      * @brief Get the highest energy interior image, or -1 when none exists.
      */
     int highestEnergyImageIndex() const;
+    /// Like highestEnergyImageIndex, but if ~preferred~ is still a strict
+    /// interior local maximum, keep it (CI continuity on multi-saddle bands).
+    int highestEnergyImageIndexPreferring(int preferred) const;
 
     /**
      * @brief Get the NEB force for image i.

@@ -3903,7 +3903,20 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // marker would otherwise lag in a lower-energy evaluated
             // image and the peak would stay confidently predicted but
             // never confirmed.
-            const int ci_candidate_idx = path.highestEnergyImageIndex();
+            // Prefer continuity of the active CI when it remains a local max
+            // (see NEBPath::highestEnergyImageIndexPreferring). Stops the
+            // climbing index from wandering across multi-saddle bands and
+            // re-triggering OCI bursts on a new seed every outer.
+            const int prev_ci = [&]() {
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    if (path.image(i).is_climbing) return i;
+                }
+                return -1;
+            }();
+            const int ci_candidate_idx =
+                (ci_active && prev_ci > 0)
+                    ? path.highestEnergyImageIndexPreferring(prev_ci)
+                    : path.highestEnergyImageIndex();
             const double ci_candidate_gp_force =
                 (ci_candidate_idx > 0 &&
                  ci_candidate_idx < path.numImages() - 1)
