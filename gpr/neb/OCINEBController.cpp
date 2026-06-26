@@ -224,6 +224,14 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
+    // Adaptive lease threshold (success / reject backoff on the controller):
+    // after a failed burst the residual must exceed the backoff force scale
+    // before another MMF lease; keeps reject tax off simple ridges (15_hocl
+    // late 0.17 vs threshold ~0.30) without a new numeric knob.
+    if (std::isfinite(current_threshold) && current_threshold > 0.0 &&
+        !(convForce > current_threshold)) {
+        return false;
+    }
     // After restore/reject: wait until OIE grows training past pre-burst
     // snapshot (force-accuracy TPE informs the posterior).
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
