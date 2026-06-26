@@ -116,6 +116,9 @@ enum AcquisitionType {
   thompsonSampling @3;   # --acquisition thompson
   imspe @4;              # --acquisition imspe (default)
   expectedImprovement @5; # --acquisition ei
+  priorityCascade @6;    # --acquisition priorityCascade
+  tpe @7;                # --acquisition tpe
+  psbax @8;              # --acquisition psbax (Bayesian algorithm execution)
 }
 
 # Variance-arm representation: which Laplace posterior approximation /

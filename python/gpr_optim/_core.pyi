@@ -66,6 +66,9 @@ class AcquisitionType(IntEnum):
     ThompsonSampling: AcquisitionType
     IMSPE: AcquisitionType
     ExpectedImprovement: AcquisitionType
+    PriorityCascade: AcquisitionType
+    TPE: AcquisitionType
+    PSBAX: AcquisitionType
 
 # ---------- Containers ----------------------------------------------
 
