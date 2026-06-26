@@ -39,7 +39,7 @@ TEST(CapnpNebLoader, RoundTripNebParams)
 {
     capnp::MallocMessageBuilder message;
     auto params = message.initRoot<gpr::schema::InputParameters>();
-    auto neb = params.initNeb();  // selects the method.neb union arm
+    auto neb = params.getMethod().initNeb();  // selects the method.neb arm
 
     neb.setMode(gpr::schema::NebMode::GP_OIE);
     neb.setAcquisition(gpr::schema::AcquisitionType::PSBAX);
@@ -120,7 +120,7 @@ TEST(CapnpNebLoader, AcquisitionSwitchCoversAllNine)
     for (const auto& [schema_acq, expected] : cases) {
         capnp::MallocMessageBuilder message;
         auto params = message.initRoot<gpr::schema::InputParameters>();
-        params.initNeb().setAcquisition(schema_acq);
+        params.getMethod().initNeb().setAcquisition(schema_acq);
         const std::string path = writeTempMessage(message);
         gpr::neb::GPNEBConfig config;
         ASSERT_NO_THROW(gpr::io::loadNebConfigFromCapnp(path, config));
@@ -135,7 +135,7 @@ TEST(CapnpNebLoader, RejectsNonNebMethod)
 {
     capnp::MallocMessageBuilder message;
     auto params = message.initRoot<gpr::schema::InputParameters>();
-    params.initDimer();  // selects the dimer arm
+    params.getMethod().initDimer();  // selects the dimer arm
     const std::string path = writeTempMessage(message);
     gpr::neb::GPNEBConfig config;
     EXPECT_THROW(gpr::io::loadNebConfigFromCapnp(path, config),

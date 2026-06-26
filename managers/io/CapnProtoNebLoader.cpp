@@ -85,7 +85,8 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
     capnp::FlatArrayMessageReader reader(wordPtr);
     auto params = reader.getRoot<gpr::schema::InputParameters>();
 
-    if (!params.hasNeb()) {
+    auto method = params.getMethod();
+    if (!method.hasNeb()) {
         munmap(const_cast<void*>(mapped_ptr), size);
         close(fd);
         throw std::runtime_error(
@@ -94,7 +95,7 @@ void loadNebConfigFromCapnp(const std::string& binary_filename,
             binary_filename);
     }
 
-    auto neb = params.getNeb();
+    auto neb = method.getNeb();
 
     // --- NEB driver knobs (NebParams) ------------------------------------
     config.mode = mapMode(neb.getMode());
