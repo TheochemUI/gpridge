@@ -72,10 +72,15 @@ typedef enum {
 
 /** OIE acquisition strategy for image selection. */
 typedef enum {
-    GPR_ACQ_MAX_VARIANCE = 0,
-    GPR_ACQ_MAX_FORCE    = 1,
-    GPR_ACQ_UCB          = 2,
-    GPR_ACQ_THOMPSON     = 3
+    GPR_ACQ_MAX_VARIANCE      = 0,
+    GPR_ACQ_MAX_FORCE         = 1,
+    GPR_ACQ_UCB               = 2,
+    GPR_ACQ_THOMPSON          = 3,
+    GPR_ACQ_IMSPE             = 4, /* --acquisition imspe (C++ default) */
+    GPR_ACQ_EI                = 5, /* --acquisition ei */
+    GPR_ACQ_PRIORITY_CASCADE  = 6, /* --acquisition priorityCascade */
+    GPR_ACQ_TPE               = 7, /* --acquisition tpe */
+    GPR_ACQ_PSBAX             = 8  /* --acquisition psbax */
 } gpr_acquisition_t;
 
 /** Convergence force norm type. */
