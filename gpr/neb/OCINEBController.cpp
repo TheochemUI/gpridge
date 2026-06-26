@@ -113,18 +113,11 @@ double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
 
 MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     MmfInformationGate gate, std::size_t ntrain_now,
-    std::size_t ntrain_at_last_reject, bool* refresh_snapshot)
+    std::size_t ntrain_at_last_reject)
 {
-    if (refresh_snapshot) *refresh_snapshot = false;
     if (gate == MmfInformationGate::Open) return gate;
-    if (!(ntrain_now > ntrain_at_last_reject)) return gate;
-    // First OIE after reject: still withhold MMF (one row is not enough
-    // information to justify another dimer lease). Second growth: open.
-    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth) {
-        if (refresh_snapshot) *refresh_snapshot = true;
-        return MmfInformationGate::AwaitingSecondTrainingGrowth;
-    }
-    if (gate == MmfInformationGate::AwaitingSecondTrainingGrowth) {
+    if (gate == MmfInformationGate::AwaitingTrainingGrowth &&
+        ntrain_now > ntrain_at_last_reject) {
         return MmfInformationGate::Open;
     }
     return gate;
@@ -227,8 +220,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
         return true;
     }
-    // After restore/reject: two OIE information steps before another non-trap
-    // MMF (force-accuracy TPE must inform the posterior twice).
+    // After restore/reject: wait until OIE grows training past pre-burst
+    // snapshot (force-accuracy TPE informs the posterior).
     if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
         return false;
     }
