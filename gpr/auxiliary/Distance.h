@@ -55,6 +55,16 @@ std::pair<gpr::Coord, gpr::FieldMatrixIdx> get_canonical_configuration(
  */
 double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix);
 
+/**
+ * @brief Like solve_assignment_problem, but returns the optimal assignment.
+ *
+ * @param cost_matrix A square matrix where cost_matrix(i, j) is the cost of
+ * assigning worker i to job j.
+ * @return result[i] = column (job) assigned to row (worker) i. Empty on an
+ * empty or non-square / non-finite cost matrix.
+ */
+std::vector<int> solve_assignment_indices(const Eigen::MatrixXd& cost_matrix);
+
 #ifdef USE_HIGHS
 /**
  * @brief Solves the assignment problem using HIGHS defaults.
