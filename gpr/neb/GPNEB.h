@@ -447,9 +447,17 @@ struct GPNEBConfig {
     // the EMD trust radius is anchored to scalefree_tau * median pairwise EMD
     // spread of the training set, so tau stays a dimensionless O(1) knob that
     // auto-rescales per system. Replaces the former GPR_SCALEFREE_TRUST /
-    // GPR_SCALEFREE_TAU env toggles (no env vars). Default ON for Baker
-    // drift class (08/16/20).
-    bool scalefree_trust = true;
+    // GPR_SCALEFREE_TAU env toggles (no env vars).
+    //
+    // Default OFF: enabling it makes the converged barrier depend on the image
+    // count. At high resolution the closely spaced images drive the
+    // acquisition/CI into high-variance extrapolation; the surrogate forces
+    // blow up (max_gp_F ~ 80, max_var ~ 20) and the climbing image hops between
+    // spurious maxima, so 03_h2co converges to 3.112 at 8 images but ~0 at 18.
+    // The saddle is a property of the PES, not the discretisation. The
+    // validated tracked baseline never enabled this; keep it off until the
+    // trust radius is made resolution-invariant.
+    bool scalefree_trust = false;
     double scalefree_tau = 0.5;
 
     // GP-OIE handoff bridge: caller supplies a callback that builds the

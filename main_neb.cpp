@@ -283,7 +283,7 @@ struct CliArgs {
     // Scale-free trust region + GP conditioning knobs (replace the former
     // GPR_SCALEFREE_TRUST / GPR_SCALEFREE_TAU / GPR_LS_PRIOR /
     // GPR_PRINCIPLED_NUGGET / GPR_KAPPA_MAX env toggles). No env vars.
-    bool scalefree_trust = true;        // --scalefree-trust (EMD trust default)
+    bool scalefree_trust = false;       // --scalefree-trust (off: image-count invariant)
     double scalefree_tau = 0.5;         // --scalefree-tau
     bool ls_prior = true;               // --ls-prior (default on; Karvonen)
     bool principled_nugget = true;      // --principled-nugget (Marchildon)
