@@ -8,6 +8,8 @@
 #include <cmath>
 #include <cstdlib>
 
+#include "Distance.h"
+
 #ifdef WITH_IRA
 extern "C" {
 #include "iralib_interf.h"
@@ -204,6 +206,121 @@ Eigen::VectorXd kabschAlignProductToReactant(
                                                              nat);
     out = (rotation * prod_c).colwise() + react_centroid;
     return aligned;
+}
+
+EndpointAlignResult alignProductToReactantMinDist(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions,
+    const std::vector<int>& reactant_types,
+    const std::vector<int>& product_types)
+{
+    EndpointAlignResult res;
+    const Eigen::Index n = reactant_positions.size();
+    const int nat = static_cast<int>(n / 3);
+    if (n == 0 || n != product_positions.size() || n % 3 != 0 ||
+        static_cast<int>(reactant_types.size()) != nat ||
+        static_cast<int>(product_types.size()) != nat) {
+        res.error = -2;  // shape mismatch
+        return res;
+    }
+    res.available = true;
+
+    // Anchor the rigid frame to the IDENTITY correspondence: the input
+    // ordering is the authoritative chemical pairing, so the Kabsch rotation
+    // is computed over the identity pairing. This removes a spurious frame
+    // difference (mis-framed endpoints like collinear HCN or the spread-vs-
+    // compact 03_h2co frames) WITHOUT coupling the rotation to the
+    // permutation. That coupling is exactly what lets a free-rotation
+    // RMSD/Hausdorff search (IRA) shuffle a reaction's equivalent atoms into
+    // a lower-score but chemically wrong reordering.
+    const Eigen::VectorXd aligned_id =
+        kabschAlignProductToReactant(reactant_positions, product_positions);
+
+    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> react(
+        reactant_positions.data(), 3, nat);
+    Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> prod_id(
+        aligned_id.data(), 3, nat);
+
+    // Type-constrained minimum-total-distance assignment in the fixed
+    // identity-anchored frame. A type mismatch is penalised above any
+    // feasible same-type total, so the Hungarian only pairs like with like.
+    Eigen::MatrixXd cost(nat, nat);
+    double max_dist = 0.0;
+    for (int i = 0; i < nat; ++i)
+        for (int j = 0; j < nat; ++j)
+            max_dist =
+                std::max(max_dist, (react.col(i) - prod_id.col(j)).norm());
+    const double type_penalty = (max_dist + 1.0) * (nat + 1);
+    for (int i = 0; i < nat; ++i) {
+        for (int j = 0; j < nat; ++j) {
+            double d = (react.col(i) - prod_id.col(j)).norm();
+            if (reactant_types[i] != product_types[j]) d += type_penalty;
+            cost(i, j) = d;
+        }
+    }
+
+    const std::vector<int> perm = aux::solve_assignment_indices(cost);
+    if (static_cast<int>(perm.size()) != nat) {
+        res.error = -4;  // solver failure
+        return res;
+    }
+    for (int i = 0; i < nat; ++i) {
+        if (perm[static_cast<size_t>(i)] < 0 ||
+            perm[static_cast<size_t>(i)] >= nat ||
+            product_types[static_cast<size_t>(perm[static_cast<size_t>(i)])] !=
+                reactant_types[static_cast<size_t>(i)]) {
+            res.error = -3;  // assignment crossed atom types
+            return res;
+        }
+    }
+    res.applied = true;
+    res.permutation.assign(perm.begin(), perm.end());
+
+    bool perm_identity = true;
+    for (int i = 0; i < nat; ++i)
+        if (perm[static_cast<size_t>(i)] != i) {
+            perm_identity = false;
+            break;
+        }
+
+    if (perm_identity) {
+        // Identity correspondence: keep the rigid reframe. A true no-op
+        // (already a common frame) passes the product through bit-equal.
+        res.method = "kabsch_identity";
+        const double dev =
+            (aligned_id - product_positions).cwiseAbs().maxCoeff();
+        if (dev < 1e-9) {
+            res.identity = true;
+        }
+        else {
+            res.aligned = aligned_id;
+        }
+        double hd = 0.0;
+        for (int i = 0; i < nat; ++i)
+            hd = std::max(hd, (react.col(i) - prod_id.col(i)).norm());
+        res.hausdorff = hd;
+    }
+    else {
+        // Genuine re-pairing (scrambled input ordering): permute the product
+        // then refine the rigid rotation once for the chosen pairing. The
+        // assignment is not reopened, so there is no rotation/permutation
+        // coupling.
+        Eigen::VectorXd prod_perm(n);
+        for (int i = 0; i < nat; ++i)
+            for (int d = 0; d < 3; ++d)
+                prod_perm[3 * i + d] =
+                    product_positions[3 * perm[static_cast<size_t>(i)] + d];
+        res.aligned =
+            kabschAlignProductToReactant(reactant_positions, prod_perm);
+        res.method = "kabsch_hungarian";
+        Eigen::Map<const Eigen::Matrix<double, 3, Eigen::Dynamic>> pa(
+            res.aligned.data(), 3, nat);
+        double hd = 0.0;
+        for (int i = 0; i < nat; ++i)
+            hd = std::max(hd, (react.col(i) - pa.col(i)).norm());
+        res.hausdorff = hd;
+    }
+    return res;
 }
 
 }  // namespace aux
