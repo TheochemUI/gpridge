@@ -118,12 +118,13 @@ MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
     if (refresh_snapshot) *refresh_snapshot = false;
     if (gate == MmfInformationGate::Open) return gate;
     if (!(ntrain_now > ntrain_at_last_reject)) return gate;
-    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth) {
-        if (refresh_snapshot) *refresh_snapshot = true;
-        return MmfInformationGate::AwaitingSecondTrainingGrowth;
-    }
-    if (gate == MmfInformationGate::AwaitingSecondTrainingGrowth)
+    // One OIE growth past pre-burst snapshot re-opens the lease. Two-step
+    // was reject-tax on 15_hocl but starves 05_cyclopropyl MMF under 120s
+    // with force-first Helped alone. AwaitingSecond opens on any growth.
+    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
+        gate == MmfInformationGate::AwaitingSecondTrainingGrowth) {
         return MmfInformationGate::Open;
+    }
     return gate;
 }
 
