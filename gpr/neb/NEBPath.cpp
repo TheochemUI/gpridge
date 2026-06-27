@@ -590,19 +590,24 @@ int NEBPath::highestEnergyImageIndex() const
 
 int NEBPath::highestEnergyImageIndexPreferring(int preferred) const
 {
-    // Once CI is active, keep it on the previous climbing image while that
-    // image remains a local max -- prevents CI index thrash (geometry G1)
-    // that forces OCI bursts to re-seed min-mode every outer (43 dimer
-    // oracles vs 34 neb on Baker 16). If preferred is no longer a peak,
-    // fall back to highestEnergyImageIndex().
+    // Continuity of the active CI prevents index thrash (which forces OCI
+    // bursts to re-seed min-mode every outer), BUT it must never park the
+    // climb on a lower saddle when a higher one exists: the saddle is the
+    // band's global energy maximum, a property of the PES, not of the image
+    // count. Keeping the CI on any local max made the choice resolution-
+    // dependent -- a finer band exposes minor interior maxima near the
+    // endpoints, and the prior CI sticks to one while the true peak sits far
+    // higher (03_h2co at nimages=18: CI parked at a near-reactant bump,
+    // forward barrier ~0 while the real TS image was ~3.4 eV). So keep the
+    // prior CI only while it remains the band's highest-energy image; the
+    // moment a higher peak appears, climb that one.
     if (numImages() <= 2) return -1;
-    if (preferred > 0 && preferred < numImages() - 1) {
-        const double e = images_[preferred].energy;
-        const bool still_peak = e > images_[preferred - 1].energy &&
-                                e > images_[preferred + 1].energy;
-        if (still_peak) return preferred;
+    const int hi = highestEnergyImageIndex();
+    if (preferred > 0 && preferred < numImages() - 1 && hi > 0 &&
+        images_[preferred].energy >= images_[hi].energy) {
+        return preferred;
     }
-    return highestEnergyImageIndex();
+    return hi;
 }
 
 EigenMatrix NEBPath::intermediatePositions() const
