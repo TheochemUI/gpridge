@@ -3373,7 +3373,7 @@ TEST(OCINEBControllerTest, AdaptiveThresholdDoesNotBlockConfidentLease)
         /*trap_surface_updated=*/false));
 }
 
-TEST(OCINEBControllerTest, RejectSuppressesUntilTwoTrainingGrowthSteps)
+TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
 {
     using gpr::neb::detail::MmfInformationGate;
     using gpr::neb::detail::advanceMmfInformationGateOnTrainingGrowth;
@@ -3391,12 +3391,11 @@ TEST(OCINEBControllerTest, RejectSuppressesUntilTwoTrainingGrowthSteps)
     EXPECT_EQ(advanceMmfInformationGateOnTrainingGrowth(
                   MmfInformationGate::AwaitingFirstTrainingGrowth, kSnap + 1,
                   kSnap, &refresh),
-              MmfInformationGate::AwaitingSecondTrainingGrowth);
-    EXPECT_TRUE(refresh);
-    refresh = false;
+              MmfInformationGate::Open);
+    EXPECT_FALSE(refresh);
     EXPECT_EQ(advanceMmfInformationGateOnTrainingGrowth(
-                  MmfInformationGate::AwaitingSecondTrainingGrowth, kSnap + 2,
-                  kSnap + 1, &refresh),
+                  MmfInformationGate::AwaitingSecondTrainingGrowth, kSnap + 1,
+                  kSnap, &refresh),
               MmfInformationGate::Open);
 
     gpr::neb::OCINEBConfig cfg;
