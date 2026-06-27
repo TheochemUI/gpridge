@@ -144,6 +144,68 @@ double solve_assignment_problem(const Eigen::MatrixXd& cost_matrix)
     return min_cost;
 }
 
+std::vector<int> solve_assignment_indices(const Eigen::MatrixXd& cost_matrix)
+{
+    const int n = cost_matrix.rows();
+    if (n == 0) return {};
+    if (cost_matrix.cols() != n || !cost_matrix.allFinite()) {
+        return {};
+    }
+
+    // Maximum-weight matching on the negated costs (= minimum-cost
+    // assignment), the same core as solve_assignment_problem but returning
+    // the assignment xy[i] = column matched to row i rather than the cost.
+    const Eigen::MatrixXd costs = -cost_matrix;
+
+    Eigen::VectorXd lx = costs.rowwise().maxCoeff();
+    Eigen::VectorXd ly = Eigen::VectorXd::Zero(n);
+    std::vector<int> xy(n, -1);
+    std::vector<int> yx(n, -1);
+    std::vector<bool> S(n), T(n);
+
+    auto match = [&](int u, auto& self) -> bool {
+        S[u] = true;
+        for (int v = 0; v < n; ++v) {
+            if (!T[v] && std::abs(lx(u) + ly(v) - costs(u, v)) < 1e-9) {
+                T[v] = true;
+                if (yx[v] == -1 || self(yx[v], self)) {
+                    yx[v] = u;
+                    xy[u] = v;
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    for (int i = 0; i < n; ++i) {
+        while (true) {
+            std::fill(S.begin(), S.end(), false);
+            std::fill(T.begin(), T.end(), false);
+            if (match(i, match)) break;
+
+            double delta = std::numeric_limits<double>::max();
+            for (int u = 0; u < n; ++u) {
+                if (S[u]) {
+                    for (int v = 0; v < n; ++v) {
+                        if (!T[v]) {
+                            delta =
+                                std::min(delta, lx(u) + ly(v) - costs(u, v));
+                        }
+                    }
+                }
+            }
+
+            for (int j = 0; j < n; ++j) {
+                if (S[j]) lx(j) -= delta;
+                if (T[j]) ly(j) += delta;
+            }
+        }
+    }
+
+    return xy;
+}
+
 #ifdef USE_HIGHS
 // NOTE(rg):: Weirdly this is slower and spikier than the basic implementation
 // above

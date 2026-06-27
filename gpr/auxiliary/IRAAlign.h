@@ -83,6 +83,28 @@ Eigen::VectorXd kabschAlignProductToReactant(
     const Eigen::VectorXd& reactant_positions,
     const Eigen::VectorXd& product_positions);
 
+//! Endpoint correspondence by minimum total displacement, computed
+//! consistently.
+//!
+//! Anchors the rigid alignment to the IDENTITY atom correspondence (a Kabsch
+//! rotation over the input pairing), then solves the type-constrained
+//! minimum-total-distance assignment (Hungarian) in that fixed frame.
+//! Decoupling the rotation from the permutation is what makes the result
+//! consistent: a free-rotation RMSD/Hausdorff search (IRA) co-optimises both
+//! and shuffles a reaction's equivalent atoms into a lower-score but
+//! chemically wrong reordering. Minimising total distance in the
+//! identity-anchored frame returns the identity for consistently ordered
+//! endpoints and only re-pairs atoms that are genuinely closer to a
+//! different partner (a scrambled input ordering).
+//!
+//! Needs no IRA: pure Eigen Kabsch + Hungarian, so it is always available
+//! and deterministic. Returns identity=true for a bit-equal pass-through.
+EndpointAlignResult alignProductToReactantMinDist(
+    const Eigen::VectorXd& reactant_positions,
+    const Eigen::VectorXd& product_positions,
+    const std::vector<int>& reactant_types,
+    const std::vector<int>& product_types);
+
 }  // namespace aux
 
 #endif  // GPR_AUXILIARY_IRAALIGN_H_

@@ -1198,34 +1198,49 @@ int main(int argc, char** argv)
     // collision -- so the IRA match (with its permutation) is applied as
     // given.
     if (cli.endpoint_assign && log_rank == 0) {
-        const auto assign = aux::alignProductToReactant(
+        // Endpoint correspondence by minimum total displacement, computed
+        // consistently: a Kabsch rotation anchored to the IDENTITY pairing
+        // fixes a mis-framed endpoint, then a type-constrained Hungarian
+        // assignment in that fixed frame minimises the total atom-atom
+        // distance. Decoupling the rotation from the permutation keeps a
+        // reaction's equivalent atoms in their authoritative input order
+        // (the failure mode of a free-rotation RMSD/Hausdorff search, which
+        // shuffles them into a lower-score but chemically wrong reordering).
+        const auto assign = aux::alignProductToReactantMinDist(
             reactant.positions, product.positions, reactant.atomic_numbers,
-            product.atomic_numbers, cli.endpoint_assign_kmax);
-        if (!assign.available) {
-            if (log_rank == 0)
-                std::cerr << "endpoint-assign: built without IRA "
-                             "(-Dwith_ira=true); skipping endpoint "
-                             "assignment\n";
-        }
-        else if (!assign.applied) {
-            if (log_rank == 0)
-                std::cerr << "endpoint-assign: IRA match failed (error="
-                          << assign.error
-                          << "); continuing with the endpoints as given\n";
+            product.atomic_numbers);
+        bool perm_identity = assign.applied;
+        for (size_t i = 0; perm_identity && i < assign.permutation.size(); ++i)
+            if (assign.permutation[i] != static_cast<int>(i))
+                perm_identity = false;
+
+        if (!assign.applied) {
+            std::cerr << "endpoint-assign: assignment failed (error="
+                      << assign.error
+                      << "); continuing with the endpoints as given\n";
         }
         else if (assign.identity) {
-            if (log_rank == 0)
-                std::cout << "Endpoint assignment: identity (endpoints "
-                             "consistently ordered; no-op)\n";
+            std::cout << "Endpoint assignment: identity (endpoints "
+                         "consistently ordered; no-op)\n";
         }
         else if (reactant.any_fixed || product.any_fixed) {
-            if (log_rank == 0)
-                std::cerr << "endpoint-assign: non-identity IRA match on a "
-                             "frame with fixed atoms; refusing to move "
-                             "fixed atoms, continuing with the endpoints "
-                             "as given\n";
+            // A rigid rotation or re-pairing would move atoms the .con
+            // declared immobile. Keep the endpoints as given.
+            std::cerr << "endpoint-assign: frame has fixed atoms; keeping the "
+                         "endpoints as given to leave them immobile\n";
+        }
+        else if (perm_identity) {
+            // Identity correspondence with a non-trivial rigid frame: apply
+            // the Kabsch rotation + translation; atom identity is preserved.
+            product.positions = assign.aligned;
+            std::cout << "Endpoint assignment: product rigidly aligned onto "
+                         "the reactant frame (identity atom correspondence, "
+                         "Hausdorff distance "
+                      << assign.hausdorff << " A)\n";
         }
         else {
+            // Genuine re-pairing: the minimum-total-distance assignment moved
+            // atoms onto different partners (a scrambled input ordering).
             product.positions = assign.aligned;
             product.atomic_numbers = reactant.atomic_numbers;
             std::vector<uint64_t> permuted_ids(product.atom_ids.size());
@@ -1241,12 +1256,11 @@ int main(int argc, char** argv)
             int n_permuted = 0;
             for (size_t i = 0; i < assign.permutation.size(); ++i)
                 if (assign.permutation[i] != static_cast<int>(i)) ++n_permuted;
-            if (log_rank == 0)
-                std::cout << "Endpoint assignment: product mapped onto the "
-                             "reactant frame ("
-                          << n_permuted << "/" << assign.permutation.size()
-                          << " atoms re-indexed, Hausdorff distance "
-                          << assign.hausdorff << " A)\n";
+            std::cout << "Endpoint assignment: minimum-total-distance "
+                         "re-pairing ("
+                      << n_permuted << "/" << assign.permutation.size()
+                      << " atoms re-indexed, Hausdorff distance "
+                      << assign.hausdorff << " A)\n";
         }
     }
     gpr::neb::detail::broadcastEndpointAssignmentState(
