@@ -246,24 +246,34 @@ std::vector<double> oieUtility(
     const double beta = ucbBeta(outer_iter, static_cast<int>(m));
     const std::vector<double> z_ev = standardize(ev_int);
     const std::vector<double> z_fv = standardize(fv_int);
-    // Optuna/TPE objective = FORCE ACCURACY (how well the GP knows forces),
-    // not mean |F| and not energy-variance reduction alone. Large predicted
-    // |F| can be arbitrarily wrong GP extrapolation ("shit forces") and must
-    // not drive the black-box score. To improve force accuracy we sample
-    // where the GP is uncertain about forces (force posterior variance), with
-    // energy variance as a secondary PE-coupling explore term — Bergstra 2011
-    // / Optuna TPE on the true objective; acquisition is variance of that
-    // objective's GP channel (forces), not the mean residual magnitude.
-    (void)f_int;  // mean force is not an accuracy oracle
-    (void)e_int;  // saddle locus is handled by CI / confidenceMet, not TPE util
+    const std::vector<double> z_f = standardize(f_int);
+    // The acquisition drives down the GP's predictive force error, which
+    // decomposes (scripts/oie_acquisition_accuracy_derivation.py, SymPy:
+    // E[(F_true - F_gp)^2] = bias(x)^2 + posterior_var(x)) into a BIAS term and
+    // a VARIANCE term. A pure-variance objective (z_fv + z_ev) sees only the
+    // second term -- it is blind to bias. On the Baker bands the GP runs
+    // over-confident (max_var ~ 1e-4) while still drifting, so bias^2 >> var
+    // (629x in the derivation): the variance channel is a dead signal and the
+    // band collapses to a spurious near-reactant saddle (24_h2cnh: 0.015 vs
+    // 1.741). The bias proxy is the predicted force magnitude |F| (the band is
+    // not relaxed there, so the GP gradient is unresolved/extrapolating) plus
+    // the energy (the saddle locus is where accuracy matters most). A large |F|
+    // that is "shit force" GP extrapolation is exactly what the oracle must
+    // correct, so it belongs in the score. UCB form: exploit the bias proxy,
+    // explore with the variance channels (beta_t schedules the TPE good/bad
+    // density ratio).
+    (void)e_int;  // standardized below only when a confident band max exists
     for (std::size_t i = 0; i < m; ++i) {
-        // Primary: force UQ (unknown accuracy). Secondary: energy UQ (PE error
-        // couples into forces). beta_t schedules explore vs exploit density
-        // ratio inside tpePick; here util is the per-image objective score.
-        util[i] = z_fv[i] + beta * z_ev[i];
-        if (!confident) {
-            // Cold start: still only variance channels (no mean |F| lure).
-            util[i] = beta * (z_fv[i] + z_ev[i]);
+        // Cold start (no confident band maximum): exploit force-magnitude bias,
+        // explore force/energy variance.
+        util[i] = z_f[i] + beta * (z_fv[i] + 0.5 * z_ev[i]);
+    }
+    if (confident) {
+        // A confident band maximum exists: add the saddle-energy locus to the
+        // bias exploit term so the oracle concentrates on resolving the TS.
+        const std::vector<double> z_e = standardize(e_int);
+        for (std::size_t i = 0; i < m; ++i) {
+            util[i] = (z_e[i] + z_f[i]) + beta * (z_fv[i] + 0.5 * z_ev[i]);
         }
     }
     return util;
