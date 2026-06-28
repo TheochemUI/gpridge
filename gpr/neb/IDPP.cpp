@@ -104,7 +104,8 @@ double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
 }
 
 Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
-                              const Eigen::MatrixXd& d_target, int n_atoms)
+                              const Eigen::MatrixXd& d_target, int n_atoms,
+                              bool weighted)
 {
     Eigen::VectorXd grad = Eigen::VectorXd::Zero(3 * n_atoms);
 
@@ -119,8 +120,15 @@ Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
             double diff = r - d_target(i, j);
             double r4 = r * r * r * r;
 
-            // dE/dr = (diff * (1 - 2*diff/r)) / r^4
-            double dEdr = diff * (1.0 - 2.0 * diff / r) / r4;
+            // Smidstrup IDPP: dE/dr = diff*(1 - 2*diff/r)/r^4. The 1/r^4 weight
+            // makes close pairs dominate, leaving a LONG forming bond (r ~ 3 A
+            // mid-path) at ~1/81 weight -- it never closes, so a concerted
+            // rearrangement degenerates into a stepwise break-then-form path
+            // that blows the chain apart. The unweighted form (dE/dr = 2*diff)
+            // matches every pair equally so the forming bond reaches its
+            // inverse-distance target; used by the full-target-match polish.
+            double dEdr =
+                weighted ? diff * (1.0 - 2.0 * diff / r) / r4 : 2.0 * diff;
 
             // Chain rule: dE/dx_i = dE/dr * d(r)/dx_i = dE/dr * (x_i - x_j)/r
             // Gradient (positive): atom i gets +dEdr*(x_i-x_j)/r
@@ -315,7 +323,8 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                            const Eigen::MatrixXd& d_final,
                            double spring_constant, int steps, double step_size,
                            bool inverse_distance,
-                           const std::vector<char>& moving_atoms)
+                           const std::vector<char>& moving_atoms,
+                           bool full_target_match = false)
 {
     const int N = static_cast<int>(path.size());
     if (N < 3) return 0.0;
@@ -328,8 +337,8 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                              / static_cast<double>(N - 1);
             Eigen::MatrixXd d_target = buildDTargetForFraction(
                 d_init, d_final, t, inverse_distance);
-            Eigen::VectorXd idpp_force =
-                -idppGradient(path[img], d_target, n_atoms);
+            Eigen::VectorXd idpp_force = -idppGradient(
+                path[img], d_target, n_atoms, /*weighted=*/!full_target_match);
             zeroFixedAtomComponents(idpp_force, n_atoms, moving_atoms);
 
             Eigen::VectorXd tau = path[img + 1] - path[img - 1];
@@ -345,7 +354,18 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
                 spring_constant * (d_next - d_prev) * tau;
             zeroFixedAtomComponents(f_spring, n_atoms, moving_atoms);
 
-            Eigen::VectorXd f_total = f_perp + f_spring;
+            // full_target_match: descend each image to its OWN inverse-distance
+            // target with the full IDPP force (no tangent projection, no
+            // spring). The perpendicular projection strips the along-tangent
+            // component, which for a concerted reaction is exactly the motion
+            // that closes the forming bond while the breaking bond opens
+            // (Claisen: C0-C4 forms as C2-O5 breaks, O bridging). Projecting it
+            // out leaves the forming bond lagging -> the chain blows apart
+            // instead of passing through the bridged ring. Per-image targets
+            // vary smoothly with fraction, so images stay distributed without
+            // the spring.
+            Eigen::VectorXd f_total =
+                full_target_match ? idpp_force : (f_perp + f_spring);
             zeroFixedAtomComponents(f_total, n_atoms, moving_atoms);
             const double f_norm = f_total.norm();
             max_force = std::max(max_force, f_norm);
@@ -555,6 +575,14 @@ geodesicSidppInterpolation(const Eigen::VectorXd& initial,
     relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
                         max_iter, step_size, /*inverse_distance=*/true,
                         moving_atoms);
+    // Final pass: pull each image onto its own inverse-distance target with the
+    // full force so concerted bond rearrangements (forming bond closes as the
+    // breaking bond opens) are realized rather than projected out. This is what
+    // keeps the Claisen chain bridged through the oxygen instead of blowing
+    // apart into a stepwise break-then-form path.
+    relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
+                        max_iter, step_size, /*inverse_distance=*/true,
+                        moving_atoms, /*full_target_match=*/true);
     (void)force_tol;
 
     std::vector<Eigen::VectorXd> result(n_images);

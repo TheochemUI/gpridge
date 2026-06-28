@@ -59,7 +59,8 @@ double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
  * @return IDPP gradient, same size as x
  */
 Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
-                              const Eigen::MatrixXd& d_target, int n_atoms);
+                              const Eigen::MatrixXd& d_target, int n_atoms,
+                              bool weighted = true);
 
 /**
  * @brief Initialize NEB path via per-image IDPP optimization.
