@@ -459,24 +459,26 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
     if (!ci_active) return false;
     if (accepted_inner_steps <= 0) return false;
     if (!std::isfinite(relaxed_gp_force)) return false;
-    // unc_halt after at least one trust-certified step: keep the climb
-    // snapshot so the next outer continues from advanced geometry (Baker
-    // 15/19 classical-barrier plateau when unc_halt discarded progress).
+    // Do not retain on unc_halt: high-variance certified steps can sit on a
+    // wrong ridge (Terra 19 @ 0.45 eV, 01 thrash) if climb snapshots lock
+    // them in. Progress for 15/19 comes from allowing the first post-cert
+    // probe cycle, not from retaining halt geometries.
     return std::strcmp(inner_exit, "trust_cert") == 0 ||
            std::strcmp(inner_exit, "drift") == 0 ||
-           std::strcmp(inner_exit, "itercap") == 0 ||
-           std::strcmp(inner_exit, "unc_halt") == 0;
+           std::strcmp(inner_exit, "itercap") == 0;
 }
 
 bool shouldProbeInnerUncHalt(int accepted_steps_before, int unc_probe_stride)
 {
-    // Probe only after a trust-certified step has been accepted this outer
-    // (caller passes count *before* incrementing). First certified step is
-    // always eligible; thereafter every unc_probe_stride accepted steps.
-    if (accepted_steps_before < 0) return false;
-    const int after = accepted_steps_before + 1;
-    if (unc_probe_stride <= 1) return true;
-    return after % unc_probe_stride == 0;
+    // Probe after every trust-certified step (caller passes count *before*
+    // incrementing). Stride is ignored here: amortising probes let 4+ certified
+    // steps wander before a halt and correlated with wrong barriers on Terra
+    // 19/01; CatLearn's intent is stop-on-high-uncertainty, not multi-step
+    // deferral. Pre-cert proposals are never probed (accepted_steps_before
+    // only advances after cert), which is what unblocks Baker 15/19's
+    // inner=0 plateau under RunGuide inner_unc_relative=0.5.
+    (void)unc_probe_stride;
+    return accepted_steps_before >= 0;
 }
 
 bool shouldUseBestPathRestart(double best_force, double current_force,
