@@ -623,38 +623,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                                     std::isfinite(path.image(ci_image_idx).energy);
     const double savedCiEnergy = path.image(ci_image_idx).energy;
 
-    // Data-derived burst-displacement cap (no magic): a saddle refinement must
-    // not translate the climbing image farther than one chain spacing -- the mean
-    // EMD between adjacent band images. The fixed cfg_.max_burst_displacement
-    // (0.5) is looser than the chain spacing on tight bands, so a dimer that
-    // follows a spurious downhill mode of the rank-count-variant surrogate into a
-    // NEIGHBOURING basin still passes the run-away guard; its observations then
-    // pollute the global band GP and collapse the whole band (the np6 cyclopropyl
-    // run lands a 0.11 eV spurious saddle while pure GP-OIE finds 2.32). Capping
-    // at the chain spacing keeps every burst (CI move and retained observations)
-    // within the reaction tube, so the band cannot collapse, while still allowing
-    // the burst to refine the local saddle (the acceleration the hard cells need).
-    double chain_spacing = 0.0;
-    {
-        int n_pairs = 0;
-        for (int j = 0; j < path.numImages() - 1; ++j) {
-            const Eigen::VectorXd& a = path.image(j).positions;
-            const Eigen::VectorXd& b = path.image(j + 1).positions;
-            if (a.size() == b.size() && a.size() > 0) {
-                const double d = emdDistance(a, b, session.atoms_config);
-                if (std::isfinite(d)) {
-                    chain_spacing += d;
-                    ++n_pairs;
-                }
-            }
-        }
-        if (n_pairs > 0) chain_spacing /= n_pairs;
-    }
-    const double burst_disp_cap =
-        (cfg_.max_burst_displacement > 0.0 && chain_spacing > 0.0)
-            ? std::min(cfg_.max_burst_displacement, chain_spacing)
-            : (chain_spacing > 0.0 ? chain_spacing
-                                   : cfg_.max_burst_displacement);
+    // Burst-displacement run-away bound. This is a FIXED physical EMD
+    // displacement (cfg_.max_burst_displacement), independent of the number of
+    // band images. An earlier version capped at the mean chain spacing (mean EMD
+    // between adjacent images); that is image-count-dependent -- on a coarse band
+    // the true saddle sits several chain spacings from the CI, so the chain-
+    // spacing cap vetoed legitimate burst convergence -- and is forbidden:
+    // nothing in the algorithm may depend on the band image count. The fixed
+    // physical bound still stops a burst from wandering arbitrarily far into a
+    // neighbouring basin; a burst that force-converges onto a negative-curvature
+    // saddle commits past it (cert_disp_override below), and the basin/energy
+    // guard rejects downhill run-aways independently.
+    const double burst_disp_cap = cfg_.max_burst_displacement;
 
     path.computeNEBForces();
     const double pre_neb_force = path.nebForce(ci_image_idx).norm();
@@ -723,15 +703,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
 
     atmd::AtomicDimer dimer;
     const bool has_gp = static_cast<bool>(neb_config.gp_setup);
-    // A trapped CI (GP min-mode force ~0 while the true force is above tol) sits
-    // at the over-smoothed global GP's fixed point. Leasing that same smoothed
-    // GP re-traps the dimer at the wrong, flat saddle. Route a trapped burst to
-    // a FRESH local surrogate (the standalone gprd path: AtomicDimer fits its
-    // own theta on the oracle rows it gathers around the CI), so the min-mode
-    // tracks the true saddle. The harvested rows are staged back so the global
-    // band GP also sharpens. Normal (untrapped) bursts keep leasing the session
-    // GP, which is far cheaper.
-    const bool lease_session_gp = has_gp && !trap_detected;
+    // The OCI burst always runs a FRESH local surrogate (the standalone gprd
+    // path: AtomicDimer fits its own theta on the oracle rows it gathers around
+    // the CI). Leasing the session/band GP re-uses its band-wide length scale,
+    // whose smoothed local curvature gives the dimer a spurious min-mode at the
+    // CI -- the burst then rotates onto a non-reaction mode and every recovery
+    // phase is rejected, so a high-DOF CI never reaches its saddle. The fresh
+    // fit resolves the local saddle curvature from true forces (as classical
+    // OCI-NEB does on the true PES); harvested rows stage back to sharpen the
+    // band GP. ~trap_detected~ still flags the GP-over-confident-but-inaccurate
+    // case used below to relax the band-tangent leash.
+    const bool lease_session_gp = false;
+    (void)per_image_ready;
     if (lease_session_gp) {
         ActiveLearningSession::ModelLease model = [&]() {
             if (per_image_ready) {
@@ -845,6 +828,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         ++mmf_bursts_fired_;
         mmf_attempted_ = true;
         dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+        // Relax the band-tangent leash near the saddle ONLY where the chain
+        // tangent is an unreliable saddle-mode seed: the GP is over-confident-
+        // but-inaccurate at the CI (trap_detected), or the CI has reached the
+        // adaptive acceptance threshold. Far from the saddle, or on a confident
+        // band, the leash stays in force so the burst cannot wander onto a wrong
+        // saddle (the failure mode if the leash is relaxed unconditionally).
+        const bool near_threshold =
+            std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
+            pre_neb_force > 0.0 && pre_neb_force <= current_threshold_;
+        dimer.setLeashRelaxWhenClose(trap_detected || near_threshold);
         {
             atmd::AtomicDimer::VarianceGateConfig vg =
                 dimer.getVarianceGateConfig();
@@ -936,15 +929,28 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
          dimer_final_pos.size() == savedPositions.size())
             ? emdDistance(dimer_final_pos, savedPositions, session.atoms_config)
             : std::numeric_limits<double>::infinity();
+    const bool dimerAngleCertified =
+        found_saddle_mode && dimer.isMinModeAngleCertified();
+    // The EMD displacement cap is an anti-run-away heuristic (a spurious
+    // downhill mode drags the CI off the path). It is capped at the chain
+    // spacing, so on a coarse band whose CI sits more than one image-spacing
+    // from the true saddle it also vetoes a LEGITIMATE burst that force-
+    // converged onto a negative-curvature saddle (the high-DOF floor systems:
+    // the true saddle is ~2 chain-spacings from the band CI, so the converged
+    // dimer move exceeds the 1-spacing cap and is discarded as a run-away). A
+    // converged burst that located a negative-curvature mode (found_saddle_mode)
+    // is a real saddle; commit it regardless of displacement. True run-aways are
+    // still caught by the basin guard below (they descend below the seed energy
+    // without improving the chain force), which is enforced independently.
+    const bool cert_disp_override =
+        dimer.getConverged() && found_saddle_mode;
     const bool helped_ran_away =
-        burst_disp_cap > 0.0 &&
+        burst_disp_cap > 0.0 && !cert_disp_override &&
         (!std::isfinite(helped_emd_disp) ||
          helped_emd_disp > burst_disp_cap);
 
     const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
     result.final_rotation_omega = dimer.getFinalRotationAngle();
-    const bool dimerAngleCertified =
-        found_saddle_mode && dimer.isMinModeAngleCertified();
     // NEB force at the dimer endpoint (chain objective), same metric as
     // force-improving recovery. Used to override the energy-only basin guard.
     const double helped_neb_force = [&]() -> double {
@@ -1053,6 +1059,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             std::cout << "[ocineb] burst @ outer hook: Helped rejected "
                       << "(EMD displacement " << helped_emd_disp << " > cap "
                       << burst_disp_cap
+                      << ", angle_certified=" << (dimerAngleCertified ? 1 : 0)
+                      << ", omega=" << result.final_rotation_omega
                       << "), restored CI position" << std::endl;
         }
     } else if (!found_saddle_mode) {

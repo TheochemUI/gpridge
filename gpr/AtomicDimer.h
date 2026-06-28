@@ -952,6 +952,23 @@ public:
     {
         return alignment_abort_tol_;
     }
+    /// When set, the band-tangent alignment-abort leash is suspended once the
+    /// dimer is CLOSE to its force criterion (current |F|max < 2x the dimer
+    /// convergence force). The controller enables this only for bursts where
+    /// the band tangent is an unreliable saddle-mode seed -- the GP is
+    /// over-confident-but-inaccurate at the CI, or the CI has reached the
+    /// adaptive acceptance threshold. Far from the saddle the leash still
+    /// holds, so a burst cannot wander onto a wrong saddle while the force is
+    /// large; near the saddle the dimer is free to rotate onto the true local
+    /// mode (which legitimately diverges from the coarse chain tangent).
+    void setLeashRelaxWhenClose(bool enabled) noexcept
+    {
+        leash_relax_when_close_ = enabled;
+    }
+    [[nodiscard]] bool getLeashRelaxWhenClose() const noexcept
+    {
+        return leash_relax_when_close_;
+    }
     void setEvaluateImage1EachPhase(bool enabled) noexcept
     {
         evaluate_image1_each_phase_ = enabled;
@@ -1013,6 +1030,7 @@ private:
     VarianceGateConfig variance_gate_{};
     std::vector<DimerPhaseRecord> phase_history_;
     double alignment_abort_tol_ = 0.0;
+    bool leash_relax_when_close_ = false;
     gpr::Index_t variance_skipped_accurate_calls_ = 0;
     gpr::Index_t imspe_soft_skipped_calls_ = 0;
     gpr::Index_t fixed_theta_refresh_calls_ = 0;
