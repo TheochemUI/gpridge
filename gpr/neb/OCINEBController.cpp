@@ -992,9 +992,20 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_wrong_mode_downhill =
         helped_descended_below_seed && !dimerAngleCertified &&
         !helped_force_improves;
+    // Uncertified climb (Baker 17 Claisen nondet ~1.30 vs ~2.97): force can
+    // drop on a high false ridge while angle is not omega-certified. Refuse
+    // Helped when energy rises above the seed CI without rotation cert.
+    // Force-first multi-saddle (Baker 16) typically does not need a large
+    // uncertified climb to commit; true saddles keep angle cert or stay near
+    // the seed energy.
+    constexpr double kHelpedUncertifiedClimbEv = 0.05;
+    const bool helped_uncertified_energy_climb =
+        savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
+        !dimerAngleCertified &&
+        dimerFinalEnergy > savedCiEnergy + kHelpedUncertifiedClimbEv;
 
     if (dimer.getConverged() && !helped_ran_away &&
-        !helped_wrong_mode_downhill) {
+        !helped_wrong_mode_downhill && !helped_uncertified_energy_climb) {
         // Helped: the dimer reached the saddle-force criterion and either kept
         // the climbing image at/above the seed energy or certified the saddle
         // on its min-mode angle + curvature. Write the converged configuration
@@ -1243,17 +1254,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (std::isfinite(result.newForce) && result.newForce > 0.0)
             ? std::min(result.newForce, threshold_post_force)
             : threshold_post_force;
-    // Saddle acceptance is angle/curvature-primary with force as a SECONDARY
-    // criterion. A flat or late saddle (force lingering in the
-    // (conv_tol, 2 conv_tol) band) is accepted once the dimer min-mode is
-    // angle-certified (negative curvature + rotation aligned to the lowest
-    // eigenvector); otherwise the force gate accepts it when the achieved true
-    // force is below conv_tol. The GPNEB-side true-PES saddle-energy
-    // certificate (hasTruePesSaddleEnergyCertificate) remains the backstop
-    // against accepting a non-maximum, applied where result.converged is set.
+    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
+    // Recovery: force only — pseudo-angle from recovery phases is not omega.
+    // GPNEB hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
     const bool force_certified =
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
-    if (result.min_mode_angle_certified || force_certified) {
+    const bool helped_angle_certified =
+        result.status == MMFStatus::Helped && result.min_mode_angle_certified;
+    if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
