@@ -146,11 +146,29 @@ class GprnBakerNebTask(FiretaskBase):
         np_ranks = int(self.get("np", 1))
         wall = int(self.get("wall_seconds", 3600))
 
-        fw_env = fw_spec.get("_fw_env", {})
-        root = Path(fw_env.get("GPR_OPTIM_ROOT", _env("GPR_OPTIM_ROOT")))
-        fixtures = Path(fw_env.get("BAKER_FIXTURES", _env("BAKER_FIXTURES")))
-        model = Path(fw_env.get("PETMAD_MODEL", _env("PETMAD_MODEL")))
-        gprn = Path(fw_env.get("GPRN_BIN", _env("GPRN_BIN")))
+        fw_env = dict(fw_spec.get("_fw_env") or {})
+        # Fallbacks when FWorker.env was not injected (manual rlaunch tests).
+        home = Path.home()
+        root = Path(
+            fw_env.get("GPR_OPTIM_ROOT")
+            or os.environ.get("GPR_OPTIM_ROOT")
+            or (home / "Git/Github/TheochemUI/gpr_optim")
+        )
+        fixtures = Path(
+            fw_env.get("BAKER_FIXTURES")
+            or os.environ.get("BAKER_FIXTURES")
+            or (home / "Git/Github/TheochemUI/baker_neb_fixtures")
+        )
+        model = Path(
+            fw_env.get("PETMAD_MODEL")
+            or os.environ.get("PETMAD_MODEL")
+            or (root / "bench_data/petmad/pet-mad-s-v1.5.0.pt")
+        )
+        gprn = Path(
+            fw_env.get("GPRN_BIN")
+            or os.environ.get("GPRN_BIN")
+            or (root / "build-terra-gpu/gprn")
+        )
 
         launch_root = Path(os.environ.get("FW_LAUNCH_DIR", str(Path.home() / "fw_data" / "launches")))
         work = launch_root / f"{pass_id}_{label}"
