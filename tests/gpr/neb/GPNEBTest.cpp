@@ -1740,8 +1740,8 @@ TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
         /*ci_active=*/true, /*entry_energy_variance=*/11226.0,
         /*inner_unc_threshold=*/10.0, /*ci_gp_force=*/0.32,
         /*max_gp_force=*/1.82));
-    // Baker 19 plateau: var ~549, ci ~6.55, max ~13.6 (ratio < 0.5).
-    EXPECT_TRUE(gpr::neb::detail::isLateRidgeUncPlateau(
+    // Baker 19 plateau keeps F_ci O(1) — not this gate (ci < 1 fails).
+    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
         true, 548.7, 47.6, 6.55449, 13.5761));
     // Mild over-threshold only — not pathological.
     EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
