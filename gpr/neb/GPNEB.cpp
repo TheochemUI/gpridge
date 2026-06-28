@@ -459,26 +459,9 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
     if (!ci_active) return false;
     if (accepted_inner_steps <= 0) return false;
     if (!std::isfinite(relaxed_gp_force)) return false;
-    // Do not retain on unc_halt: high-variance certified steps can sit on a
-    // wrong ridge (Terra 19 @ 0.45 eV, 01 thrash) if climb snapshots lock
-    // them in. Progress for 15/19 comes from allowing the first post-cert
-    // probe cycle, not from retaining halt geometries.
     return std::strcmp(inner_exit, "trust_cert") == 0 ||
            std::strcmp(inner_exit, "drift") == 0 ||
            std::strcmp(inner_exit, "itercap") == 0;
-}
-
-bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
-                             bool entry_already_uncertain)
-{
-    // When the outer already starts above the CatLearn variance gate, further
-    // unc_halt aborts freeze the band (Baker 15 classical-barrier plateau:
-    // exit=unc_halt every outer at inner=0). Trust/drift certifiers still
-    // bound motion; skip probes for that outer only.
-    if (entry_already_uncertain) return false;
-    if (inner_iter < 0) return false;
-    if (unc_probe_stride <= 1) return true;
-    return inner_iter % unc_probe_stride == 0;
 }
 
 bool shouldUseBestPathRestart(double best_force, double current_force,
@@ -3491,24 +3474,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return std::max(config.max_inner_chain_uncertainty, scaled);
             }();
-            // Entry variance: skip unc_halt only for *pathological* entry
-            // uncertainty (Baker 15 late plateau: max_var ~1e4 eV^2 while
-            // threshold is O(sigma_f^2)). Mild over-threshold entry still
-            // uses CatLearn halt — blanket skip regressed 04/09/19 class.
-            // Require both above the scaled gate and a large absolute floor
-            // so only extrapolation blow-ups disable the halt.
-            constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
-            bool entry_already_uncertain = false;
-            if (inner_unc_threshold > 0.0 && !frozen_sweep) {
-                std::vector<double> entry_per_image_energy_var;
-                const auto entry_energy_variance_probe = probeChainEnergyVariance(
-                    &entry_per_image_energy_var, /*force_global_only=*/true);
-                entry_already_uncertain =
-                    std::isfinite(entry_energy_variance_probe.first) &&
-                    entry_energy_variance_probe.first > inner_unc_threshold &&
-                    entry_energy_variance_probe.first >
-                        kPathologicalEntryEnergyVar;
-            }
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
@@ -3570,14 +3535,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // CatLearn-style max-uncertainty inner halt
                 // (Garrido Torres et al. 2019, catlearn/optimizer/
                 // local.py:run_max_unc). Halt the inner loop when
-                // max chain ENERGY-variance exceeds the threshold.
-                // Skipped for the whole outer when entry variance was
-                // already above the gate (Baker 15); otherwise legacy
-                // pre-cert placement with unc_probe_stride cadence.
+                // max chain ENERGY-variance exceeds
+                // max_inner_chain_uncertainty (eV^2). Energy variance
+                // because it is scale-invariant w.r.t. dof count,
+                // matching CatLearn's per-image uncertainty
+                // semantics. The bound is applied per image, so it
+                // does not scale with the number of beads between
+                // endpoints. The picker
+                // (post-loop) routes the oracle to the high-variance
+                // image at its current chain position; no revert.
+                //
+                // Probe every unc_probe_stride iters (default 5) to
+                // amortise the per-image energy variance probe over
+                // the inner loop. The probe is the dominant cost
+                // when the inner loop runs many iters (each call
+                // takes N image leases that may refit local GPs).
+                // The bound on chain wandering remains within stride
+                // x lbfgs_max_move per probe interval.
                 if (inner_unc_threshold > 0.0 &&
-                    detail::shouldProbeInnerUncHalt(
-                        inner, config.unc_probe_stride,
-                        entry_already_uncertain)) {
+                    (config.unc_probe_stride <= 1 ||
+                     inner % config.unc_probe_stride == 0)) {
                     std::vector<double> proposal_per_image_energy_var;
                     const auto proposal_energy_variance_probe =
                         probeChainEnergyVariance(

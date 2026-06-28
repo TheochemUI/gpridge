@@ -565,13 +565,6 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   int accepted_inner_steps,
                                                   double relaxed_gp_force);
 
-/// CatLearn-style max-uncertainty halt probe gate. When
-/// `entry_already_uncertain`, skip probes for the outer (Baker 15 plateau).
-/// Otherwise probe on `inner_iter` with `unc_probe_stride` cadence.
-[[nodiscard]] bool shouldProbeInnerUncHalt(int inner_iter,
-                                           int unc_probe_stride,
-                                           bool entry_already_uncertain);
-
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force,
                                             double restart_factor);
