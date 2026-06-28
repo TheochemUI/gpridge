@@ -115,6 +115,10 @@ def run_guide_argv(
         "false",
         "--ls-prior",
         "true",
+        # Optuna TPE acquisition (CLI default; explicit for FW accuracy modeling:
+        # force norms + force variance in good/bad Parzen utilities).
+        "--acquisition",
+        "tpe",
     ]
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
