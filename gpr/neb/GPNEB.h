@@ -136,7 +136,7 @@ struct GPNEBConfig {
     // Default TPE: scores accuracy deficit (force residual + force UQ) with
     // saddle energy, not IMSPE energy-variance reduction alone (see
     // oie::oieUtility). IMSPE remains available via --acquisition imspe.
-    AcquisitionType acquisition = AcquisitionType::TPE;
+    AcquisitionType acquisition = AcquisitionType::PriorityCascade;
     // Three-phase dispatch (Phase 1: IMSPE pick; Phase 2: CI image;
     // Phase 3: dimer via outer_iter_hook). When false, falls through
     // to the legacy cascade (variance / force-targeted / rejected-
