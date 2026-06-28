@@ -213,9 +213,15 @@ class GprnBakerNebTask(FiretaskBase):
         prev_ld = env.get("LD_LIBRARY_PATH", "")
         env["LD_LIBRARY_PATH"] = ":".join(ld_parts + ([prev_ld] if prev_ld else []))
         env.setdefault("CUDA_VISIBLE_DEVICES", fw_env.get("CUDA_VISIBLE_DEVICES", "0"))
-        env.setdefault("OMP_NUM_THREADS", fw_env.get("OMP_NUM_THREADS", "4"))
+        # Single-thread host BLAS/OMP for trajectory determinism (torch already
+        # prefers 1 in production narrative); multi-thread OMP correlated with
+        # intermittent Baker 01 drift thrash on Terra GPU.
+        env["OMP_NUM_THREADS"] = fw_env.get("OMP_NUM_THREADS", "1")
         env.setdefault("OPENBLAS_NUM_THREADS", "1")
         env.setdefault("MKL_NUM_THREADS", "1")
+        env.setdefault("MKL_DYNAMIC", "FALSE")
+        env.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+        env.setdefault("NVIDIA_TF32_OVERRIDE", "0")
         env.setdefault("HDF5_USE_FILE_LOCKING", "FALSE")
         timeout_bin = "/usr/bin/timeout"
         if not Path(timeout_bin).is_file():
