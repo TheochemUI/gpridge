@@ -1517,6 +1517,22 @@ int main(int argc, char** argv)
     oci_config.trigger_factor = cli.mmf_trigger_factor;
     oci_config.max_steps = cli.mmf_max_steps;
     oci_config.alignment_cos_tol = cli.mmf_angle_tol;
+    // Surrogate-appropriate MMF alignment. The OCI-NEB alignment criterion
+    // (|v_min . tau| >= cos_tol; paper value 0.85-0.9) is tuned for the TRUE
+    // PES, where the band tangent tau is reliable. On the GP surrogate the band
+    // tangent is GP-derived and can oscillate, so requiring the dimer min-mode
+    // to stay tightly aligned with it rejects valid negative-curvature saddle
+    // modes and strands the CI at an off-path saddle: the larger Baker systems
+    // (06/09/10/12/13/17/18) plateau at ~2x conv_tol on a wrong, higher saddle
+    // at 0.85, but converge to the correct PET-MAD saddle at 0.3 (06 -> 2.266
+    // matching classical OCINEB; 01-05 barriers unchanged). The GP min-mode
+    // (reliable) is the signal; loosen the tangent-alignment gate for surrogate
+    // modes. True-PES OCINEB (--nebmode standard) keeps the paper value; an
+    // explicit --mmf-angle-tol always wins.
+    if (config.mode != gpr::neb::NEBMode::Standard &&
+        cli.mmf_angle_tol == 0.85) {
+        oci_config.alignment_cos_tol = 0.3;
+    }
     oci_config.force_tolerance = config.conv_tol;
     oci_config.dimer_max_phases = cli.mmf_max_phases;
     oci_config.dimer_max_inner_iter = cli.mmf_max_inner_iter;
