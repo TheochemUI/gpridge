@@ -3349,28 +3349,27 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-// current_threshold_ is for recovery acceptance / backoff bookkeeping only;
-// it must not veto a confident surplus-force lease (PROBE5 05/16 regressed
-// when it was wired into shouldTriggerMmf).
-TEST(OCINEBControllerTest, AdaptiveThresholdDoesNotBlockConfidentLease)
+// Late residual below adaptive backoff scale: no non-trap lease (15_hocl).
+// Large residual still leases even if threshold is set (05 early band).
+TEST(OCINEBControllerTest, AdaptiveThresholdBlocksOnlyLateSmallResidual)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
     gpr::neb::OCINEBConfig cfg;
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
-    const double F = 0.170828;
+
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, /*convForce=*/0.170828, true, 1, 8, true,
+        /*current_threshold=*/0.297106, false, false, false));
 
     EXPECT_TRUE(shouldTriggerMmf(
-        cfg, F, /*ci_active=*/true, /*climbingImage=*/1, /*numImages=*/8,
-        /*ci_posterior_confident=*/true, /*current_threshold=*/0.297106,
-        /*trap_detected=*/false, /*trap_backoff_active=*/false,
-        /*trap_surface_updated=*/false));
+        cfg, /*convForce=*/2.5, true, 1, 8, true,
+        /*current_threshold=*/0.36, false, false, false));
 
     EXPECT_TRUE(shouldTriggerMmf(
-        cfg, F, true, 1, 8, false, /*current_threshold=*/0.297106,
-        /*trap_detected=*/true, /*trap_backoff_active=*/false,
-        /*trap_surface_updated=*/false));
+        cfg, /*convForce=*/0.170828, true, 1, 8, false,
+        /*current_threshold=*/0.297106, true, false, false));
 }
 
 TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
