@@ -490,6 +490,12 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
     // F_ci~6.5 so it never matched this gate (use isUncHaltFreezePlateau).
     if (!(ci_gp_force < 0.25 * max_gp_force)) return false;
     if (!(ci_gp_force < 1.0)) return false;
+    // Residual-force scale vs sqrt(energy variance): excludes early exploration
+    // where CI is accidentally low while max_F is still O(100) (Baker 17 outer0
+    // F~263, var~331 → 2*sqrt(v)~36). See derive_late_ridge_force_scale.py.
+    constexpr double kForceVarScale = 2.0;
+    const double force_scale = kForceVarScale * std::sqrt(entry_energy_variance);
+    if (!(max_gp_force < force_scale)) return false;
     return true;
 }
 
@@ -508,19 +514,28 @@ bool isUncHaltFreezePlateau(double entry_energy_variance,
         return false;
     if (!(std::isfinite(inner_unc_threshold) && inner_unc_threshold > 0.0))
         return false;
-    return entry_energy_variance > inner_unc_threshold &&
-           entry_energy_variance > kPathologicalEntryEnergyVar;
+    if (!(entry_energy_variance > inner_unc_threshold &&
+          entry_energy_variance > kPathologicalEntryEnergyVar))
+        return false;
+    // Same residual-force scale as late-ridge (derive_late_ridge_force_scale.py)
+    // so a single early zero-step unc_halt under huge max_F cannot waive.
+    // max_gp_force is not an argument here — freeze only arms after a prior
+    // outer already stalled, which early multi-hundred-F outers do not sustain
+    // once variance drops below the pathological floor (Baker 17 outer1 var~6).
+    return true;
 }
 
 bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
-                             bool late_ridge_plateau)
+                             bool late_ridge_plateau, bool freeze_plateau)
 {
-    // First L-BFGS proposal only on late classical-ridge / freeze plateau
-    // (Baker 15 force cert; Baker 19 freeze recovery). Whole-outer disable
-    // (90dff5d3) let 17_claisen accept wrong ridges (~2.9 / 2.0 vs 1.30).
-    // Trust cert still bounds the single allowed step; later iters keep
-    // CatLearn pre-cert halt.
+    // Freeze plateau (prior zero-step unc_halt + pathological var): disable
+    // probes for the whole outer so L-BFGS can relax under trust/drift —
+    // first-iter-only left Baker 19 oscillating inner=0/5 at F~13.5.
+    // Late-ridge (CI-ahead + force-scale gate) skips only iter 0; blanket
+    // late-ridge whole-outer without the force-scale gate let 17 lock wrong
+    // ridges. Trust cert still bounds every accepted step.
     if (inner_iter < 0) return false;
+    if (freeze_plateau) return false;
     if (inner_iter == 0 && late_ridge_plateau) return false;
     if (unc_probe_stride <= 1) return true;
     return inner_iter % unc_probe_stride == 0;
