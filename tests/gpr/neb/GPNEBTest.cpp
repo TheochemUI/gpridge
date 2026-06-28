@@ -3177,6 +3177,22 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
                                                         /*kappa=*/1.0));
 }
 
+TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
+{
+    // Baker 15: low NEB with high raw must not set an impossibly low baseline.
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::mmfRecoveryForceBaseline(/*neb=*/0.05, /*raw=*/1.82),
+        1.82);
+    EXPECT_DOUBLE_EQ(
+        gpr::neb::detail::mmfRecoveryForceBaseline(/*neb=*/4.0, /*raw=*/1.82),
+        4.0);
+    EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
+        /*pre_force=*/1.82, /*recovery_force=*/1.0,
+        /*recovery_displacement=*/0.2, /*max_displacement=*/-1.0,
+        /*acceptance_force_threshold=*/-1.0,
+        /*keep_force_improving_burst=*/true));
+}
+
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(

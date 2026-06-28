@@ -47,6 +47,25 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     return true;
 }
 
+/// Handoff baseline for recovery: max of NEB and raw dimer forces so a phase
+/// that improves the worse metric can advance (Baker 15: all-phase reject
+/// when NEB-only baseline was already low while the true residual stayed
+/// high — phases with intermediate NEB force were discarded).
+double mmfRecoveryForceBaseline(double pre_neb_force, double pre_raw_force)
+{
+    double baseline = 0.0;
+    bool any = false;
+    if (std::isfinite(pre_neb_force) && pre_neb_force > 0.0) {
+        baseline = pre_neb_force;
+        any = true;
+    }
+    if (std::isfinite(pre_raw_force) && pre_raw_force > 0.0) {
+        baseline = any ? std::max(baseline, pre_raw_force) : pre_raw_force;
+        any = true;
+    }
+    return any ? baseline : std::numeric_limits<double>::infinity();
+}
+
 int chooseMmfRecoveryPhase(
     const std::vector<MmfRecoveryCandidate>& candidates, double pre_force,
     double max_displacement, double acceptance_force_threshold,
@@ -1124,8 +1143,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                  /*recovery_force=*/phase_neb_force,
                  /*displacement=*/phase_disp});
         }
+        const double recovery_baseline = detail::mmfRecoveryForceBaseline(
+            pre_neb_force, pre_force);
         const int recovery_phase = detail::chooseMmfRecoveryPhase(
-            recovery_candidates, pre_neb_force, burst_disp_cap,
+            recovery_candidates, recovery_baseline, burst_disp_cap,
             current_threshold_, cfg_.keep_force_improving_burst);
         has_cached_mode_ = false;
         result.status =
