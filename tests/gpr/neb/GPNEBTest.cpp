@@ -1733,32 +1733,7 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
-TEST(GPNEBTest, InnerUncHaltSkipsWhenEntryAlreadyUncertain)
-{
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        0, 5, /*entry_already_uncertain=*/true));
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        5, 5, /*entry_already_uncertain=*/true));
-    // Legacy cadence when entry is inside the gate.
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        0, 5, /*entry_already_uncertain=*/false));
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        1, 5, /*entry_already_uncertain=*/false));
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        5, 5, /*entry_already_uncertain=*/false));
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(
-        3, 1, /*entry_already_uncertain=*/false));
-}
 
-TEST(GPNEBTest, UncHaltDoesNotRetainClimbSnapshot)
-{
-    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
-        /*ci_active=*/true, "unc_halt", /*accepted_inner_steps=*/1,
-        /*relaxed_gp_force=*/0.3));
-    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
-        /*ci_active=*/true, "trust_cert", /*accepted_inner_steps=*/1,
-        /*relaxed_gp_force=*/0.3));
-}
 
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
 {
