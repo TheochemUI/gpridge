@@ -464,6 +464,16 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
+/// Whether to run the CatLearn max-uncertainty probe on this inner iter.
+/// `inner_iter==0` is always false so the first L-BFGS proposal of an outer
+/// is not aborted before trust certification (Baker 15/19 plateau).
+bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride)
+{
+    if (inner_iter <= 0) return false;
+    if (unc_probe_stride <= 1) return true;
+    return inner_iter % unc_probe_stride == 0;
+}
+
 bool shouldUseBestPathRestart(double best_force, double current_force,
                               double restart_factor)
 {
@@ -3552,9 +3562,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // takes N image leases that may refit local GPs).
                 // The bound on chain wandering remains within stride
                 // x lbfgs_max_move per probe interval.
+                //
+                // Skip the probe on the *first* L-BFGS proposal of an
+                // outer (inner==0): at pathological entry variance the
+                // halt would abort with zero trust-certified progress
+                // every outer (Baker 15/19 classical-barrier plateau,
+                // exit=unc_halt, max_oracle_F sticky). Later iters keep
+                // CatLearn pre-cert halt so multi-step wandering is still
+                // gated (full post-cert / entry-skip rewrites regressed
+                // 04/09/19 class). Trust cert still bounds the first step.
                 if (inner_unc_threshold > 0.0 &&
-                    (config.unc_probe_stride <= 1 ||
-                     inner % config.unc_probe_stride == 0)) {
+                    detail::shouldProbeInnerUncHalt(
+                        inner, config.unc_probe_stride)) {
                     std::vector<double> proposal_per_image_energy_var;
                     const auto proposal_energy_variance_probe =
                         probeChainEnergyVariance(
