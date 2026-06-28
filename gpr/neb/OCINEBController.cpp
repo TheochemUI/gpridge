@@ -233,17 +233,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
-    if (ci_posterior_confident) return true;
-    // Absolute-force energy-max stall (Baker 15_hocl / 19_hnccs): CI is the
-    // band energy maximum but force remains >> eOn tol (~1.5–1.8 eV/A) while
-    // the posterior never flips. Lease MMF only above an absolute force floor
-    // so early HCN-class bands (prior 2*tol experiment) do not fire into a
-    // wrong ridge. 1.5 eV/A is below measured 15 stuck force (~1.82) and
-    // above typical well-behaved CI residuals near convergence.
-    constexpr double kEnergyMaxAbsoluteForceFloor = 1.5;
-    return ci_is_energy_maximum &&
-           std::isfinite(convForce) &&
-           convForce > kEnergyMaxAbsoluteForceFloor;
+    // Absolute-force energy-max MMF (F>1.5) was measured on Terra to move
+    // 15/19 off the classical barrier (1.507/1.663 -> 1.656/1.915) without
+    // force certification — keep the parameter for API only.
+    (void)ci_is_energy_maximum;
+    return ci_posterior_confident;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,

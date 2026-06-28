@@ -3349,9 +3349,9 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-// Energy-max stall leases only above absolute force floor (15/19), not at
-// modest residuals (protects 01_hcn class of early bands).
-TEST(OCINEBControllerTest, EnergyMaximumAbsoluteForceFloorLeases15Class)
+// Energy-max without posterior does not lease (absolute-floor trial moved
+// 15/19 off classical barriers without force cert).
+TEST(OCINEBControllerTest, EnergyMaximumAloneDoesNotLease)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
@@ -3360,16 +3360,13 @@ TEST(OCINEBControllerTest, EnergyMaximumAbsoluteForceFloorLeases15Class)
     cfg.force_tolerance = 0.0514221;
     const double F15 = 1.82052;
 
-    EXPECT_TRUE(shouldTriggerMmf(
+    EXPECT_FALSE(shouldTriggerMmf(
         cfg, F15, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open,
         /*ci_is_energy_maximum=*/true));
-    EXPECT_FALSE(shouldTriggerMmf(
-        cfg, 0.5, true, 1, 16, false, 0.0, false, false, false,
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F15, true, 1, 16, /*confident=*/true, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true));
-    EXPECT_FALSE(shouldTriggerMmf(
-        cfg, F15, true, 1, 16, false, 0.0, false, false, false,
-        gpr::neb::detail::MmfInformationGate::Open, false));
 }
 
 // Adaptive threshold is recovery-only (current_threshold ignored for lease).
