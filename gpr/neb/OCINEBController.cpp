@@ -206,7 +206,8 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
                       bool trap_detected, bool trap_backoff_active,
-                      bool trap_surface_updated, MmfInformationGate info_gate)
+                      bool trap_surface_updated, MmfInformationGate info_gate,
+                      bool ci_is_energy_maximum)
 {
     (void)current_threshold;  // recovery acceptance only (chooseMmfRecoveryPhase)
     if (!cfg.use_mmf || !ci_active) return false;
@@ -232,7 +233,13 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
-    return ci_posterior_confident;
+    if (ci_posterior_confident) return true;
+    // Energy-maximum stall (Baker 15_hocl / 19_hnccs): CI is the band energy
+    // max but force remains well above tol while the posterior never names
+    // CI as Bayes-best (unc_halt / drift thrash). Lease MMF so the dimer can
+    // drive CI force without waiting for a posterior that may not flip.
+    return ci_is_energy_maximum &&
+           convForce > 2.0 * cfg.force_tolerance;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
@@ -510,13 +517,15 @@ bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
                                      long climbingImage, long numImages,
                                      bool ci_posterior_confident,
                                      bool trap_detected,
-                                     std::size_t ntrain_now) const
+                                     std::size_t ntrain_now,
+                                     bool ci_is_energy_maximum) const
 {
     (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
     return detail::shouldTriggerMmf(
         cfg_, convForce, ci_active, climbingImage, numImages,
         ci_posterior_confident, current_threshold_, trap_detected,
-        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_);
+        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_,
+        ci_is_energy_maximum);
 }
 
 void OCINEBController::recordMmfPosteriorUpdate()
@@ -543,7 +552,8 @@ bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
                                             int outerIter,
                                             bool ci_posterior_confident,
                                             bool trap_detected,
-                                            std::size_t ntrain_now)
+                                            std::size_t ntrain_now,
+                                            bool ci_is_energy_maximum)
 {
     if (!cfg_.use_mmf || !ci_active) return false;
     updateStabilityForOuter(climbingImage, outerIter);
@@ -551,7 +561,8 @@ bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
     const bool trap_retry_needs_oracle = trap_surface_updated_;
     return shouldTrigger(convForce, ci_active, climbingImage, numImages,
                          ci_posterior_confident,
-                         trap_detected || trap_retry_needs_oracle, ntrain_now);
+                         trap_detected || trap_retry_needs_oracle, ntrain_now,
+                         ci_is_energy_maximum);
 }
 
 void OCINEBController::updateStability(long climbingImage)
@@ -1316,10 +1327,13 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         [controller, kappa = neb_config.ucb_kappa](
             const NEBPath& path, int ci_image_idx, int outer_iter,
             double ci_force) {
+            const bool ci_is_energy_max =
+                path.highestEnergyImageIndex() == ci_image_idx;
             return controller->wantsCurrentCiOracle(
                 ci_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2), outer_iter,
-                detail::ciPosteriorConfident(path, ci_image_idx, kappa));
+                detail::ciPosteriorConfident(path, ci_image_idx, kappa),
+                /*trap_detected=*/false, /*ntrain_now=*/0, ci_is_energy_max);
         };
     // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
     // chain re-alignment): it runs first, then the MMF controller sees
@@ -1348,13 +1362,15 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             static_cast<std::size_t>(sess.training_obs.R.rows());
         // OIE already ran this outer: advance two-step information gate.
         controller->noteMmfTrainingGrowth(ntrain_now);
+        const bool ci_is_energy_max =
+            path.highestEnergyImageIndex() == ci_image_idx;
 
         if (!controller->shouldTrigger(
                 conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
                 static_cast<long>(path.numImages() - 2),
                 detail::ciPosteriorConfident(path, ci_image_idx,
                                              neb_config.ucb_kappa),
-                trap_detected, ntrain_now)) {
+                trap_detected, ntrain_now, ci_is_energy_max)) {
             return;
         }
 
