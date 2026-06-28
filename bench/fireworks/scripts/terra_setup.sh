@@ -40,7 +40,7 @@ if [[ ! -x $BUILD_DIR/gprn ]]; then
     # Minimal meson release with MPI for metatomic path
     pixi run -e scalapack meson setup "$BUILD_DIR" --buildtype release \
       -Dlinalg_backend=scalapack -Duse_mpi=true -Ddeterministic_reductions=true \
-      -Duse_hdf5=true -Duse_capnp=true -Dwith_tests=false || true
+      -Duse_hdf5=true -Duse_capnp=true -Dwith_tests=true || true
     pixi run -e scalapack ninja -C "$BUILD_DIR" gprn
   fi
 fi
