@@ -17,4 +17,8 @@ mkdir -p "$FW_LAUNCH_DIR"
 cd "$REPO"
 ENV=scalapack
 [[ -d .pixi/envs/gpu-scalapack ]] && ENV=gpu-scalapack
-exec pixi run -e "$ENV" rlaunch rapidfire --nlaunches infinite
+cd "$REPO"
+exec pixi run --manifest-path "$REPO/pixi.toml" -e "$ENV" \
+  rlaunch rapidfire --nlaunches infinite \
+  -l "$REPO/bench/fireworks/config/my_launchpad.yaml" \
+  -w "$REPO/bench/fireworks/config/my_fworker.yaml"
