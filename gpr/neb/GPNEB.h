@@ -581,11 +581,13 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                           double inner_unc_threshold,
                                           bool prev_outer_zero_step_unc_halt);
 
-/// CatLearn unc_halt probe cadence; skips iter 0 only when
-/// `late_ridge_plateau` (late-ridge or freeze plateau).
+/// CatLearn unc_halt probe cadence. `late_ridge_plateau` skips iter 0 only;
+/// `freeze_plateau` disables probes for the whole outer (trust/drift still
+/// bound motion; Baker 19 alternating inner=0/5 under first-iter-only).
 [[nodiscard]] bool shouldProbeInnerUncHalt(int inner_iter,
                                            int unc_probe_stride,
-                                           bool late_ridge_plateau);
+                                           bool late_ridge_plateau,
+                                           bool freeze_plateau = false);
 
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force,
