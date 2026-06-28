@@ -15,10 +15,17 @@ if [[ -n "$SP" ]]; then
 fi
 mkdir -p "$FW_LAUNCH_DIR"
 cd "$REPO"
-ENV=scalapack
-[[ -d .pixi/envs/gpu-scalapack ]] && ENV=gpu-scalapack
+# Prefer gpu-scalapack so metatomic uses CUDA on the Terra GPU.
+ENV=gpu-scalapack
+[[ -d .pixi/envs/gpu-scalapack ]] || ENV=scalapack
 cd "$REPO"
-# FireWorks 2.x: paths come from FW_CONFIG_FILE (LAUNCHPAD_LOC / FWORKER_LOC), not -l/-w.
+# FireWorks 2.x: paths come from FW_CONFIG_FILE (LAUNCHPAD_LOC / FWORKER_LOC).
 export FW_CONFIG_FILE="$REPO/bench/fireworks/config/FW_config.yaml"
+# Ensure GPU torch is first on LD_LIBRARY_PATH for PET-MAD.
+if [[ -d .pixi/envs/gpu-scalapack ]]; then
+  SPG=$(ls -d "$REPO"/.pixi/envs/gpu-scalapack/lib/python3.*/site-packages 2>/dev/null | head -1)
+  export LD_LIBRARY_PATH="$REPO/.pixi/envs/gpu-scalapack/lib:${SPG:+$SPG/torch/lib:}$LD_LIBRARY_PATH"
+  export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
+fi
 exec pixi run --manifest-path "$REPO/pixi.toml" -e "$ENV" \
   rlaunch rapidfire --nlaunches infinite
