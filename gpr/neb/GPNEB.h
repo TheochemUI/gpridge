@@ -565,14 +565,12 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   int accepted_inner_steps,
                                                   double relaxed_gp_force);
 
-/// CatLearn-style max-uncertainty halt probes only on *accepted* inner
-/// steps (post trust certification). `accepted_steps_before` is the count
-/// before the step that just certified; probe when
-/// (accepted_steps_before + 1) is on the stride grid. Probes on accepted-count multiples of stride; never probes pre-cert. Guarantees progress: first cert step (after=1) skips stride-5 probe. Never probes with
-/// zero prior accepted steps at the pre-cert L-BFGS proposal (that path
-/// froze Baker 15/19 at classical barriers with exit=unc_halt, inner=0).
-[[nodiscard]] bool shouldProbeInnerUncHalt(int accepted_steps_before,
-                                           int unc_probe_stride);
+/// CatLearn-style max-uncertainty halt probe gate. When
+/// `entry_already_uncertain`, skip probes for the outer (Baker 15 plateau).
+/// Otherwise probe on `inner_iter` with `unc_probe_stride` cadence.
+[[nodiscard]] bool shouldProbeInnerUncHalt(int inner_iter,
+                                           int unc_probe_stride,
+                                           bool entry_already_uncertain);
 
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force,

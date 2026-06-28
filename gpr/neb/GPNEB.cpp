@@ -468,17 +468,17 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
-bool shouldProbeInnerUncHalt(int accepted_steps_before, int unc_probe_stride)
+bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
+                             bool entry_already_uncertain)
 {
-    // Probe after every trust-certified step (caller passes count *before*
-    // incrementing). Stride is ignored here: amortising probes let 4+ certified
-    // steps wander before a halt and correlated with wrong barriers on Terra
-    // 19/01; CatLearn's intent is stop-on-high-uncertainty, not multi-step
-    // deferral. Pre-cert proposals are never probed (accepted_steps_before
-    // only advances after cert), which is what unblocks Baker 15/19's
-    // inner=0 plateau under RunGuide inner_unc_relative=0.5.
-    (void)unc_probe_stride;
-    return accepted_steps_before >= 0;
+    // When the outer already starts above the CatLearn variance gate, further
+    // unc_halt aborts freeze the band (Baker 15 classical-barrier plateau:
+    // exit=unc_halt every outer at inner=0). Trust/drift certifiers still
+    // bound motion; skip probes for that outer only.
+    if (entry_already_uncertain) return false;
+    if (inner_iter < 0) return false;
+    if (unc_probe_stride <= 1) return true;
+    return inner_iter % unc_probe_stride == 0;
 }
 
 bool shouldUseBestPathRestart(double best_force, double current_force,
@@ -3491,6 +3491,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return std::max(config.max_inner_chain_uncertainty, scaled);
             }();
+            // Entry variance: if already above the CatLearn gate, do not
+            // unc_halt this outer (would freeze at inner=0). Trust/drift
+            // still bound the relaxation (Baker 15 force-cert plateau).
+            bool entry_already_uncertain = false;
+            if (inner_unc_threshold > 0.0 && !frozen_sweep) {
+                std::vector<double> entry_per_image_energy_var;
+                const auto entry_energy_variance_probe = probeChainEnergyVariance(
+                    &entry_per_image_energy_var, /*force_global_only=*/true);
+                entry_already_uncertain =
+                    std::isfinite(entry_energy_variance_probe.first) &&
+                    entry_energy_variance_probe.first > inner_unc_threshold;
+            }
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
@@ -3549,11 +3561,30 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     trust_threshold > 0.0 &&
                     max_cumulative_drift > trust_threshold &&
                     max_drift_image > 0;
-                // Uncertainty halt runs *after* trust certification on the
-                // accepted band (see below). Probing the pre-cert L-BFGS
-                // proposal aborted every outer at high variance without
-                // incrementing accepted_inner_steps (Baker 15/19: exit=
-                // unc_halt, inner=0 forever at classical barriers).
+                // CatLearn-style max-uncertainty inner halt
+                // (Garrido Torres et al. 2019, catlearn/optimizer/
+                // local.py:run_max_unc). Halt the inner loop when
+                // max chain ENERGY-variance exceeds the threshold.
+                // Skipped for the whole outer when entry variance was
+                // already above the gate (Baker 15); otherwise legacy
+                // pre-cert placement with unc_probe_stride cadence.
+                if (inner_unc_threshold > 0.0 &&
+                    detail::shouldProbeInnerUncHalt(
+                        inner, config.unc_probe_stride,
+                        entry_already_uncertain)) {
+                    std::vector<double> proposal_per_image_energy_var;
+                    const auto proposal_energy_variance_probe =
+                        probeChainEnergyVariance(
+                            &proposal_per_image_energy_var,
+                            /*force_global_only=*/true);
+                    if (std::isfinite(
+                            proposal_energy_variance_probe.first) &&
+                        proposal_energy_variance_probe.first >
+                            inner_unc_threshold) {
+                        inner_exit = "unc_halt";
+                        break;
+                    }
+                }
                 Eigen::VectorXd rejected_certification_positions;
                 // Per-step trust gate via proposalTrustCertified. The certifier
                 // bisects toward the proposal and commits the largest
@@ -3692,33 +3723,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     band_optimizer.reset();
                     inner_exit = drift_break ? "drift" : "trust_cert";
                     break;
-                }
-                // CatLearn-style max-uncertainty inner halt
-                // (Garrido Torres et al. 2019, catlearn/optimizer/
-                // local.py:run_max_unc), applied only on trust-certified
-                // geometries so the halt stops *wandering* into high
-                // uncertainty rather than blocking the first step of an
-                // outer that already acquired data. Energy variance is
-                // scale-invariant w.r.t. dof count. The picker (post-loop)
-                // routes the oracle to the high-variance image; band
-                // positions are kept (accepted_inner_steps increments
-                // after this block unless we halt).
-                if (inner_unc_threshold > 0.0 &&
-                    detail::shouldProbeInnerUncHalt(
-                        accepted_inner_steps, config.unc_probe_stride)) {
-                    std::vector<double> accepted_per_image_energy_var;
-                    const auto accepted_energy_variance_probe =
-                        probeChainEnergyVariance(
-                            &accepted_per_image_energy_var,
-                            /*force_global_only=*/true);
-                    if (std::isfinite(
-                            accepted_energy_variance_probe.first) &&
-                        accepted_energy_variance_probe.first >
-                            inner_unc_threshold) {
-                        ++accepted_inner_steps;
-                        inner_exit = "unc_halt";
-                        break;
-                    }
                 }
                 ++accepted_inner_steps;
             }
