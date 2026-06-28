@@ -3349,9 +3349,11 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
-// Late residual below adaptive backoff scale: no non-trap lease (15_hocl).
-// Large residual still leases even if threshold is set (05 early band).
-TEST(OCINEBControllerTest, AdaptiveThresholdBlocksOnlyLateSmallResidual)
+// Adaptive threshold is recovery-only (current_threshold ignored for lease).
+// Confident CI with surplus force leases; trap leases regardless of threshold.
+// Near-tol residual (within one force_tolerance of tol) does not lease — MMF
+// is not a convergence certifier on noise-scale residuals (eOn handover).
+TEST(OCINEBControllerTest, AdaptiveThresholdDoesNotBlockConfidentLease)
 {
     using gpr::neb::detail::shouldTriggerMmf;
 
@@ -3359,7 +3361,9 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBlocksOnlyLateSmallResidual)
     cfg.use_mmf = true;
     cfg.force_tolerance = 0.0514221;
 
-    EXPECT_FALSE(shouldTriggerMmf(
+    // Surplus force (0.170828 - tol > tol) + posterior confident: lease even
+    // when a stale adaptive threshold would have blocked the old policy.
+    EXPECT_TRUE(shouldTriggerMmf(
         cfg, /*convForce=*/0.170828, true, 1, 8, true,
         /*current_threshold=*/0.297106, false, false, false));
 
@@ -3367,9 +3371,15 @@ TEST(OCINEBControllerTest, AdaptiveThresholdBlocksOnlyLateSmallResidual)
         cfg, /*convForce=*/2.5, true, 1, 8, true,
         /*current_threshold=*/0.36, false, false, false));
 
+    // Trap path still leases with unconfident posterior.
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, /*convForce=*/0.170828, true, 1, 8, false,
         /*current_threshold=*/0.297106, true, false, false));
+
+    // Within one tol of convergence: no lease (not a certifier).
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, /*convForce=*/0.05149, true, 1, 8, true,
+        /*current_threshold=*/0.297106, false, false, false));
 }
 
 TEST(OCINEBControllerTest, RejectSuppressesUntilOneTrainingGrowthStep)
