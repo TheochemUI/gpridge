@@ -496,10 +496,12 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
 bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
                              bool late_ridge_plateau)
 {
+    // Whole-outer skip on late classical-ridge plateau: first-iter-only was
+    // enough for Baker 15 (F~1.8, CI already low) but 19 stays at F~13 with
+    // pathological variance — trust/drift still bound motion; CatLearn halt
+    // would abort every step after the first. Legacy cadence when not plateau.
+    if (late_ridge_plateau) return false;
     if (inner_iter < 0) return false;
-    // On late ridge plateau only: skip first L-BFGS proposal so one
-    // trust-certified step can run; legacy CatLearn probes iter 0 otherwise.
-    if (inner_iter == 0 && late_ridge_plateau) return false;
     if (unc_probe_stride <= 1) return true;
     return inner_iter % unc_probe_stride == 0;
 }
