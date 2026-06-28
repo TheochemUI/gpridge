@@ -1733,6 +1733,21 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
+TEST(GPNEBTest, UncHaltProbeSkipsFirstInnerIterOnly)
+{
+    // First L-BFGS proposal of an outer: never probe (trust cert first).
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 5));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(-1, 5));
+    // Stride 5: probe at 5, 10, ...; not at 1..4.
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(4, 5));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(10, 5));
+    // stride <= 1: every iter after the first.
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 1));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(3, 0));
+}
+
 
 
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
