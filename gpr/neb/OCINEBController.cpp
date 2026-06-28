@@ -1076,35 +1076,6 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << ", omega=" << result.final_rotation_omega
                       << "), restored CI position" << std::endl;
         }
-    } else if (!dimer.getConverged() && found_saddle_mode && !helped_ran_away &&
-               helped_force_improves && !helped_wrong_mode_downhill &&
-               dimer_final_pos.size() == savedPositions.size() &&
-               dimer_final_pos.size() > 0) {
-        // Quasi-Helped (Baker 15/19): dimer did not declare full convergence
-        // (step budget / alignment) but NEB force improved with a negative-
-        // curvature mode on the trajectory. Commit the final geometry —
-        // history-phase recovery often rejects every candidate when NEB
-        // forces at intermediate phases sit above the handoff baseline even
-        // though the final NEB force is better.
-        cached_mode_ = finalMode;
-        has_cached_mode_ = true;
-        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
-        path.image(ci_image_idx).positions = dimer_final_pos;
-        path.image(ci_image_idx).energy = dimerFinalEnergy;
-        path.image(ci_image_idx).gradient = g_final;
-        path.image(ci_image_idx).evaluated = true;
-        result.newForce = g_final.norm();
-        result.status =
-            hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Helped;
-        result.min_mode_angle_certified = false;
-        if (isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: quasi-Helped (force "
-                      << pre_force << " -> " << result.newForce
-                      << ", NEB " << pre_neb_force << " -> " << helped_neb_force
-                      << ", omega=" << result.final_rotation_omega
-                      << ", step_budget=" << (hit_step_budget ? 1 : 0) << ")"
-                      << std::endl;
-        }
     } else if (dimer.getConverged() && helped_ran_away) {
         // The dimer reported convergence but translated the CI past the
         // EMD displacement bound: it followed a spurious downhill mode
