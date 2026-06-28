@@ -3364,13 +3364,14 @@ TEST(OCINEBControllerTest, EnergyMaximumStallLeasesWithoutPosterior)
         cfg, F, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open,
         /*ci_is_energy_maximum=*/false));
+    // 1.82 > 20*tol (~1.03): energy-max stall leases.
     EXPECT_TRUE(shouldTriggerMmf(
         cfg, F, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open,
         /*ci_is_energy_maximum=*/true));
-    // Below 2*tol: energy-max alone is not a handover (noise-scale).
+    // Below 20*tol: do not lease on energy-max alone (protects 01_hcn).
     EXPECT_FALSE(shouldTriggerMmf(
-        cfg, 0.09, true, 1, 16, false, 0.0, false, false, false,
+        cfg, 0.5, true, 1, 16, false, 0.0, false, false, false,
         gpr::neb::detail::MmfInformationGate::Open, true));
 }
 
