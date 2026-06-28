@@ -649,7 +649,6 @@ void GaussianProcessRegression::setHyperparameters(
             have_descriptor_scale && ls_prior_s2_log > 0.0 &&
             std::isfinite(ls_prior_s2_log);
         if (use_ls_prior) {
-            const auto& lsref = sexpat_cov_func->getLengthScaleRef();
             Eigen::VectorXd mu_log(conf_info.n_pt + 1);
             // Anchor the magnSigma2 (signal-variance) prior MEAN to the data's
             // energy spread -- a STABLE scale -- not the drifting current
@@ -684,8 +683,19 @@ void GaussianProcessRegression::setHyperparameters(
                 (std::isfinite(signal_var) && signal_var > 0.0)
                     ? std::log(signal_var)
                     : ((std::isfinite(ms2) && ms2 > 0.0) ? std::log(ms2) : 0.0);
+            // Anchor the length-scale prior MEAN to the STABLE per-pairtype
+            // descriptor std ls_k(k) (the data's own natural length scale,
+            // computed above as the seed), NOT the drifting current length
+            // scale. Re-centering mu_log on getLengthScaleRef() each refit
+            // imposed no constraint: SCG ratchets l upward on the sparse early
+            // band, the surface over-smooths, the posterior variance collapses
+            // to ~1e-4 (confidently wrong) and the band wanders to a spurious
+            // high saddle (hard Baker cells 04/09/16/20). ls_k is the length-
+            // scale analogue of the var(energies) magnSigma2 anchor above:
+            // data-derived, no magic number, measured from the actual band
+            // (including strained/partial saddle bonds).
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
-                const double lk = *(lsref.data() + k);
+                const double lk = ls_k(k);
                 mu_log(k + 1) =
                     (std::isfinite(lk) && lk > 0.0) ? std::log(lk) : 0.0;
             }
