@@ -487,19 +487,39 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
         return false;
     // Strict CI-ahead gate (Baker 15 plateau: ci~0.32 vs max~1.82).
     // Ratio 0.5 without ci<1 let 17 accept wrong ridges; 19 still has
-    // F_ci~6.5 so it never matched this gate (separate residual problem).
+    // F_ci~6.5 so it never matched this gate (use isUncHaltFreezePlateau).
     if (!(ci_gp_force < 0.25 * max_gp_force)) return false;
     if (!(ci_gp_force < 1.0)) return false;
     return true;
 }
 
+/// Repeated unc_halt freeze: prior outer exited unc_halt with zero accepted
+/// steps and entry variance is pathological (Baker 19: F_ci stays O(1) so
+/// CI-ahead late-ridge never fires; band locks at max_gp_F for 900+ outers).
+/// Fast wrong-ridge accepts (Baker 17) never stall, so this does not widen
+/// early exploration the way unconditional skip-inner0 did.
+bool isUncHaltFreezePlateau(double entry_energy_variance,
+                            double inner_unc_threshold,
+                            bool prev_outer_zero_step_unc_halt)
+{
+    constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
+    if (!prev_outer_zero_step_unc_halt) return false;
+    if (!(std::isfinite(entry_energy_variance) && entry_energy_variance > 0.0))
+        return false;
+    if (!(std::isfinite(inner_unc_threshold) && inner_unc_threshold > 0.0))
+        return false;
+    return entry_energy_variance > inner_unc_threshold &&
+           entry_energy_variance > kPathologicalEntryEnergyVar;
+}
+
 bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
                              bool late_ridge_plateau)
 {
-    // First L-BFGS proposal only on late classical-ridge plateau (Baker 15
-    // force cert at classical barrier). Whole-outer disable (90dff5d3) let
-    // 17_claisen accept wrong ridges (~2.9 / 2.0 vs 1.30). Trust cert still
-    // bounds the single allowed step; later iters keep CatLearn pre-cert halt.
+    // First L-BFGS proposal only on late classical-ridge / freeze plateau
+    // (Baker 15 force cert; Baker 19 freeze recovery). Whole-outer disable
+    // (90dff5d3) let 17_claisen accept wrong ridges (~2.9 / 2.0 vs 1.30).
+    // Trust cert still bounds the single allowed step; later iters keep
+    // CatLearn pre-cert halt.
     if (inner_iter < 0) return false;
     if (inner_iter == 0 && late_ridge_plateau) return false;
     if (unc_probe_stride <= 1) return true;
@@ -3065,6 +3085,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // for the image it evaluates -- so it already tracks the MATLAB
         // reference's `uneval` mask.
         bool frozen_sweep = false;
+        // Prior outer exited unc_halt with zero accepted L-BFGS steps (feeds
+        // isUncHaltFreezePlateau for Baker 19-style freezes).
+        bool prev_outer_zero_step_unc_halt = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
             // The full-band confirmation sweep (frozen_sweep) holds the band
@@ -3516,10 +3539,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return std::max(config.max_inner_chain_uncertainty, scaled);
             }();
-            // Late classical-ridge plateau detector (Baker 15/19): only then
-            // skip the first-iter CatLearn unc_halt probe (see
-            // shouldProbeInnerUncHalt). Early outers keep full halt so 09/19
-            // cannot wander off-ridge the way unconditional skip-inner0 did.
+            // Late classical-ridge / freeze plateau: only then skip the
+            // first-iter CatLearn unc_halt probe (see shouldProbeInnerUncHalt).
+            // Early outers keep full halt so 09/17 cannot wander off-ridge the
+            // way unconditional skip-inner0 did. Freeze OR covers Baker 19
+            // (F_ci O(1), CI-ahead gate never fires) after one stalled outer.
             bool late_ridge_unc_plateau = false;
             if (inner_unc_threshold > 0.0 && !frozen_sweep && ci_active) {
                 std::vector<double> entry_per_image_energy_var;
@@ -3540,9 +3564,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 if (!any_force) plateau_max_force =
                     std::numeric_limits<double>::infinity();
-                late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
-                    ci_active, entry_energy_variance_probe.first,
-                    inner_unc_threshold, plateau_ci_force, plateau_max_force);
+                late_ridge_unc_plateau =
+                    detail::isLateRidgeUncPlateau(
+                        ci_active, entry_energy_variance_probe.first,
+                        inner_unc_threshold, plateau_ci_force,
+                        plateau_max_force) ||
+                    detail::isUncHaltFreezePlateau(
+                        entry_energy_variance_probe.first, inner_unc_threshold,
+                        prev_outer_zero_step_unc_halt);
             }
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
@@ -3784,6 +3813,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 ++accepted_inner_steps;
             }
+            prev_outer_zero_step_unc_halt =
+                std::strcmp(inner_exit, "unc_halt") == 0 &&
+                accepted_inner_steps == 0;
             // GP force on the band after the inner relaxation (MATLAB
             // normF_R_ae before the oracle eval). Captured here, before
             // the oracle + retrain perturbs the GP, so the freeze

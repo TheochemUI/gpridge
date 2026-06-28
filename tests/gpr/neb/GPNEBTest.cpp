@@ -1755,6 +1755,18 @@ TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
         false, 11226.0, 10.0, 0.32, 1.82));
 }
 
+TEST(GPNEBTest, UncHaltFreezePlateauRequiresPriorStallAndPathologicalVar)
+{
+    // Baker 19 freeze: var~549, prior outer zero-step unc_halt.
+    EXPECT_TRUE(gpr::neb::detail::isUncHaltFreezePlateau(
+        /*entry_energy_variance=*/548.7, /*inner_unc_threshold=*/47.6,
+        /*prev_outer_zero_step_unc_halt=*/true));
+    // No prior stall — early exploration keeps CatLearn halt.
+    EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(548.7, 47.6, false));
+    // Mild over-threshold only.
+    EXPECT_FALSE(gpr::neb::detail::isUncHaltFreezePlateau(50.0, 10.0, true));
+}
+
 TEST(GPNEBTest, UncHaltProbeSkipsFirstIterOnLateRidgeOnly)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(
