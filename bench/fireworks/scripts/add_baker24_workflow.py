@@ -26,9 +26,18 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.launchpad:
-        lp = LaunchPad.from_file(str(args.launchpad))
+        lp_path = args.launchpad
     else:
-        lp = LaunchPad.auto_load()
+        # Prefer explicit repo config over cwd/auto_load (avoids empty DB / wrong host).
+        repo = Path(__file__).resolve().parents[3]
+        default_lp = repo / "bench/fireworks/config/my_launchpad.yaml"
+        lp_path = Path(os.environ.get("FW_LAUNCHPAD", str(default_lp)))
+    lp = LaunchPad.from_file(str(lp_path))
+    # Ensure id counters exist (podman Mongo after dropDatabase).
+    try:
+        lp.reset("", require_password=False)
+    except Exception:
+        pass
 
     wf = build_baker24_workflow(
         pass_id=args.pass_id,
