@@ -3349,6 +3349,31 @@ TEST(OCINEBControllerTest, TrapRetryHonorsRejectedRecoveryBackoff)
         /*trap_backoff_active=*/false));
 }
 
+// Energy-maximum stall: CI is band max and force >> tol without posterior
+// confidence still leases MMF (Baker 15/19 force-cert starvation).
+TEST(OCINEBControllerTest, EnergyMaximumStallLeasesWithoutPosterior)
+{
+    using gpr::neb::detail::shouldTriggerMmf;
+
+    gpr::neb::OCINEBConfig cfg;
+    cfg.use_mmf = true;
+    cfg.force_tolerance = 0.0514221;
+    const double F = 1.82052;  // Terra 15_hocl stuck oracle force
+
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, F, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open,
+        /*ci_is_energy_maximum=*/false));
+    EXPECT_TRUE(shouldTriggerMmf(
+        cfg, F, true, 1, 16, /*confident=*/false, 0.0, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open,
+        /*ci_is_energy_maximum=*/true));
+    // Below 2*tol: energy-max alone is not a handover (noise-scale).
+    EXPECT_FALSE(shouldTriggerMmf(
+        cfg, 0.09, true, 1, 16, false, 0.0, false, false, false,
+        gpr::neb::detail::MmfInformationGate::Open, true));
+}
+
 // Adaptive threshold is recovery-only (current_threshold ignored for lease).
 // Confident CI with surplus force leases; trap leases regardless of threshold.
 // Near-tol residual (within one force_tolerance of tol) does not lease — MMF

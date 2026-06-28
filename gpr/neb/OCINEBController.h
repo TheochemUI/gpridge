@@ -144,7 +144,8 @@ enum class MmfInformationGate : std::uint8_t {
     long climbingImage, long numImages, bool ci_posterior_confident,
     double current_threshold, bool trap_detected, bool trap_backoff_active,
     bool trap_surface_updated = false,
-    MmfInformationGate info_gate = MmfInformationGate::Open);
+    MmfInformationGate info_gate = MmfInformationGate::Open,
+    bool ci_is_energy_maximum = false);
 
 [[nodiscard]] double resolveDimerVarianceTauRelative(
     const GPNEBConfig& neb_config, const OCINEBConfig& oci_config);
@@ -315,7 +316,8 @@ public:
     bool shouldTrigger(double convForce, bool ci_active, long climbingImage,
                        long numImages, bool ci_posterior_confident,
                        bool trap_detected = false,
-                       std::size_t ntrain_now = 0) const;
+                       std::size_t ntrain_now = 0,
+                       bool ci_is_energy_maximum = false) const;
 
     /// Record that retained MMF observations have refactorized the GP
     /// posterior used by the trap decision.
@@ -333,7 +335,8 @@ public:
                               long climbingImage, long numImages,
                               int outerIter, bool ci_posterior_confident,
                               bool trap_detected = false,
-                              std::size_t ntrain_now = 0);
+                              std::size_t ntrain_now = 0,
+                              bool ci_is_energy_maximum = false);
 
     /// Track the current climbing image: on a CI-index change, persist the
     /// outgoing image's adaptive trigger state and restore the incoming
