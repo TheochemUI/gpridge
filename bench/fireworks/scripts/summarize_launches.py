@@ -16,6 +16,12 @@ PETMAD_BAR_REF: dict[str, float] = {
     "03_h2co": 3.11,
     "04_ch3o": 2.060,
     "05_cyclopropyl": 0.1726,
+    "09_parentdielsalder": 0.909,
+    "12_ethane_h2_abstraction": 3.16629,
+    "15_hocl": 1.506,
+    "16_h2po4_anion": 0.279,
+    "17_claisen": 1.30,
+    "20_hconh3_cation": 0.339,
 }
 
 
