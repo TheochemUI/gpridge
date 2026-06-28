@@ -1001,20 +1001,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_wrong_mode_downhill =
         helped_descended_below_seed && !dimerAngleCertified &&
         !helped_force_improves;
-    // Uncertified climb (Baker 17 Claisen nondet ~1.30 vs ~2.97): force can
-    // drop on a high false ridge while angle is not omega-certified. Refuse
-    // Helped when energy rises above the seed CI without rotation cert.
-    // Force-first multi-saddle (Baker 16) typically does not need a large
-    // uncertified climb to commit; true saddles keep angle cert or stay near
-    // the seed energy.
-    constexpr double kHelpedUncertifiedClimbEv = 0.05;
-    const bool helped_uncertified_energy_climb =
-        savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
-        !dimerAngleCertified &&
-        dimerFinalEnergy > savedCiEnergy + kHelpedUncertifiedClimbEv;
+    // Note: a prior uncertified-energy-climb veto (Baker 17) was measured to
+    // correlate with Terra 01_hcn drift thrash under no-inner-unc; EMD
+    // angle-cert override remains the 02 false-TS guard.
 
     if (dimer.getConverged() && !helped_ran_away &&
-        !helped_wrong_mode_downhill && !helped_uncertified_energy_climb) {
+        !helped_wrong_mode_downhill) {
         // Helped: the dimer reached the saddle-force criterion and either kept
         // the climbing image at/above the seed energy or certified the saddle
         // on its min-mode angle + curvature. Write the converged configuration
