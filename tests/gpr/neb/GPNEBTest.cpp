@@ -1753,6 +1753,9 @@ TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
     // No CI mode.
     EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
         false, 11226.0, 10.0, 0.32, 1.82));
+    // Baker 17 early: CI accidentally ahead but max_F >> 2*sqrt(var).
+    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
+        true, 330.907, 10.0, /*ci_gp_force=*/0.12, /*max_gp_force=*/262.642));
 }
 
 TEST(GPNEBTest, UncHaltFreezePlateauRequiresPriorStallAndPathologicalVar)
@@ -1775,6 +1778,11 @@ TEST(GPNEBTest, UncHaltProbeSkipsFirstIterOnLateRidgeOnly)
     // Later iters keep CatLearn cadence even on late ridge.
     EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5, true));
     EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, true));
+    // Freeze disables all probes for the outer.
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
+        0, 5, false, /*freeze_plateau=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(
+        5, 5, false, /*freeze_plateau=*/true));
 }
 
 
