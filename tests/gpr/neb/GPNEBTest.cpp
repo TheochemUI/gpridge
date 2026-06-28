@@ -1733,6 +1733,37 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
+TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
+{
+    // Baker 15 plateau shape: var ~1e4, ci 0.32, max 1.82.
+    EXPECT_TRUE(gpr::neb::detail::isLateRidgeUncPlateau(
+        /*ci_active=*/true, /*entry_energy_variance=*/11226.0,
+        /*inner_unc_threshold=*/10.0, /*ci_gp_force=*/0.32,
+        /*max_gp_force=*/1.82));
+    // Mild over-threshold only — not pathological.
+    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
+        true, /*entry_energy_variance=*/50.0, /*inner_unc_threshold=*/10.0,
+        0.32, 1.82));
+    // CI not ahead of band max (early exploration).
+    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
+        true, 11226.0, 10.0, /*ci_gp_force=*/2.0, /*max_gp_force=*/2.5));
+    // No CI mode.
+    EXPECT_FALSE(gpr::neb::detail::isLateRidgeUncPlateau(
+        false, 11226.0, 10.0, 0.32, 1.82));
+}
+
+TEST(GPNEBTest, UncHaltProbeSkipsIter0OnlyOnLateRidgePlateau)
+{
+    // Legacy: probe iter 0 when not on late ridge plateau.
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(
+        0, 5, /*late_ridge_plateau=*/false));
+    // Late ridge: skip iter 0 only.
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 5, true));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5, true));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, true));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, false));
+}
+
 
 
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)

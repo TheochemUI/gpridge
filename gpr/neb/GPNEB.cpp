@@ -464,6 +464,45 @@ bool shouldRetainOieRestartSnapshot(bool ci_active, const char* inner_exit,
            std::strcmp(inner_exit, "itercap") == 0;
 }
 
+/// Late classical-ridge plateau (Baker 15/19): chain energy variance has
+/// blown up while the CI NEB force is already much smaller than the band
+/// max (residual lives on non-CI beads). Only then may we skip the first
+/// L-BFGS unc_halt probe so trust can advance; early outers keep full
+/// CatLearn halt (skip-all-inner0 alone regressed 09@0.001, 19@2.37).
+bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
+                           double inner_unc_threshold, double ci_gp_force,
+                           double max_gp_force)
+{
+    constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
+    if (!ci_active) return false;
+    if (!(std::isfinite(entry_energy_variance) && entry_energy_variance > 0.0))
+        return false;
+    if (!(std::isfinite(inner_unc_threshold) && inner_unc_threshold > 0.0))
+        return false;
+    if (!(entry_energy_variance > inner_unc_threshold &&
+          entry_energy_variance > kPathologicalEntryEnergyVar))
+        return false;
+    if (!(std::isfinite(ci_gp_force) && ci_gp_force >= 0.0 &&
+          std::isfinite(max_gp_force) && max_gp_force > 0.0))
+        return false;
+    // CI must be substantially ahead of the worst bead (15 plateau:
+    // ci~0.32 vs max~1.82) and not still in early exploration (ci large).
+    if (!(ci_gp_force < 0.25 * max_gp_force)) return false;
+    if (!(ci_gp_force < 1.0)) return false;
+    return true;
+}
+
+bool shouldProbeInnerUncHalt(int inner_iter, int unc_probe_stride,
+                             bool late_ridge_plateau)
+{
+    if (inner_iter < 0) return false;
+    // On late ridge plateau only: skip first L-BFGS proposal so one
+    // trust-certified step can run; legacy CatLearn probes iter 0 otherwise.
+    if (inner_iter == 0 && late_ridge_plateau) return false;
+    if (unc_probe_stride <= 1) return true;
+    return inner_iter % unc_probe_stride == 0;
+}
+
 bool shouldUseBestPathRestart(double best_force, double current_force,
                               double restart_factor)
 {
@@ -3474,6 +3513,34 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return std::max(config.max_inner_chain_uncertainty, scaled);
             }();
+            // Late classical-ridge plateau detector (Baker 15/19): only then
+            // skip the first-iter CatLearn unc_halt probe (see
+            // shouldProbeInnerUncHalt). Early outers keep full halt so 09/19
+            // cannot wander off-ridge the way unconditional skip-inner0 did.
+            bool late_ridge_unc_plateau = false;
+            if (inner_unc_threshold > 0.0 && !frozen_sweep && ci_active) {
+                std::vector<double> entry_per_image_energy_var;
+                const auto entry_energy_variance_probe = probeChainEnergyVariance(
+                    &entry_per_image_energy_var, /*force_global_only=*/true);
+                const int plateau_ci_idx =
+                    detail::selectOieClimbingImageIndex(ci_active, path);
+                double plateau_ci_force =
+                    std::numeric_limits<double>::infinity();
+                double plateau_max_force = 0.0;
+                bool any_force = false;
+                for (int i = 1; i < path.numImages() - 1; ++i) {
+                    const double fi = path.nebForce(i).norm();
+                    if (!std::isfinite(fi)) continue;
+                    any_force = true;
+                    plateau_max_force = std::max(plateau_max_force, fi);
+                    if (i == plateau_ci_idx) plateau_ci_force = fi;
+                }
+                if (!any_force) plateau_max_force =
+                    std::numeric_limits<double>::infinity();
+                late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
+                    ci_active, entry_energy_variance_probe.first,
+                    inner_unc_threshold, plateau_ci_force, plateau_max_force);
+            }
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
                 if (!band_objective.refresh(false)) {
@@ -3552,9 +3619,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // takes N image leases that may refit local GPs).
                 // The bound on chain wandering remains within stride
                 // x lbfgs_max_move per probe interval.
+                //
+                // On late_ridge_unc_plateau only, skip iter==0 so one
+                // trust-certified step can run (Baker 15/19 force cert);
+                // later iters retain CatLearn pre-cert halt.
                 if (inner_unc_threshold > 0.0 &&
-                    (config.unc_probe_stride <= 1 ||
-                     inner % config.unc_probe_stride == 0)) {
+                    detail::shouldProbeInnerUncHalt(
+                        inner, config.unc_probe_stride,
+                        late_ridge_unc_plateau)) {
                     std::vector<double> proposal_per_image_energy_var;
                     const auto proposal_energy_variance_probe =
                         probeChainEnergyVariance(

@@ -565,6 +565,21 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   int accepted_inner_steps,
                                                   double relaxed_gp_force);
 
+/// True when entry chain energy variance is pathologically high and the CI
+/// GP NEB force is already much smaller than the band max (Baker 15/19
+/// classical-ridge plateau). Gates first-iter unc_halt skip only.
+[[nodiscard]] bool isLateRidgeUncPlateau(bool ci_active,
+                                         double entry_energy_variance,
+                                         double inner_unc_threshold,
+                                         double ci_gp_force,
+                                         double max_gp_force);
+
+/// CatLearn unc_halt probe cadence; skips iter 0 only when
+/// `late_ridge_plateau` (see isLateRidgeUncPlateau).
+[[nodiscard]] bool shouldProbeInnerUncHalt(int inner_iter,
+                                           int unc_probe_stride,
+                                           bool late_ridge_plateau);
+
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force,
                                             double restart_factor);
