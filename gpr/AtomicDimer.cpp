@@ -2745,7 +2745,15 @@ std::pair<double, gpr::Coord> AtomicDimer::performGPRIterations(
             const double align = (na > 0.0 && nb > 0.0)
                                      ? std::abs(dot) / std::sqrt(na * nb)
                                      : 1.0;
-            if (align < alignment_abort_tol_) {
+            // The controller suspends the band-tangent leash for this burst only
+            // where the chain tangent is an unreliable saddle-mode seed: the GP
+            // is over-confident-but-inaccurate at the CI, or the CI has reached
+            // the adaptive acceptance threshold (it is close to convergence). In
+            // that regime the true unstable mode legitimately diverges from the
+            // coarse chain tangent, so aborting on alignment discards a
+            // converging burst on a high-DOF system. Outside that regime the
+            // leash holds, so a burst cannot wander onto a wrong saddle.
+            if (align < alignment_abort_tol_ && !leash_relax_when_close_) {
                 log_man << "Alignment-governed termination: |d.tau| = " << align
                         << " < " << alignment_abort_tol_ << " after "
                         << outer_iter + 1 << " phases.\n";
