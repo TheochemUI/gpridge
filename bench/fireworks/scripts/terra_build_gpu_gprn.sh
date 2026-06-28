@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Build PET-MAD-capable gprn on rg.terra (readcon + metatomic). Runtime CUDA via gpu-scalapack LD + --device cuda.
+set -euo pipefail
+export PATH="${HOME}/.local/bin:${HOME}/.pixi/bin:${PATH}"
+export RUSTFLAGS=
+REPO="${GPR_OPTIM_ROOT:-$HOME/Git/Github/TheochemUI/gpr_optim}"
+cd "$REPO"
+SP=$(ls -d "$REPO"/.pixi/envs/scalapack/lib/python3.*/site-packages | head -1)
+TORCH_CMAKE="$SP/torch/share/cmake"
+NF=/tmp/terra-metatomic.ini
+cat > "$NF" <<EOF
+[built-in options]
+cmake_prefix_path = ['$TORCH_CMAKE', '$SP/metatensor/lib/cmake', '$SP/metatensor/torch/torch-2.8/lib/cmake', '$SP/metatomic/torch/torch-2.8/lib/cmake']
+cpp_args = ['-D_GLIBCXX_USE_CXX11_ABI=1', '-I$SP/metatensor/include', '-I$SP/vesin/include', '-I$SP/metatensor/torch/torch-2.8/include', '-I$SP/metatomic/torch/torch-2.8/include']
+cpp_link_args = ['-L$SP/torch/lib', '-Wl,-rpath,$SP/torch/lib', '-L$SP/metatensor/lib', '-Wl,-rpath,$SP/metatensor/lib', '-L$SP/vesin/lib', '-Wl,-rpath,$SP/vesin/lib', '-L$SP/metatensor/torch/torch-2.8/lib', '-Wl,-rpath,$SP/metatensor/torch/torch-2.8/lib', '-L$SP/metatomic/torch/torch-2.8/lib', '-Wl,-rpath,$SP/metatomic/torch/torch-2.8/lib']
+EOF
+rm -rf build-terra-gpu
+pixi run -e scalapack bash -lc "
+  export PATH=${HOME}/.local/bin:\$PATH RUSTFLAGS= CMAKE_PREFIX_PATH=$TORCH_CMAKE:\${CMAKE_PREFIX_PATH:-}
+  meson setup build-terra-gpu --native-file $NF --buildtype release \
+    -Dlinalg_backend=scalapack -Duse_mpi=true -Ddeterministic_reductions=true \
+    -Duse_hdf5=true -Duse_capnp=true -Duse_readcon=true -Duse_rgpot_metatomic=true \
+    -Dwith_tests=true
+  ninja -C build-terra-gpu gprn
+"
+test -x build-terra-gpu/gprn
+echo "OK build-terra-gpu/gprn (use --device cuda with gpu-scalapack torch on LD_LIBRARY_PATH)"
