@@ -1,0 +1,14 @@
+# GPU FireWorker on rg.terra (RTX 5070). Pulls Baker gprn rockets.
+name: rgam5terra-gpu
+category: baker_gpu
+query: {}
+env:
+  GPR_OPTIM_ROOT: /home/rgoswami/Git/Github/TheochemUI/gpr_optim
+  BAKER_FIXTURES: /home/rgoswami/Git/Github/TheochemUI/baker_neb_fixtures
+  PETMAD_MODEL: /home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/pet-mad-s-v1.5.0.pt
+  GPRN_BIN: /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-gpu/gprn
+  CUDA_VISIBLE_DEVICES: "0"
+  OMP_NUM_THREADS: "4"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  HDF5_USE_FILE_LOCKING: "FALSE"

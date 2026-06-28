@@ -1,0 +1,9 @@
+# FireWorks LaunchPad — Baker GP-OCI-OIE on rg.terra (localhost Mongo).
+# Docs: https://materialsproject.github.io/fireworks/
+host: 127.0.0.1
+port: 27017
+name: gpr_optim_baker_fw
+username: null
+password: null
+logdir: /home/rgoswami/fw_data/logs
+strm_lvl: INFO
