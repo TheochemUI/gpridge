@@ -4649,9 +4649,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             }
             const int conv_ci_idx =
                 detail::selectOieClimbingImageIndex(ci_active, path);
+            // Convergence is the MAX FORCE COMPONENT (eOn/ASE standard), not the
+            // L2 norm of the full 3N force vector. The L2 norm sums all 3N
+            // components and scales with sqrt(atoms), so it is far stricter than
+            // the physical per-atom criterion and rejects already-converged
+            // saddles on multi-atom cells: Baker 24's converged CI has max
+            // component 0.049 < conv_tol 0.0514 but L2 norm 0.082, so the L2
+            // check looped forever on a saddle that is converged by the standard
+            // criterion (confirmed by the standalone gprd: 301 dimer phases ->
+            // max component 0.049, L2 0.082).
             const double ci_force_now =
-                (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
-                    ? path.nebForce(conv_ci_idx).norm()
+                (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1 &&
+                 path.nebForce(conv_ci_idx).size() > 0)
+                    ? path.nebForce(conv_ci_idx).cwiseAbs().maxCoeff()
                     : std::numeric_limits<double>::infinity();
             // CI-image GP fixed-point trap: the climbing image's own GP
             // NEB force has fallen below inner_conv_tol while its true
