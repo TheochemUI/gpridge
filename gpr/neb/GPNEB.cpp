@@ -485,10 +485,11 @@ bool isLateRidgeUncPlateau(bool ci_active, double entry_energy_variance,
     if (!(std::isfinite(ci_gp_force) && ci_gp_force >= 0.0 &&
           std::isfinite(max_gp_force) && max_gp_force > 0.0))
         return false;
-    // CI must be substantially ahead of the worst bead (15 plateau:
-    // ci~0.32 vs max~1.82) and not still in early exploration (ci large).
-    if (!(ci_gp_force < 0.25 * max_gp_force)) return false;
-    if (!(ci_gp_force < 1.0)) return false;
+    // CI must not be the worst bead: residual on non-CI images (15:
+    // ci~0.32 vs max~1.82; 19: ci~6.55 vs max~13.6 — ratio < 0.5).
+    // No absolute CI force clamp: 19 classical-barrier plateau keeps CI
+    // NEB force O(1) while variance is pathological.
+    if (!(ci_gp_force < 0.5 * max_gp_force)) return false;
     return true;
 }
 
