@@ -1157,15 +1157,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             // negative-curvature mode and drives the chain NEB force down, but
             // a flat / late saddle keeps the raw force in the
             // (conv_tol, 2 conv_tol) band so getConverged() never fires).
-            // best.curvature < 0 certifies the recovered geometry is a
-            // saddle direction; recovery_neb_force < conv_tol certifies the
-            // position. Together they accept the saddle on geometry instead of
-            // grinding the band to the iteration cap. The GPNEB-side true-PES
-            // saddle-energy certificate remains the backstop.
-            result.min_mode_angle_certified =
-                std::isfinite(best.curvature) && best.curvature < 0.0 &&
-                std::isfinite(recovery_neb_force) &&
-                recovery_neb_force < cfg_.force_tolerance;
+            // Recovery must not set min_mode_angle_certified from curvature +
+            // force alone (no rotation omega): that pseudo-angle let Baker 17
+            // accept a high false ridge while Helped angle-primary exit fired.
+            // Force certification below is the recovery acceptance path;
+            // true omega cert remains Helped-only (isMinModeAngleCertified).
+            result.min_mode_angle_certified = false;
             if (isRank0()) {
                 std::cout << "[ocineb] burst @ outer hook: "
                           << (hit_step_budget ? "step-budget" : "alignment")

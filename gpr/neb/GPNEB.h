@@ -367,10 +367,12 @@ struct GPNEBConfig {
     // before it wanders into the ill-conditioned extrapolation region that
     // stalls the Cholesky/predict. The effective halt is
     // max(max_inner_chain_uncertainty, inner_unc_relative * sigma_f^2).
-    // Struct default 0.5 (half the signal scale); gprn CLI defaults to
-    // 0.0 (disabled): the relative halt broke 112 of 136 inner
-    // relaxations on the hardest Baker cell. 0 disables the relative term.
-    double inner_unc_relative = 0.5;
+    // Default 0.0 (disabled), matching gprn CLI (main_neb.cpp): the relative
+    // halt broke 112 of 136 inner relaxations on the hardest Baker cell and
+    // Terra Baker 15_hocl thrashing (exit=unc_halt, force never certified).
+    // Set 0.5 only when deliberately wanting half-signal extrapolation halt.
+    // 0 disables the relative term.
+    double inner_unc_relative = 0.0;
 
     // Inner-loop unc-halt probe cadence. Probes max chain energy
     // variance every unc_probe_stride inner iterations rather than
