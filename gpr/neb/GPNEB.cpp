@@ -3491,9 +3491,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return std::max(config.max_inner_chain_uncertainty, scaled);
             }();
-            // Entry variance: if already above the CatLearn gate, do not
-            // unc_halt this outer (would freeze at inner=0). Trust/drift
-            // still bound the relaxation (Baker 15 force-cert plateau).
+            // Entry variance: skip unc_halt only for *pathological* entry
+            // uncertainty (Baker 15 late plateau: max_var ~1e4 eV^2 while
+            // threshold is O(sigma_f^2)). Mild over-threshold entry still
+            // uses CatLearn halt — blanket skip regressed 04/09/19 class.
+            // Require both above the scaled gate and a large absolute floor
+            // so only extrapolation blow-ups disable the halt.
+            constexpr double kPathologicalEntryEnergyVar = 100.0;  // eV^2
             bool entry_already_uncertain = false;
             if (inner_unc_threshold > 0.0 && !frozen_sweep) {
                 std::vector<double> entry_per_image_energy_var;
@@ -3501,7 +3505,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     &entry_per_image_energy_var, /*force_global_only=*/true);
                 entry_already_uncertain =
                     std::isfinite(entry_energy_variance_probe.first) &&
-                    entry_energy_variance_probe.first > inner_unc_threshold;
+                    entry_energy_variance_probe.first > inner_unc_threshold &&
+                    entry_energy_variance_probe.first >
+                        kPathologicalEntryEnergyVar;
             }
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
