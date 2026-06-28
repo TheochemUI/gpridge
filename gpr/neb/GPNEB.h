@@ -565,11 +565,6 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                                   int accepted_inner_steps,
                                                   double relaxed_gp_force);
 
-/// CatLearn unc_halt probe gate: false on first L-BFGS proposal (inner<=0)
-/// so trust cert can run once per outer; then stride cadence (Baker 15/19).
-[[nodiscard]] bool shouldProbeInnerUncHalt(int inner_iter,
-                                           int unc_probe_stride);
-
 [[nodiscard]] bool shouldUseBestPathRestart(double best_force,
                                             double current_force,
                                             double restart_factor);
