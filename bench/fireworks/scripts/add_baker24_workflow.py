@@ -33,11 +33,8 @@ def main() -> int:
         default_lp = repo / "bench/fireworks/config/my_launchpad.yaml"
         lp_path = Path(os.environ.get("FW_LAUNCHPAD", str(default_lp)))
     lp = LaunchPad.from_file(str(lp_path))
-    # Ensure id counters exist (podman Mongo after dropDatabase).
-    try:
+    if os.environ.get("FW_RESET_LPAD", "").lower() in ("1", "true", "yes"):
         lp.reset("", require_password=False)
-    except Exception:
-        pass
 
     wf = build_baker24_workflow(
         pass_id=args.pass_id,
