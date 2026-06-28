@@ -1733,6 +1733,37 @@ TEST(GPNEBTest, GpMinTrapDecisionRequiresGpFixedPointAndOracleMismatch)
         /*inner_conv_tol=*/0.0));
 }
 
+TEST(GPNEBTest, InnerUncHaltProbesOnlyOnAcceptedStepCadence)
+{
+    // Pre-cert / no accepted steps yet: do not treat as probe grid origin
+    // for the legacy inner==0 path (caller must not probe before cert).
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(-1, 5));
+    // Stride 5: probe when accepted count is multiple of 5 (after cert).
+    // First certified step (after=1) does NOT probe — guarantees band progress.
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 5));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(2, 5));
+    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(3, 5));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(4, 5));  // after=5
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(9, 5));  // after=10
+    // stride <= 1 => every accepted step
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 1));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(7, 0));
+}
+
+TEST(GPNEBTest, RetainClimbSnapshotOnUncHaltWithProgress)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "unc_halt", /*accepted_inner_steps=*/1,
+        /*relaxed_gp_force=*/0.3));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/true, "unc_halt", /*accepted_inner_steps=*/0,
+        /*relaxed_gp_force=*/0.3));
+    EXPECT_FALSE(gpr::neb::detail::shouldRetainOieRestartSnapshot(
+        /*ci_active=*/false, "unc_halt", /*accepted_inner_steps=*/2,
+        /*relaxed_gp_force=*/0.3));
+}
+
 TEST(GPNEBTest, GpMinTrapInvalidatesClimbRestartSnapshot)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldInvalidateOieClimbRestartSnapshot(
