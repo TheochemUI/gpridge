@@ -233,16 +233,11 @@ bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
     }
     // Posterior handover certificate: CI minimizes Bayes risk for "band
     // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
-    if (ci_posterior_confident) return true;
-    // Energy-maximum stall: CI is band energy max but posterior never names
-    // it Bayes-best (15_hocl / 19_hnccs force-cert starvation). Require a
-    // *large* surplus (>> handover resolution) so early HCN-class bands
-    // (01_hcn regressed to ~21 eV barrier when leasing at only 2*tol) do not
-    // fire MMF into a wrong high ridge before the posterior is informative.
+    // Energy-maximum-without-posterior MMF was tried for 15/19 force stalls but
+    // regressed 01_hcn (~21 eV) and destabilized 04_ch3o under drift; keep
+    // the parameter for API compatibility / future gated revival only.
     (void)ci_is_energy_maximum;
-    constexpr double kEnergyMaxStallForceTolMult = 20.0;
-    return ci_is_energy_maximum &&
-           convForce > kEnergyMaxStallForceTolMult * cfg.force_tolerance;
+    return ci_posterior_confident;
 }
 
 double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
