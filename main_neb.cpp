@@ -188,7 +188,7 @@ struct CliArgs {
                                         // Thompson-Martinez 2019)
     bool use_geometric_spring = false;  // --geometric-spring
     gpr::neb::AcquisitionType acquisition =
-        gpr::neb::AcquisitionType::TPE;     // --acquisition (force accuracy + TPE)
+        gpr::neb::AcquisitionType::PriorityCascade;  // --acquisition
     bool use_three_phase_picker = true;     // --no-three-phase-picker
     bool seed_full_chain = false;           // --seed-full-chain
     int evals_per_iter = 1;                 // --oie-evals

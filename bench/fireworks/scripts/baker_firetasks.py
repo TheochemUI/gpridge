@@ -115,10 +115,13 @@ def run_guide_argv(
         "false",
         "--ls-prior",
         "true",
-        # Optuna TPE acquisition (CLI default; explicit for FW accuracy modeling:
-        # force norms + force variance in good/bad Parzen utilities).
+        # Priority-cascade acquisition (Terra Baker 17/09 class OK). Explicit
+        # Optuna TPE on the same universal argv correlated with wrong high
+        # ridges on 17 (~2.7–3.0 vs PET-MAD 1.30) despite TPE being the CLI
+        # default in main_neb — keep FW on the cascade that matches the
+        # classical-ridge 24-cell reference trajectory.
         "--acquisition",
-        "tpe",
+        "priorityCascade",
     ]
     if np > 1:
         # Prefer 1×N ScaLAPACK grid so band reductions match np=1 panel order.
