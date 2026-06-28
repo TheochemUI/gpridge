@@ -192,13 +192,40 @@ class GprnBakerNebTask(FiretaskBase):
             np=np_ranks,
         )
         env = os.environ.copy()
-        # Prefer pixi-activated env on PATH (worker should be launched via pixi run).
+        for k, v in fw_env.items():
+            env[str(k)] = str(v)
+        # Runtime for Terra-native gprn + metatomic torch (CUDA when present).
+        pixi_lib = root / ".pixi/envs/scalapack/lib"
+        gpu_lib = root / ".pixi/envs/gpu-scalapack/lib"
+        ld_parts = [
+            str(gprn.parent),
+            str(gprn.parent / "subprojects/rgpot/CppCore/rgpot/MetatomicPot"),
+            str(gprn.parent / "subprojects/rgpot/CppCore/rgpot/CuH2"),
+            str(gprn.parent / "subprojects/rgpot/CppCore/rgpot/LennardJones"),
+            str(root / "subprojects/ira/lib"),
+            str(pixi_lib),
+            str(gpu_lib),
+        ]
+        for sp in sorted((root / ".pixi/envs").glob("*/lib/python3.*/site-packages")):
+            for sub in ("torch/lib", "metatensor/lib", "vesin/lib"):
+                ld_parts.append(str(sp / sub))
+        prev_ld = env.get("LD_LIBRARY_PATH", "")
+        env["LD_LIBRARY_PATH"] = ":".join(ld_parts + ([prev_ld] if prev_ld else []))
+        env.setdefault("CUDA_VISIBLE_DEVICES", fw_env.get("CUDA_VISIBLE_DEVICES", "0"))
+        env.setdefault("OMP_NUM_THREADS", fw_env.get("OMP_NUM_THREADS", "4"))
+        env.setdefault("OPENBLAS_NUM_THREADS", "1")
+        env.setdefault("MKL_NUM_THREADS", "1")
+        env.setdefault("HDF5_USE_FILE_LOCKING", "FALSE")
+        timeout_bin = "/usr/bin/timeout"
+        if not Path(timeout_bin).is_file():
+            timeout_bin = "timeout"
         t0 = time.time()
         with log_path.open("w", encoding="utf-8", errors="replace") as logf:
             logf.write("CMD: " + " ".join(argv) + "\n")
+            logf.write("LD_LIBRARY_PATH=" + env["LD_LIBRARY_PATH"][:500] + "\n")
             logf.flush()
             proc = subprocess.run(
-                ["timeout", str(wall), *argv],
+                [timeout_bin, str(wall), *argv],
                 cwd=work,
                 env=env,
                 stdout=logf,
