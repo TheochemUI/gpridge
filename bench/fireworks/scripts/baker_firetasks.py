@@ -106,8 +106,9 @@ def run_guide_argv(
         "true",
         "--gp-no-output-norm",
         "true",
-        "--inner-unc-relative",
-        "0.5",
+        # Leave inner_unc_relative at gprn default 0.0 (disabled). Explicit
+        # 0.5 forced exit=unc_halt thrash on 15_hocl / 19_hnccs (force never
+        # certified despite classical barrier); CLI deliberately defaults off.
         "--endpoint-assign",
         "false",
         "--ls-prior",
