@@ -366,7 +366,7 @@ When to flip:
   =-Ddeterministic_reductions=false=. The endpoint matches to within
   PETMAD-potential noise (~1 meV); only the per-iter trajectory drifts.
 
-Single-trial wall measurements on cosmopc5 (shared host, load 7-20)
+Single-trial wall measurements on rg.terra (shared host, load 7-20)
 fluctuate within +/- 30% per trial, so flipping the build flag for a
 small (<15%) wall comparison requires =GPR_PETMAD_UQ_REPS>=5=. The 8.6x
 super-linear effect at =np=4= reported in the paper is convergence drift

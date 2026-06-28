@@ -7,7 +7,7 @@ Measures wall time for:
 3. GP variance prediction
 
 Uses the same harmonic potential test system for both.
-Run on cosmolab: pixi run -e python python scripts/benchmark_comparison.py
+Run on rg.terra: pixi run -e python python scripts/benchmark_comparison.py
 """
 import sys
 import time

@@ -234,7 +234,7 @@ def resolve_campaign_out_dir(campaign: str, explicit: Path | None) -> Path:
               default=REPO / "bench_data/petmad/pet-mad-s-v1.5.0.pt",
               show_default=True)
 @click.option("--baker-root", type=click.Path(path_type=Path),
-              default=Path("/home/rgoswami/Git/Github/epfl/pixi_envs/repro/nebmmf_repro/eonRuns/resources/icFSM/baker"),
+              default=Path("/home/rgoswami/Git/Github/TheochemUI/pixi_envs/repro/nebmmf_repro/eonRuns/resources/icFSM/baker"),
               show_default=True)
 @click.option("--hermes-fixtures", type=click.Path(path_type=Path),
               default=REPO.parent / "hermes_dimer_fixtures",

@@ -18,7 +18,7 @@ cd "$REPO"
 ENV=scalapack
 [[ -d .pixi/envs/gpu-scalapack ]] && ENV=gpu-scalapack
 cd "$REPO"
+# FireWorks 2.x: paths come from FW_CONFIG_FILE (LAUNCHPAD_LOC / FWORKER_LOC), not -l/-w.
+export FW_CONFIG_FILE="$REPO/bench/fireworks/config/FW_config.yaml"
 exec pixi run --manifest-path "$REPO/pixi.toml" -e "$ENV" \
-  rlaunch rapidfire --nlaunches infinite \
-  -l "$REPO/bench/fireworks/config/my_launchpad.yaml" \
-  -w "$REPO/bench/fireworks/config/my_fworker.yaml"
+  rlaunch rapidfire --nlaunches infinite
