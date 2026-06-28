@@ -92,6 +92,10 @@ struct MmfRecoveryCandidate {
                                            double acceptance_force_threshold,
                                            bool keep_force_improving_burst);
 
+/// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
+[[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
+                                              double pre_raw_force);
+
 [[nodiscard]] int chooseMmfRecoveryPhase(
     const std::vector<MmfRecoveryCandidate>& candidates, double pre_force,
     double max_displacement, double acceptance_force_threshold,
