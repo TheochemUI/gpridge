@@ -1755,16 +1755,14 @@ TEST(GPNEBTest, LateRidgeUncPlateauRequiresPathologicalVarAndCiAhead)
         false, 11226.0, 10.0, 0.32, 1.82));
 }
 
-TEST(GPNEBTest, UncHaltProbeDisabledOnLateRidgePlateau)
+TEST(GPNEBTest, UncHaltProbeSkipsFirstIterOnLateRidgeOnly)
 {
-    // Legacy CatLearn cadence when not on late ridge plateau.
     EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(
         0, 5, /*late_ridge_plateau=*/false));
-    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, false));
-    // Late ridge: no unc_halt probes that outer (trust/drift only).
     EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(0, 5, true));
+    // Later iters keep CatLearn cadence even on late ridge.
     EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(1, 5, true));
-    EXPECT_FALSE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, true));
+    EXPECT_TRUE(gpr::neb::detail::shouldProbeInnerUncHalt(5, 5, true));
 }
 
 
