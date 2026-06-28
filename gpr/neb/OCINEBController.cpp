@@ -938,12 +938,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // converged onto a negative-curvature saddle (the high-DOF floor systems:
     // the true saddle is ~2 chain-spacings from the band CI, so the converged
     // dimer move exceeds the 1-spacing cap and is discarded as a run-away). A
-    // converged burst that located a negative-curvature mode (found_saddle_mode)
-    // is a real saddle; commit it regardless of displacement. True run-aways are
-    // still caught by the basin guard below (they descend below the seed energy
-    // without improving the chain force), which is enforced independently.
+    // converged burst with rotation-certified min-mode is a real saddle; commit
+    // regardless of displacement. Uncertified negative-curvature phases (Baker
+    // 02 HCCH false ~10 eV TS) must still respect the EMD run-away veto — force
+    // can drop while geometry leaves the band. True run-aways are also caught by
+    // the basin guard below (descend below seed without improving chain force).
     const bool cert_disp_override =
-        dimer.getConverged() && found_saddle_mode;
+        dimer.getConverged() && found_saddle_mode && dimerAngleCertified;
     const bool helped_ran_away =
         burst_disp_cap > 0.0 && !cert_disp_override &&
         (!std::isfinite(helped_emd_disp) ||
