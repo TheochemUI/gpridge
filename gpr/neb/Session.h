@@ -134,6 +134,9 @@ struct ActiveLearningSession {
     /// this so force-only Helped after same-outer CI activation restores
     /// the pre-burst geometry instead of locking a high false TS.
     bool ci_active_at_outer_start = false;
+    /// Consecutive outers that began with CI active. Force-only Helped
+    /// restores unless this is >= 2 (full prior CI outer of band climb).
+    int ci_stable_outer_count = 0;
 
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense
