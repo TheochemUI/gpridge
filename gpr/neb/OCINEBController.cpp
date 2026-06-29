@@ -223,17 +223,16 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
 
 bool shouldAcceptMmfConvergence(bool helped_angle_certified,
                                 bool force_certified, bool is_helped_status,
-                                int mmf_hook_outer_count)
+                                bool ci_active_at_outer_start)
 {
     if (helped_angle_certified) return true;
     if (!force_certified) return false;
     // Recovery / non-Helped: force alone certifies (no omega angle cert).
     if (!is_helped_status) return true;
-    // Helped without angle: require the MMF hook to have observed CI on a
-    // prior outer (count includes the current outer, so >= 2). First
-    // same-outer CI activation + force-only Helped locks a high false TS
-    // (Baker 12 ethane H2 abstraction @ 4.58 vs ref 3.17).
-    return mmf_hook_outer_count >= 2;
+    // Helped without angle: require CI active at outer start so the band
+    // has already climbed under CI forces. Same-outer CI activation +
+    // force-only Helped locks a high false TS (Baker 12 @ 4.58 vs 3.17).
+    return ci_active_at_outer_start;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
@@ -618,7 +617,6 @@ void OCINEBController::updateStabilityForOuter(long climbingImage,
     if (outerIter == lastStabilityOuter_) return;
     updateStability(climbingImage);
     lastStabilityOuter_ = outerIter;
-    ++mmf_hook_outer_count_;
 }
 
 void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
@@ -1302,7 +1300,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
     if (detail::shouldAcceptMmfConvergence(
             helped_angle_certified, force_certified,
-            result.status == MMFStatus::Helped, mmf_hook_outer_count_)) {
+            result.status == MMFStatus::Helped,
+            session.ci_active_at_outer_start)) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
