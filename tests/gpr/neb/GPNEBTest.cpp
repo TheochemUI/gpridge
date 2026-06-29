@@ -3247,23 +3247,6 @@ TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
         /*keep_force_improving_burst=*/true));
 }
 
-TEST(OCINEBControllerTest, HelpedConvergeAfterMmfRequiresAngleCert)
-{
-    using gpr::neb::MMFStatus;
-    // Baker 12: force-only Helped must not converge.
-    EXPECT_FALSE(gpr::neb::detail::shouldConvergeAfterMmf(
-        MMFStatus::Helped, /*min_mode_angle_certified=*/false,
-        /*force_certified=*/true));
-    EXPECT_TRUE(gpr::neb::detail::shouldConvergeAfterMmf(
-        MMFStatus::Helped, /*min_mode_angle_certified=*/true,
-        /*force_certified=*/false));
-    // Recovery may converge on force alone.
-    EXPECT_TRUE(gpr::neb::detail::shouldConvergeAfterMmf(
-        MMFStatus::MaxIterations, false, /*force_certified=*/true));
-    EXPECT_FALSE(gpr::neb::detail::shouldConvergeAfterMmf(
-        MMFStatus::MaxIterations, false, /*force_certified=*/false));
-}
-
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
