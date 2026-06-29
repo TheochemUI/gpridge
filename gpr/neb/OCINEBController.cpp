@@ -223,16 +223,16 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
 
 bool shouldAcceptMmfConvergence(bool helped_angle_certified,
                                 bool force_certified, bool is_helped_status,
-                                bool ci_active_at_outer_start)
+                                int ci_stable_outer_count)
 {
     if (helped_angle_certified) return true;
     if (!force_certified) return false;
     // Recovery / non-Helped: force alone certifies (no omega angle cert).
     if (!is_helped_status) return true;
-    // Helped without angle: require CI active at outer start so the band
-    // has already climbed under CI forces. Same-outer CI activation +
-    // force-only Helped locks a high false TS (Baker 12 @ 4.58 vs 3.17).
-    return ci_active_at_outer_start;
+    // Helped without angle: require CI active at the start of at least two
+    // consecutive outers (a full prior CI outer). One CI-active outer +
+    // force-only Helped still locks a high false TS (Baker 12 @ 3.80 / 4.58).
+    return ci_stable_outer_count >= 2;
 }
 
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
@@ -1303,7 +1303,7 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     if (detail::shouldAcceptMmfConvergence(
             helped_angle_certified, force_certified,
             result.status == MMFStatus::Helped,
-            session.ci_active_at_outer_start)) {
+            session.ci_stable_outer_count)) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
