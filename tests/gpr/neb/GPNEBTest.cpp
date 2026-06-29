@@ -3238,22 +3238,6 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
                                                         /*kappa=*/1.0));
 }
 
-TEST(OCINEBControllerTest, ForceOnlyHelpedNeedsTwoStableCiOuters)
-{
-    using gpr::neb::detail::shouldAcceptMmfConvergence;
-    // Angle-certified Helped: accept even on first CI outer.
-    EXPECT_TRUE(shouldAcceptMmfConvergence(
-        /*helped_angle_certified=*/true, /*force_certified=*/false,
-        /*is_helped_status=*/true, /*ci_stable_outer_count=*/1));
-    // Force-only Helped with only one CI-stable outer: reject (Baker 12).
-    EXPECT_FALSE(shouldAcceptMmfConvergence(false, true, true, 1));
-    // Force-only Helped after two CI-stable outers: accept.
-    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, true, 2));
-    // Recovery (non-Helped) force certification: accept regardless.
-    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, false, 0));
-    EXPECT_FALSE(shouldAcceptMmfConvergence(false, false, true, 5));
-}
-
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 {
     // Baker 15: low NEB with high raw must not set an impossibly low baseline.

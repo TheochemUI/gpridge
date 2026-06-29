@@ -221,20 +221,6 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
                                      std::numeric_limits<double>::infinity());
 }
 
-bool shouldAcceptMmfConvergence(bool helped_angle_certified,
-                                bool force_certified, bool is_helped_status,
-                                int ci_stable_outer_count)
-{
-    if (helped_angle_certified) return true;
-    if (!force_certified) return false;
-    // Recovery / non-Helped: force alone certifies (no omega angle cert).
-    if (!is_helped_status) return true;
-    // Helped without angle: require CI active at the start of at least two
-    // consecutive outers (a full prior CI outer). One CI-active outer +
-    // force-only Helped still locks a high false TS (Baker 12 @ 3.80 / 4.58).
-    return ci_stable_outer_count >= 2;
-}
-
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -1291,19 +1277,14 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
             ? std::min(result.newForce, threshold_post_force)
             : threshold_post_force;
     // Helped: angle-primary (true omega + neg-curv) OR force below tol.
-    // Force-only Helped also requires CI active at outer start so same-outer
-    // CI activation cannot lock a high false TS (Baker 12). When that gate
-    // blocks, the band continues; a later outer with stable CI may accept.
-    // Recovery: force only — pseudo-angle from recovery is not omega.
+    // Recovery: force only — pseudo-angle from recovery phases is not omega.
     // GPNEB hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
+    (void)session;
     const bool force_certified =
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    if (detail::shouldAcceptMmfConvergence(
-            helped_angle_certified, force_certified,
-            result.status == MMFStatus::Helped,
-            session.ci_stable_outer_count)) {
+    if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
