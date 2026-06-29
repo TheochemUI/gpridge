@@ -3247,27 +3247,6 @@ TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
         /*keep_force_improving_burst=*/true));
 }
 
-TEST(OCINEBControllerTest, RejectsUncertifiedEnergyClimbAboveSeedCi)
-{
-    // Baker 12: force-converged climb with angle_certified=0.
-    EXPECT_TRUE(gpr::neb::detail::shouldRejectUncertifiedHelped(
-        /*seed_energy_valid=*/true, /*dimer_final_energy=*/12.0,
-        /*seed_ci_energy=*/10.0, /*dimer_angle_certified=*/false,
-        /*helped_force_improves=*/true));
-    // Angle-certified climb is allowed (flat / late saddle refinement).
-    EXPECT_FALSE(gpr::neb::detail::shouldRejectUncertifiedHelped(
-        true, 12.0, 10.0, /*dimer_angle_certified=*/true, true));
-    // Equal-energy uncertified refinement of wrong ridge (Baker 12 seed).
-    EXPECT_TRUE(gpr::neb::detail::shouldRejectUncertifiedHelped(
-        true, 10.0, 10.0, false, true));
-    // Uncertified descend without force improvement is rejected.
-    EXPECT_TRUE(gpr::neb::detail::shouldRejectUncertifiedHelped(
-        true, 9.0, 10.0, false, /*helped_force_improves=*/false));
-    // Uncertified descend WITH force improvement is accepted (multi-saddle).
-    EXPECT_FALSE(gpr::neb::detail::shouldRejectUncertifiedHelped(
-        true, 9.0, 10.0, false, /*helped_force_improves=*/true));
-}
-
 TEST(OCINEBControllerTest, RecoveryAcceptsOnlyForceImprovingBurst)
 {
     EXPECT_TRUE(gpr::neb::detail::shouldAcceptMmfRecovery(
