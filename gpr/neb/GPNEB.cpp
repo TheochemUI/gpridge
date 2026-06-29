@@ -3131,8 +3131,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool prev_outer_zero_step_unc_halt = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            // Snapshot for OCINEB force-only Helped gate (Session field).
-            if (session) session->ci_active_at_outer_start = ci_active;
+            // Snapshot for OCINEB force-only Helped gate (Session fields).
+            if (session) {
+                session->ci_active_at_outer_start = ci_active;
+                if (ci_active)
+                    ++session->ci_stable_outer_count;
+                else
+                    session->ci_stable_outer_count = 0;
+            }
             // The full-band confirmation sweep (frozen_sweep) holds the band
             // geometry fixed and oracles one un-evaluated image per outer
             // until every intermediate image carries a true gradient
@@ -5259,7 +5265,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     // Main outer loop
     for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-        if (session) session->ci_active_at_outer_start = ci_active;
+        if (session) {
+            session->ci_active_at_outer_start = ci_active;
+            if (ci_active)
+                ++session->ci_stable_outer_count;
+            else
+                session->ci_stable_outer_count = 0;
+        }
         // Check convergence
         double max_force = 0.0;
         for (int i = 1; i < path.numImages() - 1; ++i) {
