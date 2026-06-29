@@ -1075,7 +1075,16 @@ double oieGpInnerTolerance(const GPNEBConfig& config,
                 std::isfinite(config.inner_conv_tol))
                    ? config.inner_conv_tol
                    : 0.0);
-    if (ci_active && config.climbing_image_converged_only) return floor_tol;
+    // CI-only acceptance is on the true PES at conv_tol. Chase GP to the
+    // same oracle threshold so the inner loop exits to a true-force check
+    // rather than burning itercap when CI GP plateaus between floor_tol and
+    // conv_tol (Baker 18: ci_gp~0.05–0.13, floor=conv/10, exit=itercap every
+    // outer while max_gp_F stays O(1)).
+    if (ci_active && config.climbing_image_converged_only) {
+        return (config.conv_tol > 0.0 && std::isfinite(config.conv_tol))
+                   ? config.conv_tol
+                   : floor_tol;
+    }
     if (!(config.gp_tol_divisor > 0.0) ||
         !std::isfinite(smallest_oracle_force) ||
         !(smallest_oracle_force > 0.0) || !(config.conv_tol > 0.0)) {
@@ -3665,13 +3674,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // The bound on chain wandering remains within stride
                 // x lbfgs_max_move per probe interval.
                 //
-                // On late_ridge_unc_plateau only, skip iter==0 so one
-                // trust-certified step can run (Baker 15/19 force cert);
-                // later iters retain CatLearn pre-cert halt.
+                // Late-ridge: skip iter==0 only. Freeze: no probes this outer.
                 if (inner_unc_threshold > 0.0 &&
                     detail::shouldProbeInnerUncHalt(
                         inner, config.unc_probe_stride,
-                        late_ridge_unc_plateau)) {
+                        late_ridge_unc_plateau, freeze_unc_plateau)) {
                     std::vector<double> proposal_per_image_energy_var;
                     const auto proposal_energy_variance_probe =
                         probeChainEnergyVariance(
@@ -4082,22 +4089,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
 
-            // TPE CI activation by the saddle-exists predicate (design doc
-            // oie_tpe_acquisition.org "strict-interior-max-above-endpoints CI
-            // constraint"). The cascade's band-force activation gate
-            // (ciActivationForceGateReady: band_force < max(ci_activation_tol,
-            // ci_activation_factor*f0)) never fires for a LATE transition state
-            // whose saddle-image NEB force stays several eV/A (e.g. Baker 20,
-            // interior max at the product-adjacent image): ci_active stays 0,
-            // the dimer never engages, and the band grinds to the iteration
-            // cap. Under acquisition=tpe the CI is activated whenever an
-            // interior image is a true energy maximum strictly above BOTH
-            // endpoints (no single-hump assumption), independent of band force,
-            // so the dimer refines that saddle. The predicate is data-derived
-            // (a pure energy comparison); no threshold.
-            if ((config.acquisition == AcquisitionType::TPE ||
-                 config.acquisition == AcquisitionType::PSBAX) &&
-                !ci_active && config.climbing_image) {
+            // Saddle-exists CI activation (design doc oie_tpe_acquisition.org
+            // "strict-interior-max-above-endpoints CI constraint"). The
+            // cascade's band-force activation gate (ciActivationForceGateReady:
+            // band_force < max(ci_activation_tol, ci_activation_factor*f0))
+            // never fires for a LATE transition state whose saddle-image NEB
+            // force stays several eV/A (e.g. Baker 20, interior max at the
+            // product-adjacent image): ci_active stays 0, the dimer never
+            // engages, and the band grinds to the iteration cap. Activate CI
+            // whenever an interior image is a true energy maximum strictly
+            // above BOTH endpoints (no single-hump assumption), independent of
+            // band force, so the dimer refines that saddle. The predicate is
+            // data-derived (a pure energy comparison); no threshold. Applies
+            // to all OIE acquisition modes including priorityCascade (RunGuide),
+            // not only TPE/PSBAX.
+            if (!ci_active && config.climbing_image) {
                 const int n_im_sad = path.numImages();
                 std::vector<double> sad_energies(n_im_sad, 0.0);
                 for (int i = 0; i < n_im_sad; ++i)

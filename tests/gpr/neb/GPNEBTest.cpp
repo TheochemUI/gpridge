@@ -2250,13 +2250,20 @@ TEST(GPNEBTest, OieGpInnerToleranceFloorsBelowOuterTolerance)
         floor_tol);
 }
 
-TEST(GPNEBTest, OieGpInnerToleranceUsesSurrogateFloorInClimbPhase)
+TEST(GPNEBTest, OieGpInnerToleranceMatchesOracleTolInCiOnlyClimbPhase)
 {
     gpr::neb::GPNEBConfig cfg;
     cfg.conv_tol = 0.05;
     cfg.inner_conv_tol = 0.05;
     cfg.gp_tol_divisor = 3.0;
+    cfg.climbing_image_converged_only = true;
 
+    // CI-only acceptance is on the true PES at conv_tol; GP inner target
+    // matches so the loop exits to a true-force check (Baker 18 itercap).
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
+                         cfg, 5.0, /*ci_active=*/true),
+                     cfg.conv_tol);
+    cfg.climbing_image_converged_only = false;
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
                          cfg, 5.0, /*ci_active=*/true),
                      cfg.conv_tol / cfg.gp_tol_divisor);
@@ -3229,6 +3236,22 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
     path.image(2).posterior_variance = 100.0;
     EXPECT_FALSE(gpr::neb::detail::ciPosteriorConfident(path, 2,
                                                         /*kappa=*/1.0));
+}
+
+TEST(OCINEBControllerTest, ForceOnlyHelpedNeedsPriorMmfHookOuter)
+{
+    using gpr::neb::detail::shouldAcceptMmfConvergence;
+    // Angle-certified Helped: accept even on first outer.
+    EXPECT_TRUE(shouldAcceptMmfConvergence(
+        /*helped_angle_certified=*/true, /*force_certified=*/false,
+        /*is_helped_status=*/true, /*mmf_hook_outer_count=*/1));
+    // Force-only Helped on first MMF-hook outer: reject (Baker 12 false TS).
+    EXPECT_FALSE(shouldAcceptMmfConvergence(false, true, true, 1));
+    // Force-only Helped after a prior CI outer: accept.
+    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, true, 2));
+    // Recovery (non-Helped) force certification: accept on first outer.
+    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, false, 1));
+    EXPECT_FALSE(shouldAcceptMmfConvergence(false, false, true, 5));
 }
 
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
