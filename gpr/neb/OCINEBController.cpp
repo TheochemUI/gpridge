@@ -1290,10 +1290,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (std::isfinite(result.newForce) && result.newForce > 0.0)
             ? std::min(result.newForce, threshold_post_force)
             : threshold_post_force;
-    // Helped: angle-primary (true omega + neg-curv) OR force below tol with
-    // prior-outer CI observation. Recovery: force only — pseudo-angle from
-    // recovery phases is not omega. GPNEB hasTruePesSaddleEnergyCertificate
-    // remains the non-maximum backstop.
+    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
+    // Force-only Helped also requires CI active at outer start so same-outer
+    // CI activation cannot lock a high false TS (Baker 12). When that gate
+    // blocks, the band continues; a later outer with stable CI may accept.
+    // Recovery: force only — pseudo-angle from recovery is not omega.
+    // GPNEB hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
     const bool force_certified =
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =

@@ -1526,9 +1526,26 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
         path, activation_candidate_idx, confidence_width);
     const bool local_triplet_evaluated =
         oieActivationCandidateTripletEvaluated(path, activation_candidate_idx);
-    if (shouldActivateClimbingImage(config, ci_active, outer,
-                                    current_true_force, f0,
-                                    ci_candidate_variance) &&
+    // Force-gate activation (eOn): band force below max(tol, factor*f0).
+    const bool force_gate_ready = shouldActivateClimbingImage(
+        config, ci_active, outer, current_true_force, f0,
+        ci_candidate_variance);
+    // Confident saddle-exists: interior max strictly above both endpoints
+    // with a posterior-confident peak and evaluated CI triplet. Skips the
+    // force gate so late transition states (Baker 08/18/20) engage CI/MMF
+    // without waiting for band-wide force decay; confidence+triplet prevent
+    // the noisy early activation that priorityCascade-unconditional
+    // saddle_exists caused on Baker 01/03/17 (passQ regression).
+    bool confident_saddle_exists = false;
+    if (!ci_active && config.climbing_image && posterior_peak_confident &&
+        local_triplet_evaluated && activation_candidate_idx > 0) {
+        std::vector<double> energies(static_cast<std::size_t>(path.numImages()),
+                                     0.0);
+        for (int i = 0; i < path.numImages(); ++i)
+            energies[static_cast<std::size_t>(i)] = path.image(i).energy;
+        confident_saddle_exists = oie::saddleExists(energies);
+    }
+    if ((force_gate_ready || confident_saddle_exists) &&
         posterior_peak_confident && local_triplet_evaluated) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
