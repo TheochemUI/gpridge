@@ -145,14 +145,14 @@ enum class MmfInformationGate : std::uint8_t {
 
 /// Whether force/angle certificates allow marking the burst as converged.
 /// Angle-certified Helped accepts immediately. Force-only Helped requires
-/// the MMF hook to have observed the CI on a prior outer (mmf_hook_outer_count
-/// >= 2) so the band has climbed under CI forces — first same-outer CI
-/// activation + Helped otherwise locks a high false TS (Baker 12). Recovery
-/// and other non-Helped force certifications accept on force alone.
+/// the climbing image to have been active at the start of the outer (band
+/// already climbing under CI forces) — same-outer CI activation + Helped
+/// locks a high false TS (Baker 12). Recovery and other non-Helped force
+/// certifications accept on force alone.
 [[nodiscard]] bool shouldAcceptMmfConvergence(bool helped_angle_certified,
                                               bool force_certified,
                                               bool is_helped_status,
-                                              int mmf_hook_outer_count);
+                                              bool ci_active_at_outer_start);
 
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
@@ -360,13 +360,7 @@ public:
     void updateStability(long climbingImage);
 
     /// Idempotent stability update keyed by GP-NEB outer iteration.
-    /// Also counts distinct outers on which the MMF hook observed a CI
-    /// (used to gate force-only Helped acceptance).
     void updateStabilityForOuter(long climbingImage, int outerIter);
-
-    /// Number of distinct GP-NEB outers on which the MMF hook has run
-    /// updateStabilityForOuter (CI present at the end-of-outer hook).
-    [[nodiscard]] int mmfHookOuterCount() const { return mmf_hook_outer_count_; }
 
     /// Run one MMF burst on the CI image: kick along the seed
     /// mode, instantiate AtomicDimer, execute up to max_steps,
@@ -409,8 +403,6 @@ private:
     // the GP posterior confidence is the handover gate).
     long previousClimbingImage_ = -1;
     int lastStabilityOuter_ = -1;
-    /// Distinct outers where the MMF outer hook observed a climbing image.
-    int mmf_hook_outer_count_ = 0;
     long mmf_iterations_used_ = 0;
     long mmf_bursts_fired_ = 0;
     bool mmf_attempted_ = false;
