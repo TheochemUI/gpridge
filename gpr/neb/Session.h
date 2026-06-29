@@ -130,6 +130,11 @@ struct ActiveLearningSession {
     /// every phase (NEB explore, NEB CI, Dimer MMF).
     gpr::Observation training_obs;
 
+    /// Snapshot of GP-NEB climbing-image activity at the start of the
+    /// current outer iteration. OCINEB uses this to gate force-only
+    /// Helped acceptance (same-outer CI activation must not certify).
+    bool ci_active_at_outer_start = false;
+
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense
     /// distributed Cholesky used for chain-wide variance probes.

@@ -3238,20 +3238,20 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
                                                         /*kappa=*/1.0));
 }
 
-TEST(OCINEBControllerTest, ForceOnlyHelpedNeedsPriorMmfHookOuter)
+TEST(OCINEBControllerTest, ForceOnlyHelpedNeedsCiActiveAtOuterStart)
 {
     using gpr::neb::detail::shouldAcceptMmfConvergence;
-    // Angle-certified Helped: accept even on first outer.
+    // Angle-certified Helped: accept even if CI just activated this outer.
     EXPECT_TRUE(shouldAcceptMmfConvergence(
         /*helped_angle_certified=*/true, /*force_certified=*/false,
-        /*is_helped_status=*/true, /*mmf_hook_outer_count=*/1));
-    // Force-only Helped on first MMF-hook outer: reject (Baker 12 false TS).
-    EXPECT_FALSE(shouldAcceptMmfConvergence(false, true, true, 1));
-    // Force-only Helped after a prior CI outer: accept.
-    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, true, 2));
-    // Recovery (non-Helped) force certification: accept on first outer.
-    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, false, 1));
-    EXPECT_FALSE(shouldAcceptMmfConvergence(false, false, true, 5));
+        /*is_helped_status=*/true, /*ci_active_at_outer_start=*/false));
+    // Force-only Helped with same-outer CI activation: reject (Baker 12).
+    EXPECT_FALSE(shouldAcceptMmfConvergence(false, true, true, false));
+    // Force-only Helped when CI was already active at outer start: accept.
+    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, true, true));
+    // Recovery (non-Helped) force certification: accept regardless.
+    EXPECT_TRUE(shouldAcceptMmfConvergence(false, true, false, false));
+    EXPECT_FALSE(shouldAcceptMmfConvergence(false, false, true, true));
 }
 
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
