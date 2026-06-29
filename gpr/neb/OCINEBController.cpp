@@ -1287,9 +1287,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    const bool helped_force_only_premature =
-        result.status == MMFStatus::Helped && force_certified &&
-        !helped_angle_certified && !session.ci_active_at_outer_start;
+    // Force-only Helped needs CI active at outer start for at least two
+    // consecutive outers (ci_stable_outer_count >= 2): one CI-active outer
+    // still accepted wrong Baker 12 barriers (3.80 / 4.58). Restore so the
+    // MMF re-trigger gate (force > 2*tol) remains open and OIE continues.
+    const bool helped_force_only_premature = detail::isPrematureForceOnlyHelped(
+        result.status == MMFStatus::Helped, force_certified,
+        helped_angle_certified, session.ci_stable_outer_count);
     if (helped_force_only_premature) {
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
@@ -1300,7 +1304,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.convergedAfterMMF = false;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped deferred "
-                      << "(force-only without CI at outer start; restored CI)"
+                      << "(force-only needs >=2 CI-stable outers, have "
+                      << session.ci_stable_outer_count << "; restored CI)"
                       << std::endl;
         }
     } else if (helped_angle_certified || force_certified) {
