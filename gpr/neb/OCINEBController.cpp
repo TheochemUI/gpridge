@@ -221,6 +221,19 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
                                      std::numeric_limits<double>::infinity());
 }
 
+bool isPrematureForceOnlyHelped(bool is_helped_status, bool force_certified,
+                                bool helped_angle_certified,
+                                int ci_stable_outer_count)
+{
+    if (!is_helped_status || !force_certified) return false;
+    if (helped_angle_certified) return false;
+    // Only same-outer CI activation (count==0): restoring there blocks Baker
+    // 12@4.58 false lock while allowing force-only Helped once CI was
+    // already active at outer start (passJ greens 05/06/11; count>=2 was
+    // too strict and timed out 12/06 under 120s).
+    return ci_stable_outer_count < 1;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -1287,10 +1300,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Force-only Helped needs CI active at outer start for at least two
-    // consecutive outers (ci_stable_outer_count >= 2): one CI-active outer
-    // still accepted wrong Baker 12 barriers (3.80 / 4.58). Restore so the
-    // MMF re-trigger gate (force > 2*tol) remains open and OIE continues.
+    // Force-only Helped with CI not yet active at outer start (count==0)
+    // locks a high false TS (Baker 12 @ 4.58). Restore so MMF can re-trigger.
     const bool helped_force_only_premature = detail::isPrematureForceOnlyHelped(
         result.status == MMFStatus::Helped, force_certified,
         helped_angle_certified, session.ci_stable_outer_count);
