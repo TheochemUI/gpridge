@@ -3257,8 +3257,8 @@ TEST(OCINEBControllerTest, RejectsUncertifiedEnergyClimbAboveSeedCi)
     // Angle-certified climb is allowed (flat / late saddle refinement).
     EXPECT_FALSE(gpr::neb::detail::shouldRejectUncertifiedHelped(
         true, 12.0, 10.0, /*dimer_angle_certified=*/true, true));
-    // Energy equal to seed is not a climb.
-    EXPECT_FALSE(gpr::neb::detail::shouldRejectUncertifiedHelped(
+    // Equal-energy uncertified refinement of wrong ridge (Baker 12 seed).
+    EXPECT_TRUE(gpr::neb::detail::shouldRejectUncertifiedHelped(
         true, 10.0, 10.0, false, true));
     // Uncertified descend without force improvement is rejected.
     EXPECT_TRUE(gpr::neb::detail::shouldRejectUncertifiedHelped(
