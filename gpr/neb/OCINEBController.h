@@ -92,6 +92,13 @@ struct MmfRecoveryCandidate {
                                            double acceptance_force_threshold,
                                            bool keep_force_improving_burst);
 
+/// Reject force-converged Helped when min-mode is not angle-certified and the
+/// dimer either climbed above the seed CI energy (wrong high ridge) or
+/// descended without force improvement (wrong shoulder).
+[[nodiscard]] bool shouldRejectUncertifiedHelped(
+    bool seed_energy_valid, double dimer_final_energy, double seed_ci_energy,
+    bool dimer_angle_certified, bool helped_force_improves);
+
 /// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
 [[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
                                               double pre_raw_force);
