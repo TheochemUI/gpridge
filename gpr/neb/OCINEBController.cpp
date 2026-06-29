@@ -20,6 +20,25 @@ namespace neb {
 
 namespace detail {
 
+bool shouldRejectUncertifiedHelped(bool seed_energy_valid,
+                                   double dimer_final_energy,
+                                   double seed_ci_energy,
+                                   bool dimer_angle_certified,
+                                   bool helped_force_improves)
+{
+    if (!seed_energy_valid || !std::isfinite(dimer_final_energy) ||
+        !std::isfinite(seed_ci_energy)) {
+        return false;
+    }
+    if (dimer_angle_certified) return false;
+    // Wrong high ridge (Baker 12): climb without angle cert.
+    if (dimer_final_energy > seed_ci_energy) return true;
+    // Wrong shoulder: descend without force improvement.
+    if (dimer_final_energy < seed_ci_energy && !helped_force_improves)
+        return true;
+    return false;
+}
+
 bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
