@@ -1276,15 +1276,34 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (std::isfinite(result.newForce) && result.newForce > 0.0)
             ? std::min(result.newForce, threshold_post_force)
             : threshold_post_force;
-    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
-    // Recovery: force only — pseudo-angle from recovery phases is not omega.
-    // GPNEB hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
-    (void)session;
+    // Helped: angle-primary (true omega + neg-curv) OR force below tol when
+    // the climbing image was already active at outer start. Same-outer CI
+    // activation + force-only Helped commits a high false TS (Baker 12 @
+    // 4.58 vs 3.17): restore pre-burst geometry so OIE can keep exploring
+    // and MMF can re-trigger (force stays above 2*tol). Recovery: force
+    // only — pseudo-angle from recovery phases is not omega. GPNEB
+    // hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
     const bool force_certified =
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    if (helped_angle_certified || force_certified) {
+    const bool helped_force_only_premature =
+        result.status == MMFStatus::Helped && force_certified &&
+        !helped_angle_certified && !session.ci_active_at_outer_start;
+    if (helped_force_only_premature) {
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        result.min_mode_angle_certified = false;
+        result.convergedAfterMMF = false;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped deferred "
+                      << "(force-only without CI at outer start; restored CI)"
+                      << std::endl;
+        }
+    } else if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
