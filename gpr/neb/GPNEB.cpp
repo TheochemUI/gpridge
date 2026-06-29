@@ -4089,21 +4089,24 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             ci_active = activation_state.ci_active;
             ci_idx = activation_state.ci_idx;
 
-            // Saddle-exists CI activation (design doc oie_tpe_acquisition.org
-            // "strict-interior-max-above-endpoints CI constraint"). The
-            // cascade's band-force activation gate (ciActivationForceGateReady:
-            // band_force < max(ci_activation_tol, ci_activation_factor*f0))
-            // never fires for a LATE transition state whose saddle-image NEB
-            // force stays several eV/A (e.g. Baker 20, interior max at the
-            // product-adjacent image): ci_active stays 0, the dimer never
-            // engages, and the band grinds to the iteration cap. Activate CI
-            // whenever an interior image is a true energy maximum strictly
-            // above BOTH endpoints (no single-hump assumption), independent of
-            // band force, so the dimer refines that saddle. The predicate is
-            // data-derived (a pure energy comparison); no threshold. Applies
-            // to all OIE acquisition modes including priorityCascade (RunGuide),
-            // not only TPE/PSBAX.
-            if (!ci_active && config.climbing_image) {
+            // TPE/PSBAX CI activation by the saddle-exists predicate (design
+            // doc oie_tpe_acquisition.org "strict-interior-max-above-endpoints
+            // CI constraint"). The cascade's band-force activation gate
+            // (ciActivationForceGateReady: band_force < max(ci_activation_tol,
+            // ci_activation_factor*f0)) never fires for a LATE transition state
+            // whose saddle-image NEB force stays several eV/A (e.g. Baker 20,
+            // interior max at the product-adjacent image): ci_active stays 0,
+            // the dimer never engages, and the band grinds to the iteration
+            // cap. Under acquisition=tpe|psbax the CI is activated whenever an
+            // interior image is a true energy maximum strictly above BOTH
+            // endpoints (no single-hump assumption), independent of band force,
+            // so the dimer refines that saddle. The predicate is data-derived
+            // (a pure energy comparison); no threshold. Do NOT enable for
+            // priorityCascade: early CI on noisy energy maxima regresses
+            // Baker 01/03/09/17/20/25 under the prior-CI Helped gate (passQ).
+            if ((config.acquisition == AcquisitionType::TPE ||
+                 config.acquisition == AcquisitionType::PSBAX) &&
+                !ci_active && config.climbing_image) {
                 const int n_im_sad = path.numImages();
                 std::vector<double> sad_energies(n_im_sad, 0.0);
                 for (int i = 0; i < n_im_sad; ++i)
