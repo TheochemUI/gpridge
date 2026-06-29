@@ -3554,12 +3554,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 return std::max(config.max_inner_chain_uncertainty, scaled);
             }();
-            // Late classical-ridge / freeze plateau: only then skip the
-            // first-iter CatLearn unc_halt probe (see shouldProbeInnerUncHalt).
-            // Early outers keep full halt so 09/17 cannot wander off-ridge the
-            // way unconditional skip-inner0 did. Freeze OR covers Baker 19
-            // (F_ci O(1), CI-ahead gate never fires) after one stalled outer.
+            // Late classical-ridge: first-iter unc_halt skip only.
+            // Freeze plateau: whole-outer waive (must pass freeze_plateau
+            // separately — OR into late_ridge only got first-iter skip and
+            // left Baker 19 oscillating inner=0/5).
             bool late_ridge_unc_plateau = false;
+            bool freeze_unc_plateau = false;
             if (inner_unc_threshold > 0.0 && !frozen_sweep && ci_active) {
                 std::vector<double> entry_per_image_energy_var;
                 const auto entry_energy_variance_probe = probeChainEnergyVariance(
@@ -3579,14 +3579,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 if (!any_force) plateau_max_force =
                     std::numeric_limits<double>::infinity();
-                late_ridge_unc_plateau =
-                    detail::isLateRidgeUncPlateau(
-                        ci_active, entry_energy_variance_probe.first,
-                        inner_unc_threshold, plateau_ci_force,
-                        plateau_max_force) ||
-                    detail::isUncHaltFreezePlateau(
-                        entry_energy_variance_probe.first, inner_unc_threshold,
-                        prev_outer_zero_step_unc_halt);
+                late_ridge_unc_plateau = detail::isLateRidgeUncPlateau(
+                    ci_active, entry_energy_variance_probe.first,
+                    inner_unc_threshold, plateau_ci_force, plateau_max_force);
+                freeze_unc_plateau = detail::isUncHaltFreezePlateau(
+                    entry_energy_variance_probe.first, inner_unc_threshold,
+                    prev_outer_zero_step_unc_halt);
             }
             for (; inner < configured_inner_limit; ++inner) {
                 if (frozen_sweep) break;
