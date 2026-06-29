@@ -92,6 +92,12 @@ struct MmfRecoveryCandidate {
                                            double acceptance_force_threshold,
                                            bool keep_force_improving_burst);
 
+/// Whether an MMF burst may set convergedAfterMMF. Helped requires angle
+/// certification; Recovery may use force-only.
+[[nodiscard]] bool shouldConvergeAfterMmf(MMFStatus status,
+                                          bool min_mode_angle_certified,
+                                          bool force_certified);
+
 /// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
 [[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
                                               double pre_raw_force);

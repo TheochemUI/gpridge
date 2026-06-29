@@ -20,6 +20,18 @@ namespace neb {
 
 namespace detail {
 
+bool shouldConvergeAfterMmf(MMFStatus status, bool min_mode_angle_certified,
+                            bool force_certified)
+{
+    if (status == MMFStatus::Helped) {
+        // Baker 12: force-only Helped (angle_certified=0) locked a false high
+        // TS at 4.58 eV vs PET-MAD 3.17. Require true omega angle cert.
+        return min_mode_angle_certified;
+    }
+    // Recovery / other: force-only remains valid (no omega certificate).
+    return force_certified;
+}
+
 bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
@@ -1276,16 +1288,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (std::isfinite(result.newForce) && result.newForce > 0.0)
             ? std::min(result.newForce, threshold_post_force)
             : threshold_post_force;
-    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
-    // Recovery: force only — pseudo-angle from recovery phases is not omega.
-    // GPNEB hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
     const bool force_certified =
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
-    const bool helped_angle_certified =
-        result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    if (helped_angle_certified || force_certified) {
-        result.convergedAfterMMF = true;
-    }
+    result.convergedAfterMMF = detail::shouldConvergeAfterMmf(
+        result.status, result.min_mode_angle_certified, force_certified);
     result.shouldResetOptimizer =
         !path.image(ci_image_idx).positions.isApprox(savedPositions);
 
