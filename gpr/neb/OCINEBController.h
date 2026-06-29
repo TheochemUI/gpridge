@@ -143,17 +143,6 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool ciPosteriorConfident(const NEBPath& path, int ci_idx,
                                         double kappa);
 
-/// Whether force/angle certificates allow marking the burst as converged.
-/// Angle-certified Helped accepts immediately. Force-only Helped requires
-/// CI stable for at least two consecutive outers (ci_stable_outer_count >= 2)
-/// so the band has climbed under CI forces for a full prior outer — one
-/// outer of CI + Helped still locks a high false TS (Baker 12 @ 3.80).
-/// Recovery and other non-Helped force certifications accept on force alone.
-[[nodiscard]] bool shouldAcceptMmfConvergence(bool helped_angle_certified,
-                                              bool force_certified,
-                                              bool is_helped_status,
-                                              int ci_stable_outer_count);
-
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,

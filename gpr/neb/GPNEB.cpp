@@ -1526,26 +1526,9 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
         path, activation_candidate_idx, confidence_width);
     const bool local_triplet_evaluated =
         oieActivationCandidateTripletEvaluated(path, activation_candidate_idx);
-    // Force-gate activation (eOn): band force below max(tol, factor*f0).
-    const bool force_gate_ready = shouldActivateClimbingImage(
-        config, ci_active, outer, current_true_force, f0,
-        ci_candidate_variance);
-    // Confident saddle-exists: interior max strictly above both endpoints
-    // with a posterior-confident peak and evaluated CI triplet. Skips the
-    // force gate so late transition states (Baker 08/18/20) engage CI/MMF
-    // without waiting for band-wide force decay; confidence+triplet prevent
-    // the noisy early activation that priorityCascade-unconditional
-    // saddle_exists caused on Baker 01/03/17 (passQ regression).
-    bool confident_saddle_exists = false;
-    if (!ci_active && config.climbing_image && posterior_peak_confident &&
-        local_triplet_evaluated && activation_candidate_idx > 0) {
-        std::vector<double> energies(static_cast<std::size_t>(path.numImages()),
-                                     0.0);
-        for (int i = 0; i < path.numImages(); ++i)
-            energies[static_cast<std::size_t>(i)] = path.image(i).energy;
-        confident_saddle_exists = oie::saddleExists(energies);
-    }
-    if ((force_gate_ready || confident_saddle_exists) &&
+    if (shouldActivateClimbingImage(config, ci_active, outer,
+                                    current_true_force, f0,
+                                    ci_candidate_variance) &&
         posterior_peak_confident && local_triplet_evaluated) {
         state.ci_active = true;
         refreshOieClimbingImageMarker(state.ci_active, path,
@@ -3131,14 +3114,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         bool prev_outer_zero_step_unc_halt = false;
 
         for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-            // Snapshot for OCINEB force-only Helped gate (Session fields).
-            if (session) {
-                session->ci_active_at_outer_start = ci_active;
-                if (ci_active)
-                    ++session->ci_stable_outer_count;
-                else
-                    session->ci_stable_outer_count = 0;
-            }
             // The full-band confirmation sweep (frozen_sweep) holds the band
             // geometry fixed and oracles one un-evaluated image per outer
             // until every intermediate image carries a true gradient
@@ -5265,13 +5240,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
 
     // Main outer loop
     for (int outer = 0; outer < config.max_outer_iter; ++outer) {
-        if (session) {
-            session->ci_active_at_outer_start = ci_active;
-            if (ci_active)
-                ++session->ci_stable_outer_count;
-            else
-                session->ci_stable_outer_count = 0;
-        }
         // Check convergence
         double max_force = 0.0;
         for (int i = 1; i < path.numImages() - 1; ++i) {
