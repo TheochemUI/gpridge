@@ -20,27 +20,6 @@ namespace neb {
 
 namespace detail {
 
-bool shouldRejectUncertifiedHelped(bool seed_energy_valid,
-                                   double dimer_final_energy,
-                                   double seed_ci_energy,
-                                   bool dimer_angle_certified,
-                                   bool helped_force_improves)
-{
-    if (!seed_energy_valid || !std::isfinite(dimer_final_energy) ||
-        !std::isfinite(seed_ci_energy)) {
-        return false;
-    }
-    if (dimer_angle_certified) return false;
-    // Uncertified force-first Helped is allowed only for a strict energy
-    // descent that also improves the CI NEB force (multi-saddle shoulder).
-    // Equal-energy refinement of an already-wrong high ridge (Baker 12:
-    // seed already at ~4.58 eV, force 8.3 -> 0.05, angle_certified=0) must
-    // be refused so the band can re-trigger MMF / OIE rather than converge.
-    if (helped_force_improves && dimer_final_energy < seed_ci_energy)
-        return false;
-    return true;
-}
-
 bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
@@ -1035,12 +1014,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     // mode is uncertified; restore the band-placed CI so the burst can
     // re-trigger with a fresh mode. Strict energy inequality (no tolerance)
     // keeps a flat saddle that converges at the seed energy acceptable.
-    const bool helped_uncertified_reject = detail::shouldRejectUncertifiedHelped(
-        savedCiEnergyValid, dimerFinalEnergy, savedCiEnergy,
-        dimerAngleCertified, helped_force_improves);
+    const bool helped_descended_below_seed =
+        savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
+        dimerFinalEnergy < savedCiEnergy;
+    const bool helped_wrong_mode_downhill =
+        helped_descended_below_seed && !dimerAngleCertified &&
+        !helped_force_improves;
+    // Note: a prior uncertified-energy-climb veto (Baker 17) was measured to
+    // correlate with Terra 01_hcn drift thrash under no-inner-unc; EMD
+    // angle-cert override remains the 02 false-TS guard.
 
     if (dimer.getConverged() && !helped_ran_away &&
-        !helped_uncertified_reject) {
+        !helped_wrong_mode_downhill) {
         // Helped: the dimer reached the saddle-force criterion and either kept
         // the climbing image at/above the seed energy or certified the saddle
         // on its min-mode angle + curvature. Write the converged configuration
@@ -1073,10 +1058,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << std::endl;
         }
     } else if (dimer.getConverged() && !helped_ran_away &&
-               helped_uncertified_reject) {
-        // Force-converged but uncertified min-mode either descended below the
-        // seed CI (wrong-direction shoulder) or climbed above it (wrong high
-        // ridge, Baker 12). Reject and restore the band-placed CI.
+               helped_wrong_mode_downhill) {
+        // Force-converged on a poorly-aligned min-mode that descended below the
+        // seed CI energy: a wrong-direction step onto a negative-curvature
+        // shoulder below a band endpoint. Reject and restore the band-placed CI
+        // so the saddle basin is preserved; do not certify convergence.
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
@@ -1084,15 +1070,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce = pre_force;
         result.min_mode_angle_certified = false;
         if (isRank0()) {
-            const bool climbed = std::isfinite(dimerFinalEnergy) &&
-                                 std::isfinite(savedCiEnergy) &&
-                                 dimerFinalEnergy > savedCiEnergy;
             std::cout << "[ocineb] burst @ outer hook: Helped rejected "
-                      << (climbed
-                              ? "(uncertified min-mode climbed above seed CI: "
-                              : "(unaligned min-mode descended below seed CI: ")
-                      << dimerFinalEnergy << (climbed ? " > " : " < ")
-                      << savedCiEnergy
+                      << "(unaligned min-mode descended below seed CI energy: "
+                      << dimerFinalEnergy << " < " << savedCiEnergy
                       << ", omega=" << result.final_rotation_omega
                       << "), restored CI position" << std::endl;
         }
