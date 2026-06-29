@@ -221,6 +221,21 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
                                      std::numeric_limits<double>::infinity());
 }
 
+bool shouldAcceptMmfConvergence(bool helped_angle_certified,
+                                bool force_certified, bool is_helped_status,
+                                int mmf_hook_outer_count)
+{
+    if (helped_angle_certified) return true;
+    if (!force_certified) return false;
+    // Recovery / non-Helped: force alone certifies (no omega angle cert).
+    if (!is_helped_status) return true;
+    // Helped without angle: require the MMF hook to have observed CI on a
+    // prior outer (count includes the current outer, so >= 2). First
+    // same-outer CI activation + force-only Helped locks a high false TS
+    // (Baker 12 ethane H2 abstraction @ 4.58 vs ref 3.17).
+    return mmf_hook_outer_count >= 2;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -603,6 +618,7 @@ void OCINEBController::updateStabilityForOuter(long climbingImage,
     if (outerIter == lastStabilityOuter_) return;
     updateStability(climbingImage);
     lastStabilityOuter_ = outerIter;
+    ++mmf_hook_outer_count_;
 }
 
 void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
@@ -1276,14 +1292,17 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         (std::isfinite(result.newForce) && result.newForce > 0.0)
             ? std::min(result.newForce, threshold_post_force)
             : threshold_post_force;
-    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
-    // Recovery: force only — pseudo-angle from recovery phases is not omega.
-    // GPNEB hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
+    // Helped: angle-primary (true omega + neg-curv) OR force below tol with
+    // prior-outer CI observation. Recovery: force only — pseudo-angle from
+    // recovery phases is not omega. GPNEB hasTruePesSaddleEnergyCertificate
+    // remains the non-maximum backstop.
     const bool force_certified =
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    if (helped_angle_certified || force_certified) {
+    if (detail::shouldAcceptMmfConvergence(
+            helped_angle_certified, force_certified,
+            result.status == MMFStatus::Helped, mmf_hook_outer_count_)) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
