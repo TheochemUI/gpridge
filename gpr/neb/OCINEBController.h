@@ -143,6 +143,14 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool ciPosteriorConfident(const NEBPath& path, int ci_idx,
                                         double kappa);
 
+/// Force-only Helped is premature unless CI was active at the start of at
+/// least two consecutive outers (ci_stable_outer_count >= 2). Angle-certified
+/// Helped is never premature.
+[[nodiscard]] bool isPrematureForceOnlyHelped(bool is_helped_status,
+                                              bool force_certified,
+                                              bool helped_angle_certified,
+                                              int ci_stable_outer_count);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,

@@ -3238,6 +3238,20 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
                                                         /*kappa=*/1.0));
 }
 
+TEST(OCINEBControllerTest, PrematureForceOnlyHelpedNeedsTwoCiStableOuters)
+{
+    using gpr::neb::detail::isPrematureForceOnlyHelped;
+    // Angle-certified: never premature.
+    EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, true, 0));
+    // Force-only Helped with 0 or 1 CI-stable outer: premature (Baker 12).
+    EXPECT_TRUE(isPrematureForceOnlyHelped(true, true, false, 0));
+    EXPECT_TRUE(isPrematureForceOnlyHelped(true, true, false, 1));
+    // After two CI-stable outers: accept force-only Helped.
+    EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, false, 2));
+    // Recovery (non-Helped) force cert is never premature.
+    EXPECT_FALSE(isPrematureForceOnlyHelped(false, true, false, 0));
+}
+
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 {
     // Baker 15: low NEB with high raw must not set an impossibly low baseline.
