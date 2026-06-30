@@ -1533,14 +1533,9 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     // posterior-confident peak and evaluated triplet — skips the band-force
     // gate so late TS engage CI/MMF earlier (Baker 08/18/20), while
     // confidence+triplet avoid noisy early activation (passQ regression).
-    // Wait until several OIE outers have refined the band before skipping
-    // the force gate (Baker 04 locked a wrong angle-certified TS by outer
-    // 3 under immediate confident CI). Late TS (Baker 08) activate at
-    // outer>=6 so a three-outer delay does not remove that path.
     bool confident_saddle_exists = false;
     if (!ci_active && config.climbing_image && posterior_peak_confident &&
-        local_triplet_evaluated && activation_candidate_idx > 0 &&
-        outer >= 3) {
+        local_triplet_evaluated && activation_candidate_idx > 0) {
         std::vector<double> energies(static_cast<std::size_t>(path.numImages()),
                                      0.0);
         for (int i = 0; i < path.numImages(); ++i)
