@@ -1306,32 +1306,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Force-only Helped without neg curvature or without prior CI locks a
-    // high false TS (Baker 12 @ 4.58). Restore so MMF can re-trigger.
-    const bool helped_negative_curvature =
-        result.status == MMFStatus::Helped &&
-        std::isfinite(result.final_mode_curvature) &&
-        result.final_mode_curvature < 0.0;
-    const bool helped_force_only_premature = detail::isPrematureForceOnlyHelped(
-        result.status == MMFStatus::Helped, force_certified,
-        helped_angle_certified, session.ci_stable_outer_count,
-        helped_negative_curvature);
-    if (helped_force_only_premature) {
-        path.image(ci_image_idx).positions = savedPositions;
-        path.image(ci_image_idx).evaluated = true;
-        has_cached_mode_ = false;
-        result.status = MMFStatus::Skipped;
-        result.newForce = pre_force;
-        result.min_mode_angle_certified = false;
-        result.convergedAfterMMF = false;
-        if (isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: Helped deferred "
-                      << "(force-only needs neg curv + CI at outer start; "
-                      << "curv=" << result.final_mode_curvature
-                      << " count=" << session.ci_stable_outer_count
-                      << "; restored CI)" << std::endl;
-        }
-    } else if (helped_angle_certified || force_certified) {
+    // Helped: angle-primary OR force below tol. Confident saddle-exists CI
+    // activation (GPNEB) engages climb early enough that force-only Helped
+    // on priorityCascade lands on the true TS for Baker 12 (~3.17) rather
+    // than the late false ridge (~4.58) seen without early CI (passJ).
+    // Premature restore gates were measured to convert 12 into TO under 120s
+    // without recovering the true barrier.
+    if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
