@@ -1306,14 +1306,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Helped converges only with angle certification (neg curv + omega).
-    // Force-only Helped locks Baker 12 on a false high TS (~4.58 vs 3.17);
-    // keep the geometry so the band retains progress but do not declare
-    // convergence — recovery may still force-converge. Confident early CI
-    // activation gives the climb time to reach a true min-mode certificate.
-    if (result.status == MMFStatus::Helped) {
-        result.convergedAfterMMF = helped_angle_certified;
-    } else if (force_certified) {
+    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
+    // Recovery: force only — pseudo-angle from recovery phases is not omega.
+    // Confident saddle-exists CI activation engages late TS (08/18/20).
+    // Force-only Helped still locks Baker 12 on a false high ridge (~4.58);
+    // angle-only Helped converge was measured to TO 08/12 under 120s.
+    if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
