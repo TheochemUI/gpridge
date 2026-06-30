@@ -1037,16 +1037,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_wrong_mode_downhill =
         helped_descended_below_seed && !dimerAngleCertified &&
         !helped_force_improves;
-    // Uncertified energy climb: force-converged with angle_certified=0 while
-    // absolute energy rose above the seed CI — signature of locking a wrong
-    // high ridge (Baker 12 bar~4.58 vs 3.17). Flat saddles at seed energy
-    // remain acceptable (strict inequality).
-    const bool helped_uncertified_climb =
-        savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
-        dimerFinalEnergy > savedCiEnergy && !dimerAngleCertified;
+    // Note: uncertified energy-climb veto (E_dimer > E_seed) was measured to
+    // time out Baker 08 under 120s (force-only Helped climbs into the true
+    // TS). Baker 12 false ridge is gated by force-only needing CI active at
+    // outer start (count>=1) instead.
 
     if (dimer.getConverged() && !helped_ran_away &&
-        !helped_wrong_mode_downhill && !helped_uncertified_climb) {
+        !helped_wrong_mode_downhill) {
         // Helped: the dimer reached the saddle-force criterion and either kept
         // the climbing image at/above the seed energy or certified the saddle
         // on its min-mode angle + curvature. Write the converged configuration
