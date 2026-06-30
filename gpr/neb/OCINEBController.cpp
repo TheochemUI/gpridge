@@ -1308,10 +1308,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
     // Helped: angle-primary (true omega + neg-curv) OR force below tol.
     // Recovery: force only — pseudo-angle from recovery phases is not omega.
-    // Confident saddle-exists CI activation engages late TS (08/18/20).
-    // Force-only Helped still locks Baker 12 on a false high ridge (~4.58);
-    // angle-only Helped converge was measured to TO 08/12 under 120s.
-    if (helped_angle_certified || force_certified) {
+    // When CI engaged via confident saddle-exists (skipped force gate),
+    // force-only Helped locks false high TS (Baker 04/12); require angle cert.
+    // Force-gate CI keeps force-only Helped (passJ greens 05/06/11).
+    if (result.status == MMFStatus::Helped && force_certified &&
+        !helped_angle_certified && session.ci_from_confident_saddle) {
+        result.convergedAfterMMF = false;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped force-only "
+                      << "held (CI from confident saddle; need angle cert)"
+                      << std::endl;
+        }
+    } else if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =

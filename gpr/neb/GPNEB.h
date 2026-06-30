@@ -843,6 +843,8 @@ struct OieCurrentObservationState {
 struct OieClimbingImageActivationState {
     bool ci_active = false;
     int ci_idx = -1;
+    /// True if this update engaged CI via confident saddle-exists (not force gate).
+    bool activated_via_confident_saddle = false;
 };
 
 [[nodiscard]] OieCurrentObservationState
