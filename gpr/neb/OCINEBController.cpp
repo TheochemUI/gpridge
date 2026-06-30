@@ -1432,13 +1432,6 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 trap_detected, ntrain_now, ci_is_energy_max)) {
             return;
         }
-        // Defer MMF until CI has been active for a full prior outer
-        // (count>=2): same-outer activation + immediate force-only Helped
-        // locks Baker 12 on a false high critical point; one prior CI outer
-        // lets the band climb before the dimer commits.
-        if (sess.ci_stable_outer_count < 2) {
-            return;
-        }
 
         auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
                                      sess, trap_detected);
