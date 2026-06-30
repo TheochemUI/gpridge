@@ -1543,8 +1543,10 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
         for (int i = 1; i < path.numImages() - 1; ++i) {
             if (path.image(i).evaluated) ++n_eval_int;
         }
+        // At least a quarter of intermediates evaluated (scale-free on
+        // image count) before skipping the force gate.
         const bool enough_band_data =
-            n_int > 0 && n_eval_int * 2 >= n_int;
+            n_int > 0 && n_eval_int * 4 >= n_int;
         if (enough_band_data) {
             std::vector<double> energies(
                 static_cast<std::size_t>(path.numImages()), 0.0);

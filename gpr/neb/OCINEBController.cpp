@@ -1313,17 +1313,18 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
     // Helped: angle-primary always converges. Force-only Helped converges
-    // only after CI was already active for a prior full outer (count>=2):
-    // same-outer / first-CI-outer force-only locks Baker 12 on a false high
-    // ridge; late TS (Baker 08) engage CI for several outers before Helped.
-    // Recovery may still force-converge.
+    // only when CI was already active at outer start (count>=1): same-outer
+    // activation + force-only locks Baker 12 false ridge; late TS (Baker 08)
+    // have CI for at least one prior outer before Helped. Uncertified climb
+    // veto restores geometry when energy rose without angle cert. Recovery
+    // may still force-converge.
     if (helped_angle_certified) {
         result.convergedAfterMMF = true;
     } else if (result.status == MMFStatus::Helped && force_certified) {
-        result.convergedAfterMMF = session.ci_stable_outer_count >= 2;
+        result.convergedAfterMMF = session.ci_stable_outer_count >= 1;
         if (!result.convergedAfterMMF && isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped force-only "
-                      << "held (need >=2 CI-stable outers, have "
+                      << "held (need CI at outer start, count="
                       << session.ci_stable_outer_count << "; kept geometry)"
                       << std::endl;
         }
