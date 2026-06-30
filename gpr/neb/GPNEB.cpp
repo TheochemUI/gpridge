@@ -1545,8 +1545,6 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     if ((force_gate_ready || confident_saddle_exists) &&
         posterior_peak_confident && local_triplet_evaluated) {
         state.ci_active = true;
-        state.activated_via_confident_saddle =
-            confident_saddle_exists && !force_gate_ready;
         refreshOieClimbingImageMarker(state.ci_active, path,
                                       posterior_energy_variance,
                                       confidence_width, variance_ceiling);

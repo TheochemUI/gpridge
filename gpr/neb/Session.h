@@ -134,12 +134,10 @@ struct ActiveLearningSession {
     /// this so force-only Helped after same-outer CI activation restores
     /// the pre-burst geometry instead of locking a high false TS.
     bool ci_active_at_outer_start = false;
-    /// Consecutive outers that began with CI active.
+    /// Consecutive outers that began with CI active. Force-only Helped
+    /// restores unless this is >= 1 (CI already active at outer start) and
+    /// the converged mode has negative curvature.
     int ci_stable_outer_count = 0;
-    /// True if CI was first engaged via confident saddle-exists (skipped the
-    /// band-force gate). Force-only Helped then requires angle certification
-    /// so early climb does not lock a false high TS (Baker 04/12).
-    bool ci_from_confident_saddle = false;
 
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense
