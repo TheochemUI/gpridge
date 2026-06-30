@@ -1539,7 +1539,16 @@ TEST(GPNEBTest, TruePesSaddleCertificateRequiresOracleData)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
 
     path.image(1).evaluated = true;
+    // Endpoints are always present; neighbors of the single intermediate are
+    // the endpoints — certificate now requires local max vs neighbors.
+    path.image(0).evaluated = true;
+    path.image(2).evaluated = true;
     EXPECT_TRUE(
+        gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
+
+    // Not a local max: right neighbor higher.
+    path.image(2).energy = 0.5;
+    EXPECT_FALSE(
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
 }
 

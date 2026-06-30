@@ -637,10 +637,25 @@ bool hasTruePesSaddleEnergyCertificate(const NEBPath& path, int saddle_index)
         return false;
     }
     const auto& saddle = path.image(saddle_index);
-    if (!saddle.evaluated) return false;
-    return isTruePesSaddleEnergyCandidate(
-        saddle.energy, path.image(0).energy,
-        path.image(path.numImages() - 1).energy);
+    if (!saddle.evaluated || !std::isfinite(saddle.energy)) return false;
+    if (!isTruePesSaddleEnergyCandidate(saddle.energy, path.image(0).energy,
+                                        path.image(path.numImages() - 1)
+                                            .energy)) {
+        return false;
+    }
+    // Strict local maximum on the band among evaluated neighbors — blocks
+    // MMF/CI converge when the climbing image is not a true path peak
+    // (partial guard on multi-peak / wrong-ridge locks). Both neighbors must
+    // carry oracle-grade energies at their current geometries.
+    const auto& left = path.image(saddle_index - 1);
+    const auto& right = path.image(saddle_index + 1);
+    if (!left.evaluated || !right.evaluated || !std::isfinite(left.energy) ||
+        !std::isfinite(right.energy)) {
+        return false;
+    }
+    const double saddle_ulp_above =
+        std::nextafter(saddle.energy, std::numeric_limits<double>::infinity());
+    return saddle_ulp_above > left.energy && saddle_ulp_above > right.energy;
 }
 
 int activeClimbingMarkerIndex(const NEBPath& path)
