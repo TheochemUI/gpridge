@@ -1037,12 +1037,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_wrong_mode_downhill =
         helped_descended_below_seed && !dimerAngleCertified &&
         !helped_force_improves;
-    // Note: a prior uncertified-energy-climb veto (Baker 17) was measured to
-    // correlate with Terra 01_hcn drift thrash under no-inner-unc; EMD
-    // angle-cert override remains the 02 false-TS guard.
+    // Uncertified energy climb: force-converged with angle_certified=0 while
+    // absolute energy rose above the seed CI — signature of locking a wrong
+    // high ridge (Baker 12 bar~4.58 vs 3.17). Flat saddles at seed energy
+    // remain acceptable (strict inequality).
+    const bool helped_uncertified_climb =
+        savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
+        dimerFinalEnergy > savedCiEnergy && !dimerAngleCertified;
 
     if (dimer.getConverged() && !helped_ran_away &&
-        !helped_wrong_mode_downhill) {
+        !helped_wrong_mode_downhill && !helped_uncertified_climb) {
         // Helped: the dimer reached the saddle-force criterion and either kept
         // the climbing image at/above the seed energy or certified the saddle
         // on its min-mode angle + curvature. Write the converged configuration
@@ -1077,11 +1081,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << std::endl;
         }
     } else if (dimer.getConverged() && !helped_ran_away &&
-               helped_wrong_mode_downhill) {
-        // Force-converged on a poorly-aligned min-mode that descended below the
-        // seed CI energy: a wrong-direction step onto a negative-curvature
-        // shoulder below a band endpoint. Reject and restore the band-placed CI
-        // so the saddle basin is preserved; do not certify convergence.
+               (helped_wrong_mode_downhill || helped_uncertified_climb)) {
+        // Uncertified min-mode either descended below seed (wrong shoulder)
+        // or climbed above it (wrong high ridge, Baker 12). Restore band CI.
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
@@ -1090,8 +1092,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.min_mode_angle_certified = false;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped rejected "
-                      << "(unaligned min-mode descended below seed CI energy: "
-                      << dimerFinalEnergy << " < " << savedCiEnergy
+                      << (helped_uncertified_climb
+                              ? "(uncertified energy climb: "
+                              : "(unaligned min-mode descended below seed: ")
+                      << dimerFinalEnergy
+                      << (helped_uncertified_climb ? " > " : " < ")
+                      << savedCiEnergy
                       << ", omega=" << result.final_rotation_omega
                       << "), restored CI position" << std::endl;
         }
@@ -1306,10 +1312,22 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
-    // Recovery: force only. Confident saddle-exists CI engages late TS.
-    // Best terra score so far: passVV yes=21/24 (12/04 WRONG, 19/22/25 TO).
-    if (helped_angle_certified || force_certified) {
+    // Helped: angle-primary always converges. Force-only Helped converges
+    // only after CI was already active for a prior full outer (count>=2):
+    // same-outer / first-CI-outer force-only locks Baker 12 on a false high
+    // ridge; late TS (Baker 08) engage CI for several outers before Helped.
+    // Recovery may still force-converge.
+    if (helped_angle_certified) {
+        result.convergedAfterMMF = true;
+    } else if (result.status == MMFStatus::Helped && force_certified) {
+        result.convergedAfterMMF = session.ci_stable_outer_count >= 2;
+        if (!result.convergedAfterMMF && isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped force-only "
+                      << "held (need >=2 CI-stable outers, have "
+                      << session.ci_stable_outer_count << "; kept geometry)"
+                      << std::endl;
+        }
+    } else if (force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
