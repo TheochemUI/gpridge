@@ -223,14 +223,18 @@ bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
 
 bool isPrematureForceOnlyHelped(bool is_helped_status, bool force_certified,
                                 bool helped_angle_certified,
-                                int ci_stable_outer_count)
+                                int ci_stable_outer_count,
+                                bool helped_negative_curvature)
 {
     if (!is_helped_status || !force_certified) return false;
     if (helped_angle_certified) return false;
-    // Only same-outer CI activation (count==0): restoring there blocks Baker
-    // 12@4.58 false lock while allowing force-only Helped once CI was
-    // already active at outer start (passJ greens 05/06/11; count>=2 was
-    // too strict and timed out 12/06 under 120s).
+    // Non-saddle force convergence (non-negative final curvature) locks Baker
+    // 12 on a false high critical point (~4.58 eV vs 3.17). Require a
+    // negative-curvature min-mode even when omega is not fully certified.
+    if (!helped_negative_curvature) return true;
+    // Same-outer CI activation (count==0): restoring blocks early false lock
+    // while allowing force-only Helped once CI was already active at outer
+    // start (passJ greens 05/06/11).
     return ci_stable_outer_count < 1;
 }
 
@@ -1061,11 +1065,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         // in (conv_tol, 2 conv_tol) be accepted on the geometry of the saddle,
         // not on a force gate the band recompute never clears.
         result.min_mode_angle_certified = dimerAngleCertified;
+        result.final_mode_curvature = dimer.getLatestModeCurvature();
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
                       << "converged to saddle (force " << pre_force << " -> "
                       << result.newForce
                       << ", omega=" << result.final_rotation_omega
+                      << ", curv=" << result.final_mode_curvature
                       << ", angle_certified="
                       << (result.min_mode_angle_certified ? 1 : 0) << ")"
                       << std::endl;
@@ -1300,11 +1306,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Force-only Helped with CI not yet active at outer start (count==0)
-    // locks a high false TS (Baker 12 @ 4.58). Restore so MMF can re-trigger.
+    // Force-only Helped without neg curvature or without prior CI locks a
+    // high false TS (Baker 12 @ 4.58). Restore so MMF can re-trigger.
+    const bool helped_negative_curvature =
+        result.status == MMFStatus::Helped &&
+        std::isfinite(result.final_mode_curvature) &&
+        result.final_mode_curvature < 0.0;
     const bool helped_force_only_premature = detail::isPrematureForceOnlyHelped(
         result.status == MMFStatus::Helped, force_certified,
-        helped_angle_certified, session.ci_stable_outer_count);
+        helped_angle_certified, session.ci_stable_outer_count,
+        helped_negative_curvature);
     if (helped_force_only_premature) {
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
@@ -1313,17 +1324,12 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce = pre_force;
         result.min_mode_angle_certified = false;
         result.convergedAfterMMF = false;
-        // Drop CI entirely so the next outers re-qualify climb after more
-        // MEP sampling rather than re-climbing the same false ridge.
-        const int deferred_stable_count = session.ci_stable_outer_count;
-        session.request_ci_deactivation = true;
-        session.ci_stable_outer_count = 0;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped deferred "
-                      << "(force-only needs CI active at outer start, have "
-                      << "count=" << deferred_stable_count
-                      << "; restored CI, request CI deactivation)"
-                      << std::endl;
+                      << "(force-only needs neg curv + CI at outer start; "
+                      << "curv=" << result.final_mode_curvature
+                      << " count=" << session.ci_stable_outer_count
+                      << "; restored CI)" << std::endl;
         }
     } else if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;

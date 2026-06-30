@@ -135,13 +135,9 @@ struct ActiveLearningSession {
     /// the pre-burst geometry instead of locking a high false TS.
     bool ci_active_at_outer_start = false;
     /// Consecutive outers that began with CI active. Force-only Helped
-    /// restores unless this is >= 1 (CI already active at outer start).
+    /// restores unless this is >= 1 (CI already active at outer start) and
+    /// the converged mode has negative curvature.
     int ci_stable_outer_count = 0;
-    /// Set by OCINEB after restoring a premature force-only Helped burst:
-    /// GP-NEB clears CI so the band can re-form the MEP before re-engaging
-    /// climb (avoids lingering on the false high ridge that deferred Helped
-    /// rejected, Baker 12).
-    bool request_ci_deactivation = false;
 
     /// Global GP instance. Initialised lazily via ~initialise()~ from
     /// ~gp_setup~. Owns hyperparameter optimisation and the dense

@@ -5045,22 +5045,6 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     converged_worst_idx = hook_ci_idx;
                     break;
                 }
-                // Premature force-only Helped restores the CI geometry and
-                // requests climb drop so the band re-forms the MEP before
-                // re-engaging (Baker 12 false ridge after deferral).
-                if (session->request_ci_deactivation) {
-                    session->request_ci_deactivation = false;
-                    session->ci_stable_outer_count = 0;
-                    session->ci_active_at_outer_start = false;
-                    ci_active = false;
-                    // refreshOieClimbingImageMarker(false, ...) is a no-op;
-                    // clear markers explicitly when dropping climb.
-                    for (int i = 0; i < path.numImages(); ++i)
-                        path.image(i).is_climbing = false;
-                    path.computeNEBForces();
-                    frozen_sweep = false;
-                    band_optimizer.reset();
-                }
                 const Eigen::VectorXd hook_ci_force_vector =
                     (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1)
                         ? path.nebForce(hook_ci_idx)

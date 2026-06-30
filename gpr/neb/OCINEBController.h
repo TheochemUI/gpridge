@@ -72,6 +72,9 @@ struct MMFRunResult {
     /// curvature rather than on the force-only gate (flat / late saddles whose
     /// force lingers in the (conv_tol, 2 conv_tol) band).
     bool min_mode_angle_certified = false;
+    /// Latest min-mode curvature at the converged midpoint (NaN if unset).
+    /// Force-only Helped requires this strictly negative for convergence.
+    double final_mode_curvature = std::numeric_limits<double>::quiet_NaN();
 };
 
 struct OCINEBConfig;
@@ -143,13 +146,16 @@ enum class MmfInformationGate : std::uint8_t {
 [[nodiscard]] bool ciPosteriorConfident(const NEBPath& path, int ci_idx,
                                         double kappa);
 
-/// Force-only Helped is premature unless CI was active at the start of at
-/// least two consecutive outers (ci_stable_outer_count >= 2). Angle-certified
-/// Helped is never premature.
+/// Force-only Helped is premature unless (1) the converged mode has negative
+/// curvature (true saddle direction; blocks Baker 12 force-only lock on a
+/// non-saddle critical point) and (2) CI was already active at outer start
+/// (ci_stable_outer_count >= 1; blocks same-outer activation false TS).
+/// Angle-certified Helped is never premature.
 [[nodiscard]] bool isPrematureForceOnlyHelped(bool is_helped_status,
                                               bool force_certified,
                                               bool helped_angle_certified,
-                                              int ci_stable_outer_count);
+                                              int ci_stable_outer_count,
+                                              bool helped_negative_curvature);
 
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
