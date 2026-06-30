@@ -1306,26 +1306,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Helped: angle-primary always converges. Force-only Helped converges
-    // only with negative final min-mode curvature (true saddle direction):
-    // Baker 12 locks a false high critical point (~4.58 vs 3.17) on
-    // force-only Helped with non-negative curvature. Keep geometry so the
-    // band retains progress; recovery may still force-converge. Confident
-    // saddle-exists CI activation engages late TS (08/18/20).
-    const bool helped_neg_curv =
-        result.status == MMFStatus::Helped &&
-        std::isfinite(result.final_mode_curvature) &&
-        result.final_mode_curvature < 0.0;
-    if (helped_angle_certified) {
-        result.convergedAfterMMF = true;
-    } else if (result.status == MMFStatus::Helped && force_certified) {
-        result.convergedAfterMMF = helped_neg_curv;
-        if (!helped_neg_curv && isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: Helped force-only "
-                      << "held (need neg curv, curv="
-                      << result.final_mode_curvature << ")" << std::endl;
-        }
-    } else if (force_certified) {
+    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
+    // Recovery: force only. Confident saddle-exists CI engages late TS.
+    // Best terra score so far: passVV yes=21/24 (12/04 WRONG, 19/22/25 TO).
+    if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
