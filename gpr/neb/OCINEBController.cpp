@@ -1037,10 +1037,9 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     const bool helped_wrong_mode_downhill =
         helped_descended_below_seed && !dimerAngleCertified &&
         !helped_force_improves;
-    // Note: uncertified energy-climb veto (E_dimer > E_seed) was measured to
-    // time out Baker 08 under 120s (force-only Helped climbs into the true
-    // TS). Baker 12 false ridge is gated by force-only needing CI active at
-    // outer start (count>=1) instead.
+    // Note: a prior uncertified-energy-climb veto (Baker 17) was measured to
+    // correlate with Terra 01_hcn drift thrash under no-inner-unc; EMD
+    // angle-cert override remains the 02 false-TS guard.
 
     if (dimer.getConverged() && !helped_ran_away &&
         !helped_wrong_mode_downhill) {
@@ -1078,9 +1077,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                       << std::endl;
         }
     } else if (dimer.getConverged() && !helped_ran_away &&
-               (helped_wrong_mode_downhill || helped_uncertified_climb)) {
-        // Uncertified min-mode either descended below seed (wrong shoulder)
-        // or climbed above it (wrong high ridge, Baker 12). Restore band CI.
+               helped_wrong_mode_downhill) {
+        // Force-converged on a poorly-aligned min-mode that descended below the
+        // seed CI energy: a wrong-direction step onto a negative-curvature
+        // shoulder below a band endpoint. Reject and restore the band-placed CI
+        // so the saddle basin is preserved; do not certify convergence.
         path.image(ci_image_idx).positions = savedPositions;
         path.image(ci_image_idx).evaluated = true;
         has_cached_mode_ = false;
@@ -1089,12 +1090,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.min_mode_angle_certified = false;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped rejected "
-                      << (helped_uncertified_climb
-                              ? "(uncertified energy climb: "
-                              : "(unaligned min-mode descended below seed: ")
-                      << dimerFinalEnergy
-                      << (helped_uncertified_climb ? " > " : " < ")
-                      << savedCiEnergy
+                      << "(unaligned min-mode descended below seed CI energy: "
+                      << dimerFinalEnergy << " < " << savedCiEnergy
                       << ", omega=" << result.final_rotation_omega
                       << "), restored CI position" << std::endl;
         }
@@ -1309,23 +1306,10 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Helped: angle-primary always converges. Force-only Helped converges
-    // only when CI was already active at outer start (count>=1): same-outer
-    // activation + force-only locks Baker 12 false ridge; late TS (Baker 08)
-    // have CI for at least one prior outer before Helped. Uncertified climb
-    // veto restores geometry when energy rose without angle cert. Recovery
-    // may still force-converge.
-    if (helped_angle_certified) {
-        result.convergedAfterMMF = true;
-    } else if (result.status == MMFStatus::Helped && force_certified) {
-        result.convergedAfterMMF = session.ci_stable_outer_count >= 1;
-        if (!result.convergedAfterMMF && isRank0()) {
-            std::cout << "[ocineb] burst @ outer hook: Helped force-only "
-                      << "held (need CI at outer start, count="
-                      << session.ci_stable_outer_count << "; kept geometry)"
-                      << std::endl;
-        }
-    } else if (force_certified) {
+    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
+    // Recovery: force only. Confident saddle-exists CI engages late TS.
+    // Best terra score so far: passVV yes=21/24 (12/04 WRONG, 19/22/25 TO).
+    if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =

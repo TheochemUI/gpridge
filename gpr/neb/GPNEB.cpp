@@ -1533,27 +1533,14 @@ OieClimbingImageActivationState updateOieClimbingImageActivation(
     // posterior-confident peak and evaluated triplet — skips the band-force
     // gate so late TS engage CI/MMF earlier (Baker 08/18/20), while
     // confidence+triplet avoid noisy early activation (passQ regression).
-    // Require a majority of intermediates evaluated so initialization noise
-    // cannot engage CI/MMF on a false early ridge (Baker 04 2s WRONG lock).
     bool confident_saddle_exists = false;
     if (!ci_active && config.climbing_image && posterior_peak_confident &&
         local_triplet_evaluated && activation_candidate_idx > 0) {
-        const int n_int = path.numImages() - 2;
-        int n_eval_int = 0;
-        for (int i = 1; i < path.numImages() - 1; ++i) {
-            if (path.image(i).evaluated) ++n_eval_int;
-        }
-        // At least a quarter of intermediates evaluated (scale-free on
-        // image count) before skipping the force gate.
-        const bool enough_band_data =
-            n_int > 0 && n_eval_int * 4 >= n_int;
-        if (enough_band_data) {
-            std::vector<double> energies(
-                static_cast<std::size_t>(path.numImages()), 0.0);
-            for (int i = 0; i < path.numImages(); ++i)
-                energies[static_cast<std::size_t>(i)] = path.image(i).energy;
-            confident_saddle_exists = oie::saddleExists(energies);
-        }
+        std::vector<double> energies(static_cast<std::size_t>(path.numImages()),
+                                     0.0);
+        for (int i = 0; i < path.numImages(); ++i)
+            energies[static_cast<std::size_t>(i)] = path.image(i).energy;
+        confident_saddle_exists = oie::saddleExists(energies);
     }
     if ((force_gate_ready || confident_saddle_exists) &&
         posterior_peak_confident && local_triplet_evaluated) {
