@@ -1313,10 +1313,16 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce = pre_force;
         result.min_mode_angle_certified = false;
         result.convergedAfterMMF = false;
+        // Drop CI entirely so the next outers re-qualify climb after more
+        // MEP sampling rather than re-climbing the same false ridge.
+        const int deferred_stable_count = session.ci_stable_outer_count;
+        session.request_ci_deactivation = true;
+        session.ci_stable_outer_count = 0;
         if (isRank0()) {
             std::cout << "[ocineb] burst @ outer hook: Helped deferred "
-                      << "(force-only needs >=2 CI-stable outers, have "
-                      << session.ci_stable_outer_count << "; restored CI)"
+                      << "(force-only needs CI active at outer start, have "
+                      << "count=" << deferred_stable_count
+                      << "; restored CI, request CI deactivation)"
                       << std::endl;
         }
     } else if (helped_angle_certified || force_certified) {
