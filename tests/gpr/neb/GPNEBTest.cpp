@@ -3241,16 +3241,12 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
 TEST(OCINEBControllerTest, PrematureForceOnlyHelpedOnlyWithoutCiAtOuterStart)
 {
     using gpr::neb::detail::isPrematureForceOnlyHelped;
-    // Angle-certified: never premature.
+    // Legacy helper still documents same-outer / non-neg-curv gates.
     EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, true, 0, true));
-    // Force-only Helped with non-negative curvature: premature (Baker 12).
     EXPECT_TRUE(isPrematureForceOnlyHelped(true, true, false, 1, false));
-    // Force-only Helped with CI not active at outer start: premature.
     EXPECT_TRUE(isPrematureForceOnlyHelped(true, true, false, 0, true));
-    // CI already active at outer start (count>=1) + neg curv: accept.
     EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, false, 1, true));
     EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, false, 2, true));
-    // Recovery (non-Helped) force cert is never premature.
     EXPECT_FALSE(isPrematureForceOnlyHelped(false, true, false, 0, false));
 }
 
