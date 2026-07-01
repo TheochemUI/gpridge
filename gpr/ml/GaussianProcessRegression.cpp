@@ -44,6 +44,7 @@
 #define EIGEN_NO_DEBUG
 #include <Eigen/Core>
 #include <algorithm>
+#include <vector>
 #include <array>
 #include <cfloat>
 #include <chrono>
@@ -662,21 +663,46 @@ void GaussianProcessRegression::setHyperparameters(
             // pulls the amplitude back toward the data scale instead of chasing
             // it. Falls back to the current magnSigma2 only if the energy spread
             // is unavailable/degenerate.
-            double e_mean = 0.0, e_sq = 0.0;
-            long e_n = 0;
+            // ROBUST energy signal variance (sigma = 1.4826 * MAD), matching the
+            // SCG magnSigma2 ceiling: a plain Var(E) is inflated by the transient
+            // clash geometries the band samples during active learning, which
+            // would push the magnSigma2 prior mean up and let the posterior
+            // variance blow up. The MAD tracks the barrier-scale spread of the
+            // reaction path and ignores the clash tail. No tunable.
+            std::vector<double> evals;
+            evals.reserve(static_cast<std::size_t>(all_obs.E.size()));
             for (Eigen::Index r = 0; r < all_obs.E.rows(); ++r)
                 for (Eigen::Index c = 0; c < all_obs.E.cols(); ++c) {
                     const double ev = all_obs.E(r, c);
-                    if (std::isfinite(ev)) {
-                        e_mean += ev;
-                        e_sq += ev * ev;
-                        ++e_n;
-                    }
+                    if (std::isfinite(ev)) evals.push_back(ev);
                 }
+            const long e_n = static_cast<long>(evals.size());
             double signal_var = 0.0;
             if (e_n > 1) {
-                e_mean /= static_cast<double>(e_n);
-                signal_var = e_sq / static_cast<double>(e_n) - e_mean * e_mean;
+                std::vector<double> s = evals;
+                std::sort(s.begin(), s.end());
+                const auto med = [](std::vector<double>& v) {
+                    const std::size_t m = v.size();
+                    return (m % 2) ? v[m / 2]
+                                   : 0.5 * (v[m / 2 - 1] + v[m / 2]);
+                };
+                const double e_median = med(s);
+                std::vector<double> ad(evals.size());
+                for (std::size_t i = 0; i < evals.size(); ++i)
+                    ad[i] = std::abs(evals[i] - e_median);
+                std::sort(ad.begin(), ad.end());
+                const double mad = med(ad);
+                const double robust_var = (1.4826 * mad) * (1.4826 * mad);
+                if (std::isfinite(robust_var) && robust_var > 0.0) {
+                    signal_var = robust_var;
+                } else {
+                    double e_mean = 0.0;
+                    for (double v : evals) e_mean += v;
+                    e_mean /= static_cast<double>(e_n);
+                    for (double v : evals)
+                        signal_var += (v - e_mean) * (v - e_mean);
+                    signal_var /= static_cast<double>(e_n);
+                }
             }
             const double ms2 = sexpat_cov_func->getMagnSigma2();
             mu_log(0) =

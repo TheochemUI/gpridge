@@ -12,8 +12,10 @@
 #ifndef SCG_h
 #define SCG_h
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <vector>
 
 namespace funcmin {
 
@@ -72,8 +74,39 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         Eigen::Index n_e = dcol > 0 ? y.size() / dcol : 0;
         if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
             n_e = y.size();
-        const double y_mean = y.head(n_e).mean();
-        y_var = (y.head(n_e).array() - y_mean).square().mean();
+        // ROBUST energy signal variance via the median absolute deviation:
+        // sigma_robust = 1.4826 * median(|E - median(E)|), var = sigma_robust^2.
+        // The active-learning band transiently samples clash geometries (tens of
+        // eV above the reaction path); a plain Var(E) is dominated by those
+        // outliers, which inflates the magnSigma2 ceiling (100 * signal_variance)
+        // so SCG ratchets magnSigma2 to ~1e5, the posterior variance (bounded by
+        // magnSigma2) blows up, the trust region explodes, and the band
+        // oscillates without ever converging (Baker 01). The MAD tracks the
+        // physical barrier-scale spread of the reaction path and ignores the
+        // clash tail. 1.4826 is the standard consistency constant for a normal;
+        // no problem tunable. Falls back to the plain variance if the MAD is
+        // degenerate (all energies equal).
+        std::vector<double> e_sorted(n_e);
+        for (Eigen::Index i = 0; i < n_e; ++i) e_sorted[i] = y(i);
+        std::sort(e_sorted.begin(), e_sorted.end());
+        const auto median_of = [](std::vector<double>& v) {
+            const std::size_t m = v.size();
+            if (m == 0) return 0.0;
+            return (m % 2) ? v[m / 2] : 0.5 * (v[m / 2 - 1] + v[m / 2]);
+        };
+        const double e_median = median_of(e_sorted);
+        std::vector<double> abs_dev(n_e);
+        for (Eigen::Index i = 0; i < n_e; ++i)
+            abs_dev[i] = std::abs(y(i) - e_median);
+        std::sort(abs_dev.begin(), abs_dev.end());
+        const double mad = median_of(abs_dev);
+        const double robust_var = (1.4826 * mad) * (1.4826 * mad);
+        if (std::isfinite(robust_var) && robust_var > 0.0) {
+            y_var = robust_var;
+        } else {
+            const double y_mean = y.head(n_e).mean();
+            y_var = (y.head(n_e).array() - y_mean).square().mean();
+        }
     }
     const double signal_variance = use_magn_ceiling ? std::max(y_var, 1e-6)
                                                     : 1.0;

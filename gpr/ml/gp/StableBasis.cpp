@@ -2656,11 +2656,20 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
     for (Eigen::Index i = 0; i < m; ++i) {
         const Eigen::VectorXd ks = Kstar.row(i).transpose();  // nobs
         const Eigen::VectorXd p = Psi_.transpose() * ks;      // rank
-        // (K+sigma2 I)^{-1} ks
-        const Eigen::VectorXd sol = Psi_ * (d.matrix().asDiagonal() * p) +
-                                    (1.0 / sigma2) * (ks - Psi_ * p);
+        // RKHS-range predictive variance: subtract only the range projection
+        // sum_r p_r^2 / (S_r^2 + sigma2), NOT the full k*^T (K+sigma2 I)^{-1} k*.
+        // The full inverse adds (1/sigma2)||k* - Psi Psi^T k*||^2 -- the squared
+        // norm of k*'s component orthogonal to the training range, divided by
+        // the numerical nugget sigma2 (~1e-6). At an extrapolation geometry that
+        // orthogonal component is nonzero and the term EXPLODES, driving the
+        // posterior variance negative (clamped to 0) exactly where the GP is
+        // extrapolating -- false confidence the acquisition can never correct.
+        // The data lives in range(Psi) and carries zero information about the
+        // orthogonal directions, so those stay at prior variance: the range
+        // projection is the calibrated reduction.
+        const double projected = (p.array().square() * d).sum();
         const double kself = A_E.row(i).squaredNorm();
-        var(i) = kself - ks.dot(sol);
+        var(i) = kself - projected;
     }
     return var;
 }
@@ -2678,19 +2687,19 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
     for (Eigen::Index i = 0; i < m; ++i) {
         const Eigen::VectorXd ks = Kstar.row(i).transpose();
         const Eigen::VectorXd p = Psi_.transpose() * ks;
-        const Eigen::VectorXd sol = Psi_ * (d.matrix().asDiagonal() * p) +
-                                    (1.0 / sigma2) * (ks - Psi_ * p);
-        // Prior self-covariance k(x*,x*) is the self inner-product of the SAME
-        // affine feature map used for the cross-covariance Kstar = A_E A_train^T;
-        // anything else breaks the GP posterior-variance identity
-        // var = k(x*,x*) - k*^T (K+sigma2 I)^{-1} k*. The constant overall_scale_
-        // assumes a stationary k(x,x), which the affine/no-output-norm design is
-        // not: at an extrapolation geometry the true self-norm exceeds
-        // overall_scale_, so the constant form underestimates the variance and
-        // the GP reports false confidence far from training data (the band then
-        // relaxes into a GP-extrapolation clash that acquisition never corrects).
+        // RKHS-range predictive variance (see posteriorVarianceEnergy): subtract
+        // only the range projection, not the full k*^T (K+sigma2 I)^{-1} k*. The
+        // full inverse's (1/sigma2)||k*_perp||^2 term explodes at extrapolation
+        // (sigma2 ~ 1e-6) and collapses the posterior variance to 0 -- false
+        // confidence. Prior self-covariance k(x*,x*) is the self inner-product of
+        // the SAME affine feature map used for Kstar = A_E A_train^T (the affine /
+        // no-output-norm design has a NON-stationary k(x,x): the self-norm grows
+        // at extrapolation, so a constant overall_scale_ would understate it);
+        // subtracting the range projection from that honest self-norm keeps the
+        // variance calibrated and rising away from the data.
+        const double projected = (p.array().square() * d).sum();
         const double kself = A_E.row(i).squaredNorm();
-        var(i) = kself - ks.dot(sol);
+        var(i) = kself - projected;
     }
     return var;
 }
