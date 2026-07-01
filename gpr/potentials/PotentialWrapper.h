@@ -104,7 +104,7 @@ private:
         return PotentialWrapper(
             [caller = std::move(caller)](
                 long N, const double* R, const int* atomicNrs, double* F,
-                double* U, double* /*variance*/, const double* box) mutable {
+                double* U, double* variance, const double* box) mutable {
                 // Build AtomMatrix from flat array (row-major, N x 3)
                 rgpot::types::AtomMatrix positions(static_cast<size_t>(N), 3);
                 for (long i = 0; i < N; ++i) {
@@ -125,8 +125,9 @@ private:
                     }
                 }
 
-                // Call the rgpot potential
-                auto [energy, forces] = caller(positions, atmtypes, cell);
+                // Call the rgpot potential (energy, forces, variance)
+                auto [energy, forces, pot_variance] =
+                    caller(positions, atmtypes, cell);
 
                 // Write back energy
                 if (U) *U = energy;
@@ -139,6 +140,8 @@ private:
                         F[3 * i + 2] = forces(static_cast<size_t>(i), 2);
                     }
                 }
+                // Metatomic rotation / energy_uncertainty variance when present
+                if (variance) *variance = pot_variance;
             });
     }
 
