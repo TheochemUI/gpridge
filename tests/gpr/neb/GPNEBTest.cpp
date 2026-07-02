@@ -3357,13 +3357,28 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
 TEST(OCINEBControllerTest, PrematureForceOnlyHelpedOnlyWithoutCiAtOuterStart)
 {
     using gpr::neb::detail::isPrematureForceOnlyHelped;
-    // Legacy helper still documents same-outer / non-neg-curv gates.
+    // The helper documents same-outer and non-negative-curvature gates.
     EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, true, 0, true));
     EXPECT_TRUE(isPrematureForceOnlyHelped(true, true, false, 1, false));
     EXPECT_TRUE(isPrematureForceOnlyHelped(true, true, false, 0, true));
     EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, false, 1, true));
     EXPECT_FALSE(isPrematureForceOnlyHelped(true, true, false, 2, true));
     EXPECT_FALSE(isPrematureForceOnlyHelped(false, true, false, 0, false));
+}
+
+TEST(OCINEBControllerTest, MmfConvergenceUsesDimerForceBeforeBandShortcut)
+{
+    EXPECT_FALSE(gpr::neb::detail::mmfForceCertifiedForConvergence(
+        /*dimer_force=*/36.0, /*band_force=*/0.0, /*force_tolerance=*/0.05));
+}
+
+TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
+{
+    EXPECT_TRUE(gpr::neb::detail::mmfForceCertifiedForConvergence(
+        /*dimer_force=*/0.03, /*band_force=*/5.0, /*force_tolerance=*/0.05));
+    EXPECT_TRUE(gpr::neb::detail::mmfForceCertifiedForConvergence(
+        /*dimer_force=*/std::numeric_limits<double>::infinity(),
+        /*band_force=*/0.03, /*force_tolerance=*/0.05));
 }
 
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
