@@ -28,9 +28,9 @@ void initializeAtomsConfiguration(
 std::array<double, 9> cellMatrixFromLengthsAndAngles(
     const std::array<double, 3>& cell, const std::array<double, 3>& angles);
 
-void setCellDimensionsFromLengthsAndAngles(
-    const std::array<double, 3>& cell, const std::array<double, 3>& angles,
-    gpr::InputParameters& parameters);
+void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
+                                           const std::array<double, 3>& angles,
+                                           gpr::InputParameters& parameters);
 
 #ifdef USE_READCON
 void loadAtomsConfigurationFromFrame(const readcon::CFrame& frame,

@@ -45,6 +45,7 @@ import sympy as sp
 
 # --- symbolic core ---------------------------------------------------------
 
+
 def check_symbolic_bound() -> None:
     N, kappa_max, eta = sp.symbols("N kappa_max eta", positive=True)
 
@@ -79,6 +80,7 @@ def check_symbolic_bound() -> None:
 
 # --- numeric verification on an ill-conditioned SE Gram --------------------
 
+
 def se_gram(X: np.ndarray, ell: float = 1.0, sf2: float = 1.0) -> np.ndarray:
     """Squared-exponential value Gram (SPD)."""
     sq = np.sum((X[:, None, :] - X[None, :, :]) ** 2, axis=2)
@@ -92,8 +94,9 @@ def symmetric_jacobi(K: np.ndarray):
     return (inv[:, None] * K) * inv[None, :], P
 
 
-def computed_nugget(n_x: int, d: int, kappa_max: float,
-                    gradient_enhanced: bool = True) -> float:
+def computed_nugget(
+    n_x: int, d: int, kappa_max: float, gradient_enhanced: bool = True
+) -> float:
     """Mirror of detail::computePrincipledNugget."""
     if not (kappa_max > 1.0) or n_x <= 0:
         return 0.0
@@ -129,8 +132,10 @@ def check_numeric_bound() -> None:
     assert cond_reg <= kappa_max * (1 + 1e-9), (
         f"cond {cond_reg:.6e} exceeds kappa_max {kappa_max:.6e}"
     )
-    print(f"  [n6] cond(K_tilde+eta I) = {cond_reg:.4e} <= kappa_max "
-          f"{kappa_max:.4e}:  PASS")
+    print(
+        f"  [n6] cond(K_tilde+eta I) = {cond_reg:.4e} <= kappa_max "
+        f"{kappa_max:.4e}:  PASS"
+    )
 
     # The folded production form K(i,i) += eta*K(i,i) yields, after symmetric
     # Jacobi preconditioning, exactly K_tilde + eta I (van der Sluis identity).

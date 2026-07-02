@@ -8,9 +8,7 @@ def test_precision_pooling_uses_product_gaussian_formula_without_floor():
     precision_g = 1 / var_g
     precision_l = 1 / var_l
     pooled_var = sp.simplify(1 / (precision_g + precision_l))
-    pooled_mu = sp.simplify(
-        pooled_var * (precision_g * mu_g + precision_l * mu_l)
-    )
+    pooled_mu = sp.simplify(pooled_var * (precision_g * mu_g + precision_l * mu_l))
 
     expected_var = sp.simplify(var_g * var_l / (var_g + var_l))
     expected_mu = sp.simplify((mu_g * var_l + mu_l * var_g) / (var_g + var_l))

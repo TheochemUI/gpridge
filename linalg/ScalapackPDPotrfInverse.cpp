@@ -101,12 +101,10 @@ Eigen::VectorXd ScalapackPDPotrfInverse::solve(const Eigen::VectorXd& b) const
 #else
     int one = 1;
     double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
-            L_dist_.data(), &one, &one, L_desc_,
-            work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
-            L_dist_.data(), &one, &one, L_desc_,
-            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
+            L_desc_, work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
+            L_desc_, work.data(), &one, &one, desc_b);
 #endif
     return st.gather_colvector_root(work.data(), desc_b, n_);
 }
@@ -136,12 +134,10 @@ EigenMatrix ScalapackPDPotrfInverse::solve_mat(const EigenMatrix& B) const
 #else
     int one = 1;
     double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
-            L_dist_.data(), &one, &one, L_desc_,
-            work.data(), &one, &one, desc_b);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
-            L_dist_.data(), &one, &one, L_desc_,
-            work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
+            L_desc_, work.data(), &one, &one, desc_b);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
+            L_desc_, work.data(), &one, &one, desc_b);
 #endif
     return st.gather(work.data(), desc_b, n_, ncols);
 }
@@ -160,10 +156,10 @@ double ScalapackPDPotrfInverse::log_det() const
         const int owner_col = (i / st.block_size()) % st.npcol();
         if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
 
-        const int local_i = st.local_index_for_global(
-            i, st.block_size(), st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(
-            i, st.block_size(), st.mycol(), st.npcol());
+        const int local_i = st.local_index_for_global(i, st.block_size(),
+                                                      st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(i, st.block_size(),
+                                                      st.mycol(), st.npcol());
         local_sum += std::log(L_dist_[static_cast<size_t>(local_i) +
                                       static_cast<size_t>(local_j) *
                                           static_cast<size_t>(local_rows)]);
@@ -199,12 +195,10 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
 #else
     int one = 1;
     double alpha = 1.0;
-    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha,
-            L_dist_.data(), &one, &one, L_desc_,
-            work.data(), &one, &one, desc_a);
-    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha,
-            L_dist_.data(), &one, &one, L_desc_,
-            work.data(), &one, &one, desc_a);
+    pdtrsm_("L", "L", "N", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
+            L_desc_, work.data(), &one, &one, desc_a);
+    pdtrsm_("L", "L", "T", "N", &n_, &ncols, &alpha, L_dist_.data(), &one, &one,
+            L_desc_, work.data(), &one, &one, desc_a);
 #endif
 
     const int diag_n = std::min(n_, ncols);
@@ -215,10 +209,10 @@ double ScalapackPDPotrfInverse::trace_inv_times(const EigenMatrix& A) const
         const int owner_col = (i / st.block_size()) % st.npcol();
         if (owner_row != st.myrow() || owner_col != st.mycol()) continue;
 
-        const int local_i = st.local_index_for_global(
-            i, st.block_size(), st.myrow(), st.nprow());
-        const int local_j = st.local_index_for_global(
-            i, st.block_size(), st.mycol(), st.npcol());
+        const int local_i = st.local_index_for_global(i, st.block_size(),
+                                                      st.myrow(), st.nprow());
+        const int local_j = st.local_index_for_global(i, st.block_size(),
+                                                      st.mycol(), st.npcol());
         local_trace += work[static_cast<size_t>(local_i) +
                             static_cast<size_t>(local_j) *
                                 static_cast<size_t>(local_rows)];

@@ -46,8 +46,7 @@ void ProblemSetUp::cutOffEnergy(const gpr::FieldMatrixd& E_reference,
     // row, broadcast the scalar zero level across every row instead
     // of letting Eigen assert on the row mismatch. Same-shape inputs
     // take the elementwise path verbatim.
-    if (E_reference.rows() == E_R.rows() &&
-        E_reference.cols() == E_R.cols()) {
+    if (E_reference.rows() == E_R.rows() && E_reference.cols() == E_R.cols()) {
         E_R = E_R - E_reference;
         return;
     }
@@ -565,10 +564,10 @@ void ProblemSetUp::calculateGeneralPotential(
         gpr::Index_t completed_calls = 0;
         if (rank == 0) {
             for (Eigen::Index n = 0; n < num_im; ++n) {
-                general_potential.force(
-                    num_atoms, coord_atom_new.row(n).data(),
-                    atoms_config.atomicNrs.data(), G_local.row(n).data(),
-                    &E_local, nullptr /*variance*/, box);
+                general_potential.force(num_atoms, coord_atom_new.row(n).data(),
+                                        atoms_config.atomicNrs.data(),
+                                        G_local.row(n).data(), &E_local,
+                                        nullptr /*variance*/, box);
 
                 middle_point.E(n, 0) = E_local;
 

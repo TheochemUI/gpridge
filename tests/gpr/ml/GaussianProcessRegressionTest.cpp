@@ -217,8 +217,8 @@ gpr::Observation makeZblPriorObservation(
     obs.E.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 1);
     obs.G.resize(static_cast<Eigen::Index>(distances_angstrom.size()), 6);
     for (Eigen::Index row = 0; row < obs.R.rows(); ++row) {
-        obs.R.row(row) = h2ZblPositions(
-            distances_angstrom[static_cast<std::size_t>(row)]);
+        obs.R.row(row) =
+            h2ZblPositions(distances_angstrom[static_cast<std::size_t>(row)]);
         const auto evaluation = prior.evaluate(obs.R.row(row));
         obs.E(row, 0) = evaluation.energy;
         obs.G.row(row) = evaluation.gradient;
@@ -302,15 +302,14 @@ void expectTrainingGeometryMatchesLivePath(
                                     live);
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(model.prepareTrainingKernelGeometry(model.x1, model.x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        model.prepareTrainingKernelGeometry(model.x1, model.x1_ind, geom));
 
     double geometry_energy = 0.0;
     Eigen::VectorXd geometry_gradient;
     gpr::EnergyAndGradient geometry(geometry_energy, geometry_gradient);
-    model.evaluateEnergyAndGradientFromGeometry(inputs.w, geom, model.x1,
-                                                model.x1_ind, inputs.y,
-                                                geometry);
+    model.evaluateEnergyAndGradientFromGeometry(
+        inputs.w, geom, model.x1, model.x1_ind, inputs.y, geometry);
 
     ASSERT_EQ(geometry.gradient.rows(), live.gradient.rows());
     const double scale = std::max(1.0, std::fabs(live.energy));
@@ -637,8 +636,7 @@ TEST_F(GaussianProcessRegressionTest, evaluateEnergyAndGradient)
     }
 }
 
-TEST_F(GaussianProcessRegressionTest,
-       ProfileSplitAccumulatesWithoutHotPathLog)
+TEST_F(GaussianProcessRegressionTest, ProfileSplitAccumulatesWithoutHotPathLog)
 {
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
@@ -668,8 +666,7 @@ TEST_F(GaussianProcessRegressionTest,
     testing::internal::CaptureStderr();
     this->logProfileSplitSummary();
     const std::string summary_log = testing::internal::GetCapturedStderr();
-    EXPECT_NE(summary_log.find("GP profile split summary"),
-              std::string::npos);
+    EXPECT_NE(summary_log.find("GP profile split summary"), std::string::npos);
     EXPECT_NE(summary_log.find("energy_calls=1"), std::string::npos);
     EXPECT_NE(summary_log.find("gradient_calls=1"), std::string::npos);
 }
@@ -816,8 +813,7 @@ TEST_F(GaussianProcessRegressionTest,
         for (Eigen::Index i = 0; i < R.rows(); ++i) {
             obs.E(0, i) = 0.01 * static_cast<double>(i + 1);
             for (Eigen::Index j = 0; j < R.cols(); ++j) {
-                obs.G(i, j) =
-                    0.001 * static_cast<double>((i + 1) * (j + 2));
+                obs.G(i, j) = 0.001 * static_cast<double>((i + 1) * (j + 2));
             }
         }
         return obs;
@@ -982,8 +978,7 @@ TEST_F(GaussianProcessRegressionTest,
 
     this->updateModelWithFullData(observation_all);
     ASSERT_TRUE(this->is_decomposed_succesfully);
-    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(),
-              first_factorizations);
+    EXPECT_EQ(this->hssvdFullFactorizationsForTesting(), first_factorizations);
 
     gpr::Observation second_query;
     second_query.R = R2;
@@ -1142,16 +1137,15 @@ TEST_F(GaussianProcessRegressionTest,
         ASSERT_EQ(scalar_mean.G.rows(), 1);
         ASSERT_EQ(scalar_mean.G.cols(), query_R.cols());
         EXPECT_NEAR(batch_mean.E(0, row), scalar_mean.E(0, 0), 1.0e-12);
-        EXPECT_NEAR((batch_mean.G.row(row) - scalar_mean.G.row(0)).norm(),
-                    0.0, 1.0e-12);
+        EXPECT_NEAR((batch_mean.G.row(row) - scalar_mean.G.row(0)).norm(), 0.0,
+                    1.0e-12);
 
         gpr::Observation scalar_variance;
         scalar_variance.R = query_R.row(row);
         this->calculateEnergyVarianceDispatched(scalar_variance);
         ASSERT_EQ(scalar_variance.E.rows(), 1);
         ASSERT_EQ(scalar_variance.E.cols(), 1);
-        EXPECT_NEAR(batch_variance.E(0, row), scalar_variance.E(0, 0),
-                    1.0e-12);
+        EXPECT_NEAR(batch_variance.E(0, row), scalar_variance.E(0, 0), 1.0e-12);
     }
 }
 
@@ -1462,10 +1456,10 @@ TEST_F(GaussianProcessRegressionTest,
 {
     gpr::InputParameters params;
     gpr::EigenMatrix R(3, 12);
-    R << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.1, 1.1, 0.2, 0.2, 0.0, 1.3,
-        0.03, -0.02, 0.01, 1.17, 0.14, -0.01, 0.14, 1.07, 0.22, 0.16,
-        0.03, 1.28, -0.02, 0.04, -0.03, 1.24, 0.08, 0.03, 0.06, 1.16,
-        0.18, 0.23, -0.04, 1.35;
+    R << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.1, 1.1, 0.2, 0.2, 0.0, 1.3, 0.03,
+        -0.02, 0.01, 1.17, 0.14, -0.01, 0.14, 1.07, 0.22, 0.16, 0.03, 1.28,
+        -0.02, 0.04, -0.03, 1.24, 0.08, 0.03, 0.06, 1.16, 0.18, 0.23, -0.04,
+        1.35;
 
     gpr::AtomsConfiguration four_atom_conf;
     four_atom_conf.atoms_mov.positions = R.topRows(1);
@@ -1530,8 +1524,7 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 #ifdef GPR_LINALG_SCALAPACK
-TEST_F(GaussianProcessRegressionTest,
-       ScalapackSettersConfigureDistributedState)
+TEST_F(GaussianProcessRegressionTest, ScalapackSettersConfigureDistributedState)
 {
     auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
@@ -1565,8 +1558,8 @@ TEST_F(GaussianProcessRegressionTest,
         configureTrainingGeometryModel(*this, conf_info);
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     Eigen::VectorXd uDdim;
     this->extractUniqueIndices(this->x1_ind, uDdim);
@@ -1591,8 +1584,7 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_EQ(geometry_second.rows(), live_second.rows());
     ASSERT_EQ(geometry_second.cols(), live_second.cols());
 
-    const double first_scale =
-        std::max(1.0, live_first.cwiseAbs().maxCoeff());
+    const double first_scale = std::max(1.0, live_first.cwiseAbs().maxCoeff());
     const double second_scale =
         std::max(1.0, live_second.cwiseAbs().maxCoeff());
     EXPECT_LE((geometry_first - live_first).cwiseAbs().maxCoeff(),
@@ -1613,8 +1605,8 @@ TEST_F(GaussianProcessRegressionTest,
     (void)inputs;
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     EXPECT_TRUE(geom.valid);
     EXPECT_TRUE(geom.has_per_rank_subset);
@@ -1637,8 +1629,8 @@ TEST_F(GaussianProcessRegressionTest,
     (void)inputs;
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     const std::size_t ndim = static_cast<std::size_t>(geom.uDdim.size());
     ASSERT_GT(ndim, 0U);
@@ -1677,8 +1669,8 @@ TEST_F(GaussianProcessRegressionTest,
     double max_abs_diff = 0.0;
     for (gpr::Index_t i = 0; i < K_legacy.rows(); ++i) {
         for (gpr::Index_t j = 0; j < K_legacy.cols(); ++j) {
-            max_abs_diff = std::max(
-                max_abs_diff, std::fabs(K_geom(i, j) - K_legacy(i, j)));
+            max_abs_diff = std::max(max_abs_diff,
+                                    std::fabs(K_geom(i, j) - K_legacy(i, j)));
         }
     }
     EXPECT_LT(max_abs_diff, 1e-12)
@@ -1728,8 +1720,8 @@ TEST_F(GaussianProcessRegressionTest,
         configureTrainingGeometryModel(*this, conf_info);
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     double reference_energy = 0.0;
     Eigen::VectorXd reference_gradient;
@@ -1769,15 +1761,15 @@ TEST_F(GaussianProcessRegressionTest,
 TEST_F(GaussianProcessRegressionTest,
        HssvdObjectiveContractionsKeepReplicatedDenseCholesky)
 {
-    auto &st = gpr::linalg::DistributedState::instance();
+    auto& st = gpr::linalg::DistributedState::instance();
     st.configure(0, 0);
 
     const TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     double hssvd_energy = 0.0;
     Eigen::VectorXd hssvd_gradient;
@@ -1823,8 +1815,7 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->hssvdObjectiveBasisValidForTesting());
     EXPECT_GT(this->hssvdObjectiveRankForTesting(), 0);
     EXPECT_LE(this->hssvdObjectiveRankForTesting(), inputs.y.size());
-    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0,
-                1.0e-8);
+    EXPECT_NEAR(this->hssvdObjectiveConditionNumberForTesting(), 1.0, 1.0e-8);
     EXPECT_NEAR(this->hssvdObjectiveTraceInvNoiseForTesting(),
                 1.0 / this->getLikGaussian().getSigma2(), 1.0);
     EXPECT_FALSE(this->hssvdObjectiveUsesDirectInverseForTesting());
@@ -1839,8 +1830,7 @@ TEST_F(GaussianProcessRegressionTest,
     TrainingGeometryInputs inputs =
         configureTrainingGeometryModel(*this, conf_info);
 
-    const double perturb =
-        std::sqrt(std::numeric_limits<double>::epsilon());
+    const double perturb = std::sqrt(std::numeric_limits<double>::epsilon());
     for (Eigen::Index row = 1; row < this->x1.rows(); row += 2) {
         this->x1.row(row) = this->x1.row(row - 1);
         const Eigen::Index col = (row / 2) % this->x1.cols();
@@ -1848,8 +1838,8 @@ TEST_F(GaussianProcessRegressionTest,
     }
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     double reference_energy = 0.0;
     Eigen::VectorXd reference_gradient;
@@ -1892,8 +1882,8 @@ TEST_F(GaussianProcessRegressionTest,
         configureTrainingGeometryModel(*this, conf_info);
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     double reference_energy = 0.0;
     Eigen::VectorXd reference_gradient;
@@ -1903,9 +1893,8 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(std::isfinite(reference.energy));
     ASSERT_EQ(reference.gradient.size(), inputs.w.size());
 
-    const double energy =
-        this->evaluateEnergyFromGeometry(inputs.w, geom, this->x1,
-                                         this->x1_ind, inputs.y);
+    const double energy = this->evaluateEnergyFromGeometry(
+        inputs.w, geom, this->x1, this->x1_ind, inputs.y);
     ASSERT_TRUE(std::isfinite(energy));
 
     Eigen::VectorXd nonactive_w = inputs.w;
@@ -1937,9 +1926,9 @@ TEST_F(GaussianProcessRegressionTest,
     field << 1.0, 2.0, -3.0, 4.0, -5.0, 6.0, -7.0, 8.0, 9.0;
 
     gpr::EigenMatrix invC(6, 6);
-    invC << 0.1, 0.2, -0.3, 0.4, 0.5, -0.6, -0.2, 0.7, 0.8, -0.9, 1.0, 1.1,
-        1.2, -1.3, 1.4, 1.5, -1.6, 1.7, -1.8, 1.9, 2.0, -2.1, 2.2, 2.3,
-        2.4, -2.5, 2.6, 2.7, -2.8, 2.9, -3.0, 3.1, 3.2, -3.3, 3.4, 3.5;
+    invC << 0.1, 0.2, -0.3, 0.4, 0.5, -0.6, -0.2, 0.7, 0.8, -0.9, 1.0, 1.1, 1.2,
+        -1.3, 1.4, 1.5, -1.6, 1.7, -1.8, 1.9, 2.0, -2.1, 2.2, 2.3, 2.4, -2.5,
+        2.6, 2.7, -2.8, 2.9, -3.0, 3.1, 3.2, -3.3, 3.4, 3.5;
 
     Eigen::VectorXd b(6);
     b << 0.5, -0.25, 0.75, -1.0, 1.25, -1.5;
@@ -1947,8 +1936,7 @@ TEST_F(GaussianProcessRegressionTest,
     const auto logical_block = field.transpose();
     const double trace_ref =
         (invC.block(0, 3, 3, 3).array() * logical_block.array()).sum();
-    const double quad_ref =
-        b.head(3).dot(logical_block * b.segment(3, 3));
+    const double quad_ref = b.head(3).dot(logical_block * b.segment(3, 3));
 
     double trace_full = 0.0;
     double quad_full = 0.0;
@@ -1977,9 +1965,10 @@ TEST_F(GaussianProcessRegressionTest,
 //   1. Fold vs dense agreement.  G = K + sigma^2 I on this fixture is extremely
 //      ill-conditioned (magn=6.9e-9, sigma2=1e-8), so the eigenbasis fold and
 //      the explicit-inverse dense formula accumulate different rounding: they
-//      agree only to ~1e-10 relative, NOT the 1e-12 bit-identity the d016 parity
-//      envelope requires.  We assert the achieved (loose) agreement and document
-//      that bit-identity through an alternate factorization is unattainable here.
+//      agree only to ~1e-10 relative, NOT the 1e-12 bit-identity the d016
+//      parity envelope requires.  We assert the achieved (loose) agreement and
+//      document that bit-identity through an alternate factorization is
+//      unattainable here.
 //
 //   2. Separable rank of the Hadamard multiplier first ./ K.  Part D claims
 //      first = K (Had) M1 with rank(M1) <= d_feat + 2 so the dense N x N
@@ -1994,7 +1983,8 @@ TEST_F(GaussianProcessRegressionTest,
         configureTrainingGeometryModel(*this, conf_info);
 
     // Decompose at the configured theta so b / L / alpha are live, exactly as
-    // the MAP line-search caller leaves them before evaluateDirectionalCurvature.
+    // the MAP line-search caller leaves them before
+    // evaluateDirectionalCurvature.
     this->setHssvdBackend(false);
     double energy = 0.0;
     Eigen::VectorXd gradient;
@@ -2041,8 +2031,7 @@ TEST_F(GaussianProcessRegressionTest,
     const Eigen::LLT<gpr::EigenMatrix> llt(G);
     ASSERT_EQ(llt.info(), Eigen::Success);
     const Eigen::VectorXd alpha = llt.solve(inputs.y);
-    const gpr::EigenMatrix invG =
-        llt.solve(gpr::EigenMatrix::Identity(N, N));
+    const gpr::EigenMatrix invG = llt.solve(gpr::EigenMatrix::Identity(N, N));
     const gpr::EigenMatrix AD = invG * first;
     const double trace_adad = (AD.array() * AD.transpose().array()).sum();
     const double trace_ae = (invG.array() * second.array()).sum();
@@ -2077,24 +2066,24 @@ TEST_F(GaussianProcessRegressionTest,
         0.5 * (-fold_adad + fold_ae + 2.0 * fold_quad - fold_aea) +
         prior_curvature;
 
-    const double rel = std::fabs(c_dense - c_fold) /
-                       std::max(1.0, std::fabs(c_dense));
+    const double rel =
+        std::fabs(c_dense - c_fold) / std::max(1.0, std::fabs(c_dense));
     // The fold reproduces the dense formula only to ~1e-10 on this
     // ill-conditioned kernel, never the 1e-12 bit-identity the d016 envelope
     // demands.  Assert the achieved agreement (sanity that the fold is the same
     // formula) AND assert it is NOT bit-identical (the viability finding).
-    EXPECT_LE(rel, 1e-9)
-        << "eigenbasis fold curvature " << c_fold
-        << " != dense curvature " << c_dense << " (rel=" << rel << ")";
+    EXPECT_LE(rel, 1e-9) << "eigenbasis fold curvature " << c_fold
+                         << " != dense curvature " << c_dense << " (rel=" << rel
+                         << ")";
     EXPECT_GT(rel, 1e-13)
         << "fold unexpectedly bit-identical (rel=" << rel
         << "); re-examine whether the d016 parity envelope is reachable";
 
     // Measure the separable rank of the Hadamard multiplier first ./ K on the
     // gradient-enhanced kernel.  Only entries with |K| above a relative floor
-    // are reliable (K = 0 entries carry no multiplier information).  The energy-
-    // only model has rank <= d_feat + 2; we report what the production kernel
-    // actually shows.
+    // are reliable (K = 0 entries carry no multiplier information).  The
+    // energy- only model has rank <= d_feat + 2; we report what the production
+    // kernel actually shows.
     const double kmax = K.cwiseAbs().maxCoeff();
     gpr::EigenMatrix M1 = gpr::EigenMatrix::Zero(N, N);
     for (Eigen::Index i = 0; i < N; ++i) {
@@ -2118,8 +2107,8 @@ TEST_F(GaussianProcessRegressionTest,
                  "d_feat+2; production gradient-enhanced kernel measured)\n",
                  static_cast<long>(N), static_cast<long>(mult_rank));
     // The gradient-enhanced multiplier is full rank, so the Part D separable
-    // assembly-avoidance (rank <= d_feat+2) does not apply: there is no O(p N^2)
-    // fold of the dense first / second assembly for this kernel.
+    // assembly-avoidance (rank <= d_feat+2) does not apply: there is no O(p
+    // N^2) fold of the dense first / second assembly for this kernel.
     EXPECT_EQ(mult_rank, N)
         << "multiplier rank " << mult_rank << " < N=" << N
         << "; the energy-only separable bound would make assembly-avoidance "
@@ -2133,8 +2122,8 @@ TEST_F(GaussianProcessRegressionTest,
         configureTrainingGeometryModel(*this, conf_info);
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     double reference_energy = 0.0;
     Eigen::VectorXd reference_gradient;
@@ -2148,8 +2137,7 @@ TEST_F(GaussianProcessRegressionTest,
     if (direction.size() > 1) direction(1) = -0.25;
     if (direction.size() > 2) direction(2) = 0.125;
 
-    double reference_curvature =
-        std::numeric_limits<double>::quiet_NaN();
+    double reference_curvature = std::numeric_limits<double>::quiet_NaN();
     ASSERT_TRUE(this->evaluateDirectionalCurvature(
         this->x1_ind, this->x1, inputs.y, direction, reference_curvature));
 
@@ -2167,11 +2155,10 @@ TEST_F(GaussianProcessRegressionTest,
     ASSERT_TRUE(this->evaluateDirectionalCurvature(
         this->x1_ind, this->x1, inputs.y, direction, hssvd_curvature));
 
-    double hssvd_geometry_curvature =
-        std::numeric_limits<double>::quiet_NaN();
+    double hssvd_geometry_curvature = std::numeric_limits<double>::quiet_NaN();
     ASSERT_TRUE(this->evaluateDirectionalCurvature(
-        this->x1_ind, this->x1, inputs.y, direction,
-        hssvd_geometry_curvature, &geom));
+        this->x1_ind, this->x1, inputs.y, direction, hssvd_geometry_curvature,
+        &geom));
 
     const double curvature_scale =
         std::max(1.0, std::fabs(reference_curvature));
@@ -2188,8 +2175,8 @@ TEST_F(GaussianProcessRegressionTest,
         configureTrainingGeometryModel(*this, conf_info);
 
     gpr::TrainingKernelGeometry geom;
-    ASSERT_TRUE(this->prepareTrainingKernelGeometry(this->x1, this->x1_ind,
-                                                   geom));
+    ASSERT_TRUE(
+        this->prepareTrainingKernelGeometry(this->x1, this->x1_ind, geom));
 
     double hssvd_energy = 0.0;
     Eigen::VectorXd hssvd_gradient;
@@ -2209,10 +2196,9 @@ TEST_F(GaussianProcessRegressionTest,
         geom, this->x1, this->x1_ind, noisy_cov));
     noisy_cov = 0.5 * (noisy_cov + noisy_cov.transpose().eval());
     noisy_cov = this->symmetricMatrixInTrainingFactorLayout(noisy_cov);
-    const Eigen::VectorXd y_factor =
-        this->hasTrainingPermutation()
-            ? this->permuteTrainingVector(inputs.y)
-            : inputs.y;
+    const Eigen::VectorXd y_factor = this->hasTrainingPermutation()
+                                         ? this->permuteTrainingVector(inputs.y)
+                                         : inputs.y;
 
     const double sigma2 = this->getLikGaussian().getSigma2();
     ASSERT_GT(sigma2, 0.0);
@@ -2414,8 +2400,7 @@ TEST_F(GaussianProcessRegressionTest,
     gpr_parameters.sigma2 = 1.0e-8;
     this->setParameters(gpr_parameters);
     this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
-    this->getSexpAtCovarianceFunction().setMagnSigma2(
-        8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(8.17015647431529e-006);
     this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
         1.01550784341955e+000;
     this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
@@ -2716,15 +2701,16 @@ TEST_F(GaussianProcessRegressionTest, calculateVarianceMatchesExplicitSolvePath)
     }
 }
 
-TEST_F(GaussianProcessRegressionTest, calculateVarianceEmptyTrainingReturnsPrior)
+TEST_F(GaussianProcessRegressionTest,
+       calculateVarianceEmptyTrainingReturnsPrior)
 {
     configureNonTileScalapackBlock(*this, conf_info);
 
     gpr::Observation query;
     query.R.resize(1, 6);
     query.R << 8.98237316483057e+000, 9.93723083577204e+000,
-        7.89441632385049e+000, 7.65248322727496e+000,
-        9.95590549457398e+000, 7.87787958998366e+000;
+        7.89441632385049e+000, 7.65248322727496e+000, 9.95590549457398e+000,
+        7.87787958998366e+000;
     query.E.resize(0, 0);
     query.G.resize(0, 0);
 
@@ -3533,7 +3519,8 @@ TEST_F(GaussianProcessRegressionTest, PredictMeanAlphaKMatchesDenseRef)
         << err_G << ", tol = " << tol_G;
 }
 
-TEST_F(GaussianProcessRegressionTest, PreparedPredictMeanAlphaKMatchesDirectPath)
+TEST_F(GaussianProcessRegressionTest,
+       PreparedPredictMeanAlphaKMatchesDirectPath)
 {
     gpr::GPRSetup gpr_parameters;
     gpr_parameters.jitter_sigma2 = 0.;

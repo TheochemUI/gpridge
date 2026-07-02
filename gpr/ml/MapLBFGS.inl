@@ -24,12 +24,12 @@ struct HasMapEnergyOnly : std::false_type { };
 
 template <typename ClassName>
 struct HasMapEnergyOnly<
-    ClassName,
-    std::void_t<decltype(std::declval<ClassName&>().evaluateEnergy(
-        std::declval<const Eigen::VectorXd&>(),
-        std::declval<const gpr::EigenMatrix&>(),
-        std::declval<const Eigen::VectorXd&>(),
-        std::declval<const Eigen::VectorXd&>()))>> : std::true_type { };
+    ClassName, std::void_t<decltype(std::declval<ClassName&>().evaluateEnergy(
+                   std::declval<const Eigen::VectorXd&>(),
+                   std::declval<const gpr::EigenMatrix&>(),
+                   std::declval<const Eigen::VectorXd&>(),
+                   std::declval<const Eigen::VectorXd&>()))>> : std::true_type {
+};
 
 template <typename ClassName, typename = void>
 struct HasDirectionalCurvature : std::false_type { };
@@ -37,12 +37,13 @@ struct HasDirectionalCurvature : std::false_type { };
 template <typename ClassName>
 struct HasDirectionalCurvature<
     ClassName,
-    std::void_t<decltype(std::declval<ClassName&>().evaluateDirectionalCurvature(
-        std::declval<const Eigen::VectorXd&>(),
-        std::declval<const gpr::EigenMatrix&>(),
-        std::declval<const Eigen::VectorXd&>(),
-        std::declval<const Eigen::VectorXd&>(),
-        std::declval<double&>()))>> : std::true_type { };
+    std::void_t<
+        decltype(std::declval<ClassName&>().evaluateDirectionalCurvature(
+            std::declval<const Eigen::VectorXd&>(),
+            std::declval<const gpr::EigenMatrix&>(),
+            std::declval<const Eigen::VectorXd&>(),
+            std::declval<const Eigen::VectorXd&>(), std::declval<double&>()))>>
+    : std::true_type { };
 
 template <typename ClassName, typename = void>
 struct HasGradientAfterEnergy : std::false_type { };
@@ -64,10 +65,9 @@ inline double sufficientDecreaseTolerance(double trial, double reference,
         !std::isfinite(linear_term)) {
         return std::numeric_limits<double>::infinity();
     }
-    const double scale =
-        std::max(1.0, std::max(std::abs(trial),
-                               std::max(std::abs(reference),
-                                        std::abs(linear_term))));
+    const double scale = std::max(
+        1.0, std::max(std::abs(trial),
+                      std::max(std::abs(reference), std::abs(linear_term))));
     return std::sqrt(std::numeric_limits<double>::epsilon()) * scale;
 }
 
@@ -79,8 +79,8 @@ inline bool satisfiesSufficientDecrease(double trial, double reference,
         return false;
     }
     const double rhs = reference + linear_term;
-    return trial <= rhs + sufficientDecreaseTolerance(trial, reference,
-                                                      linear_term);
+    return trial <=
+           rhs + sufficientDecreaseTolerance(trial, reference, linear_term);
 }
 
 }  // namespace detail
@@ -94,8 +94,8 @@ inline bool MapLBFGS::hasInverseHessianApproximation() const noexcept
     return inverse_hessian_approximation_valid_;
 }
 
-inline const Eigen::MatrixXd&
-MapLBFGS::inverseHessianApproximation() const noexcept
+inline const Eigen::MatrixXd& MapLBFGS::inverseHessianApproximation()
+    const noexcept
 {
     return inverse_hessian_approximation_;
 }
@@ -123,8 +123,7 @@ inline void MapLBFGS::cacheInverseHessianApproximation(
 {
     clearInverseHessianApproximation();
     if (nparams <= 0 || s_hist.empty() || s_hist.size() != y_hist.size() ||
-        s_hist.size() != rho_hist.size() || !(H0 > 0.0) ||
-        !std::isfinite(H0)) {
+        s_hist.size() != rho_hist.size() || !(H0 > 0.0) || !std::isfinite(H0)) {
         return;
     }
 
@@ -147,8 +146,7 @@ inline void MapLBFGS::cacheInverseHessianApproximation(
 }
 
 template <typename ClassName, typename FuncName>
-void MapLBFGS::optimize(const gpr::EigenMatrix& x,
-                        const Eigen::VectorXd& x_ind,
+void MapLBFGS::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
                         const Eigen::VectorXd& y, Eigen::VectorXd& w,
                         FuncName func_to_min, ClassName& holder,
                         double current_barrier_strength)
@@ -168,8 +166,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         const double y_mean = y.mean();
         y_var = (y.array() - y_mean).square().mean();
     }
-    const double signal_variance = use_magn_ceiling ? std::max(y_var, 1e-6)
-                                                    : 1.0;
+    const double signal_variance =
+        use_magn_ceiling ? std::max(y_var, 1e-6) : 1.0;
     const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
     MapObjectiveConfig map_cfg;
@@ -180,8 +178,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     mapConfigFromSettings(settings, map_cfg);
 
     auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
-                                 double& energy,
-                                 Eigen::VectorXd* gradient) {
+                                 double& energy, Eigen::VectorXd* gradient) {
         applyMapPenalty(w_current, map_cfg, energy, gradient);
     };
 
@@ -191,8 +188,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     };
 
     auto evaluate_penalized = [&](const Eigen::VectorXd& w_current,
-                                  double& energy,
-                                  Eigen::VectorXd& gradient) {
+                                  double& energy, Eigen::VectorXd& gradient) {
         gpr::EnergyAndGradient eg_wrapper(energy, gradient);
         (holder.*func_to_min)(w_current, x, x_ind, y, eg_wrapper);
 
@@ -269,8 +265,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         if (s_hist.empty()) {
             direction = -H0 * grad;
         } else {
-            direction =
-                gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist, grad, H0);
+            direction = gpr::optim::twoLoopRecursion(s_hist, y_hist, rho_hist,
+                                                     grad, H0);
         }
         if (direction.size() != nparams || !direction.allFinite() ||
             !(grad.dot(direction) < 0.0)) {
@@ -285,8 +281,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             this->failedOptim = !accepted_any;
             w = best_w;
             if (!this->failedOptim) {
-                cacheInverseHessianApproximation(
-                    s_hist, y_hist, rho_hist, H0, nparams);
+                cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
+                                                 nparams);
             }
             return;
         }
@@ -299,8 +295,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             this->failedOptim = !accepted_any;
             w = best_w;
             if (!this->failedOptim) {
-                cacheInverseHessianApproximation(
-                    s_hist, y_hist, rho_hist, H0, nparams);
+                cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
+                                                 nparams);
             }
             return;
         }
@@ -309,7 +305,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         // doi:10.1137/S1052623403428208) uses the maximum finite objective
         // over the active L-BFGS window. A one-value window is ordinary Armijo.
         double line_search_reference = f;
-        for (const double value : f_ref_hist) {
+        for (const double value: f_ref_hist) {
             if (std::isfinite(value)) {
                 line_search_reference = std::max(line_search_reference, value);
             }
@@ -322,8 +318,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
         double alpha = 1.0;
         if constexpr (detail::HasDirectionalCurvature<ClassName>::value) {
             double directional_curvature = 0.0;
-            if (holder.evaluateDirectionalCurvature(
-                    x_ind, x, y, direction, directional_curvature) &&
+            if (holder.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                    directional_curvature) &&
                 directional_curvature > 0.0 &&
                 std::isfinite(directional_curvature)) {
                 const double rayleigh_alpha = -slope / directional_curvature;
@@ -348,8 +344,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                                 candidate, x, x_ind, y, trial_grad) &&
                             apply_map_penalty_gradient(candidate, trial_grad);
                         if (!have_trial_gradient) {
-                            evaluate_penalized(candidate, trial_f,
-                                               trial_grad);
+                            evaluate_penalized(candidate, trial_f, trial_grad);
                         }
                         if (!invalid_state(trial_f, trial_grad) &&
                             detail::satisfiesSufficientDecrease(
@@ -377,8 +372,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
                         evaluate_penalized_energy(candidate, trial_f);
                         if (detail::satisfiesSufficientDecrease(
                                 trial_f, line_search_reference, armijo_term)) {
-                            evaluate_penalized(candidate, trial_f,
-                                               trial_grad);
+                            evaluate_penalized(candidate, trial_f, trial_grad);
                             if (!invalid_state(trial_f, trial_grad) &&
                                 detail::satisfiesSufficientDecrease(
                                     trial_f, line_search_reference,
@@ -411,8 +405,8 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
             this->failedOptim = !accepted_any;
             w = best_w;
             if (!this->failedOptim) {
-                cacheInverseHessianApproximation(
-                    s_hist, y_hist, rho_hist, H0, nparams);
+                cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
+                                                 nparams);
             }
             return;
         }
@@ -468,8 +462,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     w = best_w;
     this->failedOptim = !accepted_any;
     if (!this->failedOptim) {
-        cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0,
-                                         nparams);
+        cacheInverseHessianApproximation(s_hist, y_hist, rho_hist, H0, nparams);
     }
     if (settings.common.report_level >= 1 && this->failedOptim) {
         log_man << " MAP-LBFGS stopped without an accepted step.\n";

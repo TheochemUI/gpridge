@@ -35,9 +35,7 @@ def require_zero(name: str, expr: sp.Expr) -> None:
 
 
 def main() -> None:
-    f, f0, f_abs, rho, s_force = sp.symbols(
-        "f f0 f_abs rho s_force", positive=True
-    )
+    f, f0, f_abs, rho, s_force = sp.symbols("f f0 f_abs rho s_force", positive=True)
     outer, n_min = sp.symbols("outer n_min", integer=True, nonnegative=True)
 
     threshold = sp.Max(f_abs, rho * f0)
@@ -46,13 +44,11 @@ def main() -> None:
 
     require_zero(
         "force_gate_unit_invariant_abs_case",
-        (s_force * f) / (s_force * threshold_abs_case)
-        - f / threshold_abs_case,
+        (s_force * f) / (s_force * threshold_abs_case) - f / threshold_abs_case,
     )
     require_zero(
         "force_gate_unit_invariant_relative_case",
-        (s_force * f) / (s_force * threshold_rel_case)
-        - f / threshold_rel_case,
+        (s_force * f) / (s_force * threshold_rel_case) - f / threshold_rel_case,
     )
 
     force_gate = f < threshold
@@ -72,13 +68,9 @@ def main() -> None:
         not bool(latch_gate.subs(witness)),
     )
 
-    variance, unc_tol, s_energy = sp.symbols(
-        "variance unc_tol s_energy", positive=True
-    )
+    variance, unc_tol, s_energy = sp.symbols("variance unc_tol s_energy", positive=True)
     variance_deficit = variance / unc_tol
-    scaled_variance_deficit = (s_energy**2 * variance) / (
-        s_energy**2 * unc_tol
-    )
+    scaled_variance_deficit = (s_energy**2 * variance) / (s_energy**2 * unc_tol)
     require_zero(
         "variance_deficit_unit_invariant",
         scaled_variance_deficit - variance_deficit,

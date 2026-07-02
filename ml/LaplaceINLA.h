@@ -94,7 +94,8 @@ public:
 
     /// p x p observed-information Hessian at theta*. The spectrum must contain
     /// at least one positive finite curvature direction; mixed-curvature weak
-    /// directions are converted to a proper posterior precision by setHessian().
+    /// directions are converted to a proper posterior precision by
+    /// setHessian().
     void setHessian(const Eigen::MatrixXd& H);
 
     void setLikelihood(Likelihood lik)

@@ -69,10 +69,14 @@ class TestPresetParameters:
                 calls["wrapped_fn"] = fn
 
         class FakeAtomicDimer:
-            def initialize(self, params, initial_obs, mid_point_obs,
-                           orientation, atoms_config):
+            def initialize(
+                self, params, initial_obs, mid_point_obs, orientation, atoms_config
+            ):
                 calls["initialize"] = (
-                    params, initial_obs, mid_point_obs, orientation,
+                    params,
+                    initial_obs,
+                    mid_point_obs,
+                    orientation,
                     atoms_config,
                 )
 
@@ -92,7 +96,11 @@ class TestPresetParameters:
             return 0.0
 
         dimer = _api.run_dimer(
-            params, initial_obs, mid_point_obs, orientation, atoms_config,
+            params,
+            initial_obs,
+            mid_point_obs,
+            orientation,
+            atoms_config,
             potential_fn,
         )
 
@@ -100,7 +108,11 @@ class TestPresetParameters:
         assert calls["wrapped_fn"] is potential_fn
         assert calls["execute"].fn is potential_fn
         assert calls["initialize"] == (
-            params, initial_obs, mid_point_obs, orientation, atoms_config,
+            params,
+            initial_obs,
+            mid_point_obs,
+            orientation,
+            atoms_config,
         )
 
 
@@ -126,12 +138,8 @@ class TestAtomsConfigFromASE:
 
     def test_positions_match(self, ase_atoms):
         cfg = gpr_optim.atoms_config_from_ase(ase_atoms)
-        np.testing.assert_allclose(
-            cfg.positions[0, :3], [0, 0, 0], atol=1e-15
-        )
-        np.testing.assert_allclose(
-            cfg.positions[0, 3:6], [1, 0, 0], atol=1e-15
-        )
+        np.testing.assert_allclose(cfg.positions[0, :3], [0, 0, 0], atol=1e-15)
+        np.testing.assert_allclose(cfg.positions[0, 3:6], [1, 0, 0], atol=1e-15)
 
 
 class TestObservationFromASE:

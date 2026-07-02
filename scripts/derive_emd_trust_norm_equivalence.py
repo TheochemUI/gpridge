@@ -56,8 +56,9 @@ def main() -> None:
         l1 = sum(a)
         l2sq = sum(ai**2 for ai in a)
         gap = sp.expand(l1**2 - l2sq)
-        cross = 2 * sum(a[i] * a[j]
-                        for i in range(len(a)) for j in range(i + 1, len(a)))
+        cross = 2 * sum(
+            a[i] * a[j] for i in range(len(a)) for j in range(i + 1, len(a))
+        )
         require(f"lower_bound_L2_le_L1_{label}", sp.simplify(gap - cross) == 0)
         # cross is a sum of products of nonnegative terms => >= 0
         require(f"lower_bound_nonneg_{label}", cross.is_nonnegative)
@@ -66,8 +67,7 @@ def main() -> None:
     for label, a in [("n2", (a1, a2)), ("n3", (a1, a2, a3))]:
         n = len(a)
         cs = sp.expand(n * sum(ai**2 for ai in a) - sum(a) ** 2)
-        sq = sum((a[i] - a[j]) ** 2
-                 for i in range(n) for j in range(i + 1, n))
+        sq = sum((a[i] - a[j]) ** 2 for i in range(n) for j in range(i + 1, n))
         require(f"upper_bound_cauchy_schwarz_{label}", sp.simplify(cs - sq) == 0)
         require(f"upper_bound_nonneg_{label}", sq.is_nonnegative)
 
@@ -92,31 +92,32 @@ def main() -> None:
     require("reverse_triangle_squared_identity", sp.simplify(lhs - rhs) == 0)
     # Cauchy-Schwarz d.s1 >= -||d|| ||s1|| makes ||d+s1||^2 >= (g - a1)^2, i.e.
     # the reverse triangle bound; verify the CS residual is a square (>=0).
-    cs_resid = sp.expand((g * a_s1) ** 2
-                         - (sum(di * si for di, si in zip(d, s1))) ** 2)
+    cs_resid = sp.expand((g * a_s1) ** 2 - (sum(di * si for di, si in zip(d, s1))) ** 2)
     # |d x s1|^2 = ||d||^2||s1||^2 - (d.s1)^2 >= 0 (Lagrange identity).
     cross_xy = dx * s1y - dy * s1x
     cross_yz = dy * s1z - dz * s1y
     cross_zx = dz * s1x - dx * s1z
-    require("cauchy_schwarz_lagrange_identity",
-            sp.simplify(cs_resid - (cross_xy**2 + cross_yz**2 + cross_zx**2)) == 0)
+    require(
+        "cauchy_schwarz_lagrange_identity",
+        sp.simplify(cs_resid - (cross_xy**2 + cross_yz**2 + cross_zx**2)) == 0,
+    )
 
     # (D) aggregate constants are positive and finite for n_min, n_max, T >= 1.
     n_min, n_max, T = sp.symbols("n_min n_max T", positive=True, integer=True)
     c1 = 1 / (n_max * sp.sqrt(T))
     c2 = 1 / sp.sqrt(n_min)
-    require("aggregate_constants_positive",
-            (c1 > 0) is sp.true or c1.is_positive)
-    require("aggregate_constants_ordered_when_consistent",
-            sp.simplify(c2 - c1).subs({n_min: 1, n_max: 1, T: 1}) == 0)
+    require("aggregate_constants_positive", (c1 > 0) is sp.true or c1.is_positive)
+    require(
+        "aggregate_constants_ordered_when_consistent",
+        sp.simplify(c2 - c1).subs({n_min: 1, n_max: 1, T: 1}) == 0,
+    )
 
     # (E) positive homogeneity: scaling the step by c scales every a_i by c, so
     # EMD scales by c; the equivalence constants are unchanged (scale-free).
     c = sp.symbols("c", positive=True)
     emd_per_type = (a1 + a2) / 2  # (1/n_t) sum a_i for n_t = 2
     emd_scaled = (c * a1 + c * a2) / 2
-    require("positive_homogeneity",
-            sp.simplify(emd_scaled - c * emd_per_type) == 0)
+    require("positive_homogeneity", sp.simplify(emd_scaled - c * emd_per_type) == 0)
 
     print("ALL_CHECKS_PASS")
 

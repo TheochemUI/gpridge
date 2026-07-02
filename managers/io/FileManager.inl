@@ -35,7 +35,7 @@ void FileManager::convertStringToValue(
         if (typeid(parameters.value) == typeid(double))
             parameters.value = std::atof(input_data[parameters.key][0].c_str());
         if (typeid(parameters.value) == typeid(bool)) {
-            const std::string& value = input_data[parameters.key][0];
+            const std::string &value = input_data[parameters.key][0];
             parameters.value = value == "true" || value == "1";
         }
     }

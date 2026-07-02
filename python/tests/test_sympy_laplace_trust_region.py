@@ -39,6 +39,7 @@ This module pins three results:
         (PET-MAD-scale), the correction is sub-tau and the cap is a
         no-op. Validated numerically on a synthetic large-data case.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -54,18 +55,17 @@ def test_TR1_correction_magnitude_in_terms_of_curvature():
     # 2-dim hyperparameter for tractable sympy. p = 2.
     H_inv = sp.Matrix(2, 2, lambda i, j: sp.symbols(f"Hinv_{i}{j}"))
     # Symmetric: enforce H_inv(i,j) = H_inv(j,i).
-    H_inv = sp.Matrix([[H_inv[0, 0], H_inv[0, 1]],
-                       [H_inv[0, 1], H_inv[1, 1]]])
+    H_inv = sp.Matrix([[H_inv[0, 0], H_inv[0, 1]], [H_inv[0, 1], H_inv[1, 1]]])
     # GP predictive 2nd derivative in hyperparameter space at query x.
     d2mu = sp.Matrix(2, 2, lambda i, j: sp.symbols(f"d2mu_{i}{j}"))
-    d2mu = sp.Matrix([[d2mu[0, 0], d2mu[0, 1]],
-                      [d2mu[0, 1], d2mu[1, 1]]])
+    d2mu = sp.Matrix([[d2mu[0, 0], d2mu[0, 1]], [d2mu[0, 1], d2mu[1, 1]]])
 
     # correction = 0.5 * sum_{i<=j} H_inv(i,j) * d2mu(i,j) with the
     # i!=j coefficient being H_inv(i,j) (sym pair contributes twice).
-    c = sp.Rational(1, 2) * (H_inv[0, 0] * d2mu[0, 0]
-                             + H_inv[1, 1] * d2mu[1, 1]) \
+    c = (
+        sp.Rational(1, 2) * (H_inv[0, 0] * d2mu[0, 0] + H_inv[1, 1] * d2mu[1, 1])
         + H_inv[0, 1] * d2mu[0, 1]
+    )
 
     # Frobenius bound: |c| <= ||H_inv||_F * ||d2mu||_F (Cauchy-Schwarz)
     H_norm_sq = sum(H_inv[i, j] ** 2 for i in range(2) for j in range(2))
@@ -73,11 +73,18 @@ def test_TR1_correction_magnitude_in_terms_of_curvature():
 
     # Numerical sanity: at H_inv = I, d2mu = I, correction = 0.5*1+0.5*1+0 = 1.
     # Bound: sqrt(2) * sqrt(2) = 2. Holds.
-    subs_id = {H_inv[0, 0]: 1, H_inv[0, 1]: 0, H_inv[1, 1]: 1,
-               d2mu[0, 0]: 1, d2mu[0, 1]: 0, d2mu[1, 1]: 1}
+    subs_id = {
+        H_inv[0, 0]: 1,
+        H_inv[0, 1]: 0,
+        H_inv[1, 1]: 1,
+        d2mu[0, 0]: 1,
+        d2mu[0, 1]: 0,
+        d2mu[1, 1]: 1,
+    }
     c_id = float(c.subs(subs_id))
-    bound_id = float(sp.sqrt(H_norm_sq.subs(subs_id))
-                     * sp.sqrt(d2_norm_sq.subs(subs_id)))
+    bound_id = float(
+        sp.sqrt(H_norm_sq.subs(subs_id)) * sp.sqrt(d2_norm_sq.subs(subs_id))
+    )
     assert abs(c_id) <= bound_id
 
     # The bound says: large H_inv (degenerate H) AND large d2mu
@@ -114,7 +121,7 @@ def test_TR2_trust_region_preserves_gradient_sign():
     assert sp.simplify(worst_case - (1 - tau) * g_map) == 0
     # For tau = 1/2, worst-case projection is g_map^2 / 2 > 0. Sign preserved.
     proj = (g_map + delta).subs(delta, -sp.Rational(1, 2) * g_map) * g_map
-    assert sp.simplify(proj - sp.Rational(1, 2) * g_map ** 2) == 0
+    assert sp.simplify(proj - sp.Rational(1, 2) * g_map**2) == 0
     assert proj.subs(g_map, 1) > 0
 
 

@@ -8,7 +8,6 @@
 #include <Eigen/Dense>
 #include <Eigen/Eigenvalues>
 #include <Eigen/LU>
-
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -77,8 +76,7 @@ inline bool jacobiDavidsonCorrection(const Eigen::MatrixXd& A,
     const Eigen::VectorXd u = ritz_vector / u_norm;
 
     Eigen::MatrixXd kkt = Eigen::MatrixXd::Zero(n + 1, n + 1);
-    kkt.topLeftCorner(n, n) =
-        A - theta * Eigen::MatrixXd::Identity(n, n);
+    kkt.topLeftCorner(n, n) = A - theta * Eigen::MatrixXd::Identity(n, n);
     kkt.topRightCorner(n, 1) = u;
     kkt.bottomLeftCorner(1, n) = u.transpose();
 
@@ -108,8 +106,8 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
                                                RayleighRitzOptions options)
 {
     RayleighRitzResult result;
-    result.eigenvector = Eigen::VectorXd::Zero(std::max<Eigen::Index>(dimension,
-                                                                      0));
+    result.eigenvector =
+        Eigen::VectorXd::Zero(std::max<Eigen::Index>(dimension, 0));
     if (dimension <= 0) return result;
 
     Eigen::Index max_subspace = options.max_subspace;
@@ -125,7 +123,8 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
 
     auto append_basis = [&](Eigen::VectorXd q) -> bool {
         if (q.size() != dimension || !q.allFinite()) return false;
-        for (const Eigen::VectorXd& v: basis) q -= v.dot(q) * v;
+        for (const Eigen::VectorXd& v: basis)
+            q -= v.dot(q) * v;
         const double norm = q.norm();
         if (norm <= orth_tol) return false;
         basis.push_back(q / norm);
@@ -182,7 +181,8 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
 
         Eigen::VectorXd residual =
             A_mode - result.eigenvalue * result.eigenvector;
-        for (const Eigen::VectorXd& v: basis) residual -= v.dot(residual) * v;
+        for (const Eigen::VectorXd& v: basis)
+            residual -= v.dot(residual) * v;
         result.residual_norm = residual.norm();
         result.basis_size = k_dim;
         current_residual = residual;
@@ -205,9 +205,9 @@ RayleighRitzResult lowestEigenpairRayleighRitz(const Eigen::Index dimension,
             options.eigenvector_angle_tolerance > 0.0) {
             const double ritz_gap = es.eigenvalues()(1) - result.eigenvalue;
             if (std::isfinite(ritz_gap) && ritz_gap > 0.0)
-                residual_tol = std::max(
-                    residual_tol, options.eigenvector_angle_tolerance *
-                                      ritz_gap);
+                residual_tol =
+                    std::max(residual_tol,
+                             options.eigenvector_angle_tolerance * ritz_gap);
         }
 
         result.converged = result.residual_norm <= residual_tol;

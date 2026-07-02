@@ -29,6 +29,7 @@
 #endif
 #ifdef RGPOT_HAS_METATOMIC
 #include <ATen/Parallel.h>
+
 #include "rgpot/MetatomicPot/MetatomicPot.hpp"
 #endif
 
@@ -74,8 +75,7 @@ bool shouldReportProcessStatus()
 }
 
 #ifndef USE_CAPNP
-[[maybe_unused]]
-bool hasBinaryConfigExtension(const char* path)
+[[maybe_unused]] bool hasBinaryConfigExtension(const char* path)
 {
     if (path == nullptr) return false;
     const std::string config_path(path);
@@ -87,8 +87,7 @@ bool hasBinaryConfigExtension(const char* path)
 }
 #endif
 
-[[maybe_unused]]
-const char* nullableCStr(const std::string& value) noexcept
+[[maybe_unused]] const char* nullableCStr(const std::string& value) noexcept
 {
     return value.empty() ? nullptr : value.c_str();
 }
@@ -105,14 +104,12 @@ int parseCliInt(std::string_view value)
 
 bool cliFalse(std::string_view value) noexcept
 {
-    return value == "false" || value == "0" || value == "no" ||
-           value == "off";
+    return value == "false" || value == "0" || value == "no" || value == "off";
 }
 
 bool cliTrue(std::string_view value) noexcept
 {
-    return value == "true" || value == "1" || value == "yes" ||
-           value == "on";
+    return value == "true" || value == "1" || value == "yes" || value == "on";
 }
 
 }  // namespace
@@ -284,13 +281,13 @@ void setUpProblemFromCon(const char* con_file, const char* config_file,
         // direction.dat: N_atoms lines of "dx dy dz"
         std::ifstream ofs(orient_file);
         if (!ofs) {
-            std::cerr << "Error: could not open orient file: "
-                      << orient_file << "\n";
+            std::cerr << "Error: could not open orient file: " << orient_file
+                      << "\n";
             exit(EXIT_FAILURE);
         }
         for (int i = 0; i < n_atoms; ++i)
-            ofs >> orient(0, 3 * i) >> orient(0, 3 * i + 1)
-                >> orient(0, 3 * i + 2);
+            ofs >> orient(0, 3 * i) >> orient(0, 3 * i + 1) >>
+                orient(0, 3 * i + 2);
     } else {
         std::mt19937 rng(42);
         std::normal_distribution<double> normal(0.0, 1.0);
@@ -320,24 +317,27 @@ struct CliArgs {
     std::string config_file;  // --config params.bin
     std::string orient_file;  // --orient direction.dat
     std::string model_path;   // --model path/to/model.pt
-    std::string potential = "xtb";     // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
-    std::string device = "cpu";        // --device cpu|cuda  (metatomic backend)
+    std::string potential =
+        "xtb";                   // --potential xtb|gfn2|gfnff|lj|cuh2|metatomic
+    std::string device = "cpu";  // --device cpu|cuda  (metatomic backend)
     std::string curvature_mode;  // --curvature-mode exact|finite_difference
-    double actdist_fro = 30.3;          // --actdist-fro <A>: frozen-atom activation radius
-    bool evict_frozen = false;          // --evict-frozen: non-monotonic radius window
-    int nn_frozen = 0;                  // --nn-frozen <N>: fixed-N nearest frozen set
-    bool nn_auto = true;                // --radius-only disables radius-seeded NN default
-    std::string uncertainty_mode;   // --uncertainty-mode map|bma|laplace|eb|svgd
+    double actdist_fro =
+        30.3;  // --actdist-fro <A>: frozen-atom activation radius
+    bool evict_frozen = false;  // --evict-frozen: non-monotonic radius window
+    int nn_frozen = 0;          // --nn-frozen <N>: fixed-N nearest frozen set
+    bool nn_auto = true;  // --radius-only disables radius-seeded NN default
+    std::string uncertainty_mode;  // --uncertainty-mode map|bma|laplace|eb|svgd
     std::string hyperparameter_mode;  // --hyperparameter-mode scg|inla
-    std::string hyperparameter_objective;  // --hyperparameter-objective nlml|loo
-    bool use_hssvd = true;              // --gp-hssvd: stable-basis GP solver
+    std::string
+        hyperparameter_objective;  // --hyperparameter-objective nlml|loo
+    bool use_hssvd = true;         // --gp-hssvd: stable-basis GP solver
     bool use_hssvd_objective_contractions =
         true;  // --gp-hssvd-objective-contractions
     // Spectrum-rank truncation: the fixture kernel carries 99.9
     // percent of its energy in rank 40 of 215, so chopping the
     // dual basis at 1e-6 keeps trajectories bit-identical while
     // cutting the per-fit eigendecomposition (~10 percent wall).
-    double hssvd_dual_chop_tol = 1e-6;   // --gp-hssvd-dual-chop-tol <tol>
+    double hssvd_dual_chop_tol = 1e-6;     // --gp-hssvd-dual-chop-tol <tol>
     int hssvd_dual_randomized_sketch = 0;  // --gp-hssvd-dual-randomized-sketch
     // Dual-route eigendecomposition by default: the stable-basis
     // factorization otherwise eigendecomposes the full N x N kernel
@@ -345,22 +345,22 @@ struct CliArgs {
     // Baker probes); the dual operates on the nobs x nobs kernel at
     // identical conditioning quality and is the production-record
     // configuration.
-    bool hssvd_dual_lapack_rrr = true; // --gp-hssvd-dual-lapack-rrr
-    int hssvd_local_active_set_size = 0; // --gp-hssvd-local-active-set-size
+    bool hssvd_dual_lapack_rrr = true;    // --gp-hssvd-dual-lapack-rrr
+    int hssvd_local_active_set_size = 0;  // --gp-hssvd-local-active-set-size
     int hssvd_local_posterior_active_set_size =
-        0; // --gp-hssvd-local-posterior-active-set-size
-    bool disable_output_norm = false;   // --gp-no-output-norm
-    bool use_zbl_prior_mean = false;    // --gp-zbl-prior-mean
-    double variance_accept_tau = 0.0;      // --variance-accept-tau <threshold>
+        0;  // --gp-hssvd-local-posterior-active-set-size
+    bool disable_output_norm = false;  // --gp-no-output-norm
+    bool use_zbl_prior_mean = false;   // --gp-zbl-prior-mean
+    double variance_accept_tau = 0.0;  // --variance-accept-tau <threshold>
     // Sentinel < 0 means "use the auto default policy" (which is
     // mode-dependent: 1e-4 for SVGD/LAPLACE/EB, 0 for MAP/BMA).
     // 0 explicitly disables the relative gate even on calibrated modes.
-    double variance_accept_tau_relative = -1.0;  // --variance-accept-tau-relative
-    double theta_shift_skip_tol = 0.0;  // --theta-shift-skip-tol
-    bool theta_shift_skip_auto = false; // --theta-shift-skip-auto
-    int report_level = 2;               // --report-level <N>
-    double dimer_imspe_soft_threshold =
-        0.0;  // --dimer-imspe-soft-threshold
+    double variance_accept_tau_relative =
+        -1.0;                                 // --variance-accept-tau-relative
+    double theta_shift_skip_tol = 0.0;        // --theta-shift-skip-tol
+    bool theta_shift_skip_auto = false;       // --theta-shift-skip-auto
+    int report_level = 2;                     // --report-level <N>
+    double dimer_imspe_soft_threshold = 0.0;  // --dimer-imspe-soft-threshold
     int dimer_imspe_history_size =
         -1;  // --dimer-imspe-history-size; <0 keeps the dimer default
     bool dimer_pre_oracle_emd_near_skip =
@@ -391,7 +391,8 @@ struct CliArgs {
     // note INLA_Delta_Design_2026_05.org). SymPy proof of the
     // delta-method LOTV identity:
     // python/tests/test_sympy_inla_delta.py.
-    bool use_psis_deterministic = true;  // --use-psis-deterministic {true|false}
+    bool use_psis_deterministic =
+        true;  // --use-psis-deterministic {true|false}
 
     // Analytical INLA-Delta variance estimator (Rue 2009 sec 3.2;
     // GPstuff INLA mode 0 'gaussian'). When true (and
@@ -414,11 +415,11 @@ struct CliArgs {
     // ON TOP of EMD pruning + LAPLACE_SLICE INLA-Delta -- see vault
     // note RFF_LayeredPredict_2026_05.org. Default 0 (RFF off,
     // bit-identical to main).
-    int rff_features = 0;  // --rff-features <D_rff>
-    bool profile_dimer_times = false;  // --profile-dimer-times [true|false]
+    int rff_features = 0;               // --rff-features <D_rff>
+    bool profile_dimer_times = false;   // --profile-dimer-times [true|false]
     bool profile_energy_split = false;  // --profile-energy-split [true|false]
     bool profile_gradient_split =
-        false;  // --profile-gradient-split [true|false]
+        false;                        // --profile-gradient-split [true|false]
     int eval_image1_each_phase = -1;  // --eval-image1-each-phase {true|false}
     std::string convergence_force_norm;  // --convergence-force-norm <norm>
 };
@@ -426,95 +427,120 @@ struct CliArgs {
 CliArgs parseCli(int argc, char** argv)
 {
     CliArgs args;
-    const char *progname = (argc ? argv[0] : "gprd");
+    const char* progname = (argc ? argv[0] : "gprd");
 
     using namespace Argum;
     Parser parser;
 
-    parser.add(Option("--help")
-                   .help("show this help message and exit")
-                   .handler([&]() {
-                       auto helpText = parser.formatHelp(progname);
-                       std::cout << colorizer.heading("gprd - Help") << "\n\n";
-                       std::cout << helpText;
-                       std::exit(0);
-                   }));
+    parser.add(
+        Option("--help").help("show this help message and exit").handler([&]() {
+            auto helpText = parser.formatHelp(progname);
+            std::cout << colorizer.heading("gprd - Help") << "\n\n";
+            std::cout << helpText;
+            std::exit(0);
+        }));
 
-    parser.add(Option("--version")
-                   .help("print version information")
-                   .handler([&]() {
-                       std::cout << colorizer.heading("gprd") << " (gpr_optim)\n";
-                       std::exit(0);
-                   }));
+    parser.add(
+        Option("--version").help("print version information").handler([&]() {
+            std::cout << colorizer.heading("gprd") << " (gpr_optim)\n";
+            std::exit(0);
+        }));
 
-    parser.add(Option("--pos")
-                   .argName("FILE")
-                   .help("input positions file")
-                   .handler([&](std::string_view value) { args.pos_file = value; }));
+    parser.add(
+        Option("--pos")
+            .argName("FILE")
+            .help("input positions file")
+            .handler([&](std::string_view value) { args.pos_file = value; }));
     parser.add(Option("--config")
                    .argName("FILE")
                    .help("config/parameters file (.bin etc)")
-                   .handler([&](std::string_view value) { args.config_file = value; }));
+                   .handler([&](std::string_view value) {
+                       args.config_file = value;
+                   }));
     parser.add(Option("--orient")
                    .argName("FILE")
                    .help("orientation file")
-                   .handler([&](std::string_view value) { args.orient_file = value; }));
-    parser.add(Option("--model")
-                   .argName("PATH")
-                   .help("model path (for metatomic)")
-                   .handler([&](std::string_view value) { args.model_path = value; }));
+                   .handler([&](std::string_view value) {
+                       args.orient_file = value;
+                   }));
+    parser.add(
+        Option("--model")
+            .argName("PATH")
+            .help("model path (for metatomic)")
+            .handler([&](std::string_view value) { args.model_path = value; }));
 
-    parser.add(Option("--potential")
-                   .argName("NAME")
-                   .help("potential: xtb|gfn2|gfnff|lj|cuh2|metatomic")
-                   .handler([&](std::string_view value) { args.potential = value; }));
-    parser.add(Option("--device")
-                   .argName("DEV")
-                   .help("device cpu|cuda")
-                   .handler([&](std::string_view value) { args.device = value; }));
+    parser.add(
+        Option("--potential")
+            .argName("NAME")
+            .help("potential: xtb|gfn2|gfnff|lj|cuh2|metatomic")
+            .handler([&](std::string_view value) { args.potential = value; }));
+    parser.add(
+        Option("--device")
+            .argName("DEV")
+            .help("device cpu|cuda")
+            .handler([&](std::string_view value) { args.device = value; }));
     parser.add(Option("--curvature-mode")
                    .argName("MODE")
                    .help("curvature-mode exact|finite_difference")
-                   .handler([&](std::string_view value) { args.curvature_mode = value; }));
+                   .handler([&](std::string_view value) {
+                       args.curvature_mode = value;
+                   }));
     parser.add(Option("--actdist-fro")
                    .argName("A")
                    .help("frozen-atom activation radius")
-                   .handler([&](std::string_view value) { args.actdist_fro = parseCliDouble(value); }));
-    parser.add(Option("--evict-frozen")
-                   .help("evict-frozen")
-                   .handler([&]() { args.evict_frozen = true; }));
+                   .handler([&](std::string_view value) {
+                       args.actdist_fro = parseCliDouble(value);
+                   }));
+    parser.add(Option("--evict-frozen").help("evict-frozen").handler([&]() {
+        args.evict_frozen = true;
+    }));
     parser.add(Option("--nn-frozen")
                    .argName("N")
                    .help("nn-frozen count")
-                   .handler([&](std::string_view value) { args.nn_frozen = parseCliInt(value); }));
+                   .handler([&](std::string_view value) {
+                       args.nn_frozen = parseCliInt(value);
+                   }));
     parser.add(Option("--radius-only")
                    .help("radius-only (disables nn_auto)")
                    .handler([&]() { args.nn_auto = false; }));
     parser.add(Option("--uncertainty-mode")
                    .argName("MODE")
                    .help("uncertainty-mode map|bma|laplace|eb|svgd")
-                   .handler([&](std::string_view value) { args.uncertainty_mode = value; }));
+                   .handler([&](std::string_view value) {
+                       args.uncertainty_mode = value;
+                   }));
     parser.add(Option("--hyperparameter-mode")
                    .argName("MODE")
                    .help("hyperparameter-mode scg|inla")
-                   .handler([&](std::string_view value) { args.hyperparameter_mode = value; }));
+                   .handler([&](std::string_view value) {
+                       args.hyperparameter_mode = value;
+                   }));
     parser.add(Option("--hyperparameter-objective")
                    .argName("OBJ")
                    .help("hyperparameter-objective nlml|loo")
-                   .handler([&](std::string_view value) { args.hyperparameter_objective = value; }));
+                   .handler([&](std::string_view value) {
+                       args.hyperparameter_objective = value;
+                   }));
 
     parser.add(Option("--variance-accept-tau")
                    .argName("TAU")
                    .help("variance-accept-tau")
-                   .handler([&](std::string_view value) { args.variance_accept_tau = parseCliDouble(value); }));
+                   .handler([&](std::string_view value) {
+                       args.variance_accept_tau = parseCliDouble(value);
+                   }));
     parser.add(Option("--variance-accept-tau-relative")
                    .argName("TAU")
                    .help("variance-accept-tau-relative")
-                   .handler([&](std::string_view value) { args.variance_accept_tau_relative = parseCliDouble(value); }));
+                   .handler([&](std::string_view value) {
+                       args.variance_accept_tau_relative =
+                           parseCliDouble(value);
+                   }));
     parser.add(Option("--theta-shift-skip-tol")
                    .argName("TOL")
                    .help("theta-shift-skip-tol")
-                   .handler([&](std::string_view value) { args.theta_shift_skip_tol = parseCliDouble(value); }));
+                   .handler([&](std::string_view value) {
+                       args.theta_shift_skip_tol = parseCliDouble(value);
+                   }));
     parser.add(Option("--theta-shift-skip-auto")
                    .argName("[BOOL]")
                    .help("theta-shift-skip-auto [true|false] (bare=true)")
@@ -522,32 +548,41 @@ CliArgs parseCli(int argc, char** argv)
                        args.theta_shift_skip_auto = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.theta_shift_skip_auto = false;
+                           if (s == "false" || s == "0")
+                               args.theta_shift_skip_auto = false;
                        }
                    }));
     parser.add(Option("--report-level")
                    .argName("N")
                    .help("report-level")
-                   .handler([&](std::string_view value) { args.report_level = std::max(0, parseCliInt(value)); }));
+                   .handler([&](std::string_view value) {
+                       args.report_level = std::max(0, parseCliInt(value));
+                   }));
 
     parser.add(Option("--dimer-imspe-soft-threshold")
                    .argName("TH")
                    .help("dimer-imspe-soft-threshold")
-                   .handler([&](std::string_view value) { args.dimer_imspe_soft_threshold = parseCliDouble(value); }));
+                   .handler([&](std::string_view value) {
+                       args.dimer_imspe_soft_threshold = parseCliDouble(value);
+                   }));
     parser.add(Option("--dimer-imspe-history-size")
                    .argName("SZ")
                    .help("dimer-imspe-history-size")
-                   .handler([&](std::string_view value) { args.dimer_imspe_history_size = parseCliInt(value); }));
-    parser.add(Option("--dimer-pre-oracle-emd-near-skip")
-                   .argName("[BOOL]")
-                   .help("dimer-pre-oracle-emd-near-skip [true|false] (bare=true)")
-                   .handler([&](std::optional<std::string_view> v) {
-                       args.dimer_pre_oracle_emd_near_skip = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0") args.dimer_pre_oracle_emd_near_skip = false;
-                       }
+                   .handler([&](std::string_view value) {
+                       args.dimer_imspe_history_size = parseCliInt(value);
                    }));
+    parser.add(
+        Option("--dimer-pre-oracle-emd-near-skip")
+            .argName("[BOOL]")
+            .help("dimer-pre-oracle-emd-near-skip [true|false] (bare=true)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.dimer_pre_oracle_emd_near_skip = true;
+                if (v.has_value()) {
+                    auto s = *v;
+                    if (s == "false" || s == "0")
+                        args.dimer_pre_oracle_emd_near_skip = false;
+                }
+            }));
     parser.add(Option("--dimer-hssvd-analytic-curvature")
                    .argName("[BOOL]")
                    .help("dimer-hssvd-analytic-curvature [true|false] (bare=1)")
@@ -555,7 +590,8 @@ CliArgs parseCli(int argc, char** argv)
                        args.dimer_hssvd_analytic_curvature = 1;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.dimer_hssvd_analytic_curvature = 0;
+                           if (s == "false" || s == "0")
+                               args.dimer_hssvd_analytic_curvature = 0;
                        }
                    }));
 
@@ -572,34 +608,41 @@ CliArgs parseCli(int argc, char** argv)
                        args.convergence_force_norm = value;
                    }));
 
-    parser.add(Option("--gp-hssvd")
-                   .argName("[BOOL]")
-                   .help("gp-hssvd (stable-basis GP solver); bare or [true|false]")
-                   .handler([&](std::optional<std::string_view> v) {
-                       args.use_hssvd = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0") args.use_hssvd = false;
-                       }
-                   }));
-    parser.add(Option("--gp-hssvd-objective-contractions")
-                   .argName("[BOOL]")
-                   .help("gp-hssvd-objective-contractions [true|false] (bare=true)")
-                   .handler([&](std::optional<std::string_view> v) {
-                       args.use_hssvd_objective_contractions = true;
-                       if (v.has_value()) {
-                           auto s = *v;
-                           if (s == "false" || s == "0") args.use_hssvd_objective_contractions = false;
-                       }
-                   }));
+    parser.add(
+        Option("--gp-hssvd")
+            .argName("[BOOL]")
+            .help("gp-hssvd (stable-basis GP solver); bare or [true|false]")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_hssvd = true;
+                if (v.has_value()) {
+                    auto s = *v;
+                    if (s == "false" || s == "0") args.use_hssvd = false;
+                }
+            }));
+    parser.add(
+        Option("--gp-hssvd-objective-contractions")
+            .argName("[BOOL]")
+            .help("gp-hssvd-objective-contractions [true|false] (bare=true)")
+            .handler([&](std::optional<std::string_view> v) {
+                args.use_hssvd_objective_contractions = true;
+                if (v.has_value()) {
+                    auto s = *v;
+                    if (s == "false" || s == "0")
+                        args.use_hssvd_objective_contractions = false;
+                }
+            }));
     parser.add(Option("--gp-hssvd-dual-chop-tol")
                    .argName("TOL")
                    .help("gp-hssvd-dual-chop-tol")
-                   .handler([&](std::string_view value) { args.hssvd_dual_chop_tol = parseCliDouble(value); }));
+                   .handler([&](std::string_view value) {
+                       args.hssvd_dual_chop_tol = parseCliDouble(value);
+                   }));
     parser.add(Option("--gp-hssvd-dual-randomized-sketch")
                    .argName("N")
                    .help("gp-hssvd-dual-randomized-sketch")
-                   .handler([&](std::string_view value) { args.hssvd_dual_randomized_sketch = parseCliInt(value); }));
+                   .handler([&](std::string_view value) {
+                       args.hssvd_dual_randomized_sketch = parseCliInt(value);
+                   }));
     parser.add(Option("--gp-hssvd-dual-lapack-rrr")
                    .argName("[BOOL]")
                    .help("gp-hssvd-dual-lapack-rrr [true|false] (bare=true)")
@@ -607,17 +650,23 @@ CliArgs parseCli(int argc, char** argv)
                        args.hssvd_dual_lapack_rrr = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.hssvd_dual_lapack_rrr = false;
+                           if (s == "false" || s == "0")
+                               args.hssvd_dual_lapack_rrr = false;
                        }
                    }));
     parser.add(Option("--gp-hssvd-local-active-set-size")
                    .argName("N")
                    .help("gp-hssvd-local-active-set-size")
-                   .handler([&](std::string_view value) { args.hssvd_local_active_set_size = parseCliInt(value); }));
+                   .handler([&](std::string_view value) {
+                       args.hssvd_local_active_set_size = parseCliInt(value);
+                   }));
     parser.add(Option("--gp-hssvd-local-posterior-active-set-size")
                    .argName("N")
                    .help("gp-hssvd-local-posterior-active-set-size")
-                   .handler([&](std::string_view value) { args.hssvd_local_posterior_active_set_size = parseCliInt(value); }));
+                   .handler([&](std::string_view value) {
+                       args.hssvd_local_posterior_active_set_size =
+                           parseCliInt(value);
+                   }));
     parser.add(Option("--gp-no-output-norm")
                    .argName("[BOOL]")
                    .help("gp-no-output-norm [true|false] (bare=true)")
@@ -625,7 +674,8 @@ CliArgs parseCli(int argc, char** argv)
                        args.disable_output_norm = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.disable_output_norm = false;
+                           if (s == "false" || s == "0")
+                               args.disable_output_norm = false;
                        }
                    }));
     parser.add(Option("--gp-zbl-prior-mean")
@@ -635,7 +685,8 @@ CliArgs parseCli(int argc, char** argv)
                        args.use_zbl_prior_mean = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.use_zbl_prior_mean = false;
+                           if (s == "false" || s == "0")
+                               args.use_zbl_prior_mean = false;
                        }
                    }));
 
@@ -661,7 +712,9 @@ CliArgs parseCli(int argc, char** argv)
     parser.add(Option("--rff-features")
                    .argName("D")
                    .help("rff-features <D_rff>")
-                   .handler([&](std::string_view value) { args.rff_features = parseCliInt(value); }));
+                   .handler([&](std::string_view value) {
+                       args.rff_features = parseCliInt(value);
+                   }));
 
     parser.add(Option("--profile-dimer-times")
                    .argName("[BOOL]")
@@ -670,7 +723,8 @@ CliArgs parseCli(int argc, char** argv)
                        args.profile_dimer_times = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.profile_dimer_times = false;
+                           if (s == "false" || s == "0")
+                               args.profile_dimer_times = false;
                        }
                    }));
     parser.add(Option("--profile-energy-split")
@@ -680,7 +734,8 @@ CliArgs parseCli(int argc, char** argv)
                        args.profile_energy_split = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.profile_energy_split = false;
+                           if (s == "false" || s == "0")
+                               args.profile_energy_split = false;
                        }
                    }));
     parser.add(Option("--profile-gradient-split")
@@ -690,13 +745,14 @@ CliArgs parseCli(int argc, char** argv)
                        args.profile_gradient_split = true;
                        if (v.has_value()) {
                            auto s = *v;
-                           if (s == "false" || s == "0") args.profile_gradient_split = false;
+                           if (s == "false" || s == "0")
+                               args.profile_gradient_split = false;
                        }
                    }));
 
     try {
         parser.parse(argc, argv);
-    } catch (const ParsingException &ex) {
+    } catch (const ParsingException& ex) {
         std::cerr << colorizer.error(ex.message()) << '\n';
         std::cerr << colorizer.warning(parser.formatUsage(progname)) << '\n';
         std::exit(1);
@@ -710,8 +766,7 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
     if (cli.hyperparameter_mode.empty() || !dimer.getGPRModel()) return;
 
     if (cli.hyperparameter_mode == "map_lbfgs" ||
-        cli.hyperparameter_mode == "lbfgs" ||
-        cli.hyperparameter_mode == "bb") {
+        cli.hyperparameter_mode == "lbfgs" || cli.hyperparameter_mode == "bb") {
         dimer.getGPRModel()->setHyperparameterOptimizationMode(
             gpr::HyperparameterOptimizationMode::MAP_LBFGS);
     } else if (cli.hyperparameter_mode == "scg") {
@@ -726,8 +781,7 @@ void applyHyperparameterMode(const CliArgs& cli, atmd::AtomicDimer& dimer)
 gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
     const std::string& objective)
 {
-    if (objective == "loo" || objective == "loocv" ||
-        objective == "loo_cv") {
+    if (objective == "loo" || objective == "loocv" || objective == "loo_cv") {
         return gpr::HyperparameterObjectiveMode::LOO;
     }
     return gpr::HyperparameterObjectiveMode::NLML;
@@ -735,8 +789,7 @@ gpr::HyperparameterObjectiveMode parseHyperparameterObjectiveMode(
 
 int parseConvergenceForceNorm(const std::string& norm)
 {
-    if (norm.empty() || norm == "l2" || norm == "l2_norm" ||
-        norm == "l2Norm")
+    if (norm.empty() || norm == "l2" || norm == "l2_norm" || norm == "l2Norm")
         return static_cast<int>(ConvergenceNormType::L2_NORM);
     if (norm == "linf" || norm == "linf_norm" || norm == "linfNorm")
         return static_cast<int>(ConvergenceNormType::LINF_NORM);
@@ -787,8 +840,8 @@ void applyGpCliOptions(const CliArgs& cli, atmd::AtomicDimer& dimer)
         gp->setHyperparameterObjectiveMode(hyperparameter_objective);
     }
     if (cli.use_hssvd || objective_requires_hssvd) gp->setHssvdBackend(true);
-    gp->setHssvdObjectiveContractions(
-        cli.use_hssvd_objective_contractions || objective_requires_hssvd);
+    gp->setHssvdObjectiveContractions(cli.use_hssvd_objective_contractions ||
+                                      objective_requires_hssvd);
     if (cli.hssvd_dual_chop_tol > 0.0)
         gp->setHssvdDualChopTolerance(cli.hssvd_dual_chop_tol);
     if (cli.hssvd_dual_randomized_sketch > 0)
@@ -927,13 +980,14 @@ int main(int argc, char** argv)
 #ifndef USE_CAPNP
         if (hasBinaryConfigExtension(nullableCStr(cli.config_file))) {
             std::cerr << "Error: --config " << cli.config_file
-                      << " is a binary Cap'n Proto config and requires building with -Duse_capnp=true\n";
+                      << " is a binary Cap'n Proto config and requires "
+                         "building with -Duse_capnp=true\n";
             return 1;
         }
 #endif
-        setUpProblemFromCon(
-            cli.pos_file.c_str(), nullableCStr(cli.config_file),
-            nullableCStr(cli.orient_file), atomic_dimer, parameters);
+        setUpProblemFromCon(cli.pos_file.c_str(), nullableCStr(cli.config_file),
+                            nullableCStr(cli.orient_file), atomic_dimer,
+                            parameters);
         applyGpCliOptions(cli, atomic_dimer);
         applyDimerCliOptions(cli, atomic_dimer);
 
@@ -960,7 +1014,8 @@ int main(int argc, char** argv)
 #ifdef RGPOT_HAS_METATOMIC
         } else if (cli.potential == "metatomic") {
             if (cli.model_path.empty()) {
-                std::cerr << "Error: --model required for metatomic potential\n";
+                std::cerr
+                    << "Error: --model required for metatomic potential\n";
                 return 1;
             }
             configureMetatomicTorchThreads();

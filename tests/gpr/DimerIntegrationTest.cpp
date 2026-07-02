@@ -27,7 +27,8 @@ protected:
         dimer.setHdf5TracePath("gpr_optim_dimer_integration_test_out.h5");
     }
 
-    gpr::InputParameters makeParams() {
+    gpr::InputParameters makeParams()
+    {
         gpr::InputParameters p;
 
         // Dimer geometry
@@ -130,7 +131,8 @@ protected:
         return p;
     }
 
-    gpr::AtomsConfiguration makeConfig() {
+    gpr::AtomsConfiguration makeConfig()
+    {
         gpr::AtomsConfiguration cfg;
         gpr::Index_t n_atoms = 2;
 
@@ -180,9 +182,8 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
 
     // Simple harmonic potential (avoids Morse assert on overlapping atoms)
     pot::PotentialWrapper harmonic_pot(
-        []([[maybe_unused]] long N, const double* R,
-           const int* /*atomicNrs*/, double* F, double* U,
-           double* /*variance*/, const double* /*box*/) {
+        []([[maybe_unused]] long N, const double* R, const int* /*atomicNrs*/,
+           double* F, double* U, double* /*variance*/, const double* /*box*/) {
             // Harmonic spring between atoms: E = 0.5*k*(r-r0)^2
             const double k = 1.0, r0 = 2.9;
             double dx = R[3] - R[0], dy = R[4] - R[1], dz = R[5] - R[2];
@@ -191,8 +192,12 @@ TEST_F(DimerIntegrationTest, ExecuteRunsWithoutCrash)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     // Initial middle point (displaced from equilibrium to give the dimer work)
@@ -247,8 +252,12 @@ TEST_F(DimerIntegrationTest, ForceCalls_GreaterThan_GPRCalls)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -297,8 +306,12 @@ TEST_F(DimerIntegrationTest, ExitStatusReportsNonConvergedDimerAsFailure)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -377,8 +390,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_Disabled_NoSkips)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -424,8 +441,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_LargeEnergyTauNeedsForceCertificate)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -486,7 +507,8 @@ TEST_F(DimerIntegrationTest, ImspeAdmissionCountersDefaultToZero)
     EXPECT_EQ(dimer.getImspeAdmittedNearDuplicateObservations(), 0);
 }
 
-TEST_F(DimerIntegrationTest, VarianceGate_RelativeEnergyTauNeedsForceCertificate)
+TEST_F(DimerIntegrationTest,
+       VarianceGate_RelativeEnergyTauNeedsForceCertificate)
 {
     // The relative energy threshold uses magnSigma2 for scale, but the
     // same predictive force certificate controls whether the GP mean
@@ -504,8 +526,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_RelativeEnergyTauNeedsForceCertificate
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -556,8 +582,12 @@ TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
             double dr = r - r0;
             if (U) *U = 0.5 * k * dr * dr;
             double f_mag = -k * dr / r;
-            F[0] = f_mag * dx; F[1] = f_mag * dy; F[2] = f_mag * dz;
-            F[3] = -F[0]; F[4] = -F[1]; F[5] = -F[2];
+            F[0] = f_mag * dx;
+            F[1] = f_mag * dy;
+            F[2] = f_mag * dz;
+            F[3] = -F[0];
+            F[4] = -F[1];
+            F[5] = -F[2];
         });
 
     gpr::Observation init_mid;
@@ -577,8 +607,8 @@ TEST_F(DimerIntegrationTest, VarianceGate_AbsoluteOverridesRelative)
     atmd::AtomicDimer dimer;
     isolateTrace(dimer);
     dimer.initialize(params, init_obs, init_mid, orient, atoms_config);
-    dimer.setVarianceAcceptTau(1e-30);          // absolute, near-zero
-    dimer.setVarianceAcceptTauRelative(1.0);    // relative, would skip all
+    dimer.setVarianceAcceptTau(1e-30);        // absolute, near-zero
+    dimer.setVarianceAcceptTauRelative(1.0);  // relative, would skip all
     dimer.execute(harmonic_pot);
 
     EXPECT_EQ(dimer.getVarianceSkippedAccurateCalls(), 0)

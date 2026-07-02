@@ -40,8 +40,7 @@ TEST_F(DistributionFunctionsTest, erfinv_negative)
 {
     double pos = df.erfinv(0.3);
     double neg = df.erfinv(-0.3);
-    EXPECT_NEAR(pos, -neg, threshold)
-        << "erfinv should be an odd function.";
+    EXPECT_NEAR(pos, -neg, threshold) << "erfinv should be an odd function.";
 }
 
 TEST_F(DistributionFunctionsTest, erfinv_near_one)

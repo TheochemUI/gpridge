@@ -40,15 +40,15 @@ const char* gpr_last_error(void);
 
 /** Error codes returned by all int-returning functions. */
 enum {
-    GPR_SUCCESS          =   0,
-    GPR_ERR_NULL_HANDLE  =  -1,
-    GPR_ERR_INVALID_ARG  =  -2,
-    GPR_ERR_NOT_TRAINED  =  -3,
-    GPR_ERR_ALLOC        =  -4,
-    GPR_ERR_CHOLESKY     =  -5,
-    GPR_ERR_OPTIMIZER    =  -6,
+    GPR_SUCCESS = 0,
+    GPR_ERR_NULL_HANDLE = -1,
+    GPR_ERR_INVALID_ARG = -2,
+    GPR_ERR_NOT_TRAINED = -3,
+    GPR_ERR_ALLOC = -4,
+    GPR_ERR_CHOLESKY = -5,
+    GPR_ERR_OPTIMIZER = -6,
     GPR_ERR_NOT_CONVERGED = -7,
-    GPR_ERR_INTERNAL     = -99
+    GPR_ERR_INTERNAL = -99
 };
 
 /* ======================================================================
@@ -57,50 +57,50 @@ enum {
 
 /** Hyperparameter optimization algorithm. */
 typedef enum {
-    GPR_OPT_SCG        = 0,  /**< Scaled conjugate gradient (default) */
-    GPR_OPT_FACTORIZED = 2   /**< Eigendecomposition + noise grid search */
+    GPR_OPT_SCG = 0,       /**< Scaled conjugate gradient (default) */
+    GPR_OPT_FACTORIZED = 2 /**< Eigendecomposition + noise grid search */
 } gpr_optim_alg_t;
 
 /** NEB evaluation mode. */
 typedef enum {
-    GPR_NEB_STANDARD = 0,  /**< All images, no GP acceleration */
-    GPR_NEB_AIE      = 1,  /**< Legacy AIE (oracle every image, every iter) */
-    GPR_NEB_OIE      = 2,  /**< One Image Evaluated per outer iteration */
-    GPR_NEB_GP_AIE   = 3,  /**< Compatibility spelling for GP-OIE */
-    GPR_NEB_GP_OIE   = 4   /**< GP-relaxed one-image evaluation */
+    GPR_NEB_STANDARD = 0, /**< All images, no GP acceleration */
+    GPR_NEB_AIE = 1,      /**< Legacy AIE (oracle every image, every iter) */
+    GPR_NEB_OIE = 2,      /**< One Image Evaluated per outer iteration */
+    GPR_NEB_GP_AIE = 3,   /**< Compatibility spelling for GP-OIE */
+    GPR_NEB_GP_OIE = 4    /**< GP-relaxed one-image evaluation */
 } gpr_neb_mode_t;
 
 /** OIE acquisition strategy for image selection. */
 typedef enum {
-    GPR_ACQ_MAX_VARIANCE      = 0,
-    GPR_ACQ_MAX_FORCE         = 1,
-    GPR_ACQ_UCB               = 2,
-    GPR_ACQ_THOMPSON          = 3,
-    GPR_ACQ_IMSPE             = 4, /* --acquisition imspe (C++ default) */
-    GPR_ACQ_EI                = 5, /* --acquisition ei */
-    GPR_ACQ_PRIORITY_CASCADE  = 6, /* --acquisition priorityCascade */
-    GPR_ACQ_TPE               = 7, /* --acquisition tpe */
-    GPR_ACQ_PSBAX             = 8  /* --acquisition psbax */
+    GPR_ACQ_MAX_VARIANCE = 0,
+    GPR_ACQ_MAX_FORCE = 1,
+    GPR_ACQ_UCB = 2,
+    GPR_ACQ_THOMPSON = 3,
+    GPR_ACQ_IMSPE = 4,            /* --acquisition imspe (C++ default) */
+    GPR_ACQ_EI = 5,               /* --acquisition ei */
+    GPR_ACQ_PRIORITY_CASCADE = 6, /* --acquisition priorityCascade */
+    GPR_ACQ_TPE = 7,              /* --acquisition tpe */
+    GPR_ACQ_PSBAX = 8             /* --acquisition psbax */
 } gpr_acquisition_t;
 
 /** Convergence force norm type. */
 typedef enum {
-    GPR_NORM_L2       = 0,  /**< L2 norm of force vector */
-    GPR_NORM_LINF     = 1,  /**< Max absolute force component */
-    GPR_NORM_MAX_ATOM = 2   /**< Max per-atom force magnitude */
+    GPR_NORM_L2 = 0,      /**< L2 norm of force vector */
+    GPR_NORM_LINF = 1,    /**< Max absolute force component */
+    GPR_NORM_MAX_ATOM = 2 /**< Max per-atom force magnitude */
 } gpr_conv_norm_t;
 
 /** Atomic trust distance metric. Values mirror DistanceMetricType. */
 typedef enum {
     GPR_DIST_MAX_1D_LOG = 0,
-    GPR_DIST_RMSD       = 1,
-    GPR_DIST_EMD        = 2
+    GPR_DIST_RMSD = 1,
+    GPR_DIST_EMD = 2
 } gpr_distance_metric_t;
 
 /** Model type tag. */
 typedef enum {
-    GPR_MODEL_GP = 0,  /**< Gaussian Process */
-    GPR_MODEL_TP = 1   /**< Student-t Process */
+    GPR_MODEL_GP = 0, /**< Gaussian Process */
+    GPR_MODEL_TP = 1  /**< Student-t Process */
 } gpr_model_type_t;
 
 /* ======================================================================
@@ -113,7 +113,7 @@ typedef enum {
  */
 typedef struct gpr_model_s* gpr_model_t;
 typedef struct gpr_atoms_s* gpr_atoms_t;
-typedef struct gpr_neb_s*   gpr_neb_t;
+typedef struct gpr_neb_s* gpr_neb_t;
 
 /* ======================================================================
  * Section 3: Callback Types
@@ -132,9 +132,9 @@ typedef struct gpr_neb_s*   gpr_neb_t;
  * @param user_data  Opaque pointer passed through from caller
  */
 typedef void (*gpr_force_fn)(long n_atoms, const double* R,
-                              const int* atomic_nrs, double* F,
-                              double* energy, double* variance,
-                              const double* box, void* user_data);
+                             const int* atomic_nrs, double* F, double* energy,
+                             double* variance, const double* box,
+                             void* user_data);
 
 /**
  * Simple oracle callback (used by NEB and minimizer).
@@ -146,8 +146,8 @@ typedef void (*gpr_force_fn)(long n_atoms, const double* R,
  * @param user_data  Opaque pointer passed through from caller
  */
 typedef void (*gpr_oracle_fn)(int n_coords, const double* positions,
-                               double* energy, double* gradient,
-                               void* user_data);
+                              double* energy, double* gradient,
+                              void* user_data);
 
 /* ======================================================================
  * Section 4: Configuration Structs
@@ -158,12 +158,15 @@ typedef void (*gpr_oracle_fn)(int n_coords, const double* positions,
  * Describes the atomic system for the GP kernel (pair types, frozen atoms).
  */
 typedef struct {
-    int n_atoms_total;       /**< Total atoms in the system */
-    const int* is_frozen;    /**< Per-atom: 0=moving, 1=frozen. NULL => all moving */
-    const int* atom_types;   /**< Per-atom type index (0,1,...). NULL => all type 0 */
-    const int* atomic_nrs;   /**< Per-atom atomic number. NULL => all 1 */
-    const double* positions; /**< Reference positions, 3*n_atoms_total. NULL OK */
-    double actdist_fro;      /**< Frozen atom activation distance. 0 => all active */
+    int n_atoms_total; /**< Total atoms in the system */
+    const int*
+        is_frozen; /**< Per-atom: 0=moving, 1=frozen. NULL => all moving */
+    const int*
+        atom_types; /**< Per-atom type index (0,1,...). NULL => all type 0 */
+    const int* atomic_nrs; /**< Per-atom atomic number. NULL => all 1 */
+    const double*
+        positions;      /**< Reference positions, 3*n_atoms_total. NULL OK */
+    double actdist_fro; /**< Frozen atom activation distance. 0 => all active */
 } gpr_atoms_config_t;
 
 /** Default atoms configuration (everything zeroed/NULL). */
@@ -192,10 +195,10 @@ typedef struct {
     int max_iter;              /**< Max optimizer iterations. Default: 400 */
     double tol_func;           /**< Function tolerance. Default: 1e-4 */
     double tol_sol;            /**< Solution tolerance. Default: 1e-4 */
-    int report_level;          /**< 0=silent, 1=summary, 2=verbose. Default: 0 */
-    double tp_hyperprior_a;    /**< TP inverse-gamma shape. Default: 1e-20 */
-    double tp_hyperprior_b;    /**< TP inverse-gamma scale. Default: 1e-20 */
-    int use_zbl_prior_mean;    /**< Residual ZBL GP prior mean. Default: 0 */
+    int report_level;       /**< 0=silent, 1=summary, 2=verbose. Default: 0 */
+    double tp_hyperprior_a; /**< TP inverse-gamma shape. Default: 1e-20 */
+    double tp_hyperprior_b; /**< TP inverse-gamma scale. Default: 1e-20 */
+    int use_zbl_prior_mean; /**< Residual ZBL GP prior mean. Default: 0 */
 } gpr_model_config_t;
 
 gpr_model_config_t gpr_model_config_defaults(void);
@@ -204,49 +207,57 @@ gpr_model_config_t gpr_model_config_defaults(void);
  * Dimer search configuration.
  */
 typedef struct {
-    double dimer_sep;          /**< Dimer half-length. Default: 0.01 */
-    double T_dimer;            /**< Force convergence threshold. Default: 0.01 */
+    double dimer_sep; /**< Dimer half-length. Default: 0.01 */
+    double T_dimer;   /**< Force convergence threshold. Default: 0.01 */
     gpr_conv_norm_t conv_norm; /**< Force norm type. Default: L2 */
 
     /* Rotation */
-    double T_anglerot_init;    /**< Initial rotation angle threshold. Default: 5.0 */
-    int num_iter_initrot;      /**< Max initial rotations (0=skip). Default: 0 */
-    double T_anglerot_gp;      /**< GP rotation angle threshold. Default: 0.2 */
-    int num_iter_rot_gp;       /**< Max rotations per translation. Default: 10 */
-    int initrot_nogp;          /**< 1: initial rotations without GP. Default: 0 */
+    double
+        T_anglerot_init;  /**< Initial rotation angle threshold. Default: 5.0 */
+    int num_iter_initrot; /**< Max initial rotations (0=skip). Default: 0 */
+    double T_anglerot_gp; /**< GP rotation angle threshold. Default: 0.2 */
+    int num_iter_rot_gp;  /**< Max rotations per translation. Default: 10 */
+    int initrot_nogp;     /**< 1: initial rotations without GP. Default: 0 */
 
     /* Translation */
-    double step_length;        /**< Translation step size. Default: 0.1 */
-    double max_step_length;    /**< Max translation step. Default: 0.2 */
-    double disp_max;           /**< Max displacement from nearest obs. Default: 0.5 */
-    double ratio_at_limit;     /**< Inter-atomic distance ratio limit. Default: 0.4 */
+    double step_length;     /**< Translation step size. Default: 0.1 */
+    double max_step_length; /**< Max translation step. Default: 0.2 */
+    double disp_max; /**< Max displacement from nearest obs. Default: 0.5 */
+    double
+        ratio_at_limit; /**< Inter-atomic distance ratio limit. Default: 0.4 */
 
     /* Iterations */
-    int num_bigiter;           /**< Max outer iterations. Default: 100 */
-    int num_iter;              /**< Max inner iterations per outer. Default: 500 */
-    int num_bigiter_initloc;   /**< Outer iters from initial location. Default: 1 */
-    int num_bigiter_initparam; /**< Outer iters with data-init params. Default: 2 */
+    int num_bigiter; /**< Max outer iterations. Default: 100 */
+    int num_iter;    /**< Max inner iterations per outer. Default: 500 */
+    int num_bigiter_initloc; /**< Outer iters from initial location. Default: 1
+                              */
+    int num_bigiter_initparam; /**< Outer iters with data-init params. Default:
+                                  2 */
     int islarge_num_iter;      /**< 1 if num_iter >> needed. Default: 1 */
-    int eval_image1;           /**< Evaluate image 1 after relaxation. Default: 0 */
-    int divisor_T_dimer_gp;    /**< Adaptive GP threshold divisor (0=off). Default: 0 */
+    int eval_image1; /**< Evaluate image 1 after relaxation. Default: 0 */
+    int divisor_T_dimer_gp; /**< Adaptive GP threshold divisor (0=off). Default:
+                               0 */
 
     /* Pruning */
-    int use_prune;             /**< Deprecated: the observation-pruning
-                                    policy was removed (it discarded the
-                                    newest oracle corrections on high-force
-                                    landscapes); the field is accepted and
-                                    ignored. */
-    int start_prune_at;        /**< Deprecated: accepted for file compat, ignored. Default: 10 */
-    int nprune_vals;           /**< Deprecated: accepted for file compat, ignored. Default: 3 */
-    double prune_threshold;    /**< Deprecated: accepted for file compat, ignored. Default: 0.5 */
+    int use_prune;          /**< Deprecated: the observation-pruning
+                                 policy was removed (it discarded the
+                                 newest oracle corrections on high-force
+                                 landscapes); the field is accepted and
+                                 ignored. */
+    int start_prune_at;     /**< Deprecated: accepted for file compat, ignored.
+                               Default: 10 */
+    int nprune_vals;        /**< Deprecated: accepted for file compat, ignored.
+                               Default: 3 */
+    double prune_threshold; /**< Deprecated: accepted for file compat, ignored.
+                               Default: 0.5 */
 
     /* Cell (3x3 row-major, zeros for non-periodic) */
     double cell[9];
 
     /* GP model settings (if 0/default, uses library defaults) */
-    double gp_sigma2;          /**< GP noise. Default: 1e-8 */
-    double gp_jitter;          /**< GP jitter. Default: 1e-5 */
-    int gp_max_iter;           /**< GP SCG iterations. Default: 400 */
+    double gp_sigma2; /**< GP noise. Default: 1e-8 */
+    double gp_jitter; /**< GP jitter. Default: 1e-5 */
+    int gp_max_iter;  /**< GP SCG iterations. Default: 400 */
 
     /* Uncertainty quantification mode for the dimer GP predict path.
      * Default: GPR_UQ_MAP (matches main, no LAPLACE overhead).
@@ -261,7 +272,7 @@ typedef struct {
      *                    posterior (Liu & Wang 2016). Particles adapt
      *                    to actual posterior shape; safe everywhere.
      */
-    int uncertainty_mode;      /**< Default: 0 (GPR_UQ_MAP) */
+    int uncertainty_mode; /**< Default: 0 (GPR_UQ_MAP) */
 
     /* Variance-gated acquisition: when posterior variance at the dimer
      * midpoint drops below this threshold (eV^2), skip the accurate
@@ -293,19 +304,23 @@ typedef struct {
      *   use_delta_method=1 replaces the per-call sampling loop with
      *     the analytical INLA-Delta variance (Rue 2009 sec 3.2; bench
      *     1.20-1.30x faster than MAP at np in {4, 8, 16}). */
-    int use_psis_laplace;        /**< Default: 0 (false) */
-    int use_psis_deterministic;  /**< Default: 1 (true; only fires when use_psis_laplace) */
-    int use_delta_method;        /**< Default: 0 (false) */
-    int use_zbl_prior_mean;      /**< Residual ZBL GP prior mean. Default: 0 */
+    int use_psis_laplace;       /**< Default: 0 (false) */
+    int use_psis_deterministic; /**< Default: 1 (true; only fires when
+                                   use_psis_laplace) */
+    int use_delta_method;       /**< Default: 0 (false) */
+    int use_zbl_prior_mean;     /**< Residual ZBL GP prior mean. Default: 0 */
 
-    int report_level;          /**< 0=silent, 1=summary. Default: 0 */
-    int es_use_adaptive_threshold; /**< 0=fixed EMD threshold, 1=adaptive. Default: 0 */
-    double es_threshold;       /**< Fixed EMD/RMSD trust threshold. Default: 1.2 */
-    double es_adaptive_A;      /**< Adaptive physical cap scale. Default: 1.3 */
-    double es_adaptive_floor;  /**< Adaptive physical cap floor. Default: 0.25 */
-    double es_t_min;           /**< Adaptive initial threshold. Default: 0.15 */
-    double es_delta_explore;   /**< Adaptive threshold growth span. Default: 0.35 */
-    int es_half_life;          /**< Adaptive threshold half-life in observations. Default: 50 */
+    int report_level;              /**< 0=silent, 1=summary. Default: 0 */
+    int es_use_adaptive_threshold; /**< 0=fixed EMD threshold, 1=adaptive.
+                                      Default: 0 */
+    double es_threshold;  /**< Fixed EMD/RMSD trust threshold. Default: 1.2 */
+    double es_adaptive_A; /**< Adaptive physical cap scale. Default: 1.3 */
+    double es_adaptive_floor; /**< Adaptive physical cap floor. Default: 0.25 */
+    double es_t_min;          /**< Adaptive initial threshold. Default: 0.15 */
+    double
+        es_delta_explore; /**< Adaptive threshold growth span. Default: 0.35 */
+    int es_half_life;     /**< Adaptive threshold half-life in observations.
+                             Default: 50 */
 } gpr_dimer_config_t;
 
 /**
@@ -365,16 +380,14 @@ typedef enum {
     GPR_UQ_LAPLACE = 2,
     GPR_UQ_EB = 3,
     GPR_UQ_SVGD = 4,
-    GPR_UQ_LAPLACE_SLICE = 5  /* PSIS-Laplace + INLA-Delta variance arm */
+    GPR_UQ_LAPLACE_SLICE = 5 /* PSIS-Laplace + INLA-Delta variance arm */
 } gpr_uncertainty_mode_t;
 
 /* Hyperparameter optimiser. Use with gpr_neb_config_t.hyperparameter_mode. */
-typedef enum {
-    GPR_HOPT_SCG = 0,
-    GPR_HOPT_INLA = 1
-} gpr_hyperparameter_mode_t;
+typedef enum { GPR_HOPT_SCG = 0, GPR_HOPT_INLA = 1 } gpr_hyperparameter_mode_t;
 
-/* Hyperparameter objective. Use with gpr_neb_config_t.hyperparameter_objective. */
+/* Hyperparameter objective. Use with gpr_neb_config_t.hyperparameter_objective.
+ */
 typedef enum {
     GPR_HOBJ_NLML = 0,
     GPR_HOBJ_LOO = 1
@@ -393,16 +406,16 @@ gpr_dimer_config_t gpr_dimer_config_defaults(void);
  * the non-GP OIE branch by default.
  */
 typedef struct {
-    gpr_neb_mode_t mode;           /**< Evaluation mode. Default: OIE */
-    double conv_tol;               /**< Max force convergence. Default: 0.05 */
-    int max_outer_iter;            /**< Default: 50 */
-    int max_inner_iter;            /**< Legacy AIE inner step count. Default: 100 */
-    double inner_step_size;        /**< Steepest descent step. Default: 0.01 */
-    double spring_constant;        /**< NEB spring constant. Default: 0.1 */
-    int climbing_image;            /**< 0=off, 1=on. Default: 1 */
-    double ci_activation_tol;      /**< CI activation threshold. Default: 0.5 */
-    int n_atoms;                   /**< For IDPP init. Default: 0 */
-    int use_idpp;                  /**< 0=off, 1=on. Default: 1 */
+    gpr_neb_mode_t mode;      /**< Evaluation mode. Default: OIE */
+    double conv_tol;          /**< Max force convergence. Default: 0.05 */
+    int max_outer_iter;       /**< Default: 50 */
+    int max_inner_iter;       /**< Legacy AIE inner step count. Default: 100 */
+    double inner_step_size;   /**< Steepest descent step. Default: 0.01 */
+    double spring_constant;   /**< NEB spring constant. Default: 0.1 */
+    int climbing_image;       /**< 0=off, 1=on. Default: 1 */
+    double ci_activation_tol; /**< CI activation threshold. Default: 0.5 */
+    int n_atoms;              /**< For IDPP init. Default: 0 */
+    int use_idpp;             /**< 0=off, 1=on. Default: 1 */
     gpr_acquisition_t acquisition; /**< OIE acquisition. Default: Thompson */
     double ucb_kappa;              /**< UCB exploration param. Default: 1.0 */
     int evals_per_iter;            /**< OIE images per outer iter. Default: 1 */
@@ -411,44 +424,52 @@ typedef struct {
     int verbose;                   /**< Default: 1 */
 
     /* ---- Layered-chain knobs (GP-OIE modes only) ---------------- */
-    gpr_uncertainty_mode_t uncertainty_mode;     /**< Default: GPR_UQ_MAP */
-    int use_psis_laplace;                        /**< 0=off, 1=on. Default: 0 */
-    int use_psis_deterministic;                  /**< Axial-grid sampler. Default: 1 */
-    int use_delta_method;                        /**< INLA-Delta variance. Default: 0 */
-    int use_zbl_prior_mean;                      /**< Residual ZBL GP prior mean. Default: 0 */
-    int rff_features;                            /**< 0=off, >0 enables RFF. Default: 0 */
+    gpr_uncertainty_mode_t uncertainty_mode; /**< Default: GPR_UQ_MAP */
+    int use_psis_laplace;                    /**< 0=off, 1=on. Default: 0 */
+    int use_psis_deterministic; /**< Axial-grid sampler. Default: 1 */
+    int use_delta_method;       /**< INLA-Delta variance. Default: 0 */
+    int use_zbl_prior_mean;     /**< Residual ZBL GP prior mean. Default: 0 */
+    int rff_features;           /**< 0=off, >0 enables RFF. Default: 0 */
     gpr_hyperparameter_mode_t hyperparameter_mode; /**< Default: GPR_HOPT_SCG */
-    gpr_hyperparameter_objective_t hyperparameter_objective; /**< Default: GPR_HOBJ_NLML */
-    int max_inner_iter_gp;                       /**< GP-only inner steps. Default: 50 */
-    double inner_conv_tol;                       /**< Inner GP-force tol. Default: 1e-3 */
+    gpr_hyperparameter_objective_t
+        hyperparameter_objective; /**< Default: GPR_HOBJ_NLML */
+    int max_inner_iter_gp;        /**< GP-only inner steps. Default: 50 */
+    double inner_conv_tol;        /**< Inner GP-force tol. Default: 1e-3 */
 
     /* GPRD/ChemGP-style atomic trust region for GP inner steps. */
-    gpr_distance_metric_t trust_metric;          /**< Default: GPR_DIST_EMD */
-    int use_adaptive_trust;                      /**< 0=fixed, 1=adaptive. C API default: 1 (backward compat); the native C++ and gprn CLI default is 0 (fixed-EMD certificate). */
-    double trust_radius;                         /**< Fixed radius. Default: 0.5 */
-    double trust_adaptive_A;                     /**< A/sqrt(N) cap. Default: 1.3 */
-    double trust_adaptive_floor;                 /**< Cap floor. Default: 0.25 */
-    double trust_t_min;                          /**< Adaptive floor. Default: 0.15 */
-    double trust_delta_explore;                  /**< Adaptive span. Default: 0.35 */
-    int trust_half_life;                         /**< Training half-life. Default: 50 */
-    double trust_ratio_at_limit;                 /**< MAX_1D_LOG ratio. Default: 0.4 */
+    gpr_distance_metric_t trust_metric; /**< Default: GPR_DIST_EMD */
+    int use_adaptive_trust; /**< 0=fixed, 1=adaptive. C API default: 1 (backward
+                               compat); the native C++ and gprn CLI default is 0
+                               (fixed-EMD certificate). */
+    double trust_radius;    /**< Fixed radius. Default: 0.5 */
+    double trust_adaptive_A;     /**< A/sqrt(N) cap. Default: 1.3 */
+    double trust_adaptive_floor; /**< Cap floor. Default: 0.25 */
+    double trust_t_min;          /**< Adaptive floor. Default: 0.15 */
+    double trust_delta_explore;  /**< Adaptive span. Default: 0.35 */
+    int trust_half_life;         /**< Training half-life. Default: 50 */
+    double trust_ratio_at_limit; /**< MAX_1D_LOG ratio. Default: 0.4 */
 
     /* ScaLAPACK controls for GP-backed NEB modes. */
-    int scalapack_block_size;                    /**< 0=backend default; >0 requests ScaLAPACK block size. Default: 0 */
-    int scalapack_nprow;                         /**< 0=backend default; >0 requests BLACS process rows. Default: 0 */
+    int scalapack_block_size; /**< 0=backend default; >0 requests ScaLAPACK
+                                 block size. Default: 0 */
+    int scalapack_nprow; /**< 0=backend default; >0 requests BLACS process rows.
+                            Default: 0 */
 
     /* Global L-BFGS band-optimizer controls (mirror gprn CLI --neb-lbfgs-*). */
-    double lbfgs_max_move;          /**< Trust radius per step, A. Default: 0.2 */
-    int lbfgs_memory;               /**< History size m. Default: 20 */
+    double lbfgs_max_move; /**< Trust radius per step, A. Default: 0.2 */
+    int lbfgs_memory;      /**< History size m. Default: 20 */
     double lbfgs_inverse_curvature; /**< Default H0 scaling. Default: 0.01 */
-    double lbfgs_finite_difference; /**< FD probe for first step. Default: 1e-6 */
-    int lbfgs_auto_scale;           /**< 0=off, 1=on. Default: 1 */
-    int lbfgs_angle_reset;          /**< 0=off, 1=on. Default: 1 */
-    int lbfgs_distance_reset;       /**< 0=off, 1=on. Default: 1 */
+    double
+        lbfgs_finite_difference; /**< FD probe for first step. Default: 1e-6 */
+    int lbfgs_auto_scale;        /**< 0=off, 1=on. Default: 1 */
+    int lbfgs_angle_reset;       /**< 0=off, 1=on. Default: 1 */
+    int lbfgs_distance_reset;    /**< 0=off, 1=on. Default: 1 */
 
     /* Compatibility fields; GP-NEB reparametrization is event-driven. */
-    int reparam_period;             /**< Legacy periodic control, retained for ABI compatibility. Default: 0 */
-    double reparam_tol;             /**< Legacy spacing control, retained for ABI compatibility. Default: -1 */
+    int reparam_period; /**< Legacy periodic control, retained for ABI
+                           compatibility. Default: 0 */
+    double reparam_tol; /**< Legacy spacing control, retained for ABI
+                           compatibility. Default: -1 */
 
 } gpr_neb_config_t;
 
@@ -458,19 +479,19 @@ gpr_neb_config_t gpr_neb_config_defaults(void);
  * Minimizer configuration.
  */
 typedef struct {
-    double trust_radius;       /**< Default: 0.1 */
-    double conv_tol;           /**< Max force convergence. Default: 5e-3 */
-    int max_iter;              /**< Default: 500 */
-    int max_oracle_calls;      /**< 0=unlimited. Default: 0 */
-    int gp_train_iter;         /**< SCG iterations for retraining. Default: 300 */
-    int n_initial_perturb;     /**< Initial perturbation samples. Default: 4 */
-    double perturb_scale;      /**< Perturbation magnitude. Default: 0.1 */
-    double max_move;           /**< Max displacement per step. Default: 0.1 */
-    int max_training_points;   /**< 0=keep all. Default: 0 */
-    int fps_history;           /**< 0=no FPS pruning. Default: 0 */
-    double jitter_sigma2;      /**< Default: 1e-6 */
-    int verbose;               /**< Default: 1 */
-    unsigned int seed;         /**< Default: 42 */
+    double trust_radius;     /**< Default: 0.1 */
+    double conv_tol;         /**< Max force convergence. Default: 5e-3 */
+    int max_iter;            /**< Default: 500 */
+    int max_oracle_calls;    /**< 0=unlimited. Default: 0 */
+    int gp_train_iter;       /**< SCG iterations for retraining. Default: 300 */
+    int n_initial_perturb;   /**< Initial perturbation samples. Default: 4 */
+    double perturb_scale;    /**< Perturbation magnitude. Default: 0.1 */
+    double max_move;         /**< Max displacement per step. Default: 0.1 */
+    int max_training_points; /**< 0=keep all. Default: 0 */
+    int fps_history;         /**< 0=no FPS pruning. Default: 0 */
+    double jitter_sigma2;    /**< Default: 1e-6 */
+    int verbose;             /**< Default: 1 */
+    unsigned int seed;       /**< Default: 42 */
 } gpr_minimize_config_t;
 
 gpr_minimize_config_t gpr_minimize_config_defaults(void);
@@ -530,8 +551,8 @@ int gpr_model_train(gpr_model_t model, const double* R, const double* E,
  * Incremental update: append observations and retrain.
  */
 int gpr_model_update(gpr_model_t model, const double* R_new,
-                     const double* E_new, const double* G_new,
-                     int n_new, int n_coords);
+                     const double* E_new, const double* G_new, int n_new,
+                     int n_coords);
 
 /**
  * Predict energy and gradient at a query point.
@@ -540,8 +561,8 @@ int gpr_model_update(gpr_model_t model, const double* R_new,
  * @param E_out    Predicted energy (scalar)
  * @param G_out    Predicted gradient (n_coords, caller-allocated)
  */
-int gpr_model_predict(gpr_model_t model, const double* R_query,
-                      double* E_out, double* G_out, int n_coords);
+int gpr_model_predict(gpr_model_t model, const double* R_query, double* E_out,
+                      double* G_out, int n_coords);
 
 /**
  * Predict variance at a query point.
@@ -554,18 +575,16 @@ int gpr_model_predict_variance(gpr_model_t model, const double* R_query,
  * Predict energy, gradient, and variance in one call.
  */
 int gpr_model_predict_full(gpr_model_t model, const double* R_query,
-                           double* E_out, double* G_out,
-                           double* var_E_out, double* var_G_out,
-                           int n_coords);
+                           double* E_out, double* G_out, double* var_E_out,
+                           double* var_G_out, int n_coords);
 
 /**
  * Batch prediction at multiple query points.
  * var_E_out and var_G_out may be NULL to skip variance.
  */
 int gpr_model_predict_batch(gpr_model_t model, const double* R_queries,
-                            double* E_out, double* G_out,
-                            double* var_E_out, double* var_G_out,
-                            int n_queries, int n_coords);
+                            double* E_out, double* G_out, double* var_E_out,
+                            double* var_G_out, int n_queries, int n_coords);
 
 /* ======================================================================
  * Section 7: Hyperparameter Access (Tier 2)
@@ -621,9 +640,11 @@ int gpr_model_tp_prefactor(gpr_model_t model, double* out);
  * @param R_init       Initial midpoint positions (3*n_atoms_total)
  * @param orient_init  Initial dimer orientation (3*n_atoms_total, unit vector)
  * @param config       Dimer configuration
- * @param R_obs        Initial observation positions (n_init_obs x n_coords), NULL to skip
+ * @param R_obs        Initial observation positions (n_init_obs x n_coords),
+ * NULL to skip
  * @param E_obs        Initial observation energies (n_init_obs), NULL to skip
- * @param G_obs        Initial observation gradients (n_init_obs x n_coords), NULL to skip
+ * @param G_obs        Initial observation gradients (n_init_obs x n_coords),
+ * NULL to skip
  * @param n_init_obs   Number of initial observations (0 if none)
  * @param R_saddle     Output saddle point positions (3*n_atoms_total)
  * @param E_saddle     Output saddle point energy
@@ -632,16 +653,12 @@ int gpr_model_tp_prefactor(gpr_model_t model, double* out);
  * @param n_force_calls Output total true force evaluations, may be NULL
  * @param n_gp_calls   Output total GP evaluations, may be NULL
  */
-int gpr_dimer_search(
-    gpr_force_fn force_fn, void* user_data,
-    gpr_atoms_t atoms,
-    const double* R_init, const double* orient_init,
-    const gpr_dimer_config_t* config,
-    const double* R_obs, const double* E_obs, const double* G_obs,
-    int n_init_obs,
-    double* R_saddle, double* E_saddle,
-    double* orient_out, double* curvature,
-    int* n_force_calls, int* n_gp_calls);
+int gpr_dimer_search(gpr_force_fn force_fn, void* user_data, gpr_atoms_t atoms,
+                     const double* R_init, const double* orient_init,
+                     const gpr_dimer_config_t* config, const double* R_obs,
+                     const double* E_obs, const double* G_obs, int n_init_obs,
+                     double* R_saddle, double* E_saddle, double* orient_out,
+                     double* curvature, int* n_force_calls, int* n_gp_calls);
 
 /* ======================================================================
  * Section 9: Tier 1 -- NEB Search
@@ -661,11 +678,10 @@ int gpr_dimer_search(
  * @param n_images   Number of intermediate images (excluding endpoints)
  * @param config     NEB configuration
  */
-gpr_neb_t gpr_neb_search(
-    gpr_oracle_fn oracle, void* user_data,
-    const double* R_initial, const double* R_final,
-    int n_coords, int n_images,
-    const gpr_neb_config_t* config);
+gpr_neb_t gpr_neb_search(gpr_oracle_fn oracle, void* user_data,
+                         const double* R_initial, const double* R_final,
+                         int n_coords, int n_images,
+                         const gpr_neb_config_t* config);
 
 /** 1 if converged, 0 otherwise. */
 int gpr_neb_result_converged(gpr_neb_t result);
@@ -686,16 +702,14 @@ int gpr_neb_result_max_energy_image(gpr_neb_t result);
 int gpr_neb_result_n_images(gpr_neb_t result);
 
 /** Get positions for image i (0-based). */
-int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx,
-                                   double* out, int n_coords);
+int gpr_neb_result_image_positions(gpr_neb_t result, int image_idx, double* out,
+                                   int n_coords);
 
 /** Get energy for image i. */
-int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx,
-                                double* out);
+int gpr_neb_result_image_energy(gpr_neb_t result, int image_idx, double* out);
 
 /** Get all image energies into array of size n_images_total. */
-int gpr_neb_result_all_energies(gpr_neb_t result, double* out,
-                                int n_total);
+int gpr_neb_result_all_energies(gpr_neb_t result, double* out, int n_total);
 
 /** Destroy NEB result. Safe to call with NULL. */
 void gpr_neb_result_destroy(gpr_neb_t result);
@@ -719,13 +733,11 @@ void gpr_neb_result_destroy(gpr_neb_t result);
  * @param converged      Output 1=converged 0=not, may be NULL
  * @param n_oracle_calls Output total oracle evaluations, may be NULL
  */
-int gpr_minimize(
-    gpr_oracle_fn oracle, void* user_data,
-    const double* R_init, int n_coords,
-    gpr_atoms_t atoms,
-    const gpr_minimize_config_t* config,
-    double* R_final, double* E_final, double* G_final,
-    int* converged, int* n_oracle_calls);
+int gpr_minimize(gpr_oracle_fn oracle, void* user_data, const double* R_init,
+                 int n_coords, gpr_atoms_t atoms,
+                 const gpr_minimize_config_t* config, double* R_final,
+                 double* E_final, double* G_final, int* converged,
+                 int* n_oracle_calls);
 
 /* ======================================================================
  * Section 11: Analytical Potentials (Tier 3)
@@ -736,17 +748,14 @@ int gpr_minimize(
  * @param x      Positions (3*n_atoms)
  * @param n_atoms Number of atoms
  */
-int gpr_potential_lj(const double* x, int n_atoms,
-                     double epsilon, double sigma,
+int gpr_potential_lj(const double* x, int n_atoms, double epsilon, double sigma,
                      double* E_out, double* G_out);
 
 /** Muller-Brown 2D potential. xy=[x,y], G_out=[dE/dx,dE/dy]. */
-int gpr_potential_muller_brown(const double* xy,
-                               double* E_out, double* G_out);
+int gpr_potential_muller_brown(const double* xy, double* E_out, double* G_out);
 
 /** LEPS collinear potential. r=[r_AB,r_BC], G_out=[dE/dr_AB,dE/dr_BC]. */
-int gpr_potential_leps(const double* r,
-                       double* E_out, double* G_out);
+int gpr_potential_leps(const double* r, double* E_out, double* G_out);
 
 /**
  * Oracle adapters: wrap analytical potentials as gpr_oracle_fn.
@@ -761,18 +770,16 @@ typedef struct {
 } gpr_lj_params_t;
 
 /** Oracle adapter for LJ. user_data must point to gpr_lj_params_t. */
-void gpr_oracle_lj(int n_coords, const double* positions,
-                   double* energy, double* gradient, void* user_data);
+void gpr_oracle_lj(int n_coords, const double* positions, double* energy,
+                   double* gradient, void* user_data);
 
 /** Oracle adapter for Muller-Brown. user_data ignored (pass NULL). */
 void gpr_oracle_muller_brown(int n_coords, const double* positions,
-                             double* energy, double* gradient,
-                             void* user_data);
+                             double* energy, double* gradient, void* user_data);
 
 /** Oracle adapter for LEPS. user_data ignored (pass NULL). */
-void gpr_oracle_leps(int n_coords, const double* positions,
-                     double* energy, double* gradient,
-                     void* user_data);
+void gpr_oracle_leps(int n_coords, const double* positions, double* energy,
+                     double* gradient, void* user_data);
 
 #ifdef __cplusplus
 }

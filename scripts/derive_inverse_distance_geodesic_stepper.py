@@ -25,9 +25,7 @@ def require_true(name: str, expr: sp.Boolean) -> None:
 
 
 def main() -> None:
-    dax, day, daz, dbx, dby, dbz = sp.symbols(
-        "dax day daz dbx dby dbz", real=True
-    )
+    dax, day, daz, dbx, dby, dbz = sp.symbols("dax day daz dbx dby dbz", real=True)
     ax, ay, az, bx, by, bz = sp.symbols("ax ay az bx by bz", real=True)
     t, s0, sa, sN, alpha = sp.symbols("t s0 sa sN alpha", real=True)
     q_left, q_right = sp.symbols("q_left q_right", real=True)
@@ -50,9 +48,7 @@ def main() -> None:
         require_zero(f"dq_dR_component_{idx}", got - want)
 
     delta = sp.Matrix([dax, day, daz, dbx, dby, dbz])
-    first_order = sp.simplify(
-        sum(jac[i] * delta[i] for i in range(6))
-    )
+    first_order = sp.simplify(sum(jac[i] * delta[i] for i in range(6)))
     require_zero(
         "gauss_newton_first_order_residual",
         first_order - sp.Matrix(jac).dot(delta),
@@ -65,8 +61,12 @@ def main() -> None:
     )
 
     q_interp = (1 - alpha) * q_left + alpha * q_right
-    require_zero("geodesic_interpolation_left_endpoint", q_interp.subs(alpha, 0) - q_left)
-    require_zero("geodesic_interpolation_right_endpoint", q_interp.subs(alpha, 1) - q_right)
+    require_zero(
+        "geodesic_interpolation_left_endpoint", q_interp.subs(alpha, 0) - q_left
+    )
+    require_zero(
+        "geodesic_interpolation_right_endpoint", q_interp.subs(alpha, 1) - q_right
+    )
     require_zero("geodesic_interpolation_is_affine", sp.diff(q_interp, alpha, 2))
 
     left_target = s0 + j * (sa - s0) / a

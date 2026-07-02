@@ -12,7 +12,8 @@
  *
  * Two modes:
  * - Per-image IDPP: each image independently minimized (fast)
- * - Collective IDPP (S-IDPP): all images with NEB spring forces (better spacing)
+ * - Collective IDPP (S-IDPP): all images with NEB spring forces (better
+ * spacing)
  *
  * Ported from eOn IDPPObjectiveFunction.cpp.
  *
@@ -59,8 +60,8 @@ double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
  * @return IDPP gradient, same size as x
  */
 Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
-                              const Eigen::MatrixXd& d_target, int n_atoms,
-                              bool weighted = true);
+                             const Eigen::MatrixXd& d_target, int n_atoms,
+                             bool weighted = true);
 
 /**
  * @brief Initialize NEB path via per-image IDPP optimization.
@@ -79,18 +80,15 @@ Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
  * @param step_size Steepest descent step size
  * @return Vector of intermediate image positions
  */
-std::vector<Eigen::VectorXd>
-idppInterpolation(const Eigen::VectorXd& initial,
-                  const Eigen::VectorXd& final_state, int n_images,
-                  int n_atoms, int max_iter = 200, double force_tol = 0.01,
-                  double step_size = 0.1);
+std::vector<Eigen::VectorXd> idppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, int max_iter = 200, double force_tol = 0.01,
+    double step_size = 0.1);
 
-std::vector<Eigen::VectorXd>
-idppInterpolation(const Eigen::VectorXd& initial,
-                  const Eigen::VectorXd& final_state, int n_images,
-                  int n_atoms, const std::vector<char>& moving_atoms,
-                  int max_iter = 200, double force_tol = 0.01,
-                  double step_size = 0.1);
+std::vector<Eigen::VectorXd> idppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    int max_iter = 200, double force_tol = 0.01, double step_size = 0.1);
 
 /**
  * @brief Initialize NEB path via collective IDPP with spring forces (S-IDPP).
@@ -109,18 +107,16 @@ idppInterpolation(const Eigen::VectorXd& initial,
  * @param step_size Step size
  * @return Vector of intermediate image positions
  */
-std::vector<Eigen::VectorXd>
-collectiveIdppInterpolation(const Eigen::VectorXd& initial,
-                            const Eigen::VectorXd& final_state, int n_images,
-                            int n_atoms, double spring_constant = 0.1,
-                            int max_iter = 500, double force_tol = 0.01,
-                            double step_size = 0.05);
+std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, double spring_constant = 0.1, int max_iter = 500,
+    double force_tol = 0.01, double step_size = 0.05);
 
 std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
     const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
     int n_images, int n_atoms, const std::vector<char>& moving_atoms,
-    double spring_constant = 0.1, int max_iter = 500,
-    double force_tol = 0.01, double step_size = 0.05);
+    double spring_constant = 0.1, int max_iter = 500, double force_tol = 0.01,
+    double step_size = 0.05);
 
 /**
  * @brief Sequential IDPP (SIDPP): images placed one by one.
@@ -150,21 +146,17 @@ std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
  * @param step_size         Steepest-descent step cap
  * @return Vector of intermediate image positions
  */
-std::vector<Eigen::VectorXd>
-sidppInterpolation(const Eigen::VectorXd& initial,
-                   const Eigen::VectorXd& final_state, int n_images,
-                   int n_atoms, double spring_constant = 0.1,
-                   double alpha = 0.33, int relax_steps = 100,
-                   int max_iter = 500, double force_tol = 0.01,
-                   double step_size = 0.05);
+std::vector<Eigen::VectorXd> sidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, double spring_constant = 0.1,
+    double alpha = 0.33, int relax_steps = 100, int max_iter = 500,
+    double force_tol = 0.01, double step_size = 0.05);
 
-std::vector<Eigen::VectorXd>
-sidppInterpolation(const Eigen::VectorXd& initial,
-                   const Eigen::VectorXd& final_state, int n_images,
-                   int n_atoms, const std::vector<char>& moving_atoms,
-                   double spring_constant = 0.1, double alpha = 0.33,
-                   int relax_steps = 100, int max_iter = 500,
-                   double force_tol = 0.01, double step_size = 0.05);
+std::vector<Eigen::VectorXd> sidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    double spring_constant = 0.1, double alpha = 0.33, int relax_steps = 100,
+    int max_iter = 500, double force_tol = 0.01, double step_size = 0.05);
 
 /**
  * @brief Geodesic-SIDPP variant: interpolate target distances in
@@ -199,24 +191,17 @@ sidppInterpolation(const Eigen::VectorXd& initial,
  * @param step_size         Steepest-descent step cap
  * @return Vector of intermediate image positions
  */
-std::vector<Eigen::VectorXd>
-geodesicSidppInterpolation(const Eigen::VectorXd& initial,
-                           const Eigen::VectorXd& final_state,
-                           int n_images, int n_atoms,
-                           double spring_constant = 0.1,
-                           double alpha = 0.33, int relax_steps = 100,
-                           int max_iter = 500, double force_tol = 0.01,
-                           double step_size = 0.05);
+std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, double spring_constant = 0.1,
+    double alpha = 0.33, int relax_steps = 100, int max_iter = 500,
+    double force_tol = 0.01, double step_size = 0.05);
 
-std::vector<Eigen::VectorXd>
-geodesicSidppInterpolation(const Eigen::VectorXd& initial,
-                           const Eigen::VectorXd& final_state,
-                           int n_images, int n_atoms,
-                           const std::vector<char>& moving_atoms,
-                           double spring_constant = 0.1,
-                           double alpha = 0.33, int relax_steps = 100,
-                           int max_iter = 500, double force_tol = 0.01,
-                           double step_size = 0.05);
+std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    double spring_constant = 0.1, double alpha = 0.33, int relax_steps = 100,
+    int max_iter = 500, double force_tol = 0.01, double step_size = 0.05);
 
 }  // namespace neb
 }  // namespace gpr

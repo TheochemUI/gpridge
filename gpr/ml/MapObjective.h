@@ -5,11 +5,10 @@
 #ifndef GPR_ML_MAP_OBJECTIVE_H_
 #define GPR_ML_MAP_OBJECTIVE_H_
 
+#include <Eigen/Dense>
 #include <cmath>
 #include <cstdint>
 #include <limits>
-
-#include <Eigen/Dense>
 
 #include "../../structures/Structures.h"
 #include "../prior/PriorBase.h"
@@ -173,8 +172,7 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
                 const gpr::FieldMatrixd lpg =
                     use_t ? prior_t.calculateLogPriorGradient(x)
                           : prior_g.calculateLogPriorGradient(x);
-                (*gradient)(i) +=
-                    bayes_prior_weight * (-lpg(0, 0) * ell - 1.0);
+                (*gradient)(i) += bayes_prior_weight * (-lpg(0, 0) * ell - 1.0);
             }
         }
     } else {
@@ -185,12 +183,11 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
             const double denom_ls =
                 kMapStudentTNu * kMapStudentTSigmaSq + ell_sq;
             if (denom_ls > 0.0) {
-                energy +=
-                    bayes_prior_weight *
-                    (kMapStudentTNorm *
-                         std::log1p(ell_sq /
-                                    (kMapStudentTNu * kMapStudentTSigmaSq)) -
-                     w(i));
+                energy += bayes_prior_weight *
+                          (kMapStudentTNorm *
+                               std::log1p(ell_sq / (kMapStudentTNu *
+                                                    kMapStudentTSigmaSq)) -
+                           w(i));
                 if (gradient != nullptr) {
                     (*gradient)(i) +=
                         bayes_prior_weight *
@@ -203,9 +200,8 @@ inline void applyMapPenalty(const Eigen::VectorXd& w,
     if (cfg.use_magn_ceiling) {
         const double boundary_gap = cfg.max_log_magnSigma2 - w(0);
         double* grad0 = gradient != nullptr ? &(*gradient)(0) : nullptr;
-        if (!detail::addLogBarrierPenalty(boundary_gap, -1.0,
-                                          cfg.barrier_strength, energy,
-                                          grad0)) {
+        if (!detail::addLogBarrierPenalty(
+                boundary_gap, -1.0, cfg.barrier_strength, energy, grad0)) {
             energy = std::numeric_limits<double>::infinity();
         }
     }
@@ -334,10 +330,9 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
         const double sigma_m_sq = std::exp(w(0));
         const double denom = half_cauchy_A_sq + sigma_m_sq;
         const double half_cauchy_curv =
-            denom > 0.0 ? half_cauchy_A_sq * sigma_m_sq / (denom * denom)
-                        : 0.0;
-        barrier_curvature += bayes_prior_weight * half_cauchy_curv *
-                             direction(0) * direction(0);
+            denom > 0.0 ? half_cauchy_A_sq * sigma_m_sq / (denom * denom) : 0.0;
+        barrier_curvature +=
+            bayes_prior_weight * half_cauchy_curv * direction(0) * direction(0);
     }
 
     if (!mapLengthscalePriorActive(cfg)) {
@@ -346,11 +341,11 @@ inline double mapPenaltyDirectionalCurvature(const Eigen::VectorXd& w,
             const double denom_ls =
                 kMapStudentTNu * kMapStudentTSigmaSq + ell_sq;
             if (denom_ls > 0.0) {
-                const double ls_curv =
-                    4.0 * kMapStudentTNu * kMapStudentTNorm *
-                    kMapStudentTSigmaSq * ell_sq / (denom_ls * denom_ls);
-                barrier_curvature += bayes_prior_weight * ls_curv *
-                                     direction(i) * direction(i);
+                const double ls_curv = 4.0 * kMapStudentTNu * kMapStudentTNorm *
+                                       kMapStudentTSigmaSq * ell_sq /
+                                       (denom_ls * denom_ls);
+                barrier_curvature +=
+                    bayes_prior_weight * ls_curv * direction(i) * direction(i);
             }
         }
     }

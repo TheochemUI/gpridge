@@ -53,7 +53,9 @@ def _tag_sort_key(path: pathlib.Path) -> tuple[int, ...]:
     return tuple(int(part) if part is not None else -1 for part in match.groups())
 
 
-def _choose_torch_extension(site_packages: pathlib.Path, package: str, tag: str) -> pathlib.Path | None:
+def _choose_torch_extension(
+    site_packages: pathlib.Path, package: str, tag: str
+) -> pathlib.Path | None:
     base = site_packages / package / "torch"
     exact = base / tag
     if exact.is_dir():
@@ -167,7 +169,10 @@ def main() -> int:
             required_dirs.append(sp / "metatomic" / "torch" / tag)
         _require_dirs(required_dirs)
 
-    cmake_prefixes = [sp / "torch" / "share" / "cmake", metatensor_dir / "lib" / "cmake"]
+    cmake_prefixes = [
+        sp / "torch" / "share" / "cmake",
+        metatensor_dir / "lib" / "cmake",
+    ]
     include_dirs = [metatensor_dir / "include", vesin_dir / "include"]
     library_dirs = [sp / "torch" / "lib", metatensor_dir / "lib", vesin_dir / "lib"]
 

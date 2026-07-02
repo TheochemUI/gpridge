@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Aggregate fw launch summaries into TERRA_BAKER24*.txt lines."""
+
 from __future__ import annotations
 
 import argparse
@@ -69,10 +70,7 @@ def main() -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text("\n".join(lines) + "\n", encoding="utf-8")
     yes = sum(1 for ln in lines if "conv=yes" in ln)
-    print(
-        f"wrote {args.output} yes={yes}/{len(BAKER_LABELS)} "
-        f"class_fail={class_fail}"
-    )
+    print(f"wrote {args.output} yes={yes}/{len(BAKER_LABELS)} class_fail={class_fail}")
     # Full success: all converged AND no known wrong-saddle class fails.
     return 0 if yes == len(BAKER_LABELS) and class_fail == 0 else 1
 

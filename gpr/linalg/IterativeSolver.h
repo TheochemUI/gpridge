@@ -30,12 +30,11 @@
 #ifndef GPR_LINALG_ITERATIVE_SOLVER_H_
 #define GPR_LINALG_ITERATIVE_SOLVER_H_
 
+#include <Eigen/Core>
 #include <cassert>
 #include <cmath>
 #include <functional>
 #include <limits>
-
-#include <Eigen/Core>
 
 #include "../../backend/Macros.h"
 
@@ -47,16 +46,16 @@ namespace gpr {
 namespace linalg {
 
 struct PCGResult {
-    Eigen::VectorXd x;       ///< Solution vector
-    int iterations;          ///< Number of CG iterations actually performed
-    double final_residual;   ///< ||r_k|| at termination
-    bool converged;          ///< true if final_residual < tol * ||b||
+    Eigen::VectorXd x;      ///< Solution vector
+    int iterations;         ///< Number of CG iterations actually performed
+    double final_residual;  ///< ||r_k|| at termination
+    bool converged;         ///< true if final_residual < tol * ||b||
 };
 
 struct PCGSettings {
-    double rtol = 1e-12;       ///< Relative residual tolerance
-    int max_iterations = 0;    ///< 0 = use 2 * n as the iteration cap
-    bool log_progress = false; ///< Emit per-iteration residual to stderr
+    double rtol = 1e-12;        ///< Relative residual tolerance
+    int max_iterations = 0;     ///< 0 = use 2 * n as the iteration cap
+    bool log_progress = false;  ///< Emit per-iteration residual to stderr
 };
 
 /// Inner product over the replicated CG state. The solver runs the same
@@ -69,15 +68,15 @@ struct PCGSettings {
 /// per rank count, so a reduction here makes the CG trajectory match
 /// only within a fixed-P group. Returning the local replicated dot is
 /// bit-identical at every rank count.
-[[nodiscard]] inline double pcg_dot(
-    const Eigen::VectorXd& a, const Eigen::VectorXd& b)
+[[nodiscard]] inline double pcg_dot(const Eigen::VectorXd& a,
+                                    const Eigen::VectorXd& b)
 {
     assert(a.size() == b.size());
     const Eigen::Index n = a.size();
     long double accum = 0.0L;
     for (Eigen::Index i = 0; i < n; ++i) {
-        accum += static_cast<long double>(a(i)) *
-                 static_cast<long double>(b(i));
+        accum +=
+            static_cast<long double>(a(i)) * static_cast<long double>(b(i));
     }
     return static_cast<double>(accum);
 }
@@ -105,9 +104,8 @@ inline PCGResult preconditioned_cg(
     const Eigen::VectorXd& b, const PCGSettings& settings = {})
 {
     const Eigen::Index n = b.size();
-    const int max_iter = settings.max_iterations > 0
-                             ? settings.max_iterations
-                             : static_cast<int>(2 * n);
+    const int max_iter = settings.max_iterations > 0 ? settings.max_iterations
+                                                     : static_cast<int>(2 * n);
 
     Eigen::VectorXd x = Eigen::VectorXd::Zero(n);
     Eigen::VectorXd r = b;  // r_0 = b - A x_0 = b
@@ -115,8 +113,8 @@ inline PCGResult preconditioned_cg(
     Eigen::VectorXd p = z;
 
     const double b_norm_sq = pcg_dot(b, b);
-    const double tol_sq =
-        settings.rtol * settings.rtol * (b_norm_sq + std::numeric_limits<double>::min());
+    const double tol_sq = settings.rtol * settings.rtol *
+                          (b_norm_sq + std::numeric_limits<double>::min());
 
     double rz_old = pcg_dot(r, z);
 

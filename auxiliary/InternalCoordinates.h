@@ -25,8 +25,7 @@ struct PrimitiveInternal {
 
     [[nodiscard]] static PrimitiveInternal bond(int a, int b);
     [[nodiscard]] static PrimitiveInternal angle(int a, int b, int c);
-    [[nodiscard]] static PrimitiveInternal dihedral(int a, int b, int c,
-                                                   int d);
+    [[nodiscard]] static PrimitiveInternal dihedral(int a, int b, int c, int d);
     [[nodiscard]] int arity() const;
 };
 
@@ -41,15 +40,18 @@ struct PrimitiveInternal {
 
 [[nodiscard]] int countBonds(const std::vector<PrimitiveInternal>& primitives);
 [[nodiscard]] int countAngles(const std::vector<PrimitiveInternal>& primitives);
-[[nodiscard]] int
-countDihedrals(const std::vector<PrimitiveInternal>& primitives);
+[[nodiscard]] int countDihedrals(
+    const std::vector<PrimitiveInternal>& primitives);
 
 class InternalCoordinateSet {
 public:
     InternalCoordinateSet(int n_atoms, std::vector<char> moving_atoms,
                           std::vector<PrimitiveInternal> primitives);
 
-    [[nodiscard]] int numAtoms() const noexcept { return n_atoms_; }
+    [[nodiscard]] int numAtoms() const noexcept
+    {
+        return n_atoms_;
+    }
     [[nodiscard]] const std::vector<PrimitiveInternal>& primitives() const
     {
         return primitives_;
@@ -59,16 +61,17 @@ public:
         return active_columns_;
     }
 
-    [[nodiscard]] Eigen::VectorXd values(const Eigen::VectorXd& positions) const;
-    [[nodiscard]] Eigen::MatrixXd
-    jacobian(const Eigen::VectorXd& positions) const;
-    [[nodiscard]] Eigen::MatrixXd
-    activeJacobian(const Eigen::VectorXd& positions) const;
-    [[nodiscard]] Eigen::VectorXd
-    activeStep(const Eigen::VectorXd& full_step) const;
-    [[nodiscard]] Eigen::VectorXd
-    retractLinearized(const Eigen::VectorXd& positions,
-                      const Eigen::VectorXd& cartesian_step) const;
+    [[nodiscard]] Eigen::VectorXd values(
+        const Eigen::VectorXd& positions) const;
+    [[nodiscard]] Eigen::MatrixXd jacobian(
+        const Eigen::VectorXd& positions) const;
+    [[nodiscard]] Eigen::MatrixXd activeJacobian(
+        const Eigen::VectorXd& positions) const;
+    [[nodiscard]] Eigen::VectorXd activeStep(
+        const Eigen::VectorXd& full_step) const;
+    [[nodiscard]] Eigen::VectorXd retractLinearized(
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& cartesian_step) const;
 
 private:
     int n_atoms_ = 0;
@@ -76,14 +79,13 @@ private:
     std::vector<PrimitiveInternal> primitives_;
     std::vector<Eigen::Index> active_columns_;
 
-    [[nodiscard]] Eigen::VectorXd
-    residualToTarget(const Eigen::VectorXd& target,
-                     const Eigen::VectorXd& current) const;
+    [[nodiscard]] Eigen::VectorXd residualToTarget(
+        const Eigen::VectorXd& target, const Eigen::VectorXd& current) const;
     void validatePositions(const Eigen::VectorXd& positions) const;
 };
 
-[[nodiscard]] Eigen::MatrixXd
-constraintFreeBasis(const Eigen::MatrixXd& constraint_jacobian);
+[[nodiscard]] Eigen::MatrixXd constraintFreeBasis(
+    const Eigen::MatrixXd& constraint_jacobian);
 
 }  // namespace geometry
 }  // namespace gpr

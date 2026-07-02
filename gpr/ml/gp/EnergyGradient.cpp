@@ -232,9 +232,10 @@ void GaussianProcessRegression::evaluateEnergyAndGradientLocal(
     }
 }
 
-double GaussianProcessRegression::evaluateEnergy(
-    const Eigen::VectorXd& w, const EigenMatrix& x,
-    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+double GaussianProcessRegression::evaluateEnergy(const Eigen::VectorXd& w,
+                                                 const EigenMatrix& x,
+                                                 const Eigen::VectorXd& x_ind,
+                                                 const Eigen::VectorXd& y)
 {
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
         hyperparameter_objective_mode_ != HyperparameterObjectiveMode::LOO) {
@@ -253,9 +254,10 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                                                  const Eigen::VectorXd& y)
 {
     // Precomputed-geometry objective fast path, kept behind this virtual so a
-    // subclass that overrides evaluateEnergy intercepts it. active_training_geom_
-    // and active_training_w_ are set by the geometry objective entry points
-    // around their virtual call (and cleared right after).
+    // subclass that overrides evaluateEnergy intercepts it.
+    // active_training_geom_ and active_training_w_ are set by the geometry
+    // objective entry points around their virtual call (and cleared right
+    // after).
     if (active_training_geom_ != nullptr && active_training_w_ != nullptr) {
         const TrainingKernelGeometry* geom = active_training_geom_;
         const Eigen::VectorXd* w = active_training_w_;
@@ -337,8 +339,7 @@ double GaussianProcessRegression::evaluateEnergy(const EigenMatrix& x,
                 ? reduce_max_seconds(elapsed_seconds(posterior_start))
                 : 0.0;
         if (profile_energy_split) {
-            recordEnergyProfileSplit(0.0, decompose_seconds,
-                                     posterior_seconds);
+            recordEnergyProfileSplit(0.0, decompose_seconds, posterior_seconds);
         }
     }
 
@@ -427,17 +428,15 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
             : 0.0;
 
     if (use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
-        !use_correction_ && C.rows() == C.cols() &&
-        C.rows() == y.size()) {
+        !use_correction_ && C.rows() == C.cols() && C.rows() == y.size()) {
         const double total_sigma2 =
-            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
-            jitter_sigma2;
+            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) + jitter_sigma2;
         if (total_sigma2 > 0.0) {
             const auto hssvd_start = std::chrono::steady_clock::now();
 
             StableBasisND objective_basis;
-            // The objective keeps the orthonormal eigensystem C = Q diag(mu) Q^T
-            // (mu_i = lambda_i + sigma2) for the gradient trace contraction
+            // The objective keeps the orthonormal eigensystem C = Q diag(mu)
+            // Q^T (mu_i = lambda_i + sigma2) for the gradient trace contraction
             // tr((K+sigma2 I)^{-1} dK), which the Q-form evaluates in O(N^2 r)
             // without forming the dense inverse. factorizeNoisyKernel retains
             // the full noisy spectrum mu_i so shrink_i = 1 - sigma2/mu_i is
@@ -493,8 +492,10 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     permuted_factor_layout ? permuteTrainingVector(y) : y;
                 // b = L^{-1} y, alpha = L^{-T} b, logdet = 2 sum log diag(L);
                 // identical reduction to the Cholesky-backend objective.
-                const Eigen::VectorXd b_obj = linalg::forward_solve(L, y_factor);
-                const Eigen::VectorXd alpha_factor = linalg::back_solve(L, b_obj);
+                const Eigen::VectorXd b_obj =
+                    linalg::forward_solve(L, y_factor);
+                const Eigen::VectorXd alpha_factor =
+                    linalg::back_solve(L, b_obj);
                 const Eigen::VectorXd alpha =
                     permuted_factor_layout
                         ? gpr::unpermuteVector(alpha_factor,
@@ -507,8 +508,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                     const EigenMatrix Qshrink = Q * shrink.asDiagonal();
                     hssvd_objective_trace_basis_ =
                         permuted_factor_layout
-                            ? gpr::unpermuteMatrixRows(Q,
-                                                       training_permutation_)
+                            ? gpr::unpermuteMatrixRows(Q, training_permutation_)
                             : Q;
                     hssvd_objective_trace_weighted_basis_ =
                         permuted_factor_layout
@@ -556,8 +556,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         }
                     }
                     const double edata =
-                        0.5 * static_cast<double>(n) *
-                            std::log(2.0 * M_PI) +
+                        0.5 * static_cast<double>(n) * std::log(2.0 * M_PI) +
                         0.5 * logdet + 0.5 * quad;
                     double eprior = 0.0;
                     if (const_cov_fun) {
@@ -569,8 +568,8 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
                         eprior -= lik_gaussian->evaluateLogPrior();
                     }
                     if (profile_energy_split) {
-                        const double hssvd_seconds = reduce_max_seconds(
-                            elapsed_seconds(hssvd_start));
+                        const double hssvd_seconds =
+                            reduce_max_seconds(elapsed_seconds(hssvd_start));
                         recordEnergyProfileSplit(covariance_seconds,
                                                  hssvd_seconds, 0.0);
                     }
@@ -601,8 +600,7 @@ double GaussianProcessRegression::evaluateEnergyFromGeometry(
         if (profile_energy_split) {
             const double cholesky_seconds =
                 reduce_max_seconds(elapsed_seconds(cholesky_start));
-            recordEnergyProfileSplit(covariance_seconds, cholesky_seconds,
-                                     0.0);
+            recordEnergyProfileSplit(covariance_seconds, cholesky_seconds, 0.0);
         }
         return std::numeric_limits<double>::quiet_NaN();
     }
@@ -672,16 +670,16 @@ bool GaussianProcessRegression::evaluateGradientAfterEnergyFromGeometry(
     return gradient.size() == w.size() && gradient.allFinite();
 }
 
-void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry(
-    const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
+void GaussianProcessRegression::
+    evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+        const Eigen::VectorXd& w, const TrainingKernelGeometry& geom,
+        const EigenMatrix& x, const Eigen::VectorXd& x_ind,
+        const Eigen::VectorXd& y, EnergyAndGradient& energy_and_gradient)
 {
     ++leave_one_out_objective_evaluations_for_testing_;
 
     auto fail = [&]() {
-        energy_and_gradient.energy =
-            std::numeric_limits<double>::quiet_NaN();
+        energy_and_gradient.energy = std::numeric_limits<double>::quiet_NaN();
         energy_and_gradient.gradient.resize(w.size());
         energy_and_gradient.gradient.setZero();
     };
@@ -708,8 +706,8 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
         return;
     }
     if (hasTrainingPermutation())
-        noisy_cov = gpr::permuteSymmetricMatrix(noisy_cov,
-                                                training_permutation_);
+        noisy_cov =
+            gpr::permuteSymmetricMatrix(noisy_cov, training_permutation_);
     if (jitter_sigma2 > 0.0) noisy_cov.diagonal().array() += jitter_sigma2;
     if (use_correction_) {
         const double K_sum = noisy_cov.diagonal().sum();
@@ -742,7 +740,8 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     // condition at 1/sqrt(eps) = kappa_max, matching the dual-kernel cutoff in
     // factorizeStableBasisFromTraining; the colPivHouseholderQr solve is
     // rank-robust so the LOO residuals stay exact on the retained modes.
-    const double loo_sv_rtol = std::sqrt(std::numeric_limits<double>::epsilon());
+    const double loo_sv_rtol =
+        std::sqrt(std::numeric_limits<double>::epsilon());
     loo_basis.factorizeKernel(kernel, /*sv_rtol=*/loo_sv_rtol,
                               /*sv_abs_tol=*/0.0, /*sv_chop_tol=*/0.0);
     if (loo_basis.rank() <= 0 || loo_basis.numObs() != y.size()) {
@@ -765,8 +764,7 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
 
     const EigenMatrix& Q_factor = loo_basis.leftSingularVectors();
     const Eigen::ArrayXd s2 = loo_basis.singularValues().array().square();
-    const Eigen::VectorXd shrink =
-        (s2 / (s2 + total_sigma2)).matrix();
+    const Eigen::VectorXd shrink = (s2 / (s2 + total_sigma2)).matrix();
     const EigenMatrix Qshrink_factor = Q_factor * shrink.asDiagonal();
 
     hssvd_objective_trace_basis_ =
@@ -788,11 +786,11 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
 
     const Eigen::Index n = y.size();
     // Per-geometry blocks: rows sharing an x_ind value are one geometry's joint
-    // observations (energy + all gradient rows). Leaving out a whole geometry is
-    // the correct derivative-GP LOO; a per-row LOO is blind to length-scale
-    // collapse (same-geometry rows pin the held-out row), which lets ls -> 0 and
-    // blows up the dimer Hessian (~1/ls^4). x_ind is permuted into the factor
-    // layout to match the basis rows.
+    // observations (energy + all gradient rows). Leaving out a whole geometry
+    // is the correct derivative-GP LOO; a per-row LOO is blind to length-scale
+    // collapse (same-geometry rows pin the held-out row), which lets ls -> 0
+    // and blows up the dimer Hessian (~1/ls^4). x_ind is permuted into the
+    // factor layout to match the basis rows.
     const Eigen::VectorXd x_ind_factor =
         permuted_factor_layout ? permuteTrainingVector(x_ind) : x_ind;
     std::vector<std::vector<Eigen::Index>> loo_groups;
@@ -810,17 +808,18 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
             }
         }
     }
-    // Per-geometry block-LOO (leave out a geometry's energy AND all its gradient
-    // rows together) is the correct derivative-GP LOO -- a per-row LOO is blind
-    // to length-scale collapse because same-geometry rows pin the held-out row,
-    // letting ls->0 and blowing up the dimer Hessian ~1/ls^4. It fixes the
-    // wrong-channel holdout 10 and (with the PC prior) 19. But the block-LOO
-    // objective landscape still drives the SCG to a pathological theta for some
-    // ill-conditioned systems (19/24 standalone) and the dense block inverse is
-    // O(n^3); a condition-floor ridge stabilizes the inverse but not the
-    // landscape. OPT-IN (GPR_BLOCK_LOO) pending the landscape/PC-coupling and
-    // speed work; the stable per-row score remains the default. Needs >=8 blocks
-    // (early outers have too few geometries to calibrate).
+    // Per-geometry block-LOO (leave out a geometry's energy AND all its
+    // gradient rows together) is the correct derivative-GP LOO -- a per-row LOO
+    // is blind to length-scale collapse because same-geometry rows pin the
+    // held-out row, letting ls->0 and blowing up the dimer Hessian ~1/ls^4. It
+    // fixes the wrong-channel holdout 10 and (with the PC prior) 19. But the
+    // block-LOO objective landscape still drives the SCG to a pathological
+    // theta for some ill-conditioned systems (19/24 standalone) and the dense
+    // block inverse is O(n^3); a condition-floor ridge stabilizes the inverse
+    // but not the landscape. OPT-IN (GPR_BLOCK_LOO) pending the
+    // landscape/PC-coupling and speed work; the stable per-row score remains
+    // the default. Needs >=8 blocks (early outers have too few geometries to
+    // calibrate).
     const bool use_block_loo =
         std::getenv("GPR_BLOCK_LOO") != nullptr && loo_groups.size() >= 8;
     const double loo_data =
@@ -883,9 +882,8 @@ void GaussianProcessRegression::evaluateLeaveOneOutEnergyAndGradientFromGeometry
     if (sexpat_cov_func) {
         const FieldMatrixd gprior_cf =
             -sexpat_cov_func->calculateLogPriorGradient();
-        const Eigen::Index n_prior =
-            std::min<Eigen::Index>(gprior_cf.size(),
-                                   energy_and_gradient.gradient.size());
+        const Eigen::Index n_prior = std::min<Eigen::Index>(
+            gprior_cf.size(), energy_and_gradient.gradient.size());
         if (n_prior > 0) {
             energy_and_gradient.gradient.head(n_prior) +=
                 Eigen::Map<const Eigen::VectorXd>(gprior_cf.data(), n_prior);
@@ -964,8 +962,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
 
     const double hssvd_likelihood_sigma2 =
         lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
-    const double hssvd_total_sigma2 =
-        hssvd_likelihood_sigma2 + jitter_sigma2;
+    const double hssvd_total_sigma2 = hssvd_likelihood_sigma2 + jitter_sigma2;
     // The objective trace state can be active either as the orthonormal
     // Q-form contraction (use_hssvd_gradient) or, when the objective kept the
     // canonical Cholesky factor, through that factor exactly like the Cholesky
@@ -979,8 +976,7 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
         hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
         hssvd_objective_trace_basis_.cols() ==
             hssvd_objective_trace_weighted_basis_.cols() &&
-        hssvd_objective_alpha_.size() == y.size() &&
-        hssvd_total_sigma2 > 0.0;
+        hssvd_objective_alpha_.size() == y.size() && hssvd_total_sigma2 > 0.0;
     const bool use_hssvd_gradient =
         hssvd_objective_active && !hssvd_objective_trace_via_cholesky_;
 
@@ -992,11 +988,9 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     if (use_hssvd_gradient) {
         alpha = hssvd_objective_alpha_;
         hssvd_trace_basis_ = &hssvd_objective_trace_basis_;
-        hssvd_trace_weighted_basis_ =
-            &hssvd_objective_trace_weighted_basis_;
+        hssvd_trace_weighted_basis_ = &hssvd_objective_trace_weighted_basis_;
         hssvd_trace_inv_noise_ = hssvd_objective_trace_inv_noise_;
-        hssvd_trace_direct_inverse_ =
-            hssvd_objective_trace_direct_inverse_;
+        hssvd_trace_direct_inverse_ = hssvd_objective_trace_direct_inverse_;
     } else {
         // Keep the SCG algebra in terms of the Cholesky factor and solves:
         // alpha = C^{-1} y is obtained as alpha = L^{-T} (L^{-1} y).
@@ -1060,20 +1054,18 @@ void GaussianProcessRegression::evaluateGradientWithGeometry(
     }
 
     const auto const_start = std::chrono::steady_clock::now();
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *const_cov_fun,
-                                 gdata, gprior,
-                                 /*serial_per_rank=*/use_hssvd_gradient,
-                                 training_geom);
+    calculateGradientWithCovFunc(
+        x, x_ind, uDdim, alpha, invC, *const_cov_fun, gdata, gprior,
+        /*serial_per_rank=*/use_hssvd_gradient, training_geom);
     const double const_seconds =
         profile_gradient_split
             ? reduce_max_seconds(elapsed_seconds(const_start))
             : 0.0;
 
     const auto sexpat_start = std::chrono::steady_clock::now();
-    calculateGradientWithCovFunc(x, x_ind, uDdim, alpha, invC, *sexpat_cov_func,
-                                 gdata, gprior,
-                                 /*serial_per_rank=*/use_hssvd_gradient,
-                                 training_geom);
+    calculateGradientWithCovFunc(
+        x, x_ind, uDdim, alpha, invC, *sexpat_cov_func, gdata, gprior,
+        /*serial_per_rank=*/use_hssvd_gradient, training_geom);
     hutch_trace_W_ = nullptr;
     hutch_trace_Z_ = nullptr;
     const double sexpat_seconds =

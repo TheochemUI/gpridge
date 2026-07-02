@@ -70,7 +70,8 @@ inline uint32_t morton_3d(uint32_t x, uint32_t y, uint32_t z)
  * @brief 96-byte LUT for Morton->Hilbert conversion.
  *
  * 12 transform states x 8 octants = 96 entries.
- * Upper bits encode next transform state, lower 3 bits encode Hilbert sub-index.
+ * Upper bits encode next transform state, lower 3 bits encode Hilbert
+ * sub-index.
  */
 // clang-format off
 inline constexpr uint8_t MORTON_TO_HILBERT_LUT[96] = {

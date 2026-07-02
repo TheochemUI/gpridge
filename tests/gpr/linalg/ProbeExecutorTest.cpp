@@ -25,7 +25,10 @@ constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 // Probe lambda fixture: f(idx) = idx * idx. Used by the local-context test
 // and the np=4 round-robin / Distributed tests so the expected vector is
 // {0, 1, 4, 9, ..., (n-1)^2} on every rank regardless of dispatch policy.
-double square_probe(int idx) { return static_cast<double>(idx) * idx; }
+double square_probe(int idx)
+{
+    return static_cast<double>(idx) * idx;
+}
 
 }  // namespace
 
@@ -43,9 +46,8 @@ TEST(ProbeExecutorTest, LocalContextSequential)
         EXPECT_DOUBLE_EQ(out_rl(i), static_cast<double>(i) * i);
     }
 
-    auto out_dist = exec.run(21, square_probe,
-                             gpr::linalg::KernelInverse::Kind::Distributed,
-                             ctx);
+    auto out_dist = exec.run(
+        21, square_probe, gpr::linalg::KernelInverse::Kind::Distributed, ctx);
     ASSERT_EQ(out_dist.size(), 21);
     for (int i = 0; i < 21; ++i) {
         EXPECT_DOUBLE_EQ(out_dist(i), static_cast<double>(i) * i);
@@ -189,8 +191,7 @@ TEST(ProbeExecutorTest, NaNFailurePropagatesAcrossRanks)
                         gpr::linalg::KernelInverse::Kind::RankLocal, ctx);
     ASSERT_EQ(out.size(), N);
     for (int i = 0; i < N; ++i) {
-        EXPECT_TRUE(std::isnan(out(i)))
-            << "expected NaN at idx " << i;
+        EXPECT_TRUE(std::isnan(out(i))) << "expected NaN at idx " << i;
     }
 }
 

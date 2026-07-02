@@ -32,16 +32,13 @@ def main() -> None:
         ],
         image_index,
     )
-    expected_stencil_domain = sp.And(
-        image_index > 1, image_index < num_images - 2
-    )
+    expected_stencil_domain = sp.And(image_index > 1, image_index < num_images - 2)
     mismatch = sp.simplify_logic(
         sp.Xor(two_sided_interior_stencil, expected_stencil_domain)
     )
     if mismatch != sp.false:
         raise AssertionError(
-            "interior stencil domain mismatch: "
-            f"{two_sided_interior_stencil}"
+            f"interior stencil domain mismatch: {two_sided_interior_stencil}"
         )
     print(f"two_sided_interior_stencil: {two_sided_interior_stencil}")
 
@@ -49,9 +46,7 @@ def main() -> None:
         "x_im1 y_im1 x_i y_i x_ip1 y_ip1", real=True
     )
     e_im1, e_i, e_ip1 = sp.symbols("e_im1 e_i e_ip1", real=True)
-    fx_i, fy_i, spring_constant = sp.symbols(
-        "fx_i fy_i spring_constant", real=True
-    )
+    fx_i, fy_i, spring_constant = sp.symbols("fx_i fy_i spring_constant", real=True)
 
     tangent = sp.Matrix([x_ip1 - x_im1, y_ip1 - y_im1])
     tangent_norm_sq = tangent.dot(tangent)
@@ -67,23 +62,23 @@ def main() -> None:
     for name, expr in [
         (
             "neb_excludes_second_left_neighbor",
-            sp.diff(neb_force[0], sp.Symbol("x_im2")) +
-            sp.diff(neb_force[1], sp.Symbol("y_im2")),
+            sp.diff(neb_force[0], sp.Symbol("x_im2"))
+            + sp.diff(neb_force[1], sp.Symbol("y_im2")),
         ),
         (
             "neb_excludes_second_right_neighbor",
-            sp.diff(neb_force[0], sp.Symbol("x_ip2")) +
-            sp.diff(neb_force[1], sp.Symbol("y_ip2")),
+            sp.diff(neb_force[0], sp.Symbol("x_ip2"))
+            + sp.diff(neb_force[1], sp.Symbol("y_ip2")),
         ),
         (
             "climbing_excludes_second_left_neighbor",
-            sp.diff(climbing_force[0], sp.Symbol("x_im2")) +
-            sp.diff(climbing_force[1], sp.Symbol("y_im2")),
+            sp.diff(climbing_force[0], sp.Symbol("x_im2"))
+            + sp.diff(climbing_force[1], sp.Symbol("y_im2")),
         ),
         (
             "climbing_excludes_second_right_neighbor",
-            sp.diff(climbing_force[0], sp.Symbol("x_ip2")) +
-            sp.diff(climbing_force[1], sp.Symbol("y_ip2")),
+            sp.diff(climbing_force[0], sp.Symbol("x_ip2"))
+            + sp.diff(climbing_force[1], sp.Symbol("y_ip2")),
         ),
         ("neb_excludes_second_left_energy", sp.diff(neb_force[0], sp.Symbol("e_im2"))),
         ("neb_excludes_second_right_energy", sp.diff(neb_force[0], sp.Symbol("e_ip2"))),

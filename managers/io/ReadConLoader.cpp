@@ -10,9 +10,9 @@
 #include <map>
 #include <stdexcept>
 
+#include "../../data_types/EigenHelpers.h"
 #include "../../gpr/Enums.h"
 #include "../../gpr/auxiliary/ProblemSetUp.h"
-#include "../../data_types/EigenHelpers.h"
 
 namespace gpr::io {
 
@@ -116,14 +116,13 @@ std::array<double, 9> cellMatrixFromLengthsAndAngles(
     return m;
 }
 
-void setCellDimensionsFromLengthsAndAngles(
-    const std::array<double, 3>& cell, const std::array<double, 3>& angles,
-    gpr::InputParameters& parameters)
+void setCellDimensionsFromLengthsAndAngles(const std::array<double, 3>& cell,
+                                           const std::array<double, 3>& angles,
+                                           gpr::InputParameters& parameters)
 {
     const std::array<double, 9> m =
         cellMatrixFromLengthsAndAngles(cell, angles);
-    std::copy(m.begin(), m.end(),
-              std::begin(parameters.cell_dimensions.value));
+    std::copy(m.begin(), m.end(), std::begin(parameters.cell_dimensions.value));
 }
 
 #ifdef USE_READCON

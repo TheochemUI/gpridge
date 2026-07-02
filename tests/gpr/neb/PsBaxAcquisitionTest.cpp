@@ -46,7 +46,8 @@ struct Fixture {
     {
         const int m = static_cast<int>(var.size());
         Eigen::MatrixXd K = Eigen::MatrixXd::Zero(m, m);
-        for (int i = 0; i < m; ++i) K(i, i) = var[i];
+        for (int i = 0; i < m; ++i)
+            K(i, i) = var[i];
         return K;
     }
 };
@@ -103,7 +104,7 @@ TEST(PsBaxAcquisitionTest, SaddleProbabilityNormalized)
         selectPsBaxOracleTarget(f.mean, f.kpost(), 256, 1ULL);
     ASSERT_EQ(r.saddle_prob.size(), f.mean.size());
     double s = 0.0;
-    for (double p : r.saddle_prob) {
+    for (double p: r.saddle_prob) {
         EXPECT_GE(p, 0.0);
         EXPECT_LE(p, 1.0);
         s += p;
@@ -120,7 +121,8 @@ TEST(PsBaxAcquisitionTest, FlatVarianceFallsBackToConsensusSaddle)
     std::vector<double> mean{0.0, 0.3, 1.0, 0.4, 0.0};  // peak at idx 2
     const int m = static_cast<int>(mean.size());
     Eigen::MatrixXd K = Eigen::MatrixXd::Zero(m, m);
-    for (int i = 0; i < m; ++i) K(i, i) = 1e-12;  // flat, ~zero variance
+    for (int i = 0; i < m; ++i)
+        K(i, i) = 1e-12;  // flat, ~zero variance
     const PsBaxPickResult r = selectPsBaxOracleTarget(mean, K, 256, 99ULL);
     EXPECT_NE(r.image_index, -1);
     EXPECT_EQ(r.image_index, 2);  // consensus saddle = mean peak
@@ -145,7 +147,7 @@ namespace {
 double spread(const std::vector<double>& p)  // max - min
 {
     double lo = p.front(), hi = p.front();
-    for (double v : p) {
+    for (double v: p) {
         lo = std::min(lo, v);
         hi = std::max(hi, v);
     }
@@ -153,12 +155,12 @@ double spread(const std::vector<double>& p)  // max - min
 }
 }  // namespace
 
-// The whole reason PS-BAX draws from K_post via an eigen square root rather than
-// independent per-image draws: OFF-DIAGONAL correlations reshape the saddle
-// distribution even when the mean is flat and every marginal variance is equal.
-// A diagonal-only posterior with the same (flat) mean and diagonal is uniform up
-// to MC noise; the correlated posterior is measurably non-uniform. MaxVariance,
-// seeing only the constant diagonal, ties on both.
+// The whole reason PS-BAX draws from K_post via an eigen square root rather
+// than independent per-image draws: OFF-DIAGONAL correlations reshape the
+// saddle distribution even when the mean is flat and every marginal variance is
+// equal. A diagonal-only posterior with the same (flat) mean and diagonal is
+// uniform up to MC noise; the correlated posterior is measurably non-uniform.
+// MaxVariance, seeing only the constant diagonal, ties on both.
 TEST(PsBaxAcquisitionTest, NonDiagonalCovarianceShiftsSaddleDistribution)
 {
     const int m = 5;
@@ -177,7 +179,8 @@ TEST(PsBaxAcquisitionTest, NonDiagonalCovarianceShiftsSaddleDistribution)
 
     // Same diagonal => identical marginal variances => MaxVariance cannot tell
     // them apart; both diagonals are unit.
-    for (int i = 0; i < m; ++i) EXPECT_DOUBLE_EQ(K_diag(i, i), K_corr(i, i));
+    for (int i = 0; i < m; ++i)
+        EXPECT_DOUBLE_EQ(K_diag(i, i), K_corr(i, i));
 
     // iid posterior is uniform within MC noise; correlated posterior is not.
     EXPECT_LT(spread(d.saddle_prob), 0.05);
@@ -212,12 +215,12 @@ TEST(PsBaxAcquisitionTest, SingularCovarianceProducesFiniteValidPick)
 TEST(PsBaxAcquisitionTest, NumSamplesClampToValidPick)
 {
     const Fixture f;
-    for (int ns : {0, 1}) {
+    for (int ns: {0, 1}) {
         const PsBaxPickResult r =
             selectPsBaxOracleTarget(f.mean, f.kpost(), ns, 3ULL);
         EXPECT_NE(r.image_index, -1) << "num_samples=" << ns;
         double s = 0.0;
-        for (double p : r.saddle_prob) {
+        for (double p: r.saddle_prob) {
             EXPECT_GE(p, 0.0);
             s += p;
         }

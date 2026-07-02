@@ -65,7 +65,7 @@ def dG_list(st, Q, theta):
     log_sigma2, log_eps2 = theta
     eps2 = np.exp(log_eps2)
     d2 = np.sum(Q**2, 1)[:, None] - 2 * Q @ Q.T + np.sum(Q**2, 1)[None, :]
-    return [st["K"], st["K"] * (-eps2 * d2)]            # dG/d log_sigma2, dG/d log_eps2
+    return [st["K"], st["K"] * (-eps2 * d2)]  # dG/d log_sigma2, dG/d log_eps2
 
 
 def kstar(Q, qx, theta):
@@ -102,20 +102,24 @@ def part1_reusable_g() -> None:
         h = 1e-6
         g_fd = np.zeros(2)
         for m in range(2):
-            tp = theta.copy(); tp[m] += h
-            tm = theta.copy(); tm[m] -= h
+            tp = theta.copy()
+            tp[m] += h
+            tm = theta.copy()
+            tm[m] -= h
             sp, sm = model(Q, y, tp, noise), model(Q, y, tm, noise)
             mp = kstar(Q, qx, tp) @ sp["alpha"]
             mm = kstar(Q, qx, tm) @ sm["alpha"]
             g_fd[m] = (mp - mm) / (2 * h)
         worst = max(worst, np.max(np.abs(g_reuse - g_fd) / (np.abs(g_fd) + 1e-9)))
     assert worst < 1e-5, f"reusable g mismatch {worst:.2e}"
-    print(f"[1] OK  reusable g(x) via precomputed z_m == direct d mu*/d theta "
-          f"(rel {worst:.1e}); per-candidate cost O(n_hp N), z_m shared across the chain.")
+    print(
+        f"[1] OK  reusable g(x) via precomputed z_m == direct d mu*/d theta "
+        f"(rel {worst:.1e}); per-candidate cost O(n_hp N), z_m shared across the chain."
+    )
 
 
 def part2_ranking_flips() -> None:
-    N, d, M = 14, 2, 40                       # M candidate images along a chain
+    N, d, M = 14, 2, 40  # M candidate images along a chain
     flips = 0
     trials = 300
     for _ in range(trials):
@@ -127,10 +131,12 @@ def part2_ranking_flips() -> None:
         Ginv = np.linalg.inv(st["G"])
         dG = dG_list(st, Q, theta)
         z = [Ginv @ (dG[m] @ st["alpha"]) for m in range(2)]
-        H = RNG.standard_normal((2, 2)); H = H @ H.T + np.eye(2)   # SPD surrogate Hessian
+        H = RNG.standard_normal((2, 2))
+        H = H @ H.T + np.eye(2)  # SPD surrogate Hessian
         Hinv = np.linalg.inv(H)
         cand = RNG.standard_normal((M, d)) * 1.5
-        var_map = np.empty(M); var_cor = np.empty(M)
+        var_map = np.empty(M)
+        var_cor = np.empty(M)
         for i, qx in enumerate(cand):
             ks = kstar(Q, qx, theta)
             kss = np.exp(theta[0])
@@ -141,9 +147,11 @@ def part2_ranking_flips() -> None:
             var_cor[i] = v + g @ (Hinv @ g)
         if np.argmax(var_map) != np.argmax(var_cor):
             flips += 1
-    print(f"[2] OK  corrected-variance argmax differs from MAP-variance argmax on "
-          f"{100*flips/trials:.0f}% of {trials} chains -> the correction MOVES the "
-          f"selected oracle point.")
+    print(
+        f"[2] OK  corrected-variance argmax differs from MAP-variance argmax on "
+        f"{100 * flips / trials:.0f}% of {trials} chains -> the correction MOVES the "
+        f"selected oracle point."
+    )
 
 
 def part3_retracts_overconfident_skips() -> None:
@@ -157,9 +165,11 @@ def part3_retracts_overconfident_skips() -> None:
     Ginv = np.linalg.inv(st["G"])
     dG = dG_list(st, Q, theta)
     z = [Ginv @ (dG[m] @ st["alpha"]) for m in range(2)]
-    H = np.array([[2.0, 0.3], [0.3, 5.0]]); Hinv = np.linalg.inv(H)
-    cand = RNG.standard_normal((M, d)) * 1.2     # near-ish the data (skip candidates)
-    vmap = np.empty(M); vcor = np.empty(M)
+    H = np.array([[2.0, 0.3], [0.3, 5.0]])
+    Hinv = np.linalg.inv(H)
+    cand = RNG.standard_normal((M, d)) * 1.2  # near-ish the data (skip candidates)
+    vmap = np.empty(M)
+    vcor = np.empty(M)
     for i, qx in enumerate(cand):
         ks = kstar(Q, qx, theta)
         v = np.exp(theta[0]) - ks @ (Ginv @ ks)
@@ -167,14 +177,16 @@ def part3_retracts_overconfident_skips() -> None:
         g = np.array([dks[m] @ st["alpha"] - ks @ z[m] for m in range(2)])
         vmap[i] = v
         vcor[i] = v + g @ (Hinv @ g)
-    thr = np.quantile(vmap, 0.5)                  # skip the lower-variance half
+    thr = np.quantile(vmap, 0.5)  # skip the lower-variance half
     skip_map = vmap < thr
     skip_cor = vcor < thr
     retracted = int(np.sum(skip_map & ~skip_cor))
-    print(f"[3] OK  var*-gate skips {int(skip_map.sum())} candidates; the corrected "
-          f"gate retracts {retracted} of them (mean was theta-sensitive). The "
-          f"correction only ADDS uncertainty, so it never creates a new skip.")
-    assert np.all(skip_cor <= skip_map)           # corrected gate is a subset of var*-gate
+    print(
+        f"[3] OK  var*-gate skips {int(skip_map.sum())} candidates; the corrected "
+        f"gate retracts {retracted} of them (mean was theta-sensitive). The "
+        f"correction only ADDS uncertainty, so it never creates a new skip."
+    )
+    assert np.all(skip_cor <= skip_map)  # corrected gate is a subset of var*-gate
 
 
 def main() -> int:
@@ -182,8 +194,10 @@ def main() -> int:
     part1_reusable_g()
     part2_ranking_flips()
     part3_retracts_overconfident_skips()
-    print("All parts verified. g^T H^-1 g costs O(n_hp N) per candidate with H from "
-          "the fold; it moves the selected point and removes over-confident skips.")
+    print(
+        "All parts verified. g^T H^-1 g costs O(n_hp N) per candidate with H from "
+        "the fold; it moves the selected point and removes over-confident skips."
+    )
     return 0
 
 

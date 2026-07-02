@@ -14,8 +14,6 @@
 // refresh-only paths use the SAME dense gradient-enhanced kernel; hssvd_tensor
 // keeps the explicit Mercer feature path available for separate profiling.
 
-#include "gpr/ml/gp/StableBasis.h"
-
 #include <Eigen/Cholesky>
 #include <Eigen/Dense>
 #include <cmath>
@@ -25,6 +23,8 @@
 #include <random>
 #include <string>
 #include <vector>
+
+#include "gpr/ml/gp/StableBasis.h"
 
 namespace {
 constexpr int DIM = 3;       // inverse-distance descriptors (HCN-like)
@@ -56,7 +56,8 @@ Eigen::MatrixXd kernelFull(const Eigen::MatrixXd& X)
                 for (int b = 0; b < DIM; ++b)
                     K(gidx(i, a), gidx(k, b)) =
                         (2.0 * e2 * (a == b ? 1.0 : 0.0) -
-                         4.0 * e2 * e2 * d(a) * d(b)) * kij;  // g-g
+                         4.0 * e2 * e2 * d(a) * d(b)) *
+                        kij;  // g-g
         }
     return K;
 }
@@ -74,9 +75,11 @@ int main(int argc, char** argv)
     std::normal_distribution<double> nd(0.0, 1.0);
     Eigen::MatrixXd X(n, DIM);  // already standardized (zero-mean, unit-std)
     for (int i = 0; i < n; ++i)
-        for (int k = 0; k < DIM; ++k) X(i, k) = nd(rng);
+        for (int k = 0; k < DIM; ++k)
+            X(i, k) = nd(rng);
     Eigen::VectorXd y(n * (1 + DIM));
-    for (Eigen::Index i = 0; i < y.size(); ++i) y(i) = nd(rng);
+    for (Eigen::Index i = 0; i < y.size(); ++i)
+        y(i) = nd(rng);
 
     double checksum = 0.0;
     if (mode == "chol") {
@@ -115,8 +118,7 @@ int main(int argc, char** argv)
                     /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0);
             } else if (mode == "hssvd_lapack_rrr") {
                 if (!sb.factorizeKernelLapackRrr(
-                        K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0,
-                        chop_tol)) {
+                        K, /*sv_rtol=*/1e-13, /*sv_abs_tol=*/0.0, chop_tol)) {
                     std::fprintf(stderr,
                                  "hssvd_lapack_rrr unavailable for this LAPACK"
                                  " runtime\n");

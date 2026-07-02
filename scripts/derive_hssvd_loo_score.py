@@ -85,7 +85,8 @@ def derive_loo_directional_derivative() -> None:
     alpha, q, dalpha, dq = sp.symbols("alpha q dalpha dq", positive=True)
     t = sp.symbols("t", real=True)
     loo = sp.Rational(1, 2) * (
-        sp.log(2 * sp.pi) - sp.log(q + t * dq)
+        sp.log(2 * sp.pi)
+        - sp.log(q + t * dq)
         + (alpha + t * dalpha) ** 2 / (q + t * dq)
     )
     dloo = sp.diff(loo, t).subs(t, 0)
@@ -109,10 +110,7 @@ def derive_hssvd_inverse_sandwich_diagonal() -> None:
     A = (sp.eye(2) - U * rho * U.T) / sig2
     Urho = U * rho
     expanded = (
-        D
-        - Urho * U.T * D
-        - D * Urho * U.T
-        + Urho * (U.T * D * U) * Urho.T
+        D - Urho * U.T * D - D * Urho * U.T + Urho * (U.T * D * U) * Urho.T
     ) / sig2**2
     dense = A * D * A
     for i in range(2):

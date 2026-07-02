@@ -146,15 +146,12 @@ def aggregate_trials(df: pl.DataFrame, baseline: str) -> pl.DataFrame:
         .sort(["system", "ranks", "config"])
     )
 
-    baseline_df = (
-        agg.filter(pl.col("config") == baseline)
-        .select(["system", "ranks", pl.col("wall_mean_s").alias("baseline_wall_s")])
+    baseline_df = agg.filter(pl.col("config") == baseline).select(
+        ["system", "ranks", pl.col("wall_mean_s").alias("baseline_wall_s")]
     )
     agg = agg.join(baseline_df, on=["system", "ranks"], how="left")
     return agg.with_columns(
-        (pl.col("wall_mean_s") / pl.col("baseline_wall_s")).alias(
-            "ratio_vs_baseline"
-        ),
+        (pl.col("wall_mean_s") / pl.col("baseline_wall_s")).alias("ratio_vs_baseline"),
     )
 
 

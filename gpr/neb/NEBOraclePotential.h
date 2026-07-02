@@ -34,21 +34,22 @@ namespace neb {
 /// Build a ~pot::PotentialWrapper~ that calls through to a
 /// ~NEBOracle~ lambda. Drop the atomicNrs / box / variance arguments
 /// (the NEB oracle's backing potential already owns those).
-inline pot::PotentialWrapper makePotentialWrapperFromOracle(
-    NEBOracle oracle)
+inline pot::PotentialWrapper makePotentialWrapperFromOracle(NEBOracle oracle)
 {
     pot::PotentialWrapper::ForceFn fn =
         [oracle = std::move(oracle)](
             long N, const double* R, const int* /*atomicNrs*/, double* F,
             double* U, double* variance, const double* /*box*/) mutable {
             Eigen::VectorXd positions(3 * N);
-            for (long i = 0; i < 3 * N; ++i) positions(i) = R[i];
+            for (long i = 0; i < 3 * N; ++i)
+                positions(i) = R[i];
 
             auto [energy, gradient] = oracle(positions);
 
             if (U) *U = energy;
             // Force = -gradient. Dimer reads from F.
-            for (long i = 0; i < 3 * N; ++i) F[i] = -gradient(i);
+            for (long i = 0; i < 3 * N; ++i)
+                F[i] = -gradient(i);
             // The dimer's variance arm is left unfilled (the NEB oracle
             // is the true PES, no surrogate variance to report).
             if (variance) *variance = 0.0;

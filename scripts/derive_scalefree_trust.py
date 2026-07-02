@@ -46,17 +46,14 @@ import sympy as sp
 
 # --- C++ parity helpers (mirror ScaleFreeTrustRegion.cpp exactly) ----------
 
+
 def median_pairwise_distance(R: np.ndarray) -> float:
     """Mirror of gpr::medianPairwiseDistance: median of strict-upper-triangle
     Euclidean row distances. Even count -> average of the two central values."""
     n = R.shape[0]
     if n < 2:
         return 0.0
-    d = [
-        float(np.linalg.norm(R[i] - R[j]))
-        for i in range(n)
-        for j in range(i + 1, n)
-    ]
+    d = [float(np.linalg.norm(R[i] - R[j])) for i in range(n) for j in range(i + 1, n)]
     d = [x for x in d if np.isfinite(x)]
     if not d:
         return 0.0
@@ -82,6 +79,7 @@ def step_within_variance_floor(sigma, max_grad, kappa) -> bool:
 
 
 # --- (a) degree-1 homogeneity ---------------------------------------------
+
 
 def check_norm_homogeneity() -> None:
     """Symbolic: ||s*delta|| = s * ||delta|| for s > 0, any dimension."""
@@ -133,6 +131,7 @@ def check_median_homogeneity() -> None:
 
 # --- (b) TREGO rho-ratio update -------------------------------------------
 
+
 def trust_region_step_1d(H, g, radius):
     """Exact 1D TR subproblem along the Newton direction, clipped to radius.
     Returns (step p, predicted_reduction). Model m(p)=g p + 0.5 H p^2."""
@@ -144,9 +143,10 @@ def trust_region_step_1d(H, g, radius):
 
 def check_trego_quadratic_growth() -> None:
     """rho -> 1 on an exact quadratic: radius monotone up, iterate -> min."""
-    cfg = dict(rho_grow=0.75, rho_shrink=0.25, grow=2.0, shrink=0.5,
-               floor=1e-6, ceiling=np.inf)
-    H, x = 3.0, 5.0          # f(x) = 0.5 H x^2, minimum at 0
+    cfg = dict(
+        rho_grow=0.75, rho_shrink=0.25, grow=2.0, shrink=0.5, floor=1e-6, ceiling=np.inf
+    )
+    H, x = 3.0, 5.0  # f(x) = 0.5 H x^2, minimum at 0
     radius = 0.1
     radii, xs = [radius], [x]
     for _ in range(40):
@@ -167,8 +167,9 @@ def check_trego_quadratic_growth() -> None:
         if abs(x) < 1e-12:
             break
     # radius monotone non-decreasing (every accepted step had rho==1>0.75).
-    assert all(radii[i + 1] >= radii[i] - 1e-15 for i in range(len(radii) - 1)), \
+    assert all(radii[i + 1] >= radii[i] - 1e-15 for i in range(len(radii) - 1)), (
         "radius not monotone non-decreasing under rho==1"
+    )
     # iterate converged to the minimizer.
     assert abs(xs[-1]) < 1e-10, f"iterate did not converge: x={xs[-1]}"
     print("  [b1] exact-quadratic rho==1: radius monotone up, x -> 0:   PASS")
@@ -176,15 +177,17 @@ def check_trego_quadratic_growth() -> None:
 
 def check_trego_shrink_to_floor() -> None:
     """rho < rho_shrink (bad model): radius monotone down to the floor."""
-    cfg = dict(rho_grow=0.75, rho_shrink=0.25, grow=2.0, shrink=0.5,
-               floor=1e-6, ceiling=np.inf)
+    cfg = dict(
+        rho_grow=0.75, rho_shrink=0.25, grow=2.0, shrink=0.5, floor=1e-6, ceiling=np.inf
+    )
     radius = 1.0
     seq = [radius]
     for _ in range(60):
         radius = update_radius_from_rho(radius, rho=-0.5, cfg=cfg)  # rho<0.25
         seq.append(radius)
-    assert all(seq[i + 1] <= seq[i] + 1e-18 for i in range(len(seq) - 1)), \
+    assert all(seq[i + 1] <= seq[i] + 1e-18 for i in range(len(seq) - 1)), (
         "radius not monotone non-increasing under rho<0.25"
+    )
     assert abs(seq[-1] - cfg["floor"]) <= 1e-15, f"did not reach floor: {seq[-1]}"
     # Floor is absorbing: a clamped radius cannot be pushed below the floor.
     assert update_radius_from_rho(cfg["floor"], -1.0, cfg) == cfg["floor"]
@@ -202,14 +205,17 @@ def check_trego_shrink_to_floor() -> None:
 
 # --- (c) restricted-variance floor ----------------------------------------
 
+
 def check_variance_floor() -> None:
     """sigma <= kappa*|max grad| bounds the step to the calibrated region."""
     kappa = sp.Rational(1, 10)
     g = sp.symbols("g", positive=True)
     sigma_boundary = kappa * g  # accept/reject boundary sigma_pred = kappa*|g|
     # Symbolic boundary solve: sigma = kappa*g  <=>  sigma/|g| = kappa.
-    sol = sp.solve(sp.Eq(sp.symbols("sigma", positive=True), kappa * g),
-                   sp.symbols("sigma", positive=True))
+    sol = sp.solve(
+        sp.Eq(sp.symbols("sigma", positive=True), kappa * g),
+        sp.symbols("sigma", positive=True),
+    )
     assert sol == [kappa * g], f"boundary solve = {sol}"
     print("  [c1] accept/reject boundary sigma = kappa*|g| (symbolic):  PASS")
 

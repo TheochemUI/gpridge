@@ -60,8 +60,7 @@ TEST(OieOracleConsensusTest, BroadcastsRootSelectedImageAndCoordinates)
     if (rank == 0) {
         local_positions << 0.125, 0.25, 0.5, 1.0;
     } else {
-        local_positions << 8.0 + rank, 9.0 + rank, 10.0 + rank,
-            11.0 + rank;
+        local_positions << 8.0 + rank, 9.0 + rank, 10.0 + rank, 11.0 + rank;
     }
 
     const int local_image_index = rank == 0 ? 3 : 7 + rank;
@@ -178,18 +177,15 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
 
     int local_owned = 0;
     for (int image = 0; image < n_images; ++image) {
-        const int owner =
-            gpr::neb::detail::ownerRankForImage(image, nprocs);
+        const int owner = gpr::neb::detail::ownerRankForImage(image, nprocs);
         if (owner != rank) continue;
         ++local_owned;
         local.valid[static_cast<std::size_t>(image)] = 1;
-        local.energy[static_cast<std::size_t>(image)] =
-            10.0 * image + owner;
+        local.energy[static_cast<std::size_t>(image)] = 10.0 * image + owner;
         local.variance[static_cast<std::size_t>(image)] =
             0.25 * image + 0.5 * owner;
         for (int c = 0; c < dof; ++c) {
-            local.gradient(image, c) =
-                100.0 * image + 10.0 * owner + c;
+            local.gradient(image, c) = 100.0 * image + 10.0 * owner + c;
         }
     }
 
@@ -203,8 +199,7 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
     ASSERT_EQ(global_owned, n_images);
     EXPECT_LT(local_owned, n_images);
 
-    const auto consensus =
-        gpr::neb::detail::allreduceOwnedImageState(local);
+    const auto consensus = gpr::neb::detail::allreduceOwnedImageState(local);
 
     ASSERT_EQ(consensus.valid.size(), static_cast<std::size_t>(n_images));
     ASSERT_EQ(consensus.energy.size(), static_cast<std::size_t>(n_images));
@@ -213,8 +208,7 @@ TEST(OieOracleConsensusTest, ReducesOneOwnerImageStateWithoutReplication)
     ASSERT_EQ(consensus.gradient.cols(), dof);
 
     for (int image = 0; image < n_images; ++image) {
-        const int owner =
-            gpr::neb::detail::ownerRankForImage(image, nprocs);
+        const int owner = gpr::neb::detail::ownerRankForImage(image, nprocs);
         EXPECT_EQ(consensus.valid[static_cast<std::size_t>(image)], 1);
         EXPECT_DOUBLE_EQ(consensus.energy[static_cast<std::size_t>(image)],
                          10.0 * image + owner);
@@ -243,16 +237,16 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleConstructsOnlyOnCallerRank)
     auto oracle = gpr::neb::makeLazyPotentialOracle(
         [&local_constructs]() {
             ++local_constructs;
-            return pot::PotentialWrapper(
-                [](long N, const double* R, const int*, double* F, double* U,
-                   double*, const double*) {
-                    double energy = 0.0;
-                    for (long i = 0; i < 3 * N; ++i) {
-                        energy += R[i] * R[i];
-                        F[i] = -2.0 * R[i];
-                    }
-                    if (U) *U = energy;
-                });
+            return pot::PotentialWrapper([](long N, const double* R, const int*,
+                                            double* F, double* U, double*,
+                                            const double*) {
+                double energy = 0.0;
+                for (long i = 0; i < 3 * N; ++i) {
+                    energy += R[i] * R[i];
+                    F[i] = -2.0 * R[i];
+                }
+                if (U) *U = energy;
+            });
         },
         atomic_numbers, box, oracle_calls, &oracle_seconds);
 
@@ -296,10 +290,10 @@ TEST(OieOracleConsensusTest, LazyPotentialOracleNoiseGateSkipsVarianceMean)
     auto oracle = gpr::neb::makeLazyPotentialOracle(
         [variance_value]() {
             return pot::PotentialWrapper(
-                [variance_value](long N, const double* R, const int*,
-                                 double* F, double* U, double* variance,
-                                 const double*) {
-                    for (long i = 0; i < 3 * N; ++i) F[i] = -R[i];
+                [variance_value](long N, const double* R, const int*, double* F,
+                                 double* U, double* variance, const double*) {
+                    for (long i = 0; i < 3 * N; ++i)
+                        F[i] = -R[i];
                     if (U) *U = 0.0;
                     if (variance) *variance = *variance_value;
                 });

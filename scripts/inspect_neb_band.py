@@ -77,7 +77,9 @@ def pair_indices(n_atoms: int) -> list[tuple[int, int]]:
     return [(i, j) for i in range(n_atoms) for j in range(i + 1, n_atoms)]
 
 
-def pair_distance_matrix(positions: np.ndarray) -> tuple[list[tuple[int, int]], np.ndarray]:
+def pair_distance_matrix(
+    positions: np.ndarray,
+) -> tuple[list[tuple[int, int]], np.ndarray]:
     n_images, n_atoms, _ = positions.shape
     pairs = pair_indices(n_atoms)
     distances = np.zeros((n_images, len(pairs)), dtype=float)
@@ -184,9 +186,7 @@ def _symbols_from_reference(reference: Path | None, n_atoms: int) -> list[str]:
     atoms = read(reference)
     symbols = atoms.get_chemical_symbols()
     if len(symbols) != n_atoms:
-        raise ValueError(
-            f"reference has {len(symbols)} atoms, band contains {n_atoms}"
-        )
+        raise ValueError(f"reference has {len(symbols)} atoms, band contains {n_atoms}")
     return symbols
 
 
@@ -198,9 +198,7 @@ def write_xyz(path: Path, band: NebBand, symbols: list[str]) -> None:
             handle.write(f"{len(symbols)}\n")
             handle.write(f"image={image_id} energy_eV={energy:.16g}\n")
             for symbol, xyz in zip(symbols, positions, strict=True):
-                handle.write(
-                    f"{symbol} {xyz[0]:.16g} {xyz[1]:.16g} {xyz[2]:.16g}\n"
-                )
+                handle.write(f"{symbol} {xyz[0]:.16g} {xyz[1]:.16g} {xyz[2]:.16g}\n")
 
 
 def write_reports(

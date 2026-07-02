@@ -6,12 +6,12 @@
 // ~ 1 while the interpolant stays identical. Standalone (no gtest) so it can be
 // compiled directly against Eigen for a fast gate.
 
-#include "gpr/ml/gp/StableBasis.h"
-
 #include <Eigen/Dense>
 #include <cmath>
 #include <cstdio>
 #include <random>
+
+#include "gpr/ml/gp/StableBasis.h"
 
 int main()
 {
@@ -21,7 +21,8 @@ int main()
     std::mt19937 rng(0);
     std::uniform_real_distribution<double> ud(-3.0, 3.0);
     Eigen::VectorXd x(M);
-    for (int i = 0; i < M; ++i) x(i) = ud(rng);
+    for (int i = 0; i < M; ++i)
+        x(i) = ud(rng);
     std::sort(x.data(), x.data() + M);
     Eigen::VectorXd y(M);
     for (int i = 0; i < M; ++i)
@@ -33,8 +34,9 @@ int main()
         for (int j = 0; j < M; ++j)
             K(i, j) = std::exp(-eps * eps * (x(i) - x(j)) * (x(i) - x(j)));
     Eigen::JacobiSVD<Eigen::MatrixXd> ksvd(K);
-    const double condK = ksvd.singularValues()(0) /
-                         ksvd.singularValues()(ksvd.singularValues().size() - 1);
+    const double condK =
+        ksvd.singularValues()(0) /
+        ksvd.singularValues()(ksvd.singularValues().size() - 1);
     const Eigen::VectorXd cD = K.ldlt().solve(y);
 
     // HS-SVD stable basis.
@@ -66,26 +68,33 @@ int main()
     for (int i = 0; i < m; ++i)
         for (int j = 0; j < M; ++j)
             Kt(i, j) = std::exp(-eps * eps * (xt(i) - x(j)) * (xt(i) - x(j)));
-    const Eigen::VectorXd s_direct = Kt * cD;        // ill-conditioned surrogate
+    const Eigen::VectorXd s_direct = Kt * cD;  // ill-conditioned surrogate
     const Eigen::VectorXd s_hssvd = sb.predict(xt, b);
     const double max_err_target = (s_hssvd - f_true).cwiseAbs().maxCoeff();
-    const double max_err_direct_target = (s_direct - f_true).cwiseAbs().maxCoeff();
+    const double max_err_direct_target =
+        (s_direct - f_true).cwiseAbs().maxCoeff();
     const double max_pred_diff = (s_direct - s_hssvd).cwiseAbs().maxCoeff();
     const double train_rmse =
         std::sqrt((sb.predict(x, b) - y).squaredNorm() / M);
 
     std::printf("cond(K_direct)   = %.3e\n", condK);
-    std::printf("cond(Psi_X)      = %.6f   (rank %d/%d)\n", condPsi, sb.rank(), M);
+    std::printf("cond(Psi_X)      = %.6f   (rank %d/%d)\n", condPsi, sb.rank(),
+                M);
     std::printf("cond improvement = %.3e x\n", condK / condPsi);
     std::printf("max|s_hssvd - f_true|  = %.3e   (HS-SVD off-node accuracy)\n",
                 max_err_target);
-    std::printf("max|s_direct - f_true| = %.3e   (direct-solve off-node accuracy,"
-                " conditioning-limited)\n", max_err_direct_target);
-    std::printf("max|s_direct - s_hssvd|= %.3e   (diagnostic: measures the direct"
-                " surrogate's error)\n", max_pred_diff);
+    std::printf(
+        "max|s_direct - f_true| = %.3e   (direct-solve off-node accuracy,"
+        " conditioning-limited)\n",
+        max_err_direct_target);
+    std::printf(
+        "max|s_direct - s_hssvd|= %.3e   (diagnostic: measures the direct"
+        " surrogate's error)\n",
+        max_pred_diff);
     std::printf("HS-SVD train RMSE      = %.3e\n", train_rmse);
     // --- d phi/d eps and d sqrt(lambda)/d eps vs central finite difference
-    //     (tensor-dA path; closed forms in scripts/derive_hssvd_eps_gradient.py).
+    //     (tensor-dA path; closed forms in
+    //     scripts/derive_hssvd_eps_gradient.py).
     bool eps_ok = true;
     {
         const double he = 1e-6;

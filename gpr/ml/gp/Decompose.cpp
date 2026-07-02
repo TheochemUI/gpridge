@@ -70,9 +70,8 @@ void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
 {
     for (Eigen::Index i = 0; i < variance.size(); ++i) {
         const double prior = (i < prior_diag.size()) ? prior_diag(i) : 1.0;
-        const double roundoff =
-            std::numeric_limits<double>::epsilon() *
-            std::max(1.0, std::abs(prior));
+        const double roundoff = std::numeric_limits<double>::epsilon() *
+                                std::max(1.0, std::abs(prior));
         if (!std::isfinite(variance(i))) {
             variance(i) = std::numeric_limits<double>::infinity();
         } else if (variance(i) < 0.0) {
@@ -84,9 +83,10 @@ void clampPosteriorVarianceDiagonal(Eigen::VectorXd& variance,
 }
 
 template <typename Emit>
-bool assembleHssvdDualKernelEntries(
-    const Eigen::MatrixXd& qtil, const std::vector<Eigen::MatrixXd>& jtil,
-    const double magn, const double const_sigma2, Emit&& emit)
+bool assembleHssvdDualKernelEntries(const Eigen::MatrixXd& qtil,
+                                    const std::vector<Eigen::MatrixXd>& jtil,
+                                    const double magn,
+                                    const double const_sigma2, Emit&& emit)
 {
     const Eigen::Index ntrain = qtil.rows();
     const Eigen::Index dfeat = qtil.cols();
@@ -261,8 +261,7 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
         const Eigen::Index dst = block * delta_images;
         x_app.block(dst, 0, delta_images, x.cols()) =
             x.block(src, 0, delta_images, x.cols());
-        x_app_ind.segment(dst, delta_images) =
-            x_ind.segment(src, delta_images);
+        x_app_ind.segment(dst, delta_images) = x_ind.segment(src, delta_images);
     }
 
     EigenMatrix cross;
@@ -276,8 +275,9 @@ bool GaussianProcessRegression::tryUpdateStableBasisAppend(
 
     StableBasisND appended_basis;
     if (!appended_basis.factorizeKernelAppend(
-            hssvd_basis_, cross, new_kernel, /*sv_rtol=*/std::sqrt(std::numeric_limits<double>::epsilon()), sv_abs_tol,
-            hssvd_dual_chop_tol_))
+            hssvd_basis_, cross, new_kernel,
+            /*sv_rtol=*/std::sqrt(std::numeric_limits<double>::epsilon()),
+            sv_abs_tol, hssvd_dual_chop_tol_))
         return false;
 
     Eigen::VectorXi source_for_target(x.rows());
@@ -350,7 +350,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     // column is the index, so the Cartesian DOF per config is one fewer.
     const Eigen::Index D_cart = x.cols() - 1;
     if (D_cart <= 0) return fail();
-    const Eigen::Index repeat = D_cart + 1;  // energy block + D_cart grad blocks
+    const Eigen::Index repeat =
+        D_cart + 1;  // energy block + D_cart grad blocks
     if (x.rows() % repeat != 0) return fail();
     const Eigen::Index N_im = x.rows() / repeat;  // unique training configs
     if (N_im <= 0) return fail();
@@ -401,21 +402,21 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     //   K = magn * prod_k exp(-(1/l_k^2) (q_k - q'_k)^2)
     //     = magn * prod_k exp(-eps_k^2 (q_k - q'_k)^2),  eps_k = 1/l_k.
     // (NOT 1/(sqrt(2) l_k): the 2/l^2 convention cancels the 0.5, so the shape
-    // is 1/l, verified against the assembled C in StableBasisNDTest.) That value
-    // is identical on standardized q~_k = (q_k - mean_k)/l_k with the UNIT shape
-    // eps~ = 1 (the q-q' difference is mean-shift invariant and the l_k scaling
-    // cancels eps_k). The Fasshauer-McCourt Hermite-Mercer basis is centred at
-    // the origin with an O(1) Gaussian weight, so feeding raw offset
+    // is 1/l, verified against the assembled C in StableBasisNDTest.) That
+    // value is identical on standardized q~_k = (q_k - mean_k)/l_k with the
+    // UNIT shape eps~ = 1 (the q-q' difference is mean-shift invariant and the
+    // l_k scaling cancels eps_k). The Fasshauer-McCourt Hermite-Mercer basis is
+    // centred at the origin with an O(1) Gaussian weight, so feeding raw offset
     // inverse-distance descriptors with a large eps under-resolves the kernel;
     // standardizing returns the data to the convergent regime WITHOUT changing
     // the represented kernel. The gradient feature uses the chain rule
     // dq~/dx = (1/l_k) dq/dx, so the Jacobian rows scale by 1/l_k.
     Eigen::RowVectorXd mean_feat = Q.colwise().mean();
     for (Eigen::Index i = 0; i < N_im; ++i) {
-        Q.row(i) = (Q.row(i) - mean_feat).array() /
-                   l_feat.transpose().array();
+        Q.row(i) = (Q.row(i) - mean_feat).array() / l_feat.transpose().array();
         Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
-        for (Eigen::Index k = 0; k < dfeat; ++k) J.row(k) /= l_feat(k);
+        for (Eigen::Index k = 0; k < dfeat; ++k)
+            J.row(k) /= l_feat(k);
     }
     if (report_level >= 2) {
         log_man << "HS-SVD stable basis: descriptors standardized.\n";
@@ -458,8 +459,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
         if (lik_gaussian != nullptr && kernel.rows() == kernel.cols())
             kernel.diagonal().array() -= lik_gaussian->getSigma2();
         assembled_distributed = kernel.rows() == kernel.cols() &&
-                                kernel.rows() == x.rows() &&
-                                kernel.allFinite();
+                                kernel.rows() == x.rows() && kernel.allFinite();
         if (assembled_distributed)
             ++distributed_hssvd_dual_kernel_assemblies_for_testing_;
     }
@@ -491,17 +491,18 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
             /*gradient_enhanced=*/true);
     }
     clearHssvdBasisState();
-    // Relative singular-value cutoff for the stable-basis truncation. The legacy
-    // 1e-13 sat at the float64 noise floor: the marginal retained mode was within
-    // BLAS-blocking precision (~1e-13) of the keep/drop threshold, so the number
-    // of retained modes -- and hence the basis -- changed with the BLAS thread
-    // count (the kernel gemm rounds differently when blocked), tipping the
-    // saddle search into a different basin (system 16: barrier 0.99 at BLAS<=2 vs
-    // 0.166 at BLAS=4). sqrt(eps) places the cutoff far above that noise floor so
-    // the rank decision is reduction-order invariant, and it bounds the retained
-    // basis condition number at 1/sqrt(eps) = kappa_max (the same principled
-    // machine-epsilon bound as the Marchildon-Zingg nugget); modes below it are
-    // genuine sub-precision noise that 1/S would otherwise amplify.
+    // Relative singular-value cutoff for the stable-basis truncation. The
+    // legacy 1e-13 sat at the float64 noise floor: the marginal retained mode
+    // was within BLAS-blocking precision (~1e-13) of the keep/drop threshold,
+    // so the number of retained modes -- and hence the basis -- changed with
+    // the BLAS thread count (the kernel gemm rounds differently when blocked),
+    // tipping the saddle search into a different basin (system 16: barrier 0.99
+    // at BLAS<=2 vs 0.166 at BLAS=4). sqrt(eps) places the cutoff far above
+    // that noise floor so the rank decision is reduction-order invariant, and
+    // it bounds the retained basis condition number at 1/sqrt(eps) = kappa_max
+    // (the same principled machine-epsilon bound as the Marchildon-Zingg
+    // nugget); modes below it are genuine sub-precision noise that 1/S would
+    // otherwise amplify.
     const double hssvd_sv_rtol =
         std::sqrt(std::numeric_limits<double>::epsilon());
     const char* hssvd_dual_driver = "eigen";
@@ -526,13 +527,13 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     }
 #endif
     else if (hssvd_dual_lapack_rrr_ &&
-               hssvd_basis_.factorizeKernelLapackRrr(
-                   kernel, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
-                   hssvd_dual_chop_tol_)) {
+             hssvd_basis_.factorizeKernelLapackRrr(
+                 kernel, /*sv_rtol=*/hssvd_sv_rtol, hssvd_sv_abs_tol,
+                 hssvd_dual_chop_tol_)) {
         ++hssvd_full_factorizations_for_testing_;
-        hssvd_dual_driver =
-            hssvd_basis_.usedLapackRrrValueRange() ? "lapack_rrr_range"
-                                                   : "lapack_rrr";
+        hssvd_dual_driver = hssvd_basis_.usedLapackRrrValueRange()
+                                ? "lapack_rrr_range"
+                                : "lapack_rrr";
         hssvd_dual_factorized = true;
     } else {
         ++hssvd_full_factorizations_for_testing_;
@@ -556,8 +557,7 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
                     << " sv_abs_tol=" << hssvd_sv_abs_tol
                     << " sv_chop_tol=" << hssvd_dual_chop_tol_
                     << " dual_sketch=" << hssvd_dual_randomized_sketch_
-                    << " dual_driver=" << hssvd_dual_driver
-                    << ".\n";
+                    << " dual_driver=" << hssvd_dual_driver << ".\n";
         }
         return true;
     }
@@ -577,7 +577,8 @@ bool GaussianProcessRegression::factorizeStableBasisFromTraining(
     std::vector<Eigen::MatrixXd> jac_normal(static_cast<std::size_t>(N_im));
     for (Eigen::Index i = 0; i < N_im; ++i) {
         const Eigen::MatrixXd& J = jac[static_cast<std::size_t>(i)];
-        jac_tangent[static_cast<std::size_t>(i)] = feature_basis.transpose() * J;
+        jac_tangent[static_cast<std::size_t>(i)] =
+            feature_basis.transpose() * J;
         jac_normal[static_cast<std::size_t>(i)] =
             J - feature_basis * jac_tangent[static_cast<std::size_t>(i)];
     }
@@ -768,14 +769,14 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
             tile_cov.resize(tile_size, tile_size);
             tile_cov.setZero();
 
-            applyCrossCovarianceFunction(
-                x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                tile_uDdim, *sexpat_cov_func, tile_temp, false);
+            applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                         tile_uDdim, tile_ind, tile_uDdim,
+                                         *sexpat_cov_func, tile_temp, false);
             tile_cov.noalias() += tile_temp;
             if (const_cov_fun != nullptr) {
-                applyCrossCovarianceFunction(
-                    x_tile_i, x_tile_j, tile_ind, tile_uDdim, tile_ind,
-                    tile_uDdim, *const_cov_fun, tile_temp, false);
+                applyCrossCovarianceFunction(x_tile_i, x_tile_j, tile_ind,
+                                             tile_uDdim, tile_ind, tile_uDdim,
+                                             *const_cov_fun, tile_temp, false);
                 tile_cov.noalias() += tile_temp;
             }
 
@@ -796,8 +797,7 @@ bool GaussianProcessRegression::assembleHssvdDualTrainingKernelDistributed(
             }
         }
     }
-    const bool ok =
-        !kernel_dist.empty() && desc[2] == nobs && desc[3] == nobs;
+    const bool ok = !kernel_dist.empty() && desc[2] == nobs && desc[3] == nobs;
     const bool finite =
         std::all_of(kernel_dist.begin(), kernel_dist.end(),
                     [](double value) { return std::isfinite(value); });
@@ -824,12 +824,11 @@ bool GaussianProcessRegression::refreshFullDataPosteriorHssvd()
     const bool basis_cache_matches = hssvdFullDataCacheMatches(
         R_matrix, R_indices, energy_and_gradient, hssvd_signature,
         /*include_targets=*/false);
-    const bool posterior_cache_matches = basis_cache_matches &&
-                                         hssvdFullDataCacheMatches(
-                                             R_matrix, R_indices,
-                                             energy_and_gradient,
-                                             hssvd_signature,
-                                             /*include_targets=*/true);
+    const bool posterior_cache_matches =
+        basis_cache_matches &&
+        hssvdFullDataCacheMatches(R_matrix, R_indices, energy_and_gradient,
+                                  hssvd_signature,
+                                  /*include_targets=*/true);
     const bool posterior_weights_valid =
         hssvd_basis_valid_ && hssvd_basis_.rank() > 0 &&
         hssvd_p_.size() == hssvd_basis_.rank() &&
@@ -913,7 +912,8 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
         for (Eigen::Index k = 0; k < dfeat; ++k)
             Qtil(i, k) = (q(k) - hssvd_mean_feat_(k)) / hssvd_l_feat_(k);
         Eigen::MatrixXd Js = J;  // dfeat x D
-        for (Eigen::Index k = 0; k < dfeat; ++k) Js.row(k) /= hssvd_l_feat_(k);
+        for (Eigen::Index k = 0; k < dfeat; ++k)
+            Js.row(k) /= hssvd_l_feat_(k);
         Jtil[static_cast<std::size_t>(i)] = Js;
     }
 
@@ -928,9 +928,9 @@ void GaussianProcessRegression::predictPotentialHssvd(Observation& image1)
 
     // Return STANDARDIZED predictions; calculatePotentialDispatched applies the
     // single un-normalization E = y_scale_*E~ + y_mean_, grad = y_scale_*grad~.
-    // Applying y_scale_ here too double-counted it whenever output normalization
-    // was active (y_scale_ != 1), shrinking the predicted forces by a factor of
-    // y_scale_ and derailing the dimer step / trust geometry.
+    // Applying y_scale_ here too double-counted it whenever output
+    // normalization was active (y_scale_ != 1), shrinking the predicted forces
+    // by a factor of y_scale_ and derailing the dimer step / trust geometry.
     for (Eigen::Index i = 0; i < N_im; ++i) {
         image1.E(0, i) = muE(i);
         const Eigen::MatrixXd& Js = Jtil[static_cast<std::size_t>(i)];
@@ -956,8 +956,8 @@ void GaussianProcessRegression::predictPotentialHssvdDual(Observation& image1)
         std::abs(const_sigma2) <= std::numeric_limits<double>::epsilon();
     const bool alpha_k_layout =
         D >= 0 && R_matrix.rows() > 0 &&
-        R_matrix.rows() == hssvd_dual_predict_weights_.size() &&
-        (D + 1) > 0 && R_matrix.rows() % (D + 1) == 0;
+        R_matrix.rows() == hssvd_dual_predict_weights_.size() && (D + 1) > 0 &&
+        R_matrix.rows() % (D + 1) == 0;
     if (use_alpha_k_predict_mean_ && sexpat_only_kernel && alpha_k_layout) {
         const Eigen::Index num_train_pts = R_matrix.rows() / (D + 1);
         Eigen::VectorXd mu_E_out = Eigen::VectorXd::Zero(N_im);
@@ -1050,12 +1050,11 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvd(
         Uq, Rq, hssvd_feature_basis_, hssvd_p_);
     const Eigen::MatrixXd Hdesc_direction =
         hssvd_basis_.predictGradientHessianVectorAffine(
-            Uq, Rq, hssvd_feature_basis_, tangent_direction,
-            residual_direction, hssvd_p_);
+            Uq, Rq, hssvd_feature_basis_, tangent_direction, residual_direction,
+            hssvd_p_);
 
-    hessian_vector =
-        Jtil.transpose() * Hdesc_direction.row(0).transpose() +
-        HJtil.transpose() * Gdesc.row(0).transpose();
+    hessian_vector = Jtil.transpose() * Hdesc_direction.row(0).transpose() +
+                     HJtil.transpose() * Gdesc.row(0).transpose();
     hessian_vector *= y_scale_;
     return true;
 }
@@ -1066,17 +1065,15 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     const Eigen::Index dof = R.cols();
-    if (active_set_size <= 0 || ntrain <= 0 ||
-        active_set_size >= ntrain || R.rows() != 1 ||
-        dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
+    if (active_set_size <= 0 || ntrain <= 0 || active_set_size >= ntrain ||
+        R.rows() != 1 || dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
         return {};
 
     Coord xr = R.row(0);
     Eigen::VectorXd q;
     EigenMatrix J;
     InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
-    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
-        return {};
+    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) return {};
 
     Eigen::RowVectorXd qtil(dfeat);
     for (Eigen::Index k = 0; k < dfeat; ++k) {
@@ -1094,29 +1091,28 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSet(
     }
 
     const int cap = std::min<int>(active_set_size, static_cast<int>(ntrain));
-    std::partial_sort(order.begin(), order.begin() + cap, order.end(),
-                      [&](int a, int b) {
-                          const double da =
-                              distances[static_cast<std::size_t>(a)];
-                          const double db =
-                              distances[static_cast<std::size_t>(b)];
-                          if (da == db) return a < b;
-                          return da < db;
-                      });
+    std::partial_sort(
+        order.begin(), order.begin() + cap, order.end(), [&](int a, int b) {
+            const double da = distances[static_cast<std::size_t>(a)];
+            const double db = distances[static_cast<std::size_t>(b)];
+            if (da == db) return a < b;
+            return da < db;
+        });
     order.resize(static_cast<std::size_t>(cap));
     std::sort(order.begin(), order.end());
     return order;
 }
 
-std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
+std::vector<int>
+GaussianProcessRegression::selectHssvdLocalActiveSetForPositions(
     const EigenMatrix& positions, const int active_set_size) const
 {
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     const Eigen::Index dof = positions.cols();
-    if (active_set_size <= 0 || ntrain <= 0 ||
-        active_set_size >= ntrain || positions.rows() <= 0 ||
-        dof <= 0 || dfeat <= 0 || hssvd_mean_feat_.size() != dfeat)
+    if (active_set_size <= 0 || ntrain <= 0 || active_set_size >= ntrain ||
+        positions.rows() <= 0 || dof <= 0 || dfeat <= 0 ||
+        hssvd_mean_feat_.size() != dfeat)
         return {};
 
     Eigen::MatrixXd query_qtil(positions.rows(), dfeat);
@@ -1148,15 +1144,13 @@ std::vector<int> GaussianProcessRegression::selectHssvdLocalActiveSetForPosition
     }
 
     const int cap = std::min<int>(active_set_size, static_cast<int>(ntrain));
-    std::partial_sort(order.begin(), order.begin() + cap, order.end(),
-                      [&](int a, int b) {
-                          const double da =
-                              distances[static_cast<std::size_t>(a)];
-                          const double db =
-                              distances[static_cast<std::size_t>(b)];
-                          if (da == db) return a < b;
-                          return da < db;
-                      });
+    std::partial_sort(
+        order.begin(), order.begin() + cap, order.end(), [&](int a, int b) {
+            const double da = distances[static_cast<std::size_t>(a)];
+            const double db = distances[static_cast<std::size_t>(b)];
+            if (da == db) return a < b;
+            return da < db;
+        });
     order.resize(static_cast<std::size_t>(cap));
     std::sort(order.begin(), order.end());
     return order;
@@ -1201,8 +1195,7 @@ bool GaussianProcessRegression::buildHssvdDualLocalModelFromSelection(
     mutable_self->evaluateTrainingCovarianceMatrix(local_x, local_ind,
                                                    local_kernel,
                                                    /*serial_per_rank=*/true);
-    if (lik_gaussian != nullptr &&
-        local_kernel.rows() == local_kernel.cols()) {
+    if (lik_gaussian != nullptr && local_kernel.rows() == local_kernel.cols()) {
         local_kernel.diagonal().array() -= lik_gaussian->getSigma2();
     }
 
@@ -1290,8 +1283,7 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     Eigen::VectorXd q;
     EigenMatrix J;
     InverseDistanceDescriptor::computeWithJacobian(xr, atoms_config, q, J);
-    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof)
-        return false;
+    if (q.size() != dfeat || J.rows() != dfeat || J.cols() != dof) return false;
 
     Eigen::RowVectorXd qtil(dfeat);
     Eigen::MatrixXd Jtil = J;
@@ -1328,16 +1320,14 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
         energy_kernel_weight_sum += energy_kernel_weights(i);
         desc_grad += wE * (-2.0 * r_row * k);
 
-        const Eigen::MatrixXd& Ji =
-            train_jtil[static_cast<std::size_t>(i)];
+        const Eigen::MatrixXd& Ji = train_jtil[static_cast<std::size_t>(i)];
         if (Ji.rows() != dfeat || Ji.cols() != dof) return false;
         Eigen::VectorXd gi = Eigen::VectorXd::Zero(dfeat);
         if (have_force_weight_cache) {
             gi = force_jacobian_weights.row(i).transpose();
         } else {
             for (Eigen::Index c = 0; c < dof; ++c) {
-                const double wG =
-                    predict_weights(ntrain + c * ntrain + i);
+                const double wG = predict_weights(ntrain + c * ntrain + i);
                 gi.noalias() += wG * Ji.col(c);
             }
         }
@@ -1354,13 +1344,13 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvdDualFromWeights(
     prepared.desc_grad = std::move(desc_grad);
     prepared.residuals = std::move(residuals);
     prepared.energy_kernel_weights = std::move(energy_kernel_weights);
-    prepared.force_jacobian_weights = std::move(prepared_force_jacobian_weights);
+    prepared.force_jacobian_weights =
+        std::move(prepared_force_jacobian_weights);
     prepared.force_kernel_weights = std::move(force_kernel_weights);
     prepared.force_residual_dots = std::move(force_residual_dots);
     prepared.length_scales = hssvd_l_feat_;
     prepared.energy_kernel_weight_sum = energy_kernel_weight_sum;
-    prepared.force_kernel_residual_dot_sum =
-        force_kernel_residual_dot_sum;
+    prepared.force_kernel_residual_dot_sum = force_kernel_residual_dot_sum;
     prepared.y_scale = y_scale_;
     prepared.valid = true;
     return true;
@@ -1373,16 +1363,15 @@ bool GaussianProcessRegression::prepareMeanHessianVectorHssvd(
     hssvd_last_local_active_set_config_count_for_testing_ = 0;
     hssvd_last_local_active_set_observation_count_for_testing_ = 0;
     hssvd_last_local_active_set_condition_for_testing_ = 0.0;
-    if (!use_hssvd_backend_ || !hssvd_basis_valid_ ||
-        !hssvd_dual_kernel_ || hssvd_dual_predict_weights_.size() == 0 ||
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
+        hssvd_dual_predict_weights_.size() == 0 ||
         hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
         sexpat_cov_func == nullptr)
         return false;
 
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dof = R.cols();
-    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1))
-        return false;
+    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1)) return false;
 
     HssvdDualLocalModel local_model;
     if (buildHssvdDualLocalModel(R, local_model)) {
@@ -1439,8 +1428,7 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
         HJ_direction.row(k) /= prepared.length_scales(k);
 
     const Eigen::VectorXd vq = prepared.Jtil * direction;
-    Eigen::VectorXd desc_hv =
-        -2.0 * prepared.energy_kernel_weight_sum * vq;
+    Eigen::VectorXd desc_hv = -2.0 * prepared.energy_kernel_weight_sum * vq;
     const Eigen::VectorXd rv = prepared.residuals * vq;
     desc_hv.noalias() +=
         4.0 * prepared.residuals.transpose() *
@@ -1457,12 +1445,10 @@ bool GaussianProcessRegression::applyMeanHessianVectorHssvd(
     desc_hv.noalias() +=
         prepared.force_jacobian_weights.transpose() * force_g_coeff;
     desc_hv.noalias() += prepared.residuals.transpose() * force_r_coeff;
-    desc_hv.noalias() +=
-        -4.0 * prepared.force_kernel_residual_dot_sum * vq;
+    desc_hv.noalias() += -4.0 * prepared.force_kernel_residual_dot_sum * vq;
 
-    hessian_vector =
-        prepared.Jtil.transpose() * desc_hv +
-        HJ_direction.transpose() * prepared.desc_grad.transpose();
+    hessian_vector = prepared.Jtil.transpose() * desc_hv +
+                     HJ_direction.transpose() * prepared.desc_grad.transpose();
     hessian_vector *= prepared.y_scale;
     return hessian_vector.allFinite();
 }
@@ -1471,8 +1457,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     const Coord& R, const Eigen::VectorXd& direction,
     Eigen::VectorXd& hessian_vector) const
 {
-    if (!use_hssvd_backend_ || !hssvd_basis_valid_ ||
-        !hssvd_dual_kernel_ || hssvd_dual_predict_weights_.size() == 0 ||
+    if (!use_hssvd_backend_ || !hssvd_basis_valid_ || !hssvd_dual_kernel_ ||
+        hssvd_dual_predict_weights_.size() == 0 ||
         hssvd_train_qtil_.rows() == 0 || R.rows() != 1 ||
         direction.size() != R.cols() || sexpat_cov_func == nullptr)
         return false;
@@ -1480,8 +1466,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     const Eigen::Index ntrain = hssvd_train_qtil_.rows();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
     const Eigen::Index dof = R.cols();
-    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1))
-        return false;
+    if (hssvd_dual_predict_weights_.size() != ntrain * (dof + 1)) return false;
 
     Coord xr = R.row(0);
     Eigen::VectorXd q;
@@ -1489,8 +1474,7 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
     EigenMatrix HJ_direction;
     InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         xr, atoms_config, direction, q, J, HJ_direction);
-    if (q.size() != dfeat || J.rows() != dfeat ||
-        HJ_direction.rows() != dfeat)
+    if (q.size() != dfeat || J.rows() != dfeat || HJ_direction.rows() != dfeat)
         return false;
 
     Eigen::RowVectorXd qtil(dfeat);
@@ -1526,10 +1510,9 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
             const double rg = r.dot(gi);
             const double vg = gi.dot(vq);
             desc_grad += (2.0 * gi - 4.0 * rg * r) * k;
-            desc_hv +=
-                (-4.0 * rv * gi - 4.0 * vg * r - 4.0 * rg * vq +
-                 8.0 * rg * rv * r) *
-                k;
+            desc_hv += (-4.0 * rv * gi - 4.0 * vg * r - 4.0 * rg * vq +
+                        8.0 * rg * rv * r) *
+                       k;
         } else {
             for (Eigen::Index c = 0; c < dof; ++c) {
                 const double wG =
@@ -1546,9 +1529,8 @@ bool GaussianProcessRegression::calculateMeanHessianVectorHssvdDual(
         }
     }
 
-    hessian_vector =
-        Jtil.transpose() * desc_hv.transpose() +
-        HJtil.transpose() * desc_grad.transpose();
+    hessian_vector = Jtil.transpose() * desc_hv.transpose() +
+                     HJtil.transpose() * desc_grad.transpose();
     hessian_vector *= y_scale_;
     return hessian_vector.allFinite();
 }
@@ -1598,9 +1580,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
                 image1.E =
                     Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
                 image1.G.resize(N_im, D);
-                image1.G = Eigen::Map<
-                    const Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                                        Eigen::ColMajor>>(
+                image1.G = Eigen::Map<const Eigen::Matrix<
+                    double, Eigen::Dynamic, Eigen::Dynamic, Eigen::ColMajor>>(
                     VarEG_R.data() + N_im, N_im, D);
                 return;
             }
@@ -1616,8 +1597,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     aux::AuxiliaryFunctionality aux_func;
     EigenMatrix R_mod;
     Eigen::VectorXd R_mod_ind;
-    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod,
-                                                   R_mod_ind);
+    aux_func.assembleMatrixOfRepetitiveCoordinates(image1.R, R_mod, R_mod_ind);
     if (R_mod.rows() != N_im * (D + 1) || R_mod_ind.size() != R_mod.rows()) {
         fillConservativeVariance(image1);
         if (energy_variance_valid) image1.E = energy_variance.E;
@@ -1627,8 +1607,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     EigenMatrix Kstar;
     evaluateCovarianceMatrix(R_matrix, R_mod, R_indices, R_mod_ind, Kstar,
                              /*serial_per_rank=*/true);
-    if (Kstar.rows() != hssvd_basis_.numObs() ||
-        Kstar.cols() != R_mod.rows()) {
+    if (Kstar.rows() != hssvd_basis_.numObs() || Kstar.cols() != R_mod.rows()) {
         fillConservativeVariance(image1);
         if (energy_variance_valid) image1.E = energy_variance.E;
         return;
@@ -1637,7 +1616,8 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     EigenMatrix cov_matrix;
     evaluateTrainingCovarianceMatrix(R_mod, R_mod_ind, cov_matrix,
                                      /*serial_per_rank=*/true);
-    if (cov_matrix.rows() != R_mod.rows() || cov_matrix.cols() != R_mod.rows()) {
+    if (cov_matrix.rows() != R_mod.rows() ||
+        cov_matrix.cols() != R_mod.rows()) {
         fillConservativeVariance(image1);
         if (energy_variance_valid) image1.E = energy_variance.E;
         return;
@@ -1668,8 +1648,7 @@ void GaussianProcessRegression::calculateVarianceHssvd(Observation& image1)
     if (energy_variance_valid) {
         image1.E = energy_variance.E;
     } else {
-        image1.E =
-            Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
+        image1.E = Eigen::Map<const Eigen::RowVectorXd>(VarEG_R.data(), N_im);
     }
     image1.G.resize(N_im, D);
     image1.G = Eigen::Map<const Eigen::Matrix<double, Eigen::Dynamic,
@@ -1688,10 +1667,8 @@ void GaussianProcessRegression::calculateEnergyVarianceHssvd(
     const Eigen::Index N_im = image1.R.rows();
     const Eigen::Index D = image1.R.cols();
     const Eigen::Index dfeat = hssvd_l_feat_.size();
-    if (N_im <= 0 || D <= 0 || dfeat <= 0 ||
-        hssvd_mean_feat_.size() != dfeat ||
-        hssvd_feature_basis_.rows() != dfeat ||
-        hssvd_basis_.rank() <= 0) {
+    if (N_im <= 0 || D <= 0 || dfeat <= 0 || hssvd_mean_feat_.size() != dfeat ||
+        hssvd_feature_basis_.rows() != dfeat || hssvd_basis_.rank() <= 0) {
         fillConservativeEnergyVariance(image1);
         return;
     }
@@ -1737,9 +1714,9 @@ void GaussianProcessRegression::calculateEnergyVarianceHssvd(
     const double s2 = y_scale_ * y_scale_;
     image1.E.resize(1, N_im);
     for (Eigen::Index i = 0; i < N_im; ++i) {
-        image1.E(0, i) =
-            std::isfinite(varE(i)) ? std::max(0.0, s2 * varE(i))
-                                   : std::numeric_limits<double>::infinity();
+        image1.E(0, i) = std::isfinite(varE(i))
+                             ? std::max(0.0, s2 * varE(i))
+                             : std::numeric_limits<double>::infinity();
     }
     image1.G.resize(N_im, D);
     image1.G.setZero();
@@ -1801,8 +1778,7 @@ bool GaussianProcessRegression::assembleHssvdDualEnergyCrossCovariance(
                 return false;
             }
             for (Eigen::Index c = 0; c < dof; ++c) {
-                Kstar(ntrain + c * ntrain + i, m) =
-                    -2.0 * k * r.dot(Ji.col(c));
+                Kstar(ntrain + c * ntrain + i, m) = -2.0 * k * r.dot(Ji.col(c));
             }
         }
     }
@@ -1874,8 +1850,7 @@ bool GaussianProcessRegression::assembleHssvdDualFullCrossCovariance(
     }
 
     for (Eigen::Index m = 0; m < nquery; ++m) {
-        const Eigen::MatrixXd& Jq =
-            query_jtil[static_cast<std::size_t>(m)];
+        const Eigen::MatrixXd& Jq = query_jtil[static_cast<std::size_t>(m)];
         for (Eigen::Index i = 0; i < ntrain; ++i) {
             const Eigen::MatrixXd& Ji =
                 hssvd_train_jtil_[static_cast<std::size_t>(i)];
@@ -1894,8 +1869,7 @@ bool GaussianProcessRegression::assembleHssvdDualFullCrossCovariance(
 
             Kstar(i, m) = const_sigma2 + k;
             for (Eigen::Index d = 0; d < dof; ++d)
-                Kstar(i, nquery + d * nquery + m) =
-                    2.0 * k * query_proj(d);
+                Kstar(i, nquery + d * nquery + m) = 2.0 * k * query_proj(d);
 
             for (Eigen::Index c = 0; c < dof; ++c) {
                 const Eigen::Index row = ntrain + c * ntrain + i;
@@ -1961,9 +1935,9 @@ void GaussianProcessRegression::calculateEnergyVarianceHssvdDual(
     const double s2 = y_scale_ * y_scale_;
     image1.E.resize(1, N_im);
     for (Eigen::Index i = 0; i < N_im; ++i) {
-        image1.E(0, i) =
-            std::isfinite(varE(i)) ? std::max(0.0, s2 * varE(i))
-                                   : std::numeric_limits<double>::infinity();
+        image1.E(0, i) = std::isfinite(varE(i))
+                             ? std::max(0.0, s2 * varE(i))
+                             : std::numeric_limits<double>::infinity();
     }
     image1.G.resize(N_im, D);
     image1.G.setZero();
@@ -1991,11 +1965,10 @@ void GaussianProcessRegression::maybeDiagnoseHssvd()
                      "[hssvd] stable-basis mapping unavailable; Cholesky\n");
         return;
     }
-    std::fprintf(
-        stderr, "[hssvd] cond(Psi)=%.6f rank=%d/%d nobs=%lld\n",
-        hssvd_basis_.conditionNumber(), hssvd_basis_.rank(),
-        hssvd_basis_.numBasis(),
-        static_cast<long long>(hssvd_basis_.numObs()));
+    std::fprintf(stderr, "[hssvd] cond(Psi)=%.6f rank=%d/%d nobs=%lld\n",
+                 hssvd_basis_.conditionNumber(), hssvd_basis_.rank(),
+                 hssvd_basis_.numBasis(),
+                 static_cast<long long>(hssvd_basis_.numObs()));
 }
 
 #ifdef GPR_LINALG_SCALAPACK
@@ -2003,8 +1976,7 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
     const EigenMatrix& x, const Eigen::VectorXd& x_ind)
 {
     auto& st = linalg::DistributedState::instance();
-    const Index_t obs_tile_size =
-        static_cast<Index_t>(x_ind.maxCoeff()) + 1;
+    const Index_t obs_tile_size = static_cast<Index_t>(x_ind.maxCoeff()) + 1;
     st.initialize(static_cast<int>(obs_tile_size));
     st.invalidate_L();
     st.invalidate_inv();
@@ -2067,9 +2039,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                 i, st.block_size(), st.myrow(), st.nprow());
             const int local_col_start = st.local_index_for_global(
                 i, st.block_size(), st.mycol(), st.npcol());
-            local_sum += cov_dist[static_cast<size_t>(local_row_start) +
-                                  static_cast<size_t>(local_col_start) *
-                                      local_rows];
+            local_sum +=
+                cov_dist[static_cast<size_t>(local_row_start) +
+                         static_cast<size_t>(local_col_start) * local_rows];
         }
 
         if (st.nprocs() == 1) return local_sum;
@@ -2127,11 +2099,9 @@ bool GaussianProcessRegression::decomposeCovarianceMatrixScalapack(
                             continue;
                         }
                         const int dist_i = st.local_index_for_global(
-                            global_i, st.block_size(), st.myrow(),
-                            st.nprow());
+                            global_i, st.block_size(), st.myrow(), st.nprow());
                         const int dist_j = st.local_index_for_global(
-                            global_j, st.block_size(), st.mycol(),
-                            st.npcol());
+                            global_j, st.block_size(), st.mycol(), st.npcol());
                         cov_dist[static_cast<size_t>(dist_i) +
                                  static_cast<size_t>(dist_j) * local_rows] =
                             tile_cov(local_i, local_j);
@@ -2464,11 +2434,9 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
                             row_start + static_cast<int>(local_i);
                         if (st.owns_global_entry(global_i, global_j)) {
                             const int dist_i = st.local_index_for_global(
-                                global_i, block_size, st.myrow(),
-                                st.nprow());
+                                global_i, block_size, st.myrow(), st.nprow());
                             const int dist_j = st.local_index_for_global(
-                                global_j, block_size, st.mycol(),
-                                st.npcol());
+                                global_j, block_size, st.mycol(), st.npcol());
                             K_dist[static_cast<size_t>(dist_i) +
                                    static_cast<size_t>(dist_j) *
                                        static_cast<size_t>(local_rows_n)] =
@@ -2477,11 +2445,9 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
                         if (cached_appended_cross &&
                             st.owns_global_entry(global_j, global_i)) {
                             const int dist_i = st.local_index_for_global(
-                                global_j, block_size, st.myrow(),
-                                st.nprow());
+                                global_j, block_size, st.myrow(), st.nprow());
                             const int dist_j = st.local_index_for_global(
-                                global_i, block_size, st.mycol(),
-                                st.npcol());
+                                global_i, block_size, st.mycol(), st.npcol());
                             K_dist[static_cast<size_t>(dist_i) +
                                    static_cast<size_t>(dist_j) *
                                        static_cast<size_t>(local_rows_n)] =
@@ -2589,10 +2555,10 @@ bool GaussianProcessRegression::tryIncrementalCholeskyAppendScalapack(
     for (int gj = cached_n_int; gj < n; ++gj) {
         for (int gi = 0; gi < cached_n_int; ++gi) {
             if (!st.owns_global_entry(gi, gj)) continue;
-            const int li = st.local_index_for_global(gi, block_size,
-                                                     st.myrow(), st.nprow());
-            const int lj = st.local_index_for_global(gj, block_size,
-                                                     st.mycol(), st.npcol());
+            const int li = st.local_index_for_global(gi, block_size, st.myrow(),
+                                                     st.nprow());
+            const int lj = st.local_index_for_global(gj, block_size, st.mycol(),
+                                                     st.npcol());
             K_dist[static_cast<size_t>(li) +
                    static_cast<size_t>(lj) *
                        static_cast<size_t>(local_rows_n)] = 0.0;

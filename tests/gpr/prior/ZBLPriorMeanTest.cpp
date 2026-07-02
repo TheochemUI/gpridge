@@ -62,8 +62,7 @@ gpr::Observation make_observation(const Eigen::RowVectorXd& positions,
 TEST(ZBLPriorMean, PairEnergyDecreasesWithDistance)
 {
     const gpr::priors::ZBLPriorMean prior(make_h2_config());
-    const double compressed_energy =
-        prior.evaluate(h2_positions(0.25)).energy;
+    const double compressed_energy = prior.evaluate(h2_positions(0.25)).energy;
     const double covalent_energy = prior.evaluate(h2_positions(0.74)).energy;
     const double separated_energy = prior.evaluate(h2_positions(3.0)).energy;
 
@@ -116,8 +115,7 @@ TEST(ZBLPriorMean, TargetSubtractAndPredictionRestoreRoundTrips)
     ASSERT_EQ(residual.E.rows(), raw.E.rows());
     ASSERT_EQ(residual.G.cols(), raw.G.cols());
     EXPECT_TRUE(residual.R.isApprox(raw.R, 0.0));
-    EXPECT_NEAR(residual.E(0, 0), raw.E(0, 0),
-                std::abs(raw.E(0, 0)) * 1.0e-12);
+    EXPECT_NEAR(residual.E(0, 0), raw.E(0, 0), std::abs(raw.E(0, 0)) * 1.0e-12);
     EXPECT_TRUE(residual.G.isApprox(raw.G, raw.G.norm() * 1.0e-12));
 }
 

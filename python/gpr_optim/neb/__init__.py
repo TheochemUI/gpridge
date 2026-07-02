@@ -11,6 +11,7 @@ driver itself just runs the outer loop and passes new observations
 back into the GP for warm-start handoff to a downstream Dimer
 refinement.
 """
+
 from gpr_optim.neb._driver import GPNEB
 
 __all__ = ["GPNEB"]

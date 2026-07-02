@@ -55,7 +55,9 @@ def part1_kernel_descriptor_derivs() -> None:
     q = sp.Matrix([q0, q1])
     p = sp.Matrix([p0, p1])
     eps = sp.Matrix([e0, e1])
-    k = s2 * sp.exp(-(eps[0] ** 2 * (q[0] - p[0]) ** 2 + eps[1] ** 2 * (q[1] - p[1]) ** 2))
+    k = s2 * sp.exp(
+        -(eps[0] ** 2 * (q[0] - p[0]) ** 2 + eps[1] ** 2 * (q[1] - p[1]) ** 2)
+    )
 
     # first derivative wrt q
     dk = sp.Matrix([sp.diff(k, q[i]) for i in range(2)])
@@ -64,12 +66,20 @@ def part1_kernel_descriptor_derivs() -> None:
 
     # second derivative (descriptor-space kernel Hessian)
     H = sp.Matrix(2, 2, lambda i, j: sp.diff(k, q[i], q[j]))
-    H_closed = sp.Matrix(2, 2, lambda i, j: k * (
-        (-2 * eps[i] ** 2 * (q[i] - p[i])) * (-2 * eps[j] ** 2 * (q[j] - p[j]))
-        - (2 * eps[i] ** 2 if i == j else 0)))
+    H_closed = sp.Matrix(
+        2,
+        2,
+        lambda i, j: k
+        * (
+            (-2 * eps[i] ** 2 * (q[i] - p[i])) * (-2 * eps[j] ** 2 * (q[j] - p[j]))
+            - (2 * eps[i] ** 2 if i == j else 0)
+        ),
+    )
     assert sp.simplify(H - H_closed) == sp.zeros(2, 2)
-    print("[1] OK  dk/dq = k*(-2 eps^2 (q-p)); d2k/dq2 = k*((-2e^2(q-p))(-2e^2(q-p))^T "
-          "- 2 diag(eps^2)).  Exact, geometry-only.")
+    print(
+        "[1] OK  dk/dq = k*(-2 eps^2 (q-p)); d2k/dq2 = k*((-2e^2(q-p))(-2e^2(q-p))^T "
+        "- 2 diag(eps^2)).  Exact, geometry-only."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -79,7 +89,8 @@ def part2_descriptor_hessian() -> None:
     # one descriptor q = 1/|r_a - r_b| for two atoms in 1D-per-axis; check the
     # directional second derivative along a Cartesian direction.
     xa, ya, za, xb, yb, zb = sp.symbols("xa ya za xb yb zb", real=True)
-    ra = sp.Matrix([xa, ya, za]); rb = sp.Matrix([xb, yb, zb])
+    ra = sp.Matrix([xa, ya, za])
+    rb = sp.Matrix([xb, yb, zb])
     r = (ra - rb).norm()
     q = 1 / r
     coords = [xa, ya, za, xb, yb, zb]
@@ -97,8 +108,10 @@ def part2_descriptor_hessian() -> None:
     fd = (f(*(base + h * dd)) - 2 * f(*base) + f(*(base - h * dd))) / (h * h)
     val = float(dHd.subs(subs))
     assert abs(val - fd) / (abs(fd) + 1e-9) < 1e-4
-    print(f"[2] OK  descriptor directional 2nd derivative d^T (d2 q/dx2) d analytic "
-          f"== FD ({val:.4f} vs {fd:.4f}).")
+    print(
+        f"[2] OK  descriptor directional 2nd derivative d^T (d2 q/dx2) d analytic "
+        f"== FD ({val:.4f} vs {fd:.4f})."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -123,8 +136,8 @@ def descriptor_jac_hess_dir(R, pairs, d):
         u = rij / r
         # q = 1/r ; dq/dr_vec = -u / r^2 (wrt r_a), +u/r^2 (wrt r_b)
         g = -u / r**2
-        J[p, 3 * a:3 * a + 3] = g
-        J[p, 3 * b:3 * b + 3] = -g
+        J[p, 3 * a : 3 * a + 3] = g
+        J[p, 3 * b : 3 * b + 3] = -g
         # Hessian of 1/r wrt the relative vector: d2(1/r)/dv2 = (3 u u^T - I)/r^3
         Hv = (3 * np.outer(u, u) - np.eye(3)) / r**3
         dv = D[a] - D[b]
@@ -142,8 +155,12 @@ def part3_curvature_matches_fd() -> None:
     eps = rng.uniform(0.5, 1.2, npair)
     # synthetic training set in descriptor space + alpha
     Ntr = 10
-    Qtr = np.array([inv_dist_descriptor(R + 0.15 * rng.standard_normal((nat, 3)), pairs)
-                    for _ in range(Ntr)])
+    Qtr = np.array(
+        [
+            inv_dist_descriptor(R + 0.15 * rng.standard_normal((nat, 3)), pairs)
+            for _ in range(Ntr)
+        ]
+    )
     alpha = rng.standard_normal(Ntr)
 
     def mu(Rx):
@@ -157,16 +174,16 @@ def part3_curvature_matches_fd() -> None:
     # analytic curvature c = d^T Hess(mu) d
     q = inv_dist_descriptor(R, pairs)
     J, dHd_desc = descriptor_jac_hess_dir(R, pairs, d)
-    kk = s2 * np.exp(-np.sum((eps**2)[None, :] * (q[None, :] - Qtr) ** 2, 1))   # Ntr
-    diff = q[None, :] - Qtr                                                     # Ntr x npair
-    dk_dq = kk[:, None] * (-2 * (eps**2)[None, :] * diff)                       # Ntr x npair
-    Jd = J @ d                                                                  # npair
+    kk = s2 * np.exp(-np.sum((eps**2)[None, :] * (q[None, :] - Qtr) ** 2, 1))  # Ntr
+    diff = q[None, :] - Qtr  # Ntr x npair
+    dk_dq = kk[:, None] * (-2 * (eps**2)[None, :] * diff)  # Ntr x npair
+    Jd = J @ d  # npair
     c_kernel = 0.0
     c_desc = 0.0
     for i in range(Ntr):
         # kernel-curvature term: (Jd)^T H_k (Jd)
-        gi = -2 * (eps**2) * diff[i]                                            # dk/dq / k vector
-        Hk = kk[i] * (np.outer(gi, gi) - 2 * np.diag(eps**2))                   # npair x npair
+        gi = -2 * (eps**2) * diff[i]  # dk/dq / k vector
+        Hk = kk[i] * (np.outer(gi, gi) - 2 * np.diag(eps**2))  # npair x npair
         c_kernel += alpha[i] * (Jd @ (Hk @ Jd))
         # descriptor-curvature term: (dk/dq) . (d^T Hq d)
         c_desc += alpha[i] * (dk_dq[i] @ dHd_desc)
@@ -182,7 +199,9 @@ def part3_curvature_matches_fd() -> None:
         fm = mu((Rflat - sep * d).reshape(nat, 3))
         f0 = mu(R)
         c_fd = (fp - 2 * f0 + fm) / (sep * sep)
-        print(f"      sep={sep:6.3f}  c_fd={c_fd:.6f}  |c_fd-c_exact|={abs(c_fd-c_exact):.2e}")
+        print(
+            f"      sep={sep:6.3f}  c_fd={c_fd:.6f}  |c_fd-c_exact|={abs(c_fd - c_exact):.2e}"
+        )
     # the FD error must shrink ~sep^2
     errs = []
     for sep in (0.02, 0.01):
@@ -191,8 +210,10 @@ def part3_curvature_matches_fd() -> None:
         f0 = mu(R)
         errs.append(abs((fp - 2 * f0 + fm) / (sep * sep) - c_exact))
     ratio = errs[0] / max(errs[1], 1e-18)
-    print(f"[3] OK  FD->analytic; error ratio at halved sep = {ratio:.1f} (~4 => O(sep^2)); "
-          f"analytic is exact at one query, one HVP, no second image assembly.")
+    print(
+        f"[3] OK  FD->analytic; error ratio at halved sep = {ratio:.1f} (~4 => O(sep^2)); "
+        f"analytic is exact at one query, one HVP, no second image assembly."
+    )
     assert errs[1] < errs[0]
 
 
@@ -201,8 +222,10 @@ def main() -> int:
     part1_kernel_descriptor_derivs()
     part2_descriptor_hessian()
     part3_curvature_matches_fd()
-    print("All parts verified. c = sum_i alpha_i [(Jd)^T d2k/dq2 (Jd) + dk/dq . d^T d2q/dx2 d] "
-          "is the exact FD limit; removes O(sep^2) bias and one image predict.")
+    print(
+        "All parts verified. c = sum_i alpha_i [(Jd)^T d2k/dq2 (Jd) + dk/dq . d^T d2q/dx2 d] "
+        "is the exact FD limit; removes O(sep^2) bias and one image predict."
+    )
     return 0
 
 

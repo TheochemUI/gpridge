@@ -6,14 +6,14 @@
 
 #ifdef GPR_LINALG_SLATE
 
+#include <dlfcn.h>
+#include <omp.h>
+
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
-#include <dlfcn.h>
 #include <exception>
 #include <mutex>
-
-#include <omp.h>
 #include <slate/slate.hh>
 
 #include "DistributedState.h"
@@ -40,9 +40,8 @@ int descriptor_row_block_size(const int* desc)
 
 int descriptor_col_block_size(const int* desc)
 {
-    return desc != nullptr && desc[5] > 0
-               ? desc[5]
-               : descriptor_row_block_size(desc);
+    return desc != nullptr && desc[5] > 0 ? desc[5]
+                                          : descriptor_row_block_size(desc);
 }
 
 int descriptor_leading_dim(const int* desc, int n)
@@ -101,8 +100,8 @@ bool potrf_lower(double* local_a, const int* desc, int n)
         const DescriptorGrid grid = descriptor_grid(desc);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
-            descriptor_row_block_size(desc), slate::GridOrder::Row,
-            grid.nprow, grid.npcol, st.world_comm());
+            descriptor_row_block_size(desc), slate::GridOrder::Row, grid.nprow,
+            grid.npcol, st.world_comm());
         const int64_t info = slate::potrf(A, host_task_options());
         return info == 0;
     } catch (const std::exception& e) {
@@ -121,8 +120,8 @@ bool potri_lower(double* local_a, const int* desc, int n)
         const DescriptorGrid grid = descriptor_grid(desc);
         auto A = slate::HermitianMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, n, local_a, descriptor_leading_dim(desc, n),
-            descriptor_row_block_size(desc), slate::GridOrder::Row,
-            grid.nprow, grid.npcol, st.world_comm());
+            descriptor_row_block_size(desc), slate::GridOrder::Row, grid.nprow,
+            grid.npcol, st.world_comm());
         slate::potri(A, host_task_options());
         return true;
     } catch (const std::exception& e) {
@@ -144,15 +143,14 @@ bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
         const DescriptorGrid b_grid = descriptor_grid(desc_b);
         auto L = slate::TriangularMatrix<double>::fromScaLAPACK(
             slate::Uplo::Lower, slate::Diag::NonUnit, n,
-            const_cast<double*>(local_l),
-            descriptor_leading_dim(desc_l, n), descriptor_row_block_size(desc_l),
-            slate::GridOrder::Row, l_grid.nprow, l_grid.npcol,
-            st.world_comm());
+            const_cast<double*>(local_l), descriptor_leading_dim(desc_l, n),
+            descriptor_row_block_size(desc_l), slate::GridOrder::Row,
+            l_grid.nprow, l_grid.npcol, st.world_comm());
         auto B = slate::Matrix<double>::fromScaLAPACK(
             n, nrhs, local_b, descriptor_leading_dim(desc_b, n),
-            descriptor_row_block_size(desc_b), descriptor_col_block_size(desc_b),
-            slate::GridOrder::Row, b_grid.nprow, b_grid.npcol,
-            st.world_comm());
+            descriptor_row_block_size(desc_b),
+            descriptor_col_block_size(desc_b), slate::GridOrder::Row,
+            b_grid.nprow, b_grid.npcol, st.world_comm());
         if (transpose) {
             auto Lt = slate::transpose(L);
             slate::trsm(slate::Side::Left, 1.0, Lt, B, host_task_options());
@@ -183,9 +181,9 @@ bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
             a_grid.nprow, a_grid.npcol, st.world_comm());
         auto Z = slate::Matrix<double>::fromScaLAPACK(
             n, n, local_z, descriptor_leading_dim(desc_z, n),
-            descriptor_row_block_size(desc_z), descriptor_col_block_size(desc_z),
-            slate::GridOrder::Row, z_grid.nprow, z_grid.npcol,
-            st.world_comm());
+            descriptor_row_block_size(desc_z),
+            descriptor_col_block_size(desc_z), slate::GridOrder::Row,
+            z_grid.nprow, z_grid.npcol, st.world_comm());
         eigenvalues.clear();
         slate::heev(A, eigenvalues, Z, host_task_options());
         return static_cast<int>(eigenvalues.size()) == n;
@@ -217,8 +215,8 @@ bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
             slate::Uplo::Lower, slate::Diag::NonUnit, n, local_a, lda, row_nb,
             slate::GridOrder::Row, grid.nprow, grid.npcol, st.world_comm());
         auto A_herm = slate::HermitianMatrix<double>::fromScaLAPACK(
-            slate::Uplo::Lower, n, local_a, lda, row_nb,
-            slate::GridOrder::Row, grid.nprow, grid.npcol, st.world_comm());
+            slate::Uplo::Lower, n, local_a, lda, row_nb, slate::GridOrder::Row,
+            grid.nprow, grid.npcol, st.world_comm());
         auto A_full = slate::Matrix<double>::fromScaLAPACK(
             n, n, local_a, lda, row_nb, col_nb, slate::GridOrder::Row,
             grid.nprow, grid.npcol, st.world_comm());

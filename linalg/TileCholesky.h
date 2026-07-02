@@ -36,11 +36,10 @@
 #ifndef GPR_LINALG_TILE_CHOLESKY_H_
 #define GPR_LINALG_TILE_CHOLESKY_H_
 
+#include <Eigen/Cholesky>
+#include <Eigen/Core>
 #include <cassert>
 #include <vector>
-
-#include <Eigen/Core>
-#include <Eigen/Cholesky>
 
 #include "../../backend/Macros.h"
 
@@ -57,30 +56,35 @@ public:
         : n_(n),
           mb_(tile_size > 0 ? tile_size : 64),
           nprocs_(nprocs > 0 ? nprocs : 1),
-          rank_(rank) {
+          rank_(rank)
+    {
         n_tiles_ = (n_ + mb_ - 1) / mb_;
         tiles_.assign(static_cast<size_t>(n_tiles_) * n_tiles_, EigenMatrix());
     }
 
     /// Tile owner is a deterministic function of (i, nprocs).
-    [[nodiscard]] int owner_of(int i_tile) const noexcept {
+    [[nodiscard]] int owner_of(int i_tile) const noexcept
+    {
         return i_tile % nprocs_;
     }
 
     /// Linear index into the tiles_ vector.
-    [[nodiscard]] size_t index(int i, int j) const noexcept {
+    [[nodiscard]] size_t index(int i, int j) const noexcept
+    {
         return static_cast<size_t>(i) * n_tiles_ + j;
     }
 
     /// Tile size at (i, j) accounting for the trailing remainder.
-    [[nodiscard]] int rows_of(int i_tile) const noexcept {
+    [[nodiscard]] int rows_of(int i_tile) const noexcept
+    {
         return (i_tile == n_tiles_ - 1) ? n_ - i_tile * mb_ : mb_;
     }
 
     /// Load the input symmetric matrix C (replicated on every rank) into
     /// the tile array. Each rank stores only the tiles it owns; remaining
     /// tiles stay empty. The caller passes C in dense ColMajor form.
-    void load(const EigenMatrix& C) {
+    void load(const EigenMatrix& C)
+    {
         assert(C.rows() == n_ && C.cols() == n_);
         for (int i = 0; i < n_tiles_; ++i) {
             const int owner = owner_of(i);
@@ -88,15 +92,15 @@ public:
             for (int j = 0; j <= i; ++j) {
                 const int br = rows_of(i);
                 const int bc = rows_of(j);
-                tiles_[index(i, j)] =
-                    C.block(i * mb_, j * mb_, br, bc);
+                tiles_[index(i, j)] = C.block(i * mb_, j * mb_, br, bc);
             }
         }
     }
 
     /// Factor the SPD matrix in place. Returns true on success, false on
     /// non-PD diagonal tile (caller can retry with extra jitter).
-    [[nodiscard]] bool factor() {
+    [[nodiscard]] bool factor()
+    {
         for (int j = 0; j < n_tiles_; ++j) {
             // Step 1: owner of (j,j) factors the diagonal tile in place.
             const int diag_owner = owner_of(j);
@@ -166,7 +170,8 @@ public:
     /// Gather the factor L (lower triangle) into a replicated dense matrix
     /// on every rank. Used by callers that downstream consume L densely;
     /// avoid in tight inner loops.
-    [[nodiscard]] EigenMatrix gather_L() const {
+    [[nodiscard]] EigenMatrix gather_L() const
+    {
         EigenMatrix L = EigenMatrix::Zero(n_, n_);
         for (int i = 0; i < n_tiles_; ++i) {
             for (int j = 0; j <= i; ++j) {
@@ -192,8 +197,8 @@ public:
     /// Triangular solve L x = b. b is replicated; result is replicated.
     /// Iterates tiles in row order; intra-row contributions are computed
     /// by row owner, broadcast, then applied. Bit-deterministic.
-    [[nodiscard]] Eigen::VectorXd solve_lower(
-        const Eigen::VectorXd& b) const {
+    [[nodiscard]] Eigen::VectorXd solve_lower(const Eigen::VectorXd& b) const
+    {
         Eigen::VectorXd x = b;
         for (int i = 0; i < n_tiles_; ++i) {
             const int br = rows_of(i);
@@ -223,8 +228,8 @@ public:
     }
 
     /// Triangular solve L^T x = b.
-    [[nodiscard]] Eigen::VectorXd solve_upper(
-        const Eigen::VectorXd& b) const {
+    [[nodiscard]] Eigen::VectorXd solve_upper(const Eigen::VectorXd& b) const
+    {
         Eigen::VectorXd x = b;
         for (int i = n_tiles_ - 1; i >= 0; --i) {
             const int br = rows_of(i);
@@ -265,9 +270,18 @@ public:
         return x;
     }
 
-    [[nodiscard]] int n() const noexcept { return n_; }
-    [[nodiscard]] int tile_size() const noexcept { return mb_; }
-    [[nodiscard]] int n_tiles() const noexcept { return n_tiles_; }
+    [[nodiscard]] int n() const noexcept
+    {
+        return n_;
+    }
+    [[nodiscard]] int tile_size() const noexcept
+    {
+        return mb_;
+    }
+    [[nodiscard]] int n_tiles() const noexcept
+    {
+        return n_tiles_;
+    }
 
 private:
     int n_;

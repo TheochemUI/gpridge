@@ -35,9 +35,18 @@ public:
     void factorize(const Eigen::MatrixXd& K, double rtol = 1e-12,
                    int max_rank = 0);
 
-    int rank() const { return static_cast<int>(L_.cols()); }
-    Eigen::Index numObs() const { return L_.rows(); }
-    const Eigen::MatrixXd& factor() const { return L_; }  // nobs x rank
+    int rank() const
+    {
+        return static_cast<int>(L_.cols());
+    }
+    Eigen::Index numObs() const
+    {
+        return L_.rows();
+    }
+    const Eigen::MatrixXd& factor() const
+    {
+        return L_;
+    }  // nobs x rank
 
     // alpha = (K + sigma2 I)^{-1} y via Woodbury with K ~ L L^T:
     //   (L L^T + sigma2 I)^{-1} y

@@ -22,6 +22,9 @@ def test_posterior_variance_certificate_is_closed_and_scale_free():
     assert sp.simplify(scaled_deficit - normalized_deficit) == 0
     assert sp.simplify(normalized_deficit.subs(variance, 0)) == 0
     assert sp.simplify(normalized_deficit.subs(variance, threshold) - 1) == 0
-    assert sp.simplify(
-        normalized_deficit.subs(variance, threshold * (1 + eps)) - (1 + eps)
-    ) == 0
+    assert (
+        sp.simplify(
+            normalized_deficit.subs(variance, threshold * (1 + eps)) - (1 + eps)
+        )
+        == 0
+    )

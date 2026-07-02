@@ -41,7 +41,10 @@ public:
     /// std::logic_error.
     [[nodiscard]] bool factorise(const EigenMatrix& K);
 
-    [[nodiscard]] Kind kind() const noexcept override { return Kind::RankLocal; }
+    [[nodiscard]] Kind kind() const noexcept override
+    {
+        return Kind::RankLocal;
+    }
     [[nodiscard]] Eigen::VectorXd solve(
         const Eigen::VectorXd& b) const override;
     [[nodiscard]] EigenMatrix solve_mat(const EigenMatrix& B) const override;

@@ -547,7 +547,10 @@ public:
     inline void setParameters(const Eigen::VectorXd& w);
 
     inline double getMagnSigma2();
-    inline double getMagnSigma2() const { return magnSigma2; }
+    inline double getMagnSigma2() const
+    {
+        return magnSigma2;
+    }
 
     inline FieldMatrixd& getLengthScaleRef();
     inline const FieldMatrixd& getLengthScaleRef() const;
@@ -654,7 +657,8 @@ private:
 
     // Penalized-Complexity (PC) prior on each per-pairtype length scale
     // (Simpson et al. 2017; Fuglstad et al. 2019, JASA). For the range rho:
-    //   pi(rho) = lambda * rho^-2 * exp(-lambda/rho),  P(rho<rho0)=exp(-lambda/rho0).
+    //   pi(rho) = lambda * rho^-2 * exp(-lambda/rho),
+    //   P(rho<rho0)=exp(-lambda/rho0).
     // Base model rho->inf (smoothest GP), so mass is penalised AWAY from small
     // rho: conditions the MLL/MAP objective so the optimiser cannot collapse a
     // length scale into a near-singular kernel (the silylene force blow-up).

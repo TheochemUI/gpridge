@@ -123,8 +123,10 @@ void Gradient::calculateGradientBetweenMovingAtoms(
                                OptionsForGradCalculation::D12_pt;
     const bool hwy_fast = (calc_options & kAnyD) != 0 && n2 > 0;
     const bool hwy_pairtype = hwy_fast && (calc_options & kAnyPt) != 0;
-    const bool hwy_d1 = hwy_fast && (calc_options & OptionsForGradCalculation::D1);
-    const bool hwy_d2 = hwy_fast && (calc_options & OptionsForGradCalculation::D2);
+    const bool hwy_d1 =
+        hwy_fast && (calc_options & OptionsForGradCalculation::D1);
+    const bool hwy_d2 =
+        hwy_fast && (calc_options & OptionsForGradCalculation::D2);
     const bool hwy_d12 =
         hwy_fast && (calc_options & OptionsForGradCalculation::D12);
     const bool hwy_d1pt =
@@ -136,10 +138,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
     double* const d1_data = hwy_d1 ? derivatives.D1->data() : nullptr;
     double* const d2_data = hwy_d2 ? derivatives.D2->data() : nullptr;
     double* const d12_data = hwy_d12 ? derivatives.D12->data() : nullptr;
-    double* const d1pt_data =
-        hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
-    double* const d2pt_data =
-        hwy_d2pt ? derivatives_pt.D2[pt].data() : nullptr;
+    double* const d1pt_data = hwy_d1pt ? derivatives_pt.D1[pt].data() : nullptr;
+    double* const d2pt_data = hwy_d2pt ? derivatives_pt.D2[pt].data() : nullptr;
     double* const d12pt_data =
         hwy_d12pt ? derivatives_pt.D12[pt].data() : nullptr;
     const Eigen::Index d_cols =
@@ -177,8 +177,7 @@ void Gradient::calculateGradientBetweenMovingAtoms(
                 const size_t idx = static_cast<size_t>(n);
                 const double invr1 = 1.0 / std::sqrt(invr1_arr[idx]);
                 invr1_arr[idx] = invr1;
-                deriv_x1_arr[idx] =
-                    deriv_x1_arr[idx] * invr1 * invr1 * invr1;
+                deriv_x1_arr[idx] = deriv_x1_arr[idx] * invr1 * invr1 * invr1;
             }
             gpr::hwy_kernels::accumulate_gradient_blocks_batched_pairtype(
                 d1_data, d2_data, d12_data, d1pt_data, d2pt_data, d12pt_data,
@@ -191,9 +190,8 @@ void Gradient::calculateGradientBetweenMovingAtoms(
                 deriv_x1_arr.data(), static_cast<int64_t>(n1));
             gpr::hwy_kernels::accumulate_gradient_blocks_batched(
                 d1_data, d2_data, d12_data, static_cast<int64_t>(d_cols),
-                static_cast<int64_t>(n1), invr1_arr.data(),
-                deriv_x1_arr.data(), invr2.data(), deriv2.data(), hwy_c,
-                static_cast<int64_t>(n2));
+                static_cast<int64_t>(n1), invr1_arr.data(), deriv_x1_arr.data(),
+                invr2.data(), deriv2.data(), hwy_c, static_cast<int64_t>(n2));
         }
         return;
     }

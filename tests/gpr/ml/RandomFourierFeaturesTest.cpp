@@ -7,8 +7,8 @@
 #include <Eigen/Dense>
 #include <cmath>
 
-#include "../../../gpr/ml/RandomFourierFeatures.h"
 #include "../../../backend/Macros.h"
+#include "../../../gpr/ml/RandomFourierFeatures.h"
 
 namespace gpr {
 namespace tests {
@@ -44,7 +44,8 @@ TEST_F(RandomFourierFeaturesTest, ApproximateKernelSymmetric)
     for (int i = 0; i < n; ++i) {
         for (int j = i + 1; j < n; ++j) {
             EXPECT_NEAR(K_approx(i, j), K_approx(j, i), 1e-12)
-                << "Approximate kernel should be symmetric at (" << i << "," << j << ")";
+                << "Approximate kernel should be symmetric at (" << i << ","
+                << j << ")";
         }
     }
 }
@@ -64,7 +65,8 @@ TEST_F(RandomFourierFeaturesTest, ApproximateKernelConverges)
     for (int i = 0; i < n; ++i) {
         for (int j = 0; j < n; ++j) {
             double sqdist = (X.row(i) - X.row(j)).squaredNorm();
-            K_true(i, j) = std::exp(-sqdist / (2.0 * kLengthscale * kLengthscale));
+            K_true(i, j) =
+                std::exp(-sqdist / (2.0 * kLengthscale * kLengthscale));
         }
     }
 
@@ -72,7 +74,8 @@ TEST_F(RandomFourierFeaturesTest, ApproximateKernelConverges)
     for (int i = 0; i < n; ++i) {
         for (int j = 0; j < n; ++j) {
             EXPECT_NEAR(K_approx(i, j), K_true(i, j), 0.1)
-                << "RFF kernel should converge to SE kernel at (" << i << "," << j << ")";
+                << "RFF kernel should converge to SE kernel at (" << i << ","
+                << j << ")";
         }
     }
 }
@@ -108,7 +111,8 @@ TEST_F(RandomFourierFeaturesTest, BatchMatchesSingle)
         Eigen::VectorXd phi_i = rff.transform(X.row(i).transpose());
         for (int j = 0; j < kNFeatures; ++j) {
             EXPECT_NEAR(Phi(i, j), phi_i(j), 1e-12)
-                << "Batch and single transform should agree at (" << i << "," << j << ")";
+                << "Batch and single transform should agree at (" << i << ","
+                << j << ")";
         }
     }
 }
@@ -138,7 +142,9 @@ TEST_F(RandomFourierFeaturesTest, RFFPredictionQuality)
     Eigen::MatrixXd K_exact(n_train, n_train);
     for (int i = 0; i < n_train; ++i)
         for (int j = 0; j < n_train; ++j)
-            K_exact(i, j) = std::exp(-(X_train.row(i) - X_train.row(j)).squaredNorm() / (2*ls*ls));
+            K_exact(i, j) =
+                std::exp(-(X_train.row(i) - X_train.row(j)).squaredNorm() /
+                         (2 * ls * ls));
     K_exact.diagonal().array() += noise;
     Eigen::VectorXd alpha_exact = K_exact.llt().solve(y_train);
 
@@ -146,7 +152,9 @@ TEST_F(RandomFourierFeaturesTest, RFFPredictionQuality)
     for (int t = 0; t < n_test; ++t) {
         double pred = 0;
         for (int i = 0; i < n_train; ++i) {
-            pred += alpha_exact(i) * std::exp(-(X_test.row(t) - X_train.row(i)).squaredNorm() / (2*ls*ls));
+            pred += alpha_exact(i) *
+                    std::exp(-(X_test.row(t) - X_train.row(i)).squaredNorm() /
+                             (2 * ls * ls));
         }
         pred_exact(t) = pred;
     }
@@ -165,7 +173,8 @@ TEST_F(RandomFourierFeaturesTest, RFFPredictionQuality)
     // RFF predictions should be close to exact GP
     for (int t = 0; t < n_test; ++t) {
         EXPECT_NEAR(pred_rff(t), pred_exact(t), 0.1)
-            << "RFF prediction at test point " << t << " deviates from exact GP";
+            << "RFF prediction at test point " << t
+            << " deviates from exact GP";
     }
 }
 

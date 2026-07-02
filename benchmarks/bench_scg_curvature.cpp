@@ -95,10 +95,9 @@ void BM_EnergyAndGradient(benchmark::State& state)
     double energy = 0.0;
     Eigen::VectorXd gradient;
 
-    for (auto _ : state) {
+    for (auto _: state) {
         gpr::EnergyAndGradient eg(energy, gradient);
-        fix.model.evaluateEnergyAndGradient(fix.w, fix.x, fix.x_ind, fix.y,
-                                            eg);
+        fix.model.evaluateEnergyAndGradient(fix.w, fix.x, fix.x_ind, fix.y, eg);
         benchmark::DoNotOptimize(energy);
         benchmark::DoNotOptimize(gradient.data());
     }
@@ -123,7 +122,7 @@ void BM_DirectionalCurvature(benchmark::State& state)
 
     double curvature = 0.0;
 
-    for (auto _ : state) {
+    for (auto _: state) {
         fix.model.evaluateDirectionalCurvature(fix.x_ind, fix.x, fix.y,
                                                direction, curvature);
         benchmark::DoNotOptimize(curvature);
@@ -140,7 +139,7 @@ void BM_SCGOptimization(benchmark::State& state)
     const auto mode = static_cast<gpr::ScgCurvatureMode>(state.range(0));
     const int max_iter = state.range(1);
 
-    for (auto _ : state) {
+    for (auto _: state) {
         state.PauseTiming();
         SCGFixture fix;
         funcmin::SCG scg;
@@ -166,8 +165,8 @@ void BM_SCGOptimization(benchmark::State& state)
 }
 
 BENCHMARK(BM_SCGOptimization)
-    ->Args({0, 50})   // EXACT, 50 iterations
-    ->Args({1, 50})   // FINITE_DIFFERENCE, 50 iterations
+    ->Args({0, 50})  // EXACT, 50 iterations
+    ->Args({1, 50})  // FINITE_DIFFERENCE, 50 iterations
     ->Unit(benchmark::kMillisecond);
 
 }  // namespace

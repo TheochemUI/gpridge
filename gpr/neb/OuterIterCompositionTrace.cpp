@@ -40,8 +40,7 @@ bool expectKey(std::istream& is, const std::string& want, std::string* error)
         return false;
     }
     if (key != want) {
-        if (error)
-            *error = "expected key '" + want + "', got '" + key + "'";
+        if (error) *error = "expected key '" + want + "', got '" + key + "'";
         return false;
     }
     return true;
@@ -190,7 +189,8 @@ std::string formatCompositionTrace(
           "GPR_REGEN_GOLDEN=1.\n";
     writeInt(os, "version", kCompositionTraceFormatVersion);
     writeInt(os, "n_records", static_cast<int>(records.size()));
-    for (const auto& rec : records) writeRecord(os, rec);
+    for (const auto& rec: records)
+        writeRecord(os, rec);
     return os.str();
 }
 

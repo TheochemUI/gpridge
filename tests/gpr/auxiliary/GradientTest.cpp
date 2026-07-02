@@ -8,9 +8,9 @@
 
 #include "GradientTest.h"
 
-#include "../../../gpr/Enums.h"
-
 #include <vector>
+
+#include "../../../gpr/Enums.h"
 
 namespace gpr {
 namespace tests {
@@ -116,16 +116,14 @@ TEST(GradientExactnessTest, MovingPairtypeDerivativeMatchesScalarFormula)
         const double x1dz = x1(n, 5) - x1(n, 2);
         const double invr1 =
             1.0 / std::sqrt(x1dx * x1dx + x1dy * x1dy + x1dz * x1dz);
-        const double deriv_x1 =
-            (x1(n, 0) - x1(n, 3)) * invr1 * invr1 * invr1;
+        const double deriv_x1 = (x1(n, 0) - x1(n, 3)) * invr1 * invr1 * invr1;
         for (Eigen::Index m = 0; m < n2; ++m) {
             const double x2dx = x2(m, 3) - x2(m, 0);
             const double x2dy = x2(m, 4) - x2(m, 1);
             const double x2dz = x2(m, 5) - x2(m, 2);
             const double invr2 =
                 1.0 / std::sqrt(x2dx * x2dx + x2dy * x2dy + x2dz * x2dz);
-            const double deriv2 =
-                (x2(m, 0) - x2(m, 3)) * invr2 * invr2 * invr2;
+            const double deriv2 = (x2(m, 0) - x2(m, 3)) * invr2 * invr2 * invr2;
             const double rdiff = invr1 - invr2;
             d1_ref(n, m) = -4.0 * l2rec * deriv_x1 * rdiff;
             d2_ref(n, m) = -4.0 * l2rec * (-rdiff) * deriv2;

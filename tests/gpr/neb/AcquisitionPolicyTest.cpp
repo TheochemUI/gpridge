@@ -2,10 +2,11 @@
 // Copyright (c) 2022 Theochem @ Haskoli Islands
 // See LICENSE for details.
 
-// Parity tests for the TPE-style OIE acquisition (gpr/neb/oie/AcquisitionPolicy)
-// against the validated prototype refs/tpe_oie_prototype.py. The three cases
-// reproduce the prototype's Case A / B / C assertions and the no-magic-number
-// schedule, per docs/orgmode/design/oie_tpe_acquisition.org Acceptance Tests.
+// Parity tests for the TPE-style OIE acquisition
+// (gpr/neb/oie/AcquisitionPolicy) against the validated prototype
+// refs/tpe_oie_prototype.py. The three cases reproduce the prototype's Case A /
+// B / C assertions and the no-magic-number schedule, per
+// docs/orgmode/design/oie_tpe_acquisition.org Acceptance Tests.
 
 #include <gtest/gtest.h>
 
@@ -51,8 +52,9 @@ TEST(AcquisitionPolicyTest, UnconfidentBandExploresMaxVarianceImage)
     EXPECT_FALSE(r.from_ci_saddle);
     // max-variance interior image is index 3
     const int max_var_idx =
-        1 + static_cast<int>(std::max_element(e_var.begin() + 1, e_var.end() - 1) -
-                             (e_var.begin() + 1));
+        1 +
+        static_cast<int>(std::max_element(e_var.begin() + 1, e_var.end() - 1) -
+                         (e_var.begin() + 1));
     EXPECT_EQ(r.image_index, max_var_idx);
     EXPECT_EQ(r.image_index, 3);
 }
@@ -134,8 +136,8 @@ TEST(AcquisitionPolicyTest, UcbBetaScheduleGrowsAndStaysFinite)
     const double b_wide = ucbBeta(/*outer_iter=*/40, /*n=*/16);
     EXPECT_TRUE(std::isfinite(b_early));
     EXPECT_GT(b_early, 0.0);
-    EXPECT_GT(b_late, b_early);     // grows with iteration
-    EXPECT_GT(b_wide, b_late);      // grows with band size
+    EXPECT_GT(b_late, b_early);  // grows with iteration
+    EXPECT_GT(b_wide, b_late);   // grows with band size
 }
 
 // A confident band with the interior maximum at the support boundary (image 1)

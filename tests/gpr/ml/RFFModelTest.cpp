@@ -16,7 +16,8 @@ namespace tests {
 
 // Helper: build a minimal AtomsConfiguration for 3 moving atoms, no frozen.
 // All atoms same type (type 0), one pairtype (0-0 = 0).
-static AtomsConfiguration makeSimpleConfig3() {
+static AtomsConfiguration makeSimpleConfig3()
+{
     AtomsConfiguration conf;
     conf.atoms_mov.positions.resize(1, 9);  // 3 atoms * 3 coords
     conf.atoms_mov.type.resize(1, 3);
@@ -31,7 +32,8 @@ static AtomsConfiguration makeSimpleConfig3() {
 
 // Helper: build config for 2 moving + 1 frozen atom.
 // 2 atom types: moving=0, frozen=1. Pairtypes: (0,0)=0, (0,1)=(1,0)=1.
-static AtomsConfiguration makeConfigWithFrozen() {
+static AtomsConfiguration makeConfigWithFrozen()
+{
     AtomsConfiguration conf;
     conf.atoms_mov.positions.resize(1, 6);  // 2 atoms * 3 coords
     conf.atoms_mov.type.resize(1, 2);
@@ -51,7 +53,8 @@ static AtomsConfiguration makeConfigWithFrozen() {
     return conf;
 }
 
-TEST(InverseDistanceDescriptor, Dimension) {
+TEST(InverseDistanceDescriptor, Dimension)
+{
     auto conf = makeSimpleConfig3();
     // 3 moving atoms: 3*(3-1)/2 = 3 pairs, 0 frozen
     EXPECT_EQ(InverseDistanceDescriptor::featureDimension(conf), 3);
@@ -61,7 +64,8 @@ TEST(InverseDistanceDescriptor, Dimension) {
     EXPECT_EQ(InverseDistanceDescriptor::featureDimension(conf2), 3);
 }
 
-TEST(InverseDistanceDescriptor, Compute) {
+TEST(InverseDistanceDescriptor, Compute)
+{
     auto conf = makeSimpleConfig3();
     Coord x(1, 9);
     // 3 atoms at (0,0,0), (1,0,0), (0,2,0)
@@ -82,7 +86,8 @@ TEST(InverseDistanceDescriptor, Compute) {
     EXPECT_NEAR(phi(2), 1.0 / std::sqrt(5.0), 1e-12);
 }
 
-TEST(InverseDistanceDescriptor, Jacobian) {
+TEST(InverseDistanceDescriptor, Jacobian)
+{
     auto conf = makeSimpleConfig3();
     Coord x(1, 9);
     x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5, 0.5, 1.5, 1.0;
@@ -114,7 +119,8 @@ TEST(InverseDistanceDescriptor, Jacobian) {
     }
 }
 
-TEST(InverseDistanceDescriptor, JacobianWithFrozen) {
+TEST(InverseDistanceDescriptor, JacobianWithFrozen)
+{
     auto conf = makeConfigWithFrozen();
     Coord x(1, 6);
     x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
@@ -145,7 +151,8 @@ TEST(InverseDistanceDescriptor, JacobianWithFrozen) {
     }
 }
 
-TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen) {
+TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen)
+{
     auto conf = makeConfigWithFrozen();
     Coord x(1, 6);
     x << 1.0, 0.5, 0.0, 2.0, 0.0, 0.5;
@@ -179,7 +186,8 @@ TEST(InverseDistanceDescriptor, DirectionalHessianWithFrozen) {
     EXPECT_TRUE(HJ_phi.isApprox(fd, 1e-6));
 }
 
-TEST(InverseDistanceDescriptor, Pairtypes) {
+TEST(InverseDistanceDescriptor, Pairtypes)
+{
     auto conf = makeConfigWithFrozen();
     auto pt = InverseDistanceDescriptor::featurePairtypes(conf);
 
@@ -191,7 +199,8 @@ TEST(InverseDistanceDescriptor, Pairtypes) {
     EXPECT_EQ(pt[2], 1);  // mov1-fro0
 }
 
-TEST(RFFModel, Build) {
+TEST(RFFModel, Build)
+{
     auto conf = makeSimpleConfig3();
 
     // Create 3 training points
@@ -228,7 +237,8 @@ TEST(RFFModel, Build) {
     EXPECT_TRUE(rff.isBuilt());
 }
 
-TEST(RFFModel, ReportsCutlassNormalEquationBackendWhenAvailable) {
+TEST(RFFModel, ReportsCutlassNormalEquationBackendWhenAvailable)
+{
     auto conf = makeSimpleConfig3();
 
     Observation train;
@@ -268,7 +278,8 @@ TEST(RFFModel, ReportsCutlassNormalEquationBackendWhenAvailable) {
               RFFModel::NormalEquationBackend::Eigen);
 }
 
-TEST(RFFModel, PredictEnergy) {
+TEST(RFFModel, PredictEnergy)
+{
     auto conf = makeSimpleConfig3();
 
     Observation train;
@@ -308,7 +319,8 @@ TEST(RFFModel, PredictEnergy) {
     EXPECT_NEAR(query.E(0, 0), -1.0, 0.5);
 }
 
-TEST(RFFModel, PredictGradient) {
+TEST(RFFModel, PredictGradient)
+{
     auto conf = makeSimpleConfig3();
 
     Observation train;
@@ -354,7 +366,8 @@ TEST(RFFModel, PredictGradient) {
     EXPECT_GT(grad_norm, 0.0);
 }
 
-TEST(RFFModel, Variance) {
+TEST(RFFModel, Variance)
+{
     auto conf = makeSimpleConfig3();
 
     Observation train;

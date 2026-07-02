@@ -44,8 +44,7 @@ assert_empty(
 if simplify((scale_f * force) / (scale_f * force_tol) - force / force_tol) != 0:
     raise SystemExit("force certificate is not scale-free")
 if (
-    simplify((scale_v * variance) / (scale_v * variance_tol) -
-             variance / variance_tol)
+    simplify((scale_v * variance) / (scale_v * variance_tol) - variance / variance_tol)
     != 0
 ):
     raise SystemExit("variance certificate is not scale-free")
@@ -73,9 +72,9 @@ whole_band_counterexample = {
     far_deficit: Rational(3, 1),
 }
 if not (
-    (local_deficit < 1).subs(whole_band_counterexample) and
-    (ci_deficit > 1).subs(whole_band_counterexample) and
-    (far_deficit > ci_deficit).subs(whole_band_counterexample)
+    (local_deficit < 1).subs(whole_band_counterexample)
+    and (ci_deficit > 1).subs(whole_band_counterexample)
+    and (far_deficit > ci_deficit).subs(whole_band_counterexample)
 ):
     raise SystemExit("whole-band rejection counterexample disappeared")
 

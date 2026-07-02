@@ -23,9 +23,10 @@
  * This carries the Shukla-2020 GP-in-classical-TR global-convergence
  * certificate (arXiv:2010.01120); TREGO 10.1007/s10898-022-01245-w.
  *
- * A restricted-variance floor (Fdez-Galvan et al., JCTC 10.1021/acs.jctc.0c01163)
- * rejects steps whose predicted posterior sigma exceeds a fraction of the
- * largest gradient component, bounding extrapolation without a hand-set distance.
+ * A restricted-variance floor (Fdez-Galvan et al.,
+ * JCTC 10.1021/acs.jctc.0c01163) rejects steps whose predicted posterior sigma
+ * exceeds a fraction of the largest gradient component, bounding extrapolation
+ * without a hand-set distance.
  *
  * certifyFinalSaddle is a SEPARATE certificate (true-PES force + Garrido-Torres
  * all-image GP-variance envelope, PRL 122 156001). The radius gates surrogate
@@ -52,10 +53,10 @@ double medianPairwiseDistance(const EigenMatrix& R_train);
 
 /// Dimensionless knobs. All O(1) and metric-independent by construction.
 struct ScaleFreeTrustConfig {
-    double tau = 0.5;            ///< radius = tau * median spread (dimensionless)
-    double rho_grow = 0.75;      ///< grow when rho > rho_grow (TREGO)
-    double rho_shrink = 0.25;    ///< shrink when rho < rho_shrink (TREGO)
-    double grow_factor = 2.0;    ///< > 1
+    double tau = 0.5;          ///< radius = tau * median spread (dimensionless)
+    double rho_grow = 0.75;    ///< grow when rho > rho_grow (TREGO)
+    double rho_shrink = 0.25;  ///< shrink when rho < rho_shrink (TREGO)
+    double grow_factor = 2.0;  ///< > 1
     double shrink_factor = 0.5;  ///< 0 < shrink_factor < 1
     double radius_floor = 1.0e-6;
     double radius_ceiling = std::numeric_limits<double>::infinity();
@@ -69,15 +70,29 @@ struct ScaleFreeTrustConfig {
 class ScaleFreeTrustRegion {
 public:
     ScaleFreeTrustRegion() = default;
-    explicit ScaleFreeTrustRegion(const ScaleFreeTrustConfig& cfg) : cfg_(cfg) {}
+    explicit ScaleFreeTrustRegion(const ScaleFreeTrustConfig& cfg) : cfg_(cfg)
+    {
+    }
 
     /// Anchor the radius to tau * spread, clamped to [floor, ceiling].
     void initFromTrainingSpread(double median_pairwise_spread);
 
-    double radius() const { return radius_; }
-    double spread() const { return spread_; }
-    double tau() const { return cfg_.tau; }
-    const ScaleFreeTrustConfig& config() const { return cfg_; }
+    double radius() const
+    {
+        return radius_;
+    }
+    double spread() const
+    {
+        return spread_;
+    }
+    double tau() const
+    {
+        return cfg_.tau;
+    }
+    const ScaleFreeTrustConfig& config() const
+    {
+        return cfg_;
+    }
 
     /// TREGO rho = actual_change / predicted_change. Predicted changes of
     /// magnitude <= floor are untrustworthy (rho := 0 -> shrink). Returns the
@@ -103,9 +118,9 @@ private:
 
 /// Final-saddle certificate, split from the exploration radius.
 struct SaddleCertificate {
-    bool force_ok = false;      ///< true-PES saddle force < conv_tol
-    bool variance_ok = false;   ///< all-image posterior var <= envelope
-    bool certified = false;     ///< force_ok && variance_ok
+    bool force_ok = false;     ///< true-PES saddle force < conv_tol
+    bool variance_ok = false;  ///< all-image posterior var <= envelope
+    bool certified = false;    ///< force_ok && variance_ok
 };
 
 /**

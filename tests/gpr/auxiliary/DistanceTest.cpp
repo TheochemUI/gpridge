@@ -824,18 +824,30 @@ TEST_F(DistanceTest, CacheInverseDistances)
     lengthscale(0, 0) = 1.0;
 
     // Reuse the DistAt test data
-    gpr::coord::set(x1, 0, 0, {8.982373164830571, 9.937230835772036, 7.894416323850492});
-    gpr::coord::set(x1, 1, 0, {8.978562773030582, 9.932116280672286, 7.898827614144257});
-    gpr::coord::set(x1, 2, 0, {8.976993347159784, 9.935874361177897, 7.894533919329630});
-    gpr::coord::set(x1, 3, 0, {8.982700234844764, 9.938213927286730, 7.892109355815186});
-    gpr::coord::set(x1, 4, 0, {8.989491283507103, 9.936555712126957, 7.892532513641982});
-    gpr::coord::set(x1, 5, 0, {8.983330780846810, 9.944154132051644, 7.875729042237787});
-    gpr::coord::set(x1, 0, 1, {7.652483227274959, 9.955905494573976, 7.877879589983660});
-    gpr::coord::set(x1, 1, 1, {7.648887496635559, 9.955170515128863, 7.872742150466696});
-    gpr::coord::set(x1, 2, 1, {7.644176926015588, 9.955573130196294, 7.878193601315998});
-    gpr::coord::set(x1, 3, 1, {7.643018372071518, 9.956281713287362, 7.875909963059283});
-    gpr::coord::set(x1, 4, 1, {7.645972793452610, 9.955825824010615, 7.876166184685688});
-    gpr::coord::set(x1, 5, 1, {7.650585914617185, 9.929441987442432, 7.882144032513800});
+    gpr::coord::set(x1, 0, 0,
+                    {8.982373164830571, 9.937230835772036, 7.894416323850492});
+    gpr::coord::set(x1, 1, 0,
+                    {8.978562773030582, 9.932116280672286, 7.898827614144257});
+    gpr::coord::set(x1, 2, 0,
+                    {8.976993347159784, 9.935874361177897, 7.894533919329630});
+    gpr::coord::set(x1, 3, 0,
+                    {8.982700234844764, 9.938213927286730, 7.892109355815186});
+    gpr::coord::set(x1, 4, 0,
+                    {8.989491283507103, 9.936555712126957, 7.892532513641982});
+    gpr::coord::set(x1, 5, 0,
+                    {8.983330780846810, 9.944154132051644, 7.875729042237787});
+    gpr::coord::set(x1, 0, 1,
+                    {7.652483227274959, 9.955905494573976, 7.877879589983660});
+    gpr::coord::set(x1, 1, 1,
+                    {7.648887496635559, 9.955170515128863, 7.872742150466696});
+    gpr::coord::set(x1, 2, 1,
+                    {7.644176926015588, 9.955573130196294, 7.878193601315998});
+    gpr::coord::set(x1, 3, 1,
+                    {7.643018372071518, 9.956281713287362, 7.875909963059283});
+    gpr::coord::set(x1, 4, 1,
+                    {7.645972793452610, 9.955825824010615, 7.876166184685688});
+    gpr::coord::set(x1, 5, 1,
+                    {7.650585914617185, 9.929441987442432, 7.882144032513800});
     x2 = x1;
 
     // Compute without cache
@@ -897,7 +909,8 @@ TEST_F(DistanceTest, CachedSqMatchesSquaredDist)
 TEST_F(DistanceTest, CacheWithDifferentLengthscales)
 {
     gpr::Coord x1, x2;
-    gpr::FieldMatrixd ls1, ls2, dist1_cached, dist2_cached, dist1_direct, dist2_direct;
+    gpr::FieldMatrixd ls1, ls2, dist1_cached, dist2_cached, dist1_direct,
+        dist2_direct;
 
     x1.resize(3, 2 * 3);
     x2.resize(3, 2 * 3);
@@ -910,8 +923,10 @@ TEST_F(DistanceTest, CacheWithDifferentLengthscales)
     gpr::coord::set(x1, 2, 1, {7.644, 9.956, 7.878});
     x2 = x1;
 
-    ls1.resize(1, 1); ls1(0, 0) = 1.0;
-    ls2.resize(1, 1); ls2(0, 0) = 0.3;
+    ls1.resize(1, 1);
+    ls1(0, 0) = 1.0;
+    ls2.resize(1, 1);
+    ls2(0, 0) = 0.3;
 
     // Cache once, use with two different lengthscales
     distance.cacheInverseDistances(x1, x2, conf_info);
@@ -979,7 +994,7 @@ TEST(SpaceFillingTest, HilbertLocalityProperty)
         {0, 0, 1}, {1, 0, 1}, {0, 1, 1}, {1, 1, 1}};
 
     std::set<uint32_t> hilbert_set;
-    for (const auto& [x, y, z] : corners) {
+    for (const auto& [x, y, z]: corners) {
         uint32_t h = gpr::sfc::hilbert_3d(x, y, z, 0.0, 1.0, 4);
         // 4 bits per dim = 4096 possible values
         EXPECT_LT(h, 4096u) << "Hilbert index out of range";
@@ -995,10 +1010,10 @@ TEST(SpaceFillingTest, HilbertPermutation)
     // Test permutation generation for a simple 4-atom system
     // Place atoms at corners of a tetrahedron
     std::vector<double> coords = {
-        0.0, 0.0, 0.0,  // atom 0: origin
-        1.0, 0.0, 0.0,  // atom 1: along x
-        0.5, 0.87, 0.0, // atom 2: in xy plane
-        0.5, 0.29, 0.82 // atom 3: above plane
+        0.0, 0.0,  0.0,  // atom 0: origin
+        1.0, 0.0,  0.0,  // atom 1: along x
+        0.5, 0.87, 0.0,  // atom 2: in xy plane
+        0.5, 0.29, 0.82  // atom 3: above plane
     };
 
     auto perm = gpr::sfc::hilbert_permutation(coords.data(), 4, 8);
@@ -1030,8 +1045,8 @@ TEST_F(DistanceTest, EmdLocalNormEquivalenceAndHomogeneity)
     // p0fy: dist_emd returns max_t (1/n_t) OptAssign_t with a Euclidean ground
     // distance. In the identity-assignment regime (steps below the swap radius)
     // a single atom type gives EMD = (1/n) sum_i ||s_i||, which is locally
-    // norm-equivalent to the Cartesian step ||s|| with c1 = 1/n, c2 = 1/sqrt(n).
-    // Symbolic proof: scripts/derive_emd_trust_norm_equivalence.py.
+    // norm-equivalent to the Cartesian step ||s|| with c1 = 1/n, c2 =
+    // 1/sqrt(n). Symbolic proof: scripts/derive_emd_trust_norm_equivalence.py.
     const int n = 4;
     const double base[4][3] = {
         {0.0, 0.0, 0.0}, {3.0, 0.0, 0.0}, {0.0, 3.0, 0.0}, {0.0, 0.0, 3.0}};
@@ -1050,11 +1065,12 @@ TEST_F(DistanceTest, EmdLocalNormEquivalenceAndHomogeneity)
         ::gpr::coord::set(x2, 0, i,
                           {base[i][0] + sd[i][0], base[i][1] + sd[i][1],
                            base[i][2] + sd[i][2]});
-        ::gpr::coord::set(x2b, 0, i,
-                          {base[i][0] + 2.0 * sd[i][0], base[i][1] + 2.0 * sd[i][1],
-                           base[i][2] + 2.0 * sd[i][2]});
-        const double a2 = sd[i][0] * sd[i][0] + sd[i][1] * sd[i][1] +
-                          sd[i][2] * sd[i][2];
+        ::gpr::coord::set(
+            x2b, 0, i,
+            {base[i][0] + 2.0 * sd[i][0], base[i][1] + 2.0 * sd[i][1],
+             base[i][2] + 2.0 * sd[i][2]});
+        const double a2 =
+            sd[i][0] * sd[i][0] + sd[i][1] * sd[i][1] + sd[i][2] * sd[i][2];
         snorm2 += a2;
         sum_atom_norm += std::sqrt(a2);
     }
@@ -1062,7 +1078,8 @@ TEST_F(DistanceTest, EmdLocalNormEquivalenceAndHomogeneity)
 
     ::gpr::AtomsConfiguration conf;
     conf.atoms_mov.type.resize(1, n);
-    for (int i = 0; i < n; ++i) conf.atoms_mov.type(0, i) = 0;  // single type
+    for (int i = 0; i < n; ++i)
+        conf.atoms_mov.type(0, i) = 0;  // single type
 
     ::gpr::FieldMatrixd d_self, d1, d1r, d2;
     distance.dist_emd(x1, x1, conf, d_self);
@@ -1071,14 +1088,14 @@ TEST_F(DistanceTest, EmdLocalNormEquivalenceAndHomogeneity)
     distance.dist_emd(x1, x2b, conf, d2);
     const double emd = d1(0, 0);
 
-    EXPECT_NEAR(d_self(0, 0), 0.0, 1e-12);          // identity of indiscernibles
-    EXPECT_NEAR(emd, d1r(0, 0), 1e-12);             // symmetry
-    EXPECT_NEAR(emd, sum_atom_norm / n, 1e-9);      // identity-regime value
+    EXPECT_NEAR(d_self(0, 0), 0.0, 1e-12);      // identity of indiscernibles
+    EXPECT_NEAR(emd, d1r(0, 0), 1e-12);         // symmetry
+    EXPECT_NEAR(emd, sum_atom_norm / n, 1e-9);  // identity-regime value
     const double c1 = 1.0 / n;
     const double c2 = 1.0 / std::sqrt(static_cast<double>(n));
-    EXPECT_GE(emd, c1 * snorm - 1e-9);              // lower norm-equivalence
-    EXPECT_LE(emd, c2 * snorm + 1e-9);              // upper norm-equivalence
-    EXPECT_NEAR(d2(0, 0), 2.0 * emd, 1e-9);         // positive homogeneity
+    EXPECT_GE(emd, c1 * snorm - 1e-9);       // lower norm-equivalence
+    EXPECT_LE(emd, c2 * snorm + 1e-9);       // upper norm-equivalence
+    EXPECT_NEAR(d2(0, 0), 2.0 * emd, 1e-9);  // positive homogeneity
 }
 
 } /* namespace tests */

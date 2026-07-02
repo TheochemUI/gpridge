@@ -55,8 +55,9 @@ def hollow_sites(surf_xy: np.ndarray, surf_z: np.ndarray) -> np.ndarray:
         tri = np.argsort(d)[:3]
         if d[tri[-1]] > 3.5:  # incomplete triangle at a slab boundary
             continue
-        sites.append([surf_xy[tri, 0].mean(), surf_xy[tri, 1].mean(),
-                      surf_z[tri].mean()])
+        sites.append(
+            [surf_xy[tri, 0].mean(), surf_xy[tri, 1].mean(), surf_z[tri].mean()]
+        )
     if not sites:
         return np.empty((0, 3))
     return np.unique(np.round(np.asarray(sites), 3), axis=0)
@@ -65,8 +66,13 @@ def hollow_sites(surf_xy: np.ndarray, surf_z: np.ndarray) -> np.ndarray:
 def build(args: argparse.Namespace) -> dict:
     # size = (n along terrace-normal in 3-atom units, width along step, layers).
     # length must be a multiple of 3 (3-atom (111) terrace per (100) step).
-    slab = fcc211("Cu", size=(3 * args.terraces, args.width, args.layers),
-                  a=A_CU, vacuum=args.vacuum, orthogonal=True)
+    slab = fcc211(
+        "Cu",
+        size=(3 * args.terraces, args.width, args.layers),
+        a=A_CU,
+        vacuum=args.vacuum,
+        orthogonal=True,
+    )
     pos = slab.get_positions()
     cell = slab.cell.lengths()
 
@@ -86,6 +92,7 @@ def build(args: argparse.Namespace) -> dict:
     drop = sites[:, 2] < upper[2] - 0.8
     cand = sites[drop]
     assert len(cand), "no lower-terrace hollow found (increase --terraces)"
+
     # Minimum-image lateral separation (PBC in x,y), then unwrap the chosen
     # lower hollow to the image closest to `upper` so the linear NEB
     # interpolation takes the short down-step path, not the wrapped long way.
@@ -93,6 +100,7 @@ def build(args: argparse.Namespace) -> dict:
         d = a[:2] - b[:2]
         d -= np.round(d / cell[:2]) * cell[:2]
         return d
+
     dists = [np.hypot(*min_image_delta(c, upper)) for c in cand]
     lower = cand[int(np.argmin(dists))].copy()
     shift = np.round((upper[:2] - lower[:2]) / cell[:2]) * cell[:2]
@@ -109,9 +117,12 @@ def build(args: argparse.Namespace) -> dict:
         "cell": cell,
         "h": {"initial": h_initial, "final": h_final, "saddle_guess": h_saddle},
         "params": {
-            "surface": "Cu(211)", "a": A_CU,
-            "terraces": args.terraces, "width": args.width,
-            "layers": args.layers, "vacuum": args.vacuum,
+            "surface": "Cu(211)",
+            "a": A_CU,
+            "terraces": args.terraces,
+            "width": args.width,
+            "layers": args.layers,
+            "vacuum": args.vacuum,
             "ads_height": args.ads_height,
             "n_cu": int(len(pos)),
             "cell_lengths": cell.tolist(),
@@ -146,7 +157,9 @@ def write_con(path: Path, cu: np.ndarray, cell: np.ndarray, h: np.ndarray) -> No
     path.write_text("\n".join(lines) + "\n")
 
 
-def write_orient(path: Path, n_cu: int, h_init: np.ndarray, h_final: np.ndarray) -> None:
+def write_orient(
+    path: Path, n_cu: int, h_init: np.ndarray, h_final: np.ndarray
+) -> None:
     d = h_final - h_init
     n = np.linalg.norm(d)
     d = d / n if n > 1e-12 else np.array([0.0, 0.0, -1.0])
@@ -157,15 +170,21 @@ def write_orient(path: Path, n_cu: int, h_init: np.ndarray, h_final: np.ndarray)
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--terraces", type=int, default=2,
-                    help="number of 3-atom (111) terraces (length = 3*terraces)")
+    ap.add_argument(
+        "--terraces",
+        type=int,
+        default=2,
+        help="number of 3-atom (111) terraces (length = 3*terraces)",
+    )
     ap.add_argument("--width", type=int, default=4, help="atoms along the step")
     ap.add_argument("--layers", type=int, default=9, help="Cu layers")
     ap.add_argument("--vacuum", type=float, default=12.0, help="vacuum each side (A)")
-    ap.add_argument("--ads-height", type=float, default=1.0,
-                    help="H height above the hollow (A)")
-    ap.add_argument("--outdir", type=Path,
-                    default=Path(__file__).resolve().parent / "inputs")
+    ap.add_argument(
+        "--ads-height", type=float, default=1.0, help="H height above the hollow (A)"
+    )
+    ap.add_argument(
+        "--outdir", type=Path, default=Path(__file__).resolve().parent / "inputs"
+    )
     args = ap.parse_args()
 
     g = build(args)
@@ -179,8 +198,10 @@ def main() -> int:
 
     p = g["params"]
     print(f"wrote Cu(211) stepped geometry to {out}")
-    print(f"  n_cu={p['n_cu']}  cell={np.round(cell,3).tolist()}  "
-          f"hop={p['hop_distance']:.3f} A (target ~2.5)")
+    print(
+        f"  n_cu={p['n_cu']}  cell={np.round(cell, 3).tolist()}  "
+        f"hop={p['hop_distance']:.3f} A (target ~2.5)"
+    )
     for name, h in g["h"].items():
         print(f"  H {name:13s} = ({h[0]:.3f}, {h[1]:.3f}, {h[2]:.3f})")
     return 0

@@ -3,7 +3,9 @@
 Uses the same training data as SCGTest.cpp for approval testing.
 Run via: pixi run -e python python scripts/generate_catlearn_cuh2_reference.py
 """
+
 import sys
+
 sys.path.insert(0, "/home/rgoswami/Git/Github/Python/dtu_catlearn")
 
 import json
@@ -13,12 +15,26 @@ from catlearn.regression.gp.models.tp import TProcess
 from catlearn.regression.gp.kernel.se import SE
 
 # CuH2 test data from SCGTest.cpp
-x = np.array([
-    [8.982373164830571, 9.937230835772036, 7.894416323850492,
-     7.652483227274959, 9.955905494573976, 7.877879589983660],
-    [8.978562773030582, 9.932116280672286, 7.898827614144257,
-     7.648887496635559, 9.955170515128863, 7.872742150466696]
-])
+x = np.array(
+    [
+        [
+            8.982373164830571,
+            9.937230835772036,
+            7.894416323850492,
+            7.652483227274959,
+            9.955905494573976,
+            7.877879589983660,
+        ],
+        [
+            8.978562773030582,
+            9.932116280672286,
+            7.898827614144257,
+            7.648887496635559,
+            9.955170515128863,
+            7.872742150466696,
+        ],
+    ]
+)
 
 # Energies from the y vector
 Y = np.array([[-3.65643013685606], [-3.63814555606453]])
@@ -44,8 +60,10 @@ for model_cls, label in [(GaussianProcess, "GP"), (TProcess, "TP")]:
         "test_X": x_test.tolist(),
         "predictions": pred_arr.flatten().tolist(),
         "variances": var_arr.flatten().tolist(),
-        "hp": {k: v.tolist() if isinstance(v, np.ndarray) else float(v)
-               for k, v in model.hp.items()},
+        "hp": {
+            k: v.tolist() if isinstance(v, np.ndarray) else float(v)
+            for k, v in model.hp.items()
+        },
     }
     if hasattr(model, "get_hyperprior_parameters"):
         a, b = model.get_hyperprior_parameters()

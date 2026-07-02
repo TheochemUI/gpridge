@@ -11,14 +11,14 @@
 //   mpirun -np 4 ./test_scalapack_scaling
 
 #include <gtest/gtest.h>
-#include <fstream>
 
 #include <algorithm>
-#include <cfloat>
 #include <cctype>
+#include <cfloat>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <limits>
 #include <string>
 
@@ -183,14 +183,14 @@ public:
     using gpr::GaussianProcessRegression::calculateMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePosteriorMeanPrediction;
     using gpr::GaussianProcessRegression::calculatePotential;
+    using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
+    using gpr::GaussianProcessRegression::evaluateDirectionalCurvature;
     using gpr::GaussianProcessRegression::evaluateEnergy;
     using gpr::GaussianProcessRegression::evaluateEnergyAndGradientFromGeometry;
-    using gpr::GaussianProcessRegression::evaluateDirectionalCurvature;
     using gpr::GaussianProcessRegression::evaluateGradient;
-    using gpr::GaussianProcessRegression::prepareTrainingKernelGeometry;
-    using gpr::GaussianProcessRegression::decomposeCovarianceMatrix;
-    using gpr::GaussianProcessRegression::prepareTrainingPermutation;
     using gpr::GaussianProcessRegression::permuteTrainingVector;
+    using gpr::GaussianProcessRegression::prepareTrainingKernelGeometry;
+    using gpr::GaussianProcessRegression::prepareTrainingPermutation;
     using gpr::GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout;
 
     void setTrainingData(const gpr::EigenMatrix& x,
@@ -815,8 +815,7 @@ TEST_F(ScalapackScalingTest, HssvdDualAlphaKMeanMatchesBlockKernelPath)
     const double gradient_tol =
         std::max(gamma, stable_equivalence) * gradient_scale;
     EXPECT_LE(energy_diff, energy_tol)
-        << "max energy diff = " << energy_diff
-        << ", tol = " << energy_tol;
+        << "max energy diff = " << energy_diff << ", tol = " << energy_tol;
     EXPECT_LE(gradient_diff, gradient_tol)
         << "max gradient diff = " << gradient_diff
         << ", tol = " << gradient_tol;
@@ -1067,8 +1066,7 @@ TEST_F(ScalapackScalingTest,
 #endif
 }
 
-TEST_F(ScalapackScalingTest,
-       HssvdDualRefreshUsesDistributedCovarianceAssembly)
+TEST_F(ScalapackScalingTest, HssvdDualRefreshUsesDistributedCovarianceAssembly)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -1126,8 +1124,7 @@ TEST_F(ScalapackScalingTest,
 #endif
 }
 
-TEST_F(ScalapackScalingTest,
-       HssvdDualRefreshUsesDistributedKernelFactorization)
+TEST_F(ScalapackScalingTest, HssvdDualRefreshUsesDistributedKernelFactorization)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -1173,15 +1170,15 @@ TEST_F(ScalapackScalingTest,
     gpr_model.resetDistributedHssvdDualKernelFactorizationCallsForTesting();
     gpr_model.updateModelWithFullData(obs_);
 
-    EXPECT_GE(gpr_model.distributedHssvdDualKernelFactorizationCallsForTesting(),
-              std::size_t{1});
+    EXPECT_GE(
+        gpr_model.distributedHssvdDualKernelFactorizationCallsForTesting(),
+        std::size_t{1});
     EXPECT_GT(gpr_model.hssvdBasisObservationCountForTesting(), 0);
     EXPECT_NEAR(gpr_model.hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
 #endif
 }
 
-TEST_F(ScalapackScalingTest,
-       HssvdDualDistributedKernelMatchesReplicatedKernel)
+TEST_F(ScalapackScalingTest, HssvdDualDistributedKernelMatchesReplicatedKernel)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -1226,11 +1223,11 @@ TEST_F(ScalapackScalingTest,
     gpr_model.updateModelWithFullData(obs_);
 
     gpr::EigenMatrix replicated;
-    ASSERT_TRUE(gpr_model.assembleHssvdDualTrainingKernelForTesting(replicated));
-    gpr::EigenMatrix distributed;
     ASSERT_TRUE(
-        gpr_model.assembleHssvdDualDistributedTrainingKernelForTesting(
-            distributed));
+        gpr_model.assembleHssvdDualTrainingKernelForTesting(replicated));
+    gpr::EigenMatrix distributed;
+    ASSERT_TRUE(gpr_model.assembleHssvdDualDistributedTrainingKernelForTesting(
+        distributed));
 
     ASSERT_EQ(distributed.rows(), replicated.rows());
     ASSERT_EQ(distributed.cols(), replicated.cols());
@@ -1293,14 +1290,13 @@ TEST_F(ScalapackScalingTest,
     gpr_model.setTrainingData(x, x_ind);
 
     gpr::EigenMatrix production;
-    gpr_model.evaluateTrainingCovarianceMatrix(
-        x, x_ind, production, /*serial_per_rank=*/true);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, production,
+                                               /*serial_per_rank=*/true);
     production.diagonal().array() -= gpr_model.getLikGaussian().getSigma2();
 
     gpr::EigenMatrix distributed;
-    ASSERT_TRUE(
-        gpr_model.assembleHssvdDualDistributedTrainingKernelForTesting(
-            distributed));
+    ASSERT_TRUE(gpr_model.assembleHssvdDualDistributedTrainingKernelForTesting(
+        distributed));
 
     ASSERT_EQ(distributed.rows(), production.rows());
     ASSERT_EQ(distributed.cols(), production.cols());
@@ -1363,10 +1359,10 @@ TEST_F(ScalapackScalingTest,
 
     gpr::EigenMatrix serial;
     gpr::EigenMatrix distributed;
-    gpr_model.evaluateTrainingCovarianceMatrix(
-        x, x_ind, serial, /*serial_per_rank=*/true);
-    gpr_model.evaluateTrainingCovarianceMatrix(
-        x, x_ind, distributed, /*serial_per_rank=*/false);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, serial,
+                                               /*serial_per_rank=*/true);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, distributed,
+                                               /*serial_per_rank=*/false);
 
     ASSERT_EQ(distributed.rows(), serial.rows());
     ASSERT_EQ(distributed.cols(), serial.cols());
@@ -1455,13 +1451,11 @@ TEST_F(ScalapackScalingTest,
     ASSERT_TRUE(local.gradient.allFinite());
     ASSERT_TRUE(distributed.gradient.allFinite());
 
-    const double energy_abs =
-        std::abs(distributed.energy - local.energy);
+    const double energy_abs = std::abs(distributed.energy - local.energy);
     const Eigen::VectorXd grad_diff = distributed.gradient - local.gradient;
     const double grad_max_abs = grad_diff.cwiseAbs().maxCoeff();
     EXPECT_LE(energy_abs, objectiveEnergyTolerance(local.energy))
-        << "distributed=" << distributed.energy
-        << "\nlocal=" << local.energy;
+        << "distributed=" << distributed.energy << "\nlocal=" << local.energy;
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1.0e-8))
         << "grad_max_abs=" << grad_max_abs
         << "\ndistributed=" << distributed.gradient.transpose()
@@ -1540,13 +1534,11 @@ TEST_F(ScalapackScalingTest,
     ASSERT_TRUE(local.gradient.allFinite());
     ASSERT_TRUE(distributed.gradient.allFinite());
 
-    const double energy_abs =
-        std::abs(distributed.energy - local.energy);
+    const double energy_abs = std::abs(distributed.energy - local.energy);
     const Eigen::VectorXd grad_diff = distributed.gradient - local.gradient;
     const double grad_max_abs = grad_diff.cwiseAbs().maxCoeff();
     EXPECT_LE(energy_abs, objectiveEnergyTolerance(local.energy))
-        << "distributed=" << distributed.energy
-        << "\nlocal=" << local.energy;
+        << "distributed=" << distributed.energy << "\nlocal=" << local.energy;
     EXPECT_TRUE(distributed.gradient.isApprox(local.gradient, 1.0e-8))
         << "grad_max_abs=" << grad_max_abs
         << "\ndistributed=" << distributed.gradient.transpose()
@@ -1658,10 +1650,9 @@ TEST_F(ScalapackScalingTest,
     local_optimizer.setAlgorithmSettings(settings);
     const double current_barrier_strength =
         1e-4 + 1e-3 * gpr::coord::numPoints(obs_.R);
-    local_optimizer.optimize(
-        x, x_ind, y, local_w,
-        &LocalMapLbfgsObjective::evaluateEnergyAndGradient, local_objective,
-        current_barrier_strength);
+    local_optimizer.optimize(x, x_ind, y, local_w,
+                             &LocalMapLbfgsObjective::evaluateEnergyAndGradient,
+                             local_objective, current_barrier_strength);
     if (objective_target_scale != 1.0 && local_w.size() > 0) {
         local_w(0) += 2.0 * std::log(objective_target_scale);
     }
@@ -1807,83 +1798,78 @@ TEST_F(ScalapackScalingTest,
             }
         };
 
-    auto compare_subset =
-        [&](const gpr::TrainingKernelGeometrySubset& subset,
-            const std::vector<gpr::Index_t>& obs_rows,
-            const std::vector<gpr::Index_t>& obs_cols, const char* label) {
-            gpr::FieldMatrixd shared_kernel;
-            ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
-                            .buildSharedKernel(
-                                subset.shared_distance_neg_per_pt, theta,
-                                shared_kernel))
-                << label;
+    auto compare_subset = [&](const gpr::TrainingKernelGeometrySubset& subset,
+                              const std::vector<gpr::Index_t>& obs_rows,
+                              const std::vector<gpr::Index_t>& obs_cols,
+                              const char* label) {
+        gpr::FieldMatrixd shared_kernel;
+        ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction().buildSharedKernel(
+            subset.shared_distance_neg_per_pt, theta, shared_kernel))
+            << label;
 
-            for (const auto& block: subset.blocks) {
-                gpr::FieldMatrixd rows;
-                gpr::FieldMatrixd cols;
-                build_observation_subset(block.block_n, obs_rows, rows);
-                build_observation_subset(block.block_m, obs_cols, cols);
+        for (const auto& block: subset.blocks) {
+            gpr::FieldMatrixd rows;
+            gpr::FieldMatrixd cols;
+            build_observation_subset(block.block_n, obs_rows, rows);
+            build_observation_subset(block.block_m, obs_cols, cols);
 
-                std::vector<gpr::FieldMatrixd> actual;
-                std::vector<gpr::FieldMatrixd> expected;
-                if (block.derivative_options == 0) {
-                    ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
-                                    .calculateGradOfCovMatrixFromGeometry(
-                                        shared_kernel,
-                                        subset.shared_distance_neg_per_pt,
-                                        theta, actual))
-                        << label;
+            std::vector<gpr::FieldMatrixd> actual;
+            std::vector<gpr::FieldMatrixd> expected;
+            if (block.derivative_options == 0) {
+                ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
+                                .calculateGradOfCovMatrixFromGeometry(
+                                    shared_kernel,
+                                    subset.shared_distance_neg_per_pt, theta,
+                                    actual))
+                    << label;
+                gpr_model.getSexpAtCovarianceFunction()
+                    .calculateGradOfCovMatrix(rows, cols, expected);
+            } else if (block.derivative_options ==
+                       OptionsForGradCalculation::D1) {
+                gpr::FieldMatrixIdx dims(1, 1);
+                dims(0, 0) = block.block_n;
+                ASSERT_TRUE(
                     gpr_model.getSexpAtCovarianceFunction()
-                        .calculateGradOfCovMatrix(rows, cols, expected);
-                } else if (block.derivative_options ==
-                           OptionsForGradCalculation::D1) {
-                    gpr::FieldMatrixIdx dims(1, 1);
-                    dims(0, 0) = block.block_n;
-                    ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
-                                    .calculateGradOfCovMatrixWithDerivativesFromGeometry(
-                                        block.geometry, shared_kernel,
-                                        subset.shared_distance_neg_per_pt,
-                                        theta, actual))
-                        << label;
+                        .calculateGradOfCovMatrixWithDerivativesFromGeometry(
+                            block.geometry, shared_kernel,
+                            subset.shared_distance_neg_per_pt, theta, actual))
+                    << label;
+                gpr_model.getSexpAtCovarianceFunction()
+                    .calculateGradOfCovMatrixWithDerivatives(rows, cols, dims,
+                                                             expected);
+            } else {
+                gpr::FieldMatrixIdx dims1(1, 1);
+                gpr::FieldMatrixIdx dims2(1, 1);
+                dims1(0, 0) = block.block_n;
+                dims2(0, 0) = block.block_m;
+                ASSERT_TRUE(
                     gpr_model.getSexpAtCovarianceFunction()
-                        .calculateGradOfCovMatrixWithDerivatives(rows, cols,
-                                                                 dims,
-                                                                 expected);
-                } else {
-                    gpr::FieldMatrixIdx dims1(1, 1);
-                    gpr::FieldMatrixIdx dims2(1, 1);
-                    dims1(0, 0) = block.block_n;
-                    dims2(0, 0) = block.block_m;
-                    ASSERT_TRUE(gpr_model.getSexpAtCovarianceFunction()
-                                    .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
-                                        block.geometry, shared_kernel,
-                                        subset.shared_distance_neg_per_pt,
-                                        theta, actual))
-                        << label;
-                    gpr_model.getSexpAtCovarianceFunction()
-                        .calculateGradOfCovMatrixWithDerivatives2(
-                            rows, cols, dims1, dims2, expected);
-                }
-
-                ASSERT_EQ(actual.size(), expected.size()) << label;
-                for (std::size_t i = 0; i < actual.size(); ++i) {
-                    ASSERT_EQ(actual[i].rows(), expected[i].rows()) << label;
-                    ASSERT_EQ(actual[i].cols(), expected[i].cols()) << label;
-                    const double scale =
-                        std::max(1.0, expected[i].cwiseAbs().maxCoeff());
-                    const double max_abs =
-                        (actual[i] - expected[i]).cwiseAbs().maxCoeff();
-                    EXPECT_LE(max_abs, 1.0e-11 * scale)
-                        << label << " block=(" << block.block_n << ","
-                        << block.block_m << ") hp=" << i;
-                }
+                        .calculateGradOfCovMatrixWithDerivatives2FromGeometry(
+                            block.geometry, shared_kernel,
+                            subset.shared_distance_neg_per_pt, theta, actual))
+                    << label;
+                gpr_model.getSexpAtCovarianceFunction()
+                    .calculateGradOfCovMatrixWithDerivatives2(rows, cols, dims1,
+                                                              dims2, expected);
             }
-        };
 
-    compare_subset(geom.rows_cols, owned_obs_rows, owned_obs_cols,
-                   "rows_cols");
-    compare_subset(geom.cols_rows, owned_obs_cols, owned_obs_rows,
-                   "cols_rows");
+            ASSERT_EQ(actual.size(), expected.size()) << label;
+            for (std::size_t i = 0; i < actual.size(); ++i) {
+                ASSERT_EQ(actual[i].rows(), expected[i].rows()) << label;
+                ASSERT_EQ(actual[i].cols(), expected[i].cols()) << label;
+                const double scale =
+                    std::max(1.0, expected[i].cwiseAbs().maxCoeff());
+                const double max_abs =
+                    (actual[i] - expected[i]).cwiseAbs().maxCoeff();
+                EXPECT_LE(max_abs, 1.0e-11 * scale)
+                    << label << " block=(" << block.block_n << ","
+                    << block.block_m << ") hp=" << i;
+            }
+        }
+    };
+
+    compare_subset(geom.rows_cols, owned_obs_rows, owned_obs_cols, "rows_cols");
+    compare_subset(geom.cols_rows, owned_obs_cols, owned_obs_rows, "cols_rows");
 #endif
 }
 
@@ -2101,8 +2087,9 @@ TEST_F(ScalapackScalingTest,
 #endif
 }
 
-TEST_F(ScalapackScalingTest,
-       ConfiguredBlockSizeFourUsesDistributedHssvdForTrainingGradientAndVariance)
+TEST_F(
+    ScalapackScalingTest,
+    ConfiguredBlockSizeFourUsesDistributedHssvdForTrainingGradientAndVariance)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -2262,8 +2249,8 @@ TEST_F(ScalapackScalingTest,
     ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
 
     gpr::EigenMatrix dense_C;
-    gpr_model.evaluateTrainingCovarianceMatrix(
-        x, x_ind, dense_C, /*serial_per_rank=*/true);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C,
+                                               /*serial_per_rank=*/true);
     dense_C.diagonal().array() += params.jitter_sigma2.value;
     gpr_model.prepareTrainingPermutation(x_ind);
     const gpr::EigenMatrix expected =
@@ -2273,11 +2260,10 @@ TEST_F(ScalapackScalingTest,
     ASSERT_TRUE(st.has_cached_L());
     ASSERT_EQ(st.cached_n(), x.rows());
 
-    gpr::EigenMatrix L_factor = st.gather(
-        st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
-        static_cast<int>(x.rows()));
-    L_factor =
-        L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
+    gpr::EigenMatrix L_factor =
+        st.gather(st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
+                  static_cast<int>(x.rows()));
+    L_factor = L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
     const gpr::EigenMatrix reconstructed = L_factor * L_factor.transpose();
     const gpr::EigenMatrix diff = reconstructed - expected;
     Eigen::Index max_row = 0;
@@ -2346,8 +2332,8 @@ TEST_F(ScalapackScalingTest,
     ASSERT_EQ(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
 
     gpr::EigenMatrix dense_C;
-    gpr_model.evaluateTrainingCovarianceMatrix(
-        x, x_ind, dense_C, /*serial_per_rank=*/true);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C,
+                                               /*serial_per_rank=*/true);
     dense_C.diagonal().array() += params.jitter_sigma2.value;
     const gpr::EigenMatrix expected =
         gpr_model.symmetricMatrixInTrainingFactorLayout(dense_C);
@@ -2356,11 +2342,10 @@ TEST_F(ScalapackScalingTest,
     ASSERT_TRUE(st.has_cached_L());
     ASSERT_EQ(st.cached_n(), x.rows());
 
-    gpr::EigenMatrix L_factor = st.gather(
-        st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
-        static_cast<int>(x.rows()));
-    L_factor =
-        L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
+    gpr::EigenMatrix L_factor =
+        st.gather(st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
+                  static_cast<int>(x.rows()));
+    L_factor = L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
     const gpr::EigenMatrix reconstructed = L_factor * L_factor.transpose();
     const gpr::EigenMatrix diff = reconstructed - expected;
     Eigen::Index max_row = 0;
@@ -2432,8 +2417,8 @@ TEST_F(ScalapackScalingTest,
     ASSERT_NE(st.block_size(), static_cast<int>(x_ind.maxCoeff()) + 1);
 
     gpr::EigenMatrix dense_C;
-    gpr_model.evaluateTrainingCovarianceMatrix(
-        x, x_ind, dense_C, /*serial_per_rank=*/true);
+    gpr_model.evaluateTrainingCovarianceMatrix(x, x_ind, dense_C,
+                                               /*serial_per_rank=*/true);
     dense_C.diagonal().array() += params.jitter_sigma2.value;
     gpr_model.prepareTrainingPermutation(x_ind);
     const gpr::EigenMatrix expected =
@@ -2449,18 +2434,15 @@ TEST_F(ScalapackScalingTest,
     const double logdet_ref = llt.matrixLLT().diagonal().array().log().sum();
     const Eigen::SelfAdjointEigenSolver<gpr::EigenMatrix> eig(expected);
     ASSERT_EQ(eig.info(), Eigen::Success);
-    const double matrix_condition =
-        eig.eigenvalues().cwiseAbs().maxCoeff() /
-        eig.eigenvalues().cwiseAbs().minCoeff();
+    const double matrix_condition = eig.eigenvalues().cwiseAbs().maxCoeff() /
+                                    eig.eigenvalues().cwiseAbs().minCoeff();
 
     ASSERT_TRUE(gpr_model.decomposeCovarianceMatrix(x, x_ind));
-    gpr::EigenMatrix L_factor = st.gather(
-        st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
-        static_cast<int>(x.rows()));
-    L_factor =
-        L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
-    const auto factor_lower =
-        L_factor.template triangularView<Eigen::Lower>();
+    gpr::EigenMatrix L_factor =
+        st.gather(st.cached_L(), st.cached_L_desc(), static_cast<int>(x.rows()),
+                  static_cast<int>(x.rows()));
+    L_factor = L_factor.template triangularView<Eigen::Lower>().toDenseMatrix();
+    const auto factor_lower = L_factor.template triangularView<Eigen::Lower>();
     const Eigen::VectorXd b_factor_ref = factor_lower.solve(y_factor);
     const Eigen::VectorXd a_factor_ref =
         factor_lower.adjoint().solve(b_factor_ref);
@@ -2529,7 +2511,8 @@ TEST_F(ScalapackScalingTest,
     // any distributed implementation can satisfy. The GP consumes this solve
     // only through energies and forces, whose accuracy is governed by the
     // backward error (a small perturbation of the data the GP was trained on),
-    // not by bitwise forward agreement with one particular serial factorization.
+    // not by bitwise forward agreement with one particular serial
+    // factorization.
     //
     // The 10 * cond * eps bound stays tight: an actually-wrong solve, off by
     // O(1), exceeds it by ~5 orders of magnitude (cond * eps ~ 2.6e-3 here),
@@ -2545,14 +2528,13 @@ TEST_F(ScalapackScalingTest,
         << " matrix_condition=" << matrix_condition;
     EXPECT_NEAR(logdet_dist, logdet_ref,
                 forward_tol * std::max(1.0, std::abs(logdet_ref)))
-        << "logdet_dist=" << logdet_dist
-        << " logdet_ref=" << logdet_ref << " forward_tol=" << forward_tol
+        << "logdet_dist=" << logdet_dist << " logdet_ref=" << logdet_ref
+        << " forward_tol=" << forward_tol
         << " matrix_condition=" << matrix_condition;
 #endif
 }
 
-TEST_F(ScalapackScalingTest,
-       DirectHssvdObjectiveContractionsMatchGeometryPath)
+TEST_F(ScalapackScalingTest, DirectHssvdObjectiveContractionsMatchGeometryPath)
 {
 #ifndef GPR_LINALG_SCALAPACK
     GTEST_SKIP() << "ScaLAPACK backend not enabled";
@@ -2631,8 +2613,7 @@ TEST_F(ScalapackScalingTest,
     ASSERT_TRUE(geometry_gp.prepareTrainingKernelGeometry(x, x_ind, geom));
     double geometry_energy = 0.0;
     Eigen::VectorXd geometry_gradient;
-    gpr::EnergyAndGradient geometry_result(geometry_energy,
-                                           geometry_gradient);
+    gpr::EnergyAndGradient geometry_result(geometry_energy, geometry_gradient);
     geometry_gp.evaluateEnergyAndGradientFromGeometry(w, geom, x, x_ind, y,
                                                       geometry_result);
     ASSERT_TRUE(std::isfinite(geometry_result.energy));
@@ -2643,8 +2624,8 @@ TEST_F(ScalapackScalingTest,
 
     EXPECT_LE(std::abs(direct_result.energy - geometry_result.energy),
               objectiveEnergyTolerance(geometry_result.energy));
-    EXPECT_TRUE(direct_result.gradient.isApprox(geometry_result.gradient,
-                                                1.0e-10))
+    EXPECT_TRUE(
+        direct_result.gradient.isApprox(geometry_result.gradient, 1.0e-10))
         << "max |gradient diff| = "
         << (direct_result.gradient - geometry_result.gradient)
                .cwiseAbs()
@@ -2849,10 +2830,11 @@ TEST_F(ScalapackScalingTest, PermutedScalapackPathMatchesDenseBaseline)
     // the correct forward tolerance here (see the EXPECT_NEAR rationale above).
     // Relative forward error in the spectral norm against the serial-reference
     // prediction (consistent with the b_rel / a_rel metric used for the solve
-    // checks): ||predicted - reference|| / max(1, ||reference||) <= forward_tol.
-    // Eigen's isApprox uses min(||a||, ||b||) in the denominator, which is far
-    // stricter than the forward-error bound when the predicted vector norm is
-    // well below one, so it cannot express a cond-scaled forward tolerance.
+    // checks): ||predicted - reference|| / max(1, ||reference||) <=
+    // forward_tol. Eigen's isApprox uses min(||a||, ||b||) in the denominator,
+    // which is far stricter than the forward-error bound when the predicted
+    // vector norm is well below one, so it cannot express a cond-scaled forward
+    // tolerance.
     const Eigen::Map<const Eigen::RowVectorXd> energy_map(eg_ref.data(),
                                                           probe.R.rows());
     const double predict_energy_rel =
@@ -3067,8 +3049,8 @@ TEST_F(ScalapackScalingTest, PetmadTileGradientMatchesDenseLocalOracle)
     // the serial factorization on every rank, which defeats the distributed
     // solver this test covers. The GP consumes these energies/gradients through
     // quantities governed by the backward error, not by bitwise forward
-    // agreement; the cond-scaled bound (cond * eps ~ 2.6e-3 here) still fails by
-    // orders of magnitude for an O(1)-wrong solve. The cross-rank
+    // agreement; the cond-scaled bound (cond * eps ~ 2.6e-3 here) still fails
+    // by orders of magnitude for an O(1)-wrong solve. The cross-rank
     // self-consistency check (energy_min == energy_max) stays at 1e-12.
     const double forward_tol =
         10.0 * matrix_condition * std::numeric_limits<double>::epsilon();
@@ -3157,7 +3139,6 @@ TEST_F(ScalapackScalingTest,
                                                        exact_curvature));
     ASSERT_TRUE(std::isfinite(exact_curvature));
 
-
     auto finite_difference_curvature = [&](const double sigma) {
         Eigen::VectorXd grad_plus;
         Eigen::VectorXd grad_minus;
@@ -3203,8 +3184,7 @@ TEST_F(ScalapackScalingTest,
         if (!std::isfinite(fd_full) || !std::isfinite(fd_half)) continue;
         const double richardson = (4.0 * fd_half - fd_full) / 3.0;
         const double consistency =
-            std::fabs(fd_full - fd_half) /
-            std::max(1.0, std::fabs(richardson));
+            std::fabs(fd_full - fd_half) / std::max(1.0, std::fabs(richardson));
         if (consistency < best_consistency) {
             best_consistency = consistency;
             fd_curvature = richardson;

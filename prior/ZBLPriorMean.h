@@ -14,7 +14,6 @@
 #define GPR_PRIOR_ZBL_PRIOR_MEAN_H_
 
 #include <Eigen/Core>
-
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -38,11 +37,15 @@ public:
         atomic_numbers_.reserve(static_cast<std::size_t>(
             std::max<Eigen::Index>(0, atoms_config.atomicNrs.size())));
         for (Eigen::Index i = 0; i < atoms_config.atomicNrs.size(); ++i)
-            atomic_numbers_.push_back(static_cast<int>(atoms_config.atomicNrs(i)));
+            atomic_numbers_.push_back(
+                static_cast<int>(atoms_config.atomicNrs(i)));
         active_ = hasActivePair();
     }
 
-    [[nodiscard]] bool active() const noexcept { return active_; }
+    [[nodiscard]] bool active() const noexcept
+    {
+        return active_;
+    }
 
     template <typename Derived>
     [[nodiscard]] double energy(
@@ -64,8 +67,7 @@ public:
         out.gradient = Eigen::RowVectorXd::Zero(positions.size());
         if (!dimensionMatches(positions.size())) return out;
         visitPairs(
-            positions,
-            [&](double pair_energy) { out.energy += pair_energy; },
+            positions, [&](double pair_energy) { out.energy += pair_energy; },
             [&](Eigen::Index component, double value) {
                 out.gradient(component) += value;
             });
@@ -153,7 +155,8 @@ private:
 
     template <typename Positions, typename EnergyConsumer,
               typename GradientConsumer>
-    void visitPairs(const Positions& positions, EnergyConsumer&& energy_consumer,
+    void visitPairs(const Positions& positions,
+                    EnergyConsumer&& energy_consumer,
                     GradientConsumer&& gradient_consumer) const
     {
         const std::size_t n_atoms = atomic_numbers_.size();
@@ -180,15 +183,14 @@ private:
                 double phi = 0.0;
                 double dphi_dx = 0.0;
                 for (std::size_t k = 0; k < kScreeningWeights.size(); ++k) {
-                    const double term =
-                        kScreeningWeights[k] *
-                        std::exp(-kScreeningExponents[k] * x);
+                    const double term = kScreeningWeights[k] *
+                                        std::exp(-kScreeningExponents[k] * x);
                     phi += term;
                     dphi_dx -= kScreeningExponents[k] * term;
                 }
-                const double prefactor =
-                    kCoulombEvAngstrom * static_cast<double>(Zi) *
-                    static_cast<double>(Zj);
+                const double prefactor = kCoulombEvAngstrom *
+                                         static_cast<double>(Zi) *
+                                         static_cast<double>(Zj);
                 energy_consumer(prefactor * phi / r);
 
                 const double dV_dr =

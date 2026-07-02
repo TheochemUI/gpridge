@@ -50,6 +50,7 @@ The low-level nanobind objects (``GaussianProcessRegression``,
 ``AtomicDimer``, ``Observation``, etc.) remain available for users
 who need direct C++ access; see the ``_core`` module.
 """
+
 from gpr_optim._core import (
     AtomicDimer,
     AtomsConfiguration,

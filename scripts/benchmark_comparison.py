@@ -9,10 +9,12 @@ Measures wall time for:
 Uses the same harmonic potential test system for both.
 Run on rg.terra: pixi run -e python python scripts/benchmark_comparison.py
 """
+
 import sys
 import time
 import json
 import numpy as np
+
 
 # Generate test data: harmonic potential E = 0.5*k*(r-r0)^2
 def make_data(n_obs, n_atoms=2):
@@ -47,7 +49,10 @@ def benchmark_catlearn(X, Y, n_test=5, n_repeat=3):
     X_test = X[:n_test].copy()
     results = {}
 
-    for model_cls, label in [(GaussianProcess, "catlearn_GP"), (TProcess, "catlearn_TP")]:
+    for model_cls, label in [
+        (GaussianProcess, "catlearn_GP"),
+        (TProcess, "catlearn_TP"),
+    ]:
         train_times = []
         predict_times = []
 
@@ -71,8 +76,10 @@ def benchmark_catlearn(X, Y, n_test=5, n_repeat=3):
             "predict_mean_ms": np.mean(predict_times) * 1000,
             "predict_std_ms": np.std(predict_times) * 1000,
         }
-        print(f"{label}: train={results[label]['train_mean_ms']:.1f}ms, "
-              f"predict={results[label]['predict_mean_ms']:.1f}ms")
+        print(
+            f"{label}: train={results[label]['train_mean_ms']:.1f}ms, "
+            f"predict={results[label]['predict_mean_ms']:.1f}ms"
+        )
 
     return results
 
@@ -140,8 +147,10 @@ def benchmark_gpr_optim(X, Y, G, n_test=5, n_repeat=3):
             "predict_mean_ms": np.mean(predict_times) * 1000,
             "predict_std_ms": np.std(predict_times) * 1000,
         }
-        print(f"{label}: train={results[label]['train_mean_ms']:.1f}ms, "
-              f"predict={results[label]['predict_mean_ms']:.1f}ms")
+        print(
+            f"{label}: train={results[label]['train_mean_ms']:.1f}ms, "
+            f"predict={results[label]['predict_mean_ms']:.1f}ms"
+        )
 
     return results
 

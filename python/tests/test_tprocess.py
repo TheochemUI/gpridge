@@ -4,7 +4,6 @@
 
 """Tests for StudentTProcessRegression Python bindings."""
 
-import numpy as np
 import pytest
 
 import gpr_optim

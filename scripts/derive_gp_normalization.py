@@ -17,6 +17,7 @@ No finite differences: every derivative is symbolic (sympy.diff).
 
 Run: python3 scripts/derive_gp_normalization.py
 """
+
 from __future__ import annotations
 
 import sympy as sp
@@ -35,7 +36,7 @@ banner("1. SE kernel and gradient-enhanced covariance blocks")
 
 x, xp, l, sf2 = sp.symbols("x x_prime l sigma_f2", positive=True, real=True)
 # sf2 = signal variance (magnSigma2); l = length scale.
-k_EE = sf2 * sp.exp(-(x - xp) ** 2 / (2 * l**2))
+k_EE = sf2 * sp.exp(-((x - xp) ** 2) / (2 * l**2))
 
 # Derivative-observation covariances (Solak 2003; Rasmussen-Williams sec 9.4):
 #   cov(E(x), dE/dx'(x')) = d/dx' k_EE
@@ -58,8 +59,8 @@ print("k_gg = d^2 k_EE / dx dx' =", sp.simplify(k_gg))
 banner("2. Consistency: choose l so BOTH channels are unit-variance")
 
 sE, sG, mu = sp.symbols("sigma_E sigma_G mu_E", positive=True, real=True)
-t = sp.symbols("t", real=True)            # a path parameter
-E = sp.Function("E")(t)                    # energy along the path
+t = sp.symbols("t", real=True)  # a path parameter
+E = sp.Function("E")(t)  # energy along the path
 # raw gradient g = dE/dx ; model x(t) so that dE/dx is a symbol g:
 g = sp.symbols("g", real=True)
 
@@ -67,7 +68,9 @@ g = sp.symbols("g", real=True)
 dEtilde_dx = g / sE
 # x~ = x/l  ->  dx/dx~ = l  ->  dE~/dx~ = (dE~/dx)(dx/dx~) = g*l/sigma_E
 dEtilde_dxtilde = dEtilde_dx * l
-print("dE~/dx~ =", dEtilde_dxtilde, "  (gradient of standardized E in normalized input)")
+print(
+    "dE~/dx~ =", dEtilde_dxtilde, "  (gradient of standardized E in normalized input)"
+)
 
 # We want the gradient TARGET, standardized to unit variance, to equal dE~/dx~.
 # The unit-variance gradient target is g~ = g/sigma_G. Impose g~ = dE~/dx~:
@@ -79,8 +82,12 @@ print("==> length scale  l = sigma_E / sigma_G   (units: eV / (eV/length) = leng
 
 # Verify both target blocks are then unit-variance.
 l_star = sE / sG
-gtilde = sp.simplify((g / sE) * l_star)     # = dE~/dx~ at l = l_star
-print("With l = sigma_E/sigma_G:  dE~/dx~ =", gtilde, " = g/sigma_G = unit-variance gradient target")
+gtilde = sp.simplify((g / sE) * l_star)  # = dE~/dx~ at l = l_star
+print(
+    "With l = sigma_E/sigma_G:  dE~/dx~ =",
+    gtilde,
+    " = g/sigma_G = unit-variance gradient target",
+)
 assert sp.simplify(gtilde - g / sG) == 0
 # energy target E~ = (E-mu)/sigma_E has unit variance by construction.
 print("Energy target E~ = (E-mu_E)/sigma_E : unit variance by construction.")
@@ -116,12 +123,16 @@ print("Both un-normalization routes for the gradient agree.")
 banner("4. No range_x, no image count anywhere")
 
 free = set().union(
-    l_star.free_symbols, E_phys.free_symbols, var_phys.free_symbols,
+    l_star.free_symbols,
+    E_phys.free_symbols,
+    var_phys.free_symbols,
     g_phys_from_block.free_symbols,
 )
 print("Symbols the normalized GP depends on:", sorted(map(str, free)))
 forbidden = {"range_x", "n_im", "N_images", "n_images"}
-assert not (forbidden & set(map(str, free))), "must not depend on range_x or image count"
+assert not (forbidden & set(map(str, free))), (
+    "must not depend on range_x or image count"
+)
 print("Confirmed: depends only on data statistics (sigma_E, sigma_G, mu_E, g).")
 print("           No range_x, no n_im, no magic constant.")
 
@@ -149,8 +160,8 @@ print(
 # ---------------------------------------------------------------------------
 banner("5. Split natural scale: energy/sigma_E AND force/sigma_G separately")
 
-KEE_s = k_EE / (sE**2)              # (D K D)_EE  with D = diag(1/sE on E, 1/sG on G)
-KEg_s = k_Eg / (sE * sG)           # (D K D)_Eg
+KEE_s = k_EE / (sE**2)  # (D K D)_EE  with D = diag(1/sE on E, 1/sG on G)
+KEg_s = k_Eg / (sE * sG)  # (D K D)_Eg
 KEg_required = sp.diff(KEE_s, xp)  # consistency: Eg block must be d/dx' of EE block
 ratio = sp.simplify(KEg_s / KEg_required)
 print("(DKD)_Eg / d/dx'(DKD)_EE =", ratio, "  (== 1 only if sigma_E == sigma_G)")

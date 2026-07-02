@@ -105,7 +105,12 @@ def numerical_rank(M: np.ndarray) -> int:
 
 
 def main() -> int:
-    con = Path(__file__).resolve().parent.parent / "bench_data" / "petmad" / "d016_pos.con"
+    con = (
+        Path(__file__).resolve().parent.parent
+        / "bench_data"
+        / "petmad"
+        / "d016_pos.con"
+    )
     if not con.exists():
         print(f"missing {con}", file=sys.stderr)
         return 1
@@ -120,10 +125,14 @@ def main() -> int:
     d_cart = 3 * n_atoms
     phi = build_config_set(x0, n_cfg, sigma_disp=0.08)
     d_feat = phi.shape[1]
-    print(f"descriptor: d_feat = {d_feat} inverse-distance features "
-          f"(= {n_atoms}*{n_atoms - 1}/2)")
-    print(f"config set: N_cfg = {n_cfg}, gradient-enhanced rows N "
-          f"= N_cfg*(1+{d_cart}) = {n_cfg * (1 + d_cart)}")
+    print(
+        f"descriptor: d_feat = {d_feat} inverse-distance features "
+        f"(= {n_atoms}*{n_atoms - 1}/2)"
+    )
+    print(
+        f"config set: N_cfg = {n_cfg}, gradient-enhanced rows N "
+        f"= N_cfg*(1+{d_cart}) = {n_cfg * (1 + d_cart)}"
+    )
 
     ell = per_feature_lengthscales(phi)
     sigma2 = 1.0
@@ -146,19 +155,26 @@ def main() -> int:
         factor_ranks.append(numerical_rank(K_f))
     recon_err = np.max(np.abs(K_full - K_had))
     print("\n[Q1] Hadamard reconstruction K = sigma^2 * prod_f K_f")
-    print(f"     max|K_full - K_hadamard| = {recon_err:.2e}  "
-          f"({'EXACT' if recon_err < 1e-12 else 'MISMATCH'})")
+    print(
+        f"     max|K_full - K_hadamard| = {recon_err:.2e}  "
+        f"({'EXACT' if recon_err < 1e-12 else 'MISMATCH'})"
+    )
 
     # ---- Q2: per-feature low rank, full product high rank -----------------
     fr = np.asarray(factor_ranks)
     rank_full = numerical_rank(K_full)
-    print("\n[Q2] rank structure (cutoff sv > "
-          f"{EPS_RANK:.0e} * sv_max, N_cfg = {n_cfg})")
-    print(f"     per-feature factor rank: min={fr.min()} median="
-          f"{int(np.median(fr))} max={fr.max()} mean={fr.mean():.1f}")
+    print(
+        f"\n[Q2] rank structure (cutoff sv > {EPS_RANK:.0e} * sv_max, N_cfg = {n_cfg})"
+    )
+    print(
+        f"     per-feature factor rank: min={fr.min()} median="
+        f"{int(np.median(fr))} max={fr.max()} mean={fr.mean():.1f}"
+    )
     print(f"     full energy-kernel rank: {rank_full} / {n_cfg}")
-    print(f"     => each factor is low-rank (r~{int(np.median(fr))}); the "
-          f"Hadamard product multiplies ranks toward full.")
+    print(
+        f"     => each factor is low-rank (r~{int(np.median(fr))}); the "
+        f"Hadamard product multiplies ranks toward full."
+    )
 
     # ---- Q3: derivative augmentation flattens the spectrum ----------------
     # Build the gradient-enhanced kernel [Kff Kdf; Kdf^T Kgg] in DESCRIPTOR
@@ -183,8 +199,8 @@ def main() -> int:
             di = (p[:, gi][:, None] - p[:, gi][None, :]) / (ell[gi] ** 2)
             Kdf_g = -K_full * di  # d/d phi_a[gi]
             r0 = (1 + gi) * n
-            Kaug[r0:r0 + n, :n] = Kdf_g
-            Kaug[:n, r0:r0 + n] = Kdf_g.T
+            Kaug[r0 : r0 + n, :n] = Kdf_g
+            Kaug[:n, r0 : r0 + n] = Kdf_g.T
             for gj in range(g_sub):
                 dj = (p[:, gj][:, None] - p[:, gj][None, :]) / (ell[gj] ** 2)
                 c0 = (1 + gj) * n
@@ -193,17 +209,16 @@ def main() -> int:
                     Kgg = K_full * (1.0 / (ell[gi] ** 2) - di * di)
                 else:
                     Kgg = K_full * (di * dj)
-                Kaug[r0:r0 + n, c0:c0 + n] = Kgg
+                Kaug[r0 : r0 + n, c0 : c0 + n] = Kgg
         return kff, Kaug
 
     kff, Kaug = se_blocks(phi)
     jit = 1e-7
-    sv_ff = np.linalg.svd(kff + 1e-12 * np.eye(kff.shape[0]),
-                          compute_uv=False)
-    sv_aug = np.linalg.svd(Kaug + jit * np.eye(Kaug.shape[0]),
-                           compute_uv=False)
+    sv_ff = np.linalg.svd(kff + 1e-12 * np.eye(kff.shape[0]), compute_uv=False)
+    sv_aug = np.linalg.svd(Kaug + jit * np.eye(Kaug.shape[0]), compute_uv=False)
     dec_ff = np.log10(sv_ff[0] / sv_ff[-1])
     dec_aug = np.log10(sv_aug[0] / sv_aug[-1])
+
     # k_eff: indices needed to capture all but 1e-4 of the spectral mass.
     def k_eff_for_cond(sv, target=1e2):
         # smallest k s.t. sv[0]/sv[k] >= (sv[0]/sv[-1]) / target, i.e. the
@@ -218,8 +233,10 @@ def main() -> int:
     print("\n[Q3] spectrum flattening from derivative augmentation")
     print(f"     energy-only Kff:    cond ~ 1e{dec_ff:.1f}  (N={kff.shape[0]})")
     print(f"     grad-enhanced Kaug: cond ~ 1e{dec_aug:.1f}  (N={Kaug.shape[0]})")
-    print(f"     deflation depth to reach cond=1e2: k_eff = {keff} "
-          f"/ {Kaug.shape[0]}  ({100 * keff / Kaug.shape[0]:.0f}% of N)")
+    print(
+        f"     deflation depth to reach cond=1e2: k_eff = {keff} "
+        f"/ {Kaug.shape[0]}  ({100 * keff / Kaug.shape[0]:.0f}% of N)"
+    )
 
     # ---- crossover: structured-MVM Lanczos vs dense -----------------------
     # SKIP-Lanczos cost  = iters * MVM = Theta(N) * Theta(d * r * N)
@@ -231,22 +248,31 @@ def main() -> int:
     crossover_N = 6 * d_mvm * r_med
     N_d016 = n_cfg * (1 + d_cart)
     print("\n[crossover] SKIP-structured-MVM vs dense factorization")
-    print(f"     iters ~ Theta(N) (k_eff = {100 * keff / Kaug.shape[0]:.0f}% of N, "
-          f"not O(1)); MVM ~ d*r*N with d={d_mvm}, r={r_med}")
+    print(
+        f"     iters ~ Theta(N) (k_eff = {100 * keff / Kaug.shape[0]:.0f}% of N, "
+        f"not O(1)); MVM ~ d*r*N with d={d_mvm}, r={r_med}"
+    )
     print(f"     SKIP wins iff  N > 6*d*r = {crossover_N}")
     print(f"     d016 actual    N = {N_d016}")
     verdict = "WINS" if N_d016 > crossover_N else "LOSES"
-    print(f"     => SKIP {verdict} at d016 scale "
-          f"(N={N_d016} vs crossover {crossover_N})")
+    print(
+        f"     => SKIP {verdict} at d016 scale (N={N_d016} vs crossover {crossover_N})"
+    )
 
     print("\nSUMMARY")
     print(f"  - Hadamard tensor structure is EXACT (err {recon_err:.1e}).")
-    print(f"  - Factors are low-rank (r~{r_med}) but the product is full-rank "
-          f"({rank_full}/{n_cfg}); high rank is genuine.")
-    print(f"  - Derivative augmentation forces k_eff = "
-          f"{100 * keff / Kaug.shape[0]:.0f}% of N -> Theta(N) iterations.")
-    print(f"  - Structured-MVM cost Theta(d r N^2) >= dense Theta(N^3/6) for "
-          f"all N < {crossover_N}; d016 N = {N_d016} {verdict.lower()}.")
+    print(
+        f"  - Factors are low-rank (r~{r_med}) but the product is full-rank "
+        f"({rank_full}/{n_cfg}); high rank is genuine."
+    )
+    print(
+        f"  - Derivative augmentation forces k_eff = "
+        f"{100 * keff / Kaug.shape[0]:.0f}% of N -> Theta(N) iterations."
+    )
+    print(
+        f"  - Structured-MVM cost Theta(d r N^2) >= dense Theta(N^3/6) for "
+        f"all N < {crossover_N}; d016 N = {N_d016} {verdict.lower()}."
+    )
     return 0
 
 

@@ -18,7 +18,8 @@
 namespace {
 
 // Create a synthetic AtomsConfiguration with n_mov moving atoms.
-gpr::AtomsConfiguration make_config(int n_mov, int n_fro = 0) {
+gpr::AtomsConfiguration make_config(int n_mov, int n_fro = 0)
+{
     gpr::AtomsConfiguration cfg;
     int n_total = n_mov + n_fro;
 
@@ -57,7 +58,8 @@ gpr::AtomsConfiguration make_config(int n_mov, int n_fro = 0) {
 }
 
 // Generate random coordinate matrix (n_obs x 3*n_atoms).
-gpr::Coord make_coords(int n_obs, int n_atoms, unsigned seed = 42) {
+gpr::Coord make_coords(int n_obs, int n_atoms, unsigned seed = 42)
+{
     std::mt19937 rng(seed);
     std::uniform_real_distribution<double> dist(-2.0, 2.0);
     gpr::Coord x(n_obs, 3 * n_atoms);
@@ -70,7 +72,8 @@ gpr::Coord make_coords(int n_obs, int n_atoms, unsigned seed = 42) {
     return x;
 }
 
-void BM_dist_at(benchmark::State& state) {
+void BM_dist_at(benchmark::State& state)
+{
     int n_obs = state.range(0);
     int n_mov = state.range(1);
     int n_fro = state.range(2);
@@ -85,31 +88,30 @@ void BM_dist_at(benchmark::State& state) {
     gpr::FieldMatrixd dist_out;
     aux::Distance dist_calc;
 
-    for (auto _ : state) {
+    for (auto _: state) {
         dist_calc.dist_at(x1, x2, cfg, lengthscale, dist_out);
         benchmark::DoNotOptimize(dist_out.data());
     }
 
     state.SetItemsProcessed(state.iterations() * n_obs * n_obs);
-    state.SetLabel("n_obs=" + std::to_string(n_obs) +
-                   " n_mov=" + std::to_string(n_mov) +
-                   " n_fro=" + std::to_string(n_fro));
+    state.SetLabel("n_obs=" + std::to_string(n_obs) + " n_mov=" +
+                   std::to_string(n_mov) + " n_fro=" + std::to_string(n_fro));
 }
 
 // Typical CuH2 system: 2 moving H, varying frozen Cu atoms
 BENCHMARK(BM_dist_at)
-    ->Args({5, 2, 0})    // 5 obs, 2 moving, 0 frozen
+    ->Args({5, 2, 0})  // 5 obs, 2 moving, 0 frozen
     ->Args({10, 2, 0})
     ->Args({20, 2, 0})
     ->Args({40, 2, 0})
-    ->Args({5, 2, 10})   // with 10 frozen
+    ->Args({5, 2, 10})  // with 10 frozen
     ->Args({10, 2, 10})
     ->Args({20, 2, 10})
     ->Args({40, 2, 10})
     ->Args({10, 2, 50})  // with 50 frozen
     ->Args({20, 2, 50})
     ->Args({40, 2, 50})
-    ->Args({10, 2, 200}) // large frozen shell
+    ->Args({10, 2, 200})  // large frozen shell
     ->Args({20, 2, 200})
     ->Unit(benchmark::kMicrosecond);
 

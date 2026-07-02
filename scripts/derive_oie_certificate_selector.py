@@ -24,16 +24,12 @@ def main() -> None:
     candidate_force, candidate_var = sp.symbols(
         "candidate_force candidate_var", positive=True
     )
-    marker_force, marker_var = sp.symbols(
-        "marker_force marker_var", positive=True
-    )
+    marker_force, marker_var = sp.symbols("marker_force marker_var", positive=True)
     non_ci_force, max_var = sp.symbols("non_ci_force max_var", positive=True)
     s_force, s_energy = sp.symbols("s_force s_energy", positive=True)
 
     ci_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
-    candidate_deficit = sp.Max(
-        candidate_force / conv_tol, candidate_var / unc_tol
-    )
+    candidate_deficit = sp.Max(candidate_force / conv_tol, candidate_var / unc_tol)
     chain_deficit = sp.Max(non_ci_force / conv_tol, max_var / unc_tol)
     chain_ci_only_deficit = max_var / unc_tol
     terminal_ci_only_deficit = sp.Max(ci_force / conv_tol, ci_var / unc_tol)
@@ -50,9 +46,7 @@ def main() -> None:
         (s_force * non_ci_force) / (s_force * conv_tol),
         (s_energy**2 * max_var) / (s_energy**2 * unc_tol),
     )
-    scaled_chain_ci_only_deficit = (
-        s_energy**2 * max_var
-    ) / (s_energy**2 * unc_tol)
+    scaled_chain_ci_only_deficit = (s_energy**2 * max_var) / (s_energy**2 * unc_tol)
     scaled_terminal_ci_only_deficit = sp.Max(
         (s_force * ci_force) / (s_force * conv_tol),
         (s_energy**2 * ci_var) / (s_energy**2 * unc_tol),
@@ -71,9 +65,7 @@ def main() -> None:
         "candidate_deficit_excludes_marker_variance",
         sp.diff(candidate_deficit, marker_var),
     )
-    require_zero(
-        "chain_deficit_unit_invariant", scaled_chain_deficit - chain_deficit
-    )
+    require_zero("chain_deficit_unit_invariant", scaled_chain_deficit - chain_deficit)
     require_zero(
         "ci_only_chain_variance_invariant",
         scaled_chain_ci_only_deficit - chain_ci_only_deficit,

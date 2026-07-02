@@ -88,7 +88,9 @@ def rounded_plus(a: sp.Expr, b: sp.Expr, eps_sym: sp.Symbol, k: list[int]) -> sp
     return (a + b) * (1 + e)
 
 
-def left_fold_rounded(xs: list[sp.Expr], eps_sym: sp.Symbol) -> tuple[sp.Expr, list[int]]:
+def left_fold_rounded(
+    xs: list[sp.Expr], eps_sym: sp.Symbol
+) -> tuple[sp.Expr, list[int]]:
     k = [0]
     acc = xs[0]
     for x in xs[1:]:
@@ -96,7 +98,9 @@ def left_fold_rounded(xs: list[sp.Expr], eps_sym: sp.Symbol) -> tuple[sp.Expr, l
     return acc, k
 
 
-def threaded_sum_rounded(xs: list[sp.Expr], n_threads: int, eps_sym: sp.Symbol) -> sp.Expr:
+def threaded_sum_rounded(
+    xs: list[sp.Expr], n_threads: int, eps_sym: sp.Symbol
+) -> sp.Expr:
     n = len(xs)
     partials: list[sp.Expr] = []
     k = [0]
@@ -152,9 +156,7 @@ def binned_sum_from_groups(groups: list[list[sp.Expr]]) -> sp.Expr:
     return left_fold(partials) if partials else sp.Integer(0)
 
 
-def partition_groups(
-    xs: list[sp.Expr], n_threads: int
-) -> list[list[sp.Expr]]:
+def partition_groups(xs: list[sp.Expr], n_threads: int) -> list[list[sp.Expr]]:
     """Thread chunks -- used only to show the BAD association."""
     n = len(xs)
     groups: list[list[sp.Expr]] = []
@@ -210,9 +212,9 @@ def main() -> None:
     # Within-bin sum is exact in the model; across-bin order is fixed (small->large).
     # Any thread schedule that respects (bin-local sum) + (fixed bin order) agrees.
     groups_by_bin = [
-        [xs[0], xs[1]],           # bin 0 (tiny)
-        [xs[2], xs[3], xs[4]],   # bin 1
-        [xs[5], xs[6], xs[7]],   # bin 2 (large)
+        [xs[0], xs[1]],  # bin 0 (tiny)
+        [xs[2], xs[3], xs[4]],  # bin 1
+        [xs[5], xs[6], xs[7]],  # bin 2 (large)
     ]
     # "Thread 1 does all bins sequentially"
     total_serial = binned_sum_from_groups(groups_by_bin)
@@ -226,6 +228,7 @@ def main() -> None:
     # Binned rounded: each bin folded alone, then bins combined in fixed order
     # with rounding -- still independent of how we assign *bins* to threads.
     eps2 = sp.Symbol("e")
+
     def rounded_binned(groups: list[list[sp.Expr]]) -> sp.Expr:
         k = [0]
         bin_sums = []

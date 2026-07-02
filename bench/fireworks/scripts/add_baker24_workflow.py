@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Add Baker-24 GP-OCI-OIE workflow(s) to the FireWorks LaunchPad."""
+
 from __future__ import annotations
 
 import argparse
@@ -17,7 +18,9 @@ from baker_firetasks import build_baker24_workflow  # noqa: E402
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--pass", dest="pass_id", default="pass1", choices=("pass1", "pass2"))
+    ap.add_argument(
+        "--pass", dest="pass_id", default="pass1", choices=("pass1", "pass2")
+    )
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--nimages", type=int, default=18)
     ap.add_argument("--np", type=int, default=1)
@@ -44,7 +47,9 @@ def main() -> int:
         wall_seconds=args.wall_seconds,
     )
     lp.add_wf(wf)
-    print(f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} nimages={args.nimages}")
+    print(
+        f"added workflow name={wf.name} fws={len(wf.fws)} device={args.device} nimages={args.nimages}"
+    )
     return 0
 
 

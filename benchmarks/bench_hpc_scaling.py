@@ -146,9 +146,7 @@ class TimeGradientComputation:
         self.gpr_params = gpr_optim.default_gpr_parameters()
         self.gpr_params.update(
             {
-                "cell_dimensions": np.array(
-                    [15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]
-                ),
+                "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
                 "gp_sigma2": 1e-8,
                 "sigma2": 1e-8,
                 "actdist_fro": 5,
@@ -290,9 +288,7 @@ class TrackGradientScaling:
         self.gpr_params = gpr_optim.default_gpr_parameters()
         self.gpr_params.update(
             {
-                "cell_dimensions": np.array(
-                    [15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]
-                ),
+                "cell_dimensions": np.array([15.3456, 0, 0, 0, 21.702, 0, 0, 0, 100.0]),
                 "gp_sigma2": 1e-8,
                 "sigma2": 1e-8,
                 "actdist_fro": 5,

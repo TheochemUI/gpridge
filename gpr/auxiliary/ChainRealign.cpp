@@ -17,8 +17,7 @@ ChainRealignStats realignChainToPredecessors(
     const int n = path.numImages();
     const int nat = static_cast<int>(atomic_numbers.size());
     const bool track_ids =
-        image_ids != nullptr &&
-        static_cast<int>(image_ids->size()) == n;
+        image_ids != nullptr && static_cast<int>(image_ids->size()) == n;
 
     for (int i = 1; i <= n - 2; ++i) {
         const auto& ref = path.image(i - 1).positions;
@@ -59,9 +58,8 @@ ChainRealignStats realignChainToPredecessors(
             if (static_cast<int>(ids.size()) == nat) {
                 std::vector<uint64_t> permuted(static_cast<size_t>(nat));
                 for (int a = 0; a < nat; ++a)
-                    permuted[static_cast<size_t>(a)] =
-                        ids[static_cast<size_t>(
-                            match.permutation[static_cast<size_t>(a)])];
+                    permuted[static_cast<size_t>(a)] = ids[static_cast<size_t>(
+                        match.permutation[static_cast<size_t>(a)])];
                 ids = std::move(permuted);
             }
         }

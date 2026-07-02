@@ -85,10 +85,12 @@ def dimer_params(actdist_fro: int) -> dict:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument(
-        "--mode", default="auto",
+        "--mode",
+        default="auto",
         help="active-frozen-set policy: 'auto' (radius-seeded nearest-neighbour, "
-             "the default), 'monotonic' (radius add-only), 'evict' (non-monotonic "
-             "radius window), or 'nnN' / 'nn:N' (explicit fixed-N, e.g. nn11)")
+        "the default), 'monotonic' (radius add-only), 'evict' (non-monotonic "
+        "radius window), or 'nnN' / 'nn:N' (explicit fixed-N, e.g. nn11)",
+    )
     args = ap.parse_args()
     mode = args.mode
     nn = 0
@@ -113,8 +115,9 @@ def main() -> int:
     pos_f, _, _, _ = _read_con(inp / "final_relaxed.con")
 
     numbers = [29] * n_cu + [1] * n_h
-    atoms = Atoms(numbers=numbers, positions=pos, cell=list(box),
-                  pbc=[True, True, False])
+    atoms = Atoms(
+        numbers=numbers, positions=pos, cell=list(box), pbc=[True, True, False]
+    )
     frozen = list(range(n_cu))  # all Cu frozen; the single H moves
 
     pot = CuH2Potential(n_cu, n_h, box=tuple(box))
@@ -125,8 +128,9 @@ def main() -> int:
         # The EAM (natms=[n_cu, n_h]) needs Cu-first ordering; the dimer's
         # atom order is not guaranteed Cu-first. Reorder by species, then
         # scatter forces back to the caller's order.
-        order = np.concatenate([np.where(atomic_numbers == 29)[0],
-                                np.where(atomic_numbers == 1)[0]])
+        order = np.concatenate(
+            [np.where(atomic_numbers == 29)[0], np.where(atomic_numbers == 1)[0]]
+        )
         U, F_ord = pot.energy_forces(positions[order])
         F = np.empty_like(F_ord)
         F[order] = F_ord
@@ -193,7 +197,8 @@ def main() -> int:
     }
     (here / "results").mkdir(exist_ok=True)
     (here / "results" / f"demonstrator_{mode}.json").write_text(
-        json.dumps(result, indent=2) + "\n")
+        json.dumps(result, indent=2) + "\n"
+    )
     print(f"CuH2-step demonstrator result (mode={mode}):")
     for k, v in result.items():
         print(f"  {k}: {v}")

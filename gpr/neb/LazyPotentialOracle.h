@@ -6,7 +6,6 @@
 #define GPR_NEB_LAZYPOTENTIALORACLE_H_
 
 #include <Eigen/Dense>
-
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -52,8 +51,7 @@ inline NEBOracle makeLazyPotentialOracle(
         std::move(potential_factory));
     return [state, atomic_numbers = std::move(atomic_numbers), box,
             &oracle_call_counter, oracle_seconds, oracle_variance_mean,
-            oracle_variance_updates_enabled](
-               const Eigen::VectorXd& positions)
+            oracle_variance_updates_enabled](const Eigen::VectorXd& positions)
                -> std::pair<double, Eigen::VectorXd> {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
         if (positions.size() != 3 * n_atoms) {
@@ -74,18 +72,15 @@ inline NEBOracle makeLazyPotentialOracle(
                                 atomic_numbers.data(), forces.data(), &energy,
                                 &variance, box.data());
         if (oracle_seconds) {
-            *oracle_seconds +=
-                std::chrono::duration<double>(
-                    std::chrono::steady_clock::now() - oracle_t0)
-                    .count();
+            *oracle_seconds += std::chrono::duration<double>(
+                                   std::chrono::steady_clock::now() - oracle_t0)
+                                   .count();
         }
         ++oracle_call_counter;
-        const bool record_variance =
-            !oracle_variance_updates_enabled ||
-            *oracle_variance_updates_enabled;
+        const bool record_variance = !oracle_variance_updates_enabled ||
+                                     *oracle_variance_updates_enabled;
         if (record_variance && oracle_variance_mean &&
-            std::isfinite(variance) &&
-            variance > 0.0) {
+            std::isfinite(variance) && variance > 0.0) {
             ++state->variance_samples;
             const double n = static_cast<double>(state->variance_samples);
             *oracle_variance_mean += (variance - *oracle_variance_mean) / n;

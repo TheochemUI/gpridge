@@ -6,9 +6,9 @@
 
 #include <Eigen/Dense>
 
+#include "../../../backend/Macros.h"
 #include "../../../gpr/ml/FactorizedLikelihood.h"
 #include "../../../gpr/ml/NoiseGridSearch.h"
-#include "../../../backend/Macros.h"
 
 namespace gpr {
 namespace tests {
@@ -22,9 +22,7 @@ protected:
     void SetUp() override
     {
         // Symmetric positive definite matrix
-        K << 4, 2, 1,
-             2, 5, 3,
-             1, 3, 6;
+        K << 4, 2, 1, 2, 5, 3, 1, 3, 6;
 
         y << 1.0, -0.5, 0.3;
 
@@ -54,15 +52,13 @@ TEST_F(FactorizedLikelihoodTest, TPLikelihoodFinite)
 TEST_F(FactorizedLikelihoodTest, AnalyticalPrefactorPositive)
 {
     double pf = likelihood.analyticalPrefactor(0.1);
-    EXPECT_GT(pf, 0.0)
-        << "Analytical prefactor should be positive, got " << pf;
+    EXPECT_GT(pf, 0.0) << "Analytical prefactor should be positive, got " << pf;
 }
 
 TEST_F(FactorizedLikelihoodTest, TPPrefactorPositive)
 {
     double pf = likelihood.tpPrefactor(0.1, 1e-20, 1e-20);
-    EXPECT_GT(pf, 0.0)
-        << "TP prefactor should be positive, got " << pf;
+    EXPECT_GT(pf, 0.0) << "TP prefactor should be positive, got " << pf;
 }
 
 TEST_F(FactorizedLikelihoodTest, GPLikelihoodVariesWithNoise)
@@ -92,8 +88,7 @@ TEST_F(FactorizedLikelihoodTest, NoiseGridSearchGPConverges)
     gpr::NoiseGridSearch searcher(40, 2);
     gpr::NoiseSearchResult result = searcher.searchGP(likelihood);
 
-    EXPECT_GT(result.best_noise, 0.0)
-        << "Best noise should be positive.";
+    EXPECT_GT(result.best_noise, 0.0) << "Best noise should be positive.";
     EXPECT_TRUE(std::isfinite(result.best_likelihood))
         << "Best likelihood should be finite.";
     EXPECT_GT(result.total_evaluations, 0)
@@ -105,8 +100,7 @@ TEST_F(FactorizedLikelihoodTest, NoiseGridSearchTPConverges)
     gpr::NoiseGridSearch searcher(40, 2);
     gpr::NoiseSearchResult result = searcher.searchTP(likelihood, 1e-20, 1e-20);
 
-    EXPECT_GT(result.best_noise, 0.0)
-        << "Best noise should be positive.";
+    EXPECT_GT(result.best_noise, 0.0) << "Best noise should be positive.";
     EXPECT_TRUE(std::isfinite(result.best_likelihood))
         << "Best likelihood should be finite.";
     EXPECT_GT(result.total_evaluations, 0)

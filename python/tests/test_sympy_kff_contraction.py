@@ -57,9 +57,7 @@ def _grad(expr, vars_):
 
 
 def _hess(expr, vars_):
-    return sp.Matrix(
-        [[sp.diff(expr, vi, vj) for vj in vars_] for vi in vars_]
-    )
+    return sp.Matrix([[sp.diff(expr, vi, vj) for vj in vars_] for vi in vars_])
 
 
 def test_kff_contraction_force_grad_identity():
@@ -73,12 +71,12 @@ def test_kff_contraction_force_grad_identity():
         " ".join(f"a{i}_{j}" for i in range(n_train) for j in range(3)),
         real=True,
     )
-    xp_train = [xp_train[3 * i: 3 * i + 3] for i in range(n_train)]
+    xp_train = [xp_train[3 * i : 3 * i + 3] for i in range(n_train)]
     alpha = sp.symbols(
         " ".join(f"alpha_{i}_{j}" for i in range(n_train) for j in range(3)),
         real=True,
     )
-    alpha = [sp.Matrix(alpha[3 * i: 3 * i + 3]) for i in range(n_train)]
+    alpha = [sp.Matrix(alpha[3 * i : 3 * i + 3]) for i in range(n_train)]
 
     # Dense path (eq 5):
     #   f_dense(x) = sum_i (grad_x (x) grad_xp^T k(x, xp_i)) . alpha_i
@@ -88,8 +86,7 @@ def test_kff_contraction_force_grad_identity():
     f_dense = sp.zeros(3, 1)
     for xt, ai in zip(xp_train, alpha):
         subs = {xp[j]: xt[j] for j in range(3)}
-        K_i = sp.Matrix(3, 3, lambda a, b:
-                        sp.diff(k, x[a], xp[b]).subs(subs))
+        K_i = sp.Matrix(3, 3, lambda a, b: sp.diff(k, x[a], xp[b]).subs(subs))
         f_dense += K_i * ai
 
     # Contraction path (eq 6):
@@ -104,9 +101,7 @@ def test_kff_contraction_force_grad_identity():
     f_contract = _grad(phi, x)
 
     diff = sp.simplify(f_dense - f_contract)
-    assert diff == sp.zeros(3, 1), (
-        f"K1 contraction identity violated: {diff}"
-    )
+    assert diff == sp.zeros(3, 1), f"K1 contraction identity violated: {diff}"
 
 
 def test_kff_contraction_hess_identity():
@@ -119,7 +114,7 @@ def test_kff_contraction_hess_identity():
         " ".join(f"a{i}_{j}" for i in range(n_train) for j in range(3)),
         real=True,
     )
-    xp_train = [xp_train[3 * i: 3 * i + 3] for i in range(n_train)]
+    xp_train = [xp_train[3 * i : 3 * i + 3] for i in range(n_train)]
     alpha_scalar = sp.symbols(
         " ".join(f"alpha_{i}" for i in range(n_train)),
         real=True,
@@ -140,9 +135,7 @@ def test_kff_contraction_hess_identity():
     H_contract = _hess(phi, x)
 
     diff = sp.simplify(H_dense - H_contract)
-    assert diff == sp.zeros(3, 3), (
-        f"K2 Hessian contraction identity violated: {diff}"
-    )
+    assert diff == sp.zeros(3, 3), f"K2 Hessian contraction identity violated: {diff}"
 
 
 def test_kff_contraction_numerical_match():
@@ -222,18 +215,17 @@ def test_kff_contraction_unique_exp_drops_to_n_train():
         " ".join(f"a{i}_{j}" for i in range(n_train) for j in range(3)),
         real=True,
     )
-    xp_train = [xp_train[3 * i: 3 * i + 3] for i in range(n_train)]
+    xp_train = [xp_train[3 * i : 3 * i + 3] for i in range(n_train)]
     alpha = sp.symbols(
         " ".join(f"alpha_{i}_{j}" for i in range(n_train) for j in range(3)),
         real=True,
     )
-    alpha = [sp.Matrix(alpha[3 * i: 3 * i + 3]) for i in range(n_train)]
+    alpha = [sp.Matrix(alpha[3 * i : 3 * i + 3]) for i in range(n_train)]
 
     f_dense = sp.zeros(3, 1)
     for xt, ai in zip(xp_train, alpha):
         subs = {xp[j]: xt[j] for j in range(3)}
-        K_i = sp.Matrix(3, 3, lambda a, b:
-                        sp.diff(k, x[a], xp[b]).subs(subs))
+        K_i = sp.Matrix(3, 3, lambda a, b: sp.diff(k, x[a], xp[b]).subs(subs))
         f_dense += K_i * ai
 
     phi = sp.S(0)

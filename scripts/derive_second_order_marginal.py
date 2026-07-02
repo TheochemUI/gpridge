@@ -54,14 +54,21 @@ def nlml_hessian_fd(Q, y, theta, noise):
         L = np.linalg.cholesky(G)
         a = np.linalg.solve(L, y)
         return 0.5 * a @ a + np.sum(np.log(np.diag(L)))
+
     h = 1e-4
     H = np.zeros((2, 2))
     for i in range(2):
         for j in range(2):
+
             def shift(si, sj):
-                t = theta.copy(); t[i] += si * h; t[j] += sj * h
+                t = theta.copy()
+                t[i] += si * h
+                t[j] += sj * h
                 return nlml(t)
-            H[i, j] = (shift(1, 1) - shift(1, -1) - shift(-1, 1) + shift(-1, -1)) / (4 * h * h)
+
+            H[i, j] = (shift(1, 1) - shift(1, -1) - shift(-1, 1) + shift(-1, -1)) / (
+                4 * h * h
+            )
     return 0.5 * (H + H.T)
 
 
@@ -73,14 +80,20 @@ def grad_hess_mu(Q, y, qx, theta, noise):
     G2 = np.zeros((2, 2))
     f0 = mu_star(Q, y, qx, theta, noise)
     for i in range(2):
-        tp = theta.copy(); tp[i] += h
-        tm = theta.copy(); tm[i] -= h
+        tp = theta.copy()
+        tp[i] += h
+        tm = theta.copy()
+        tm[i] -= h
         g[i] = (mu_star(Q, y, qx, tp, noise) - mu_star(Q, y, qx, tm, noise)) / (2 * h)
     for i in range(2):
         for j in range(2):
+
             def s(si, sj):
-                t = theta.copy(); t[i] += si * h; t[j] += sj * h
+                t = theta.copy()
+                t[i] += si * h
+                t[j] += sj * h
                 return mu_star(Q, y, qx, t, noise)
+
             if i == j:
                 G2[i, j] = (s(1, 0) - 2 * f0 + s(-1, 0)) / (h * h)
             else:
@@ -106,11 +119,12 @@ def find_map(Q, y, noise, n_train):
             v = nlml_value(Q[:n_train], y[:n_train], np.array([ls, le]), noise)
             if np.isfinite(v) and v < best:
                 best, bt = v, np.array([ls, le])
-    for _ in range(60):                      # coordinate descent refine
+    for _ in range(60):  # coordinate descent refine
         for i in range(2):
             for step in (0.2, 0.05, 0.012):
                 for s in (+1, -1):
-                    cand = bt.copy(); cand[i] += s * step
+                    cand = bt.copy()
+                    cand[i] += s * step
                     v = nlml_value(Q[:n_train], y[:n_train], cand, noise)
                     if np.isfinite(v) and v < best:
                         best, bt = v, cand
@@ -130,12 +144,14 @@ def run(label, flat) -> None:
     theta = find_map(Q, y, noise, n_train)
     H = nlml_hessian_fd(Q, y, theta, noise)
     w, V = np.linalg.eigh(0.5 * (H + H.T))
-    w = np.clip(w, 1e-8, None)               # SPD floor; at a true min this is ~no-op
+    w = np.clip(w, 1e-8, None)  # SPD floor; at a true min this is ~no-op
     Hinv = (V * (1.0 / w)) @ V.T
     Lc = np.linalg.cholesky(Hinv)
     condH = w.max() / w.min()
-    print(f"[{label}] theta_MAP={np.round(theta,3)}  H eig={np.round(w,3)}  "
-          f"cond(H)={condH:.1f}")
+    print(
+        f"[{label}] theta_MAP={np.round(theta, 3)}  H eig={np.round(w, 3)}  "
+        f"cond(H)={condH:.1f}"
+    )
     if condH > 1e6:
         # Singular NLML Hessian: theta is unidentified and the unregularized MAP
         # has run to a degenerate kernel (the regime the user flags: "MAP is not
@@ -143,8 +159,10 @@ def run(label, flat) -> None:
         # meaningless here; production must regularize with the hyperparameter
         # prior (prior_parameters_gaussian/sqrtt) and/or escalate to the INLA
         # theta-quadrature. The linear correction is GATED OFF by cond(H).
-        print(f"[{label}] cond(H) > 1e6 => MAP degenerate; Laplace correction "
-              f"inapplicable, gate to theta-prior / INLA quadrature.")
+        print(
+            f"[{label}] cond(H) > 1e6 => MAP degenerate; Laplace correction "
+            f"inapplicable, gate to theta-prior / INLA quadrature."
+        )
         return
 
     cap1 = []
@@ -163,19 +181,24 @@ def run(label, flat) -> None:
         if var_mc > 1e-10:
             cap1.append(var_1 / var_mc)
             cap2.append(var_2 / var_mc)
-    cap1 = np.array(cap1); cap2 = np.array(cap2)
-    print(f"[{label}] median fraction of MC marginal variance captured:  "
-          f"1st-order(g only) = {np.median(cap1):.2f}   "
-          f"2nd-order(+kernel d2) = {np.median(cap2):.2f}")
+    cap1 = np.array(cap1)
+    cap2 = np.array(cap2)
+    print(
+        f"[{label}] median fraction of MC marginal variance captured:  "
+        f"1st-order(g only) = {np.median(cap1):.2f}   "
+        f"2nd-order(+kernel d2) = {np.median(cap2):.2f}"
+    )
 
 
 def main() -> int:
     print("== Second-order marginal: is g enough, or carry kernel d^2/d theta^2? ==")
     run("well-determined theta", flat=False)
     run("flat NLML / ill-determined theta", flat=True)
-    print("Guidance: ship the cheap 1st-order g^T H^-1 g; carry the kernel second "
-          "theta-derivatives only where the captured fraction is well below 1 "
-          "(flat-NLML regions), which the gate can detect from cond(H).")
+    print(
+        "Guidance: ship the cheap 1st-order g^T H^-1 g; carry the kernel second "
+        "theta-derivatives only where the captured fraction is well below 1 "
+        "(flat-NLML regions), which the gate can detect from cond(H)."
+    )
     return 0
 
 

@@ -92,8 +92,7 @@ TEST_F(ADAMTest, optimization)
 
     gpr_model.getSexpAtCovarianceFunction().setPriorParametersGaussian(
         parameters);
-    gpr_model.getSexpAtCovarianceFunction().setPriorParametersSqrtt(
-        parameters);
+    gpr_model.getSexpAtCovarianceFunction().setPriorParametersSqrtt(parameters);
     gpr_model.getSexpAtCovarianceFunction().setMagnSigma2(
         6.93874748072254e-009);
     gpr_model.getSexpAtCovarianceFunction().setLengthScale(

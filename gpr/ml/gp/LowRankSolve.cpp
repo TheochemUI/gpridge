@@ -34,7 +34,8 @@ void LowRankCholesky::factorize(const Eigen::MatrixXd& K, double rtol,
         if (!(dmax > stop)) break;
         // column j of the residual: K(:,j) - L(:,0:r) * L(j,0:r)^T
         Eigen::VectorXd col = K.col(j);
-        if (r > 0) col.noalias() -= L.leftCols(r) * L.row(j).head(r).transpose();
+        if (r > 0)
+            col.noalias() -= L.leftCols(r) * L.row(j).head(r).transpose();
         const double piv = std::sqrt(dmax);
         L.col(r) = col / piv;
         // d <- d - L(:,r)^2, clamped at 0 (round-off can push slightly < 0).
@@ -71,7 +72,8 @@ double LowRankCholesky::logDetNoisy(double sigma2) const
             L_.transpose() * L_ + sigma2 * Eigen::MatrixXd::Identity(r, r);
         const Eigen::LLT<Eigen::MatrixXd> llt(M);
         // log det(M) = 2 sum log diag(chol(M)).
-        ld += 2.0 * llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
+        ld +=
+            2.0 * llt.matrixL().toDenseMatrix().diagonal().array().log().sum();
     }
     return ld;
 }

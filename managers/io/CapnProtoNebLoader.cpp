@@ -22,15 +22,24 @@ gpr::neb::AcquisitionType mapAcquisition(gpr::schema::AcquisitionType a)
     using S = gpr::schema::AcquisitionType;
     using T = gpr::neb::AcquisitionType;
     switch (a) {
-        case S::MAX_VARIANCE: return T::MaxVariance;
-        case S::MAX_FORCE: return T::MaxForce;
-        case S::UCB: return T::UCB;
-        case S::THOMPSON_SAMPLING: return T::ThompsonSampling;
-        case S::IMSPE: return T::IMSPE;
-        case S::EXPECTED_IMPROVEMENT: return T::ExpectedImprovement;
-        case S::PRIORITY_CASCADE: return T::PriorityCascade;
-        case S::TPE: return T::TPE;
-        case S::PSBAX: return T::PSBAX;
+        case S::MAX_VARIANCE:
+            return T::MaxVariance;
+        case S::MAX_FORCE:
+            return T::MaxForce;
+        case S::UCB:
+            return T::UCB;
+        case S::THOMPSON_SAMPLING:
+            return T::ThompsonSampling;
+        case S::IMSPE:
+            return T::IMSPE;
+        case S::EXPECTED_IMPROVEMENT:
+            return T::ExpectedImprovement;
+        case S::PRIORITY_CASCADE:
+            return T::PriorityCascade;
+        case S::TPE:
+            return T::TPE;
+        case S::PSBAX:
+            return T::PSBAX;
     }
     // Unreachable for a valid message; capnp enums round-trip exhaustively.
     return T::IMSPE;
@@ -41,11 +50,16 @@ gpr::neb::NEBMode mapMode(gpr::schema::NebMode m)
     using S = gpr::schema::NebMode;
     using T = gpr::neb::NEBMode;
     switch (m) {
-        case S::STANDARD: return T::Standard;
-        case S::AIE: return T::AIE;
-        case S::OIE: return T::OIE;
-        case S::GP_AIE: return T::GP_AIE;
-        case S::GP_OIE: return T::GP_OIE;
+        case S::STANDARD:
+            return T::Standard;
+        case S::AIE:
+            return T::AIE;
+        case S::OIE:
+            return T::OIE;
+        case S::GP_AIE:
+            return T::GP_AIE;
+        case S::GP_OIE:
+            return T::GP_OIE;
     }
     return T::GP_OIE;
 }

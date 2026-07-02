@@ -4,7 +4,8 @@
 
 /**
  * @file ObservationLikelihood.h
- * @brief Non-Gaussian observation-likelihood scaffolding for INLA inner Laplace.
+ * @brief Non-Gaussian observation-likelihood scaffolding for INLA inner
+ * Laplace.
  *
  * Implements Rasmussen-Williams Algorithm 3.1 (posterior mode finding) and
  * eq. 3.32 (Laplace-approximate marginal likelihood). Plugs into
@@ -68,10 +69,9 @@ public:
  * @param tol  Relative convergence tolerance.
  * @returns    Converged f_mode, same size as y.
  */
-Eigen::VectorXd findFMode(const EigenMatrix& K,
-                          const Eigen::VectorXd& y,
-                          const ObservationLikelihood& ol,
-                          int max_iter = 30, double tol = 1e-8);
+Eigen::VectorXd findFMode(const EigenMatrix& K, const Eigen::VectorXd& y,
+                          const ObservationLikelihood& ol, int max_iter = 30,
+                          double tol = 1e-8);
 
 /**
  * @brief Laplace approximation to log p(y | theta) given prior K and
@@ -82,10 +82,9 @@ Eigen::VectorXd findFMode(const EigenMatrix& K,
  *
  * with W = diag(negHessDiag(y, f_mode)).
  */
-double laplaceMarginalLogLik(const EigenMatrix& K,
-                              const Eigen::VectorXd& y,
-                              const Eigen::VectorXd& f_mode,
-                              const ObservationLikelihood& ol);
+double laplaceMarginalLogLik(const EigenMatrix& K, const Eigen::VectorXd& y,
+                             const Eigen::VectorXd& f_mode,
+                             const ObservationLikelihood& ol);
 
 }  // namespace gpr
 

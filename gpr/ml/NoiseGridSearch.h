@@ -44,8 +44,7 @@ public:
      * @param log_noise_max Maximum log10(noise) to search
      */
     NoiseGridSearch(int n_grid = 80, int n_refine = 2,
-                    double log_noise_min = -10.0,
-                    double log_noise_max = 2.0);
+                    double log_noise_min = -10.0, double log_noise_max = 2.0);
 
     /**
      * @brief Search for optimal noise using GP factorized likelihood.
@@ -58,8 +57,8 @@ public:
      * @param a inverse-gamma shape parameter
      * @param b inverse-gamma scale parameter
      */
-    NoiseSearchResult searchTP(const FactorizedLikelihood& likelihood,
-                               double a, double b) const;
+    NoiseSearchResult searchTP(const FactorizedLikelihood& likelihood, double a,
+                               double b) const;
 
 private:
     int n_grid_;

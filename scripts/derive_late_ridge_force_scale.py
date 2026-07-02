@@ -29,6 +29,7 @@ Checks (SymPy):
   (2) Baker 15 plateau admitted; Baker 17 early excluded; Baker 19 freeze admitted
   (3) gate is invariant under simultaneous energy rescaling of F and sqrt(v)
 """
+
 from __future__ import annotations
 
 import sympy as sp
@@ -50,7 +51,10 @@ def main() -> None:
     a = sp.symbols("a", positive=True)
     lhs = a * F
     rhs = kappa * sp.sqrt(a**2 * v)
-    require("homogeneous_under_energy_rescale", sp.simplify(rhs - a * kappa * sp.sqrt(v)) == 0)
+    require(
+        "homogeneous_under_energy_rescale",
+        sp.simplify(rhs - a * kappa * sp.sqrt(v)) == 0,
+    )
     require("gate_equivariant", sp.simplify(lhs - (a * F)) == 0)
 
     # (2) numeric admissibility from Terra logs (reduced units).
@@ -63,7 +67,9 @@ def main() -> None:
     for name, (Ff, vv, expect_admit) in cases.items():
         admit = bool(Ff < kappa * sp.sqrt(vv))
         require(f"admit_{name}", admit is expect_admit)
-        print(f"  {name}: F={float(Ff):.3f} 2*sqrt(v)={float(kappa*sp.sqrt(vv)):.3f} admit={admit}")
+        print(
+            f"  {name}: F={float(Ff):.3f} 2*sqrt(v)={float(kappa * sp.sqrt(vv)):.3f} admit={admit}"
+        )
 
     # (3) kappa=2 matches OCI 2x force-tol handover factor symbolically.
     ftol = sp.symbols("f_tol", positive=True)

@@ -27,9 +27,8 @@
 #ifndef GPR_LINALG_CUSOLVERBACKEND_H_
 #define GPR_LINALG_CUSOLVERBACKEND_H_
 
-#include <gpulite/gpulite.hpp>
-
 #include <cmath>
+#include <gpulite/gpulite.hpp>
 #include <stdexcept>
 #include <string>
 
@@ -63,13 +62,15 @@ class CusolverLib {
 public:
     // Function pointer types
     using DnCreate_t = cusolverStatus_t (*)(cusolverDnHandle_t*);
-    using DnDpotrf_bufferSize_t = cusolverStatus_t (*)(
-        cusolverDnHandle_t, cublasFillMode_t, int, double*, int, int*);
+    using DnDpotrf_bufferSize_t = cusolverStatus_t (*)(cusolverDnHandle_t,
+                                                       cublasFillMode_t, int,
+                                                       double*, int, int*);
     using DnDpotrf_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                             cublasFillMode_t, int, double*, int,
                                             double*, int, int*);
-    using DnDpotri_bufferSize_t = cusolverStatus_t (*)(
-        cusolverDnHandle_t, cublasFillMode_t, int, double*, int, int*);
+    using DnDpotri_bufferSize_t = cusolverStatus_t (*)(cusolverDnHandle_t,
+                                                       cublasFillMode_t, int,
+                                                       double*, int, int*);
     using DnDpotri_t = cusolverStatus_t (*)(cusolverDnHandle_t,
                                             cublasFillMode_t, int, double*, int,
                                             double*, int, int*);
@@ -97,19 +98,15 @@ private:
             handle_ = dlopen(names[i], RTLD_LAZY | RTLD_LOCAL);
             if (handle_) break;
         }
-        if (!handle_)
-            throw std::runtime_error("Failed to load libcusolver.so");
+        if (!handle_) throw std::runtime_error("Failed to load libcusolver.so");
 
-        cusolverDnCreate =
-            (DnCreate_t)dlsym(handle_, "cusolverDnCreate");
-        cusolverDnDpotrf_bufferSize =
-            (DnDpotrf_bufferSize_t)dlsym(handle_, "cusolverDnDpotrf_bufferSize");
-        cusolverDnDpotrf =
-            (DnDpotrf_t)dlsym(handle_, "cusolverDnDpotrf");
-        cusolverDnDpotri_bufferSize =
-            (DnDpotri_bufferSize_t)dlsym(handle_, "cusolverDnDpotri_bufferSize");
-        cusolverDnDpotri =
-            (DnDpotri_t)dlsym(handle_, "cusolverDnDpotri");
+        cusolverDnCreate = (DnCreate_t)dlsym(handle_, "cusolverDnCreate");
+        cusolverDnDpotrf_bufferSize = (DnDpotrf_bufferSize_t)dlsym(
+            handle_, "cusolverDnDpotrf_bufferSize");
+        cusolverDnDpotrf = (DnDpotrf_t)dlsym(handle_, "cusolverDnDpotrf");
+        cusolverDnDpotri_bufferSize = (DnDpotri_bufferSize_t)dlsym(
+            handle_, "cusolverDnDpotri_bufferSize");
+        cusolverDnDpotri = (DnDpotri_t)dlsym(handle_, "cusolverDnDpotri");
     }
 };
 
@@ -150,8 +147,7 @@ private:
             handle_ = dlopen(names[i], RTLD_LAZY | RTLD_LOCAL);
             if (handle_) break;
         }
-        if (!handle_)
-            throw std::runtime_error("Failed to load libcublas.so");
+        if (!handle_) throw std::runtime_error("Failed to load libcublas.so");
 
         cublasCreate = (Create_t)dlsym(handle_, "cublasCreate_v2");
         cublasDtrsv = (Dtrsv_t)dlsym(handle_, "cublasDtrsv_v2");
@@ -209,8 +205,8 @@ struct DevBuf {
     DevBuf() = default;
     explicit DevBuf(size_t count)
     {
-        check_cuda(CUDART_INSTANCE.cudaMalloc(
-                       reinterpret_cast<void**>(&ptr), count * sizeof(double)),
+        check_cuda(CUDART_INSTANCE.cudaMalloc(reinterpret_cast<void**>(&ptr),
+                                              count * sizeof(double)),
                    "cudaMalloc");
     }
     ~DevBuf()
@@ -219,7 +215,10 @@ struct DevBuf {
     }
     DevBuf(const DevBuf&) = delete;
     DevBuf& operator=(const DevBuf&) = delete;
-    DevBuf(DevBuf&& o) noexcept : ptr(o.ptr) { o.ptr = nullptr; }
+    DevBuf(DevBuf&& o) noexcept : ptr(o.ptr)
+    {
+        o.ptr = nullptr;
+    }
     DevBuf& operator=(DevBuf&& o) noexcept
     {
         if (this != &o) {
@@ -229,8 +228,14 @@ struct DevBuf {
         }
         return *this;
     }
-    operator double*() { return ptr; }
-    operator const double*() const { return ptr; }
+    operator double*()
+    {
+        return ptr;
+    }
+    operator const double*() const
+    {
+        return ptr;
+    }
 };
 
 struct DevInt {
@@ -254,7 +259,10 @@ struct DevInt {
                    "cudaMemcpy(info)");  // 2 = cudaMemcpyDeviceToHost
         return val;
     }
-    operator int*() { return ptr; }
+    operator int*()
+    {
+        return ptr;
+    }
 };
 
 inline void h2d(double* dst, const double* src, size_t n)
@@ -291,7 +299,10 @@ struct DeviceState {
         }
     }
 
-    void invalidate() { l_on_device = false; }
+    void invalidate()
+    {
+        l_on_device = false;
+    }
 
 private:
     DeviceState() = default;
@@ -309,11 +320,10 @@ inline bool cholesky(const EigenMatrix& C, EigenMatrix& L)
     detail::h2d(state.d_L, C.data(), n * n);
 
     int lwork = 0;
-    detail::check_cusolver(
-        csol.cusolverDnDpotrf_bufferSize(detail::cusolver_handle(),
-                                         CUBLAS_FILL_MODE_LOWER, n, state.d_L,
-                                         n, &lwork),
-        "potrf_bufferSize");
+    detail::check_cusolver(csol.cusolverDnDpotrf_bufferSize(
+                               detail::cusolver_handle(),
+                               CUBLAS_FILL_MODE_LOWER, n, state.d_L, n, &lwork),
+                           "potrf_bufferSize");
     detail::DevBuf d_work(lwork);
     detail::DevInt d_info;
 
@@ -360,8 +370,8 @@ inline Eigen::VectorXd forward_solve(const EigenMatrix& L,
 
     detail::check_cublas(
         cblas.cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                          CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n,
-                          d_x, 1),
+                          CUBLAS_OP_N, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n, d_x,
+                          1),
         "dtrsv fwd");
 
     Eigen::VectorXd x(n);
@@ -391,8 +401,8 @@ inline Eigen::VectorXd back_solve(const EigenMatrix& L,
 
     detail::check_cublas(
         cblas.cublasDtrsv(detail::cublas_handle(), CUBLAS_FILL_MODE_LOWER,
-                          CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n,
-                          d_x, 1),
+                          CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, d_L_ptr, n, d_x,
+                          1),
         "dtrsv back");
 
     Eigen::VectorXd x(n);
@@ -481,27 +491,25 @@ inline EigenMatrix cholesky_inverse(const EigenMatrix& L)
     detail::DevBuf d_A(n * n);
     auto& state = detail::DeviceState::instance();
     if (state.l_on_device && state.cached_n == n) {
-        check_cuda(CUDART_INSTANCE.cudaMemcpy(
-                       d_A, state.d_L,
-                       static_cast<size_t>(n) * n * sizeof(double), 3),
-                   "d2d potri");  // 3 = cudaMemcpyDeviceToDevice
+        check_cuda(
+            CUDART_INSTANCE.cudaMemcpy(
+                d_A, state.d_L, static_cast<size_t>(n) * n * sizeof(double), 3),
+            "d2d potri");  // 3 = cudaMemcpyDeviceToDevice
     } else {
         detail::h2d(d_A, L.data(), n * n);
     }
 
     int lwork = 0;
-    detail::check_cusolver(
-        csol.cusolverDnDpotri_bufferSize(detail::cusolver_handle(),
-                                         CUBLAS_FILL_MODE_LOWER, n, d_A, n,
-                                         &lwork),
-        "potri_bufferSize");
+    detail::check_cusolver(csol.cusolverDnDpotri_bufferSize(
+                               detail::cusolver_handle(),
+                               CUBLAS_FILL_MODE_LOWER, n, d_A, n, &lwork),
+                           "potri_bufferSize");
     detail::DevBuf d_work(lwork);
     detail::DevInt d_info;
 
     detail::check_cusolver(
-        csol.cusolverDnDpotri(detail::cusolver_handle(),
-                              CUBLAS_FILL_MODE_LOWER, n, d_A, n, d_work, lwork,
-                              d_info),
+        csol.cusolverDnDpotri(detail::cusolver_handle(), CUBLAS_FILL_MODE_LOWER,
+                              n, d_A, n, d_work, lwork, d_info),
         "potri");
 
     EigenMatrix invC(n, n);
@@ -522,10 +530,9 @@ inline double trace_product(const EigenMatrix& A, const EigenMatrix& B)
     detail::h2d(d_B, B.data(), total);
 
     double result = 0.0;
-    detail::check_cublas(
-        cblas.cublasDdot(detail::cublas_handle(), total, d_A, 1, d_B, 1,
-                         &result),
-        "ddot");
+    detail::check_cublas(cblas.cublasDdot(detail::cublas_handle(), total, d_A,
+                                          1, d_B, 1, &result),
+                         "ddot");
     return result;
 }
 

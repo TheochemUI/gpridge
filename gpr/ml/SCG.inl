@@ -75,19 +75,20 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
         if (!(n_e > 0 && n_e < y.size() && n_e * dcol == y.size()))
             n_e = y.size();
         // ROBUST energy signal variance via the median absolute deviation:
-        // sigma_robust = 1.4826 * median(|E - median(E)|), var = sigma_robust^2.
-        // The active-learning band transiently samples clash geometries (tens of
-        // eV above the reaction path); a plain Var(E) is dominated by those
-        // outliers, which inflates the magnSigma2 ceiling (100 * signal_variance)
-        // so SCG ratchets magnSigma2 to ~1e5, the posterior variance (bounded by
-        // magnSigma2) blows up, the trust region explodes, and the band
-        // oscillates without ever converging (Baker 01). The MAD tracks the
-        // physical barrier-scale spread of the reaction path and ignores the
-        // clash tail. 1.4826 is the standard consistency constant for a normal;
-        // no problem tunable. Falls back to the plain variance if the MAD is
-        // degenerate (all energies equal).
+        // sigma_robust = 1.4826 * median(|E - median(E)|), var =
+        // sigma_robust^2. The active-learning band transiently samples clash
+        // geometries (tens of eV above the reaction path); a plain Var(E) is
+        // dominated by those outliers, which inflates the magnSigma2 ceiling
+        // (100 * signal_variance) so SCG ratchets magnSigma2 to ~1e5, the
+        // posterior variance (bounded by magnSigma2) blows up, the trust region
+        // explodes, and the band oscillates without ever converging (Baker 01).
+        // The MAD tracks the physical barrier-scale spread of the reaction path
+        // and ignores the clash tail. 1.4826 is the standard consistency
+        // constant for a normal; no problem tunable. Falls back to the plain
+        // variance if the MAD is degenerate (all energies equal).
         std::vector<double> e_sorted(n_e);
-        for (Eigen::Index i = 0; i < n_e; ++i) e_sorted[i] = y(i);
+        for (Eigen::Index i = 0; i < n_e; ++i)
+            e_sorted[i] = y(i);
         std::sort(e_sorted.begin(), e_sorted.end());
         const auto median_of = [](std::vector<double>& v) {
             const std::size_t m = v.size();
@@ -108,8 +109,8 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
             y_var = (y.head(n_e).array() - y_mean).square().mean();
         }
     }
-    const double signal_variance = use_magn_ceiling ? std::max(y_var, 1e-6)
-                                                    : 1.0;
+    const double signal_variance =
+        use_magn_ceiling ? std::max(y_var, 1e-6) : 1.0;
     const double max_log_magnSigma2 = mapMaxLogMagnSigma2(signal_variance);
     const double barrier_strength = std::min(current_barrier_strength, 0.5);
     MapObjectiveConfig map_cfg;

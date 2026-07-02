@@ -47,7 +47,9 @@ def main() -> None:
     r = sp.sqrt(r2)
     variables = list(a) + list(b)
     expected = list(-r_vec / r) + list(r_vec / r)
-    for idx, (got, want) in enumerate(zip([sp.diff(r, x) for x in variables], expected)):
+    for idx, (got, want) in enumerate(
+        zip([sp.diff(r, x) for x in variables], expected)
+    ):
         require_zero(f"bond_grad_component_{idx}", got - want)
 
     # Angle theta = acos((u.v)/(|u||v|)), u=a-b, v=c-b.  Prove the
@@ -75,8 +77,7 @@ def main() -> None:
     z, dz = sp.symbols("z dz", real=True)
     require_zero(
         "acos_directional_derivative",
-        sp.diff(sp.acos(z + tt * dz), tt).subs(tt, 0)
-        + dz / sp.sqrt(1 - z**2),
+        sp.diff(sp.acos(z + tt * dz), tt).subs(tt, 0) + dz / sp.sqrt(1 - z**2),
     )
     dtheta_du = -(w / (ru * rw) - cos_theta * u / (ru**2)) / sin_theta
     dtheta_dw = -(u / (ru * rw) - cos_theta * w / (rw**2)) / sin_theta

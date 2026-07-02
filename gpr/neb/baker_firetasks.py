@@ -3,6 +3,7 @@
 
 https://materialsproject.github.io/fireworks/
 """
+
 from __future__ import annotations
 
 import json
@@ -171,7 +172,9 @@ class GprnBakerNebTask(FiretaskBase):
             or (root / "build-terra-gpu/gprn")
         )
 
-        launch_root = Path(os.environ.get("FW_LAUNCH_DIR", str(Path.home() / "fw_data" / "launches")))
+        launch_root = Path(
+            os.environ.get("FW_LAUNCH_DIR", str(Path.home() / "fw_data" / "launches"))
+        )
         work = launch_root / f"{pass_id}_{label}"
         work.mkdir(parents=True, exist_ok=True)
         log_path = work / "run.log"

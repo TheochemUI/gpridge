@@ -4,8 +4,8 @@
 
 #include <gtest/gtest.h>
 
-#include <array>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <unordered_map>
 #include <vector>
@@ -21,10 +21,8 @@ TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
     atoms_config.clear();
 
     atoms_config.positions.resize(1, 12);
-    atoms_config.positions << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0,
-        0.0, 1.0, 0.0,
-        0.0, 0.0, 1.0;
+    atoms_config.positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+        0.0, 1.0;
     atoms_config.is_frozen.resize(1, 4);
     atoms_config.is_frozen << FROZEN_ATOM, MOVING_ATOM, FROZEN_ATOM,
         MOVING_ATOM;
@@ -39,8 +37,7 @@ TEST(ReadConLoaderTest, InitializeAtomsConfigurationPreservesFrozenTypes)
     parameters.actdist_fro.value = -1.0;
     gpr::Coord midpoint = atoms_config.positions;
     std::unordered_map<std::string, gpr::Index_t> atomtypes = {
-        {"Z29", 7}, {"Z1", 1}, {"Z8", 8}
-    };
+        {"Z29", 7}, {"Z1", 1}, {"Z8", 8}};
 
     gpr::io::initializeAtomsConfiguration(midpoint, parameters, atomtypes,
                                           atoms_config);
