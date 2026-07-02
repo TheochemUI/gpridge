@@ -746,6 +746,38 @@ bool oieCandidateVarianceCertified(const OieClimbingArmEvidence& evidence,
            evidence.variance <= variance_ceiling;
 }
 
+
+bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
+                                           double conv_tol)
+{
+    // MEP certificate for CI-only convergence: the climbing image sitting at a
+    // true-PES saddle is necessary but not sufficient -- the produced path must
+    // run THROUGH that saddle. A dimer/MMF burst can drag the climbing image to
+    // a genuine but off-path saddle (Baker 21: band at the 0.29 rotation path,
+    // burst refines image 11 onto a 5.38 saddle, CI force < tol, band true
+    // force 63). On the MEP the PERPENDICULAR true force vanishes at every
+    // image; the parallel (spring-balanced) component is excluded, so this does
+    // not re-introduce the image-count-dependent whole-band spring stranding
+    // (01_hcn). Check only the CI's two adjacent images, whose true gradients
+    // the CI force stencil already evaluates at the current geometry; an
+    // unevaluated adjacent image fails the certificate (no true-PES evidence
+    // that the path goes through the saddle).
+    for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
+        if (j <= 0 || j >= path.numImages() - 1) continue;
+        const auto& img = path.image(j);
+        if (!img.evaluated || img.gradient.size() == 0) return false;
+        Eigen::VectorXd tau = path.tangentAt(j);
+        const double tn = tau.norm();
+        Eigen::VectorXd f_perp = -img.gradient;
+        if (tn > 0.0) {
+            tau /= tn;
+            f_perp -= f_perp.dot(tau) * tau;
+        }
+        if (!(f_perp.lpNorm<Eigen::Infinity>() < conv_tol)) return false;
+    }
+    return true;
+}
+
 int selectOieClimbingImageIndex(bool ci_active, const NEBPath& path)
 {
     return selectOieClimbingImageIndex(
@@ -4949,7 +4981,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < config.conv_tol) {
+                ci_force_now < config.conv_tol &&
+                detail::ciAdjacentPerpendicularForceConverged(
+                    path, conv_ci_idx, config.conv_tol)) {
                 result.converged = true;
                 converged_worst_idx = conv_ci_idx;
                 break;
@@ -5116,7 +5150,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 }
                 if (hook_converged &&
                     detail::hasTruePesSaddleEnergyCertificate(path,
-                                                              hook_ci_idx)) {
+                                                              hook_ci_idx) &&
+                    detail::ciAdjacentPerpendicularForceConverged(
+                        path, hook_ci_idx, config.conv_tol)) {
                     result.converged = true;
                     converged_worst_idx = hook_ci_idx;
                     break;
