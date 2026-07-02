@@ -9,6 +9,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -35,6 +36,7 @@ struct LazyPotentialOracleState {
 
     std::function<pot::PotentialWrapper()> factory;
     std::unique_ptr<pot::PotentialWrapper> potential;
+    long variance_samples = 0;
 };
 
 }  // namespace detail
@@ -42,12 +44,13 @@ struct LazyPotentialOracleState {
 inline NEBOracle makeLazyPotentialOracle(
     std::function<pot::PotentialWrapper()> potential_factory,
     std::vector<int> atomic_numbers, std::array<double, 9> box,
-    int& oracle_call_counter, double* oracle_seconds = nullptr)
+    int& oracle_call_counter, double* oracle_seconds = nullptr,
+    double* oracle_variance_mean = nullptr)
 {
     auto state = std::make_shared<detail::LazyPotentialOracleState>(
         std::move(potential_factory));
     return [state, atomic_numbers = std::move(atomic_numbers), box,
-            &oracle_call_counter, oracle_seconds](
+            &oracle_call_counter, oracle_seconds, oracle_variance_mean](
                const Eigen::VectorXd& positions)
                -> std::pair<double, Eigen::VectorXd> {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
@@ -75,6 +78,12 @@ inline NEBOracle makeLazyPotentialOracle(
                     .count();
         }
         ++oracle_call_counter;
+        if (oracle_variance_mean && std::isfinite(variance) &&
+            variance > 0.0) {
+            ++state->variance_samples;
+            const double n = static_cast<double>(state->variance_samples);
+            *oracle_variance_mean += (variance - *oracle_variance_mean) / n;
+        }
         return {energy, -forces};
     };
 }
