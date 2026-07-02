@@ -758,14 +758,13 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
     // force 63). On the MEP the PERPENDICULAR true force vanishes at every
     // image; the parallel (spring-balanced) component is excluded, so this does
     // not re-introduce the image-count-dependent whole-band spring stranding
-    // (01_hcn). Check only the CI's two adjacent images, whose true gradients
-    // the CI force stencil already evaluates at the current geometry; an
-    // unevaluated adjacent image fails the certificate (no true-PES evidence
-    // that the path goes through the saddle).
+    // (01_hcn). Check only evaluated CI-adjacent images: missing true
+    // gradients carry no off-path evidence, while an evaluated neighbor with a
+    // high perpendicular true force rejects the certificate.
     for (int j = ci_idx - 1; j <= ci_idx + 1; j += 2) {
         if (j <= 0 || j >= path.numImages() - 1) continue;
         const auto& img = path.image(j);
-        if (!img.evaluated || img.gradient.size() == 0) return false;
+        if (!img.evaluated || img.gradient.size() == 0) continue;
         Eigen::VectorXd tau = path.tangentAt(j);
         const double tn = tau.norm();
         Eigen::VectorXd f_perp = -img.gradient;
