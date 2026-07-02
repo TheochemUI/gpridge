@@ -1270,7 +1270,8 @@ bool acceptTrustCertifiedProposal(
     const Eigen::VectorXd& accepted_positions,
     const std::function<bool()>& trust_at_current, int max_bisections,
     Eigen::VectorXd* rejected_positions,
-    const std::function<bool(Eigen::VectorXd&)>& project_to_trust)
+    const std::function<bool(Eigen::VectorXd&)>& project_to_trust,
+    const std::function<double()>& certified_step)
 {
     if (rejected_positions) rejected_positions->resize(0);
     auto certified = [&]() {
@@ -1304,30 +1305,51 @@ bool acceptTrustCertifiedProposal(
         return false;
     }
 
-    double lo = 0.0;
-    double hi = 1.0;
     Eigen::VectorXd best_positions = accepted_positions;
     bool have_certified_step = false;
-    const int n_bisect = std::max(0, max_bisections);
-    for (int iter = 0; iter < n_bisect; ++iter) {
-        const double alpha = 0.5 * (lo + hi);
-        const Eigen::VectorXd trial_positions =
-            accepted_positions +
-            alpha * (proposed_positions - accepted_positions);
-        objective.setPositions(trial_positions);
-        if (!objective.refresh(false)) {
-            recordRejectedPositions(trial_positions);
-            hi = alpha;
-            continue;
+    if (certified_step) {
+        // Closed-form maximal certified step (TrustRadius::
+        // certifiedLineStep, min over interior images): a single
+        // Lipschitz-bound evaluation replaces the bisection below, at the
+        // cost of being conservative (it may accept less than the true
+        // trust-boundary alpha).
+        const double alpha = std::clamp(certified_step(), 0.0, 1.0);
+        if (alpha > 0.0) {
+            const Eigen::VectorXd trial_positions =
+                accepted_positions +
+                alpha * (proposed_positions - accepted_positions);
+            objective.setPositions(trial_positions);
+            if (objective.refresh(false) && certified()) {
+                best_positions = trial_positions;
+                have_certified_step = true;
+            } else {
+                recordRejectedPositions(trial_positions);
+            }
         }
-        if (!certified()) {
-            recordRejectedPositions(trial_positions);
-            hi = alpha;
-            continue;
+    } else {
+        double lo = 0.0;
+        double hi = 1.0;
+        const int n_bisect = std::max(0, max_bisections);
+        for (int iter = 0; iter < n_bisect; ++iter) {
+            const double alpha = 0.5 * (lo + hi);
+            const Eigen::VectorXd trial_positions =
+                accepted_positions +
+                alpha * (proposed_positions - accepted_positions);
+            objective.setPositions(trial_positions);
+            if (!objective.refresh(false)) {
+                recordRejectedPositions(trial_positions);
+                hi = alpha;
+                continue;
+            }
+            if (!certified()) {
+                recordRejectedPositions(trial_positions);
+                hi = alpha;
+                continue;
+            }
+            lo = alpha;
+            best_positions = trial_positions;
+            have_certified_step = alpha > 0.0;
         }
-        lo = alpha;
-        best_positions = trial_positions;
-        have_certified_step = alpha > 0.0;
     }
     if (have_certified_step) {
         objective.setPositions(best_positions);
@@ -3493,6 +3515,56 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     return clipped;
                 };
+            // Closed-form maximal certified step for the per-step trust
+            // gate below: min over interior images of TrustRadius::
+            // certifiedLineStep(from_image, to_image, trust_threshold),
+            // mirroring how proposalTrustCertified/projectProposalToOuterTrust
+            // iterate images and pick the per-image trust model. Replaces
+            // the acceptTrustCertifiedProposal bisection (12 objective.
+            // refresh + full-chain trust evaluations) with one closed-form
+            // evaluation per image.
+            auto certifiedOuterTrustStep =
+                [&](const Eigen::VectorXd& from,
+                    const Eigen::VectorXd& to) -> double {
+                    const Eigen::Index image_dof =
+                        band_objective.imageDof();
+                    if (image_dof <= 0) return 0.0;
+                    const int n_im = path.numImages();
+                    const Eigen::Index expected_size =
+                        static_cast<Eigen::Index>(n_im - 2) * image_dof;
+                    if (from.size() != expected_size ||
+                        to.size() != expected_size) {
+                        return 0.0;
+                    }
+                    double min_alpha = 1.0;
+                    for (int i = 1; i < n_im - 1; ++i) {
+                        const Eigen::Index offset =
+                            static_cast<Eigen::Index>(i - 1) * image_dof;
+                        const Eigen::VectorXd from_image =
+                            from.segment(offset, image_dof);
+                        const Eigen::VectorXd to_image =
+                            to.segment(offset, image_dof);
+                        const gpr::Observation* trust_obs = &training_obs;
+                        const gpr::TrustRadius* trust_model = &trust;
+                        if (session && localEligible(i) &&
+                            i < static_cast<int>(
+                                    session->image_models.size())) {
+                            const auto& image_obs =
+                                session->image_models[i].observations();
+                            if (image_obs.R.rows() > 0) {
+                                image_trust.setTrainingData(image_obs.R);
+                                trust_obs = &image_obs;
+                                trust_model = &image_trust;
+                            }
+                        }
+                        if (trust_obs->R.rows() == 0) return 0.0;
+                        min_alpha = std::min(
+                            min_alpha, trust_model->certifiedLineStep(
+                                           from_image, to_image,
+                                           trust_threshold));
+                    }
+                    return min_alpha;
+                };
             // Surrogate-relaxation step budget per outer iteration
             // (CatLearn ml_steps analog). The force tolerance and the
             // geometric trust region are the primary stops; this caps
@@ -3739,7 +3811,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         proposalTrustCertified,
                         /*max_bisections=*/12,
                         &rejected_certification_positions,
-                        projectProposalToOuterTrust);
+                        projectProposalToOuterTrust,
+                        [&]() {
+                            return certifiedOuterTrustStep(
+                                accepted_positions, proposal_positions);
+                        });
                 // Keep a bounded certified advance on a drift break so the next
                 // outer starts from a band that has moved toward relaxation;
                 // the advance is trust-certified by construction and cannot run

@@ -98,9 +98,11 @@ public:
      * @p x_trial is outside radius and @p x_current is inside radius, this
      * returns the largest point on the line segment
      * x_current + alpha * (x_trial - x_current), alpha in [0,1], that remains
-     * inside the trust set.  The bisection count is tied to the mantissa width
-     * of double precision and is therefore deterministic without a tunable
-     * tolerance.
+     * inside the trust set.  For the EMD metric (and the plain Euclidean
+     * fallback with no atomic metric configured) alpha is the closed-form
+     * certifiedLineStep bound, evaluated once. For RMSD/MAX_1D_LOG, where
+     * that Lipschitz certificate is not established, this falls back to
+     * mantissa-width bisection.
      *
      * @return true when @p x_projected was moved to a boundary point; false
      *         when no projection was needed or no trusted anchor exists.
@@ -109,6 +111,37 @@ public:
                                     const Eigen::VectorXd& x_trial,
                                     double radius,
                                     Eigen::VectorXd& x_projected) const;
+
+    /**
+     * @brief Largest certified fraction of the segment x_from -> x_to that
+     * stays within the trust radius, without bisection.
+     *
+     * Along x(t) = x_from + t * (x_to - x_from), the configured distance
+     * metric is Lipschitz in t: d(x(t)) <= d(x_from) + t * L(step), where
+     * L(step) is the EMD rate max_T (1/|T|) sum_{i in T} ||step_i|| (per-atom
+     * triangle inequality, grouped by type exactly as dist_emd) for the EMD
+     * metric, or ||step||_2 for the plain Euclidean fallback. Solving
+     * d(x(t*)) <= radius for the worst case gives
+     * t* = clamp((radius - d(x_from)) / L(step), 0, 1), which is a
+     * conservative (never unsafe) certificate: the true boundary may sit
+     * further along the segment, since a specific training-row assignment
+     * can only move less than the worst-case bound.
+     *
+     * The certificate only bounds an INCREASE in distance along the
+     * segment: when x_from itself is already outside radius, t*
+     * evaluates to 0 rather than certifying any recovery. Callers must
+     * check distanceToTraining(x_from) <= radius themselves if they need
+     * that distinction.
+     *
+     * Returns 0.0 for RMSD/MAX_1D_LOG (no such rate is established for
+     * those metrics), for non-finite radius/distances, or for mismatched
+     * x_from/x_to sizes.
+     *
+     * @return Certified alpha in [0, 1].
+     */
+    double certifiedLineStep(const Eigen::VectorXd& x_from,
+                             const Eigen::VectorXd& x_to,
+                             double radius) const;
 
     /**
      * @brief Indices of the k training points nearest to x_new.
@@ -130,6 +163,15 @@ public:
     int nTraining() const { return static_cast<int>(R_train_.rows()); }
 
 private:
+    // EMD Lipschitz rate of a displacement: max_T (1/|T|) sum_{i in T}
+    // ||step_i||, grouped by atoms_config_.atoms_mov.type the same way
+    // Distance::dist_emd groups its cost matrix. Falls back to the whole
+    // step's Euclidean norm when the type index does not line up with the
+    // step size: by Cauchy-Schwarz, (1/|T|) sum_{i in T} ||step_i|| <=
+    // ||step_T||_2 <= ||step||_2 for any |T| >= 1, so the whole-vector norm
+    // is always a valid, if looser, upper bound.
+    double emdLipschitzRate(const Eigen::VectorXd& step) const;
+
     EigenMatrix R_train_;  // (n_samples x dim)
     AtomsConfiguration atoms_config_;
     DistanceMetricType metric_ = DistanceMetricType::EMD;

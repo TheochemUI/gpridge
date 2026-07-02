@@ -1,0 +1,394 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file NEBPath.h
+ * @brief NEB path management: image chain, spring forces, climbing image.
+ *
+ * Manages a chain of atomic images between initial and final states.
+ * Implements the nudged elastic band method with optional climbing image.
+ *
+ * From ChemGP neb.rs, neb_path.rs.
+ *
+ * @see GaussianProcessRegression, AtomicDimer
+ */
+
+#ifndef GPR_NEB_NEBPATH_H_
+#define GPR_NEB_NEBPATH_H_
+
+#include <Eigen/Dense>
+#include <limits>
+#include <vector>
+
+#include "../../backend/Macros.h"
+#include "../../structures/Structures.h"
+
+namespace gpr {
+namespace neb {
+
+/**
+ * @brief A single image on the NEB path.
+ */
+struct Image {
+    Eigen::VectorXd positions;   // flat [x1,y1,z1,...], 3*N_atoms
+    double energy = 0.0;
+    Eigen::VectorXd gradient;    // dE/dR, same size as positions
+    bool is_endpoint = false;    // true for initial/final (fixed)
+    bool is_climbing = false;    // true for climbing image
+    bool evaluated = false;      // true if energy/gradient computed
+    // GP posterior-mean energy variance at this image's current geometry,
+    // refreshed by the GP-OIE outer loop. Compared against
+    // NEBPath::posteriorVarianceThreshold() to decide when the GP is
+    // confident enough about an image (e.g. the climbing image) for the
+    // dimer handover, replacing iteration-count heuristics.
+    double posterior_variance = std::numeric_limits<double>::infinity();
+};
+
+/**
+ * @brief NEB path: chain of images between two endpoints.
+ */
+class NEBPath {
+public:
+    /**
+     * @brief Initialize path with linear interpolation between endpoints.
+     *
+     * @param initial Initial state positions (flat)
+     * @param final_state Final state positions (flat)
+     * @param n_images Number of intermediate images (excluding endpoints)
+     * @param spring_constant NEB spring constant k
+     */
+    NEBPath(const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+            int n_images, double spring_constant = 0.1);
+
+    /**
+     * @brief Initialize path from explicit image positions.
+     *
+     * @param image_positions Matrix with one image per row, endpoints included.
+     * @param spring_constant NEB spring constant k
+     */
+    NEBPath(const EigenMatrix& image_positions, double spring_constant = 0.1);
+
+    /**
+     * @brief Initialize from IDPP (image dependent pair potential) interpolation.
+     *
+     * Better initial path than linear interpolation for molecular systems.
+     * Minimizes deviation of pairwise distances from linearly interpolated
+     * endpoint distances. Ported from eOn IDPPObjectiveFunction.
+     *
+     * @param n_atoms Number of atoms (positions.size() / 3)
+     * @param collective If true, use collective IDPP with spring forces (S-IDPP).
+     *                   If false, optimize each image independently.
+     */
+    void initializeIDPP(int n_atoms, bool collective = false);
+    void initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
+                        bool collective = false);
+
+    /**
+     * @brief Initialize via Sequential IDPP (SIDPP).
+     * Images placed one by one with collective IDPP relaxation
+     * between insertions. See sidppInterpolation in IDPP.h.
+     */
+    void initializeSIDPP(int n_atoms, double alpha = 0.33);
+    void initializeSIDPP(int n_atoms, const std::vector<char>& moving_atoms,
+                         double alpha = 0.33);
+
+    /**
+     * @brief Initialize via Geodesic-SIDPP (Zhu-Thompson-Martinez 2019).
+     * Same sequential-insertion pattern as initializeSIDPP, but the
+     * per-image distance-target interpolation uses inverse-distance
+     * coordinates so close bonded pairs stay close for a larger fraction
+     * of the chain index. Better suited to bond breaking / forming
+     * reactions where linear-distance interpolation overshoots to
+     * non-bonded geometries mid-chain.
+     */
+    void initializeSIDPPGeodesic(int n_atoms, double alpha = 0.33);
+    void initializeSIDPPGeodesic(int n_atoms,
+                                 const std::vector<char>& moving_atoms,
+                                 double alpha = 0.33);
+
+    /**
+     * @brief Compute NEB forces for all intermediate images.
+     *
+     * For each image i (not endpoint):
+     *   F_NEB = F_perp + F_spring_parallel
+     *
+     * Where:
+     *   F_perp = F - (F . tau) * tau   (perpendicular to path)
+     *   F_spring = k * (|r_{i+1} - r_i| - |r_i - r_{i-1}|) * tau
+     *   tau = normalized tangent along path
+     *
+     * For climbing image:
+     *   F_CI = F - 2*(F . tau)*tau   (inverted parallel component)
+     */
+    void computeNEBForces();
+
+    /**
+     * @brief Enable climbing image on the highest-energy intermediate image.
+     */
+    void enableClimbingImage();
+
+    /**
+     * @brief Get the highest energy interior image, or -1 when none exists.
+     */
+    int highestEnergyImageIndex() const;
+    /// Like highestEnergyImageIndex, but if ~preferred~ is still a strict
+    /// interior local maximum, keep it (CI continuity on multi-saddle bands).
+    int highestEnergyImageIndexPreferring(int preferred) const;
+
+    /**
+     * @brief Get the NEB force for image i.
+     */
+    const Eigen::VectorXd& nebForce(int i) const { return neb_forces_[i]; }
+
+    /**
+     * @brief Improved (energy-weighted) tangent at image i,
+     *        normalised. Used by the OCINEB controller to seed
+     *        the dimer's initial mode at the CI image when no
+     *        cached eigenvector is available.
+     */
+    Eigen::VectorXd tangentAt(int i) const { return tangent(i); }
+
+    /**
+     * @brief Access image i.
+     */
+    Image& image(int i) { return images_[i]; }
+    const Image& image(int i) const { return images_[i]; }
+
+    int numImages() const { return static_cast<int>(images_.size()); }
+    int numIntermediate() const { return numImages() - 2; }
+
+    /**
+     * @brief Get all intermediate image positions as a matrix.
+     *
+     * @return Matrix of shape (n_intermediate, n_coords)
+     */
+    EigenMatrix intermediatePositions() const;
+
+    /**
+     * @brief Set energies and gradients for images from an Observation.
+     */
+    void setFromObservation(const Observation& obs, int start_image = 1);
+
+    /**
+     * @brief Set the spring constant bounds for the energy-weighted
+     * variable-spring force computation.
+     *
+     * Mirrors the eOn ~WeightedSpring~ parameters
+     * (~neb_options.spring.weighting.k_min~ and ~.k_max~). Springs in
+     * the saddle region (E_pair near E_max) approach ~k_max~; springs
+     * in the basins (E_pair near or below E_ref) drop to ~k_min~. See
+     * ~computeNEBForces~ for the alpha-blend formula.
+     *
+     * Default ~k_min~ derived from the constructor's spring_constant
+     * as ~0.1 * spring_constant~ for backwards compatibility; the
+     * spring_constant ctor parameter is the k_max value.
+     */
+    void setSpringBounds(double k_max, double k_min) {
+        spring_constant_ = k_max;
+        spring_constant_min_ = k_min;
+    }
+
+    /**
+     * @brief Toggle the geometric (cubic-potential) spring on the
+     * intermediate-image NEB force. With geometric=true the parallel
+     * spring force becomes ~F_par = k * (d_n^2 - d_p^2) * tau~
+     * (derived from U = (k/3) sum ||R_{i+1}-R_i||^3); the
+     * perpendicular component cancels exactly under right-triangle
+     * perturbations of dense meshes and ~K_eff = 4 k s~ scales
+     * linearly in spacing. The energy-weighted ~spring_constant_min_~
+     * tapering is ignored when geometric mode is on -- the cubic
+     * potential's natural softening replaces it.
+     */
+    void setGeometricSpring(bool on) { use_geometric_spring_ = on; }
+    bool geometricSpring() const { return use_geometric_spring_; }
+
+    /**
+     * @brief Maximum relative deviation of image spacing from uniform.
+     *
+     * For a chain of total arc length L with N images, the uniform
+     * segment length is h = L / (N-1). This returns max_i |s_i - h| / h
+     * where s_i = ||r_{i+1} - r_i||. Zero means uniformly spaced; a
+     * value >1 means at least one segment is more than 2x the mean.
+     * Callers gate path reparametrization on this returning above a
+     * tolerance.
+     */
+    double maxSpacingDeviation() const;
+
+    /**
+     * @brief Maximum relative spacing deviation measured in a pullback metric.
+     *
+     * Uses the same segment metric factors consumed by
+     * reparametrizeByMetricArcLength(). The deviation is local and
+     * scale-free: max_i |ell_i - mean(ell)| / mean(ell), where ell_i is
+     * the metric length of segment i.
+     */
+    double maxMetricSpacingDeviation(
+        const std::vector<Eigen::MatrixXd>& segment_metric_factors) const;
+
+    /**
+     * @brief Redistribute interior images uniformly along arc length.
+     *
+     * Computes cumulative arc length along the current chain, then
+     * resamples each interior image at uniform arc-length spacing via
+     * piecewise-linear interpolation between the original positions.
+     * Endpoints are unchanged. Image energies + gradients + cached NEB
+     * forces are zeroed because they no longer match the new positions;
+     * the caller must refresh the surrogate predictions and call
+     * computeNEBForces() before the next L-BFGS step.
+     *
+     * Returns the maxSpacingDeviation() measured BEFORE reparametrizing.
+     *
+     * Quasi-Newton state held by the band L-BFGS optimizer is invalidated
+     * by this operation: every curvature pair (s_k, y_k) is indexed
+     * against the pre-reparam parameterization, so the caller MUST reset
+     * its optimizer's history after this call returns.
+     */
+    double reparametrizeByArcLength();
+
+    /**
+     * @brief Redistribute the two subchains while preserving one image.
+     *
+     * The preserved image is an exact observation anchor, such as a
+     * dimer-refined saddle row. Images on each side are resampled uniformly
+     * along their own arc-length interval; endpoints and the anchor retain
+     * their coordinates and exact-data state. Non-anchor interiors are
+     * invalidated like reparametrizeByArcLength().
+     */
+    double reparametrizeByArcLengthKeepingImage(int anchor_index);
+
+    /**
+     * @brief Redistribute interior images uniformly in a pullback metric.
+     *
+     * segment_metric_factors[i] maps the Cartesian displacement
+     * images[i+1].positions - images[i].positions into the coordinate
+     * space used to measure that segment. For internal-coordinate
+     * spacing this factor is an internal-coordinate Jacobian (or a
+     * midpoint/trapezoid representative of neighbouring Jacobians);
+     * for IRC mass weighting it is diag(sqrt(m)).
+     *
+     * The segment length is ||B_i * (R_{i+1} - R_i)||. Endpoints are
+     * unchanged; interior energies, gradients, evaluated flags, and
+     * cached NEB forces are invalidated in the same way as
+     * reparametrizeByArcLength().
+     */
+    double reparametrizeByMetricArcLength(
+        const std::vector<Eigen::MatrixXd>& segment_metric_factors);
+
+    /**
+     * @brief Metric pullback variant of reparametrizeByArcLengthKeepingImage().
+     */
+    double reparametrizeByMetricArcLengthKeepingImage(
+        const std::vector<Eigen::MatrixXd>& segment_metric_factors,
+        int anchor_index);
+
+    /**
+     * @brief Build segment metric factors for inverse-distance coordinates.
+     *
+     * For each segment, evaluates the Jacobian of q_ab = 1 / r_ab at
+     * the segment midpoint for every atom pair a < b. Passing the
+     * returned factors into reparametrizeByMetricArcLength() spaces
+     * the band uniformly in the local inverse-distance coordinate
+     * metric used by geodesic IDPP.
+     */
+    std::vector<Eigen::MatrixXd>
+    inverseDistanceSegmentMetricFactors(int n_atoms) const;
+
+    /**
+     * @brief Build inverse-distance segment factors over active atom pairs.
+     *
+     * moving_atoms[a] marks atoms whose coordinates may change along the band.
+     * Pairs where both atoms are fixed are removed from the pullback metric,
+     * while moving-moving and moving-fixed pairs remain. An empty mask keeps
+     * every pair active.
+     */
+    std::vector<Eigen::MatrixXd> inverseDistanceSegmentMetricFactors(
+        int n_atoms, const std::vector<char>& moving_atoms) const;
+
+    /**
+     * @brief Redistribute the band by solving inverse-distance targets.
+     *
+     * Builds q_ab(R) = 1 / ||R_a - R_b|| for every active atom pair, spaces the
+     * chain uniformly in q-space arc length, then maps each target q back to
+     * Cartesian coordinates with an SVD Gauss-Newton internal-coordinate step.
+     * This is the NEB reparameterization analogue of the geodesic internal
+     * coordinate update in Hermes et al. (doi:10.1063/5.0060146).
+     */
+    double reparametrizeByInverseDistanceGeodesicArcLength(int n_atoms);
+    double reparametrizeByInverseDistanceGeodesicArcLength(
+        int n_atoms, const std::vector<char>& moving_atoms);
+
+    /**
+     * @brief Anchor-preserving inverse-distance geodesic reparameterization.
+     */
+    double reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
+        int n_atoms, const std::vector<char>& moving_atoms, int anchor_index);
+
+    /**
+     * @brief Apply one inverse-distance internal-coordinate retraction.
+     *
+     * The Cartesian step defines a linearized internal-coordinate target
+     * q(R) + J(R) dR for q_ab = 1 / ||R_a - R_b|| over active atom pairs.
+     * The target is mapped back to Cartesian coordinates with the same SVD
+     * Gauss-Newton solve used by the band geodesic reparameterizer.
+     */
+    [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicStep(
+        int n_atoms, const std::vector<char>& moving_atoms,
+        const Eigen::VectorXd& positions,
+        const Eigen::VectorXd& cartesian_step);
+
+    /**
+     * @brief Interpolate between two geometries in inverse-distance space.
+     *
+     * Active atom-pair inverse distances follow
+     * ~(1 - alpha) q(left) + alpha q(right)~. Inactive Cartesian columns are
+     * held at the left geometry, so fixed-atom masks remain fixed during
+     * trust bisection and line-search interpolation.
+     */
+    [[nodiscard]] static Eigen::VectorXd inverseDistanceGeodesicInterpolate(
+        int n_atoms, const std::vector<char>& moving_atoms,
+        const Eigen::VectorXd& left, const Eigen::VectorXd& right,
+        double alpha);
+
+    /**
+     * @brief Set the signal-scaled posterior-variance confidence threshold.
+     *
+     * The GP-OIE outer loop sets this each iteration to
+     * ~unc_convergence * magnSigma2(now)~ (a scale-free fraction of the
+     * GP signal variance). Image posterior variances below it mark the GP
+     * as confident about that image's energy at its current geometry.
+     */
+    void setPosteriorVarianceThreshold(double threshold)
+    {
+        posterior_variance_threshold_ = threshold;
+    }
+
+    /// Current signal-scaled posterior-variance confidence threshold.
+    [[nodiscard]] double posteriorVarianceThreshold() const
+    {
+        return posterior_variance_threshold_;
+    }
+
+private:
+    std::vector<Image> images_;
+    std::vector<Eigen::VectorXd> neb_forces_;
+    double posterior_variance_threshold_ =
+        std::numeric_limits<double>::infinity();
+    double spring_constant_;     // k_max for the energy-weighted spring
+    double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
+                                         // to 0.1 * spring_constant_
+    bool use_geometric_spring_ = false;
+    double reparametrizeFromCumulativeArc(const std::vector<double>& arc);
+    double reparametrizeFromCumulativeArc(const std::vector<double>& arc,
+                                          int anchor_index);
+
+    /**
+     * @brief Compute normalized tangent at image i.
+     */
+    Eigen::VectorXd tangent(int i) const;
+};
+
+}  // namespace neb
+}  // namespace gpr
+
+#endif  // GPR_NEB_NEBPATH_H_

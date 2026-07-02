@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+/*
+ * AtomicDimer.inl
+ *
+ *  Created on: 18 Nov 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef GPR_ATOMICDIMER_INL_
+#define GPR_ATOMICDIMER_INL_
+
+namespace atmd {
+
+inline double AtomicDimer::calculateCurvature(
+    const gpr::Coord& orient, const gpr::Observation& approx_obs,
+    const bool use_hssvd_analytic, const double cached_hssvd_curvature)
+{
+    if (use_hssvd_analytic && std::isfinite(cached_hssvd_curvature))
+        return cached_hssvd_curvature;
+
+    if (use_hssvd_analytic && gpr_model != nullptr &&
+        gpr_model->hasReusableHssvdPosterior() && orient.rows() == 1 &&
+        approx_obs.R.rows() >= 1 &&
+        approx_obs.R.cols() == orient.cols() && orient.allFinite() &&
+        approx_obs.R.row(0).allFinite()) {
+        Eigen::VectorXd direction = orient.row(0).transpose();
+        Eigen::VectorXd hessian_vector;
+        // Exact GP-mean directional curvature d^T H_mu(x) d from the
+        // analytic HS-SVD Hessian-vector product; the dimer method uses this
+        // scalar as its minimum-mode curvature (doi:10.1063/1.480097).
+        if (gpr_model->calculateMeanHessianVectorHssvd(
+                approx_obs.R.topRows(1), direction, hessian_vector) &&
+            hessian_vector.size() == direction.size() &&
+            hessian_vector.allFinite()) {
+            const double analytic_curvature = direction.dot(hessian_vector);
+            if (std::isfinite(analytic_curvature)) return analytic_curvature;
+        }
+    }
+
+    double curvature = 0.;
+
+    for (gpr::Index_t j = 0; j < approx_obs.G.cols(); ++j) {
+        curvature += (approx_obs.G(1, j) - approx_obs.G(0, j)) * orient(0, j);
+    }
+    curvature /= dimer_sep;
+
+    return curvature;
+}
+
+inline Eigen::VectorXd AtomicDimer::getFinalForceAtMidPoint() const
+{
+    Eigen::VectorXd force(middle_point_final.G.cols());
+
+    for (gpr::Index_t n = 0; n < force.rows(); ++n)
+        force(n) = middle_point_final.G(0, n);
+
+    return force;
+}
+
+inline double AtomicDimer::getFinalForceNormForConvergence() const
+{
+    if (middle_point_final.G.rows() < 1)
+        return std::numeric_limits<double>::infinity();
+    return forceNormForConvergence(middle_point_final.G.row(0));
+}
+
+inline Eigen::VectorXd AtomicDimer::getFinalCoordOfMidPoint() const
+{
+    Eigen::VectorXd coord(middle_point_final.R.cols());
+
+    for (gpr::Index_t n = 0; n < coord.rows(); ++n)
+        coord(n) = middle_point_final.R(0, n);
+
+    return coord;
+}
+
+inline gpr::Index_t AtomicDimer::getTotalForceCalls() const
+{
+    return num_of_gen_potential_calls;
+}
+
+inline gpr::Index_t AtomicDimer::getTotalGPRForceCalls() const
+{
+    if (gpr_model != nullptr) {
+        return gpr_model->getNumberOfPotentialCalls();
+    }
+    return 0;
+}
+
+inline gpr::Index_t AtomicDimer::getIterations() const
+{
+    return totalIterations;
+}
+
+inline double AtomicDimer::getFinalEnergy() const
+{
+    return middle_point_final.E(0, 0);
+}
+
+inline double AtomicDimer::getFinalCurvature() const
+{
+    return curvature_final;
+}
+
+inline bool AtomicDimer::getConverged() const
+{
+    return final_converged_;
+}
+
+inline const gpr::Coord& AtomicDimer::getFinalOrientation() const
+{
+    return orient_final;
+}
+
+inline gpr::Coord& AtomicDimer::getMidPointCoordForAllObservationPointsRef()
+{
+    markObservedDataChanged();
+    return all_obs.R;
+}
+
+/**
+ * @brief Return energies for all observation points.
+ */
+inline gpr::FieldMatrixd& AtomicDimer::getEnergyForAllObservationPointsRef()
+{
+    markObservedDataChanged();
+    return all_obs.E;
+}
+
+/**
+ * @brief Return gradients for all observation points.
+ */
+inline gpr::Coord& AtomicDimer::getGradientForAllObservationPointsRef()
+{
+    markObservedDataChanged();
+    return all_obs.G;
+}
+
+/**
+ * @brief Get GPR model.
+ */
+inline gpr::GaussianProcessRegression* AtomicDimer::getGPRModel()
+{
+    return gpr_model;
+}
+
+inline void AtomicDimer::setAtomsConfiguration(
+    const gpr::AtomsConfiguration& _atoms_config)
+{
+    atoms_config = _atoms_config;
+}
+
+inline void AtomicDimer::assignFinalResults(
+    const gpr::Observation& middle_point,
+    const std::pair<double, gpr::Coord>& eigen_data)
+{
+    middle_point_final.R = middle_point.R;
+    middle_point_final.E = middle_point.E;
+    middle_point_final.G = middle_point.G;
+    curvature_final = eigen_data.first;
+    latest_mode_curvature_ = eigen_data.first;
+    orient_final = eigen_data.second;
+}
+
+} /* namespace atmd */
+
+#endif /* GPR_ATOMICDIMER_INL_ */

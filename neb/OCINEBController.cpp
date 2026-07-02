@@ -1,0 +1,1379 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "OCINEBController.h"
+
+#include <Eigen/Dense>
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <limits>
+
+#include "NEBOraclePotential.h"
+#include "gpr/AtomicDimer.h"
+#include "gpr/ParameterDefaults.h"
+#include "gpr/auxiliary/Distance.h"
+
+namespace gpr {
+namespace neb {
+
+namespace detail {
+
+bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
+                             double recovery_displacement,
+                             double max_displacement,
+                             double acceptance_force_threshold,
+                             bool keep_force_improving_burst)
+{
+    if (!std::isfinite(pre_force) || !std::isfinite(recovery_force))
+        return false;
+    // Chemical/algorithmic requirement: NEB force at the CI must strictly
+    // improve vs the handoff force (saddle search progress).
+    if (!(recovery_force < pre_force)) return false;
+    if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
+        std::isfinite(acceptance_force_threshold) &&
+        !(recovery_force < acceptance_force_threshold)) {
+        return false;
+    }
+    // EMD trust ball is preferred but not a hard veto when force improves:
+    // min-mode steps can leave the pre-burst EMD neighbourhood while still
+    // ascending the correct ridge (Baker 16 recovery rejections with
+    // strongly negative curvature but no "accepted" phase). Ranking in
+    // chooseMmfRecoveryPhase still prefers lower force (then more negative
+    // curvature); displacement only vetoes non-improving candidates.
+    (void)recovery_displacement;
+    (void)max_displacement;
+    return true;
+}
+
+int chooseMmfRecoveryPhase(
+    const std::vector<MmfRecoveryCandidate>& candidates, double pre_force,
+    double max_displacement, double acceptance_force_threshold,
+    bool keep_force_improving_burst)
+{
+    int best_phase = -1;
+    double best_force = std::numeric_limits<double>::infinity();
+    double best_curvature = std::numeric_limits<double>::infinity();
+    for (const MmfRecoveryCandidate& candidate: candidates) {
+        if (!std::isfinite(candidate.curvature) ||
+            !(candidate.curvature < 0.0)) {
+            continue;
+        }
+        if (!shouldAcceptMmfRecovery(
+                pre_force, candidate.recovery_force, candidate.displacement,
+                max_displacement, acceptance_force_threshold,
+                keep_force_improving_burst)) {
+            continue;
+        }
+        if (candidate.recovery_force < best_force ||
+            (candidate.recovery_force == best_force &&
+             candidate.curvature < best_curvature)) {
+            best_phase = candidate.phase;
+            best_force = candidate.recovery_force;
+            best_curvature = candidate.curvature;
+        }
+    }
+    return best_phase;
+}
+
+double successThresholdAfterMmf(double handoff_force, double mmf_force,
+                                double baseline_threshold)
+{
+    if (!std::isfinite(handoff_force) || handoff_force <= 0.0)
+        return baseline_threshold;
+    if (!std::isfinite(mmf_force) || mmf_force <= 0.0 ||
+        mmf_force >= handoff_force)
+        return baseline_threshold;
+
+    double threshold = handoff_force;
+    if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
+        threshold = std::min(threshold, baseline_threshold);
+    return threshold;
+}
+
+double rejectedMmfBackoffThreshold(double current_force, double force_tolerance,
+                                   double baseline_threshold)
+{
+    if (!std::isfinite(current_force) || current_force <= 0.0)
+        return baseline_threshold;
+    if (!std::isfinite(force_tolerance) || force_tolerance <= 0.0 ||
+        current_force <= force_tolerance)
+        return baseline_threshold;
+
+    // Geometric mean of the failed handoff force and the convergence
+    // tolerance (eOn-style adaptive MMF threshold): lies strictly between
+    // tol and F so a later trigger requires either a better band force or
+    // the force_at_last_reject gate below.
+    double threshold = std::sqrt(current_force * force_tolerance);
+    if (std::isfinite(baseline_threshold) && baseline_threshold > 0.0)
+        threshold = std::min(threshold, baseline_threshold);
+    return threshold;
+}
+
+MmfInformationGate advanceMmfInformationGateOnTrainingGrowth(
+    MmfInformationGate gate, std::size_t ntrain_now,
+    std::size_t ntrain_at_last_reject, bool* refresh_snapshot)
+{
+    if (refresh_snapshot) *refresh_snapshot = false;
+    if (gate == MmfInformationGate::Open) return gate;
+    if (!(ntrain_now > ntrain_at_last_reject)) return gate;
+    // One OIE growth past pre-burst snapshot re-opens the lease. Two-step
+    // was reject-tax on 15_hocl but starves 05_cyclopropyl MMF under 120s
+    // with force-first Helped alone. AwaitingSecond opens on any growth.
+    if (gate == MmfInformationGate::AwaitingFirstTrainingGrowth ||
+        gate == MmfInformationGate::AwaitingSecondTrainingGrowth) {
+        return MmfInformationGate::Open;
+    }
+    return gate;
+}
+
+bool shouldSuppressMmfUntilTrainingGrows(MmfInformationGate gate)
+{
+    return gate != MmfInformationGate::Open;
+}
+
+double mmfThresholdForce(double neb_force, double raw_force)
+{
+    if (std::isfinite(neb_force) && neb_force > 0.0) return neb_force;
+    if (std::isfinite(raw_force) && raw_force > 0.0) return raw_force;
+    return neb_force;
+}
+
+bool ciPosteriorConfident(const NEBPath& path, int ci_idx, double kappa)
+{
+    (void)kappa;
+    // Pairwise Bayes risk for "image i is not the band maximum":
+    // risk(i)=sum_j P(E_j >= E_i), using the Gaussian marginal difference
+    // E_i - E_j ~ N(mu_i - mu_j, var_i + var_j). The union bound makes
+    // risk(i) an upper bound on the posterior probability that any challenger
+    // beats image i, so risk(i) < 1/2 is a posterior-majority handover
+    // certificate. The decision is invariant to energy zero shifts and
+    // positive energy-unit rescaling.
+    if (ci_idx <= 0 || ci_idx >= path.numImages() - 1) return false;
+    const auto challenger_probability = [](double mean_i, double var_i,
+                                           double mean_j,
+                                           double var_j) -> double {
+        if (!std::isfinite(mean_i) || !std::isfinite(mean_j) ||
+            !std::isfinite(var_i) || !std::isfinite(var_j) ||
+            var_i < 0.0 || var_j < 0.0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const double var_diff = var_i + var_j;
+        if (!(var_diff > 0.0)) {
+            if (mean_j > mean_i) return 1.0;
+            if (mean_j < mean_i) return 0.0;
+            return 0.5;
+        }
+        const double z = (mean_i - mean_j) / std::sqrt(var_diff);
+        return 0.5 * std::erfc(z / std::sqrt(2.0));
+    };
+    const auto posterior_risk = [&](int idx) -> double {
+        if (idx <= 0 || idx >= path.numImages() - 1) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const auto& image_i = path.image(idx);
+        const double e_i = image_i.energy;
+        const double v_i = image_i.posterior_variance;
+        if (!std::isfinite(e_i) || !std::isfinite(v_i) || v_i < 0.0) {
+            return std::numeric_limits<double>::infinity();
+        }
+        double risk = 0.0;
+        for (int j = 1; j < path.numImages() - 1; ++j) {
+            if (j == idx) continue;
+            const auto& image_j = path.image(j);
+            const double p = challenger_probability(
+                e_i, v_i, image_j.energy, image_j.posterior_variance);
+            if (!std::isfinite(p)) return p;
+            risk += p;
+        }
+        return risk;
+    };
+    const double ci_risk = posterior_risk(ci_idx);
+    if (!std::isfinite(ci_risk)) return false;
+    constexpr double binary_bayes_decision_boundary = 0.5;
+    if (!(ci_risk < binary_bayes_decision_boundary)) return false;
+    double best_risk = ci_risk;
+    for (int i = 1; i < path.numImages() - 1; ++i) {
+        if (i == ci_idx) continue;
+        best_risk = std::min(best_risk, posterior_risk(i));
+    }
+    return ci_risk <= std::nextafter(best_risk,
+                                     std::numeric_limits<double>::infinity());
+}
+
+bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
+                      bool ci_active, long climbingImage, long numImages,
+                      bool ci_posterior_confident, double current_threshold,
+                      bool trap_detected, bool trap_backoff_active,
+                      bool trap_surface_updated, MmfInformationGate info_gate)
+{
+    (void)current_threshold;  // recovery acceptance only (chooseMmfRecoveryPhase)
+    if (!cfg.use_mmf || !ci_active) return false;
+    if (climbingImage <= 0 || climbingImage > numImages) return false;
+    if (!std::isfinite(convForce)) return false;
+    // Problem convergence criterion: force above tol. Handover resolution
+    // (eOn): residual must exceed one force_tolerance unit so MMF is not a
+    // convergence certifier on noise-scale residuals (not an ad-hoc MMF knob).
+    if (!(std::isfinite(cfg.force_tolerance) && cfg.force_tolerance > 0.0 &&
+          convForce > cfg.force_tolerance &&
+          (convForce - cfg.force_tolerance) > cfg.force_tolerance)) {
+        return false;
+    }
+    // Trap: GP fixed point vs true force — lease fresh local GP when the
+    // surface was updated, else allow first trap attempt.
+    if (trap_detected && (!trap_backoff_active || trap_surface_updated)) {
+        return true;
+    }
+    // After restore/reject: wait until OIE grows training past pre-burst
+    // snapshot (force-accuracy TPE informs the posterior).
+    if (shouldSuppressMmfUntilTrainingGrows(info_gate)) {
+        return false;
+    }
+    // Posterior handover certificate: CI minimizes Bayes risk for "band
+    // maximum" (pairwise Gaussian energy differences, risk < 1/2 and best).
+    return ci_posterior_confident;
+}
+
+double resolveDimerVarianceTauRelative(const GPNEBConfig& neb_config,
+                                       const OCINEBConfig& oci_config)
+{
+    (void)neb_config;
+    if (std::isfinite(oci_config.dimer_variance_tau_rel)) {
+        return std::max(0.0, oci_config.dimer_variance_tau_rel);
+    }
+    return 0.0;
+}
+
+bool shouldInstallOciMmfHook(const GPNEBConfig& neb_config,
+                             const OCINEBConfig& oci_config)
+{
+    (void)neb_config;
+    // MMF (the minimum-mode-following dimer that makes this OCI-NEB rather
+    // than plain CI-NEB) must run whether or not a GP surrogate is present.
+    // The no-GP path (Standard/AIE) runs a standalone AtomicDimer on the
+    // true potential; eOn's reference OCINEB has no GP at all. Gating this on
+    // gp_setup left the no-GP path as plain CI-NEB (dimer never fired), which
+    // climbs to a higher saddle than the eOn reference.
+    if (!oci_config.use_mmf) return false;
+    return true;
+}
+
+bool shouldUseHssvdAnalyticDimerCurvature(const GPNEBConfig& neb_config)
+{
+    return neb_config.use_hssvd_solver ||
+           neb_config.hyperparameter_objective ==
+               gpr::HyperparameterObjectiveMode::LOO;
+}
+
+class ScopedImageState {
+public:
+    ScopedImageState(NEBPath& path, int image_idx)
+        : path_(path),
+          image_idx_(image_idx),
+          positions_(path.image(image_idx).positions),
+          energy_(path.image(image_idx).energy),
+          gradient_(path.image(image_idx).gradient),
+          evaluated_(path.image(image_idx).evaluated)
+    {
+    }
+
+    ScopedImageState(const ScopedImageState&) = delete;
+    ScopedImageState& operator=(const ScopedImageState&) = delete;
+    ScopedImageState(ScopedImageState&&) = delete;
+    ScopedImageState& operator=(ScopedImageState&&) = delete;
+
+    ~ScopedImageState()
+    {
+        path_.image(image_idx_).positions = positions_;
+        path_.image(image_idx_).energy = energy_;
+        path_.image(image_idx_).gradient = gradient_;
+        path_.image(image_idx_).evaluated = evaluated_;
+        path_.computeNEBForces();
+    }
+
+private:
+    NEBPath& path_;
+    int image_idx_;
+    Eigen::VectorXd positions_;
+    double energy_;
+    Eigen::VectorXd gradient_;
+    bool evaluated_;
+};
+
+}  // namespace detail
+
+namespace {
+
+/// Build a row-major (1, D) gpr::Coord from an Eigen::VectorXd.
+gpr::Coord flatToCoord1xD(const Eigen::VectorXd& v)
+{
+    gpr::Coord c(1, v.size());
+    for (Eigen::Index j = 0; j < v.size(); ++j)
+        c(0, j) = v(j);
+    return c;
+}
+
+Eigen::VectorXd coordToFlat(const gpr::Coord& c)
+{
+    Eigen::VectorXd v(c.cols());
+    for (Eigen::Index j = 0; j < c.cols(); ++j)
+        v(j) = c(0, j);
+    return v;
+}
+
+struct StagedDimerObservation {
+    Eigen::VectorXd positions;
+    double energy = 0.0;
+    Eigen::VectorXd gradient;
+};
+
+/// Earth-mover distance between two flat configurations. The dimer
+/// burst climbs along the NEB tangent when it runs away, so the
+/// alignment check stays satisfied -- but the run-away travels far,
+/// which an EMD displacement bound catches.
+double emdDistance(const Eigen::VectorXd& a, const Eigen::VectorXd& b,
+                   const gpr::AtomsConfiguration& atoms_config)
+{
+    if (a.size() != b.size() || a.size() == 0) {
+        return std::numeric_limits<double>::infinity();
+    }
+    gpr::Coord ca = flatToCoord1xD(a);
+    gpr::Coord cb = flatToCoord1xD(b);
+    gpr::FieldMatrixd dist;
+    aux::Distance distance;
+    distance.dist_emd(ca, cb, atoms_config, dist);
+    if (dist.size() == 0) return std::numeric_limits<double>::infinity();
+    return dist(0, 0);
+}
+
+}  // namespace
+
+namespace detail {
+
+/// Construct InputParameters for one MMF burst on a CI image. The
+/// GP setup owns AtomicDimer defaults; OCINEB supplies only the
+/// burst-level convergence tolerance and iteration budget.
+gpr::InputParameters buildDimerParameters(const GPNEBConfig& neb_config,
+                                          const OCINEBConfig& oci_config,
+                                          gpr::AtomsConfiguration& tmp)
+{
+    gpr::InputParameters parameters;
+    if (neb_config.gp_setup) {
+        neb_config.gp_setup(parameters, tmp);
+    } else {
+        // No-GP (Standard/AIE) validation path: gp_setup is unset, so apply
+        // the canonical AtomicDimer defaults directly (the same bounded-nugget
+        // GP/dimer parameters gprd uses). The dimer still builds its own
+        // surrogate; running it against the true potential here "eats" the GP
+        // speedup, so this is a parity-validation path only -- the production
+        // GP-OIE path inherits the local image NEB GP via attachExternalGP.
+        gpr::CanonicalDimerDefaultOptions dd;
+        gpr::applyCanonicalReadconDimerDefaults(parameters, dd);
+        parameters.gp_sigma2.value = 1e-5;
+        parameters.jitter_sigma2.value = 1e-4;
+        parameters.sigma2.value = 1e-7;
+        parameters.magnSigma2.value = 0.0;
+        parameters.constSigma2.value = 0.0;
+        parameters.prior_mu.value = 0;
+        parameters.prior_nu.value = 20;
+        parameters.prior_s2.value = 1;
+        parameters.optimization_alg.value = "SCG_opt";
+        parameters.max_iter.value = 400;
+        parameters.tolerance_func.value = 1e-3;
+        parameters.tolerance_sol.value = 1e-3;
+        parameters.lambda_limit.value = 1e16;
+        parameters.lambda.value = 100.0;
+        parameters.check_derivative.value = "false";
+    }
+
+    parameters.T_dimer.value = oci_config.force_tolerance;
+    parameters.num_iter_rot_gp.value = oci_config.dimer_max_rot_iter;
+    parameters.num_bigiter.value = oci_config.dimer_max_phases;
+    parameters.num_iter.value = oci_config.dimer_max_inner_iter;
+    if (shouldUseHssvdAnalyticDimerCurvature(neb_config)) {
+        parameters.initrot_nogp.value = 1;
+        parameters.num_iter_initrot.value = 0;
+        parameters.num_iter_rot_gp.value = 0;
+        parameters.eval_image1.value = 0;
+    } else {
+        parameters.eval_image1.value = oci_config.dimer_eval_image1 ? 1 : 0;
+    }
+    return parameters;
+}
+
+}  // namespace detail
+
+namespace {
+
+bool isRank0()
+{
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        int rank = 0;
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        return rank == 0;
+    }
+#endif
+    return true;
+}
+
+}  // namespace
+
+namespace detail {
+
+bool shouldRetainMmfObservation(const Eigen::VectorXd& positions,
+                                const Eigen::VectorXd& anchor,
+                                const gpr::AtomsConfiguration& atoms_config,
+                                double max_displacement)
+{
+    if (positions.size() != anchor.size() || positions.size() == 0) {
+        return false;
+    }
+    if (!(max_displacement > 0.0)) return true;
+    const double displacement = emdDistance(positions, anchor, atoms_config);
+    return std::isfinite(displacement) && displacement <= max_displacement;
+}
+
+bool shouldCommitMmfObservation(const Eigen::VectorXd& positions,
+                                const Eigen::VectorXd& anchor,
+                                const gpr::AtomsConfiguration& atoms_config,
+                                double max_displacement)
+{
+    return shouldRetainMmfObservation(positions, anchor, atoms_config,
+                                      max_displacement);
+}
+
+}  // namespace detail
+
+OCINEBController::OCINEBController(OCINEBConfig cfg) : cfg_(std::move(cfg)) { }
+
+void OCINEBController::saveAdaptiveState(long climbingImage)
+{
+    if (climbingImage < 0) return;
+    CiAdaptiveState& state = ci_adaptive_state_[climbingImage];
+    state.current_threshold = current_threshold_;
+    state.baseline_force = baseline_force_;
+    state.trap_backoff_active = trap_backoff_active_;
+    state.trap_surface_updated = trap_surface_updated_;
+    state.has_cached_mode = has_cached_mode_;
+    state.mmf_attempted = mmf_attempted_;
+    state.cached_mode = cached_mode_;
+}
+
+void OCINEBController::loadAdaptiveState(long climbingImage)
+{
+    const auto it = ci_adaptive_state_.find(climbingImage);
+    if (it == ci_adaptive_state_.end()) {
+        current_threshold_ = -1.0;
+        baseline_force_ = -1.0;
+        trap_backoff_active_ = false;
+        trap_surface_updated_ = false;
+        has_cached_mode_ = false;
+        mmf_attempted_ = false;
+        cached_mode_.resize(0);
+        return;
+    }
+    current_threshold_ = it->second.current_threshold;
+    baseline_force_ = it->second.baseline_force;
+    trap_backoff_active_ = it->second.trap_backoff_active;
+    trap_surface_updated_ = it->second.trap_surface_updated;
+    has_cached_mode_ = it->second.has_cached_mode;
+    mmf_attempted_ = it->second.mmf_attempted;
+    cached_mode_ = it->second.cached_mode;
+}
+
+void OCINEBController::initBaseline(double baseline_force)
+{
+    baseline_force_ = baseline_force;
+    current_threshold_ = baseline_force_ * cfg_.trigger_factor;
+}
+
+void OCINEBController::recordMmfHandoffForce(double handoff_force)
+{
+    if (!std::isfinite(handoff_force) || handoff_force <= 0.0) return;
+    if (!baselineSet()) {
+        initBaseline(handoff_force);
+        return;
+    }
+    // Track the lowest handover force seen before the first MMF attempt on
+    // the current climbing image, so the relative trigger threshold
+    // reflects how far the band has relaxed.
+    if (!mmf_attempted_ && handoff_force < baseline_force_) {
+        initBaseline(handoff_force);
+    }
+}
+
+bool OCINEBController::shouldTrigger(double convForce, bool ci_active,
+                                     long climbingImage, long numImages,
+                                     bool ci_posterior_confident,
+                                     bool trap_detected,
+                                     std::size_t ntrain_now) const
+{
+    (void)ntrain_now;  // gate advanced via noteMmfTrainingGrowth in the hook
+    return detail::shouldTriggerMmf(
+        cfg_, convForce, ci_active, climbingImage, numImages,
+        ci_posterior_confident, current_threshold_, trap_detected,
+        trap_backoff_active_, trap_surface_updated_, mmf_info_gate_);
+}
+
+void OCINEBController::recordMmfPosteriorUpdate()
+{
+    trap_surface_updated_ = true;
+}
+
+void OCINEBController::noteMmfRejectTrainingSnapshot(std::size_t ntrain)
+{
+    mmf_info_gate_ = detail::MmfInformationGate::AwaitingFirstTrainingGrowth;
+    ntrain_at_last_mmf_reject_ = ntrain;
+}
+
+void OCINEBController::noteMmfTrainingGrowth(std::size_t ntrain_now)
+{
+    bool refresh = false;
+    mmf_info_gate_ = detail::advanceMmfInformationGateOnTrainingGrowth(
+        mmf_info_gate_, ntrain_now, ntrain_at_last_mmf_reject_, &refresh);
+    if (refresh) ntrain_at_last_mmf_reject_ = ntrain_now;
+}
+
+bool OCINEBController::wantsCurrentCiOracle(double convForce, bool ci_active,
+                                            long climbingImage, long numImages,
+                                            int outerIter,
+                                            bool ci_posterior_confident,
+                                            bool trap_detected,
+                                            std::size_t ntrain_now)
+{
+    if (!cfg_.use_mmf || !ci_active) return false;
+    updateStabilityForOuter(climbingImage, outerIter);
+    if (!baselineSet()) return true;
+    const bool trap_retry_needs_oracle = trap_surface_updated_;
+    return shouldTrigger(convForce, ci_active, climbingImage, numImages,
+                         ci_posterior_confident,
+                         trap_detected || trap_retry_needs_oracle, ntrain_now);
+}
+
+void OCINEBController::updateStability(long climbingImage)
+{
+    if (climbingImage == previousClimbingImage_) return;
+    if (previousClimbingImage_ < 0) {
+        previousClimbingImage_ = climbingImage;
+        saveAdaptiveState(climbingImage);
+        return;
+    }
+    // The climbing image moved: persist the outgoing image's adaptive
+    // trigger state and restore the incoming one.
+    saveAdaptiveState(previousClimbingImage_);
+    previousClimbingImage_ = climbingImage;
+    loadAdaptiveState(climbingImage);
+}
+
+void OCINEBController::updateStabilityForOuter(long climbingImage,
+                                               int outerIter)
+{
+    if (outerIter == lastStabilityOuter_) return;
+    updateStability(climbingImage);
+    lastStabilityOuter_ = outerIter;
+}
+
+void OCINEBController::updateThresholdSuccess(double convForce, double newForce)
+{
+    const double max_threshold = baseline_force_ * cfg_.trigger_factor;
+    current_threshold_ =
+        detail::successThresholdAfterMmf(convForce, newForce, max_threshold);
+    trap_backoff_active_ = false;
+    trap_surface_updated_ = false;
+    mmf_info_gate_ = detail::MmfInformationGate::Open;
+    ntrain_at_last_mmf_reject_ = 0;
+}
+
+void OCINEBController::updateThresholdBackoff(double convForce)
+{
+    const double max_threshold = baseline_force_ * cfg_.trigger_factor;
+    // Geometric-mean bar for recovery phase selection only (eOn adaptive).
+    current_threshold_ = detail::rejectedMmfBackoffThreshold(
+        convForce, cfg_.force_tolerance, max_threshold);
+    trap_backoff_active_ = true;
+    trap_surface_updated_ = false;
+    // Training snapshot is set by the caller (run / outer hook) via
+    // noteMmfRejectTrainingSnapshot — gate transitions there.
+}
+
+MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
+                                   NEBOracle& oracle,
+                                   const GPNEBConfig& neb_config,
+                                   ActiveLearningSession& session,
+                                   bool trap_detected)
+{
+    MMFRunResult result;
+    trap_surface_updated_ = false;
+    std::vector<StagedDimerObservation> staged_dimer_observations;
+
+    // Save pre-MMF position so PositiveCurvature can restore it.
+    Eigen::VectorXd savedPositions = path.image(ci_image_idx).positions;
+    // Seed CI energy (absolute PES). The band placed the climbing image near
+    // the true saddle, which sits strictly above both endpoints. A burst that
+    // force-converges along a poorly-aligned min-mode can translate the CI down
+    // a negative-curvature SHOULDER whose energy dips below this seed (and below
+    // a band endpoint), which the GPNEB true-PES saddle-energy certificate then
+    // correctly rejects -- the run grinds to the iteration cap. Used below to
+    // refuse committing such a downhill, un-angle-certified Helped geometry.
+    const bool savedCiEnergyValid = path.image(ci_image_idx).evaluated &&
+                                    std::isfinite(path.image(ci_image_idx).energy);
+    const double savedCiEnergy = path.image(ci_image_idx).energy;
+
+    // Burst-displacement run-away bound. This is a FIXED physical EMD
+    // displacement (cfg_.max_burst_displacement), independent of the number of
+    // band images. An earlier version capped at the mean chain spacing (mean EMD
+    // between adjacent images); that is image-count-dependent -- on a coarse band
+    // the true saddle sits several chain spacings from the CI, so the chain-
+    // spacing cap vetoed legitimate burst convergence -- and is forbidden:
+    // nothing in the algorithm may depend on the band image count. The fixed
+    // physical bound still stops a burst from wandering arbitrarily far into a
+    // neighbouring basin; a burst that force-converges onto a negative-curvature
+    // saddle commits past it (cert_disp_override below), and the basin/energy
+    // guard rejects downhill run-aways independently.
+    const double burst_disp_cap = cfg_.max_burst_displacement;
+
+    path.computeNEBForces();
+    const double pre_neb_force = path.nebForce(ci_image_idx).norm();
+    const double pre_force = path.image(ci_image_idx).gradient.size() > 0
+                                 ? path.image(ci_image_idx).gradient.norm()
+                                 : 0.0;
+
+    // ---- Build initial mode (cached_mode_ -> path tangent) ----
+    Eigen::VectorXd initialMode;
+    if (cfg_.initial_orient.size() > 0) {
+        initialMode = cfg_.initial_orient;
+    } else if (has_cached_mode_ && cached_mode_.size() > 0) {
+        initialMode = cached_mode_;
+    } else {
+        initialMode = path.tangentAt(ci_image_idx);
+    }
+    const double init_norm = initialMode.norm();
+    if (init_norm < 1e-8) {
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        result.alignment = 0.0;
+        return result;
+    }
+    initialMode /= init_norm;
+
+    // ---- Kick CI position along the mode ----
+    Eigen::VectorXd ci_pos = savedPositions;
+    if (cfg_.perturb_along_tangent != 0.0) {
+        ci_pos += cfg_.perturb_along_tangent * initialMode;
+    }
+
+    // ---- Construct dimer ----
+    //
+    // We pass ~middle_point~ with R only (no E/G). The dimer's
+    // ~evaluateAccurateEnergyAndForceAtMidPoint~ then takes the
+    // ~middle_point_init.E.size() == 0~ branch, which (i) calls the
+    // oracle once at this position, (ii) sets ~E_zero_level~ to that
+    // energy, (iii) cuts off ~all_obs.E~ relative to ~E_zero_level~
+    // *without* clobbering ~all_obs~, and (iv) appends the kicked
+    // middle point as a fresh row. The alternative (pre-seed E here
+    // and let the dimer take the else-branch) blows away
+    // ~init_observations~ in the dimer's first step, which would
+    // erase every NEB training point from the shared GP's view.
+    gpr::Observation middle_point;
+    middle_point.R = flatToCoord1xD(ci_pos);
+
+    // Pick the GP the dimer will run against. Prefer the CI image's
+    // *per-image* GP -- the dimer's burst lives entirely in the CI
+    // image's neighbourhood, so its trajectory + harvested rows are
+    // legitimate data for image ~ci_image_idx~'s local surrogate but
+    // would re-anchor a global theta to the clustered burst region.
+    // The MMF gate in gpNEB ensures the CI image has enough direct
+    // active-learning samples before this hook fires, so the
+    // per-image attach is the common path. Fall back to the global GP
+    // only if the per-image surrogate is missing.
+    // The global band GP inherits the full distributed dataset and runs on the
+    // distributed (ScaLAPACK) backend; the per-image GP is ~5x slower
+    // (per-image Eigen-Cholesky maintenance + unstable theta on the clustered
+    // burst rows). The burst's scopedParameterRestore reinstalls the entry
+    // theta afterward, so the only stated reason for the per-image route
+    // (re-anchoring the global theta on burst rows) is already protected. Route
+    // to the global GP by default; per-image stays an explicit opt-in.
+    const bool per_image_ready =
+        !neb_config.dimer_use_global_gp &&
+        session.imageModelEligibleForPrediction(ci_image_idx);
+
+    atmd::AtomicDimer dimer;
+    const bool has_gp = static_cast<bool>(neb_config.gp_setup);
+    // The OCI burst always runs a FRESH local surrogate (the standalone gprd
+    // path: AtomicDimer fits its own theta on the oracle rows it gathers around
+    // the CI). Leasing the session/band GP re-uses its band-wide length scale,
+    // whose smoothed local curvature gives the dimer a spurious min-mode at the
+    // CI -- the burst then rotates onto a non-reaction mode and every recovery
+    // phase is rejected, so a high-DOF CI never reaches its saddle. The fresh
+    // fit resolves the local saddle curvature from true forces (as classical
+    // OCI-NEB does on the true PES); harvested rows stage back to sharpen the
+    // band GP. ~trap_detected~ still flags the GP-over-confident-but-inaccurate
+    // case used below to relax the band-tangent leash.
+    const bool lease_session_gp = false;
+    (void)per_image_ready;
+    if (lease_session_gp) {
+        ActiveLearningSession::ModelLease model = [&]() {
+            if (per_image_ready) {
+                return session.acquireImageModel(ci_image_idx);
+            }
+            return session.acquireGlobalModel();
+        }();
+        auto restore_model = model.scopedParameterRestore();
+
+        gpr::Observation init_observations = model.observations();
+        const gpr::Index_t pre_burst_count =
+            static_cast<gpr::Index_t>(init_observations.E.rows());
+        gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
+
+        gpr::AtomsConfiguration tmp;
+        gpr::InputParameters parameters =
+            detail::buildDimerParameters(neb_config, cfg_, tmp);
+
+        // The lease owns the attached GP handle for the full dimer
+        // execution. AtomicDimer may refit theta against its burst
+        // observations; the scoped restorer reinstalls the entry theta
+        // and refactorizes over the harvested training rows.
+        dimer.attachExternalGP(&model.gp());
+        dimer.initialize(parameters, init_observations, middle_point,
+                         init_orient_coord, session.atoms_config);
+        dimer.setUseHssvdAnalyticCurvature(
+            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        ++mmf_bursts_fired_;
+        mmf_attempted_ = true;
+        // OCI-NEB alignment-governed termination. The dimer axis stays
+        // aligned with the tangent that seeds the burst; the phase budget
+        // is a safety cap.
+        dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+        // Posterior-variance acceptance gate + IMSPE soft-skip. The
+        // variance gate is the primary control on dimer oracle traffic:
+        // a dimer outer phase only queries the true potential where the
+        // GP posterior variance exceeds dimer_variance_tau_rel *
+        // magnSigma2 (or the absolute cap dimer_variance_tau_abs).
+        // Without it every dimer outer phase fires an oracle call up to
+        // the phase budget. The IMSPE soft-skip is an optional second
+        // filter: candidates that pass the variance gate are scored over
+        // the dimer's EMD-filtered recent-query ring buffer and low
+        // scores suppress the call. EMD dedup remains the safety net for
+        // genuinely redundant samples.
+        {
+            atmd::AtomicDimer::VarianceGateConfig vg =
+                dimer.getVarianceGateConfig();
+            vg.accept_tau = cfg_.dimer_variance_tau_abs;
+            vg.accept_tau_relative =
+                detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
+            vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
+            vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
+            dimer.setVarianceGateConfig(vg);
+        }
+        pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+        dimer.execute(potential);
+
+        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+        mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+
+        // Stage the dimer's new accurate observations.
+        //
+        // The dimer's ~all_obs~ began as a copy of the leased
+        // observation set (rows ~[0, pre_burst_count)~), then grew by
+        // the seed row plus every dimer-driven oracle evaluation.
+        // Rejected bursts do not become part of the NEB active set, so
+        // rows are committed after the controller accepts the handback.
+        // Energies in ~all_obs.E~ are relative to ~E_zero_level~; add
+        // it back to recover absolute PES energies.
+        {
+            gpr::Coord& dimer_R =
+                dimer.getMidPointCoordForAllObservationPointsRef();
+            gpr::FieldMatrixd& dimer_E =
+                dimer.getEnergyForAllObservationPointsRef();
+            gpr::Coord& dimer_G =
+                dimer.getGradientForAllObservationPointsRef();
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            const gpr::Index_t n_total =
+                static_cast<gpr::Index_t>(dimer_E.rows());
+            for (gpr::Index_t k = pre_burst_count; k < n_total; ++k) {
+                StagedDimerObservation staged;
+                staged.positions.resize(dimer_R.cols());
+                for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                    staged.positions(j) = dimer_R(k, j);
+                staged.gradient.resize(dimer_G.cols());
+                for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                    staged.gradient(j) = dimer_G(k, j);
+                staged.energy = dimer_E(k, 0) + e0;
+                staged_dimer_observations.push_back(std::move(staged));
+            }
+        }
+
+        restore_model.restore();
+    } else {
+        // No GP surrogate (Standard / AIE): run a standalone dimer directly
+        // on the true potential, as gprd does -- no session model lease, no
+        // external GP attach, no observation staging. AtomicDimer builds its
+        // own internal surrogate from the oracle evaluations it makes around
+        // the climbing image, and the result handling below reads the dimer
+        // trajectory exactly as in the GP path.
+        gpr::Observation empty_obs;
+        gpr::Coord init_orient_coord = flatToCoord1xD(initialMode);
+        gpr::AtomsConfiguration tmp;
+        gpr::InputParameters parameters =
+            detail::buildDimerParameters(neb_config, cfg_, tmp);
+        dimer.initialize(parameters, empty_obs, middle_point, init_orient_coord,
+                         session.atoms_config);
+        dimer.setUseHssvdAnalyticCurvature(
+            detail::shouldUseHssvdAnalyticDimerCurvature(neb_config));
+        ++mmf_bursts_fired_;
+        mmf_attempted_ = true;
+        dimer.setAlignmentAbortTol(cfg_.alignment_cos_tol);
+        // Relax the band-tangent leash near the saddle ONLY where the chain
+        // tangent is an unreliable saddle-mode seed: the GP is over-confident-
+        // but-inaccurate at the CI (trap_detected), or the CI has reached the
+        // adaptive acceptance threshold. Far from the saddle, or on a confident
+        // band, the leash stays in force so the burst cannot wander onto a wrong
+        // saddle (the failure mode if the leash is relaxed unconditionally).
+        const bool near_threshold =
+            std::isfinite(current_threshold_) && current_threshold_ > 0.0 &&
+            pre_neb_force > 0.0 && pre_neb_force <= current_threshold_;
+        dimer.setLeashRelaxWhenClose(trap_detected || near_threshold);
+        {
+            atmd::AtomicDimer::VarianceGateConfig vg =
+                dimer.getVarianceGateConfig();
+            vg.accept_tau = cfg_.dimer_variance_tau_abs;
+            vg.accept_tau_relative =
+                detail::resolveDimerVarianceTauRelative(neb_config, cfg_);
+            vg.imspe_soft_threshold = cfg_.dimer_imspe_soft_threshold;
+            vg.imspe_history_size = std::max(1, cfg_.dimer_imspe_history_size);
+            dimer.setVarianceGateConfig(vg);
+        }
+        pot::PotentialWrapper potential = makePotentialWrapperFromOracle(oracle);
+        dimer.execute(potential);
+        result.oracle_calls += static_cast<int>(dimer.getTotalForceCalls());
+        mmf_iterations_used_ += static_cast<long>(dimer.getIterations());
+
+        // When a session GP exists (the trapped-CI route), stage EVERY fresh
+        // dimer row (the burst started from empty_obs, so all rows are new
+        // oracle evaluations) back into the active set so the global band GP
+        // sharpens around the saddle the fresh local fit just located. In the
+        // genuine no-GP modes (Standard/AIE) has_gp is false, nothing is staged
+        // and the commit loop below is a no-op.
+        if (has_gp) {
+            gpr::Coord& dimer_R =
+                dimer.getMidPointCoordForAllObservationPointsRef();
+            gpr::FieldMatrixd& dimer_E =
+                dimer.getEnergyForAllObservationPointsRef();
+            gpr::Coord& dimer_G =
+                dimer.getGradientForAllObservationPointsRef();
+            const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+            const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+            const gpr::Index_t n_total =
+                static_cast<gpr::Index_t>(dimer_E.rows());
+            for (gpr::Index_t k = 0; k < n_total; ++k) {
+                StagedDimerObservation staged;
+                staged.positions.resize(dimer_R.cols());
+                for (Eigen::Index j = 0; j < dimer_R.cols(); ++j)
+                    staged.positions(j) = dimer_R(k, j);
+                staged.gradient.resize(dimer_G.cols());
+                for (Eigen::Index j = 0; j < dimer_G.cols(); ++j)
+                    staged.gradient(j) = dimer_G(k, j);
+                staged.energy = dimer_E(k, 0) + e0;
+                staged_dimer_observations.push_back(std::move(staged));
+            }
+        }
+    }
+
+    // ---- Recovery configuration from the dimer trajectory history --
+    // OCI-NEB (Goswami et al.): a burst that converged to the saddle
+    // writes that converged configuration back and caches its mode.
+    // A burst that did NOT converge -- the alignment criterion aborted
+    // it, or it exhausted the N_mmf step budget -- advances the
+    // climbing image to the configuration with the most negative
+    // curvature found anywhere along the dimer trajectory, recovered
+    // from the per-phase history. A trajectory that never found a
+    // negative-curvature mode never approached a saddle: restore.
+    Eigen::VectorXd dimer_final_pos = dimer.getFinalCoordOfMidPoint();
+    gpr::Coord final_orient_coord = dimer.getFinalOrientation();
+    const Eigen::VectorXd finalMode =
+        final_orient_coord.cols() > 0
+            ? coordToFlat(final_orient_coord).normalized()
+            : Eigen::VectorXd();
+    Eigen::VectorXd currentTangent = path.tangentAt(ci_image_idx).normalized();
+    result.alignment =
+        (finalMode.size() == currentTangent.size() && finalMode.size() > 0)
+            ? std::abs(finalMode.dot(currentTangent))
+            : 0.0;
+
+    const gpr::FieldMatrixd e_zero = dimer.getEnergyZeroLevel();
+    const double e0 = (e_zero.size() > 0) ? e_zero(0, 0) : 0.0;
+
+    // Scan the dimer trajectory for the most-negative-curvature phase.
+    const std::vector<atmd::AtomicDimer::DimerPhaseRecord>& history =
+        dimer.getPhaseHistory();
+    int best_phase = -1;
+    double best_curv = std::numeric_limits<double>::infinity();
+    for (int h = 0; h < static_cast<int>(history.size()); ++h) {
+        if (std::isfinite(history[h].curvature) &&
+            history[h].curvature < best_curv) {
+            best_curv = history[h].curvature;
+            best_phase = h;
+        }
+    }
+    const bool found_saddle_mode = (best_phase >= 0 && best_curv < 0.0);
+    const bool hit_step_budget =
+        dimer.getIterations() >= static_cast<gpr::Index_t>(cfg_.max_steps);
+
+    const double helped_emd_disp =
+        (dimer.getConverged() &&
+         dimer_final_pos.size() == savedPositions.size())
+            ? emdDistance(dimer_final_pos, savedPositions, session.atoms_config)
+            : std::numeric_limits<double>::infinity();
+    const bool dimerAngleCertified =
+        found_saddle_mode && dimer.isMinModeAngleCertified();
+    // The EMD displacement cap is an anti-run-away heuristic (a spurious
+    // downhill mode drags the CI off the path). It is capped at the chain
+    // spacing, so on a coarse band whose CI sits more than one image-spacing
+    // from the true saddle it also vetoes a LEGITIMATE burst that force-
+    // converged onto a negative-curvature saddle (the high-DOF floor systems:
+    // the true saddle is ~2 chain-spacings from the band CI, so the converged
+    // dimer move exceeds the 1-spacing cap and is discarded as a run-away). A
+    // converged burst that located a negative-curvature mode (found_saddle_mode)
+    // is a real saddle; commit it regardless of displacement. True run-aways are
+    // still caught by the basin guard below (they descend below the seed energy
+    // without improving the chain force), which is enforced independently.
+    const bool cert_disp_override =
+        dimer.getConverged() && found_saddle_mode;
+    const bool helped_ran_away =
+        burst_disp_cap > 0.0 && !cert_disp_override &&
+        (!std::isfinite(helped_emd_disp) ||
+         helped_emd_disp > burst_disp_cap);
+
+    const double dimerFinalEnergy = dimer.getFinalEnergy() + e0;
+    result.final_rotation_omega = dimer.getFinalRotationAngle();
+    // NEB force at the dimer endpoint (chain objective), same metric as
+    // force-improving recovery. Used to override the energy-only basin guard.
+    const double helped_neb_force = [&]() -> double {
+        if (!(dimer.getConverged() &&
+              dimer_final_pos.size() == savedPositions.size() &&
+              dimer_final_pos.size() > 0)) {
+            return std::numeric_limits<double>::infinity();
+        }
+        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        detail::ScopedImageState restore(path, ci_image_idx);
+        path.image(ci_image_idx).positions = dimer_final_pos;
+        path.image(ci_image_idx).energy = dimerFinalEnergy;
+        path.image(ci_image_idx).gradient = g_final;
+        path.image(ci_image_idx).evaluated = true;
+        path.computeNEBForces();
+        return path.nebForce(ci_image_idx).norm();
+    }();
+    const bool helped_force_improves =
+        std::isfinite(helped_neb_force) && std::isfinite(pre_neb_force) &&
+        helped_neb_force < pre_neb_force;
+    // Basin guard. The dimer force-converged but its min-mode is NOT
+    // angle-certified (negative curvature + rotation aligned to the true
+    // lowest-curvature eigenvector), AND it translated the climbing image to a
+    // geometry whose absolute energy fell below the seed CI energy. That is the
+    // signature of a wrong-direction descent off a poorly-aligned mode onto a
+    // negative-curvature shoulder below a band endpoint -- exactly what the
+    // GPNEB saddle-energy certificate rejects. Exception (force-first, same
+    // principle as MMF recovery): if the chain NEB force at the CI strictly
+    // improves, commit anyway — multi-saddle ridges (Baker 16) often sit
+    // slightly below the seed energy while the residual still descends.
+    // Refuse only when energy descends AND force does not improve AND the
+    // mode is uncertified; restore the band-placed CI so the burst can
+    // re-trigger with a fresh mode. Strict energy inequality (no tolerance)
+    // keeps a flat saddle that converges at the seed energy acceptable.
+    const bool helped_descended_below_seed =
+        savedCiEnergyValid && std::isfinite(dimerFinalEnergy) &&
+        dimerFinalEnergy < savedCiEnergy;
+    const bool helped_wrong_mode_downhill =
+        helped_descended_below_seed && !dimerAngleCertified &&
+        !helped_force_improves;
+
+    if (dimer.getConverged() && !helped_ran_away &&
+        !helped_wrong_mode_downhill) {
+        // Helped: the dimer reached the saddle-force criterion and either kept
+        // the climbing image at/above the seed energy or certified the saddle
+        // on its min-mode angle + curvature. Write the converged configuration
+        // back and cache the mode.
+        cached_mode_ = finalMode;
+        has_cached_mode_ = true;
+        const Eigen::VectorXd g_final = dimer.getFinalForceAtMidPoint();
+        path.image(ci_image_idx).positions = dimer_final_pos;
+        path.image(ci_image_idx).energy = dimerFinalEnergy;
+        path.image(ci_image_idx).gradient = g_final;
+        path.image(ci_image_idx).evaluated = true;
+        result.newForce = g_final.norm();
+        result.status = MMFStatus::Helped;
+        // Angle/curvature saddle certificate. The dimer converged to a
+        // negative-curvature mode whose axis is rotation-aligned with the true
+        // lowest-curvature eigenvector (omega within the dimer's own rotation
+        // tolerance). found_saddle_mode is the burst-history negative-curvature
+        // check; isMinModeAngleCertified() couples it with the converged
+        // omega + curvature. This lets a flat / late saddle whose force lingers
+        // in (conv_tol, 2 conv_tol) be accepted on the geometry of the saddle,
+        // not on a force gate the band recompute never clears.
+        result.min_mode_angle_certified = dimerAngleCertified;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped, dimer "
+                      << "converged to saddle (force " << pre_force << " -> "
+                      << result.newForce
+                      << ", omega=" << result.final_rotation_omega
+                      << ", angle_certified="
+                      << (result.min_mode_angle_certified ? 1 : 0) << ")"
+                      << std::endl;
+        }
+    } else if (dimer.getConverged() && !helped_ran_away &&
+               helped_wrong_mode_downhill) {
+        // Force-converged on a poorly-aligned min-mode that descended below the
+        // seed CI energy: a wrong-direction step onto a negative-curvature
+        // shoulder below a band endpoint. Reject and restore the band-placed CI
+        // so the saddle basin is preserved; do not certify convergence.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        result.min_mode_angle_certified = false;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped rejected "
+                      << "(unaligned min-mode descended below seed CI energy: "
+                      << dimerFinalEnergy << " < " << savedCiEnergy
+                      << ", omega=" << result.final_rotation_omega
+                      << "), restored CI position" << std::endl;
+        }
+    } else if (dimer.getConverged() && helped_ran_away) {
+        // The dimer reported convergence but translated the CI past the
+        // EMD displacement bound: it followed a spurious downhill mode
+        // of the per-image GP off the reaction path. A run-away climbs
+        // along the NEB tangent, so the alignment check stays satisfied
+        // -- only the EMD bound catches it. Reject and restore.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::Skipped;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: Helped rejected "
+                      << "(EMD displacement " << helped_emd_disp << " > cap "
+                      << burst_disp_cap
+                      << ", angle_certified=" << (dimerAngleCertified ? 1 : 0)
+                      << ", omega=" << result.final_rotation_omega
+                      << "), restored CI position" << std::endl;
+        }
+    } else if (!found_saddle_mode) {
+        // PositiveCurvature: no negative-curvature mode anywhere along
+        // the trajectory -- the CI never approached a saddle. Restore.
+        path.image(ci_image_idx).positions = savedPositions;
+        path.image(ci_image_idx).evaluated = true;
+        has_cached_mode_ = false;
+        result.status = MMFStatus::PositiveCurvature;
+        result.newForce = pre_force;
+        if (isRank0()) {
+            std::cout << "[ocineb] burst @ outer hook: PositiveCurvature "
+                      << "(no negative mode along trajectory, min curv = "
+                      << best_curv << "), restored CI position" << std::endl;
+        }
+    } else {
+        // Alignment failure or step-budget exhaustion: recover through the
+        // negative-curvature phase that gives the largest accepted NEB-force
+        // improvement. Curvature is the saddle-mode filter; the handback
+        // objective is force progress on the chain.
+        std::vector<detail::MmfRecoveryCandidate> recovery_candidates;
+        recovery_candidates.reserve(history.size());
+        for (int h = 0; h < static_cast<int>(history.size()); ++h) {
+            const auto& phase = history[h];
+            if (!std::isfinite(phase.curvature) ||
+                !(phase.curvature < 0.0)) {
+                continue;
+            }
+            const Eigen::VectorXd phase_pos = coordToFlat(phase.position);
+            const Eigen::VectorXd phase_grad = coordToFlat(phase.gradient);
+            if (phase_pos.size() != savedPositions.size() ||
+                phase_pos.size() == 0) {
+                continue;
+            }
+            const double phase_disp =
+                emdDistance(phase_pos, savedPositions, session.atoms_config);
+            const double phase_neb_force = [&]() {
+                detail::ScopedImageState restore(path, ci_image_idx);
+                path.image(ci_image_idx).positions = phase_pos;
+                path.image(ci_image_idx).energy = phase.energy + e0;
+                path.image(ci_image_idx).gradient = phase_grad;
+                path.image(ci_image_idx).evaluated = true;
+                path.computeNEBForces();
+                return path.nebForce(ci_image_idx).norm();
+            }();
+            recovery_candidates.push_back(
+                {/*phase=*/h, /*curvature=*/phase.curvature,
+                 /*recovery_force=*/phase_neb_force,
+                 /*displacement=*/phase_disp});
+        }
+        const int recovery_phase = detail::chooseMmfRecoveryPhase(
+            recovery_candidates, pre_neb_force, burst_disp_cap,
+            current_threshold_, cfg_.keep_force_improving_burst);
+        has_cached_mode_ = false;
+        result.status =
+            hit_step_budget ? MMFStatus::MaxIterations : MMFStatus::Skipped;
+        if (recovery_phase < 0) {
+            path.image(ci_image_idx).positions = savedPositions;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = pre_force;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: recovery rejected "
+                          << "(min curv = " << best_curv
+                          << ", no accepted force-improving phase), restored "
+                          << "CI position" << std::endl;
+            }
+        } else {
+            const atmd::AtomicDimer::DimerPhaseRecord& best =
+                history[recovery_phase];
+            const Eigen::VectorXd best_pos = coordToFlat(best.position);
+            const Eigen::VectorXd best_grad = coordToFlat(best.gradient);
+            const auto selected_candidate = std::find_if(
+                recovery_candidates.begin(), recovery_candidates.end(),
+                [recovery_phase](const detail::MmfRecoveryCandidate& c) {
+                    return c.phase == recovery_phase;
+                });
+            const double recovery_neb_force =
+                selected_candidate != recovery_candidates.end()
+                    ? selected_candidate->recovery_force
+                    : std::numeric_limits<double>::infinity();
+            const double best_force =
+                (best_grad.size() > 0)
+                    ? best_grad.norm()
+                    : std::numeric_limits<double>::infinity();
+            path.image(ci_image_idx).positions = best_pos;
+            path.image(ci_image_idx).energy = best.energy + e0;
+            path.image(ci_image_idx).gradient = best_grad;
+            path.image(ci_image_idx).evaluated = true;
+            result.newForce = best_force;
+            // Curvature + force saddle certificate for a burst that exhausted
+            // its phase/step budget without the dimer declaring full
+            // convergence (the common 08/20 path: the dimer finds a clear
+            // negative-curvature mode and drives the chain NEB force down, but
+            // a flat / late saddle keeps the raw force in the
+            // (conv_tol, 2 conv_tol) band so getConverged() never fires).
+            // best.curvature < 0 certifies the recovered geometry is a
+            // saddle direction; recovery_neb_force < conv_tol certifies the
+            // position. Together they accept the saddle on geometry instead of
+            // grinding the band to the iteration cap. The GPNEB-side true-PES
+            // saddle-energy certificate remains the backstop.
+            result.min_mode_angle_certified =
+                std::isfinite(best.curvature) && best.curvature < 0.0 &&
+                std::isfinite(recovery_neb_force) &&
+                recovery_neb_force < cfg_.force_tolerance;
+            if (isRank0()) {
+                std::cout << "[ocineb] burst @ outer hook: "
+                          << (hit_step_budget ? "step-budget" : "alignment")
+                          << " termination, advanced CI to force-improving "
+                          << "negative-curvature phase " << recovery_phase
+                          << "/" << history.size() << " (curv = "
+                          << best.curvature
+                          << ", NEB force " << pre_neb_force << " -> "
+                          << recovery_neb_force << ", raw force " << pre_force
+                          << " -> " << best_force
+                          << ", saddle_certified="
+                          << (result.min_mode_angle_certified ? 1 : 0) << ")"
+                          << std::endl;
+            }
+        }
+    }
+
+    const Eigen::Index observation_count_before = session.training_obs.R.rows();
+    for (const StagedDimerObservation& staged: staged_dimer_observations) {
+        if (!detail::shouldCommitMmfObservation(
+                staged.positions, savedPositions, session.atoms_config,
+                burst_disp_cap)) {
+            continue;
+        }
+        session.appendObservation(ci_image_idx, staged.positions,
+                                  staged.energy, staged.gradient);
+    }
+    if (session.training_obs.R.rows() > observation_count_before) {
+        session.refreshCovarianceCache();
+        recordMmfPosteriorUpdate();
+    }
+
+    if (isRank0()) {
+        std::cout << "[ocineb] burst: status="
+                  << static_cast<int>(result.status) << " force " << pre_force
+                  << " -> " << result.newForce
+                  << " alignment=" << result.alignment
+                  << " threshold=" << current_threshold_
+                  << " oracle+=" << result.oracle_calls << std::endl;
+    }
+
+    // ---- Adaptive threshold update ----
+    path.computeNEBForces();
+    const double post_neb_force = path.nebForce(ci_image_idx).norm();
+    const double threshold_pre_force =
+        detail::mmfThresholdForce(pre_neb_force, pre_force);
+    const double threshold_post_force =
+        detail::mmfThresholdForce(post_neb_force, result.newForce);
+    const bool mmfHelped = (threshold_post_force < threshold_pre_force) &&
+                           result.status != MMFStatus::PositiveCurvature;
+    if (mmfHelped) {
+        updateThresholdSuccess(threshold_pre_force, threshold_post_force);
+    } else {
+        updateThresholdBackoff(threshold_pre_force);
+        // Snapshot PRE-burst training size: rejected bursts may still stage
+        // dimer rows; the information gate must wait for OIE (or a later
+        // successful lease) to grow the set beyond that baseline, not for
+        // the failed lease's own staged rows.
+        noteMmfRejectTrainingSnapshot(
+            static_cast<std::size_t>(observation_count_before));
+    }
+
+    // ---- Final convergence + reset-optimizer decision ----
+    // Per the MMFRunResult.newForce contract: the climbing image is
+    // saddle-converged when the dimer's achieved min-mode-projected TRUE force
+    // is below the unified tolerance. result.newForce is the dimer's own
+    // oracled force at the (negative-curvature) refined CI. The recomputed band
+    // NEB force (threshold_post_force) carries GP-recompute and tangent/spring
+    // coupling that can hold a genuinely saddle-converged CI above tolerance --
+    // the true force is already < conv_tol but the band gate never accepts it,
+    // so the dimer re-probes EMD-degenerate geometries (no new data) and the
+    // band drift-recertifies every outer: a limit cycle that either never
+    // converges or burns dozens of oracle calls on a flat saddle. Accept the
+    // smaller of the dimer's true force and the band force; the GPNEB-side
+    // saddle-energy certificate (hasTruePesSaddleEnergyCertificate) is the
+    // backstop against premature acceptance at a non-maximum.
+    const double achieved_force =
+        (std::isfinite(result.newForce) && result.newForce > 0.0)
+            ? std::min(result.newForce, threshold_post_force)
+            : threshold_post_force;
+    // Saddle acceptance is angle/curvature-primary with force as a SECONDARY
+    // criterion. A flat or late saddle (force lingering in the
+    // (conv_tol, 2 conv_tol) band) is accepted once the dimer min-mode is
+    // angle-certified (negative curvature + rotation aligned to the lowest
+    // eigenvector); otherwise the force gate accepts it when the achieved true
+    // force is below conv_tol. The GPNEB-side true-PES saddle-energy
+    // certificate (hasTruePesSaddleEnergyCertificate) remains the backstop
+    // against accepting a non-maximum, applied where result.converged is set.
+    const bool force_certified =
+        std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
+    if (result.min_mode_angle_certified || force_certified) {
+        result.convergedAfterMMF = true;
+    }
+    result.shouldResetOptimizer =
+        !path.image(ci_image_idx).positions.isApprox(savedPositions);
+
+    // The dimer model lease restores the entry theta and refactorizes
+    // the attached global or per-image model over the harvested rows.
+    // The session's active-owner marker matches the singleton factor
+    // consumed by prediction dispatch.
+
+    return result;
+}
+
+OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
+                       const Eigen::VectorXd& final_state, int n_images,
+                       const GPNEBConfig& neb_config,
+                       const OCINEBConfig& oci_config_in,
+                       ActiveLearningSession& session)
+{
+    OCINEBResult result;
+
+    if (!detail::shouldInstallOciMmfHook(neb_config, oci_config_in)) {
+        result.neb_result =
+            gpNEB(oracle, initial, final_state, n_images, neb_config, &session);
+        result.barrier_energy = result.neb_result.barrier_energy;
+        if (result.neb_result.path) {
+            result.ci_final_position =
+                result.neb_result.path
+                    ->image(result.neb_result.max_energy_image)
+                    .positions;
+        }
+        return result;
+    }
+
+    // Wire force_tolerance to neb conv_tol if caller did not set
+    // it. Mirrors eOn: force_tolerance is the NEB's convergence
+    // criterion, NOT a separate MMF setting.
+    OCINEBConfig oci_config = oci_config_in;
+    // Unified convergence: the dimer-refined climbing image is accepted under
+    // the SAME force criterion as the NEB band, so the OCI dimer always
+    // inherits the NEB conv_tol rather than carrying a separate MMF tolerance.
+    // (Avoids the two-criterion mismatch where the band converges at conv_tol
+    // but the dimer chases a different threshold.)
+    oci_config.force_tolerance = neb_config.conv_tol;
+
+    auto controller = std::make_shared<OCINEBController>(oci_config);
+    int total_oracle_calls = 0;
+    int bursts_fired = 0;
+
+    GPNEBConfig neb_cfg_with_hook = neb_config;
+    neb_cfg_with_hook.current_ci_oracle_priority =
+        [controller, kappa = neb_config.ucb_kappa](
+            const NEBPath& path, int ci_image_idx, int outer_iter,
+            double ci_force) {
+            return controller->wantsCurrentCiOracle(
+                ci_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
+                static_cast<long>(path.numImages() - 2), outer_iter,
+                detail::ciPosteriorConfident(path, ci_image_idx, kappa));
+        };
+    // Preserve a caller-installed hook (e.g. gprn's --midrun-realign
+    // chain re-alignment): it runs first, then the MMF controller sees
+    // the updated path.
+    auto caller_hook = neb_config.outer_iter_hook;
+    neb_cfg_with_hook.outer_iter_hook = [controller, &oracle, &neb_config,
+                                         &total_oracle_calls, &bursts_fired,
+                                         caller_hook](
+                                            NEBPath& path, int ci_image_idx,
+                                            int outer_iter,
+                                            ActiveLearningSession& sess,
+                                            bool& converged,
+                                            bool trap_detected) {
+        if (caller_hook)
+            caller_hook(path, ci_image_idx, outer_iter, sess, converged,
+                        trap_detected);
+        path.computeNEBForces();
+        const double conv_force = path.nebForce(ci_image_idx).norm();
+
+        // Track stability (mirrors eOn).
+        controller->updateStabilityForOuter(static_cast<long>(ci_image_idx),
+                                            outer_iter);
+
+        controller->recordMmfHandoffForce(conv_force);
+        const std::size_t ntrain_now =
+            static_cast<std::size_t>(sess.training_obs.R.rows());
+        // OIE already ran this outer: advance two-step information gate.
+        controller->noteMmfTrainingGrowth(ntrain_now);
+
+        if (!controller->shouldTrigger(
+                conv_force, /*ci_active=*/true, static_cast<long>(ci_image_idx),
+                static_cast<long>(path.numImages() - 2),
+                detail::ciPosteriorConfident(path, ci_image_idx,
+                                             neb_config.ucb_kappa),
+                trap_detected, ntrain_now)) {
+            return;
+        }
+
+        auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
+                                     sess, trap_detected);
+        total_oracle_calls += burst.oracle_calls;
+        ++bursts_fired;
+        if (burst.convergedAfterMMF) converged = true;
+    };
+
+    result.neb_result = gpNEB(oracle, initial, final_state, n_images,
+                              neb_cfg_with_hook, &session);
+    result.barrier_energy = result.neb_result.barrier_energy;
+    result.dimer_ran = (bursts_fired > 0);
+    result.dimer_oracle_calls = total_oracle_calls;
+    result.mmf_bursts = bursts_fired;
+    result.dimer_converged = result.neb_result.converged;
+
+    if (result.neb_result.path) {
+        result.ci_final_position =
+            result.neb_result.path->image(result.neb_result.max_energy_image)
+                .positions;
+    }
+    return result;
+}
+
+}  // namespace neb
+}  // namespace gpr

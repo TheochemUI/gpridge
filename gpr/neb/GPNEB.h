@@ -778,7 +778,8 @@ class GlobalLBFGSObjective;
     const Eigen::VectorXd& accepted_positions,
     const std::function<bool()>& trust_at_current, int max_bisections = 12,
     Eigen::VectorXd* rejected_positions = nullptr,
-    const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {});
+    const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {},
+    const std::function<double()>& certified_step = {});
 
 [[nodiscard]] bool shouldProbeRejectedProposalVariance(bool step_certified,
                                                        bool drift_break);

@@ -1,0 +1,738 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+/**
+ * @file Session.h
+ * @brief ActiveLearningSession: shared GP + training data across
+ *        GP-NEB and GP-Dimer phases.
+ *
+ * A long-lived owner of:
+ *   - one growing ~gpr::Observation training_obs~ buffer
+ *   - one ~gpr::GaussianProcessRegression~ instance
+ *   - the ~gp_setup~ callback used to initialise the GP from a
+ *     reactant frame
+ *
+ * Designed so the caller (typically a controller like
+ * ~OCINEBController~) owns the session across NEB and Dimer phases.
+ * Each phase reads/writes the same ~training_obs~ and the same ~gp~;
+ * no copies, no parallel buffers, no duplicate oracle evaluations.
+ *
+ * Forward compatibility note: a future hierarchical per-image GP
+ * (~theta_i ~ N(theta_global, tau^2)~) swaps the ~gp~ field for a
+ * ~HierarchicalGP~ container without touching call sites in
+ * ~gpNEB~ or ~AtomicDimer~. The Session is the single swap point.
+ *
+ * @see GPNEB, AtomicDimer
+ */
+
+#ifndef GPR_NEB_SESSION_H_
+#define GPR_NEB_SESSION_H_
+
+#include <Eigen/Dense>
+#include <algorithm>
+#include <cstdint>
+#include <exception>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "gpr/ml/GaussianProcessRegression.h"
+#include "structures/Structures.h"
+
+namespace gpr {
+namespace neb {
+
+namespace detail {
+inline void appendObservationRow(gpr::Observation& obs,
+                                 const Eigen::VectorXd& positions,
+                                 double energy,
+                                 const Eigen::VectorXd& gradient)
+{
+    const Eigen::Index D = positions.size();
+    const Eigen::Index n0 = obs.R.rows();
+    if (n0 == 0) {
+        obs.R.resize(1, D);
+        obs.E.resize(1, 1);
+        obs.G.resize(1, D);
+    } else {
+        obs.R.conservativeResize(n0 + 1, D);
+        obs.E.conservativeResize(n0 + 1, 1);
+        obs.G.conservativeResize(n0 + 1, D);
+    }
+    const Eigen::Index k = obs.R.rows() - 1;
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.R(k, j) = positions(j);
+    obs.E(k, 0) = energy;
+    for (Eigen::Index j = 0; j < D; ++j)
+        obs.G(k, j) = gradient(j);
+}
+
+/// True when two configurations coincide to ~1e-6 in the coordinate
+/// norm -- far below any meaningful geometric step, far above the
+/// floating-point noise of a restart re-evaluating a stored point.
+/// Duplicate (energy, gradient) rows are pure redundancy for a
+/// gradient-enhanced GP and make its covariance rank-deficient, so
+/// the per-image training set drops them.
+inline bool positionsCoincide(const Eigen::VectorXd& a,
+                              const Eigen::VectorXd& b)
+{
+    if (a.size() != b.size()) return false;
+    return (a - b).squaredNorm() <= 1e-12;
+}
+
+/// True when ~obs~ already holds a row whose position coincides with
+/// ~pos~ (see ~positionsCoincide~).
+inline bool hasPosition(const gpr::Observation& obs,
+                        const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(row, pos)) return true;
+    }
+    return false;
+}
+
+inline int findPositionIndex(const gpr::Observation& obs,
+                             const Eigen::VectorXd& pos)
+{
+    for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
+        const Eigen::VectorXd row = obs.R.row(r).transpose();
+        if (positionsCoincide(row, pos)) return static_cast<int>(r);
+    }
+    return -1;
+}
+}  // namespace detail
+
+/// Shared GP + training data state for an active-learning saddle
+/// search session. Caller-owned, passed by pointer to ~gpNEB~ and
+/// ~AtomicDimer~ entry points.
+///
+/// Two GP tiers live here:
+///
+///   - ~gp~ + ~training_obs~ :: the *global* GP, owning every oracle
+///     call from every phase (NEB explore, NEB CI, Dimer MMF). Used
+///     for hyperparameter optimisation and for prediction when the
+///     local GP at a given image lacks data.
+///
+///   - ~image_models[i]~ :: per-image *local* GP slot. Each image i
+///     owns the subset of oracle calls evaluated while it was the
+///     worst image (NEB picker) or while it was the CI image (OCINEB
+///     burst). Local GPs warm-start from the global theta and carry a
+///     hierarchical prior centered on it. The per-image GP for image i
+///     answers ~predictAtImage~ when the slot has at least
+///     ~min_per_image_n_train~ direct oracle rows; otherwise the call
+///     falls back to the global GP.
+struct ActiveLearningSession {
+    /// Growing training data. Appended by every oracle call from
+    /// every phase (NEB explore, NEB CI, Dimer MMF).
+    gpr::Observation training_obs;
+
+    /// Global GP instance. Initialised lazily via ~initialise()~ from
+    /// ~gp_setup~. Owns hyperparameter optimisation and the dense
+    /// distributed Cholesky used for chain-wide variance probes.
+    gpr::GaussianProcessRegression gp;
+
+    /// Per-image local model slot. The slot owns both its observations and the
+    /// factor materialization state, so every mutation invalidates through the
+    /// same object that hands out model leases.
+    struct ImageModel {
+        void setGP(std::unique_ptr<gpr::GaussianProcessRegression> next_gp)
+        {
+            gp_ = std::move(next_gp);
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] gpr::GaussianProcessRegression* gp()
+        {
+            return gp_.get();
+        }
+
+        [[nodiscard]] const gpr::GaussianProcessRegression* gp() const
+        {
+            return gp_.get();
+        }
+
+        [[nodiscard]] const gpr::Observation& observations() const
+        {
+            return observations_;
+        }
+
+        /// Rows of the global ~training_obs~ currently selected into
+        /// ~observations~ -- the EMD k-nearest neighbourhood of this
+        /// image's position. Ascending-sorted so a caller can compare
+        /// it against a freshly computed selection to decide whether
+        /// the neighbourhood membership turned over.
+        [[nodiscard]] const std::vector<int>& selectedIndices() const
+        {
+            return selected_indices_;
+        }
+
+        /// Global ~training_obs~ rows this image was oracled at
+        /// directly -- its own search / climb trajectory. Append-only;
+        /// unlike ~selected_indices_~ it survives ~replaceNeighborhood~
+        /// so the trajectory-aware neighbourhood union can always
+        /// re-include it.
+        [[nodiscard]] const std::vector<int>& directIndices() const
+        {
+            return direct_indices_;
+        }
+
+        [[nodiscard]] bool hasEnoughRows(int n_min) const
+        {
+            return observations_.E.rows() >= n_min;
+        }
+
+        [[nodiscard]] int directObservationCount() const
+        {
+            return direct_observation_count_;
+        }
+
+        /// Number of distinct direct-image rows retained after position
+        /// deduplication. Repeated oracle calls at the same geometry do not
+        /// make the local GP eligible because they do not add independent
+        /// conditioning information.
+        [[nodiscard]] bool hasEnoughDirectRows(int n_min) const
+        {
+            return direct_observation_count_ >= n_min;
+        }
+
+        void appendObservation(const Eigen::VectorXd& positions,
+                               double energy,
+                               const Eigen::VectorXd& gradient,
+                               int global_row_index)
+        {
+            // Drop a row that repeats a configuration already held: a
+            // dimer burst restarting from a stored stop point
+            // re-oracles the same geometry every phase, and a
+            // duplicate row leaves the per-image covariance
+            // rank-deficient -> non-finite Cholesky factor -> NaN
+            // curvature handed back to the dimer.
+            if (detail::hasPosition(observations_, positions)) return;
+            detail::appendObservationRow(observations_, positions, energy,
+                                         gradient);
+            if (global_row_index >= 0) {
+                selected_indices_.push_back(global_row_index);
+                direct_indices_.push_back(global_row_index);
+            }
+            ++direct_observation_count_;
+            invalidateMaterialization();
+        }
+
+        void replaceNeighborhood(gpr::Observation observations,
+                                 std::vector<int> selected_indices)
+        {
+            observations_ = std::move(observations);
+            selected_indices_ = std::move(selected_indices);
+            invalidateMaterialization();
+        }
+
+        [[nodiscard]] bool materializedFor(
+            const Eigen::VectorXd& theta_global) const
+        {
+            if (materialized_revision_ != observation_revision_) return false;
+            if (materialized_theta_.size() != theta_global.size()) return false;
+            if (theta_global.size() == 0) return true;
+            return materialized_theta_.isApprox(theta_global);
+        }
+
+        void recordMaterialized(const Eigen::VectorXd& theta_global)
+        {
+            materialized_revision_ = observation_revision_;
+            materialized_theta_ = theta_global;
+        }
+
+    private:
+        void invalidateMaterialization()
+        {
+            ++observation_revision_;
+            materialized_revision_ =
+                std::numeric_limits<std::uint64_t>::max();
+            materialized_theta_.resize(0);
+        }
+
+        gpr::Observation observations_;
+        std::unique_ptr<gpr::GaussianProcessRegression> gp_;
+        std::vector<int> selected_indices_;
+        std::vector<int> direct_indices_;
+        int direct_observation_count_ = 0;
+        std::uint64_t observation_revision_ = 0;
+        std::uint64_t materialized_revision_ =
+            std::numeric_limits<std::uint64_t>::max();
+        Eigen::VectorXd materialized_theta_;
+    };
+
+    /// Per-image local GPs. One slot per path image; endpoints are
+    /// present for index alignment but are only used when explicitly
+    /// sampled.
+    std::vector<ImageModel> image_models;
+
+    /// Fallback threshold: ~predictAtImage(i, ...)~ routes through the
+    /// global ~gp~ until image i's geometric neighbourhood has this
+    /// many distinct oracle observations. Once reached, the local GP
+    /// takes over for image-resolved predictions.
+    int min_per_image_n_train = 3;
+
+    /// Neighbourhood size for the per-image local GP: image i's local
+    /// training set is the ~per_image_knn~ observations of the global
+    /// ~training_obs~ nearest (EMD) to image i's current position,
+    /// recomputed every outer iteration. Keying the local set on
+    /// geometry rather than on the picker index keeps the per-image
+    /// surrogate tracking the moving chain: an image picks up its
+    /// chain neighbours' oracle calls, and a converged image is no
+    /// longer conditioned on the scattered positions it has left.
+    int per_image_knn = 10;
+
+    /// Variance of the hierarchical-Bayes prior on the per-image
+    /// log-kernel-parameters: ~log(theta_i) ~ N(log(theta_global),
+    /// per_image_prior_s2_log * I)~. Default 0.1 corresponds to
+    /// roughly ~30% drift around the global MAP per parameter (in
+    /// linear lengthscale / magnSigma2). Without this prior, per-image
+    /// SCG on 3-10 rows is unregularised and drifts to noisy local
+    /// optima; the resulting inflated per-image variance stalls the
+    /// NEB acquisition picker in Phase 1. Tighter values pull
+    /// per-image theta_i closer to the global anchor.
+    double per_image_prior_s2_log = 0.1;
+
+    /// Atoms configuration cached from ~gp_setup~. Required by
+    /// ~setHyperparameters~ and the EMD distance metric.
+    gpr::AtomsConfiguration atoms_config;
+
+    /// Input parameters cached from ~gp_setup~. Per-image local GPs
+    /// are clones of the global setup and do not re-enter the caller's
+    /// setup callback.
+    gpr::InputParameters input_parameters;
+
+    /// Callback that builds the (parameters, atoms_config) pair the
+    /// GP needs to ~initialize()~. Same shape as
+    /// ~GPNEBConfig::gp_setup~. Populated by the caller (typically
+    /// from a loaded ~.con~ frame).
+    std::function<void(gpr::InputParameters&, gpr::AtomsConfiguration&)>
+        gp_setup;
+
+    /// True once ~initialise()~ has populated ~gp~ + ~atoms_config~
+    /// from ~gp_setup~. Idempotent across calls.
+    bool initialised = false;
+
+    /// Idempotent: build ~gp~ + ~atoms_config~ from ~gp_setup~. After
+    /// this the GP is ready for ~setHyperparameters~ + ~optimize~ but
+    /// holds no training data yet.
+    void initialise()
+    {
+        if (initialised) return;
+        if (!gp_setup) return;
+        gp_setup(input_parameters, atoms_config);
+        gp.initialize(input_parameters, atoms_config);
+        initialised = true;
+    }
+
+    /// Allocate per-image local GPs sized to the NEB chain. Each
+    /// local GP gets the same kernel setup as the global ~gp~ (same
+    /// ~gp_setup~ -> identical kernel functions / atoms config) but
+    /// starts with an empty training set. Idempotent: redundant calls
+    /// with the same ~n_images~ are no-ops; resizing to a different
+    /// chain length blows away the previous per-image state.
+    void initializePerImage(int n_images)
+    {
+        if (!initialised) initialise();
+        if (!gp_setup) return;
+        if (static_cast<int>(image_models.size()) == n_images) {
+            return;
+        }
+        image_models.clear();
+        image_models.reserve(n_images);
+        // Per-image kernel sizing seed. setHyperparameters handles an empty
+        // observation by installing the covalent-radius lengthscale prior, so
+        // setParameters(global_theta) has correctly-sized kernel storage.
+        gpr::Observation seed_obs;
+        for (int i = 0; i < n_images; ++i) {
+            auto g = std::make_unique<gpr::GaussianProcessRegression>();
+            g->initialize(input_parameters, atoms_config);
+            g->setHyperparameters(seed_obs, atoms_config, true, true, true);
+            ImageModel model;
+            model.setGP(std::move(g));
+            image_models.push_back(std::move(model));
+        }
+        markActiveModel(-1);
+    }
+
+    /// Append one observation row to ~training_obs~. Mirrors the
+    /// internal ~appendObservation~ helper in ~GPNEB.cpp~; lives here
+    /// so the controller can use it directly without leaking that
+    /// helper.
+    void appendObservation(const Eigen::VectorXd& positions, double energy,
+                           const Eigen::VectorXd& gradient)
+    {
+        if (detail::hasPosition(training_obs, positions)) return;
+        detail::appendObservationRow(training_obs, positions, energy,
+                                     gradient);
+    }
+
+    /// Dual-update overload: append to the global ~training_obs~ AND
+    /// to image ~image_idx~'s local training set. The per-image set
+    /// drives ~predictAtImage(image_idx, ...)~ once its direct row
+    /// count crosses the ~min_per_image_n_train~ threshold; below
+    /// threshold those calls fall through to the global ~gp~.
+    /// Out-of-range ~image_idx~ (or per-image storage uninitialised)
+    /// just degenerates to a global-only append, matching the
+    /// single-argument overload.
+    void appendObservation(int image_idx, const Eigen::VectorXd& positions,
+                           double energy, const Eigen::VectorXd& gradient)
+    {
+        int global_row_index =
+            detail::findPositionIndex(training_obs, positions);
+        if (global_row_index < 0) {
+            global_row_index = static_cast<int>(training_obs.R.rows());
+            detail::appendObservationRow(training_obs, positions, energy,
+                                         gradient);
+        }
+        if (image_idx >= 0 &&
+            image_idx < static_cast<int>(image_models.size())) {
+            image_models[image_idx].appendObservation(
+                positions, energy, gradient, global_row_index);
+        }
+    }
+
+    /// Rebuild image ~i~'s local training set as the trajectory-aware
+    /// union of two index sets over the global ~training_obs~:
+    ///
+    ///   - ~emd_indices~ :: the EMD k-nearest observations to image
+    ///     ~i~'s current position. Tracks the moving chain so an image
+    ///     picks up its neighbours' oracle calls.
+    ///   - ~model.directIndices()~ :: every row image ~i~ was oracled
+    ///     at directly -- its own search / climb trajectory.
+    ///
+    /// The EMD set alone is a recent spatial cluster: for a climbing
+    /// image it is the last few uphill steps, and a GP fit on that
+    /// extrapolates the ascent without bound. Unioning the image's own
+    /// oracle history keeps the trajectory that bounds the climb.
+    /// Recomputed every outer iteration; a no-op when the union
+    /// already matches the slot's selection, otherwise the row set
+    /// changed and the cached per-image factor is invalidated so the
+    /// next predict refits.
+    void setImageNeighborhood(int i, const std::vector<int>& emd_indices)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        ImageModel& model = image_models[i];
+
+        const int n_train = static_cast<int>(training_obs.R.rows());
+        std::vector<int> indices;
+        indices.reserve(emd_indices.size() + model.directIndices().size());
+        for (int src: emd_indices) {
+            if (src >= 0 && src < n_train) indices.push_back(src);
+        }
+        for (int src: model.directIndices()) {
+            if (src >= 0 && src < n_train) indices.push_back(src);
+        }
+        std::sort(indices.begin(), indices.end());
+        indices.erase(std::unique(indices.begin(), indices.end()),
+                      indices.end());
+
+        // Position-dedup: distinct global rows can still sit at the
+        // same configuration (a dimer burst re-oracling a stored stop
+        // point). Keep one row per distinct geometry so the per-image
+        // covariance stays full rank.
+        const Eigen::Index D = training_obs.R.cols();
+        std::vector<int> kept;
+        kept.reserve(indices.size());
+        for (int src: indices) {
+            const Eigen::VectorXd pos = training_obs.R.row(src).transpose();
+            bool dup = false;
+            for (int k: kept) {
+                const Eigen::VectorXd kpos =
+                    training_obs.R.row(k).transpose();
+                if (detail::positionsCoincide(pos, kpos)) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) kept.push_back(src);
+        }
+
+        if (model.selectedIndices() == kept) return;
+
+        const Eigen::Index n_sel = static_cast<Eigen::Index>(kept.size());
+        gpr::Observation neigh;
+        if (n_sel > 0 && D > 0) {
+            neigh.R.resize(n_sel, D);
+            neigh.E.resize(n_sel, 1);
+            neigh.G.resize(n_sel, D);
+            for (Eigen::Index r = 0; r < n_sel; ++r) {
+                const int src = kept[static_cast<size_t>(r)];
+                neigh.R.row(r) = training_obs.R.row(src);
+                neigh.E(r, 0) = training_obs.E(src, 0);
+                neigh.G.row(r) = training_obs.G.row(src);
+            }
+        }
+        model.replaceNeighborhood(std::move(neigh), std::move(kept));
+    }
+
+    /// Refit image ~i~'s local GP on its current training data, with
+    /// theta inherited from the global ~gp~ (no per-image SCG: the
+    /// local data is too sparse to give a meaningful hyperparameter
+    /// fit, and the shared theta makes the local + global predictions
+    /// consistent at the per-image data boundary). No-op if the local
+    /// training set is empty.
+    void refitImageGP(int i)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        ImageModel& model = image_models[i];
+        gpr::GaussianProcessRegression* local_gp = model.gp();
+        if (!local_gp) return;
+        const gpr::Observation& local_obs = model.observations();
+        if (local_obs.R.rows() == 0) return;
+        // No per-image SCG. The local set is a geometric
+        // neighbourhood of an image that may have been oracled many
+        // times at nearly the same geometry, so it carries
+        // near-duplicate rows. A per-image hyperparameter search on
+        // that ill-conditioned covariance drives theta_i to extremes
+        // and the per-image variance blows up -- the chain barrier
+        // then runs away. The local GP instead inherits the global
+        // MAP theta and only conditions on its local rows: the
+        // localisation lives in the data subset, and the shared theta
+        // keeps the local and global predictions consistent at the
+        // neighbourhood boundary.
+        const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        local_gp->setHyperparameters(local_obs, atoms_config, true, true,
+                                     true);
+        if (theta_global.size() > 0) local_gp->setParameters(theta_global);
+        local_gp->updateModelWithFullData(local_obs);
+        model.recordMaterialized(theta_global);
+        markActiveModel(i);
+    }
+
+    /// Ensure the global ~gp~ owns the singleton. Cheap when already
+    /// active (returns immediately); refactorises the global K when
+    /// switching from a per-image owner. Call before any ~gp.calculate*~
+    /// or any ~gp~ predict that needs the cached factor.
+    void ensureSingletonForGlobal()
+    {
+        if (activeModelIs(-1)) return;
+        if (training_obs.R.rows() == 0) return;
+        gp.updateModelWithFullData(training_obs);
+        markActiveModel(-1);
+    }
+
+    /// Ensure image ~i~'s local GP owns the singleton, refitting on
+    /// demand. Cheap when already active; otherwise re-syncs theta
+    /// from the global and refactorises the per-image K. Call before
+    /// any ~image_models[i].gp()->calculate*~ predict.
+    void ensureSingletonForImage(int i)
+    {
+        if (i < 0 || i >= static_cast<int>(image_models.size())) return;
+        ImageModel& model = image_models[i];
+        gpr::GaussianProcessRegression* local_gp = model.gp();
+        if (!local_gp) return;
+        const gpr::Observation& local_obs = model.observations();
+        if (local_obs.R.rows() == 0) return;
+        const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
+        if (model.materializedFor(theta_global)) {
+            if (activeModelIs(i)) return;
+            if (local_gp->hasReusableHssvdPosterior()) {
+                markActiveModel(i);
+                return;
+            }
+            local_gp->updateModelWithFullData(local_obs);
+            markActiveModel(i);
+            return;
+        }
+        refitImageGP(i);
+    }
+
+    void markModelMaterialized(int owner, const Eigen::VectorXd& theta)
+    {
+        if (owner >= 0 && owner < static_cast<int>(image_models.size())) {
+            image_models[owner].recordMaterialized(theta);
+        }
+        markActiveModel(owner);
+    }
+
+    /// Scoped handle to a materialized model. Construction ensures
+    /// that the referenced GP owns the active factor for the requested
+    /// observation set.
+    class ModelLease {
+    public:
+        ModelLease(ActiveLearningSession& session, int owner)
+            : session_(&session), owner_(owner)
+        {
+            if (owner_ < 0) {
+                session_->ensureSingletonForGlobal();
+                gp_ = &session_->gp;
+                observations_ = &session_->training_obs;
+                return;
+            }
+            session_->ensureSingletonForImage(owner_);
+            ImageModel& model = session_->image_models[owner_];
+            gp_ = model.gp();
+            observations_ = &model.observations();
+        }
+
+        ModelLease(const ModelLease&) = delete;
+        ModelLease& operator=(const ModelLease&) = delete;
+        ModelLease(ModelLease&&) = default;
+        ModelLease& operator=(ModelLease&&) = default;
+
+        [[nodiscard]] gpr::GaussianProcessRegression& gp() const
+        {
+            return *gp_;
+        }
+
+        [[nodiscard]] const gpr::Observation& observations() const
+        {
+            return *observations_;
+        }
+
+        [[nodiscard]] int owner() const { return owner_; }
+
+        class ScopedParameterRestore {
+        public:
+            explicit ScopedParameterRestore(ModelLease& lease)
+                : lease_(&lease),
+                  theta_(lease.gp().packInlaHyperparameters())
+            { }
+
+            ScopedParameterRestore(const ScopedParameterRestore&) = delete;
+            ScopedParameterRestore& operator=(
+                const ScopedParameterRestore&) = delete;
+            ScopedParameterRestore(ScopedParameterRestore&&) = delete;
+            ScopedParameterRestore& operator=(ScopedParameterRestore&&) =
+                delete;
+
+            ~ScopedParameterRestore() noexcept
+            {
+                try {
+                    restore();
+                } catch (...) {
+                    std::terminate();
+                }
+            }
+
+            void restore()
+            {
+                if (!lease_) return;
+                if (lease_->observations().R.rows() > 0) {
+                    if (theta_.size() > 0) lease_->gp().setParameters(theta_);
+                    lease_->gp().updateModelWithFullData(
+                        lease_->observations());
+                    lease_->session_->markModelMaterialized(lease_->owner_,
+                                                            theta_);
+                }
+                lease_ = nullptr;
+            }
+
+        private:
+            ModelLease* lease_;
+            Eigen::VectorXd theta_;
+        };
+
+        [[nodiscard]] ScopedParameterRestore scopedParameterRestore() &
+        {
+            return ScopedParameterRestore(*this);
+        }
+
+    private:
+        ActiveLearningSession* session_;
+        int owner_;
+        gpr::GaussianProcessRegression* gp_ = nullptr;
+        const gpr::Observation* observations_ = nullptr;
+    };
+
+    [[nodiscard]] ModelLease acquireGlobalModel()
+    {
+        return ModelLease(*this, -1);
+    }
+
+    [[nodiscard]] ModelLease acquireImageModel(int i)
+    {
+        return ModelLease(*this, i);
+    }
+
+    [[nodiscard]] bool imageModelEligibleForPrediction(int i) const
+    {
+        return i >= 0 && i < static_cast<int>(image_models.size()) &&
+               image_models[i].gp() &&
+               image_models[i].hasEnoughRows(min_per_image_n_train);
+    }
+
+    /// Per-image predict with global fallback. Returns the predicted
+    /// (energy, gradient) in ~probe~. If image ~i~'s local set has at
+    /// least ~min_per_image_n_train~ neighbourhood rows the call goes
+    /// through the local GP; otherwise it routes through the global
+    /// ~gp~.
+    void predictAtImage(int i, gpr::Observation& probe)
+    {
+        if (imageModelEligibleForPrediction(i)) {
+            auto model = acquireImageModel(i);
+            model.gp().calculatePotentialDispatched(probe);
+        } else {
+            auto model = acquireGlobalModel();
+            model.gp().calculatePotentialDispatched(probe);
+        }
+    }
+
+    /// Per-image scalar energy variance probe with global fallback. Same
+    /// fallback rule as ~predictAtImage~; lives separately because variance
+    /// acquisition uses its own dispatcher.
+    void varianceAtImage(int i, gpr::Observation& probe)
+    {
+        if (imageModelEligibleForPrediction(i)) {
+            auto model = acquireImageModel(i);
+            model.gp().calculateEnergyVarianceDispatched(probe);
+        } else {
+            auto model = acquireGlobalModel();
+            model.gp().calculateEnergyVarianceDispatched(probe);
+        }
+    }
+
+    /// Convenience: refit hyperparameters then optimize.
+    /// ~reinit_seeds~ controls whether ~setHyperparameters~ re-derives
+    /// seeds from data statistics (cold) or warm-starts from the
+    /// previous fit. See ~GPNEB.cpp~ for the cold/warm rationale.
+    void refitGP(bool reinit_seeds)
+    {
+        if (!initialised) initialise();
+        gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
+                              reinit_seeds, reinit_seeds);
+        gp.optimize(training_obs);
+        markActiveModel(-1);
+    }
+
+    /// Rebuild ~gp~'s internal model state (R_matrix, R_indices,
+    /// energy_and_gradient, distributed Cholesky factor, posterior
+    /// weights) from the current ~training_obs~ WITHOUT re-running
+    /// hyperparameter optimisation. Use after a sibling phase (e.g.
+    /// OCINEB MMF burst) mutates ~training_obs~ between outer-iter
+    /// retrains: the burst's internal AtomicDimer GP factorises a
+    /// different-sized covariance into the singleton
+    /// ~DistributedState~ cache, so ~gp~'s distributed L is stale by
+    /// the time the next NEB iter probes variance / runs a solve.
+    /// ~updateModelWithFullData~ reassembles R_matrix and calls
+    /// ~decomposeCovarianceMatrix~, which repopulates the singleton
+    /// cache with ~gp~'s factor at the new training size. Cheaper
+    /// than ~refitGP~ (no SCG NLML evaluations); the next outer
+    /// iter's natural retrain handles hyperparameter updates.
+    void refreshCovarianceCache()
+    {
+        if (!initialised) return;
+        if (training_obs.R.rows() == 0) return;
+        gp.updateModelWithFullData(training_obs);
+        markActiveModel(-1);
+    }
+
+private:
+    int active_model_owner_ = -1;
+
+    [[nodiscard]] bool activeModelIs(int owner) const noexcept
+    {
+        return active_model_owner_ == owner;
+    }
+
+    void markActiveModel(int owner) noexcept { active_model_owner_ = owner; }
+};
+
+}  // namespace neb
+}  // namespace gpr
+
+#endif  // GPR_NEB_SESSION_H_

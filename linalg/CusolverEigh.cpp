@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#include "CusolverEigh.h"
+
+#include <dlfcn.h>
+
+#include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+
+namespace gpr {
+namespace linalg {
+
+namespace {
+
+// Opaque CUDA / cuSOLVER handles are pointers.
+using cudaError_t = int;
+using cusolverStatus_t = int;
+using cusolverDnHandle_t = void*;
+
+// Enum values from the CUDA toolkit headers (stable across versions).
+constexpr int kCudaSuccess = 0;
+constexpr int kCudaMemcpyHostToDevice = 1;
+constexpr int kCudaMemcpyDeviceToHost = 2;
+constexpr int kCusolverStatusSuccess = 0;
+constexpr int kCusolverEigModeVector = 1;  // CUSOLVER_EIG_MODE_VECTOR
+constexpr int kCublasFillModeLower = 0;    // CUBLAS_FILL_MODE_LOWER
+
+// cudart entry points.
+using cudaMalloc_t = cudaError_t (*)(void**, std::size_t);
+using cudaFree_t = cudaError_t (*)(void*);
+using cudaMemcpy_t = cudaError_t (*)(void*, const void*, std::size_t, int);
+using cudaDeviceSynchronize_t = cudaError_t (*)();
+using cudaGetDeviceCount_t = cudaError_t (*)(int*);
+using cudaSetDevice_t = cudaError_t (*)(int);
+
+// cuSOLVER dense entry points.
+using cusolverDnCreate_t = cusolverStatus_t (*)(cusolverDnHandle_t*);
+using cusolverDnDestroy_t = cusolverStatus_t (*)(cusolverDnHandle_t);
+using cusolverDnDsyevd_bufferSize_t = cusolverStatus_t (*)(
+    cusolverDnHandle_t, int /*jobz*/, int /*uplo*/, int /*n*/,
+    const double* /*A*/, int /*lda*/, const double* /*W*/, int* /*lwork*/);
+using cusolverDnDsyevd_t = cusolverStatus_t (*)(
+    cusolverDnHandle_t, int /*jobz*/, int /*uplo*/, int /*n*/, double* /*A*/,
+    int /*lda*/, double* /*W*/, double* /*work*/, int /*lwork*/,
+    int* /*devInfo*/);
+
+}  // namespace
+
+struct CusolverEighLib::Impl {
+    void* cudart_handle = nullptr;
+    void* cusolver_handle = nullptr;
+
+    cudaMalloc_t cudaMalloc = nullptr;
+    cudaFree_t cudaFree = nullptr;
+    cudaMemcpy_t cudaMemcpy = nullptr;
+    cudaDeviceSynchronize_t cudaDeviceSynchronize = nullptr;
+    cudaGetDeviceCount_t cudaGetDeviceCount = nullptr;
+    cudaSetDevice_t cudaSetDevice = nullptr;
+
+    cusolverDnCreate_t cusolverDnCreate = nullptr;
+    cusolverDnDestroy_t cusolverDnDestroy = nullptr;
+    cusolverDnDsyevd_bufferSize_t cusolverDnDsyevd_bufferSize = nullptr;
+    cusolverDnDsyevd_t cusolverDnDsyevd = nullptr;
+
+    bool symbols_loaded = false;
+    bool device_present = false;
+
+    template <typename Fn>
+    static Fn sym(void* handle, const char* name)
+    {
+        return reinterpret_cast<Fn>(dlsym(handle, name));
+    }
+
+    void load()
+    {
+        const bool verbose =
+            std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr;
+
+        // RTLD_LAZY (not RTLD_NOW): inside a host process that has already
+        // loaded another CUDA runtime (e.g. the metatomic/torch oracle's
+        // bundled libs), eager resolution of libcusolver against an
+        // incompatible pre-loaded libcublasLt/libcublas/libnvJitLink can make
+        // dlopen fail outright. Lazy binding defers symbol resolution to call
+        // time, and pre-loading the direct dependencies below (RTLD_GLOBAL)
+        // gives the loader the matching versions from the conda env first.
+        const int flags = RTLD_LAZY | RTLD_GLOBAL;
+        const char* deps[] = {"libnvJitLink.so.12", "libnvJitLink.so",
+                              "libcublas.so.12",     "libcublas.so",
+                              "libcublasLt.so.12",   "libcublasLt.so", nullptr};
+        for (int i = 0; deps[i] != nullptr; ++i) dlopen(deps[i], flags);
+
+        const char* cudart_libs[] = {"libcudart.so", "libcudart.so.12",
+                                     "libcudart.so.11.0", "libcudart.so.11",
+                                     nullptr};
+        for (int i = 0; cudart_libs[i] != nullptr; ++i) {
+            cudart_handle = dlopen(cudart_libs[i], flags);
+            if (cudart_handle != nullptr) break;
+        }
+        const char* cusolver_libs[] = {"libcusolver.so", "libcusolver.so.11",
+                                       "libcusolver.so.12", nullptr};
+        for (int i = 0; cusolver_libs[i] != nullptr; ++i) {
+            cusolver_handle = dlopen(cusolver_libs[i], flags);
+            if (cusolver_handle != nullptr) break;
+        }
+        if (cudart_handle == nullptr || cusolver_handle == nullptr) {
+            if (verbose)
+                std::fprintf(stderr,
+                             "[CusolverEigh] dlopen failed (cudart=%p "
+                             "cusolver=%p): %s -> CPU fallback\n",
+                             cudart_handle, cusolver_handle, dlerror());
+            return;
+        }
+
+        cudaMalloc = sym<cudaMalloc_t>(cudart_handle, "cudaMalloc");
+        cudaFree = sym<cudaFree_t>(cudart_handle, "cudaFree");
+        cudaMemcpy = sym<cudaMemcpy_t>(cudart_handle, "cudaMemcpy");
+        cudaDeviceSynchronize =
+            sym<cudaDeviceSynchronize_t>(cudart_handle, "cudaDeviceSynchronize");
+        cudaGetDeviceCount =
+            sym<cudaGetDeviceCount_t>(cudart_handle, "cudaGetDeviceCount");
+        cudaSetDevice = sym<cudaSetDevice_t>(cudart_handle, "cudaSetDevice");
+
+        cusolverDnCreate =
+            sym<cusolverDnCreate_t>(cusolver_handle, "cusolverDnCreate");
+        cusolverDnDestroy =
+            sym<cusolverDnDestroy_t>(cusolver_handle, "cusolverDnDestroy");
+        cusolverDnDsyevd_bufferSize = sym<cusolverDnDsyevd_bufferSize_t>(
+            cusolver_handle, "cusolverDnDsyevd_bufferSize");
+        cusolverDnDsyevd =
+            sym<cusolverDnDsyevd_t>(cusolver_handle, "cusolverDnDsyevd");
+
+        symbols_loaded = cudaMalloc && cudaFree && cudaMemcpy &&
+                         cudaDeviceSynchronize && cudaGetDeviceCount &&
+                         cusolverDnCreate && cusolverDnDestroy &&
+                         cusolverDnDsyevd_bufferSize && cusolverDnDsyevd;
+        if (!symbols_loaded) {
+            if (verbose)
+                std::fprintf(stderr,
+                             "[CusolverEigh] symbols_loaded=0 "
+                             "(cudart=%p cusolver=%p) -> CPU fallback\n",
+                             cudart_handle, cusolver_handle);
+            return;
+        }
+
+        int count = 0;
+        const cudaError_t cnt_rc = cudaGetDeviceCount(&count);
+        device_present = (cnt_rc == kCudaSuccess) && count > 0;
+        if (verbose)
+            std::fprintf(stderr,
+                         "[CusolverEigh] symbols_loaded=1 "
+                         "cudaGetDeviceCount rc=%d count=%d -> %s\n",
+                         cnt_rc, count,
+                         device_present ? "GPU path armed" : "CPU fallback");
+    }
+};
+
+CusolverEighLib::CusolverEighLib() : impl_(new Impl())
+{
+    impl_->load();
+}
+
+CusolverEighLib::~CusolverEighLib()
+{
+    delete impl_;
+}
+
+CusolverEighLib& CusolverEighLib::instance()
+{
+    static CusolverEighLib lib;
+    return lib;
+}
+
+bool CusolverEighLib::available() const noexcept
+{
+    return impl_ != nullptr && impl_->symbols_loaded && impl_->device_present;
+}
+
+bool CusolverEighLib::allEigenpairs(const Eigen::MatrixXd& sym,
+                                    Eigen::VectorXd& evals,
+                                    Eigen::MatrixXd& evecs) const
+{
+    if (!available()) return false;
+    if (sym.rows() != sym.cols()) return false;
+    if (sym.rows() >
+        static_cast<Eigen::Index>(std::numeric_limits<int>::max()))
+        return false;
+
+    const int n = static_cast<int>(sym.rows());
+    if (n == 0) {
+        evals.resize(0);
+        evecs.resize(0, 0);
+        return true;
+    }
+
+    Impl& d = *impl_;
+
+    // cusolverDnDsyevd overwrites A (column-major, lower triangle read) with the
+    // orthonormal eigenvectors as columns and fills W with ascending
+    // eigenvalues -- identical layout/order to Eigen SelfAdjointEigenSolver and
+    // LAPACK dsyevr range 'A'. EigenMatrix is ColMajor so the host buffer maps
+    // 1:1 onto the device column-major array.
+    Eigen::MatrixXd a = sym;  // working copy, overwritten with eigenvectors
+    const std::size_t bytes_a =
+        static_cast<std::size_t>(n) * static_cast<std::size_t>(n) *
+        sizeof(double);
+    const std::size_t bytes_w = static_cast<std::size_t>(n) * sizeof(double);
+
+    cusolverDnHandle_t handle = nullptr;
+    double* d_a = nullptr;
+    double* d_w = nullptr;
+    double* d_work = nullptr;
+    int* d_info = nullptr;
+    bool ok = false;
+
+    auto cleanup = [&]() {
+        if (d_a != nullptr) d.cudaFree(d_a);
+        if (d_w != nullptr) d.cudaFree(d_w);
+        if (d_work != nullptr) d.cudaFree(d_work);
+        if (d_info != nullptr) d.cudaFree(d_info);
+        if (handle != nullptr) d.cusolverDnDestroy(handle);
+    };
+
+    // Per-step rc capture so a verbose run names the exact failing call (CUDA
+    // and cuSOLVER status codes share no enum, hence the labelled step).
+    const char* fail_step = nullptr;
+    int fail_rc = 0;
+    auto chk = [&](const char* step, int rc, int ok_code) -> bool {
+        if (rc == ok_code) return true;
+        fail_step = step;
+        fail_rc = rc;
+        return false;
+    };
+
+    do {
+        // A separate dlopen'd cudart runtime has no current device until one is
+        // set; without this the first cudaMalloc fails when the host process's
+        // CUDA context was created through a different runtime (torch's).
+        if (d.cudaSetDevice != nullptr &&
+            !chk("cudaSetDevice", d.cudaSetDevice(0), kCudaSuccess))
+            break;
+        if (!chk("cusolverDnCreate", d.cusolverDnCreate(&handle),
+                 kCusolverStatusSuccess))
+            break;
+        if (!chk("cudaMalloc(A)",
+                 d.cudaMalloc(reinterpret_cast<void**>(&d_a), bytes_a),
+                 kCudaSuccess))
+            break;
+        if (!chk("cudaMalloc(W)",
+                 d.cudaMalloc(reinterpret_cast<void**>(&d_w), bytes_w),
+                 kCudaSuccess))
+            break;
+        if (!chk("cudaMalloc(info)",
+                 d.cudaMalloc(reinterpret_cast<void**>(&d_info), sizeof(int)),
+                 kCudaSuccess))
+            break;
+        if (!chk("cudaMemcpy(A,HtoD)",
+                 d.cudaMemcpy(d_a, a.data(), bytes_a, kCudaMemcpyHostToDevice),
+                 kCudaSuccess))
+            break;
+
+        int lwork = 0;
+        if (!chk("syevd_bufferSize",
+                 d.cusolverDnDsyevd_bufferSize(handle, kCusolverEigModeVector,
+                                               kCublasFillModeLower, n, d_a, n,
+                                               d_w, &lwork),
+                 kCusolverStatusSuccess))
+            break;
+        if (lwork < 0) {
+            fail_step = "lwork<0";
+            fail_rc = lwork;
+            break;
+        }
+        if (!chk("cudaMalloc(work)",
+                 d.cudaMalloc(reinterpret_cast<void**>(&d_work),
+                              static_cast<std::size_t>(lwork) * sizeof(double)),
+                 kCudaSuccess))
+            break;
+
+        if (!chk("cusolverDnDsyevd",
+                 d.cusolverDnDsyevd(handle, kCusolverEigModeVector,
+                                    kCublasFillModeLower, n, d_a, n, d_w, d_work,
+                                    lwork, d_info),
+                 kCusolverStatusSuccess))
+            break;
+        if (!chk("cudaDeviceSynchronize", d.cudaDeviceSynchronize(),
+                 kCudaSuccess))
+            break;
+
+        int info = 1;
+        if (!chk("cudaMemcpy(info,DtoH)",
+                 d.cudaMemcpy(&info, d_info, sizeof(int),
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        if (info != 0) {  // syevd failed to converge
+            fail_step = "syevd_info";
+            fail_rc = info;
+            break;
+        }
+
+        evals.resize(n);
+        evecs.resize(n, n);
+        if (!chk("cudaMemcpy(W,DtoH)",
+                 d.cudaMemcpy(evals.data(), d_w, bytes_w,
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        if (!chk("cudaMemcpy(V,DtoH)",
+                 d.cudaMemcpy(evecs.data(), d_a, bytes_a,
+                              kCudaMemcpyDeviceToHost),
+                 kCudaSuccess))
+            break;
+        ok = true;
+    } while (false);
+
+    if (!ok && std::getenv("GPR_CUSOLVER_EIGH_VERBOSE") != nullptr) {
+        std::fprintf(stderr,
+                     "[CusolverEigh] GPU eigensolve FAILED at %s rc=%d (n=%d) "
+                     "-> CPU fallback\n",
+                     fail_step ? fail_step : "?", fail_rc, n);
+    }
+
+    // One-time confirmation that the GPU eigensolve actually ran. Printed
+    // unconditionally (once per process) so every GPU run -- campaign cell or
+    // validation -- self-documents that the dual-kernel eigensolve engaged the
+    // A100 rather than the CPU fallback, without depending on an env var being
+    // forwarded through mpirun.
+    if (ok) {
+        static bool announced = false;
+        if (!announced) {
+            announced = true;
+            std::fprintf(stderr,
+                         "[CusolverEigh] cuSOLVER syevd active on GPU "
+                         "(first solve n=%d)\n",
+                         n);
+        }
+    }
+
+    cleanup();
+    return ok;
+}
+
+}  // namespace linalg
+}  // namespace gpr

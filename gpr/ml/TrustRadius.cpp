@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 
 #include "../auxiliary/Distance.h"
 
@@ -138,6 +139,61 @@ std::vector<int> TrustRadius::kNearestIndices(const Eigen::VectorXd& x_new,
     return result;
 }
 
+double TrustRadius::emdLipschitzRate(const Eigen::VectorXd& step) const
+{
+    const gpr::FieldMatrixIdx& types = atoms_config_.atoms_mov.type;
+    const Eigen::Index num_atoms = step.size() / 3;
+    if (step.size() % 3 != 0 || types.size() != num_atoms || num_atoms == 0) {
+        // Type index does not line up with the step size: fall back to the
+        // whole-vector norm, a valid (looser) upper bound of the per-type
+        // averaged rate.
+        return step.norm();
+    }
+
+    std::map<gpr::Index_t, double> sum_by_type;
+    std::map<gpr::Index_t, int> count_by_type;
+    for (Eigen::Index i = 0; i < num_atoms; ++i) {
+        const double atom_step = step.segment(3 * i, 3).norm();
+        const gpr::Index_t type = types(0, i);
+        sum_by_type[type] += atom_step;
+        count_by_type[type] += 1;
+    }
+
+    double rate = 0.0;
+    for (const auto& [type, sum]: sum_by_type) {
+        rate = std::max(rate, sum / count_by_type[type]);
+    }
+    return rate;
+}
+
+double TrustRadius::certifiedLineStep(const Eigen::VectorXd& x_from,
+                                      const Eigen::VectorXd& x_to,
+                                      double radius) const
+{
+    if (!(radius >= 0.0) || !std::isfinite(radius)) return 0.0;
+    if (x_from.size() != x_to.size() || x_from.size() == 0) return 0.0;
+
+    if (use_atomic_metric_ && has_atoms_config_ &&
+        metric_ != DistanceMetricType::EMD) {
+        // The Lipschitz rate above is derived for EMD (and the plain
+        // Euclidean fallback); RMSD/MAX_1D_LOG are not covered, so refuse
+        // to certify rather than ship an unverified bound.
+        return 0.0;
+    }
+
+    const double d_from = distanceToTraining(x_from);
+    if (!std::isfinite(d_from)) return 0.0;
+
+    const Eigen::VectorXd step = x_to - x_from;
+    const double rate = (use_atomic_metric_ && has_atoms_config_)
+                            ? emdLipschitzRate(step)
+                            : step.norm();
+    if (rate <= 0.0) {
+        return d_from <= radius ? 1.0 : 0.0;
+    }
+    return std::clamp((radius - d_from) / rate, 0.0, 1.0);
+}
+
 bool TrustRadius::isWithinTrust(const Eigen::VectorXd& x_new,
                                 double radius) const
 {
@@ -188,6 +244,19 @@ bool TrustRadius::projectLineToTrustBoundary(
         return false;
     }
 
+    const bool rate_established =
+        !use_atomic_metric_ ||
+        (has_atoms_config_ && metric_ == DistanceMetricType::EMD);
+    if (rate_established) {
+        const double alpha = certifiedLineStep(x_current, x_trial, radius);
+        x_projected = x_current + alpha * step;
+        return true;
+    }
+
+    // RMSD/MAX_1D_LOG: no closed-form Lipschitz rate is established for
+    // these metrics, so fall back to bisection. The count is tied to the
+    // mantissa width of double precision and is therefore deterministic
+    // without a tunable tolerance.
     double lo = 0.0;
     double hi = 1.0;
     for (int iter = 0; iter < std::numeric_limits<double>::digits; ++iter) {
