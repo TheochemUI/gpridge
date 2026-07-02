@@ -93,9 +93,13 @@ bool saddleExists(const std::vector<double>& energies);
  * @brief Global-confidence gate without a magic threshold.
  *
  * The band is confident when the worst-case UCB half-width on the energies,
- * beta_t * max interior std, has shrunk below the band's own energy span
- * max(E)-min(E): posterior uncertainty no longer reaches across the barrier it
- * is resolving. beta_t is the GP-UCB schedule; the span is data.
+ * beta_t * max interior std, has shrunk below the saddle PROMINENCE
+ * (interior max above the higher endpoint): posterior uncertainty no longer
+ * reaches across the barrier being resolved. The prominence, not the whole
+ * span, is the yardstick -- the span includes the reaction energy, which on
+ * an exothermic band dwarfs the barrier and fires confidence before the
+ * saddle is resolved. beta_t is the GP-UCB schedule; the prominence is
+ * data. Confidence implies saddleExists (prominence > 0).
  *
  * @param energies Whole-band energies [0 .. n_images-1].
  * @param posterior_energy_variance Whole-band posterior energy variance.
