@@ -238,6 +238,19 @@ bool isPrematureForceOnlyHelped(bool is_helped_status, bool force_certified,
     return ci_stable_outer_count < 1;
 }
 
+bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
+                                     double force_tolerance)
+{
+    if (!std::isfinite(force_tolerance) || force_tolerance <= 0.0) {
+        return false;
+    }
+    const double achieved_force =
+        (std::isfinite(dimer_force) && dimer_force > 0.0)
+            ? std::min(dimer_force, band_force)
+            : band_force;
+    return std::isfinite(achieved_force) && achieved_force < force_tolerance;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -1278,37 +1291,13 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     // ---- Final convergence + reset-optimizer decision ----
-    // Per the MMFRunResult.newForce contract: the climbing image is
-    // saddle-converged when the dimer's achieved min-mode-projected TRUE force
-    // is below the unified tolerance. result.newForce is the dimer's own
-    // oracled force at the (negative-curvature) refined CI. The recomputed band
-    // NEB force (threshold_post_force) carries GP-recompute and tangent/spring
-    // coupling that can hold a genuinely saddle-converged CI above tolerance --
-    // the true force is already < conv_tol but the band gate never accepts it,
-    // so the dimer re-probes EMD-degenerate geometries (no new data) and the
-    // band drift-recertifies every outer: a limit cycle that either never
-    // converges or burns dozens of oracle calls on a flat saddle. Accept the
-    // smaller of the dimer's true force and the band force; the GPNEB-side
-    // saddle-energy certificate (hasTruePesSaddleEnergyCertificate) is the
-    // backstop against premature acceptance at a non-maximum.
-    const double achieved_force =
-        (std::isfinite(result.newForce) && result.newForce > 0.0)
-            ? std::min(result.newForce, threshold_post_force)
-            : threshold_post_force;
-    // Helped: angle-primary (true omega + neg-curv) OR force below tol when
-    // the climbing image was already active at outer start. Same-outer CI
-    // activation + force-only Helped commits a high false TS (Baker 12 @
-    // 4.58 vs 3.17): restore pre-burst geometry so OIE can keep exploring
-    // and MMF can re-trigger (force stays above 2*tol). Recovery: force
-    // only — pseudo-angle from recovery phases is not omega. GPNEB
-    // hasTruePesSaddleEnergyCertificate remains the non-maximum backstop.
-    const bool force_certified =
-        std::isfinite(achieved_force) && achieved_force < cfg_.force_tolerance;
+    // Helped uses a certified min-mode angle or a force gate. Recovery phases
+    // only provide force evidence; the GPNEB saddle-energy certificate remains
+    // the non-maximum gate.
+    const bool force_certified = detail::mmfForceCertifiedForConvergence(
+        result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    // Helped: angle-primary (true omega + neg-curv) OR force below tol.
-    // Recovery: force only. Confident saddle-exists CI engages late TS.
-    // Best terra score so far: passVV yes=21/24 (12/04 WRONG, 19/22/25 TO).
     if (helped_angle_certified || force_certified) {
         result.convergedAfterMMF = true;
     }

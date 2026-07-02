@@ -3268,6 +3268,21 @@ TEST(OCINEBControllerTest, CiPosteriorConfidenceUsesPairwiseBayesRisk)
                                                         /*kappa=*/1.0));
 }
 
+TEST(OCINEBControllerTest, MmfConvergenceUsesDimerForceBeforeBandShortcut)
+{
+    EXPECT_FALSE(gpr::neb::detail::mmfForceCertifiedForConvergence(
+        /*dimer_force=*/36.0, /*band_force=*/0.0, /*force_tolerance=*/0.05));
+}
+
+TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
+{
+    EXPECT_TRUE(gpr::neb::detail::mmfForceCertifiedForConvergence(
+        /*dimer_force=*/0.03, /*band_force=*/5.0, /*force_tolerance=*/0.05));
+    EXPECT_TRUE(gpr::neb::detail::mmfForceCertifiedForConvergence(
+        /*dimer_force=*/std::numeric_limits<double>::infinity(),
+        /*band_force=*/0.03, /*force_tolerance=*/0.05));
+}
+
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 {
     // Baker 15: low NEB with high raw must not set an impossibly low baseline.
