@@ -38,7 +38,7 @@ except ImportError:  # pragma: no cover - optional FW dep
         "25_hcnh2",
     ]
 
-# Classical true-PES CI-NEB on PET-MAD-S (session notes + RunGuide cells).
+# Classical true-PES CI-NEB on PET-MAD-S (elja baselines + RunGuide cells).
 # Gate: |bar - ref| < 0.15 eV when ref is known; unknown cells only check conv.
 PETMAD_BAR_REF: dict[str, float] = {
     "01_hcn": 2.16,
@@ -46,12 +46,15 @@ PETMAD_BAR_REF: dict[str, float] = {
     "03_h2co": 3.11,
     "04_ch3o": 2.060,
     "05_cyclopropyl": 0.1726,
-    "09_parentdielsalder": 0.909,
+    "09_parentdielsalder": 0.908,
     "12_ethane_h2_abstraction": 3.16629,
     "15_hocl": 1.506,
     "16_h2po4_anion": 0.279,
     "17_claisen": 1.30,
+    "19_hnccs": 0.4525,
     "20_hconh3_cation": 0.339,
+    "21_acrolein_rot": 0.333,
+    "25_hcnh2": 2.673,
 }
 
 

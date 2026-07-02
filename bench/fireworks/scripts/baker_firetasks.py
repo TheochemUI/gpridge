@@ -232,6 +232,9 @@ class GprnBakerNebTask(FiretaskBase):
         env.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
         env.setdefault("NVIDIA_TF32_OVERRIDE", "0")
         env.setdefault("HDF5_USE_FILE_LOCKING", "FALSE")
+        # Avoid OpenMPI smcuda shared-memory bus errors on single-rank gprn.
+        env.setdefault("OMPI_MCA_btl", "tcp,self")
+        env.setdefault("OMPI_MCA_pml", "ob1")
         timeout_bin = "/usr/bin/timeout"
         if not Path(timeout_bin).is_file():
             timeout_bin = "timeout"
