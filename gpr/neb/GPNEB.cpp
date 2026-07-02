@@ -4727,8 +4727,21 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
                     return;
                 }
-                for (const auto& existing: oracle_positions_batch) {
-                    if (detail::positionsCoincide(existing, positions)) {
+                for (std::size_t i = 0; i < oracle_positions_batch.size();
+                     ++i) {
+                    if (detail::positionsCoincide(oracle_positions_batch[i],
+                                                  positions)) {
+                        auto& context = oracle_context_batch[i];
+                        context.force_quality =
+                            context.force_quality || force_quality;
+                        context.posterior_acquisition =
+                            context.posterior_acquisition ||
+                            posterior_acquisition;
+                        context.current_chain_certificate =
+                            context.current_chain_certificate ||
+                            current_chain_certificate;
+                        context.force_stencil =
+                            context.force_stencil || force_stencil;
                         return;
                     }
                 }
