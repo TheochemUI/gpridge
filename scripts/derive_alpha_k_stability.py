@@ -32,7 +32,10 @@ def grad_kernel(X, eps, magn=1.0):
     e2 = eps * eps
     nobs = n * (1 + d)
     K = np.zeros((nobs, nobs))
-    gi = lambda i, c: n + c * n + i
+
+    def gi(i, c):
+        return n + c * n + i
+
     for i in range(n):
         for k in range(n):
             v = X[i] - X[k]
@@ -53,7 +56,10 @@ def kstar(xs, X, eps, magn=1.0):
     n, d = X.shape
     e2 = eps * eps
     ks = np.zeros(n * (1 + d))
-    gi = lambda i, c: n + c * n + i
+
+    def gi(i, c):
+        return n + c * n + i
+
     for k in range(n):
         v = xs - X[k]
         kij = magn * np.exp(-e2 * v @ v)

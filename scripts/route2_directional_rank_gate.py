@@ -162,7 +162,6 @@ def main():
     std[std < 1e-12] = 1.0
     eps2 = 1.0  # unit shape after standardization (matches HS-SVD path)
 
-    n = len(configs)
     Qs = (Phi - mean) / std
     Jstd = [J / std[:, None] for J in Js]  # chain rule dq~/dx
 

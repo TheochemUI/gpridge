@@ -34,7 +34,6 @@ def require(name: str, cond) -> None:
 
 def main() -> None:
     x1, x2, x3, x4 = sp.symbols("x1 x2 x3 x4", real=True)
-    terms = [x1, x2, x3, x4]
     full = x1 + x2 + x3 + x4
 
     # (1) exact partition invariance. Different rank partitions represent the

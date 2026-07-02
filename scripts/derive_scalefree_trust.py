@@ -121,7 +121,6 @@ def check_median_homogeneity() -> None:
     # tau invariance: tau = radius/spread is unchanged under rescaling.
     X = rng.standard_normal((8, 3))
     tau = 0.5
-    spread0 = median_pairwise_distance(X)
     for s in (2.0, 3.7, 11.0):
         spread_s = median_pairwise_distance(s * X)
         radius_s = tau * spread_s
@@ -210,7 +209,6 @@ def check_variance_floor() -> None:
     """sigma <= kappa*|max grad| bounds the step to the calibrated region."""
     kappa = sp.Rational(1, 10)
     g = sp.symbols("g", positive=True)
-    sigma_boundary = kappa * g  # accept/reject boundary sigma_pred = kappa*|g|
     # Symbolic boundary solve: sigma = kappa*g  <=>  sigma/|g| = kappa.
     sol = sp.solve(
         sp.Eq(sp.symbols("sigma", positive=True), kappa * g),

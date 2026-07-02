@@ -169,7 +169,6 @@ def run(label, flat) -> None:
     cap2 = []
     for _ in range(60):
         qx = RNG.standard_normal(d) * 1.4
-        f0 = mu_star(Q, y, qx, theta, noise)
         g, G2 = grad_hess_mu(Q, y, qx, theta, noise)
         # exact MC over the Laplace theta-posterior
         S = 4000

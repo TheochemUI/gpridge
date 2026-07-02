@@ -25,14 +25,14 @@ def main() -> None:
     u = sp.Matrix([u1, u2])
     t = sp.Matrix([t1, t2])
     r = sp.Matrix([r1, r2])
-    I = sp.eye(2)
+    eye = sp.eye(2)
 
-    kkt_stationarity = (A - theta * I) * t + alpha * u + r
+    kkt_stationarity = (A - theta * eye) * t + alpha * u + r
     kkt_constraint = (u.T * t)[0]
     u_norm_sq = (u.T * u)[0]
-    Pperp = I - u * u.T / u_norm_sq
+    Pperp = eye - u * u.T / u_norm_sq
 
-    projected_equation = Pperp * ((A - theta * I) * t + r)
+    projected_equation = Pperp * ((A - theta * eye) * t + r)
     for i in range(2):
         require_zero(
             f"jd_projected_equation_{i}",

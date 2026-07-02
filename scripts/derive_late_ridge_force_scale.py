@@ -44,7 +44,6 @@ def require(name: str, cond) -> None:
 def main() -> None:
     kappa = sp.Integer(2)
     F, v = sp.symbols("F v", positive=True)
-    gate = sp.StrictLessThan(F, kappa * sp.sqrt(v))
 
     # (1) under E -> a*E, forces and energy-variances rescale as F->a*F, v->a^2*v
     # so sqrt(v)->a*sqrt(v); the inequality F < k sqrt(v) is homogeneous.

@@ -189,8 +189,6 @@ def main() -> int:
         kff = K_full.copy()
         # gradient rows: d/dphi_a[g] k(a,b) = k * (-(phi_a[g]-phi_b[g])/l_g^2)
         g_sub = min(d_feat, d_cart)  # match the d016 row blow-up factor
-        rows = [kff]
-        cols = [kff]
         # Build full augmented [ (1+g_sub) n ] x [ (1+g_sub) n ] kernel.
         N = (1 + g_sub) * n
         Kaug = np.zeros((N, N))
