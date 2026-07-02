@@ -47,10 +47,6 @@ class TestSexpatDistanceSymbolic:
         We verify indirectly: train a GP on known data, predict, and check
         that the GP covariance kernel evaluates to the expected value.
         """
-        # Two moving atoms, positions in flat [x1,y1,z1,x2,y2,z2] format
-        x1_flat = np.array([0.0, 0.0, 0.0, 1.0, 0.0, 0.0])
-        x2_flat = np.array([0.0, 0.0, 0.0, 1.5, 0.0, 0.0])
-
         # SymPy symbolic computation of the distance
         x1_sym = [
             sp.Rational(0),
@@ -230,16 +226,14 @@ class TestGPPosteriorSymbolic:
         # Training: x_train = 0, y_train = 1
         # Test: x_test = 0.1
         # Distance d(0, 0.1) for some lengthscale l
-        l = sp.Rational(1)
+        lengthscale = sp.Rational(1)
         d_sq = sp.Rational(1, 100)  # (0.1)^2 as simplified distance
 
-        # K(train, train) + sigma2*I
-        K_tt = magnSigma2 * sp.exp(-sp.Rational(1, 2) * d_sq / l**2) + sigma2
         # Actually for self-covariance d=0, so K(x,x) = magnSigma2
         K_self = magnSigma2 + sigma2
 
         # K(test, train) -- cross-covariance with d_sq between points
-        K_st = magnSigma2 * sp.exp(-sp.Rational(1, 2) * d_sq / l**2)
+        K_st = magnSigma2 * sp.exp(-sp.Rational(1, 2) * d_sq / lengthscale**2)
 
         # Posterior mean: K_st * K_self^{-1} * y_train
         y_train = sp.Rational(1)

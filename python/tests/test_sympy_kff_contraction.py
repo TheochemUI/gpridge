@@ -162,8 +162,6 @@ def test_kff_contraction_numerical_match():
 
     def hess_xx_xp_k(x, xp):
         # d^2 k / dx_a dxp_b = - d^2 k / dx_a dx_b
-        d = (x - xp) / ell_v**2
-        outer = np.outer(d, d)
         kxxp = k_np(x, xp)
         # grad_x grad_xp k = k * (1/ell^2 I - (x-xp)(x-xp)^T / ell^4)
         return kxxp * (np.eye(D) / ell_v**2 - np.outer(x - xp, x - xp) / ell_v**4)
@@ -264,5 +262,5 @@ if __name__ == "__main__":
     test_kff_contraction_force_grad_identity()
     test_kff_contraction_hess_identity()
     test_kff_contraction_numerical_match()
-    test_kff_contraction_op_count_drops_one_factor_of_D()
+    test_kff_contraction_unique_exp_drops_to_n_train()
     print("K1, K2, K3, K4 all pass.")

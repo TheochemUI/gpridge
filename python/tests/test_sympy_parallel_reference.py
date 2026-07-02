@@ -99,8 +99,6 @@ def bma_weights_sympy(log_likelihoods: list[float]) -> np.ndarray:
     Returns:
         Normalized weights summing to 1
     """
-    n = len(log_likelihoods)
-
     # Log-sum-exp for numerical stability
     max_ll = min(log_likelihoods)  # NLML: lower is better
 

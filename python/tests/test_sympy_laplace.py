@@ -246,12 +246,11 @@ def test_sexpat_K_derivatives_in_log_hyperparameter_space():
     """
     K_y, y, params, ctx = _build_sexpat_problem_1pair()
     log_ms, log_ls = params
-    delta2, ls, magnSigma2 = ctx["delta2"], ctx["ls"], ctx["magnSigma2"]
+    delta2, ls = ctx["delta2"], ctx["ls"]
 
     K_ms = sp.diff(K_y, log_ms)
     # K only appears linearly in exp(log_ms), so dK/d(log_ms) = K - sn^2 I
     # (the sn^2 I term does NOT depend on log_ms). Symbolic check:
-    K_no_noise = K_y - (K_y[0, 0] - magnSigma2) * sp.eye(2)  # subtract sn^2*I
     # Easier: reconstruct K_y itself minus the sn^2 contribution.
     K_prior = K_y.copy()
     # The diagonal of K_y is magnSigma2 + sn^2. Extract the prior K matrix.
@@ -352,7 +351,6 @@ def test_inla_reduces_to_bma_in_dense_limit():
     # Small numeric toy: single test point x* = 0.5, two training points
     # at 0 and 1, known y. Sweep log_ls in [-1, 1] with a dense grid,
     # fixed noise. Compute BMA and INLA-without-correction weighted means.
-    rng = np.random.default_rng(0)
     xs = np.array([0.0, 1.0])
     y = np.array([1.0, -1.0])
     xstar = 0.5
