@@ -9,7 +9,7 @@ env:
   PETMAD_MODEL: /home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/pet-mad-s-v1.5.0.pt
   GPRN_BIN: /home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-gpu/gprn
   CUDA_VISIBLE_DEVICES: "0"
-  OMP_NUM_THREADS: "4"
+  OMP_NUM_THREADS: "1"
   OPENBLAS_NUM_THREADS: "1"
   MKL_NUM_THREADS: "1"
   HDF5_USE_FILE_LOCKING: "FALSE"
