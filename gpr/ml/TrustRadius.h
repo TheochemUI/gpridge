@@ -37,7 +37,6 @@ class TrustRadius {
 public:
     TrustRadius() = default;
 
-
     /**
      * @brief Project a trial point along a line segment to the trust boundary.
      *

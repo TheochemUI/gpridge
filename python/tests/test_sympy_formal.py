@@ -468,9 +468,7 @@ class TestGPConvergenceOnQuadratic:
             return -dk_dxj(xi, xj)
 
         def d2k(xi, xj):
-            return k(xi, xj) * (
-                1.0 / lengthscale**2 - (xi - xj) ** 2 / lengthscale**4
-            )
+            return k(xi, xj) * (1.0 / lengthscale**2 - (xi - xj) ** 2 / lengthscale**4)
 
         K = np.zeros((2 * n, 2 * n))
         for i in range(n):
@@ -505,6 +503,7 @@ class TestGPConvergenceOnQuadratic:
         between training points. Extrapolation beyond the training range
         degrades (this is expected and correct GP behavior).
         """
+
         def true_E(x):
             return x**2 - 3 * x + 2
 
@@ -533,6 +532,7 @@ class TestGPConvergenceOnQuadratic:
 
     def test_convergence_rate(self):
         """Error decreases monotonically with more training points."""
+
         def true_E(x):
             return x**2
 
@@ -617,9 +617,7 @@ class TestGPBehaviorAtSaddlePoints:
             delta = 1.0 if dim_i == dim_j else 0.0
             return kv * (
                 delta / lengthscale**2
-                - (xi[dim_i] - xj[dim_i])
-                * (xi[dim_j] - xj[dim_j])
-                / lengthscale**4
+                - (xi[dim_i] - xj[dim_i]) * (xi[dim_j] - xj[dim_j]) / lengthscale**4
             )
 
         # Block structure: [E(n), Gx(n), Gy(n)] = 3n x 3n
@@ -649,6 +647,7 @@ class TestGPBehaviorAtSaddlePoints:
         Use E(x,y) = x^2 - y^2 (pure saddle at origin).
         Train on 4 points around the origin.
         """
+
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
 
@@ -677,11 +676,7 @@ class TestGPBehaviorAtSaddlePoints:
             return s2 * np.exp(-0.5 * np.sum((xi - xj) ** 2) / lengthscale**2)
 
         def dk_dxj(xi, xj, dim, lengthscale=2.0, s2=20.0):
-            return (
-                k(xi, xj, lengthscale, s2)
-                * (xi[dim] - xj[dim])
-                / lengthscale**2
-            )
+            return k(xi, xj, lengthscale, s2) * (xi[dim] - xj[dim]) / lengthscale**2
 
         # Build k_star for gradient prediction (Gx component)
         k_star_gx = np.zeros(3 * n)
@@ -716,6 +711,7 @@ class TestGPBehaviorAtSaddlePoints:
         For E(x,y) = x^2 - y^2, the y-direction is unstable.
         E(0,0) = 0 > E(0, +/-eps) = -eps^2.
         """
+
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
 
@@ -768,6 +764,7 @@ class TestGPBehaviorAtSaddlePoints:
         The GP Hessian (from second derivatives of the posterior mean)
         should have the same sign structure.
         """
+
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
 
@@ -1162,10 +1159,7 @@ class TestRFFConvergenceToExactGP:
             b = rng.uniform(0, 2 * np.pi, D)
             K_rff = np.array(
                 [
-                    [
-                        self._rff_kernel(xi, xj, W, b, lengthscale, s2)
-                        for xj in x_train
-                    ]
+                    [self._rff_kernel(xi, xj, W, b, lengthscale, s2) for xj in x_train]
                     for xi in x_train
                 ]
             )
@@ -1339,9 +1333,7 @@ class TestGPTPRetrainingConvergence:
             k_star = np.array(
                 [
                     10.0
-                    * np.exp(
-                        -0.5 * np.sum((x_test - x_train[j]) ** 2) / lengthscale**2
-                    )
+                    * np.exp(-0.5 * np.sum((x_test - x_train[j]) ** 2) / lengthscale**2)
                     for j in range(n)
                 ]
             )

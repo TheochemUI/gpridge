@@ -193,11 +193,15 @@ class TestSurrogateConvergenceToTrueSaddle:
                     xy = np.array([xi, yi])
                     gx = (
                         self._predict_energy(xy + [h, 0], x_arr, alpha, lengthscale, s2)
-                        - self._predict_energy(xy - [h, 0], x_arr, alpha, lengthscale, s2)
+                        - self._predict_energy(
+                            xy - [h, 0], x_arr, alpha, lengthscale, s2
+                        )
                     ) / (2 * h)
                     gy = (
                         self._predict_energy(xy + [0, h], x_arr, alpha, lengthscale, s2)
-                        - self._predict_energy(xy - [0, h], x_arr, alpha, lengthscale, s2)
+                        - self._predict_energy(
+                            xy - [0, h], x_arr, alpha, lengthscale, s2
+                        )
                     ) / (2 * h)
                     gnorm = np.sqrt(gx**2 + gy**2)
                     if gnorm < best_gnorm:
@@ -227,6 +231,7 @@ class TestSurrogateConvergenceToTrueSaddle:
         reduce the error at the saddle faster than random observations.
         """
         true_saddle = np.array([0.0, 0.0])
+
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
 
@@ -282,6 +287,7 @@ class TestSurrogateConvergenceToTrueSaddle:
         Since GP and TP posterior means are identical for fixed
         hyperparameters, the saddle point sequences must be identical.
         """
+
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
 
@@ -413,6 +419,7 @@ class TestSurrogateConvergenceToTrueSaddle:
         """
         true_saddle = np.array([0.0, 0.0])
         true_E_at_saddle = 0.0
+
         def true_E(p):
             return p[0] ** 2 - p[1] ** 2
 
