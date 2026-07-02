@@ -5368,7 +5368,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     path.computeNEBForces();
                     if (conv_ci_idx > 0 &&
                         conv_ci_idx < path.numImages() - 1) {
-                        ci_force_now = path.nebForce(conv_ci_idx).norm();
+                        // Match the pre-fill gate: conv_tol is max-component
+                        // (L_inf), not L2. Post-fill .norm() made acceptance
+                        // spuriously stricter on multi-atom cells.
+                        const auto f_ci = path.nebForce(conv_ci_idx);
+                        ci_force_now = f_ci.size() > 0
+                                           ? f_ci.cwiseAbs().maxCoeff()
+                                           : std::numeric_limits<
+                                                 double>::infinity();
                     }
                 }
                 const bool adj_perp_ok =
