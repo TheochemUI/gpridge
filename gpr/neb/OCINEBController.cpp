@@ -246,7 +246,7 @@ bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
     }
     const double achieved_force =
         (std::isfinite(dimer_force) && dimer_force > 0.0)
-            ? std::min(dimer_force, band_force)
+            ? dimer_force
             : band_force;
     return std::isfinite(achieved_force) && achieved_force < force_tolerance;
 }
