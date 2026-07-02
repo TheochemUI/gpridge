@@ -1559,6 +1559,35 @@ TEST(GPNEBTest, TruePesSaddleCertificateRejectsEndpointEnergyInversion)
         gpr::neb::detail::hasTruePesSaddleEnergyCertificate(path, 1));
 }
 
+TEST(GPNEBTest, CiAdjacentPerpForceCertificateIsNonVacuous)
+{
+    // 5 images: endpoints 0/4 fixed, CI at 2, interior neighbors 1 and 3.
+    Eigen::VectorXd init(3), final_state(3);
+    init << 0.0, 0.0, 0.0;
+    final_state << 4.0, 0.0, 0.0;
+    gpr::neb::NEBPath path(init, final_state, 3, 1.0);
+    const double tol = 0.1;
+
+    // Missing true gradients on both neighbors must fail (not pass by skip).
+    EXPECT_FALSE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
+        path, /*ci_idx=*/2, tol));
+
+    // Evaluate neighbors with small perpendicular true force -> pass.
+    for (int j: {1, 3}) {
+        path.image(j).evaluated = true;
+        path.image(j).gradient = Eigen::VectorXd::Zero(3);
+    }
+    path.computeNEBForces();
+    EXPECT_TRUE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
+        path, /*ci_idx=*/2, tol));
+
+    // Large perpendicular true force on one neighbor rejects.
+    path.image(1).gradient = Eigen::VectorXd::Constant(3, 10.0);
+    path.computeNEBForces();
+    EXPECT_FALSE(gpr::neb::detail::ciAdjacentPerpendicularForceConverged(
+        path, /*ci_idx=*/2, tol));
+}
+
 TEST(GPNEBTest, AdaptiveActivationPrioritizesUntrustedCiCandidate)
 {
     gpr::neb::GPNEBConfig cfg;
