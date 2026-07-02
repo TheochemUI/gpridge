@@ -69,7 +69,9 @@ def _gpr_binary(name: str = "gprd") -> Path:
     return (REPO_ROOT / (bdir or "build") / name).resolve()
 
 
-def _invoke(binary_name: str, argv: list[str], timeout: float = 20.0) -> subprocess.CompletedProcess[str]:
+def _invoke(
+    binary_name: str, argv: list[str], timeout: float = 20.0
+) -> subprocess.CompletedProcess[str]:
     """Run the real binary with args. Skips cleanly if binary not built."""
     binary = _gpr_binary(binary_name)
     if not binary.exists():
@@ -115,7 +117,7 @@ def test_gprd_help():
         f"got returncode={proc.returncode}. output:\n{combined[:700]}"
     )
     lowered = combined.lower()
-    assert ("usage" in lowered or "options" in lowered or "help" in lowered), (
+    assert "usage" in lowered or "options" in lowered or "help" in lowered, (
         f"expected gprd --help output to contain usage/options text; "
         f"got return={proc.returncode} out:\n{combined[:700]}"
     )
@@ -130,7 +132,7 @@ def test_gprn_help():
         f"got returncode={proc.returncode}. output:\n{combined[:700]}"
     )
     lowered = combined.lower()
-    assert ("usage" in lowered or "options" in lowered or "help" in lowered), (
+    assert "usage" in lowered or "options" in lowered or "help" in lowered, (
         f"expected gprn --help output to contain usage/options text; "
         f"got return={proc.returncode} out:\n{combined[:700]}"
     )
@@ -160,7 +162,7 @@ def test_bad_flag_errors(binary_name, bad_flag):
     "extra_argv",
     [
         ["--potential", "cuh2"],  # from _cuh2_args in benchmarks
-        ["--potential", "lj"],    # LJ minimal per task description
+        ["--potential", "lj"],  # LJ minimal per task description
     ],
     ids=["cuh2-minimal", "lj-minimal"],
 )
@@ -172,7 +174,10 @@ def test_smoke_compat_reaches_main(extra_argv):
     lowered = combined.lower()
 
     # Critical: must not have been rejected by CLI layer as bad flag.
-    if any(s in lowered for s in ("unrecognized option", "invalid option", "unknown option")):
+    if any(
+        s in lowered
+        for s in ("unrecognized option", "invalid option", "unknown option")
+    ):
         pytest.fail(
             f"smoke argv {extra_argv} produced CLI unrecognized error "
             f"(did not reach main logic); output:\n{combined[:500]}"

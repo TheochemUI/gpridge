@@ -38,9 +38,8 @@
 #ifndef GPR_LINALG_PROBE_EXECUTOR_H_
 #define GPR_LINALG_PROBE_EXECUTOR_H_
 
-#include <functional>
-
 #include <Eigen/Core>
+#include <functional>
 
 #include "KernelInverse.h"
 #include "MpiContext.h"
@@ -80,10 +79,8 @@ public:
     /// n_probes / nprocs times under RankLocal kind, n_probes times
     /// under Distributed kind.
     [[nodiscard]] Eigen::VectorXd run(
-        int n_probes,
-        const std::function<double(int)>& probe_fn,
-        KernelInverse::Kind kind,
-        const MpiContext& ctx) const;
+        int n_probes, const std::function<double(int)>& probe_fn,
+        KernelInverse::Kind kind, const MpiContext& ctx) const;
 };
 
 }  // namespace linalg

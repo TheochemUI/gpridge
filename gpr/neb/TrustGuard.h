@@ -22,8 +22,7 @@ namespace neb {
  */
 int rejectUntrustedStep(NEBPath& path,
                         const std::vector<Eigen::VectorXd>& accepted_positions,
-                        const gpr::TrustRadius& trust,
-                        double trust_threshold);
+                        const gpr::TrustRadius& trust, double trust_threshold);
 
 }  // namespace neb
 }  // namespace gpr

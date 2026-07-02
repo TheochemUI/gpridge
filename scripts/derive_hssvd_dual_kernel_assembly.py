@@ -54,10 +54,7 @@ def derive_vector_directional_blocks() -> None:
     k = kernel(q, p)
     k_qdir = sp.diff(kernel(q + t * ai, p), t).subs(t, 0)
     k_pdir = sp.diff(kernel(q, p + s * bj), s).subs(s, 0)
-    k_qpdir = (
-        sp.diff(sp.diff(kernel(q + t * ai, p + s * bj), t), s)
-        .subs({t: 0, s: 0})
-    )
+    k_qpdir = sp.diff(sp.diff(kernel(q + t * ai, p + s * bj), t), s).subs({t: 0, s: 0})
 
     check_zero("q_directional_derivative", k_qdir + 2 * k * (r.T * ai)[0, 0])
     check_zero("p_directional_derivative", k_pdir - 2 * k * (r.T * bj)[0, 0])
@@ -75,7 +72,7 @@ def derive_force_observation_signs() -> None:
     xi, xj = sp.symbols("xi xj", real=True)
     q_of_xi = qi + ji * xi
     p_of_xj = qj + jj * xj
-    k = magn * sp.exp(-(q_of_xi - p_of_xj) ** 2)
+    k = magn * sp.exp(-((q_of_xi - p_of_xj) ** 2))
     base = k.subs({xi: 0, xj: 0})
     r = qi - qj
 

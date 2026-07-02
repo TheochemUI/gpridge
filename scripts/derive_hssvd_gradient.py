@@ -55,7 +55,7 @@ eps, alpha = sp.symbols("epsilon alpha", positive=True)  # shape, global scale
 #   rho(x) = alpha/sqrt(pi) * exp(-alpha^2 x^2),
 # define
 beta = (1 + (2 * eps / alpha) ** 2) ** sp.Rational(1, 4)
-delta2 = alpha**2 / 2 * (beta**2 - 1)            # delta^2
+delta2 = alpha**2 / 2 * (beta**2 - 1)  # delta^2
 # eigenvalues: lambda_n = sqrt(alpha^2/(alpha^2+delta^2+eps^2))
 #                          * (eps^2/(alpha^2+delta^2+eps^2))^n
 denom = alpha**2 + delta2 + eps**2
@@ -67,7 +67,9 @@ phi = lambda n, t: gamma(n) * sp.exp(-delta2 * t**2) * sp.hermite(n, alpha * bet
 rho = alpha / sp.sqrt(sp.pi) * sp.exp(-(alpha**2) * z**2)
 K = sp.exp(-(eps**2) * (x - z) ** 2)
 
-print("=== Mercer eigen-relation check: int K(x,z) phi_n(z) rho(z) dz == lambda_n phi_n(x) ===")
+print(
+    "=== Mercer eigen-relation check: int K(x,z) phi_n(z) rho(z) dz == lambda_n phi_n(x) ==="
+)
 ok_all = True
 for n in range(3):
     lhs = sp.integrate(K * phi(n, z) * rho, (z, -sp.oo, sp.oo))
@@ -124,8 +126,10 @@ Phi2 = lambda a, t1, t2: phi(a[0], t1) * phi(a[1], t2)
 # Multi-D gradient eigenfunction: by the product rule
 #   d/dx_j Phi_alpha(x) = phi_{alpha_j}'(x_j) * prod_{k!=j} phi_{alpha_k}(x_k).
 # Verify in 2D (the gradient-block design rows are these partials times sqrt(lam)).
-print("=== 2D gradient eigenfunction product rule "
-      "d/dx1 Phi_a = phi'_{a1}(x1) phi_{a2}(x2) ===")
+print(
+    "=== 2D gradient eigenfunction product rule "
+    "d/dx1 Phi_a = phi'_{a1}(x1) phi_{a2}(x2) ==="
+)
 for a in [(1, 0), (2, 1), (3, 2)]:
     direct = sp.diff(Phi2(a, x1, x2), x1)
     analytic = sp.diff(phi(a[0], x1), x1) * phi(a[1], x2)
@@ -143,8 +147,10 @@ for a in [(1, 0), (2, 1), (3, 2)]:
 # So a gradient observation contributes the design row phi_n'(x) sqrt(lambda_n),
 # stacked with the energy row phi_n(x) sqrt(lambda_n); the SAME thin-SVD stable
 # basis then conditions the WHOLE gradient-enhanced system.
-print("=== gradient eigen-relation: "
-      "int [d/dx K] phi_n(z) rho(z) dz == lam_n phi_n'(x) ===")
+print(
+    "=== gradient eigen-relation: "
+    "int [d/dx K] phi_n(z) rho(z) dz == lam_n phi_n'(x) ==="
+)
 dxK = sp.diff(K, x)
 for n in range(3):
     lhs = sp.integrate(dxK * phi(n, z) * rho, (z, -sp.oo, sp.oo))
@@ -191,14 +197,18 @@ def _hermite_phys(nmax, u):
 def _phi_and_dphi(x):
     """phi_n(x) and phi_n'(x), n=0..NTERMS-1, with the float-domain gamma_n."""
     import math
+
     u = ALPHA_V * beta_v * x
     H, dH = _hermite_phys(NTERMS - 1, u)
     env = math.exp(-delta2_v * x * x)
     n = np.arange(NTERMS)
     # log-domain gamma_n = sqrt(beta/(2^n n!)); 2^n n! overflows int64 past n~20
     # (49! ~ 6e62), so use exp(0.5(log beta - n log2 - lgamma(n+1))).
-    log_gam = 0.5 * (math.log(beta_v) - n * math.log(2.0)
-                     - np.array([math.lgamma(int(k) + 1) for k in n]))
+    log_gam = 0.5 * (
+        math.log(beta_v)
+        - n * math.log(2.0)
+        - np.array([math.lgamma(int(k) + 1) for k in n])
+    )
     gam = np.exp(log_gam)
     phi_v = gam * env * H
     # phi' = gam*env*[ (alpha*beta) H'(u) - 2 delta2 x H(u) ]
@@ -210,8 +220,8 @@ def _kernel_blocks(xi, xj):
     """Closed-form K, d/dz K, d/dx K, d^2/dx dz K at (x=xi, z=xj)."""
     d = xi - xj
     k = np.exp(-(EPS_V**2) * d * d)
-    dzk = 2.0 * EPS_V**2 * d * k                      # d/dz K
-    dxk = -2.0 * EPS_V**2 * d * k                     # d/dx K
+    dzk = 2.0 * EPS_V**2 * d * k  # d/dz K
+    dxk = -2.0 * EPS_V**2 * d * k  # d/dx K
     dxdzk = (2.0 * EPS_V**2 - 4.0 * EPS_V**4 * d * d) * k  # d^2/dx dz K
     return k, dzk, dxk, dxdzk
 
@@ -223,13 +233,14 @@ for i, xi in enumerate(nodes):
     pi, dpi = phis[i]
     for j, xj in enumerate(nodes):
         pj, dpj = phis[j]
-        ee = float(np.sum(lam_v * pi * pj))        # sum lam phi(xi) phi(xj)
-        eg = float(np.sum(lam_v * pi * dpj))       # sum lam phi(xi) phi'(xj)
-        ge = float(np.sum(lam_v * dpi * pj))       # sum lam phi'(xi) phi(xj)
-        gg = float(np.sum(lam_v * dpi * dpj))      # sum lam phi'(xi) phi'(xj)
+        ee = float(np.sum(lam_v * pi * pj))  # sum lam phi(xi) phi(xj)
+        eg = float(np.sum(lam_v * pi * dpj))  # sum lam phi(xi) phi'(xj)
+        ge = float(np.sum(lam_v * dpi * pj))  # sum lam phi'(xi) phi(xj)
+        gg = float(np.sum(lam_v * dpi * dpj))  # sum lam phi'(xi) phi'(xj)
         k, dzk, dxk, dxdzk = _kernel_blocks(xi, xj)
-        max_err = max(max_err, abs(ee - k), abs(eg - dzk),
-                      abs(ge - dxk), abs(gg - dxdzk))
+        max_err = max(
+            max_err, abs(ee - k), abs(eg - dzk), abs(ge - dxk), abs(gg - dxdzk)
+        )
 print(f"\n=== gradient-enhanced Gram reconstruction (N={NTERMS} terms) ===")
 print(f"  max|A_full A_full^T - K_full| over EE/Eg/gE/gg blocks = {max_err:.3e}")
 gram_ok = max_err < 1e-9
@@ -239,5 +250,8 @@ ok_all = ok_all and gram_ok
 print(f"\nALL_CHECKS_PASS={ok_all}")
 # eigenvalue decay (the source of the direct-basis ill-conditioning, and what
 # the HS-SVD removes by working in Psi instead of K = Phi Lambda Phi^T):
-print("eigenvalue ratio lambda_{n+1}/lambda_n =",
-      sp.simplify(lam(1) / lam(0)), "(geometric, eps^2/denom < 1 -> Lambda spans many decades)")
+print(
+    "eigenvalue ratio lambda_{n+1}/lambda_n =",
+    sp.simplify(lam(1) / lam(0)),
+    "(geometric, eps^2/denom < 1 -> Lambda spans many decades)",
+)

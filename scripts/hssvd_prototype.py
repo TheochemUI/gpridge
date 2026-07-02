@@ -24,7 +24,6 @@
 # tensor-product eigenfunctions with a graded multi-index truncation; the 1D
 # case proves the algorithm + the cond collapse, which is the gating result.
 
-import math
 
 import numpy as np
 
@@ -50,11 +49,13 @@ def gauss_eigs(x, n_max, eps, alpha):
     # phi_n(x) = sqrt(beta/(2^n n!)) exp(-delta2 x^2) H_n(alpha beta x)
     from numpy.polynomial.hermite import hermval
     from scipy.special import gammaln
+
     log_gamma = 0.5 * (np.log(beta) - n * np.log(2.0) - gammaln(n + 1.0))
     u = alpha * beta * np.asarray(x)
     Phi = np.empty((len(x), n_max))
     for k in range(n_max):
-        c = np.zeros(k + 1); c[k] = 1.0
+        c = np.zeros(k + 1)
+        c[k] = 1.0
         Phi[:, k] = np.exp(log_gamma[k] - delta2 * np.asarray(x) ** 2) * hermval(u, c)
     return Phi, lam, dict(beta=beta, delta2=delta2)
 
@@ -122,30 +123,38 @@ def hssvd_factor(Xtrain, eps, alpha, n_extra=20, sv_rtol=1e-13):
     """
     M = len(Xtrain)
     N = M + n_extra
-    Phi, lam, aux = gauss_eigs(Xtrain, N, eps, alpha)        # (M, N)
-    sqrt_lam = np.sqrt(lam)                                  # (N,)
-    A = Phi * sqrt_lam[None, :]                              # (M, N), K = A A^T
+    Phi, lam, aux = gauss_eigs(Xtrain, N, eps, alpha)  # (M, N)
+    sqrt_lam = np.sqrt(lam)  # (N,)
+    A = Phi * sqrt_lam[None, :]  # (M, N), K = A A^T
     # Thin SVD of the eigenvalue-scaled eigenfunction matrix.
-    U, S, Vt = np.linalg.svd(A, full_matrices=False)        # U (M,M), S (M,), Vt (M,N)
-    V = Vt.T                                                 # (N, M)
+    U, S, Vt = np.linalg.svd(A, full_matrices=False)  # U (M,M), S (M,), Vt (M,N)
+    V = Vt.T  # (N, M)
     # Drop the negligible Mercer tail (singular values at machine-noise level).
     keep = S > sv_rtol * S[0]
-    Vr = V[:, keep]                                          # (N, r)
-    Sr = S[keep]                                             # (r,)
+    Vr = V[:, keep]  # (N, r)
+    Sr = S[keep]  # (r,)
     # Re-scaling matrix that turns eigenfunctions into the stable basis:
     #   Psi(x) = A(x) (Vr / Sr)  =  (Phi(x) diag(sqrt_lam)) (Vr diag(1/Sr)).
-    W = Vr / Sr[None, :]                                     # (N, r) = V S^{-1}
-    Psi_X = A @ W                                            # (M, r), == U[:, keep]
-    return dict(Psi_X=Psi_X, W=W, sqrt_lam=sqrt_lam, rank=int(keep.sum()),
-                M=M, N=N, eps=eps, alpha=alpha)
+    W = Vr / Sr[None, :]  # (N, r) = V S^{-1}
+    Psi_X = A @ W  # (M, r), == U[:, keep]
+    return dict(
+        Psi_X=Psi_X,
+        W=W,
+        sqrt_lam=sqrt_lam,
+        rank=int(keep.sum()),
+        M=M,
+        N=N,
+        eps=eps,
+        alpha=alpha,
+    )
 
 
 def hssvd_eval_basis(fac, Xtest):
     """Evaluate the stable basis Psi at new points: Psi(Xtest) = A(Xtest) V S^{-1},
     A(Xtest) = Phi(Xtest) diag(sqrt(lambda))."""
     Phi, _, _ = gauss_eigs(Xtest, fac["N"], fac["eps"], fac["alpha"])
-    A_test = Phi * fac["sqrt_lam"][None, :]                  # (m, N)
-    return A_test @ fac["W"]                                 # (m, r)
+    A_test = Phi * fac["sqrt_lam"][None, :]  # (m, N)
+    return A_test @ fac["W"]  # (m, r)
 
 
 def main():
@@ -177,9 +186,13 @@ def main():
     rmse_train = np.sqrt(np.mean((hssvd_eval_basis(fac, Xtrain) @ b - ytrain) ** 2))
 
     print(f"cond(K_direct)   = {cK:.3e}")
-    print(f"cond(Psi_X)      = {cPsi:.3e}   (HS-SVD stable basis, rank {fac['rank']}/{M})")
+    print(
+        f"cond(Psi_X)      = {cPsi:.3e}   (HS-SVD stable basis, rank {fac['rank']}/{M})"
+    )
     print(f"cond improvement = {cK / cPsi:.3e}x")
-    print(f"max|s_direct - s_hssvd| on test grid = {max_pred_diff:.3e}  (same interpolant)")
+    print(
+        f"max|s_direct - s_hssvd| on test grid = {max_pred_diff:.3e}  (same interpolant)"
+    )
     print(f"HS-SVD train RMSE = {rmse_train:.3e}  (interpolation)")
     ok = (cPsi < cK / 1e3) and (max_pred_diff < 1e-6) and (rmse_train < 1e-8)
     print(f"\nHSSVD_PROTOTYPE_PASS={ok}")

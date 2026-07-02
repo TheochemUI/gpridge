@@ -11,9 +11,7 @@ import sympy as sp
 
 
 def main() -> None:
-    eps, n, s0, sigma2, z = sp.symbols(
-        "eps n S0 sigma2 z", positive=True, finite=True
-    )
+    eps, n, s0, sigma2, z = sp.symbols("eps n S0 sigma2 z", positive=True, finite=True)
     gamma_n = n * eps / (1 - n * eps)
     lambda_floor = gamma_n * s0**2
     singular_floor = sp.sqrt(lambda_floor)

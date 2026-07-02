@@ -14,7 +14,8 @@
  * Regeneration (single command, from the build tree / repo root with workdir
  * set to the source root as meson registers it):
  *
- *   GPR_REGEN_GOLDEN=1 meson test -C <builddir> test_outer_iter_composition_trace
+ *   GPR_REGEN_GOLDEN=1 meson test -C <builddir>
+ * test_outer_iter_composition_trace
  *
  * or, running the binary directly from the repo root:
  *
@@ -51,8 +52,7 @@ std::string goldenPath(const char* name)
 // Muller-Brown oracle (same as GPNEBTest).
 auto mbOracle()
 {
-    return [](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    return [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         std::vector<double> xy = {x(0), x(1)};
         auto [e, g] = gpr::potentials::muller_brown_energy_gradient(xy);
         return {e, Eigen::Map<Eigen::VectorXd>(g.data(), 2)};
@@ -61,8 +61,7 @@ auto mbOracle()
 
 auto harmonicOracle()
 {
-    return [](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    return [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         return {0.5 * x.squaredNorm(), x};
     };
 }
@@ -266,8 +265,7 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     // Short linear chain in 6-D (2 atoms x 3).
     constexpr int n_images = 5;
     gpr::EigenMatrix initial_path(n_images, 6);
-    const Eigen::RowVectorXd reactant =
-        makeTwoAtomGPConfig().positions.row(0);
+    const Eigen::RowVectorXd reactant = makeTwoAtomGPConfig().positions.row(0);
     Eigen::RowVectorXd product = reactant;
     product(2) += 0.2;
     product(5) -= 0.2;
@@ -288,8 +286,7 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     cfg.verbose = false;
     cfg.seed = 42;
     cfg.gp_setup = session.gp_setup;
-    cfg.hyperparameter_mode =
-        gpr::HyperparameterOptimizationMode::MAP_LBFGS;
+    cfg.hyperparameter_mode = gpr::HyperparameterOptimizationMode::MAP_LBFGS;
     cfg.hyperparameter_objective = gpr::HyperparameterObjectiveMode::LOO;
     cfg.uncertainty_mode = gpr::UncertaintyMode::MAP;
     cfg.use_hssvd_solver = true;
@@ -307,12 +304,12 @@ TEST(OuterIterCompositionTraceGolden, HarmonicGpOie)
     const Eigen::VectorXd final_state =
         initial_path.row(initial_path.rows() - 1).transpose();
     auto result = gpr::neb::gpNEB(harmonicOracle(), initial, final_state,
-                                 /*n_images=*/n_images - 2, cfg, &session);
+                                  /*n_images=*/n_images - 2, cfg, &session);
 
     ASSERT_EQ(result.outer_iterations, 3);
     ASSERT_EQ(result.composition_trace.size(), 3u);
     // Theta must be present on the GP-OIE composition path.
-    for (const auto& rec : result.composition_trace) {
+    for (const auto& rec: result.composition_trace) {
         EXPECT_GE(rec.theta.size(), 2u)
             << "GP-OIE composition record must capture theta";
         EXPECT_GE(rec.outer_idx, 0);
@@ -327,8 +324,8 @@ TEST(OuterIterCompositionTraceGolden, ConfigFlagDrivesResultField)
     Eigen::VectorXd a(2), b(2);
     a << -1.0, 0.0;
     b << 1.0, 0.0;
-    auto oracle = [](const Eigen::VectorXd& x)
-        -> std::pair<double, Eigen::VectorXd> {
+    auto oracle =
+        [](const Eigen::VectorXd& x) -> std::pair<double, Eigen::VectorXd> {
         return {0.5 * x.squaredNorm(), x};
     };
 

@@ -8,7 +8,8 @@
 // composed with the standard Laplace approximation (Carlin & Louis 2008
 // Section 6) as the importance proposal:
 //
-//   q(theta) = N(theta_MAP, H^{-1}),  H = - d^2 log p(theta | y) / dtheta^2 |_{theta_MAP}
+//   q(theta) = N(theta_MAP, H^{-1}),  H = - d^2 log p(theta | y) / dtheta^2
+//   |_{theta_MAP}
 //
 // Drop-in replacement for the doubling slice sampler in SliceSampler.h
 // that targets the same posterior. Trades the slice's M acccepted
@@ -145,10 +146,8 @@ public:
     /// proposal Cholesky succeeded). Returns false if the proposal
     /// covariance cannot be Cholesky-factored even after jittering the
     /// Hessian by `options.hessian_jitter_max`.
-    bool fit(const Eigen::VectorXd& theta_map,
-             const Eigen::MatrixXd& hessian,
-             const LogTarget& log_target,
-             const AlphaCacheFn& alpha_fn,
+    bool fit(const Eigen::VectorXd& theta_map, const Eigen::MatrixXd& hessian,
+             const LogTarget& log_target, const AlphaCacheFn& alpha_fn,
              PsisLaplaceState& out);
 
 private:

@@ -56,10 +56,8 @@ def main() -> None:
     )
     dgu_arg = sp.Matrix(
         [
-            dbu1
-            + sqrt2 * (dr1 * nu11 + dr2 * nu21 + r1 * dnu11 + r2 * dnu21),
-            dbu2
-            + sqrt2 * (dr1 * nu12 + dr2 * nu22 + r1 * dnu12 + r2 * dnu22),
+            dbu1 + sqrt2 * (dr1 * nu11 + dr2 * nu21 + r1 * dnu11 + r2 * dnu21),
+            dbu2 + sqrt2 * (dr1 * nu12 + dr2 * nu22 + r1 * dnu12 + r2 * dnu22),
         ]
     )
     dgu_expected = dscale * gu0_arg + scale0 * dgu_arg

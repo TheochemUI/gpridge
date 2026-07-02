@@ -824,8 +824,8 @@ TEST_F(SCGTest, mapLbfgsReusesAcceptedEnergyProbeForGradient)
     map_lbfgs.setAlgorithmSettings(settings);
     map_lbfgs.optimize(
         x, x_ind, y, w,
-        &LineSearchGradientAfterEnergyHolder::evaluateEnergyAndGradient,
-        holder, /*current barrier strength*/ 0.0);
+        &LineSearchGradientAfterEnergyHolder::evaluateEnergyAndGradient, holder,
+        /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_only_calls, 3);
@@ -880,10 +880,10 @@ TEST_F(SCGTest, mapLbfgsAcceptsStationaryWarmStartWithoutLineSearch)
 
     funcmin::MapLBFGS map_lbfgs;
     map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &StationaryInitialMapHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &StationaryInitialMapHolder::evaluateEnergyAndGradient,
+                       holder,
+                       /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_gradient_calls, 1);
@@ -924,8 +924,9 @@ TEST_F(SCGTest, mapLbfgsTreatsPositiveLogBarrierGapAsInterior)
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_gradient_calls, 1);
-    EXPECT_NEAR(w(0), std::nextafter(max_log_magnSigma2,
-                                     -std::numeric_limits<double>::infinity()),
+    EXPECT_NEAR(w(0),
+                std::nextafter(max_log_magnSigma2,
+                               -std::numeric_limits<double>::infinity()),
                 0.0);
 }
 
@@ -1003,10 +1004,10 @@ TEST_F(SCGTest, mapLbfgsLineSearchAcceptsNonmonotoneRecentReference)
 
     funcmin::MapLBFGS map_lbfgs;
     map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &NonmonotoneLineSearchHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &NonmonotoneLineSearchHolder::evaluateEnergyAndGradient,
+                       holder,
+                       /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_only_calls, 0);
@@ -1031,10 +1032,10 @@ TEST_F(SCGTest, mapLbfgsLineSearchFallsBackToEnergyGradientWithoutEnergyOnly)
 
     funcmin::MapLBFGS map_lbfgs;
     map_lbfgs.setAlgorithmSettings(settings);
-    map_lbfgs.optimize(
-        x, x_ind, y, w,
-        &LineSearchNoEnergyOnlyHolder::evaluateEnergyAndGradient, holder,
-        /*current barrier strength*/ 0.0);
+    map_lbfgs.optimize(x, x_ind, y, w,
+                       &LineSearchNoEnergyOnlyHolder::evaluateEnergyAndGradient,
+                       holder,
+                       /*current barrier strength*/ 0.0);
 
     EXPECT_FALSE(map_lbfgs.failedOptim);
     EXPECT_EQ(holder.energy_gradient_calls, 2);
@@ -1067,8 +1068,7 @@ TEST_F(SCGTest, mapLbfgsCachesBbInverseHessianApproximation)
     ASSERT_TRUE(map_lbfgs.hasInverseHessianApproximation());
     ASSERT_EQ(map_lbfgs.inverseHessianApproximation().rows(), 1);
     ASSERT_EQ(map_lbfgs.inverseHessianApproximation().cols(), 1);
-    EXPECT_NEAR(map_lbfgs.inverseHessianApproximation()(0, 0), 0.25,
-                1.0e-12);
+    EXPECT_NEAR(map_lbfgs.inverseHessianApproximation()(0, 0), 0.25, 1.0e-12);
 
     Eigen::VectorXd gradient(1);
     gradient << 4.0;
@@ -1308,9 +1308,7 @@ TEST_F(SCGTest, ObjectiveStationaritySliceHessianUsesPredictedMapShiftNorm)
     ASSERT_TRUE(gradient.allFinite());
 
     Eigen::MatrixXd U(theta.size(), theta.size());
-    U << 2.0, 0.7, -0.2,
-        0.0, 1.5, 0.4,
-        0.0, 0.0, 1.1;
+    U << 2.0, 0.7, -0.2, 0.0, 1.5, 0.4, 0.0, 0.0, 1.1;
     const Eigen::VectorXd decrement =
         U.transpose().triangularView<Eigen::Lower>().solve(gradient);
     const Eigen::VectorXd expected_shift =
@@ -1344,9 +1342,7 @@ TEST_F(SCGTest, ObjectiveStationarityUsesCachedInverseHessianApproximation)
     ASSERT_TRUE(gradient.allFinite());
 
     Eigen::MatrixXd H_inverse(theta.size(), theta.size());
-    H_inverse << 0.8, 0.1, -0.05,
-        0.1, 0.6, 0.02,
-        -0.05, 0.02, 0.4;
+    H_inverse << 0.8, 0.1, -0.05, 0.1, 0.6, 0.02, -0.05, 0.02, 0.4;
     const double expected_norm = (H_inverse * gradient).norm();
 
     data.model.setObjectiveStationarityInverseHessianForTesting(H_inverse);
@@ -1355,8 +1351,7 @@ TEST_F(SCGTest, ObjectiveStationarityUsesCachedInverseHessianApproximation)
     EXPECT_NEAR(map_norm, expected_norm, expected_norm * 1.0e-12);
 }
 
-TEST_F(SCGTest,
-       ObjectiveStationarityRefreshUsesNoNormConditionedObjectiveFrame)
+TEST_F(SCGTest, ObjectiveStationarityRefreshUsesNoNormConditionedObjectiveFrame)
 {
     ScgFixtureData data;
     setupScgFixture(data);
@@ -1369,9 +1364,9 @@ TEST_F(SCGTest,
         data.model.getConstantCovarianceFunction().getConstSigma2();
 
     Eigen::VectorXd conditioned_y = data.y;
-    const double target_scale = std::sqrt(
-        conditioned_y.squaredNorm() /
-        static_cast<double>(conditioned_y.size()));
+    const double target_scale =
+        std::sqrt(conditioned_y.squaredNorm() /
+                  static_cast<double>(conditioned_y.size()));
     ASSERT_TRUE(std::isfinite(target_scale));
     ASSERT_GT(target_scale, 0.0);
     conditioned_y /= target_scale;
@@ -1468,11 +1463,9 @@ TEST_F(SCGTest, ObjectiveStationarityAutoThresholdUsesOptimizerStepScale)
     ASSERT_GT(gradient.norm(), 0.0);
     ASSERT_GT(auto_threshold, 0.0);
 
-    const double inverse_scale =
-        (0.5 * auto_threshold) / gradient.norm();
+    const double inverse_scale = (0.5 * auto_threshold) / gradient.norm();
     data.model.setObjectiveStationarityInverseHessianForTesting(
-        inverse_scale *
-        Eigen::MatrixXd::Identity(theta.size(), theta.size()));
+        inverse_scale * Eigen::MatrixXd::Identity(theta.size(), theta.size()));
 
     double shift_norm = std::numeric_limits<double>::infinity();
     ASSERT_TRUE(data.model.refreshFullDataPosteriorIfObjectiveStationary(
@@ -1668,8 +1661,7 @@ TEST_F(SCGTest, optInLeaveOneOutObjectiveRoutesThroughOptimizer)
     EXPECT_EQ(data.model.getHyperparameterObjectiveMode(),
               gpr::HyperparameterObjectiveMode::LOO);
     EXPECT_GT(data.model.leaveOneOutObjectiveEvaluationsForTesting(), 0U);
-    EXPECT_NEAR(data.model.hssvdBasisConditionNumberForTesting(), 1.0,
-                1.0e-8);
+    EXPECT_NEAR(data.model.hssvdBasisConditionNumberForTesting(), 1.0, 1.0e-8);
     EXPECT_FALSE(data.model.failedOptim());
 }
 

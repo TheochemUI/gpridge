@@ -88,7 +88,7 @@ def part_a_hadamard_structure() -> None:
 
     magn = magn0 * sp.exp(a * s)
     eps = eps0 * sp.exp(b * s)
-    K = magn * sp.exp(-eps**2 * r2)  # kernel entry as a function of s and geometry r2
+    K = magn * sp.exp(-(eps**2) * r2)  # kernel entry as a function of s and geometry r2
 
     K0 = K.subs(s, 0)
     D = sp.diff(K, s)
@@ -109,7 +109,12 @@ def part_a_hadamard_structure() -> None:
     # by K-dependent quantities and that it is a function of r2 alone (+ dir).
     print("[A] M1 = (dK/ds)/K at s=0 :", M1_0)
     print("[A] M2 = (d2K/ds2)/K at s=0:", sp.expand(M2_0))
-    poly_ok = M1_0.free_symbols <= {a, b, eps0, r2} and M2_0.free_symbols <= {a, b, eps0, r2}
+    poly_ok = M1_0.free_symbols <= {a, b, eps0, r2} and M2_0.free_symbols <= {
+        a,
+        b,
+        eps0,
+        r2,
+    }
     assert poly_ok, "multiplier depends on more than geometry+direction"
 
     # Consistency: M2_0 = M1_0^2 + dM1/ds|_0  (since E = D^2/K + K dM1/ds).
@@ -121,8 +126,9 @@ def part_a_hadamard_structure() -> None:
 # ---------------------------------------------------------------------------
 # helpers: dense W-R curvature and the eigenbasis fold (numeric)
 # ---------------------------------------------------------------------------
-def dense_curvature(G: np.ndarray, D: np.ndarray, E: np.ndarray,
-                    y: np.ndarray) -> float:
+def dense_curvature(
+    G: np.ndarray, D: np.ndarray, E: np.ndarray, y: np.ndarray
+) -> float:
     """Reference dense Williams-Rasmussen 5.9 directional curvature."""
     A = np.linalg.inv(G)
     alpha = A @ y
@@ -130,25 +136,30 @@ def dense_curvature(G: np.ndarray, D: np.ndarray, E: np.ndarray,
     trace_adad = np.einsum("ij,ji->", AD, AD)
     trace_ae = np.einsum("ij,ji->", A, E)
     v = D @ alpha
-    quad = v @ (A @ v)           # alpha^T D A D alpha
+    quad = v @ (A @ v)  # alpha^T D A D alpha
     alpha_e_alpha = alpha @ (E @ alpha)
     return 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha)
 
 
-def fold_curvature(G: np.ndarray, D: np.ndarray, E: np.ndarray,
-                   y: np.ndarray, rank: int | None = None,
-                   noise: float | None = None) -> float:
+def fold_curvature(
+    G: np.ndarray,
+    D: np.ndarray,
+    E: np.ndarray,
+    y: np.ndarray,
+    rank: int | None = None,
+    noise: float | None = None,
+) -> float:
     """Eigenbasis fold; rank=None uses the full spectrum (bit-identical)."""
-    lam, Phi = np.linalg.eigh(G)            # ascending
+    lam, Phi = np.linalg.eigh(G)  # ascending
     order = np.argsort(lam)[::-1]
     lam, Phi = lam[order], Phi[:, order]
     N = G.shape[0]
     r = N if rank is None else rank
     lam_r, Phi_r = lam[:r], Phi[:, :r]
 
-    Dt = Phi_r.T @ D @ Phi_r                # r x r
+    Dt = Phi_r.T @ D @ Phi_r  # r x r
     Et = Phi_r.T @ E @ Phi_r
-    at = (Phi_r.T @ y) / lam_r              # Phi^T alpha = Lambda^-1 Phi^T y
+    at = (Phi_r.T @ y) / lam_r  # Phi^T alpha = Lambda^-1 Phi^T y
 
     inv = 1.0 / lam_r
     trace_adad = np.einsum("ij,ji,i,j->", Dt, Dt, inv, inv)
@@ -218,7 +229,7 @@ def part_c_full_spectrum_required() -> None:
     print("[C] rank-r fold relative error (truncation is fatal until r=N):")
     for r in (8, 20, 32, 39, 40):
         c_raw = fold_curvature(G, D, E, y, rank=r, noise=None)
-        print(f"      r={r:2d}  rel={abs(c_raw-c_dense)/max(1,abs(c_dense)):.2e}")
+        print(f"      r={r:2d}  rel={abs(c_raw - c_dense) / max(1, abs(c_dense)):.2e}")
     c_full = fold_curvature(G, D, E, y, rank=N, noise=None)
     assert abs(c_full - c_dense) / max(1.0, abs(c_dense)) < 1e-10
     print("[C] OK  only the FULL-spectrum fold is bit-identical; low rank is dead.")
@@ -239,9 +250,9 @@ def part_c2_factorization_reuse() -> None:
     noise = 0.05
     G = K + noise * np.eye(N)
     y = RNG.standard_normal(N)
-    lam, Phi = np.linalg.eigh(G)            # ONE factorization, shared below
+    lam, Phi = np.linalg.eigh(G)  # ONE factorization, shared below
     worst = 0.0
-    for _ in range(8):                      # 8 polarized directions
+    for _ in range(8):  # 8 polarized directions
         d = RNG.standard_normal(N)
         dist2 = (d[:, None] - d[None, :]) ** 2
         M1 = RNG.standard_normal() - RNG.standard_normal() * dist2
@@ -256,12 +267,18 @@ def part_c2_factorization_reuse() -> None:
         trace_adad = np.einsum("ij,ji,i,j->", Dt, Dt, inv, inv)
         trace_ae = np.sum(np.diag(Et) * inv)
         p = Dt @ at
-        c_fold = 0.5 * (-trace_adad + np.sum(np.diag(Et) * inv)
-                        + 2.0 * np.sum(p * p * inv) - at @ (Et @ at))
+        c_fold = 0.5 * (
+            -trace_adad
+            + np.sum(np.diag(Et) * inv)
+            + 2.0 * np.sum(p * p * inv)
+            - at @ (Et @ at)
+        )
         worst = max(worst, abs(c_dense - c_fold) / max(1.0, abs(c_dense)))
     assert worst < 1e-11, f"shared-factor batch mismatch {worst:.2e}"
-    print(f"[C2] OK  one shared eigendecomposition reproduces all directions, "
-          f"worst rel = {worst:.2e}  (n_hp^2 x O(N^3) -> 1 x O(N^3) + folds).")
+    print(
+        f"[C2] OK  one shared eigendecomposition reproduces all directions, "
+        f"worst rel = {worst:.2e}  (n_hp^2 x O(N^3) -> 1 x O(N^3) + folds)."
+    )
 
 
 def part_d_multiplier_is_finite_rank() -> None:
@@ -278,22 +295,26 @@ def part_d_multiplier_is_finite_rank() -> None:
     so the dense N x N D is never formed.  We verify the exact rank here.
     """
     for N, d_feat in ((30, 4), (60, 7), (90, 10)):
-        Qd = RNG.standard_normal((N, d_feat))           # standardized descriptors
+        Qd = RNG.standard_normal((N, d_feat))  # standardized descriptors
         s = np.einsum("ik,ik->i", Qd, Qd)
         a, b, eps2 = 0.7, 0.3, 1.1
         dist2 = s[:, None] - 2.0 * (Qd @ Qd.T) + s[None, :]
         M1 = a - 2.0 * b * eps2 * dist2
         # separable reconstruction
         ones = np.ones(N)
-        M1_sep = (a * np.outer(ones, ones)
-                  - 2.0 * b * eps2 * (np.outer(s, ones) + np.outer(ones, s)
-                                      - 2.0 * (Qd @ Qd.T)))
+        M1_sep = a * np.outer(ones, ones) - 2.0 * b * eps2 * (
+            np.outer(s, ones) + np.outer(ones, s) - 2.0 * (Qd @ Qd.T)
+        )
         assert np.max(np.abs(M1 - M1_sep)) < 1e-12
         rank = np.linalg.matrix_rank(M1, tol=1e-9)
-        print(f"      N={N:2d} d_feat={d_feat:2d}  rank(M1) = {rank} (<= d_feat+2 = {d_feat+2})")
+        print(
+            f"      N={N:2d} d_feat={d_feat:2d}  rank(M1) = {rank} (<= d_feat+2 = {d_feat + 2})"
+        )
         assert rank <= d_feat + 2
-    print("[D] OK  multiplier is EXACTLY rank <= d_feat+2 (descriptor quadratic); "
-          "the fold is exact, not a Chebyshev approximation -> O((d_feat) N r^2).")
+    print(
+        "[D] OK  multiplier is EXACTLY rank <= d_feat+2 (descriptor quadratic); "
+        "the fold is exact, not a Chebyshev approximation -> O((d_feat) N r^2)."
+    )
 
 
 def main() -> int:

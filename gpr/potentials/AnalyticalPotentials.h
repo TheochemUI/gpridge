@@ -28,9 +28,8 @@ namespace potentials {
  * @param sigma LJ zero-crossing distance
  * @return (energy, gradient) pair
  */
-inline std::pair<double, std::vector<double>>
-lj_energy_gradient(const std::vector<double>& x, double epsilon = 1.0,
-                   double sigma = 1.0)
+inline std::pair<double, std::vector<double>> lj_energy_gradient(
+    const std::vector<double>& x, double epsilon = 1.0, double sigma = 1.0)
 {
     int n = static_cast<int>(x.size()) / 3;
     double e = 0.0;
@@ -72,8 +71,8 @@ lj_energy_gradient(const std::vector<double>& x, double epsilon = 1.0,
  * @param xy 2-element vector [x, y]
  * @return (energy, gradient) pair
  */
-inline std::pair<double, std::vector<double>>
-muller_brown_energy_gradient(const std::vector<double>& xy)
+inline std::pair<double, std::vector<double>> muller_brown_energy_gradient(
+    const std::vector<double>& xy)
 {
     constexpr double A[] = {-200.0, -100.0, -170.0, 15.0};
     constexpr double AA[] = {-1.0, -1.0, -6.5, 0.7};
@@ -120,14 +119,15 @@ constexpr double MULLER_BROWN_SADDLES[2][2] = {
  * @param r 2-element vector [r_AB, r_BC]
  * @return (energy, gradient) pair
  */
-inline std::pair<double, std::vector<double>>
-leps_energy_gradient(const std::vector<double>& r)
+inline std::pair<double, std::vector<double>> leps_energy_gradient(
+    const std::vector<double>& r)
 {
     constexpr double alpha = 1.942, r_e = 0.742;
     constexpr double D_ab = 4.746, D_bc = 4.746, D_ac = 3.445;
     constexpr double S_ab = 0.05, S_bc = 0.30, S_ac = 0.05;
 
-    auto qj = [&](double rr, double d) -> std::tuple<double, double, double, double> {
+    auto qj = [&](double rr,
+                  double d) -> std::tuple<double, double, double, double> {
         double v = alpha * (rr - r_e);
         double ev = std::exp(-v);
         double e2v = std::exp(-2.0 * v);
@@ -155,8 +155,8 @@ leps_energy_gradient(const std::vector<double>& r)
     double j_bc_s = j_bc * op_bc;
     double j_ac_s = j_ac * op_ac;
 
-    double js = j_ab_s * j_ab_s + j_bc_s * j_bc_s + j_ac_s * j_ac_s
-                - j_ab_s * j_bc_s - j_bc_s * j_ac_s - j_ab_s * j_ac_s;
+    double js = j_ab_s * j_ab_s + j_bc_s * j_bc_s + j_ac_s * j_ac_s -
+                j_ab_s * j_bc_s - j_bc_s * j_ac_s - j_ab_s * j_ac_s;
     double sqrt_j = std::sqrt(std::max(js, 1e-30));
 
     double e = qs - sqrt_j;

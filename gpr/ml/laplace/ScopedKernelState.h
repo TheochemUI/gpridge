@@ -23,7 +23,8 @@ class ScopedKernelState {
 public:
     /// @param kernel  SexpAt covariance function whose magn + ls to snapshot
     /// @param sigma2  reference to the noise variance member in the GPR
-    /// @param likelihood optional Gaussian likelihood whose noise is theta-owned
+    /// @param likelihood optional Gaussian likelihood whose noise is
+    /// theta-owned
     ScopedKernelState(SexpatCF& kernel, double& sigma2,
                       LikGaussian* likelihood = nullptr) noexcept
         : kernel_(kernel),
@@ -32,12 +33,15 @@ public:
           saved_magn_(kernel.getMagnSigma2()),
           saved_ls_(kernel.getLengthScaleRef()),
           saved_sigma2_(sigma2),
-          saved_likelihood_sigma2_(likelihood != nullptr
-                                        ? likelihood->getSigma2()
-                                        : 0.0)
-    {}
+          saved_likelihood_sigma2_(
+              likelihood != nullptr ? likelihood->getSigma2() : 0.0)
+    {
+    }
 
-    ~ScopedKernelState() noexcept { restore(); }
+    ~ScopedKernelState() noexcept
+    {
+        restore();
+    }
 
     /// Restore the snapshot mid-scope. Called automatically by the
     /// dtor; exposed publicly so callers that need the snapshot's

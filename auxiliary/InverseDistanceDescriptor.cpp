@@ -7,24 +7,24 @@
 namespace gpr {
 
 int InverseDistanceDescriptor::featureDimension(
-    const AtomsConfiguration& conf_info) {
+    const AtomsConfiguration& conf_info)
+{
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro =
-        static_cast<Eigen::Index>(
-            conf_info.atoms_froz_active.positions.size()) /
-        3;
+    Eigen::Index N_fro = static_cast<Eigen::Index>(
+                             conf_info.atoms_froz_active.positions.size()) /
+                         3;
     return static_cast<int>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro);
 }
 
 std::vector<int> InverseDistanceDescriptor::featurePairtypes(
-    const AtomsConfiguration& conf_info) {
+    const AtomsConfiguration& conf_info)
+{
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro =
-        static_cast<Eigen::Index>(
-            conf_info.atoms_froz_active.positions.size()) /
-        3;
+    Eigen::Index N_fro = static_cast<Eigen::Index>(
+                             conf_info.atoms_froz_active.positions.size()) /
+                         3;
     int d_feat = static_cast<int>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro);
 
     std::vector<int> pt(d_feat);
@@ -33,33 +33,31 @@ std::vector<int> InverseDistanceDescriptor::featurePairtypes(
     // Moving-moving pairs: j=0..N_mov-2, i=j+1..N_mov-1
     for (Eigen::Index j = 0; j < N_mov - 1; ++j) {
         for (Eigen::Index i = j + 1; i < N_mov; ++i) {
-            pt[f++] = conf_info.pairtype(
-                conf_info.atoms_mov.type(0, i),
-                conf_info.atoms_mov.type(0, j));
+            pt[f++] = conf_info.pairtype(conf_info.atoms_mov.type(0, i),
+                                         conf_info.atoms_mov.type(0, j));
         }
     }
 
     // Moving-frozen pairs: j=0..N_mov-1, i=0..N_fro-1
     for (Eigen::Index j = 0; j < N_mov; ++j) {
         for (Eigen::Index i = 0; i < N_fro; ++i) {
-            pt[f++] = conf_info.pairtype(
-                conf_info.atoms_froz_active.type(0, i),
-                conf_info.atoms_mov.type(0, j));
+            pt[f++] = conf_info.pairtype(conf_info.atoms_froz_active.type(0, i),
+                                         conf_info.atoms_mov.type(0, j));
         }
     }
 
     return pt;
 }
 
-void InverseDistanceDescriptor::compute(
-    const Coord& x, const AtomsConfiguration& conf_info,
-    Eigen::VectorXd& phi) {
+void InverseDistanceDescriptor::compute(const Coord& x,
+                                        const AtomsConfiguration& conf_info,
+                                        Eigen::VectorXd& phi)
+{
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro =
-        static_cast<Eigen::Index>(
-            conf_info.atoms_froz_active.positions.size()) /
-        3;
+    Eigen::Index N_fro = static_cast<Eigen::Index>(
+                             conf_info.atoms_froz_active.positions.size()) /
+                         3;
     int d_feat = static_cast<int>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro);
     phi.resize(d_feat);
 
@@ -79,9 +77,9 @@ void InverseDistanceDescriptor::compute(
     for (Eigen::Index j = 0; j < N_mov; ++j) {
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = 0; i < N_fro; ++i) {
-            Eigen::Vector3d fi = coord::at(
-                conf_info.atoms_froz_active.positions, 0,
-                static_cast<Index_t>(i));
+            Eigen::Vector3d fi =
+                coord::at(conf_info.atoms_froz_active.positions, 0,
+                          static_cast<Index_t>(i));
             double r = (xj - fi).norm();
             phi(f++) = 1.0 / r;
         }
@@ -89,14 +87,14 @@ void InverseDistanceDescriptor::compute(
 }
 
 void InverseDistanceDescriptor::computeWithJacobian(
-    const Coord& x, const AtomsConfiguration& conf_info,
-    Eigen::VectorXd& phi, EigenMatrix& J_phi) {
+    const Coord& x, const AtomsConfiguration& conf_info, Eigen::VectorXd& phi,
+    EigenMatrix& J_phi)
+{
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro =
-        static_cast<Eigen::Index>(
-            conf_info.atoms_froz_active.positions.size()) /
-        3;
+    Eigen::Index N_fro = static_cast<Eigen::Index>(
+                             conf_info.atoms_froz_active.positions.size()) /
+                         3;
     Eigen::Index D = 3 * N_mov;
     int d_feat = static_cast<int>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro);
 
@@ -134,9 +132,9 @@ void InverseDistanceDescriptor::computeWithJacobian(
     for (Eigen::Index j = 0; j < N_mov; ++j) {
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         for (Eigen::Index i = 0; i < N_fro; ++i) {
-            Eigen::Vector3d fi = coord::at(
-                conf_info.atoms_froz_active.positions, 0,
-                static_cast<Index_t>(i));
+            Eigen::Vector3d fi =
+                coord::at(conf_info.atoms_froz_active.positions, 0,
+                          static_cast<Index_t>(i));
             Eigen::Vector3d delta = xj - fi;
             double r = delta.norm();
             double inv_r = 1.0 / r;
@@ -154,13 +152,13 @@ void InverseDistanceDescriptor::computeWithJacobian(
 void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     const Coord& x, const AtomsConfiguration& conf_info,
     const Eigen::VectorXd& direction, Eigen::VectorXd& phi, EigenMatrix& J_phi,
-    EigenMatrix& H_phi_direction) {
+    EigenMatrix& H_phi_direction)
+{
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro =
-        static_cast<Eigen::Index>(
-            conf_info.atoms_froz_active.positions.size()) /
-        3;
+    Eigen::Index N_fro = static_cast<Eigen::Index>(
+                             conf_info.atoms_froz_active.positions.size()) /
+                         3;
     Eigen::Index D = 3 * N_mov;
     int d_feat = static_cast<int>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro);
 
@@ -171,8 +169,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
     H_phi_direction.setZero();
 
     auto direction_at = [&](Eigen::Index atom) {
-        return Eigen::Vector3d(direction(3 * atom + 0),
-                               direction(3 * atom + 1),
+        return Eigen::Vector3d(direction(3 * atom + 0), direction(3 * atom + 1),
                                direction(3 * atom + 2));
     };
 
@@ -194,8 +191,7 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
 
             const Eigen::Vector3d grad = delta * inv_r3;
             const Eigen::Vector3d dgrad =
-                delta_v * inv_r3 -
-                3.0 * delta * delta.dot(delta_v) * inv_r5;
+                delta_v * inv_r3 - 3.0 * delta * delta.dot(delta_v) * inv_r5;
             for (int d = 0; d < 3; ++d) {
                 J_phi(f, 3 * j + d) = -grad(d);
                 J_phi(f, 3 * i + d) = grad(d);
@@ -210,9 +206,9 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = 0; i < N_fro; ++i) {
-            Eigen::Vector3d fi = coord::at(
-                conf_info.atoms_froz_active.positions, 0,
-                static_cast<Index_t>(i));
+            Eigen::Vector3d fi =
+                coord::at(conf_info.atoms_froz_active.positions, 0,
+                          static_cast<Index_t>(i));
             Eigen::Vector3d delta = xj - fi;
             double r = delta.norm();
             double inv_r = 1.0 / r;
@@ -234,13 +230,13 @@ void InverseDistanceDescriptor::computeWithJacobianAndDirectionalHessian(
 
 void InverseDistanceDescriptor::computeDirectionalHessian(
     const Coord& x, const AtomsConfiguration& conf_info,
-    const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction) {
+    const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction)
+{
     Eigen::Index N_mov =
         static_cast<Eigen::Index>(conf_info.atoms_mov.positions.size()) / 3;
-    Eigen::Index N_fro =
-        static_cast<Eigen::Index>(
-            conf_info.atoms_froz_active.positions.size()) /
-        3;
+    Eigen::Index N_fro = static_cast<Eigen::Index>(
+                             conf_info.atoms_froz_active.positions.size()) /
+                         3;
     Eigen::Index D = 3 * N_mov;
     int d_feat = static_cast<int>(N_mov * (N_mov - 1) / 2 + N_mov * N_fro);
 
@@ -248,8 +244,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
     H_phi_direction.setZero();
 
     auto direction_at = [&](Eigen::Index atom) {
-        return Eigen::Vector3d(direction(3 * atom + 0),
-                               direction(3 * atom + 1),
+        return Eigen::Vector3d(direction(3 * atom + 0), direction(3 * atom + 1),
                                direction(3 * atom + 2));
     };
 
@@ -269,8 +264,7 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
             double inv_r5 = inv_r3 * inv_r * inv_r;
 
             const Eigen::Vector3d dgrad =
-                delta_v * inv_r3 -
-                3.0 * delta * delta.dot(delta_v) * inv_r5;
+                delta_v * inv_r3 - 3.0 * delta * delta.dot(delta_v) * inv_r5;
             for (int d = 0; d < 3; ++d) {
                 H_phi_direction(f, 3 * j + d) = -dgrad(d);
                 H_phi_direction(f, 3 * i + d) = dgrad(d);
@@ -283,9 +277,9 @@ void InverseDistanceDescriptor::computeDirectionalHessian(
         Eigen::Vector3d xj = coord::at(x, 0, static_cast<Index_t>(j));
         Eigen::Vector3d vj = direction_at(j);
         for (Eigen::Index i = 0; i < N_fro; ++i) {
-            Eigen::Vector3d fi = coord::at(
-                conf_info.atoms_froz_active.positions, 0,
-                static_cast<Index_t>(i));
+            Eigen::Vector3d fi =
+                coord::at(conf_info.atoms_froz_active.positions, 0,
+                          static_cast<Index_t>(i));
             Eigen::Vector3d delta = xj - fi;
             double r = delta.norm();
             double inv_r = 1.0 / r;

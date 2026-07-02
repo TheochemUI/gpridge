@@ -11,7 +11,7 @@ produce correct results regardless of thread scheduling.
 
 import numpy as np
 import sympy as sp
-from sympy import Matrix, exp, log, pi, sqrt, symbols
+from sympy import Matrix, exp, log, pi
 
 
 def rbf_kernel_sympy(x1: np.ndarray, x2: np.ndarray, ls: float) -> np.ndarray:
@@ -43,9 +43,7 @@ def rbf_kernel_sympy(x1: np.ndarray, x2: np.ndarray, ls: float) -> np.ndarray:
     return K
 
 
-def gp_marginal_likelihood_sympy(
-    K: np.ndarray, y: np.ndarray, noise: float
-) -> float:
+def gp_marginal_likelihood_sympy(K: np.ndarray, y: np.ndarray, noise: float) -> float:
     """Compute GP marginal log-likelihood symbolically.
 
     log p(y|X,theta) = -0.5 * (y^T K^{-1} y + log|K| + n*log(2*pi))

@@ -9,13 +9,13 @@ fixture so the run finishes in seconds even on a single rank.
 Skipped when the gprn binary or .con fixtures are missing (e.g. on a
 build that omitted -Dwith_tests=true or pre Stream A merge).
 """
+
 from __future__ import annotations
 
 import os
 import re
 import shutil
 import subprocess
-import textwrap
 from pathlib import Path
 
 import pytest
@@ -123,12 +123,9 @@ def _cuh2_frame(h_shift_z: float) -> str:
         "Coordinates of Component 1",
     ]
     for atom_id, xyz in enumerate(coords[:CUH2_CU_ATOMS]):
-        lines.append(
-            f"{xyz[0]:.15f} {xyz[1]:.15f} {xyz[2]:.15f} 1 {atom_id}"
-        )
+        lines.append(f"{xyz[0]:.15f} {xyz[1]:.15f} {xyz[2]:.15f} 1 {atom_id}")
     lines.extend(["H", "Coordinates of Component 2"])
-    for atom_id, xyz in enumerate(coords[CUH2_CU_ATOMS:],
-                                  start=CUH2_CU_ATOMS):
+    for atom_id, xyz in enumerate(coords[CUH2_CU_ATOMS:], start=CUH2_CU_ATOMS):
         lines.append(
             f"{xyz[0]:.15f} {xyz[1]:.15f} {xyz[2] + h_shift_z:.15f} 0 {atom_id}"
         )
@@ -154,17 +151,30 @@ def _run_gprn(
     out_h5 = tmp_path / "gpr_neb_out.h5"
     cmd = [
         str(GPRN),
-        "--reactant", str(reactant),
-        "--product", str(product),
-        "--nimages", "5",
-        "--potential", "lj",
-        "--max-iterations", max_iterations,
-        "--converged-force", "1.0",
-        "--output", str(out_h5),
+        "--reactant",
+        str(reactant),
+        "--product",
+        str(product),
+        "--nimages",
+        "5",
+        "--potential",
+        "lj",
+        "--max-iterations",
+        max_iterations,
+        "--converged-force",
+        "1.0",
+        "--output",
+        str(out_h5),
         *extra_args,
     ]
-    proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True,
-                          timeout=timeout, env=_gprn_env())
+    proc = subprocess.run(
+        cmd,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        env=_gprn_env(),
+    )
     return proc, out_h5
 
 
@@ -210,9 +220,12 @@ def test_gprn_lj_chain_standard_linear_no_climb(tmp_path: Path) -> None:
     proc, out_h5 = _run_gprn(
         tmp_path,
         [
-            "--nebmode", "standard",
-            "--idpp", "false",
-            "--climbing-image", "false",
+            "--nebmode",
+            "standard",
+            "--idpp",
+            "false",
+            "--climbing-image",
+            "false",
         ],
     )
     _assert_clean_exit(proc, out_h5)
@@ -227,21 +240,34 @@ def test_gprn_cuh2_standard_geodesic_sidpp_with_fixed_surface(
     out_h5 = tmp_path / "cuh2_neb_out.h5"
     cmd = [
         str(GPRN),
-        "--reactant", str(reactant),
-        "--product", str(product),
-        "--nimages", str(CUH2_SMOKE_INTERMEDIATE_IMAGES),
-        "--potential", "cuh2",
-        "--nebmode", "standard",
-        "--max-iterations", str(CUH2_SMOKE_MAX_ITERATIONS),
-        "--climbing-image", "false",
-        "--endpoint-assign", "false",
-        "--idpp", "true",
-        "--sidpp", "true",
-        "--sidpp-geodesic", "true",
-        "--output", str(out_h5),
+        "--reactant",
+        str(reactant),
+        "--product",
+        str(product),
+        "--nimages",
+        str(CUH2_SMOKE_INTERMEDIATE_IMAGES),
+        "--potential",
+        "cuh2",
+        "--nebmode",
+        "standard",
+        "--max-iterations",
+        str(CUH2_SMOKE_MAX_ITERATIONS),
+        "--climbing-image",
+        "false",
+        "--endpoint-assign",
+        "false",
+        "--idpp",
+        "true",
+        "--sidpp",
+        "true",
+        "--sidpp-geodesic",
+        "true",
+        "--output",
+        str(out_h5),
     ]
-    proc = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True,
-                          timeout=120, env=_gprn_env())
+    proc = subprocess.run(
+        cmd, cwd=tmp_path, capture_output=True, text=True, timeout=120, env=_gprn_env()
+    )
     _assert_clean_exit(proc, out_h5)
 
 
@@ -250,9 +276,12 @@ def test_gprn_gp_oie_default_does_not_seed_full_chain(tmp_path: Path) -> None:
     proc, out_h5 = _run_gprn(
         tmp_path,
         [
-            "--nebmode", "gp_oie",
-            "--uncertainty-mode", "map",
-            "--max-iterations", "0",
+            "--nebmode",
+            "gp_oie",
+            "--uncertainty-mode",
+            "map",
+            "--max-iterations",
+            "0",
         ],
         timeout=120,
     )
@@ -267,10 +296,14 @@ def test_gprn_gp_oie_can_seed_full_chain_explicitly(tmp_path: Path) -> None:
     proc, out_h5 = _run_gprn(
         tmp_path,
         [
-            "--nebmode", "gp_oie",
-            "--uncertainty-mode", "map",
-            "--max-iterations", "0",
-            "--seed-full-chain", "true",
+            "--nebmode",
+            "gp_oie",
+            "--uncertainty-mode",
+            "map",
+            "--max-iterations",
+            "0",
+            "--seed-full-chain",
+            "true",
         ],
         timeout=120,
     )
@@ -285,11 +318,16 @@ def test_gprn_lj_chain_gp_oie_geodesic_sidpp(tmp_path: Path) -> None:
     proc, out_h5 = _run_gprn(
         tmp_path,
         [
-            "--nebmode", "gp_oie",
-            "--uncertainty-mode", "map",
-            "--idpp", "true",
-            "--sidpp", "true",
-            "--sidpp-geodesic", "true",
+            "--nebmode",
+            "gp_oie",
+            "--uncertainty-mode",
+            "map",
+            "--idpp",
+            "true",
+            "--sidpp",
+            "true",
+            "--sidpp-geodesic",
+            "true",
         ],
         timeout=180,
         max_iterations="1",
@@ -324,10 +362,14 @@ def test_gprn_lj_chain_gp_aie_laplace_slice_psis_delta(tmp_path: Path) -> None:
     proc, out_h5 = _run_gprn(
         tmp_path,
         [
-            "--nebmode", "gp_aie",
-            "--uncertainty-mode", "laplace-slice",
-            "--use-psis-laplace", "true",
-            "--use-delta-method", "true",
+            "--nebmode",
+            "gp_aie",
+            "--uncertainty-mode",
+            "laplace-slice",
+            "--use-psis-laplace",
+            "true",
+            "--use-delta-method",
+            "true",
         ],
         timeout=300,
     )
@@ -344,9 +386,12 @@ def test_gprn_lj_chain_gp_aie_rff(tmp_path: Path) -> None:
     proc, out_h5 = _run_gprn(
         tmp_path,
         [
-            "--nebmode", "gp_aie",
-            "--uncertainty-mode", "laplace-slice",
-            "--rff-features", "256",
+            "--nebmode",
+            "gp_aie",
+            "--uncertainty-mode",
+            "laplace-slice",
+            "--rff-features",
+            "256",
         ],
         timeout=300,
     )
@@ -356,7 +401,8 @@ def test_gprn_lj_chain_gp_aie_rff(tmp_path: Path) -> None:
 @pytest.mark.skipif(GPRN is None, reason="gprn binary not built")
 def test_gprn_help_when_missing_args() -> None:
     """gprn without --reactant prints usage + exits non-zero."""
-    proc = subprocess.run([str(GPRN)], capture_output=True, text=True,
-                          timeout=10, env=_gprn_env())
+    proc = subprocess.run(
+        [str(GPRN)], capture_output=True, text=True, timeout=10, env=_gprn_env()
+    )
     assert proc.returncode != 0
     assert "Usage: gprn" in (proc.stderr + proc.stdout)

@@ -7,17 +7,16 @@
 // posterior mode under the bracket, and run the full optimization
 // loop with the INLA-specific stopping criteria.
 
-#include "../GaussianProcessRegression.h"
-
-#include "../../auxiliary/AdditionalFunctionality.h"
-#include "../LaplaceINLA.h"
-#include "../laplace/ScopedKernelState.h"
-#include "Helpers.h"
-
 #include <Eigen/Core>
 #include <algorithm>
 #include <cmath>
 #include <limits>
+
+#include "../../auxiliary/AdditionalFunctionality.h"
+#include "../GaussianProcessRegression.h"
+#include "../LaplaceINLA.h"
+#include "../laplace/ScopedKernelState.h"
+#include "Helpers.h"
 
 namespace gpr {
 
@@ -116,12 +115,13 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
     // cold-start budget. Falls back to theta_seed + identity if cached
     // state is unusable.
     const bool can_warm_start = inla_warm_valid_ &&
-        inla_warm_theta_.size() == p && inla_warm_theta_.allFinite() &&
-        inla_warm_inverse_hessian_.rows() == p &&
-        inla_warm_inverse_hessian_.cols() == p &&
-        inla_warm_inverse_hessian_.allFinite();
-    Eigen::VectorXd theta = clip_to_bounds(
-        can_warm_start ? inla_warm_theta_ : theta_seed);
+                                inla_warm_theta_.size() == p &&
+                                inla_warm_theta_.allFinite() &&
+                                inla_warm_inverse_hessian_.rows() == p &&
+                                inla_warm_inverse_hessian_.cols() == p &&
+                                inla_warm_inverse_hessian_.allFinite();
+    Eigen::VectorXd theta =
+        clip_to_bounds(can_warm_start ? inla_warm_theta_ : theta_seed);
     if (theta.size() != p || !theta.allFinite()) return false;
     if (can_warm_start) {
         ++inla_warm_start_hits_for_testing_;
@@ -131,9 +131,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
     Eigen::VectorXd best_theta = theta;
     double best_phi = std::numeric_limits<double>::infinity();
-    Eigen::MatrixXd inverse_hessian =
-        can_warm_start ? inla_warm_inverse_hessian_
-                       : Eigen::MatrixXd::Identity(p, p);
+    Eigen::MatrixXd inverse_hessian = can_warm_start
+                                          ? inla_warm_inverse_hessian_
+                                          : Eigen::MatrixXd::Identity(p, p);
     Eigen::VectorXd pending_step;
     Eigen::VectorXd pending_gradient;
     bool has_pending_bfgs_update = false;
@@ -163,8 +163,7 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
                 kStepTolerance * (1.0 + theta_current.norm())) {
                 break;
             }
-            const double directional_derivative =
-                gradient.dot(actual_step);
+            const double directional_derivative = gradient.dot(actual_step);
             if (std::isfinite(directional_derivative) &&
                 directional_derivative < 0.0) {
                 const double phi_candidate =
@@ -208,11 +207,9 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
         }
 
         if (has_pending_bfgs_update) {
-            const Eigen::VectorXd y_update =
-                gradient_iter - pending_gradient;
+            const Eigen::VectorXd y_update = gradient_iter - pending_gradient;
             const double sy = pending_step.dot(y_update);
-            const double scale =
-                pending_step.norm() * y_update.norm();
+            const double scale = pending_step.norm() * y_update.norm();
             if (std::isfinite(sy) && std::isfinite(scale) &&
                 sy > 1.0e-10 * std::max(1.0, scale)) {
                 const double rho = 1.0 / sy;
@@ -220,14 +217,12 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
                     Eigen::MatrixXd::Identity(p, p);
                 const Eigen::MatrixXd V =
                     identity - rho * pending_step * y_update.transpose();
-                inverse_hessian =
-                    V * inverse_hessian * V.transpose() +
-                    rho * pending_step * pending_step.transpose();
+                inverse_hessian = V * inverse_hessian * V.transpose() +
+                                  rho * pending_step * pending_step.transpose();
                 inverse_hessian =
                     0.5 * (inverse_hessian + inverse_hessian.transpose());
                 if (!inverse_hessian.allFinite()) {
-                    inverse_hessian =
-                        Eigen::MatrixXd::Identity(p, p);
+                    inverse_hessian = Eigen::MatrixXd::Identity(p, p);
                 }
             } else {
                 inverse_hessian = Eigen::MatrixXd::Identity(p, p);
@@ -249,9 +244,8 @@ bool GaussianProcessRegression::computeInlaPosteriorMode(
 
         Eigen::VectorXd accepted_theta = theta;
         double accepted_phi = phi_iter;
-        const bool accepted =
-            bounded_line_search(theta, phi_iter, gradient_iter, step,
-                                accepted_theta, accepted_phi);
+        const bool accepted = bounded_line_search(
+            theta, phi_iter, gradient_iter, step, accepted_theta, accepted_phi);
         if (!accepted) break;
 
         const double actual_step_norm = (accepted_theta - theta).norm();
@@ -308,8 +302,7 @@ void GaussianProcessRegression::optimizeLaplaceINLA(
     Eigen::VectorXd opt_R_indices;
     Eigen::VectorXd opt_energy_and_gradient;
     aux_func.assembleMatrixOfRepetitiveCoordinates(optimization_observation.R,
-                                                   opt_R_matrix,
-                                                   opt_R_indices);
+                                                   opt_R_matrix, opt_R_indices);
     aux_func.assembleVectorFromEnergyAndGradient(optimization_observation,
                                                  opt_energy_and_gradient);
     subtractPriorMeanFromTargets(optimization_observation.R,

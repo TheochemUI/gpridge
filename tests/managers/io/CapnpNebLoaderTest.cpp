@@ -117,7 +117,7 @@ TEST(CapnpNebLoader, AcquisitionSwitchCoversAllNine)
             {gpr::schema::AcquisitionType::PSBAX,
              gpr::neb::AcquisitionType::PSBAX},
         };
-    for (const auto& [schema_acq, expected] : cases) {
+    for (const auto& [schema_acq, expected]: cases) {
         capnp::MallocMessageBuilder message;
         auto params = message.initRoot<gpr::schema::InputParameters>();
         params.getMethod().initNeb().setAcquisition(schema_acq);

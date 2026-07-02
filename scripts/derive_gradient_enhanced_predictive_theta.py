@@ -50,7 +50,7 @@ def part1_symbolic_blocks() -> None:
     sigma2 = sp.exp(log_sigma2)
     eps2 = sp.exp(log_eps2)
     r2 = (qs - q) ** 2
-    k = sigma2 * sp.exp(-eps2 * r2)                 # energy-energy block
+    k = sigma2 * sp.exp(-eps2 * r2)  # energy-energy block
 
     # ENERGY-query block d/dtheta
     dk_dlogeps = sp.simplify(sp.diff(k, log_eps2))
@@ -72,9 +72,9 @@ def se_block(Qtr, qx, theta, jac_c=None):
     """Energy-query (jac_c None) or force-query (component jac_c) cross block."""
     log_sigma2, log_eps2 = theta
     sigma2, eps2 = np.exp(log_sigma2), np.exp(log_eps2)
-    diff = qx[None, :] - Qtr                          # 1..N x d  (q* - q_i)
+    diff = qx[None, :] - Qtr  # 1..N x d  (q* - q_i)
     r2 = np.sum(diff**2, 1)
-    k = sigma2 * np.exp(-eps2 * r2)                   # N
+    k = sigma2 * np.exp(-eps2 * r2)  # N
     if jac_c is None:
         return k
     # d k / d q*_c = k * (-2 eps2 (q*_c - q_c))
@@ -118,24 +118,32 @@ def part2_numeric_force_block() -> None:
         h = 1e-6
         g_fd = np.zeros(2)
         for m in range(2):
-            tp = theta.copy(); tp[m] += h
-            tm = theta.copy(); tm[m] -= h
-            g_fd[m] = (predictive_mean(Qtr, alpha, qx, tp, force_c)
-                       - predictive_mean(Qtr, alpha, qx, tm, force_c)) / (2 * h)
+            tp = theta.copy()
+            tp[m] += h
+            tm = theta.copy()
+            tm[m] -= h
+            g_fd[m] = (
+                predictive_mean(Qtr, alpha, qx, tp, force_c)
+                - predictive_mean(Qtr, alpha, qx, tm, force_c)
+            ) / (2 * h)
         rel = np.max(np.abs(g_an - g_fd) / (np.abs(g_fd) + 1e-9))
         tag = "energy" if force_c is None else f"force[{force_c}]"
         print(f"[2] {tag:9s} d mu*/d theta analytic vs FD rel = {rel:.2e}")
         assert rel < 1e-5, f"{tag} block mismatch"
-    print("[2] OK  energy AND force query d mu*/d theta are analytic (Hadamard + "
-          "descriptor-Jacobian); reuse z_m = G^-1 D_m alpha, no new inverse.")
+    print(
+        "[2] OK  energy AND force query d mu*/d theta are analytic (Hadamard + "
+        "descriptor-Jacobian); reuse z_m = G^-1 D_m alpha, no new inverse."
+    )
 
 
 def main() -> int:
     print("== Track B production: gradient-enhanced d mu*/d theta ==")
     part1_symbolic_blocks()
     part2_numeric_force_block()
-    print("All parts verified. g(x) is analytic for energy and force queries; the "
-          "acquisition correction needs only the existing z_m precompute + H.")
+    print(
+        "All parts verified. g(x) is analytic for energy and force queries; the "
+        "acquisition correction needs only the existing z_m precompute + H."
+    )
     return 0
 
 

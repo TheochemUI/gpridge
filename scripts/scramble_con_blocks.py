@@ -9,6 +9,7 @@ ids follow the atoms.
 
 Usage: scramble_con_blocks.py in.con out.con [comma-separated block order]
 """
+
 import sys
 
 

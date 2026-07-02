@@ -9,9 +9,9 @@
 // prediction.
 
 #include <gtest/gtest.h>
-#include <algorithm>
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <vector>
@@ -63,12 +63,10 @@ void setupCacheFreeFixture(CacheFreeFixture& data, const int n_train_images = 2)
         -3.44764255084076e+000;
 
     data.y << 0.00000000000000e+000, 370.498489473903e-006,
-        22.2174753484639e-003, 21.4452456338877e-003,
-        -22.2402530044595e-003, -33.1231900862804e-003,
-        18.5353722102027e-003, 28.3157675762483e-003,
-        -17.3837548235882e-003, -15.8030003032378e-003,
-        21.9137885404279e-003, 20.8628464314946e-003,
-        -25.8161071576406e-003, -38.3251019392285e-003;
+        22.2174753484639e-003, 21.4452456338877e-003, -22.2402530044595e-003,
+        -33.1231900862804e-003, 18.5353722102027e-003, 28.3157675762483e-003,
+        -17.3837548235882e-003, -15.8030003032378e-003, 21.9137885404279e-003,
+        20.8628464314946e-003, -25.8161071576406e-003, -38.3251019392285e-003;
 
     tmp.resize(static_cast<Index_t>(tmp_matrix.rows()),
                static_cast<Index_t>(tmp_matrix.cols()));
@@ -136,7 +134,7 @@ double secondsSince(const std::chrono::steady_clock::time_point& t0)
 
 }  // namespace
 
-class CacheFreeFitCostTest : public ::testing::Test {};
+class CacheFreeFitCostTest : public ::testing::Test { };
 
 TEST_F(CacheFreeFitCostTest,
        LaplacePredictReusesTrainingPosteriorAcrossRepeatedCalls)
@@ -173,7 +171,8 @@ TEST_F(CacheFreeFitCostTest,
     }
 
     double mean_rest = 0.0;
-    for (int i = 1; i < N_CALLS; ++i) mean_rest += walls[i];
+    for (int i = 1; i < N_CALLS; ++i)
+        mean_rest += walls[i];
     mean_rest /= (N_CALLS - 1);
     const double ratio = mean_rest / walls[0];
     EXPECT_LT(ratio, 0.75)
@@ -206,7 +205,8 @@ TEST_F(CacheFreeFitCostTest, LaplacePredictRebuildsWhenTrainingTargetsChange)
     data.model.calculatePotentialLaplace(shifted);
     ASSERT_EQ(shifted.E.size(), baseline.E.size());
     EXPECT_FALSE(shifted.E.isApprox(baseline.E, 1e-10))
-        << "LAPLACE prediction stayed identical after training targets changed.";
+        << "LAPLACE prediction stayed identical after training targets "
+           "changed.";
 }
 
 TEST_F(CacheFreeFitCostTest, SVGDPredictWallStaysFlatAcrossRepeatedCalls)

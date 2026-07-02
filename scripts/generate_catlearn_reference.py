@@ -2,7 +2,9 @@
 
 Run via: pixi run -e python python scripts/generate_catlearn_reference.py
 """
+
 import sys
+
 sys.path.insert(0, "/home/rgoswami/Git/Github/Python/dtu_catlearn")
 
 import json
@@ -74,4 +76,5 @@ if __name__ == "__main__":
         except Exception as e:
             print(f"{label} failed: {e}")
             import traceback
+
             traceback.print_exc()

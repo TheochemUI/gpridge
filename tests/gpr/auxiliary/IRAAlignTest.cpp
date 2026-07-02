@@ -35,19 +35,19 @@ struct Fixture {
     Fixture()
     {
         positions.resize(15);
-        positions << 0.0, 0.0, 0.0,    // H
-            1.07, 0.0, 0.0,            // C
-            2.22, 0.31, 0.0,           // N
-            0.5, 2.0, 0.7,             // He
-            -1.3, -0.4, 1.9;           // He
+        positions << 0.0, 0.0, 0.0,  // H
+            1.07, 0.0, 0.0,          // C
+            2.22, 0.31, 0.0,         // N
+            0.5, 2.0, 0.7,           // He
+            -1.3, -0.4, 1.9;         // He
     }
 };
 
 TEST(IRAAlignTest, IdenticalOrderingIsIdentityNoOp)
 {
     Fixture f;
-    const auto res = aux::alignProductToReactant(
-        f.positions, f.positions, f.types, f.types, 1.8);
+    const auto res = aux::alignProductToReactant(f.positions, f.positions,
+                                                 f.types, f.types, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
     ASSERT_TRUE(res.applied);
@@ -75,16 +75,15 @@ TEST(IRAAlignTest, PermutedProductIsReassigned)
                 f.positions[3 * scramble[static_cast<size_t>(i)] + d];
     }
 
-    const auto res = aux::alignProductToReactant(f.positions, ppos,
-                                                      f.types, ptypes, 1.8);
+    const auto res =
+        aux::alignProductToReactant(f.positions, ppos, f.types, ptypes, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
     ASSERT_TRUE(res.applied);
     EXPECT_FALSE(res.identity);
     ASSERT_EQ(res.aligned.size(), 15);
     for (int k = 0; k < 15; ++k)
-        EXPECT_NEAR(res.aligned[k], f.positions[k], 1e-8)
-            << "component " << k;
+        EXPECT_NEAR(res.aligned[k], f.positions[k], 1e-8) << "component " << k;
 }
 
 TEST(IRAAlignTest, CollinearMoleculeFallsBackToCshdaSvd)
@@ -106,8 +105,7 @@ TEST(IRAAlignTest, CollinearMoleculeFallsBackToCshdaSvd)
         ppos.segment<3>(3 * i) = pos.segment<3>(3 * s);
     }
 
-    const auto res =
-        aux::alignProductToReactant(pos, ppos, types, ptypes, 1.8);
+    const auto res = aux::alignProductToReactant(pos, ppos, types, ptypes, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
     ASSERT_TRUE(res.applied);
@@ -119,8 +117,7 @@ TEST(IRAAlignTest, CollinearMoleculeFallsBackToCshdaSvd)
 
     // Identity input must still come back as the bit-equal no-op
     // through the fallback path.
-    const auto idres =
-        aux::alignProductToReactant(pos, pos, types, types, 1.8);
+    const auto idres = aux::alignProductToReactant(pos, pos, types, types, 1.8);
     ASSERT_EQ(idres.error, 0);
     EXPECT_TRUE(idres.identity);
     EXPECT_EQ(idres.aligned.size(), 0);
@@ -148,8 +145,8 @@ TEST(IRAAlignTest, RotatedTranslatedPermutedProductMapsBack)
         ppos.segment<3>(3 * i) = v;
     }
 
-    const auto res = aux::alignProductToReactant(f.positions, ppos,
-                                                      f.types, ptypes, 1.8);
+    const auto res =
+        aux::alignProductToReactant(f.positions, ppos, f.types, ptypes, 1.8);
     if (!res.available) GTEST_SKIP() << "built without WITH_IRA";
     ASSERT_EQ(res.error, 0);
     ASSERT_TRUE(res.applied);
@@ -157,8 +154,7 @@ TEST(IRAAlignTest, RotatedTranslatedPermutedProductMapsBack)
     ASSERT_EQ(res.aligned.size(), 15);
     EXPECT_LT(res.hausdorff, 1e-6);
     for (int k = 0; k < 15; ++k)
-        EXPECT_NEAR(res.aligned[k], f.positions[k], 1e-6)
-            << "component " << k;
+        EXPECT_NEAR(res.aligned[k], f.positions[k], 1e-6) << "component " << k;
 }
 
 #ifdef USE_READCON
@@ -182,21 +178,20 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
     const double masses[5] = {1.008, 12.011, 14.007, 4.0026, 4.0026};
 
     auto write_frame = [&](const std::string& path,
-                           const std::vector<int>& order,
-                           const char* meta) {
+                           const std::vector<int>& order, const char* meta) {
         readcon::RKRConFrameWriter* writer =
             readcon::create_writer_from_path_c(path.c_str());
         ASSERT_NE(writer, nullptr);
-        readcon::RKRConFrameBuilder* builder = readcon::rkr_frame_new(
-            cell, angles, "IRAAlignTest", meta, "", "");
+        readcon::RKRConFrameBuilder* builder =
+            readcon::rkr_frame_new(cell, angles, "IRAAlignTest", meta, "", "");
         ASSERT_NE(builder, nullptr);
         for (size_t i = 0; i < order.size(); ++i) {
             const int s = order[i];
             // ids follow the atoms: slot i carries original index s.
             ASSERT_EQ(readcon::rkr_frame_add_atom(
                           builder, symbols[s], f.positions[3 * s],
-                          f.positions[3 * s + 1], f.positions[3 * s + 2],
-                          false, static_cast<uint64_t>(s), masses[s]),
+                          f.positions[3 * s + 1], f.positions[3 * s + 2], false,
+                          static_cast<uint64_t>(s), masses[s]),
                       0);
         }
         readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
@@ -273,8 +268,7 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
     // equal the reactant's ids (both files label atoms identically).
     std::vector<uint64_t> assigned_ids(5);
     for (size_t i = 0; i < 5; ++i)
-        assigned_ids[i] =
-            product.ids[static_cast<size_t>(res.permutation[i])];
+        assigned_ids[i] = product.ids[static_cast<size_t>(res.permutation[i])];
     EXPECT_EQ(assigned_ids, reactant.ids);
 
     // Write the aligned product with the tracked ids + energy metadata
@@ -291,18 +285,17 @@ TEST(IRAAlignTest, ScrambledConRoundTripRestoresAtomIdsAndEnergy)
         ASSERT_NE(builder, nullptr);
         for (size_t i = 0; i < 5; ++i) {
             const int t = reactant.types[i];
-            const char* sym = (t == 1) ? "H"
+            const char* sym = (t == 1)   ? "H"
                               : (t == 6) ? "C"
                               : (t == 7) ? "N"
                                          : "He";
             ASSERT_EQ(readcon::rkr_frame_add_atom(
                           builder, sym, res.aligned[3 * i],
-                          res.aligned[3 * i + 1], res.aligned[3 * i + 2],
-                          false, assigned_ids[i], masses[assigned_ids[i]]),
+                          res.aligned[3 * i + 1], res.aligned[3 * i + 2], false,
+                          assigned_ids[i], masses[assigned_ids[i]]),
                       0);
         }
-        readcon::RKRConFrame* frame =
-            readcon::rkr_frame_builder_build(builder);
+        readcon::RKRConFrame* frame = readcon::rkr_frame_builder_build(builder);
         ASSERT_NE(frame, nullptr);
         const readcon::RKRConFrame* frames[] = {frame};
         ASSERT_EQ(readcon::rkr_writer_extend(writer, frames, 1), 0);

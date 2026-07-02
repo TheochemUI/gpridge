@@ -31,12 +31,12 @@ namespace neb {
  * @brief A single image on the NEB path.
  */
 struct Image {
-    Eigen::VectorXd positions;   // flat [x1,y1,z1,...], 3*N_atoms
+    Eigen::VectorXd positions;  // flat [x1,y1,z1,...], 3*N_atoms
     double energy = 0.0;
-    Eigen::VectorXd gradient;    // dE/dR, same size as positions
-    bool is_endpoint = false;    // true for initial/final (fixed)
-    bool is_climbing = false;    // true for climbing image
-    bool evaluated = false;      // true if energy/gradient computed
+    Eigen::VectorXd gradient;  // dE/dR, same size as positions
+    bool is_endpoint = false;  // true for initial/final (fixed)
+    bool is_climbing = false;  // true for climbing image
+    bool evaluated = false;    // true if energy/gradient computed
     // GP posterior-mean energy variance at this image's current geometry,
     // refreshed by the GP-OIE outer loop. Compared against
     // NEBPath::posteriorVarianceThreshold() to decide when the GP is
@@ -70,15 +70,16 @@ public:
     NEBPath(const EigenMatrix& image_positions, double spring_constant = 0.1);
 
     /**
-     * @brief Initialize from IDPP (image dependent pair potential) interpolation.
+     * @brief Initialize from IDPP (image dependent pair potential)
+     * interpolation.
      *
      * Better initial path than linear interpolation for molecular systems.
      * Minimizes deviation of pairwise distances from linearly interpolated
      * endpoint distances. Ported from eOn IDPPObjectiveFunction.
      *
      * @param n_atoms Number of atoms (positions.size() / 3)
-     * @param collective If true, use collective IDPP with spring forces (S-IDPP).
-     *                   If false, optimize each image independently.
+     * @param collective If true, use collective IDPP with spring forces
+     * (S-IDPP). If false, optimize each image independently.
      */
     void initializeIDPP(int n_atoms, bool collective = false);
     void initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
@@ -139,7 +140,10 @@ public:
     /**
      * @brief Get the NEB force for image i.
      */
-    const Eigen::VectorXd& nebForce(int i) const { return neb_forces_[i]; }
+    const Eigen::VectorXd& nebForce(int i) const
+    {
+        return neb_forces_[i];
+    }
 
     /**
      * @brief Improved (energy-weighted) tangent at image i,
@@ -147,16 +151,31 @@ public:
      *        the dimer's initial mode at the CI image when no
      *        cached eigenvector is available.
      */
-    Eigen::VectorXd tangentAt(int i) const { return tangent(i); }
+    Eigen::VectorXd tangentAt(int i) const
+    {
+        return tangent(i);
+    }
 
     /**
      * @brief Access image i.
      */
-    Image& image(int i) { return images_[i]; }
-    const Image& image(int i) const { return images_[i]; }
+    Image& image(int i)
+    {
+        return images_[i];
+    }
+    const Image& image(int i) const
+    {
+        return images_[i];
+    }
 
-    int numImages() const { return static_cast<int>(images_.size()); }
-    int numIntermediate() const { return numImages() - 2; }
+    int numImages() const
+    {
+        return static_cast<int>(images_.size());
+    }
+    int numIntermediate() const
+    {
+        return numImages() - 2;
+    }
 
     /**
      * @brief Get all intermediate image positions as a matrix.
@@ -184,7 +203,8 @@ public:
      * as ~0.1 * spring_constant~ for backwards compatibility; the
      * spring_constant ctor parameter is the k_max value.
      */
-    void setSpringBounds(double k_max, double k_min) {
+    void setSpringBounds(double k_max, double k_min)
+    {
         spring_constant_ = k_max;
         spring_constant_min_ = k_min;
     }
@@ -200,8 +220,14 @@ public:
      * tapering is ignored when geometric mode is on -- the cubic
      * potential's natural softening replaces it.
      */
-    void setGeometricSpring(bool on) { use_geometric_spring_ = on; }
-    bool geometricSpring() const { return use_geometric_spring_; }
+    void setGeometricSpring(bool on)
+    {
+        use_geometric_spring_ = on;
+    }
+    bool geometricSpring() const
+    {
+        return use_geometric_spring_;
+    }
 
     /**
      * @brief Maximum relative deviation of image spacing from uniform.
@@ -291,8 +317,8 @@ public:
      * the band uniformly in the local inverse-distance coordinate
      * metric used by geodesic IDPP.
      */
-    std::vector<Eigen::MatrixXd>
-    inverseDistanceSegmentMetricFactors(int n_atoms) const;
+    std::vector<Eigen::MatrixXd> inverseDistanceSegmentMetricFactors(
+        int n_atoms) const;
 
     /**
      * @brief Build inverse-distance segment factors over active atom pairs.
@@ -374,7 +400,7 @@ private:
     std::vector<Eigen::VectorXd> neb_forces_;
     double posterior_variance_threshold_ =
         std::numeric_limits<double>::infinity();
-    double spring_constant_;     // k_max for the energy-weighted spring
+    double spring_constant_;             // k_max for the energy-weighted spring
     double spring_constant_min_ = -1.0;  // k_min; if < 0, falls back
                                          // to 0.1 * spring_constant_
     bool use_geometric_spring_ = false;

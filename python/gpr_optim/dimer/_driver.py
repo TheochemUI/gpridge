@@ -9,6 +9,7 @@ The GP is supplied (not owned) so the same instance can flow from
 GPNEB through GPDimer for warm-started refinement -- the GP carries
 the accumulated training set + fitted theta + layered-chain config.
 """
+
 from __future__ import annotations
 
 import time
@@ -84,9 +85,7 @@ class GPDimer:
             energy = float(local_atoms.get_potential_energy())
             force_values = local_atoms.get_forces()
             forces[...] = force_values
-            self.gp.add_evaluated_observation(
-                local_atoms, energy, force_values
-            )
+            self.gp.add_evaluated_observation(local_atoms, energy, force_values)
             return energy
 
         return _force_callback
@@ -117,9 +116,7 @@ class GPDimer:
         params["max_iter"] = int(steps)
 
         cfg = atoms_config_from_ase(self.atoms)
-        positions_flat = self.atoms.get_positions().reshape(1, -1).astype(
-            np.float64
-        )
+        positions_flat = self.atoms.get_positions().reshape(1, -1).astype(np.float64)
         if self.gp.n_observations > 0:
             init_obs = self.gp.to_observation()
         else:
@@ -164,9 +161,7 @@ class GPDimer:
             ("outer_iterations", "get_iterations"),
             ("energy_eV", "get_final_energy"),
         ):
-            setattr(self, attr, type(getattr(self, attr))(
-                getattr(dimer, target)()
-            ))
+            setattr(self, attr, type(getattr(self, attr))(getattr(dimer, target)()))
         self.converged = bool(dimer.get_converged())
 
         # Refit the shared GP on the post-Dimer observation set so

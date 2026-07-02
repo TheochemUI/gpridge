@@ -20,9 +20,7 @@ def _make_2atom_config(positions_flat):
     cfg.id = np.arange(n_atoms, dtype=np.uint32).reshape(1, -1)
     cfg.atomic_nrs = np.ones((1, n_atoms), dtype=np.int32)
     atom_types = np.zeros(n_atoms, dtype=np.uint32)
-    gpr_optim.initialize_atoms_config(
-        cfg, atom_types, cfg.positions.copy(), -1.0, 1
-    )
+    gpr_optim.initialize_atoms_config(cfg, atom_types, cfg.positions.copy(), -1.0, 1)
     return cfg
 
 

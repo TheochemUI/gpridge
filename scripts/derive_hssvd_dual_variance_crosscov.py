@@ -39,9 +39,7 @@ def main() -> None:
         - k0 * (2 * a.dot(b) - 4 * r.dot(a) * r.dot(b))
     )
     diagonal_grad_prior = sp.simplify(
-        (k0 * (2 * a.dot(a) - 4 * r.dot(a) * r.dot(a))).subs(
-            {u1: v1, u2: v2}
-        )
+        (k0 * (2 * a.dot(a) - 4 * r.dot(a) * r.dot(a))).subs({u1: v1, u2: v2})
         - 2 * sigma * a.dot(a)
     )
 

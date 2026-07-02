@@ -79,12 +79,15 @@ public:
      */
     double tpPrefactor(double noise_variance, double a, double b) const;
 
-    Eigen::Index dataSize() const { return n_; }
+    Eigen::Index dataSize() const
+    {
+        return n_;
+    }
 
 private:
-    Eigen::VectorXd D_;    // eigenvalues of K_XX
-    Eigen::VectorXd UTY_;  // (U^T y)  -- projected targets
-    Eigen::VectorXd UTY2_; // (U^T y)^2 -- squared projections
+    Eigen::VectorXd D_;     // eigenvalues of K_XX
+    Eigen::VectorXd UTY_;   // (U^T y)  -- projected targets
+    Eigen::VectorXd UTY2_;  // (U^T y)^2 -- squared projections
     Eigen::Index n_ = 0;
 
     // Compute D_n = D + noise and S = sum(UTY^2 / D_n)

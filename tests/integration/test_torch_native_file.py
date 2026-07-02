@@ -67,8 +67,14 @@ def test_native_file_uses_torch_abi_and_exact_extension_tag(
 
     library_paths = proc.stdout.splitlines()
     assert str(site_packages / "torch" / "lib") in library_paths
-    assert str(site_packages / "metatensor" / "torch" / "torch-2.7" / "lib") in library_paths
-    assert str(site_packages / "metatomic" / "torch" / "torch-2.7" / "lib") in library_paths
+    assert (
+        str(site_packages / "metatensor" / "torch" / "torch-2.7" / "lib")
+        in library_paths
+    )
+    assert (
+        str(site_packages / "metatomic" / "torch" / "torch-2.7" / "lib")
+        in library_paths
+    )
     assert str(site_packages / "vesin" / "lib") in library_paths
 
 

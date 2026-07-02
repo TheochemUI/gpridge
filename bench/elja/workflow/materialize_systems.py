@@ -17,7 +17,9 @@ def _restriction_names(value: Any) -> list[str]:
     return [str(item) for item in value]
 
 
-def _extend_restrict_systems(cfg: MutableMapping[str, Any], generated: list[str]) -> None:
+def _extend_restrict_systems(
+    cfg: MutableMapping[str, Any], generated: list[str]
+) -> None:
     if not generated:
         return
     seen: set[str] = set()
@@ -30,7 +32,9 @@ def _extend_restrict_systems(cfg: MutableMapping[str, Any], generated: list[str]
     cfg["restrict_systems"] = merged
 
 
-def _baker_variants(spec: MutableMapping[str, Any]) -> list[tuple[str, str, dict[str, Any]]]:
+def _baker_variants(
+    spec: MutableMapping[str, Any],
+) -> list[tuple[str, str, dict[str, Any]]]:
     variants = spec.get("variants")
     if not variants:
         return [("default", "baker", {"use_mmf": spec.get("use_mmf", True)})]
@@ -95,7 +99,9 @@ def _read_csv_rows(path: Any) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def _load_baker_baseline_parity(spec: MutableMapping[str, Any]) -> dict[str, dict[str, Any]]:
+def _load_baker_baseline_parity(
+    spec: MutableMapping[str, Any],
+) -> dict[str, dict[str, Any]]:
     path = spec.get("baseline_csv")
     if not path:
         return {}
@@ -183,7 +189,9 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                 "product": f"../baker_neb_fixtures/{label}/product.con",
                 "nimages": int(variant.get("nimages", spec.get("nimages", 18))),
                 "converged_force": float(
-                    variant.get("converged_force", spec.get("converged_force", 0.0514221))
+                    variant.get(
+                        "converged_force", spec.get("converged_force", 0.0514221)
+                    )
                 ),
                 "max_iterations": int(
                     variant.get("max_iterations", spec.get("max_iterations", 1000))
@@ -194,9 +202,7 @@ def materialize_generated_baker_systems(cfg: MutableMapping[str, Any]) -> list[s
                     variant.get("sidpp_geodesic", spec.get("sidpp_geodesic", True))
                 ),
                 "geometric_spring": bool(
-                    variant.get(
-                        "geometric_spring", spec.get("geometric_spring", False)
-                    )
+                    variant.get("geometric_spring", spec.get("geometric_spring", False))
                 ),
                 "use_mmf": bool(variant.get("use_mmf", spec.get("use_mmf", True))),
                 "potential": variant.get("potential", potential),

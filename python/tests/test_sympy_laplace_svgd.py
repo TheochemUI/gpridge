@@ -30,6 +30,7 @@ Pinned results:
        over both. Numerical validation on a 2D posterior with one
        informative direction and one passenger.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -60,9 +61,9 @@ def test_S1_phi_star_minimises_KL_RBF_RKHS():
     # grad_{x} k(x, theta) at x = theta: grad of exp(-(x-theta)^2/2h^2)
     # = -((x-theta)/h^2) * exp(...) = 0 at x=theta.
     # So phi*(theta) = 1 * (-theta) + 0 = -theta. Direct verification:
-    K_xx = sp.exp(-((theta - theta) ** 2) / (2 * h ** 2))
+    K_xx = sp.exp(-((theta - theta) ** 2) / (2 * h**2))
     grad_repulsion = sp.diff(
-        sp.exp(-((sp.Symbol("x") - theta) ** 2) / (2 * h ** 2)),
+        sp.exp(-((sp.Symbol("x") - theta) ** 2) / (2 * h**2)),
         sp.Symbol("x"),
     ).subs(sp.Symbol("x"), theta)
     phi_star = K_xx * grad_log_p + grad_repulsion
@@ -85,7 +86,7 @@ def test_S2_svgd_converges_to_target_moments():
     for _ in range(T):
         # Pairwise squared distances
         diff = particles[:, None] - particles[None, :]
-        dist_sq = diff ** 2
+        dist_sq = diff**2
         # Median heuristic bandwidth
         triu = dist_sq[np.triu_indices(K, k=1)]
         h = np.sqrt(max(np.median(triu), 1e-12) / np.log(K))
@@ -127,7 +128,7 @@ def test_S3_median_bandwidth_prevents_collapse():
 
     for _ in range(50):
         diff = particles[:, None] - particles[None, :]
-        dist_sq = diff ** 2
+        dist_sq = diff**2
         triu = dist_sq[np.triu_indices(K, k=1)]
         h = np.sqrt(max(np.median(triu), 1e-12) / np.log(K))
         Kmat = np.exp(-dist_sq / (2 * h * h))
@@ -174,12 +175,11 @@ def test_S4_svgd_concentrates_in_passenger_direction():
 
     for _ in range(200):
         diff = particles[:, None, :] - particles[None, :, :]
-        dist_sq = (diff ** 2).sum(axis=-1)
+        dist_sq = (diff**2).sum(axis=-1)
         triu = dist_sq[np.triu_indices(K, k=1)]
         h = np.sqrt(max(np.median(triu), 1e-12) / np.log(K))
         Kmat = np.exp(-dist_sq / (2 * h * h))
-        grads = np.column_stack([-100 * particles[:, 0],
-                                 -0.01 * particles[:, 1]])
+        grads = np.column_stack([-100 * particles[:, 0], -0.01 * particles[:, 1]])
         phi = np.zeros_like(particles)
         for k in range(K):
             for j in range(K):

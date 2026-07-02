@@ -57,8 +57,6 @@ def test_energy_variance_does_not_certify_force_variance():
 
 def test_oie_bb_force_step_derivation_script():
     script = (
-        Path(__file__).resolve().parents[2]
-        / "scripts"
-        / "derive_oie_bb_force_step.py"
+        Path(__file__).resolve().parents[2] / "scripts" / "derive_oie_bb_force_step.py"
     )
     runpy.run_path(str(script), run_name="__main__")

@@ -10,9 +10,11 @@
 
 namespace gpr {
 
-NoiseGridSearch::NoiseGridSearch(int n_grid, int n_refine,
-                                 double log_noise_min, double log_noise_max)
-    : n_grid_(n_grid), n_refine_(n_refine), log_noise_min_(log_noise_min),
+NoiseGridSearch::NoiseGridSearch(int n_grid, int n_refine, double log_noise_min,
+                                 double log_noise_max)
+    : n_grid_(n_grid),
+      n_refine_(n_refine),
+      log_noise_min_(log_noise_min),
       log_noise_max_(log_noise_max)
 {
 }
@@ -63,9 +65,8 @@ NoiseSearchResult NoiseGridSearch::searchGP(
             grid[i] = lo + (hi - lo) * i / (n_grid_ - 1);
         }
 
-        auto result = searchGrid(grid, [&](double nv) {
-            return likelihood.evaluateGP(nv);
-        });
+        auto result = searchGrid(
+            grid, [&](double nv) { return likelihood.evaluateGP(nv); });
         total_evals += n_grid_;
 
         if (result.best_value < best.best_value) {
@@ -99,9 +100,8 @@ NoiseSearchResult NoiseGridSearch::searchTP(
             grid[i] = lo + (hi - lo) * i / (n_grid_ - 1);
         }
 
-        auto result = searchGrid(grid, [&](double nv) {
-            return likelihood.evaluateTP(nv, a, b);
-        });
+        auto result = searchGrid(
+            grid, [&](double nv) { return likelihood.evaluateTP(nv, a, b); });
         total_evals += n_grid_;
 
         if (result.best_value < best.best_value) {

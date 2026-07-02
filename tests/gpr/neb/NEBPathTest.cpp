@@ -267,11 +267,7 @@ TEST(NEBPathTest, SetFromObservationMapsRowsToImages)
 TEST(NEBPathTest, ReparametrizeByMetricArcLengthUsesPullbackMetric)
 {
     gpr::EigenMatrix image_positions(5, 2);
-    image_positions << 0.0, 0.0,
-        0.50, 0.0,
-        1.00, 0.0,
-        1.50, 0.0,
-        2.00, 0.0;
+    image_positions << 0.0, 0.0, 0.50, 0.0, 1.00, 0.0, 1.50, 0.0, 2.00, 0.0;
     gpr::neb::NEBPath path(image_positions, 0.1);
 
     std::vector<Eigen::MatrixXd> metric_factors(path.numImages() - 1);
@@ -348,8 +344,8 @@ TEST(NEBPathTest, AnchoredMetricReparametrizationUsesSubchainMetric)
 TEST(NEBPathTest, InverseDistanceMetricFactorsUseMidpointJacobian)
 {
     gpr::EigenMatrix image_positions(2, 6);
-    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 2.0, 0.0, 0.0;
+    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0,
+        0.0;
     gpr::neb::NEBPath path(image_positions, 0.1);
 
     const auto factors = path.inverseDistanceSegmentMetricFactors(2);
@@ -359,19 +355,14 @@ TEST(NEBPathTest, InverseDistanceMetricFactorsUseMidpointJacobian)
     ASSERT_EQ(factors[0].cols(), 6);
     const Eigen::VectorXd delta =
         path.image(1).positions - path.image(0).positions;
-    EXPECT_NEAR((factors[0] * delta).norm(), 1.0 / (1.5 * 1.5),
-                1.0e-14);
+    EXPECT_NEAR((factors[0] * delta).norm(), 1.0 / (1.5 * 1.5), 1.0e-14);
 }
 
 TEST(NEBPathTest, InverseDistanceMetricFactorsExcludeFrozenFrozenPairs)
 {
     gpr::EigenMatrix image_positions(2, 9);
-    image_positions << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0,
-        0.0, 2.0, 0.0,
-        0.0, 0.0, 0.0,
-        2.0, 0.0, 0.0,
-        0.0, 3.0, 0.0;
+    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0,
+        0.0, 2.0, 0.0, 0.0, 0.0, 3.0, 0.0;
     gpr::neb::NEBPath path(image_positions, 0.1);
 
     const std::vector<char> moving_atoms = {1, 0, 0};
@@ -386,11 +377,7 @@ TEST(NEBPathTest, InverseDistanceMetricFactorsExcludeFrozenFrozenPairs)
 TEST(NEBPathTest, MetricSpacingDeviationTracksConstantPullbackArc)
 {
     gpr::EigenMatrix image_positions(5, 2);
-    image_positions << 0.0, 0.0,
-        0.20, 0.0,
-        0.70, 0.0,
-        1.40, 0.0,
-        2.00, 0.0;
+    image_positions << 0.0, 0.0, 0.20, 0.0, 0.70, 0.0, 1.40, 0.0, 2.00, 0.0;
     gpr::neb::NEBPath path(image_positions, 0.1);
 
     std::vector<Eigen::MatrixXd> metric_factors(path.numImages() - 1);
@@ -408,11 +395,9 @@ TEST(NEBPathTest, MetricSpacingDeviationTracksConstantPullbackArc)
 TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationSpacesBondInverse)
 {
     gpr::EigenMatrix image_positions(5, 6);
-    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.1, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.2, 0.0, 0.0,
-        0.0, 0.0, 0.0, 3.5, 0.0, 0.0,
-        0.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.1, 0.0,
+        0.0, 0.0, 0.0, 0.0, 1.2, 0.0, 0.0, 0.0, 0.0, 0.0, 3.5, 0.0, 0.0, 0.0,
+        0.0, 0.0, 4.0, 0.0, 0.0;
     gpr::neb::NEBPath path(image_positions, 0.1);
 
     const double before =
@@ -421,17 +406,16 @@ TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationSpacesBondInverse)
     EXPECT_GT(before, 0.0);
     const double q0 = 1.0;
     const double q4 = 0.25;
-    const double q_tol = std::numeric_limits<double>::epsilon() *
-                         static_cast<double>(image_positions.cols() +
-                                             path.numImages());
+    const double q_tol =
+        std::numeric_limits<double>::epsilon() *
+        static_cast<double>(image_positions.cols() + path.numImages());
     for (int i = 1; i < path.numImages() - 1; ++i) {
         const double q_expected =
             q0 + static_cast<double>(i) * (q4 - q0) /
                      static_cast<double>(path.numImages() - 1);
-        const double bond =
-            (path.image(i).positions.segment<3>(3) -
-             path.image(i).positions.segment<3>(0))
-                .norm();
+        const double bond = (path.image(i).positions.segment<3>(3) -
+                             path.image(i).positions.segment<3>(0))
+                                .norm();
         EXPECT_NEAR(1.0 / bond, q_expected, q_tol);
         EXPECT_FALSE(path.image(i).evaluated);
     }
@@ -440,19 +424,17 @@ TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationSpacesBondInverse)
 TEST(NEBPathTest, AnchoredInverseDistanceGeodesicReparametrizationKeepsSaddle)
 {
     gpr::EigenMatrix image_positions(5, 6);
-    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.05, 0.0, 0.0,
-        0.0, 0.0, 0.0, 2.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 3.8, 0.0, 0.0,
-        0.0, 0.0, 0.0, 4.0, 0.0, 0.0;
+    image_positions << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.05, 0.0,
+        0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.8, 0.0, 0.0, 0.0,
+        0.0, 0.0, 4.0, 0.0, 0.0;
     gpr::neb::NEBPath path(image_positions, 0.1);
     path.image(2).energy = 4.25;
     path.image(2).gradient.setConstant(-0.125);
     path.image(2).evaluated = true;
 
     const double before =
-        path.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
-            2, {}, 2);
+        path.reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(2, {},
+                                                                         2);
 
     EXPECT_GT(before, 0.0);
     EXPECT_NEAR(path.image(2).positions(3), 2.0, 1.0e-15);
@@ -462,17 +444,15 @@ TEST(NEBPathTest, AnchoredInverseDistanceGeodesicReparametrizationKeepsSaddle)
 
     const double q_left_expected = 0.5 * (1.0 + 0.5);
     const double q_right_expected = 0.5 * (0.5 + 0.25);
-    const double q_left =
-        1.0 / (path.image(1).positions.segment<3>(3) -
-               path.image(1).positions.segment<3>(0))
-                  .norm();
-    const double q_right =
-        1.0 / (path.image(3).positions.segment<3>(3) -
-               path.image(3).positions.segment<3>(0))
-                  .norm();
-    const double q_tol = std::numeric_limits<double>::epsilon() *
-                         static_cast<double>(image_positions.cols() +
-                                             path.numImages());
+    const double q_left = 1.0 / (path.image(1).positions.segment<3>(3) -
+                                 path.image(1).positions.segment<3>(0))
+                                    .norm();
+    const double q_right = 1.0 / (path.image(3).positions.segment<3>(3) -
+                                  path.image(3).positions.segment<3>(0))
+                                     .norm();
+    const double q_tol =
+        std::numeric_limits<double>::epsilon() *
+        static_cast<double>(image_positions.cols() + path.numImages());
     EXPECT_NEAR(q_left, q_left_expected, q_tol);
     EXPECT_NEAR(q_right, q_right_expected, q_tol);
     EXPECT_FALSE(path.image(1).evaluated);
@@ -482,11 +462,9 @@ TEST(NEBPathTest, AnchoredInverseDistanceGeodesicReparametrizationKeepsSaddle)
 TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationLeavesUniformBand)
 {
     gpr::EigenMatrix image_positions(5, 6);
-    image_positions << 0.0, 0.0, 0.0, 1.0 / 1.0, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.8125, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.625, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.4375, 0.0, 0.0,
-        0.0, 0.0, 0.0, 1.0 / 0.25, 0.0, 0.0;
+    image_positions << 0.0, 0.0, 0.0, 1.0 / 1.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+        1.0 / 0.8125, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 0.625, 0.0, 0.0, 0.0, 0.0,
+        0.0, 1.0 / 0.4375, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0 / 0.25, 0.0, 0.0;
     gpr::neb::NEBPath path(image_positions, 0.1);
     path.image(2).energy = 1.25;
     path.image(2).gradient.setConstant(0.5);
@@ -496,7 +474,8 @@ TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationLeavesUniformBand)
     const double deviation =
         path.reparametrizeByInverseDistanceGeodesicArcLength(2);
 
-    EXPECT_NEAR(deviation, 0.0, std::sqrt(std::numeric_limits<double>::epsilon()));
+    EXPECT_NEAR(deviation, 0.0,
+                std::sqrt(std::numeric_limits<double>::epsilon()));
     EXPECT_TRUE(path.image(2).positions.isApprox(before));
     EXPECT_DOUBLE_EQ(path.image(2).energy, 1.25);
     EXPECT_DOUBLE_EQ(path.image(2).gradient(0), 0.5);
@@ -506,25 +485,21 @@ TEST(NEBPathTest, InverseDistanceGeodesicReparametrizationLeavesUniformBand)
 TEST(NEBPathTest, InverseDistanceGeodesicStepMatchesLinearizedInternalTarget)
 {
     Eigen::VectorXd positions(9);
-    positions << 0.0, 0.0, 0.0,
-        1.2, 0.1, 0.0,
-        0.2, 1.1, 0.3;
+    positions << 0.0, 0.0, 0.0, 1.2, 0.1, 0.0, 0.2, 1.1, 0.3;
     Eigen::VectorXd step(9);
-    step << 0.025, -0.010, 0.015,
-        -0.018, 0.020, -0.012,
-        0.40, -0.30, 0.20;
+    step << 0.025, -0.010, 0.015, -0.018, 0.020, -0.012, 0.40, -0.30, 0.20;
     const std::vector<char> moving_atoms = {1, 1, 0};
 
     const Eigen::VectorXd moved =
-        gpr::neb::NEBPath::inverseDistanceGeodesicStep(
-            3, moving_atoms, positions, step);
+        gpr::neb::NEBPath::inverseDistanceGeodesicStep(3, moving_atoms,
+                                                       positions, step);
 
-    EXPECT_TRUE(moved.segment<3>(6).isApprox(positions.segment<3>(6),
-                                             1.0e-14));
+    EXPECT_TRUE(moved.segment<3>(6).isApprox(positions.segment<3>(6), 1.0e-14));
     for (int a = 0; a < 3; ++a) {
         for (int b = a + 1; b < 3; ++b) {
-            const bool pair_active = moving_atoms[static_cast<std::size_t>(a)] ||
-                                     moving_atoms[static_cast<std::size_t>(b)];
+            const bool pair_active =
+                moving_atoms[static_cast<std::size_t>(a)] ||
+                moving_atoms[static_cast<std::size_t>(b)];
             if (!pair_active) continue;
             const Eigen::Vector3d Ra = positions.segment<3>(3 * a);
             const Eigen::Vector3d Rb = positions.segment<3>(3 * b);
@@ -533,18 +508,16 @@ TEST(NEBPathTest, InverseDistanceGeodesicStepMatchesLinearizedInternalTarget)
             const double inv_r3 = 1.0 / (r2 * std::sqrt(r2));
             const Eigen::Vector3d grad_a = inv_r3 * d;
             const Eigen::Vector3d grad_b = -grad_a;
-            const double dq =
-                (moving_atoms[static_cast<std::size_t>(a)]
-                     ? grad_a.dot(step.segment<3>(3 * a))
-                     : 0.0) +
-                (moving_atoms[static_cast<std::size_t>(b)]
-                     ? grad_b.dot(step.segment<3>(3 * b))
-                     : 0.0);
+            const double dq = (moving_atoms[static_cast<std::size_t>(a)]
+                                   ? grad_a.dot(step.segment<3>(3 * a))
+                                   : 0.0) +
+                              (moving_atoms[static_cast<std::size_t>(b)]
+                                   ? grad_b.dot(step.segment<3>(3 * b))
+                                   : 0.0);
             const double q_target = 1.0 / std::sqrt(r2) + dq;
             const double q_moved =
-                1.0 / (moved.segment<3>(3 * b) -
-                       moved.segment<3>(3 * a))
-                          .norm();
+                1.0 /
+                (moved.segment<3>(3 * b) - moved.segment<3>(3 * a)).norm();
             const double q_tol =
                 std::sqrt(std::numeric_limits<double>::epsilon()) *
                 std::max(1.0, std::abs(q_target));
@@ -556,16 +529,14 @@ TEST(NEBPathTest, InverseDistanceGeodesicStepMatchesLinearizedInternalTarget)
 TEST(NEBPathTest, InverseDistanceGeodesicInterpolationAveragesInternalDistance)
 {
     Eigen::VectorXd left(6);
-    left << 0.0, 0.0, 0.0,
-        1.0, 0.0, 0.0;
+    left << 0.0, 0.0, 0.0, 1.0, 0.0, 0.0;
     Eigen::VectorXd right(6);
-    right << 0.0, 0.0, 0.0,
-        4.0, 0.0, 0.0;
+    right << 0.0, 0.0, 0.0, 4.0, 0.0, 0.0;
 
     const double alpha = 0.25;
     const Eigen::VectorXd middle =
-        gpr::neb::NEBPath::inverseDistanceGeodesicInterpolate(
-            2, {}, left, right, alpha);
+        gpr::neb::NEBPath::inverseDistanceGeodesicInterpolate(2, {}, left,
+                                                              right, alpha);
 
     const double q_left = 1.0;
     const double q_right = 0.25;

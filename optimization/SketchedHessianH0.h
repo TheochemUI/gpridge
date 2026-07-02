@@ -55,7 +55,6 @@
 #define GPR_OPTIMIZATION_SKETCHEDHESSIANH0_H_
 
 #include <Eigen/Dense>
-
 #include <cstdint>
 #include <functional>
 
@@ -101,9 +100,18 @@ public:
     [[nodiscard]] Eigen::VectorXd apply(const Eigen::VectorXd& q,
                                         double gamma_residual) const;
 
-    [[nodiscard]] bool ready() const noexcept { return ready_; }
-    [[nodiscard]] int sketch_rank() const noexcept { return sketch_rank_; }
-    [[nodiscard]] int n_dof() const noexcept { return n_dof_; }
+    [[nodiscard]] bool ready() const noexcept
+    {
+        return ready_;
+    }
+    [[nodiscard]] int sketch_rank() const noexcept
+    {
+        return sketch_rank_;
+    }
+    [[nodiscard]] int n_dof() const noexcept
+    {
+        return n_dof_;
+    }
 
 private:
     int n_dof_;

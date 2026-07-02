@@ -31,7 +31,8 @@ protected:
     gpr::LaplaceINLA::KernelBuilder makeBuilder()
     {
         return [this](const Eigen::VectorXd& theta)
-            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+                   -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix,
+                                 Eigen::VectorXd> {
             const double ls = std::exp(theta(0));
             const int n = 3;
             gpr::EigenMatrix K(n, n);
@@ -51,7 +52,8 @@ protected:
     gpr::BayesianModelAveraging::KernelBuilder makeBmaBuilder()
     {
         return [this](double ls, double noise)
-            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+                   -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix,
+                                 Eigen::VectorXd> {
             (void)noise;
             const int n = 3;
             gpr::EigenMatrix K(n, n);
@@ -87,7 +89,8 @@ TEST_F(LaplaceINLATest, GridWeightsSumToOneAndMatchRueMoments)
     // symbolically. Confirm the C++ grid weights hit the same moments.
     gpr::LaplaceINLA inla;
     inla.setTheta0(Eigen::Vector2d(0.0, -5.0));
-    Eigen::Matrix2d H = Eigen::Matrix2d::Identity();  // isotropic => z = theta - theta*
+    Eigen::Matrix2d H =
+        Eigen::Matrix2d::Identity();  // isotropic => z = theta - theta*
     inla.setHessian(H);
     inla.buildGrid();
 

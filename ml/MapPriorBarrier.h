@@ -40,8 +40,8 @@ inline double logBarrierDirectionalCurvature(double gap,
         !std::isfinite(strength)) {
         return std::numeric_limits<double>::infinity();
     }
-    return strength * gap_directional_derivative *
-           gap_directional_derivative / (gap * gap);
+    return strength * gap_directional_derivative * gap_directional_derivative /
+           (gap * gap);
 }
 
 }  // namespace detail

@@ -7,6 +7,7 @@
 Exercises the architecture redesign: GaussianProcess as the
 first-class object, GPNEB / GPDimer as drivers that consume it.
 """
+
 from __future__ import annotations
 
 import builtins
@@ -21,6 +22,7 @@ import pytest
 def _has_core() -> bool:
     try:
         import gpr_optim._core  # noqa
+
         return True
     except ImportError:
         return False
@@ -29,6 +31,7 @@ def _has_core() -> bool:
 def _has_ase() -> bool:
     try:
         import ase  # noqa
+
         return True
     except ImportError:
         return False
@@ -40,6 +43,7 @@ pytestmark = pytest.mark.skipif(
 
 
 # ---- Surrogate (config) -------------------------------------------------
+
 
 def test_surrogate_fluent_chain_is_immutable():
     from gpr_optim.surrogate import Surrogate
@@ -229,8 +233,7 @@ def test_gp_predict_before_fit_raises():
     from gpr_optim.gp import GaussianProcess
 
     gp = GaussianProcess()
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     with pytest.raises(RuntimeError, match="GP not fit yet"):
         gp.predict(atoms)
 
@@ -252,8 +255,7 @@ def test_gp_predict_uses_internal_dispatch_hook():
         def calculate_potential(self, obs):
             raise AssertionError("wrapper must use dispatched predict")
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess()
     fake = FakeCoreGP()
     gp._gp = fake
@@ -263,9 +265,7 @@ def test_gp_predict_uses_internal_dispatch_hook():
 
     assert energy == 3.25
     assert fake.dispatched_calls == 1
-    np.testing.assert_allclose(
-        forces, [[-1.0, 2.0, -3.0], [4.0, -5.0, 6.0]]
-    )
+    np.testing.assert_allclose(forces, [[-1.0, 2.0, -3.0], [4.0, -5.0, 6.0]])
 
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
@@ -291,8 +291,7 @@ def test_gp_predict_with_uncertainty_returns_named_result():
         def calculate_variance(self, obs):
             raise AssertionError("wrapper must use dispatched variance")
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess()
     fake = FakeCoreGP()
     gp._gp = fake
@@ -303,9 +302,7 @@ def test_gp_predict_with_uncertainty_returns_named_result():
     assert result.energy == 3.25
     assert result.energy_variance == 1.25
     assert result.energy_std == pytest.approx(np.sqrt(1.25))
-    np.testing.assert_allclose(
-        result.forces, [[-1.0, 2.0, -3.0], [4.0, -5.0, 6.0]]
-    )
+    np.testing.assert_allclose(result.forces, [[-1.0, 2.0, -3.0], [4.0, -5.0, 6.0]])
     np.testing.assert_allclose(
         result.force_variance, [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6]]
     )
@@ -331,8 +328,7 @@ def test_gp_uncertainty_is_energy_variance_alias():
             obs.E = np.array([[1.25]])
             obs.G = np.zeros((1, 6))
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess()
     gp._gp = FakeCoreGP()
     gp._is_fit = True
@@ -367,8 +363,7 @@ def test_gp_to_observation_empty_uses_template_width():
     from ase import Atoms
     from gpr_optim.gp import GaussianProcess
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess(template_atoms=atoms)
 
     obs = gp.to_observation()
@@ -391,13 +386,10 @@ def test_gp_add_observation_stores_core_gradient_convention():
             super().calculate(atoms, properties, system_changes)
             positions = self.atoms.get_positions()
             self.results["energy"] = 7.5
-            self.results["forces"] = np.array(
-                [[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]]
-            )
+            self.results["forces"] = np.array([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]])
             assert positions.shape == (2, 3)
 
-    atoms = Atoms("Cu2", positions=[[0, 0.5, 1.0], [2.0, 2.5, 3.0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0.5, 1.0], [2.0, 2.5, 3.0]], cell=[10, 10, 10])
     atoms.calc = LinearOracle()
     gp = GaussianProcess()
 
@@ -415,8 +407,7 @@ def test_gp_observe_requires_energy_and_forces_together():
     from ase import Atoms
     from gpr_optim.gp import GaussianProcess
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess()
 
     with pytest.raises(ValueError, match="energy and forces"):
@@ -431,8 +422,7 @@ def test_gp_observe_accepts_caller_supplied_energy_and_forces():
     atoms = Atoms("Cu", positions=[[1.0, 2.0, 3.0]], cell=[10, 10, 10])
     gp = GaussianProcess()
 
-    assert gp.observe(atoms, energy=1.25,
-                      forces=np.array([[0.5, -0.25, 0.75]])) is gp
+    assert gp.observe(atoms, energy=1.25, forces=np.array([[0.5, -0.25, 0.75]])) is gp
 
     obs = gp.to_observation()
     np.testing.assert_allclose(obs.E, [[1.25]])
@@ -451,8 +441,7 @@ def test_gp_add_evaluated_observation_does_not_query_calculator():
         def get_forces(self, atoms=None):
             raise AssertionError("forces should be supplied by caller")
 
-    atoms = Atoms("Cu2", positions=[[0, 0.5, 1.0], [2.0, 2.5, 3.0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0.5, 1.0], [2.0, 2.5, 3.0]], cell=[10, 10, 10])
     atoms.calc = NonCachingOracle()
     forces = np.array([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]])
     gp = GaussianProcess()
@@ -522,8 +511,9 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
             self.calls.append(("initialize", params, cfg))
 
         def set_hyperparameters(self, obs, cfg):
-            self.calls.append(("set_hyperparameters", obs.R.copy(),
-                               obs.E.copy(), obs.G.copy(), cfg))
+            self.calls.append(
+                ("set_hyperparameters", obs.R.copy(), obs.E.copy(), obs.G.copy(), cfg)
+            )
 
         def set_uncertainty_mode(self, mode):
             self.calls.append(("uncertainty_mode", mode))
@@ -559,17 +549,11 @@ def test_gp_fit_from_atoms_builds_core_model_and_applies_chain(monkeypatch):
         init_args["n_types"] = n_types
 
     monkeypatch.setattr(core, "GaussianProcessRegression", FakeCoreGP)
-    monkeypatch.setattr(core, "initialize_atoms_config",
-                        fake_initialize_atoms_config)
+    monkeypatch.setattr(core, "initialize_atoms_config", fake_initialize_atoms_config)
 
     atoms = Atoms("Cu", positions=[[1, 2, 3]], cell=[10, 10, 10])
     atoms.calc = LinearOracle()
-    chain = (
-        Surrogate.laplace_slice()
-        .delta()
-        .rff(7)
-        .with_hyperparameter_mode("inla")
-    )
+    chain = Surrogate.laplace_slice().delta().rff(7).with_hyperparameter_mode("inla")
     gp = GaussianProcess(chain=chain)
 
     assert gp.fit_from_atoms([atoms]) is gp
@@ -610,6 +594,7 @@ def test_gp_repr_reports_chain_observation_count_and_fit_state():
 
 # ---- GPNEB driver shape -------------------------------------------------
 
+
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpneb_constructor_accepts_image_list():
     """GPNEB takes a list of Atoms (matches ase.mep.NEB pattern)."""
@@ -617,10 +602,8 @@ def test_gpneb_constructor_accepts_image_list():
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.neb import GPNEB
 
-    reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                     cell=[10, 10, 10])
-    product = Atoms("Cu2", positions=[[0, 0, 0], [3.0, 0, 0]],
-                    cell=[10, 10, 10])
+    reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
+    product = Atoms("Cu2", positions=[[0, 0, 0], [3.0, 0, 0]], cell=[10, 10, 10])
     intermediates = [reactant.copy() for _ in range(3)]
     images = [reactant] + intermediates + [product]
 
@@ -631,7 +614,7 @@ def test_gpneb_constructor_accepts_image_list():
     neb = GPNEB(images, oracle=_DummyOracle(), gp=gp, climb=True)
     assert neb.n_images == 5
     assert neb.n_intermediate == 3
-    assert neb.gp is gp           # GP shared (not copied)
+    assert neb.gp is gp  # GP shared (not copied)
     assert neb.climb is True
     assert "<not yet run>" in repr(neb)
 
@@ -674,15 +657,11 @@ def test_gpneb_initial_path_matrix_keeps_intermediates():
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.neb import GPNEB
 
-    reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.0, 0, 0]],
-                     cell=[10, 10, 10])
-    middle = Atoms("Cu2", positions=[[0, 0.4, 0], [2.4, 0.6, 0]],
-                   cell=[10, 10, 10])
-    product = Atoms("Cu2", positions=[[0, 0, 0], [3.0, 0, 0]],
-                    cell=[10, 10, 10])
+    reactant = Atoms("Cu2", positions=[[0, 0, 0], [2.0, 0, 0]], cell=[10, 10, 10])
+    middle = Atoms("Cu2", positions=[[0, 0.4, 0], [2.4, 0.6, 0]], cell=[10, 10, 10])
+    product = Atoms("Cu2", positions=[[0, 0, 0], [3.0, 0, 0]], cell=[10, 10, 10])
 
-    neb = GPNEB([reactant, middle, product], oracle=None,
-                gp=GaussianProcess())
+    neb = GPNEB([reactant, middle, product], oracle=None, gp=GaussianProcess())
     path = neb._initial_path_matrix()
 
     assert path.shape == (3, 6)
@@ -714,8 +693,7 @@ def test_gpneb_interpolate_uses_ase_neb(monkeypatch):
         Atoms("Cu", positions=[[0.5, 0, 0]], cell=[10, 10, 10]),
         Atoms("Cu", positions=[[1.0, 0, 0]], cell=[10, 10, 10]),
     ]
-    neb = GPNEB(images, oracle=None, gp=GaussianProcess(),
-                spring_constant=0.25)
+    neb = GPNEB(images, oracle=None, gp=GaussianProcess(), spring_constant=0.25)
 
     neb.interpolate("linear")
 
@@ -744,8 +722,10 @@ def test_gpneb_minimum_image_count():
     from gpr_optim.gp import GaussianProcess
     from gpr_optim.neb import GPNEB
 
-    images = [Atoms("Cu", positions=[[0, 0, 0]]),
-              Atoms("Cu", positions=[[1, 0, 0]])]  # only 2; need >=3
+    images = [
+        Atoms("Cu", positions=[[0, 0, 0]]),
+        Atoms("Cu", positions=[[1, 0, 0]]),
+    ]  # only 2; need >=3
     with pytest.raises(ValueError, match="needs >= 3"):
         GPNEB(images, oracle=None, gp=GaussianProcess())
 
@@ -813,20 +793,21 @@ def test_gpneb_oracle_callback_records_evaluated_sample_once(monkeypatch):
         def image_energies(self):
             return [0.0, 0.1, 0.0]
 
-    def _fake_gp_neb(oracle, initial, final_state, n_images, cfg,
-                     gp_params, atoms_config):
+    def _fake_gp_neb(
+        oracle, initial, final_state, n_images, cfg, gp_params, atoms_config
+    ):
         del initial, final_state, n_images, cfg, gp_params, atoms_config
         positions = np.array([0.0, 0.1, 0.2, 2.0, 2.1, 2.2])
         energy, gradient = oracle(positions)
         assert energy == pytest.approx(3.25)
-        np.testing.assert_allclose(
-            gradient, [-0.5, 1.0, -1.5, 2.0, -2.5, 3.0]
+        np.testing.assert_allclose(gradient, [-0.5, 1.0, -1.5, 2.0, -2.5, 3.0])
+        return _FakeNEBResult(
+            [
+                positions,
+                positions + 0.1,
+                positions + 0.2,
+            ]
         )
-        return _FakeNEBResult([
-            positions,
-            positions + 0.1,
-            positions + 0.2,
-        ])
 
     monkeypatch.setattr(core, "gp_neb", _fake_gp_neb)
 
@@ -880,8 +861,9 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
 
     captured = {}
 
-    def _fake_run_ocineb(oracle, initial, final_state, n_images, cfg, oci_cfg,
-                         gp_params, atoms_config):
+    def _fake_run_ocineb(
+        oracle, initial, final_state, n_images, cfg, oci_cfg, gp_params, atoms_config
+    ):
         del oracle, gp_params
         captured["initial"] = initial.copy()
         captured["final"] = final_state.copy()
@@ -900,8 +882,7 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
 
     images = [
         Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10]),
-        Atoms("Cu2", positions=[[0, 0.2, 0], [2.2, 0.2, 0]],
-              cell=[10, 10, 10]),
+        Atoms("Cu2", positions=[[0, 0.2, 0], [2.2, 0.2, 0]], cell=[10, 10, 10]),
         Atoms("Cu2", positions=[[0, 0, 0], [2.8, 0, 0]], cell=[10, 10, 10]),
     ]
     gp = GaussianProcess(
@@ -909,27 +890,32 @@ def test_gpneb_run_records_result_without_oracle_refit(monkeypatch):
         psis=False,
         template_atoms=images[0],
     )
-    monkeypatch.setattr(gp, "fit", lambda: (_ for _ in ()).throw(
-        AssertionError("empty GP must not refit")
-    ))
+    monkeypatch.setattr(
+        gp,
+        "fit",
+        lambda: (_ for _ in ()).throw(AssertionError("empty GP must not refit")),
+    )
 
     neb = GPNEB(images, oracle=None, gp=gp, verbose=False)
 
-    assert neb.run(
-        fmax=0.2,
-        steps=3,
-        max_inner_iter_gp=4,
-        inner_conv_tol=0.01,
-        lbfgs_max_move=0.15,
-        lbfgs_memory=7,
-        lbfgs_inverse_curvature=0.02,
-        lbfgs_finite_difference=1e-5,
-        lbfgs_auto_scale=False,
-        lbfgs_angle_reset=False,
-        lbfgs_distance_reset=False,
-        reparam_period=5,
-        reparam_tol=0.4,
-    ) is False
+    assert (
+        neb.run(
+            fmax=0.2,
+            steps=3,
+            max_inner_iter_gp=4,
+            inner_conv_tol=0.01,
+            lbfgs_max_move=0.15,
+            lbfgs_memory=7,
+            lbfgs_inverse_curvature=0.02,
+            lbfgs_finite_difference=1e-5,
+            lbfgs_auto_scale=False,
+            lbfgs_angle_reset=False,
+            lbfgs_distance_reset=False,
+            reparam_period=5,
+            reparam_tol=0.4,
+        )
+        is False
+    )
     assert captured["n_images"] == 1
     assert captured["cfg"].max_outer_iter == 3
     assert captured["cfg"].max_inner_iter_gp == 4
@@ -1067,20 +1053,26 @@ def test_gpneb_write_con_emits_readcon_frames(monkeypatch, tmp_path):
     assert written["path"] == str(out_path)
     assert len(written["frames"]) == 4
     assert [frame.energy for frame in written["frames"]] == [
-        0.0, 1.0, 2.0, 3.0,
+        0.0,
+        1.0,
+        2.0,
+        3.0,
     ]
     assert [frame.neb_bead for frame in written["frames"]] == [0, 1, 2, 3]
     assert [frame.neb_band for frame in written["frames"]] == [0, 0, 0, 0]
-    assert [
-        frame.metadata["role"] for frame in written["frames"]
-    ] == ["reactant", "saddle", "intermediate", "product"]
+    assert [frame.metadata["role"] for frame in written["frames"]] == [
+        "reactant",
+        "saddle",
+        "intermediate",
+        "product",
+    ]
     assert all(
-        frame.metadata["generator"] == "gpneb:map"
-        for frame in written["frames"]
+        frame.metadata["generator"] == "gpneb:map" for frame in written["frames"]
     )
 
 
 # ---- GPDimer driver shape -----------------------------------------------
+
 
 @pytest.mark.skipif(not _has_ase(), reason="ase not installed")
 def test_gpdimer_constructor_shapes_match_neb():
@@ -1089,8 +1081,9 @@ def test_gpdimer_constructor_shapes_match_neb():
     from gpr_optim.dimer import GPDimer
     from gpr_optim.gp import GaussianProcess
 
-    saddle = Atoms("Cu3", positions=[[0, 0, 0], [2, 0, 0], [4, 0, 0]],
-                   cell=[10, 10, 10])
+    saddle = Atoms(
+        "Cu3", positions=[[0, 0, 0], [2, 0, 0], [4, 0, 0]], cell=[10, 10, 10]
+    )
     gp = GaussianProcess()
     dimer = GPDimer(saddle, oracle=None, gp=gp)
     assert dimer.gp is gp
@@ -1104,8 +1097,7 @@ def test_gpdimer_default_orientation_is_seeded_and_scaled():
     from gpr_optim.dimer import GPDimer
     from gpr_optim.gp import GaussianProcess
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
 
     first = GPDimer(atoms, oracle=None, gp=GaussianProcess(), seed=11)
     second = GPDimer(atoms, oracle=None, gp=GaussianProcess(), seed=11)
@@ -1121,8 +1113,7 @@ def test_gpdimer_explicit_orientation_is_reshaped_without_rescaling():
     from gpr_optim.dimer import GPDimer
     from gpr_optim.gp import GaussianProcess
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
     orient = np.array([0.0, 0.0, 0.2, 0.0, 0.3, 0.0])
 
     dimer = GPDimer(atoms, oracle=None, gp=GaussianProcess(), orient=orient)
@@ -1150,8 +1141,7 @@ def test_gpdimer_force_callback_matches_core_wrapper_contract():
             self.results["energy"] = 0.05 * float(np.sum(positions**2))
             self.results["forces"] = -0.1 * positions
 
-    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]], cell=[10, 10, 10])
     gp = GaussianProcess(template_atoms=atoms)
     dimer = GPDimer(atoms, oracle=HarmonicOracle(), gp=gp)
     callback = dimer._make_force_callback()
@@ -1190,8 +1180,7 @@ def test_gpdimer_force_callback_records_evaluated_sample_once():
                 raise AssertionError("forces queried more than once")
             return np.array([[1.0, 2.0, 3.0], [-4.0, -5.0, -6.0]])
 
-    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[1, 2, 3], [4, 5, 6]], cell=[10, 10, 10])
     oracle = NonCachingOracle()
     gp = GaussianProcess(template_atoms=atoms)
     dimer = GPDimer(atoms, oracle=oracle, gp=gp)
@@ -1222,8 +1211,7 @@ def test_neb_dimer_share_same_gp_instance():
         Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
         for _ in range(4)
     ]
-    saddle = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]],
-                   cell=[10, 10, 10])
+    saddle = Atoms("Cu2", positions=[[0, 0, 0], [2.5, 0, 0]], cell=[10, 10, 10])
 
     gp = GaussianProcess(chain=Surrogate.laplace_slice().delta())
 
@@ -1269,8 +1257,7 @@ def test_gpdimer_run_propagates_core_convergence(monkeypatch):
 
     monkeypatch.setattr(core, "AtomicDimer", _ConvergedCoreDimer)
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
     dimer = GPDimer(atoms, oracle=object(), gp=GaussianProcess())
 
     assert dimer.run(fmax=0.1, steps=2) is True
@@ -1348,8 +1335,7 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
 
     monkeypatch.setattr(core, "AtomicDimer", _CoreDimer)
 
-    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]],
-                  cell=[10, 10, 10])
+    atoms = Atoms("Cu2", positions=[[0, 0, 0], [2, 0, 0]], cell=[10, 10, 10])
     gp = GaussianProcess(
         chain=(
             Surrogate.laplace_slice()
@@ -1360,9 +1346,7 @@ def test_gpdimer_run_applies_chain_and_refits_shared_gp(monkeypatch):
         ),
         template_atoms=atoms,
     )
-    gp.add_evaluated_observation(
-        atoms, energy=1.0, forces=np.ones((2, 3))
-    )
+    gp.add_evaluated_observation(atoms, energy=1.0, forces=np.ones((2, 3)))
     fit_calls = []
     monkeypatch.setattr(gp, "fit", lambda: fit_calls.append("fit") or gp)
 

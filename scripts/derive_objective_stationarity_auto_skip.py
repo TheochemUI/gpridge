@@ -49,16 +49,14 @@ def main() -> None:
     theta = sp.Matrix([t1, t2])
     objective = sp.Rational(1, 2) * (delta.T * H * delta)[0] + (g.T * delta)[0]
     stationary_delta = sp.simplify(-H.inv() * g)
-    stationarity = sp.Matrix(
-        [sp.diff(objective, d1), sp.diff(objective, d2)]
-    ).subs({d1: stationary_delta[0], d2: stationary_delta[1]})
+    stationarity = sp.Matrix([sp.diff(objective, d1), sp.diff(objective, d2)]).subs(
+        {d1: stationary_delta[0], d2: stationary_delta[1]}
+    )
 
     require_zero("quadratic_stationary_delta_0", stationarity[0])
     require_zero("quadratic_stationary_delta_1", stationarity[1])
 
-    theta_step_tol_sq = sp.simplify(
-        tol**2 * (1 + sp.sqrt((theta.T * theta)[0])) ** 2
-    )
+    theta_step_tol_sq = sp.simplify(tol**2 * (1 + sp.sqrt((theta.T * theta)[0])) ** 2)
     shift_sq = sp.simplify((stationary_delta.T * stationary_delta)[0])
     skip_margin = sp.simplify(theta_step_tol_sq - shift_sq)
     require_zero(

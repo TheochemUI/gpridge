@@ -6,8 +6,8 @@
 
 #include <Eigen/Dense>
 
-#include "../../../gpr/ml/BayesianModelAveraging.h"
 #include "../../../backend/Macros.h"
+#include "../../../gpr/ml/BayesianModelAveraging.h"
 
 namespace gpr {
 namespace tests {
@@ -26,13 +26,14 @@ protected:
     gpr::BayesianModelAveraging::KernelBuilder makeBuilder()
     {
         return [&](double ls, double /*noise*/)
-            -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix, Eigen::VectorXd> {
+                   -> std::tuple<gpr::EigenMatrix, gpr::EigenMatrix,
+                                 Eigen::VectorXd> {
             int n = 3;
             gpr::EigenMatrix K(n, n);
             for (int i = 0; i < n; ++i)
                 for (int j = 0; j < n; ++j)
-                    K(i, j) =
-                        std::exp(-0.5 * (x[i] - x[j]) * (x[i] - x[j]) / (ls * ls));
+                    K(i, j) = std::exp(-0.5 * (x[i] - x[j]) * (x[i] - x[j]) /
+                                       (ls * ls));
             // K_cross = K (predict at training points)
             // k_diag = ones
             return {K, K, Eigen::VectorXd::Ones(n)};
@@ -90,10 +91,8 @@ TEST_F(BayesianModelAveragingTest, BMAVarianceGEQSingleModel)
     Eigen::VectorXd alpha = llt.solve(y);
     gpr::EigenMatrix V = llt.solve(K_cross.transpose());
     Eigen::VectorXd single_var =
-        k_diag - (K_cross.array() * V.transpose().array())
-                     .rowwise()
-                     .sum()
-                     .matrix();
+        k_diag -
+        (K_cross.array() * V.transpose().array()).rowwise().sum().matrix();
     single_var = single_var.cwiseMax(0.0);
 
     // BMA variance accounts for hyperparameter uncertainty and should

@@ -75,9 +75,7 @@ def stationarity_skip_is_not_imspe() -> None:
 
 def imspe_admission_is_scale_free() -> None:
     """IMSPE reduction is a PSD covariance reduction and normalizes by trace."""
-    k1, k2, s, p1, p2, gamma = sp.symbols(
-        "k1 k2 s p1 p2 gamma", positive=True
-    )
+    k1, k2, s, p1, p2, gamma = sp.symbols("k1 k2 s p1 p2 gamma", positive=True)
     k = sp.Matrix([k1, k2])
     gain = sp.simplify((k.T * k)[0, 0] / s)
     trace_probe = p1 + p2
@@ -112,7 +110,9 @@ def rank_block_append_update_preserves_hssvd_basis() -> None:
     # orthogonal eigenspace of the small symmetric projected block, so its Gram
     # matrix stays the identity.
     check_zero_matrix("append_projector_orthogonal", P.T * P - sp.eye(3))
-    check_zero_matrix("append_block_reconstructs_kernel", P * projected * P.T - k_append)
+    check_zero_matrix(
+        "append_block_reconstructs_kernel", P * projected * P.T - k_append
+    )
 
     phi = sp.symbols("phi", real=True)
     Z = sp.Matrix(
@@ -136,7 +136,9 @@ def rank_block_append_reduces_rebuild_work() -> None:
     # only old-new and new-new blocks.
     full_assembly = (n + k) ** 2
     append_assembly = 2 * n * k + k**2
-    check_nonnegative("append_assembly_saves_old_old_block", full_assembly - append_assembly)
+    check_nonnegative(
+        "append_assembly_saves_old_old_block", full_assembly - append_assembly
+    )
 
     # Let h be the old observation directions not present in the retained +
     # residual append subspace. The eigensolve shrinks from (r+q+h+k) to
@@ -148,9 +150,7 @@ def rank_block_append_reduces_rebuild_work() -> None:
 
 def fixed_theta_refresh_keeps_hssvd_conditioning() -> None:
     """Changing y or appending rows changes posterior weights, not cond(Psi)."""
-    s1, s2, sig2, y1, y2, alpha = sp.symbols(
-        "s1 s2 sig2 y1 y2 alpha", positive=True
-    )
+    s1, s2, sig2, y1, y2, alpha = sp.symbols("s1 s2 sig2 y1 y2 alpha", positive=True)
     # Orthogonal HS-SVD coordinates have identity Gram matrix. The noisy
     # posterior shrinkage is diagonal in singular coordinates.
     shrink = sp.diag(s1**2 / (s1**2 + sig2), s2**2 / (s2**2 + sig2))
@@ -180,17 +180,11 @@ def hssvd_matrix_free_trace_alpha_k_gradient() -> None:
     # Substitute a concrete symbolic orthogonal basis. The identity is basis
     # invariant, while this keeps SymPy's inverse expansion tractable.
     theta = sp.symbols("theta", real=True)
-    Q = sp.Matrix(
-        [[sp.cos(theta), -sp.sin(theta)], [sp.sin(theta), sp.cos(theta)]]
-    )
+    Q = sp.Matrix([[sp.cos(theta), -sp.sin(theta)], [sp.sin(theta), sp.cos(theta)]])
     shrink = sp.diag(s1**2 / (s1**2 + sig2), s2**2 / (s2**2 + sig2))
     inverse_formula = (1 / sig2) * (sp.eye(2) - Q * shrink * Q.T)
-    dense_inverse = A_inv.subs(
-        {u00: Q[0, 0], u01: Q[0, 1], u10: Q[1, 0], u11: Q[1, 1]}
-    )
-    check_zero_matrix(
-        "hssvd_noisy_inverse_formula", dense_inverse - inverse_formula
-    )
+    dense_inverse = A_inv.subs({u00: Q[0, 0], u01: Q[0, 1], u10: Q[1, 0], u11: Q[1, 1]})
+    check_zero_matrix("hssvd_noisy_inverse_formula", dense_inverse - inverse_formula)
 
     trace_formula = sp.trace(inverse_formula * dK)
     low_rank_contract = sp.trace((Q.T * dK * Q) * shrink)
@@ -201,9 +195,10 @@ def hssvd_matrix_free_trace_alpha_k_gradient() -> None:
     y = sp.Matrix([y0, y1])
     alpha = inverse_formula * y
     residual_projector = sp.eye(2) - Q * Q.T
-    noisy_alpha_formula = Q * sp.diag(1 / (s1**2 + sig2), 1 / (s2**2 + sig2)) * (
-        Q.T * y
-    ) + residual_projector * y / sig2
+    noisy_alpha_formula = (
+        Q * sp.diag(1 / (s1**2 + sig2), 1 / (s2**2 + sig2)) * (Q.T * y)
+        + residual_projector * y / sig2
+    )
     check_zero_matrix(
         "hssvd_alpha_includes_residual_solve", alpha - noisy_alpha_formula
     )

@@ -98,9 +98,8 @@ TEST(GPNEBTrustGuardTest, RejectsAcceptedPositionCountMismatch)
     trust.setAtomsConfiguration(twoAtomConfig());
     trust.setDistanceMetric(DistanceMetricType::EMD);
 
-    EXPECT_THROW(
-        gpr::neb::rejectUntrustedStep(path, accepted, trust, 0.2),
-        std::invalid_argument);
+    EXPECT_THROW(gpr::neb::rejectUntrustedStep(path, accepted, trust, 0.2),
+                 std::invalid_argument);
 }
 
 TEST(GPNEBTrustGuardTest, RestoresEveryInteriorImageWhenOneIsOutsideTrust)

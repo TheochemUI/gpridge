@@ -24,9 +24,9 @@ namespace hwy_kernels {
 //   dist[m] += scale * (broadcast_val - src[m])^2
 // for m in [0, count).
 HWY_ATTR void accumulate_invr_diff_sq(double* HWY_RESTRICT dist,
-                                       const double* HWY_RESTRICT src,
-                                       double broadcast_val, double scale,
-                                       int64_t count);
+                                      const double* HWY_RESTRICT src,
+                                      double broadcast_val, double scale,
+                                      int64_t count);
 
 }  // namespace hwy_kernels
 }  // namespace gpr

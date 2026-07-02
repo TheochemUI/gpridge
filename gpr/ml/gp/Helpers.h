@@ -50,7 +50,8 @@ inline double localTraceProduct(const EigenMatrix& A, const EigenMatrix& B)
     const Eigen::Index size = A.size();
     const double* a = A.data();
     const double* b = B.data();
-    for (Eigen::Index i = 0; i < size; ++i) sum += a[i] * b[i];
+    for (Eigen::Index i = 0; i < size; ++i)
+        sum += a[i] * b[i];
     return sum;
 }
 
@@ -58,7 +59,8 @@ inline Eigen::Index leadingDerivativeBlockSize(const Eigen::VectorXd& indices,
                                                const double block_value)
 {
     Eigen::Index count = 0;
-    while (count < indices.size() && indices(count) == block_value) ++count;
+    while (count < indices.size() && indices(count) == block_value)
+        ++count;
     return count;
 }
 
@@ -71,10 +73,8 @@ inline void addConstantCovarianceBlock(ConstantCF* const_cov_fun,
     const double const_sigma2 = const_cov_fun->getConstSigma2();
     if (const_sigma2 == 0.0) return;
 
-    const Eigen::Index row_block =
-        leadingDerivativeBlockSize(row_indices, 0.0);
-    const Eigen::Index col_block =
-        leadingDerivativeBlockSize(col_indices, 0.0);
+    const Eigen::Index row_block = leadingDerivativeBlockSize(row_indices, 0.0);
+    const Eigen::Index col_block = leadingDerivativeBlockSize(col_indices, 0.0);
     if (row_block <= 0 || col_block <= 0 || row_block > matrix.rows() ||
         col_block > matrix.cols()) {
         return;
@@ -141,8 +141,8 @@ inline void writePredictionVectorToObservation(const Observation& query,
 // Differs from writePredictionVectorToObservation in that it does not
 // reset image1 from a separate query (the caller already has the query
 // shape on image1).
-inline void writeBMAOutput(const Eigen::VectorXd& flat, Index_t N_im,
-                           Index_t D, Observation& image1)
+inline void writeBMAOutput(const Eigen::VectorXd& flat, Index_t N_im, Index_t D,
+                           Observation& image1)
 {
     image1.E.resize(1, N_im);
     image1.E = Eigen::Map<const Eigen::RowVectorXd>(flat.data(), N_im);
@@ -168,14 +168,12 @@ inline bool reduce_laplace_factor_vectors_in_grid_order(
     if (n_total > std::numeric_limits<int>::max()) return false;
 
 #ifdef GPR_LINALG_SCALAPACK
-    if (gpr::linalg::DistributedState::instance().nprocs() > 1 &&
-        n_total > 0) {
+    if (gpr::linalg::DistributedState::instance().nprocs() > 1 && n_total > 0) {
         std::vector<double> buffer(static_cast<std::size_t>(n_total), 0.0);
         for (Eigen::Index k = 0; k < n_factors; ++k) {
             std::copy_n(factor_values[static_cast<std::size_t>(k)].data(),
                         static_cast<std::size_t>(n_values),
-                        buffer.data() +
-                            static_cast<std::size_t>(k * n_values));
+                        buffer.data() + static_cast<std::size_t>(k * n_values));
         }
 
         gpr::linalg::ordered_sum_bcast(buffer.data(),
@@ -220,10 +218,9 @@ inline double computePrincipledNugget(Eigen::Index n_x, Eigen::Index d,
                                       bool gradient_enhanced = true)
 {
     if (!(kappa_max > 1.0) || n_x <= 0) return 0.0;
-    const double N =
-        gradient_enhanced
-            ? static_cast<double>(n_x) * static_cast<double>(d + 1)
-            : static_cast<double>(n_x);
+    const double N = gradient_enhanced
+                         ? static_cast<double>(n_x) * static_cast<double>(d + 1)
+                         : static_cast<double>(n_x);
     return N / (kappa_max - 1.0);
 }
 
@@ -265,7 +262,8 @@ inline double applyPrincipledDiagonalNugget(EigenMatrix& K, Eigen::Index n_x,
     const double eta =
         computePrincipledNugget(n_x, d, kappa_max, gradient_enhanced);
     if (!(eta > 0.0)) return 0.0;
-    for (Eigen::Index i = 0; i < K.rows(); ++i) K(i, i) += eta * K(i, i);
+    for (Eigen::Index i = 0; i < K.rows(); ++i)
+        K(i, i) += eta * K(i, i);
     return eta;
 }
 

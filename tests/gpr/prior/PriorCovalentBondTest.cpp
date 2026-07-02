@@ -92,16 +92,15 @@ TEST(CovalentBondPrior, BondLength_CC_MatchesCordero)
 TEST(CovalentBondPrior, BondLength_AlphaScaling)
 {
     // alpha=2.0 doubles the sum.
-    EXPECT_NEAR(gpr::priors::CovalentBondPrior::bondLength(1, 1, 2.0),
-                1.24, 1e-9);
+    EXPECT_NEAR(gpr::priors::CovalentBondPrior::bondLength(1, 1, 2.0), 1.24,
+                1e-9);
 }
 
 TEST(CovalentBondPrior, BondLength_OutOfRangeReturnsZeroContribution)
 {
     // Z=0 (sentinel) and Z=200 (out of table) contribute 0.
     EXPECT_NEAR(gpr::priors::CovalentBondPrior::bondLength(0, 1), 0.31, 1e-9);
-    EXPECT_NEAR(gpr::priors::CovalentBondPrior::bondLength(200, 1), 0.31,
-                1e-9);
+    EXPECT_NEAR(gpr::priors::CovalentBondPrior::bondLength(200, 1), 0.31, 1e-9);
 }
 
 TEST(CovalentBondPrior, LengthScalePerPairtype_H2_SinglePairtype)

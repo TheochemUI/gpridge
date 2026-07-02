@@ -290,7 +290,8 @@ public:
                         gpr::FieldMatrixd& dist);
 
     /**
-     * @brief Like dist_at_cached but returns SQUARED distances (skips final sqrt).
+     * @brief Like dist_at_cached but returns SQUARED distances (skips final
+     * sqrt).
      *
      * Use with se_kernel_exp_truncate_sq to avoid the sqrt + square roundtrip.
      */
@@ -299,8 +300,14 @@ public:
                            const gpr::FieldMatrixd& lengthscale,
                            gpr::FieldMatrixd& dist_sq);
 
-    bool hasCachedDistances() const { return cache_.valid; }
-    void clearCache() { cache_.clear(); }
+    bool hasCachedDistances() const
+    {
+        return cache_.valid;
+    }
+    void clearCache()
+    {
+        cache_.clear();
+    }
 
 private:
     InverseDistanceCache cache_;

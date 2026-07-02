@@ -63,8 +63,7 @@ public:
      * @param conf_info Atom types, pairtypes, frozen positions.
      * @param[out] phi (d_feat,) vector of inverse distances.
      */
-    static void compute(const Coord& x,
-                        const AtomsConfiguration& conf_info,
+    static void compute(const Coord& x, const AtomsConfiguration& conf_info,
                         Eigen::VectorXd& phi);
 
     /**
@@ -82,8 +81,7 @@ public:
      */
     static void computeWithJacobian(const Coord& x,
                                     const AtomsConfiguration& conf_info,
-                                    Eigen::VectorXd& phi,
-                                    EigenMatrix& J_phi);
+                                    Eigen::VectorXd& phi, EigenMatrix& J_phi);
 
     /**
      * @brief Compute phi(x), d(phi)/d(x), and D_direction d(phi)/d(x).
@@ -115,9 +113,10 @@ public:
      * @param direction (3*N_mov,) Cartesian direction.
      * @param[out] H_phi_direction (d_feat x 3*N_mov) directional Hessian.
      */
-    static void computeDirectionalHessian(
-        const Coord& x, const AtomsConfiguration& conf_info,
-        const Eigen::VectorXd& direction, EigenMatrix& H_phi_direction);
+    static void computeDirectionalHessian(const Coord& x,
+                                          const AtomsConfiguration& conf_info,
+                                          const Eigen::VectorXd& direction,
+                                          EigenMatrix& H_phi_direction);
 };
 
 }  // namespace gpr

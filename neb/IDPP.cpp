@@ -22,9 +22,10 @@ void validateMovingAtoms(const int n_atoms,
     }
 }
 
-void validateFixedEndpointCoordinates(
-    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
-    const int n_atoms, const std::vector<char>& moving_atoms)
+void validateFixedEndpointCoordinates(const Eigen::VectorXd& initial,
+                                      const Eigen::VectorXd& final_state,
+                                      const int n_atoms,
+                                      const std::vector<char>& moving_atoms)
 {
     validateMovingAtoms(n_atoms, moving_atoms);
     if (moving_atoms.empty()) return;
@@ -104,8 +105,8 @@ double idppEnergy(const Eigen::VectorXd& x, const Eigen::MatrixXd& d_target,
 }
 
 Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
-                              const Eigen::MatrixXd& d_target, int n_atoms,
-                              bool weighted)
+                             const Eigen::MatrixXd& d_target, int n_atoms,
+                             bool weighted)
 {
     Eigen::VectorXd grad = Eigen::VectorXd::Zero(3 * n_atoms);
 
@@ -143,22 +144,19 @@ Eigen::VectorXd idppGradient(const Eigen::VectorXd& x,
     return grad;
 }
 
-std::vector<Eigen::VectorXd>
-idppInterpolation(const Eigen::VectorXd& initial,
-                  const Eigen::VectorXd& final_state, int n_images,
-                  int n_atoms, int max_iter, double force_tol,
-                  double step_size)
+std::vector<Eigen::VectorXd> idppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, int max_iter, double force_tol, double step_size)
 {
     return idppInterpolation(initial, final_state, n_images, n_atoms,
                              std::vector<char>{}, max_iter, force_tol,
                              step_size);
 }
 
-std::vector<Eigen::VectorXd>
-idppInterpolation(const Eigen::VectorXd& initial,
-                  const Eigen::VectorXd& final_state, int n_images,
-                  int n_atoms, const std::vector<char>& moving_atoms,
-                  int max_iter, double force_tol, double step_size)
+std::vector<Eigen::VectorXd> idppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    int max_iter, double force_tol, double step_size)
 {
     // Compute endpoint distance matrices
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
@@ -195,24 +193,20 @@ idppInterpolation(const Eigen::VectorXd& initial,
     return images;
 }
 
-std::vector<Eigen::VectorXd>
-collectiveIdppInterpolation(const Eigen::VectorXd& initial,
-                            const Eigen::VectorXd& final_state, int n_images,
-                            int n_atoms, double spring_constant, int max_iter,
-                            double force_tol, double step_size)
+std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, double spring_constant, int max_iter,
+    double force_tol, double step_size)
 {
-    return collectiveIdppInterpolation(
-        initial, final_state, n_images, n_atoms, std::vector<char>{},
-        spring_constant, max_iter, force_tol, step_size);
+    return collectiveIdppInterpolation(initial, final_state, n_images, n_atoms,
+                                       std::vector<char>{}, spring_constant,
+                                       max_iter, force_tol, step_size);
 }
 
-std::vector<Eigen::VectorXd>
-collectiveIdppInterpolation(const Eigen::VectorXd& initial,
-                            const Eigen::VectorXd& final_state, int n_images,
-                            int n_atoms,
-                            const std::vector<char>& moving_atoms,
-                            double spring_constant, int max_iter,
-                            double force_tol, double step_size)
+std::vector<Eigen::VectorXd> collectiveIdppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    double spring_constant, int max_iter, double force_tol, double step_size)
 {
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
                                      moving_atoms);
@@ -333,10 +327,10 @@ double relaxCollectiveOnce(std::vector<Eigen::VectorXd>& path, int n_atoms,
     for (int iter = 0; iter < steps; ++iter) {
         max_force = 0.0;
         for (int img = 1; img < N - 1; ++img) {
-            const double t = static_cast<double>(img)
-                             / static_cast<double>(N - 1);
-            Eigen::MatrixXd d_target = buildDTargetForFraction(
-                d_init, d_final, t, inverse_distance);
+            const double t =
+                static_cast<double>(img) / static_cast<double>(N - 1);
+            Eigen::MatrixXd d_target =
+                buildDTargetForFraction(d_init, d_final, t, inverse_distance);
             Eigen::VectorXd idpp_force = -idppGradient(
                 path[img], d_target, n_atoms, /*weighted=*/!full_target_match);
             zeroFixedAtomComponents(idpp_force, n_atoms, moving_atoms);
@@ -402,14 +396,13 @@ std::vector<Eigen::VectorXd> reparamArcLength(
     out.front() = dense.front();
     out.back() = dense.back();
     for (int k = 1; k < new_N - 1; ++k) {
-        const double s = total * static_cast<double>(k)
-                         / static_cast<double>(new_N - 1);
+        const double s =
+            total * static_cast<double>(k) / static_cast<double>(new_N - 1);
         int seg = 0;
-        while (seg < N - 1 && arc[seg + 1] < s) ++seg;
+        while (seg < N - 1 && arc[seg + 1] < s)
+            ++seg;
         const double seg_len = arc[seg + 1] - arc[seg];
-        const double f = seg_len > 1e-12
-                             ? (s - arc[seg]) / seg_len
-                             : 0.0;
+        const double f = seg_len > 1e-12 ? (s - arc[seg]) / seg_len : 0.0;
         out[k] = (1.0 - f) * dense[seg] + f * dense[seg + 1];
         restoreFixedAtomCoordinates(out[k], dense.front(),
                                     static_cast<int>(dense.front().size() / 3),
@@ -420,24 +413,21 @@ std::vector<Eigen::VectorXd> reparamArcLength(
 
 }  // namespace
 
-std::vector<Eigen::VectorXd>
-sidppInterpolation(const Eigen::VectorXd& initial,
-                   const Eigen::VectorXd& final_state, int n_images,
-                   int n_atoms, double spring_constant, double alpha,
-                   int relax_steps, int max_iter, double force_tol,
-                   double step_size)
+std::vector<Eigen::VectorXd> sidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, double spring_constant, double alpha,
+    int relax_steps, int max_iter, double force_tol, double step_size)
 {
     return sidppInterpolation(initial, final_state, n_images, n_atoms,
                               std::vector<char>{}, spring_constant, alpha,
                               relax_steps, max_iter, force_tol, step_size);
 }
 
-std::vector<Eigen::VectorXd>
-sidppInterpolation(const Eigen::VectorXd& initial,
-                   const Eigen::VectorXd& final_state, int n_images,
-                   int n_atoms, const std::vector<char>& moving_atoms,
-                   double spring_constant, double alpha, int relax_steps,
-                   int max_iter, double force_tol, double step_size)
+std::vector<Eigen::VectorXd> sidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    double spring_constant, double alpha, int relax_steps, int max_iter,
+    double force_tol, double step_size)
 {
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
                                      moving_atoms);
@@ -461,8 +451,7 @@ sidppInterpolation(const Eigen::VectorXd& initial,
             const Eigen::VectorXd& A = path[nLeft];
             const Eigen::VectorXd& B = path[nLeft + 1];
             Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
-            restoreFixedAtomCoordinates(newImg, initial, n_atoms,
-                                        moving_atoms);
+            restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + nLeft + 1, newImg);
             ++nLeft;
         } else {
@@ -470,8 +459,7 @@ sidppInterpolation(const Eigen::VectorXd& initial,
             const Eigen::VectorXd& A = path[rightIdx];
             const Eigen::VectorXd& B = path[rightIdx - 1];
             Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
-            restoreFixedAtomCoordinates(newImg, initial, n_atoms,
-                                        moving_atoms);
+            restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + rightIdx, newImg);
             ++nRight;
         }
@@ -482,16 +470,16 @@ sidppInterpolation(const Eigen::VectorXd& initial,
         // inserting more images. Endpoint distance matrices are
         // FIXED (d_init / d_final); intermediate target distances
         // are linearly interpolated by current chain index.
-        relaxCollectiveOnce(path, n_atoms, d_init, d_final,
-                            spring_constant, relax_steps, step_size,
+        relaxCollectiveOnce(path, n_atoms, d_init, d_final, spring_constant,
+                            relax_steps, step_size,
                             /*inverse_distance=*/false, moving_atoms);
     }
 
     // Equal-arc-length reparameterization. The alternating growth
     // typically leaves the chain spaced unevenly (frontier images
     // cluster near endpoints); reparameterizing redistributes them.
-    if (static_cast<int>(path.size()) - 2 > n_images
-        || static_cast<int>(path.size()) - 2 < n_images) {
+    if (static_cast<int>(path.size()) - 2 > n_images ||
+        static_cast<int>(path.size()) - 2 < n_images) {
         path = reparamArcLength(path, n_images, moving_atoms);
     } else {
         path = reparamArcLength(path, n_images, moving_atoms);
@@ -504,29 +492,26 @@ sidppInterpolation(const Eigen::VectorXd& initial,
     (void)force_tol;
 
     std::vector<Eigen::VectorXd> result(n_images);
-    for (int i = 0; i < n_images; ++i) result[i] = path[i + 1];
+    for (int i = 0; i < n_images; ++i)
+        result[i] = path[i + 1];
     return result;
 }
 
-std::vector<Eigen::VectorXd>
-geodesicSidppInterpolation(const Eigen::VectorXd& initial,
-                           const Eigen::VectorXd& final_state, int n_images,
-                           int n_atoms, double spring_constant, double alpha,
-                           int relax_steps, int max_iter, double force_tol,
-                           double step_size)
+std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, double spring_constant, double alpha,
+    int relax_steps, int max_iter, double force_tol, double step_size)
 {
     return geodesicSidppInterpolation(
         initial, final_state, n_images, n_atoms, std::vector<char>{},
         spring_constant, alpha, relax_steps, max_iter, force_tol, step_size);
 }
 
-std::vector<Eigen::VectorXd>
-geodesicSidppInterpolation(const Eigen::VectorXd& initial,
-                           const Eigen::VectorXd& final_state, int n_images,
-                           int n_atoms, const std::vector<char>& moving_atoms,
-                           double spring_constant, double alpha,
-                           int relax_steps, int max_iter, double force_tol,
-                           double step_size)
+std::vector<Eigen::VectorXd> geodesicSidppInterpolation(
+    const Eigen::VectorXd& initial, const Eigen::VectorXd& final_state,
+    int n_images, int n_atoms, const std::vector<char>& moving_atoms,
+    double spring_constant, double alpha, int relax_steps, int max_iter,
+    double force_tol, double step_size)
 {
     validateFixedEndpointCoordinates(initial, final_state, n_atoms,
                                      moving_atoms);
@@ -548,8 +533,7 @@ geodesicSidppInterpolation(const Eigen::VectorXd& initial,
             const Eigen::VectorXd& A = path[nLeft];
             const Eigen::VectorXd& B = path[nLeft + 1];
             Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
-            restoreFixedAtomCoordinates(newImg, initial, n_atoms,
-                                        moving_atoms);
+            restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + nLeft + 1, newImg);
             ++nLeft;
         } else {
@@ -557,8 +541,7 @@ geodesicSidppInterpolation(const Eigen::VectorXd& initial,
             const Eigen::VectorXd& A = path[rightIdx];
             const Eigen::VectorXd& B = path[rightIdx - 1];
             Eigen::VectorXd newImg = (1.0 - alpha) * A + alpha * B;
-            restoreFixedAtomCoordinates(newImg, initial, n_atoms,
-                                        moving_atoms);
+            restoreFixedAtomCoordinates(newImg, initial, n_atoms, moving_atoms);
             path.insert(path.begin() + rightIdx, newImg);
             ++nRight;
         }
@@ -586,7 +569,8 @@ geodesicSidppInterpolation(const Eigen::VectorXd& initial,
     (void)force_tol;
 
     std::vector<Eigen::VectorXd> result(n_images);
-    for (int i = 0; i < n_images; ++i) result[i] = path[i + 1];
+    for (int i = 0; i < n_images; ++i)
+        result[i] = path[i + 1];
     return result;
 }
 

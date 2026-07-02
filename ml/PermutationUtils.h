@@ -34,10 +34,9 @@ inline StructuredPermutation buildStructuredPermutation(
     }
     std::sort(groups.begin(), groups.end());
 
-    for (Index_t group : groups) {
+    for (Index_t group: groups) {
         for (Index_t i = 0; i < n; ++i) {
-            if (static_cast<Index_t>(ind_Ddim(i)) == group)
-                p.perm.push_back(i);
+            if (static_cast<Index_t>(ind_Ddim(i)) == group) p.perm.push_back(i);
         }
     }
 

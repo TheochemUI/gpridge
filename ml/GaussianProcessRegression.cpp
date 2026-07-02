@@ -123,18 +123,16 @@ void GaussianProcessRegression::logProfileSplitSummary()
 
     log_man << "GP profile split summary:\n";
     log_man << " Energy objective: covariance="
-            << profile_split_totals_.energy_covariance_seconds << "s factor="
-            << profile_split_totals_.energy_factor_seconds << "s posterior="
-            << profile_split_totals_.energy_posterior_seconds
-            << "s energy_calls=" << profile_split_totals_.energy_calls
-            << "\n";
+            << profile_split_totals_.energy_covariance_seconds
+            << "s factor=" << profile_split_totals_.energy_factor_seconds
+            << "s posterior=" << profile_split_totals_.energy_posterior_seconds
+            << "s energy_calls=" << profile_split_totals_.energy_calls << "\n";
     log_man << " Gradient objective: alpha_solve="
             << profile_split_totals_.gradient_alpha_seconds
             << "s inverse_cache="
             << profile_split_totals_.gradient_inverse_seconds
             << "s const_cf=" << profile_split_totals_.gradient_const_seconds
-            << "s sexpat_cf="
-            << profile_split_totals_.gradient_sexpat_seconds
+            << "s sexpat_cf=" << profile_split_totals_.gradient_sexpat_seconds
             << "s gradient_calls=" << profile_split_totals_.gradient_calls
             << "\n";
 }
@@ -225,14 +223,14 @@ void GaussianProcessRegression::appendLikelihoodNoiseGradient(
     if (!(noise > 0.0)) return;
 
     double trace_inv = std::numeric_limits<double>::quiet_NaN();
-    if (hssvd_trace_basis_ != nullptr && hssvd_trace_weighted_basis_ != nullptr &&
+    if (hssvd_trace_basis_ != nullptr &&
+        hssvd_trace_weighted_basis_ != nullptr &&
         (hssvd_trace_inv_noise_ > 0.0 || hssvd_trace_direct_inverse_) &&
         hssvd_trace_basis_->rows() == alpha.size() &&
         hssvd_trace_weighted_basis_->rows() == alpha.size() &&
         hssvd_trace_basis_->cols() == hssvd_trace_weighted_basis_->cols()) {
         const double shrink_sum =
-            (hssvd_trace_basis_->array() *
-             hssvd_trace_weighted_basis_->array())
+            (hssvd_trace_basis_->array() * hssvd_trace_weighted_basis_->array())
                 .sum();
         trace_inv = hssvd_trace_direct_inverse_
                         ? shrink_sum
@@ -378,7 +376,7 @@ void GaussianProcessRegression::initialize(const InputParameters& parameters,
     cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;
 #ifdef GPR_LINALG_SCALAPACK
     linalg::DistributedState::instance().configure(scalapack_block_size_,
-                                                 scalapack_nprow_);
+                                                   scalapack_nprow_);
 #endif
     linalg::cutlass::setPluginPath(cutlass_plugin_path_);
 
@@ -526,9 +524,10 @@ void GaussianProcessRegression::setHyperparameters(
         // image-count-free and carries no Cartesian range divisor.
         Eigen::VectorXd ls_k(conf_info.n_pt);
         bool have_descriptor_scale = false;
-        // Data-derived width of the two-sided length-scale prior (use_ls_prior_):
-        // the mean squared coefficient of variation of the descriptors, i.e. the
-        // data's own relative log-scale spread. No magic number.
+        // Data-derived width of the two-sided length-scale prior
+        // (use_ls_prior_): the mean squared coefficient of variation of the
+        // descriptors, i.e. the data's own relative log-scale spread. No magic
+        // number.
         double ls_prior_s2_log = 0.0;
         if (has_positions && all_obs.R.rows() > 0) {
             const std::vector<int> fpt =
@@ -562,7 +561,8 @@ void GaussianProcessRegression::setHyperparameters(
                     s = vk > 0.0 ? std::sqrt(vk) : 0.0;
                 }
                 ls_k(k) = s;
-                if (!(std::isfinite(s) && s > 0.0)) have_descriptor_scale = false;
+                if (!(std::isfinite(s) && s > 0.0))
+                    have_descriptor_scale = false;
             }
             // Prior width = var(log pairwise descriptor distance): the actual
             // spread of length scales present in the band, NOT the per-pairtype
@@ -585,8 +585,7 @@ void GaussianProcessRegression::setHyperparameters(
                 }
             if (npair > 1) {
                 const double m = dlog_sum / static_cast<double>(npair);
-                const double v =
-                    dlog_sq / static_cast<double>(npair) - m * m;
+                const double v = dlog_sq / static_cast<double>(npair) - m * m;
                 if (std::isfinite(v) && v > 0.0) ls_prior_s2_log = v;
             }
         }
@@ -623,45 +622,45 @@ void GaussianProcessRegression::setHyperparameters(
         // magnSigma2 unpenalised. OPT-IN (GPR_PC=1), OFF by default: the prior
         // perturbs the SCG trajectory globally, which FIXES the ill-conditioned
         // np6 cases (silylene 18: np6 stalls -> 23 outers, 0.688) but REGRESSES
-        // well-conditioned ones (vinyl-alcohol 14: 10 outers/2.912 off -> stalls
-        // on). No single tail probability is safe for all (weak regresses 05,
-        // strong regresses 14), so it cannot be the default; it is exposed as an
-        // opt-in conditioning aid pending a per-system-safe formulation.
+        // well-conditioned ones (vinyl-alcohol 14: 10 outers/2.912 off ->
+        // stalls on). No single tail probability is safe for all (weak
+        // regresses 05, strong regresses 14), so it cannot be the default; it
+        // is exposed as an opt-in conditioning aid pending a per-system-safe
+        // formulation.
         constexpr double kPcTailAlpha = 0.01;  // universal 1% confidence level
-        // use_ls_prior_: TWO-SIDED log-Gaussian length-scale prior centred on the
-        // chemistry scale rho0_k (per-pairtype descriptor std) with width
+        // use_ls_prior_: TWO-SIDED log-Gaussian length-scale prior centred on
+        // the chemistry scale rho0_k (per-pairtype descriptor std) with width
         // ls_prior_s2_log = the data's own relative log-spread (mean squared
         // coefficient of variation). Unlike the one-sided PC prior it penalises
-        // BOTH collapse (l<<rho0 -> posterior variance pins at prior, system 20)
-        // and over-smoothing (l>>rho0 -> mislocated saddle/drift, system 10),
-        // with NO magic tail probability. Reuses the hierarchical-Gaussian prior
-        // (log(theta) ~ N(mu_log, s2_log I)); mu_log[0]=log(magnSigma2) keeps the
-        // standardized signal variance lightly centred at its current value.
-        // OPT-IN (use_ls_prior_): fixes length-scale collapse (20) + over-smoothing
-        // (10) and improves oracle counts on most Baker systems, BUT the current
-        // CV^2 width over-constrains the simplest system (01 HCN: tiny descriptor
-        // CV^2 -> prior pins l too hard -> flat variance -> the acquisition admits
-        // near-duplicate observations and runs to the wall cap). Not default until
-        // the width is made robust (e.g. var(log descriptor distances)) and the
-        // FULL set (incl. 01) is re-validated.
+        // BOTH collapse (l<<rho0 -> posterior variance pins at prior, system
+        // 20) and over-smoothing (l>>rho0 -> mislocated saddle/drift, system
+        // 10), with NO magic tail probability. Reuses the hierarchical-Gaussian
+        // prior (log(theta) ~ N(mu_log, s2_log I)); mu_log[0]=log(magnSigma2)
+        // keeps the standardized signal variance lightly centred at its current
+        // value. OPT-IN (use_ls_prior_): fixes length-scale collapse (20) +
+        // over-smoothing (10) and improves oracle counts on most Baker systems,
+        // BUT the current CV^2 width over-constrains the simplest system (01
+        // HCN: tiny descriptor CV^2 -> prior pins l too hard -> flat variance
+        // -> the acquisition admits near-duplicate observations and runs to the
+        // wall cap). Not default until the width is made robust (e.g. var(log
+        // descriptor distances)) and the FULL set (incl. 01) is re-validated.
         const bool use_ls_prior =
-            use_ls_prior_ && conf_info.n_pt > 0 &&
-            have_descriptor_scale && ls_prior_s2_log > 0.0 &&
-            std::isfinite(ls_prior_s2_log);
+            use_ls_prior_ && conf_info.n_pt > 0 && have_descriptor_scale &&
+            ls_prior_s2_log > 0.0 && std::isfinite(ls_prior_s2_log);
         if (use_ls_prior) {
             Eigen::VectorXd mu_log(conf_info.n_pt + 1);
             // Anchor the magnSigma2 (signal-variance) prior MEAN to the data's
             // energy spread -- a STABLE scale -- not the drifting current
             // magnSigma2. Re-centering the prior on getMagnSigma2() each refit
-            // imposes no constraint on the amplitude: SCG ratchets magnSigma2 up
-            // on a rough PES and the posterior variance (proportional to
+            // imposes no constraint on the amplitude: SCG ratchets magnSigma2
+            // up on a rough PES and the posterior variance (proportional to
             // magnSigma2) blows up unboundedly (system 20: max posterior var ->
-            // 1e5, the band steps into extrapolation and never relaxes so the CI
-            // never activates). var(observed energies) is the textbook GP signal-
-            // variance scale and is data-derived (no magic number); the prior now
-            // pulls the amplitude back toward the data scale instead of chasing
-            // it. Falls back to the current magnSigma2 only if the energy spread
-            // is unavailable/degenerate.
+            // 1e5, the band steps into extrapolation and never relaxes so the
+            // CI never activates). var(observed energies) is the textbook GP
+            // signal- variance scale and is data-derived (no magic number); the
+            // prior now pulls the amplitude back toward the data scale instead
+            // of chasing it. Falls back to the current magnSigma2 only if the
+            // energy spread is unavailable/degenerate.
             double e_mean = 0.0, e_sq = 0.0;
             long e_n = 0;
             for (Eigen::Index r = 0; r < all_obs.E.rows(); ++r)
@@ -707,7 +706,8 @@ void GaussianProcessRegression::setHyperparameters(
             const auto& lsref = sexpat_cov_func->getLengthScaleRef();
             bool any = false;
             for (Index_t k = 0; k < conf_info.n_pt; ++k) {
-                const double rho0 = *(lsref.data() + k);  // per-pairtype data scale
+                const double rho0 =
+                    *(lsref.data() + k);  // per-pairtype data scale
                 lambda(k) = (std::isfinite(rho0) && rho0 > 0.0)
                                 ? -rho0 * std::log(kPcTailAlpha)
                                 : 0.0;
@@ -723,15 +723,15 @@ void GaussianProcessRegression::setHyperparameters(
         }
     }
 
-    if (update_sqrt_prior_param &&
-        std::isfinite(target_variance) && target_variance > 0.0) {
+    if (update_sqrt_prior_param && std::isfinite(target_variance) &&
+        target_variance > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
         prior_parameters.setS2(target_variance);
         sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
     }
 
-    if (needs_prior_scale_update &&
-        std::isfinite(seed_length_scale_) && seed_length_scale_ > 0.0) {
+    if (needs_prior_scale_update && std::isfinite(seed_length_scale_) &&
+        seed_length_scale_ > 0.0) {
         prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
         prior_parameters.setS2(seed_length_scale_ * seed_length_scale_);
         sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
@@ -841,8 +841,9 @@ void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
     // the SAME factorization so it stays consistent and well-conditioned.
     // Routing the mean through the stable basis while the variance came from
     // the Laplace/Cholesky path left the variance over-confident at
-    // extrapolation (var ~ 0 where the band wandered far from data), letting the
-    // band escape. Needs the serial cross-covariance; otherwise fall through.
+    // extrapolation (var ~ 0 where the band wandered far from data), letting
+    // the band escape. Needs the serial cross-covariance; otherwise fall
+    // through.
     if (canUseHssvdVariance()) {
         calculateVarianceHssvd(image1);
         return;

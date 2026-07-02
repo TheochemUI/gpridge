@@ -3,7 +3,6 @@
 // See LICENSE for details.
 
 #include "NEBPath.h"
-#include "IDPP.h"
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +10,8 @@
 #include <numeric>
 #include <stdexcept>
 #include <utility>
+
+#include "IDPP.h"
 
 namespace gpr {
 namespace neb {
@@ -32,10 +33,11 @@ struct InverseDistanceSystem {
             const Eigen::Vector3d Ra = x.segment<3>(3 * pair.first);
             const Eigen::Vector3d Rb = x.segment<3>(3 * pair.second);
             // Numerical floor (not a physical parameter): keep 1/r finite for a
-            // near-coincident pair so the retraction can pull the collision back
-            // instead of aborting. A huge 1/r still signals the collapse to the
-            // Newton solve. Throwing here defeated the retraction's purpose and
-            // crashed Baker 05/23 whose bands transiently bring a pair to ~0.
+            // near-coincident pair so the retraction can pull the collision
+            // back instead of aborting. A huge 1/r still signals the collapse
+            // to the Newton solve. Throwing here defeated the retraction's
+            // purpose and crashed Baker 05/23 whose bands transiently bring a
+            // pair to ~0.
             const double r = std::max((Rb - Ra).norm(), 1.0e-10);
             q(row) = 1.0 / r;
         }
@@ -67,7 +69,8 @@ struct InverseDistanceSystem {
                           static_cast<Eigen::Index>(active_columns.size()));
         for (Eigen::Index col = 0;
              col < static_cast<Eigen::Index>(active_columns.size()); ++col) {
-            J.col(col) = Jfull.col(active_columns[static_cast<std::size_t>(col)]);
+            J.col(col) =
+                Jfull.col(active_columns[static_cast<std::size_t>(col)]);
         }
         return J;
     }
@@ -82,7 +85,8 @@ InverseDistanceSystem makeInverseDistanceSystem(
     }
     if (dof != static_cast<Eigen::Index>(3 * n_atoms)) {
         throw std::invalid_argument(
-            "NEBPath inverse-distance geodesic atom count does not match coordinates");
+            "NEBPath inverse-distance geodesic atom count does not match "
+            "coordinates");
     }
     if (!moving_atoms.empty() &&
         static_cast<int>(moving_atoms.size()) != n_atoms) {
@@ -103,9 +107,8 @@ InverseDistanceSystem makeInverseDistanceSystem(
             }
         }
         for (int b = a + 1; b < n_atoms; ++b) {
-            const bool b_active =
-                moving_atoms.empty() ||
-                moving_atoms[static_cast<std::size_t>(b)];
+            const bool b_active = moving_atoms.empty() ||
+                                  moving_atoms[static_cast<std::size_t>(b)];
             if (a_active || b_active) system.pairs.emplace_back(a, b);
         }
     }
@@ -116,9 +119,9 @@ InverseDistanceSystem makeInverseDistanceSystem(
     return system;
 }
 
-Eigen::VectorXd solveInverseDistanceTarget(
-    const InverseDistanceSystem& system, const Eigen::VectorXd& start,
-    const Eigen::VectorXd& target)
+Eigen::VectorXd solveInverseDistanceTarget(const InverseDistanceSystem& system,
+                                           const Eigen::VectorXd& start,
+                                           const Eigen::VectorXd& target)
 {
     Eigen::VectorXd x = start;
     Eigen::VectorXd best = x;
@@ -126,8 +129,8 @@ Eigen::VectorXd solveInverseDistanceTarget(
     const double residual_tol =
         std::numeric_limits<double>::epsilon() * target_scale *
         std::max<double>(
-            1.0, static_cast<double>(target.size() +
-                                     system.active_columns.size()));
+            1.0,
+            static_cast<double>(target.size() + system.active_columns.size()));
     double best_residual = (system.values(x) - target).norm();
     if (best_residual <= residual_tol) return best;
 
@@ -149,8 +152,8 @@ Eigen::VectorXd solveInverseDistanceTarget(
             static_cast<double>(std::max(J.rows(), J.cols())) * sigma_max;
         Eigen::VectorXd scaled = svd.matrixU().transpose() * residual;
         for (Eigen::Index i = 0; i < singular.size(); ++i) {
-            scaled(i) = (singular(i) > sv_cutoff) ? scaled(i) / singular(i)
-                                                  : 0.0;
+            scaled(i) =
+                (singular(i) > sv_cutoff) ? scaled(i) / singular(i) : 0.0;
         }
         const Eigen::VectorXd delta_active = svd.matrixV() * scaled;
         if (delta_active.size() !=
@@ -198,28 +201,24 @@ double spacingDeviationFromCumulativeArc(const std::vector<double>& s,
     if (L <= std::numeric_limits<double>::min()) return 0.0;
     const double h = L / static_cast<double>(N - 1);
     const double left_length = keep_anchor ? s[anchor_index] - s[0] : 0.0;
-    const double right_length =
-        keep_anchor ? s[N - 1] - s[anchor_index] : 0.0;
+    const double right_length = keep_anchor ? s[N - 1] - s[anchor_index] : 0.0;
     const double left_h =
         keep_anchor ? left_length / static_cast<double>(anchor_index) : h;
     const double right_h =
-        keep_anchor
-            ? right_length / static_cast<double>(N - 1 - anchor_index)
-            : h;
+        keep_anchor ? right_length / static_cast<double>(N - 1 - anchor_index)
+                    : h;
     double max_dev = 0.0;
     if (keep_anchor) {
         if (left_h > std::numeric_limits<double>::min()) {
             for (int i = 0; i < anchor_index; ++i) {
-                max_dev =
-                    std::max(max_dev,
-                             std::abs((s[i + 1] - s[i]) - left_h) / left_h);
+                max_dev = std::max(
+                    max_dev, std::abs((s[i + 1] - s[i]) - left_h) / left_h);
             }
         }
         if (right_h > std::numeric_limits<double>::min()) {
             for (int i = anchor_index; i < N - 1; ++i) {
-                max_dev =
-                    std::max(max_dev,
-                             std::abs((s[i + 1] - s[i]) - right_h) / right_h);
+                max_dev = std::max(
+                    max_dev, std::abs((s[i + 1] - s[i]) - right_h) / right_h);
             }
         }
         return max_dev;
@@ -237,8 +236,8 @@ double targetArcForImage(const std::vector<double>& s, int image_idx,
     const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
     const double L = s[N - 1] - s[0];
     if (!keep_anchor) {
-        return s[0] + static_cast<double>(image_idx) * L /
-                          static_cast<double>(N - 1);
+        return s[0] +
+               static_cast<double>(image_idx) * L / static_cast<double>(N - 1);
     }
     if (image_idx < anchor_index) {
         const double left_length = s[anchor_index] - s[0];
@@ -246,9 +245,9 @@ double targetArcForImage(const std::vector<double>& s, int image_idx,
                           static_cast<double>(anchor_index);
     }
     const double right_length = s[N - 1] - s[anchor_index];
-    return s[anchor_index] +
-           static_cast<double>(image_idx - anchor_index) * right_length /
-               static_cast<double>(N - 1 - anchor_index);
+    return s[anchor_index] + static_cast<double>(image_idx - anchor_index) *
+                                 right_length /
+                                 static_cast<double>(N - 1 - anchor_index);
 }
 
 }  // namespace
@@ -276,7 +275,7 @@ NEBPath::NEBPath(const Eigen::VectorXd& initial,
         images_[i].gradient.setZero();
     }
 
-    for (auto& f : neb_forces_) {
+    for (auto& f: neb_forces_) {
         f.resize(initial.size());
         f.setZero();
     }
@@ -301,7 +300,7 @@ NEBPath::NEBPath(const EigenMatrix& image_positions, double spring_constant)
         images_[i].is_endpoint = (i == 0 || i == total - 1);
     }
 
-    for (auto& f : neb_forces_) {
+    for (auto& f: neb_forces_) {
         f = Eigen::VectorXd::Zero(n_coords);
     }
 }
@@ -311,8 +310,7 @@ void NEBPath::initializeIDPP(int n_atoms, bool collective)
     initializeIDPP(n_atoms, {}, collective);
 }
 
-void NEBPath::initializeIDPP(int n_atoms,
-                             const std::vector<char>& moving_atoms,
+void NEBPath::initializeIDPP(int n_atoms, const std::vector<char>& moving_atoms,
                              bool collective)
 {
     int n_int = numIntermediate();
@@ -320,15 +318,15 @@ void NEBPath::initializeIDPP(int n_atoms,
 
     if (collective) {
         auto new_positions = collectiveIdppInterpolation(
-            images_[0].positions, images_.back().positions,
-            n_int, n_atoms, moving_atoms, spring_constant_);
+            images_[0].positions, images_.back().positions, n_int, n_atoms,
+            moving_atoms, spring_constant_);
         for (int i = 0; i < n_int; ++i) {
             images_[i + 1].positions = new_positions[i];
         }
     } else {
-        auto new_positions = idppInterpolation(
-            images_[0].positions, images_.back().positions,
-            n_int, n_atoms, moving_atoms);
+        auto new_positions =
+            idppInterpolation(images_[0].positions, images_.back().positions,
+                              n_int, n_atoms, moving_atoms);
         for (int i = 0; i < n_int; ++i) {
             images_[i + 1].positions = new_positions[i];
         }
@@ -353,9 +351,9 @@ void NEBPath::initializeSIDPP(int n_atoms,
     // distorted initial path that drops the band into a higher-saddle basin.
     // Use the standard unit IDPP spring, decoupled from the NEB spring.
     constexpr double kIdppSpring = 1.0;
-    auto new_positions = sidppInterpolation(
-        images_[0].positions, images_.back().positions,
-        n_int, n_atoms, moving_atoms, kIdppSpring, alpha);
+    auto new_positions =
+        sidppInterpolation(images_[0].positions, images_.back().positions,
+                           n_int, n_atoms, moving_atoms, kIdppSpring, alpha);
     for (int i = 0; i < n_int; ++i) {
         images_[i + 1].positions = new_positions[i];
     }
@@ -366,8 +364,9 @@ void NEBPath::initializeSIDPPGeodesic(int n_atoms, double alpha)
     initializeSIDPPGeodesic(n_atoms, {}, alpha);
 }
 
-void NEBPath::initializeSIDPPGeodesic(
-    int n_atoms, const std::vector<char>& moving_atoms, double alpha)
+void NEBPath::initializeSIDPPGeodesic(int n_atoms,
+                                      const std::vector<char>& moving_atoms,
+                                      double alpha)
 {
     int n_int = numIntermediate();
     if (n_int <= 0 || n_atoms <= 0) return;
@@ -377,8 +376,8 @@ void NEBPath::initializeSIDPPGeodesic(
     // it and distorts the path into a higher-saddle basin.
     constexpr double kIdppSpring = 1.0;
     auto new_positions = geodesicSidppInterpolation(
-        images_[0].positions, images_.back().positions,
-        n_int, n_atoms, moving_atoms, kIdppSpring, alpha);
+        images_[0].positions, images_.back().positions, n_int, n_atoms,
+        moving_atoms, kIdppSpring, alpha);
     for (int i = 0; i < n_int; ++i) {
         images_[i + 1].positions = new_positions[i];
     }
@@ -422,8 +421,10 @@ Eigen::VectorXd NEBPath::tangent(int i) const
     } else if (e_plus < e_i && e_i < e_minus) {
         return safe_normalize(tau_minus);
     } else {
-        double dE_max = std::max(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
-        double dE_min = std::min(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
+        double dE_max =
+            std::max(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
+        double dE_min =
+            std::min(std::abs(e_plus - e_i), std::abs(e_minus - e_i));
 
         Eigen::VectorXd tau;
         if (e_plus > e_minus) {
@@ -464,29 +465,24 @@ void NEBPath::computeNEBForces()
     // images i-1 and i.
     const int n = numImages();
     const double k_max = spring_constant_;
-    const double k_min = (spring_constant_min_ >= 0.0)
-                             ? spring_constant_min_
-                             : 0.1 * k_max;
+    const double k_min =
+        (spring_constant_min_ >= 0.0) ? spring_constant_min_ : 0.1 * k_max;
     const bool any_measured =
         std::any_of(images_.begin(), images_.end(),
                     [](const Image& image) { return image.evaluated; });
     const bool complete_measured_profile =
-        std::all_of(images_.begin(), images_.end(),
-                    [](const Image& image) {
-                        return std::isfinite(image.energy) &&
-                               image.evaluated;
-                    });
+        std::all_of(images_.begin(), images_.end(), [](const Image& image) {
+            return std::isfinite(image.energy) && image.evaluated;
+        });
     const bool finite_legacy_profile =
         !any_measured &&
-        std::all_of(images_.begin(), images_.end(),
-                    [](const Image& image) {
-                        return std::isfinite(image.energy);
-                    });
+        std::all_of(images_.begin(), images_.end(), [](const Image& image) {
+            return std::isfinite(image.energy);
+        });
     const bool use_energy_weighting =
         complete_measured_profile || finite_legacy_profile;
 
-    const double E_ref =
-        std::min(images_[0].energy, images_[n - 1].energy);
+    const double E_ref = std::min(images_[0].energy, images_[n - 1].energy);
     double E_max = E_ref;
     for (int i = 0; i < n; ++i) {
         E_max = std::max(E_max, images_[i].energy);
@@ -533,8 +529,8 @@ void NEBPath::computeNEBForces()
                 // scales linearly in image spacing so dense meshes
                 // auto-soften. Uses a SINGLE k (= spring_constant_,
                 // the k_max) instead of the energy-weighted taper.
-                F_spring = spring_constant_ *
-                           (d_plus * d_plus - d_minus * d_minus);
+                F_spring =
+                    spring_constant_ * (d_plus * d_plus - d_minus * d_minus);
             } else {
                 const double k_plus = kSpring(i + 1);
                 const double k_minus = kSpring(i);
@@ -578,9 +574,8 @@ int NEBPath::highestEnergyImageIndex() const
         }
         const bool local_max =
             e > images_[i - 1].energy && e > images_[i + 1].energy;
-        if (local_max &&
-            (best_peak < 0 || e > best_peak_e ||
-             (e == best_peak_e && i < best_peak))) {
+        if (local_max && (best_peak < 0 || e > best_peak_e ||
+                          (e == best_peak_e && i < best_peak))) {
             best_peak_e = e;
             best_peak = i;
         }
@@ -642,8 +637,7 @@ double NEBPath::maxSpacingDeviation() const
     double total = 0.0;
     std::vector<double> seg(N - 1, 0.0);
     for (int i = 0; i < N - 1; ++i) {
-        seg[i] =
-            (images_[i + 1].positions - images_[i].positions).norm();
+        seg[i] = (images_[i + 1].positions - images_[i].positions).norm();
         total += seg[i];
     }
     if (total < 1e-30) return 0.0;
@@ -673,7 +667,8 @@ double NEBPath::maxMetricSpacingDeviation(
             segment_metric_factors[static_cast<std::size_t>(i)];
         if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
             throw std::invalid_argument(
-                "NEBPath metric factor has incompatible shape or non-finite entries");
+                "NEBPath metric factor has incompatible shape or non-finite "
+                "entries");
         }
         const Eigen::VectorXd delta =
             images_[i + 1].positions - images_[i].positions;
@@ -697,8 +692,8 @@ double NEBPath::reparametrizeByArcLength()
     // Cumulative arc length along the current chain.
     std::vector<double> s(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        s[i] = s[i - 1] +
-               (images_[i].positions - images_[i - 1].positions).norm();
+        s[i] =
+            s[i - 1] + (images_[i].positions - images_[i - 1].positions).norm();
     }
     return reparametrizeFromCumulativeArc(s);
 }
@@ -710,8 +705,8 @@ double NEBPath::reparametrizeByArcLengthKeepingImage(int anchor_index)
 
     std::vector<double> s(N, 0.0);
     for (int i = 1; i < N; ++i) {
-        s[i] = s[i - 1] +
-               (images_[i].positions - images_[i - 1].positions).norm();
+        s[i] =
+            s[i - 1] + (images_[i].positions - images_[i - 1].positions).norm();
     }
     return reparametrizeFromCumulativeArc(s, anchor_index);
 }
@@ -724,7 +719,8 @@ double NEBPath::reparametrizeByMetricArcLength(
     const Eigen::Index dof = images_[0].positions.size();
     if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
         throw std::invalid_argument(
-            "NEBPath metric reparameterization requires one factor per segment");
+            "NEBPath metric reparameterization requires one factor per "
+            "segment");
     }
 
     std::vector<double> s(N, 0.0);
@@ -733,7 +729,8 @@ double NEBPath::reparametrizeByMetricArcLength(
             segment_metric_factors[static_cast<std::size_t>(i - 1)];
         if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
             throw std::invalid_argument(
-                "NEBPath metric factor has incompatible shape or non-finite entries");
+                "NEBPath metric factor has incompatible shape or non-finite "
+                "entries");
         }
         const Eigen::VectorXd delta =
             images_[i].positions - images_[i - 1].positions;
@@ -751,7 +748,8 @@ double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
     const Eigen::Index dof = images_[0].positions.size();
     if (static_cast<int>(segment_metric_factors.size()) != N - 1) {
         throw std::invalid_argument(
-            "NEBPath metric reparameterization requires one factor per segment");
+            "NEBPath metric reparameterization requires one factor per "
+            "segment");
     }
 
     std::vector<double> s(N, 0.0);
@@ -760,7 +758,8 @@ double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
             segment_metric_factors[static_cast<std::size_t>(i - 1)];
         if (B.cols() != dof || B.rows() == 0 || !B.allFinite()) {
             throw std::invalid_argument(
-                "NEBPath metric factor has incompatible shape or non-finite entries");
+                "NEBPath metric factor has incompatible shape or non-finite "
+                "entries");
         }
         const Eigen::VectorXd delta =
             images_[i].positions - images_[i - 1].positions;
@@ -769,14 +768,13 @@ double NEBPath::reparametrizeByMetricArcLengthKeepingImage(
     return reparametrizeFromCumulativeArc(s, anchor_index);
 }
 
-std::vector<Eigen::MatrixXd>
-NEBPath::inverseDistanceSegmentMetricFactors(const int n_atoms) const
+std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
+    const int n_atoms) const
 {
     return inverseDistanceSegmentMetricFactors(n_atoms, {});
 }
 
-std::vector<Eigen::MatrixXd>
-NEBPath::inverseDistanceSegmentMetricFactors(
+std::vector<Eigen::MatrixXd> NEBPath::inverseDistanceSegmentMetricFactors(
     const int n_atoms, const std::vector<char>& moving_atoms) const
 {
     const int N = numImages();
@@ -788,7 +786,8 @@ NEBPath::inverseDistanceSegmentMetricFactors(
     const Eigen::Index dof = images_[0].positions.size();
     if (dof != static_cast<Eigen::Index>(3 * n_atoms)) {
         throw std::invalid_argument(
-            "NEBPath inverse-distance metric atom count does not match coordinates");
+            "NEBPath inverse-distance metric atom count does not match "
+            "coordinates");
     }
     if (!moving_atoms.empty() &&
         static_cast<int>(moving_atoms.size()) != n_atoms) {
@@ -801,9 +800,8 @@ NEBPath::inverseDistanceSegmentMetricFactors(
         const bool a_active =
             moving_atoms.empty() || moving_atoms[static_cast<std::size_t>(a)];
         for (int b = a + 1; b < n_atoms; ++b) {
-            const bool b_active =
-                moving_atoms.empty() ||
-                moving_atoms[static_cast<std::size_t>(b)];
+            const bool b_active = moving_atoms.empty() ||
+                                  moving_atoms[static_cast<std::size_t>(b)];
             if (a_active || b_active) active_pairs.emplace_back(a, b);
         }
     }
@@ -811,8 +809,7 @@ NEBPath::inverseDistanceSegmentMetricFactors(
         throw std::invalid_argument(
             "NEBPath inverse-distance metric has no active atom pairs");
     }
-    const Eigen::Index n_pairs =
-        static_cast<Eigen::Index>(active_pairs.size());
+    const Eigen::Index n_pairs = static_cast<Eigen::Index>(active_pairs.size());
     std::vector<Eigen::MatrixXd> factors(static_cast<std::size_t>(N - 1));
 
     for (int seg = 0; seg < N - 1; ++seg) {
@@ -834,7 +831,8 @@ NEBPath::inverseDistanceSegmentMetricFactors(
             const double r2 = d.squaredNorm();
             if (r2 <= std::numeric_limits<double>::min()) {
                 throw std::invalid_argument(
-                    "NEBPath inverse-distance metric has a degenerate atom pair");
+                    "NEBPath inverse-distance metric has a degenerate atom "
+                    "pair");
             }
             const double inv_r3 = 1.0 / (r2 * std::sqrt(r2));
             const Eigen::Vector3d grad_a = inv_r3 * d;
@@ -866,8 +864,7 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
     const int N = numImages();
     if (N < 3) return 0.0;
     const Eigen::Index dof = images_[0].positions.size();
-    const auto system =
-        makeInverseDistanceSystem(n_atoms, dof, moving_atoms);
+    const auto system = makeInverseDistanceSystem(n_atoms, dof, moving_atoms);
     const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
 
     std::vector<Eigen::VectorXd> orig(static_cast<std::size_t>(N));
@@ -877,7 +874,8 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
         if (orig[static_cast<std::size_t>(i)].size() != dof ||
             !orig[static_cast<std::size_t>(i)].allFinite()) {
             throw std::invalid_argument(
-                "NEBPath inverse-distance geodesic received invalid coordinates");
+                "NEBPath inverse-distance geodesic received invalid "
+                "coordinates");
         }
         q[static_cast<std::size_t>(i)] =
             system.values(orig[static_cast<std::size_t>(i)]);
@@ -885,11 +883,10 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
 
     std::vector<double> s(static_cast<std::size_t>(N), 0.0);
     for (int i = 1; i < N; ++i) {
-        s[static_cast<std::size_t>(i)] =
-            s[static_cast<std::size_t>(i - 1)] +
-            (q[static_cast<std::size_t>(i)] -
-             q[static_cast<std::size_t>(i - 1)])
-                .norm();
+        s[static_cast<std::size_t>(i)] = s[static_cast<std::size_t>(i - 1)] +
+                                         (q[static_cast<std::size_t>(i)] -
+                                          q[static_cast<std::size_t>(i - 1)])
+                                             .norm();
     }
     const double total = s.back() - s.front();
     if (total <= std::numeric_limits<double>::min()) return 0.0;
@@ -906,8 +903,7 @@ double NEBPath::reparametrizeByInverseDistanceGeodesicArcLengthKeepingImage(
             ++k;
         }
         const double denom =
-            s[static_cast<std::size_t>(k + 1)] -
-            s[static_cast<std::size_t>(k)];
+            s[static_cast<std::size_t>(k + 1)] - s[static_cast<std::size_t>(k)];
         const double alpha =
             (denom > std::numeric_limits<double>::min())
                 ? (s_target - s[static_cast<std::size_t>(k)]) / denom
@@ -948,7 +944,8 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicStep(
     }
     if (!positions.allFinite() || !cartesian_step.allFinite()) {
         throw std::invalid_argument(
-            "NEBPath inverse-distance geodesic step received invalid coordinates");
+            "NEBPath inverse-distance geodesic step received invalid "
+            "coordinates");
     }
     const auto system =
         makeInverseDistanceSystem(n_atoms, positions.size(), moving_atoms);
@@ -962,7 +959,8 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicStep(
         start(full_col) += cartesian_step(full_col);
     }
     const Eigen::VectorXd target =
-        system.values(positions) + system.jacobianActive(positions) * active_step;
+        system.values(positions) +
+        system.jacobianActive(positions) * active_step;
     return solveInverseDistanceTarget(system, start, target);
 }
 
@@ -976,7 +974,8 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicInterpolate(
     }
     if (!left.allFinite() || !right.allFinite() || !std::isfinite(alpha)) {
         throw std::invalid_argument(
-            "NEBPath inverse-distance interpolation received invalid coordinates");
+            "NEBPath inverse-distance interpolation received invalid "
+            "coordinates");
     }
     if (alpha < 0.0 || alpha > 1.0) {
         throw std::invalid_argument(
@@ -998,9 +997,8 @@ Eigen::VectorXd NEBPath::inverseDistanceGeodesicInterpolate(
     }
     if (alpha == 1.0) return right_active;
 
-    const Eigen::VectorXd target =
-        (1.0 - alpha) * system.values(left) +
-        alpha * system.values(right_active);
+    const Eigen::VectorXd target = (1.0 - alpha) * system.values(left) +
+                                   alpha * system.values(right_active);
     return solveInverseDistanceTarget(system, start, target);
 }
 
@@ -1037,14 +1035,12 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     const bool keep_anchor = anchor_index > 0 && anchor_index < N - 1;
     const double h = L / static_cast<double>(N - 1);
     const double left_length = keep_anchor ? s[anchor_index] - s[0] : 0.0;
-    const double right_length =
-        keep_anchor ? s[N - 1] - s[anchor_index] : 0.0;
+    const double right_length = keep_anchor ? s[N - 1] - s[anchor_index] : 0.0;
     const double left_h =
         keep_anchor ? left_length / static_cast<double>(anchor_index) : h;
     const double right_h =
-        keep_anchor
-            ? right_length / static_cast<double>(N - 1 - anchor_index)
-            : h;
+        keep_anchor ? right_length / static_cast<double>(N - 1 - anchor_index)
+                    : h;
 
     // Pre-reparam spacing deviation. The post-reparam chain is by
     // construction uniform within fp tolerance, so returning the
@@ -1054,22 +1050,19 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     if (keep_anchor) {
         if (left_h > std::numeric_limits<double>::min()) {
             for (int i = 0; i < anchor_index; ++i) {
-                max_dev =
-                    std::max(max_dev,
-                             std::abs((s[i + 1] - s[i]) - left_h) / left_h);
+                max_dev = std::max(
+                    max_dev, std::abs((s[i + 1] - s[i]) - left_h) / left_h);
             }
         }
         if (right_h > std::numeric_limits<double>::min()) {
             for (int i = anchor_index; i < N - 1; ++i) {
-                max_dev =
-                    std::max(max_dev,
-                             std::abs((s[i + 1] - s[i]) - right_h) / right_h);
+                max_dev = std::max(
+                    max_dev, std::abs((s[i + 1] - s[i]) - right_h) / right_h);
             }
         }
     } else {
         for (int i = 0; i < N - 1; ++i) {
-            max_dev =
-                std::max(max_dev, std::abs((s[i + 1] - s[i]) - h) / h);
+            max_dev = std::max(max_dev, std::abs((s[i + 1] - s[i]) - h) / h);
         }
     }
 
@@ -1077,7 +1070,8 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
     // interpolation reads pre-reparam positions even after we start
     // overwriting in place.
     std::vector<Eigen::VectorXd> orig(N);
-    for (int i = 0; i < N; ++i) orig[i] = images_[i].positions;
+    for (int i = 0; i < N; ++i)
+        orig[i] = images_[i].positions;
 
     // Piecewise-linear resampling: for interior image j, locate
     // segment [k, k+1] with s[k] <= s_target_j < s[k+1] and linearly
@@ -1091,19 +1085,18 @@ double NEBPath::reparametrizeFromCumulativeArc(const std::vector<double>& s,
                            ? s[0] + static_cast<double>(j) * left_h
                            : s[j];
         } else if (keep_anchor && j > anchor_index) {
-            s_target =
-                (right_h > std::numeric_limits<double>::min())
-                    ? s[anchor_index] +
-                          static_cast<double>(j - anchor_index) * right_h
-                    : s[j];
+            s_target = (right_h > std::numeric_limits<double>::min())
+                           ? s[anchor_index] +
+                                 static_cast<double>(j - anchor_index) * right_h
+                           : s[j];
         }
         int k = 0;
-        while (k < N - 2 && s[k + 1] < s_target) ++k;
+        while (k < N - 2 && s[k + 1] < s_target)
+            ++k;
         const double denom = s[k + 1] - s[k];
-        const double alpha =
-            (denom > std::numeric_limits<double>::min())
-                ? (s_target - s[k]) / denom
-                : 0.0;
+        const double alpha = (denom > std::numeric_limits<double>::min())
+                                 ? (s_target - s[k]) / denom
+                                 : 0.0;
         images_[j].positions = orig[k] + alpha * (orig[k + 1] - orig[k]);
         images_[j].energy = 0.0;
         if (images_[j].gradient.size() == dof) {

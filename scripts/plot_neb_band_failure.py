@@ -77,8 +77,9 @@ def parse_log(path: Path) -> dict[str, np.ndarray]:
         "uncTol": col(pick, "uncTol"),
         "max_oracle_F": col(step, "max_oracle_F"),
         "ci_gp_F": col(step, "ci_gp_F"),
-        "max_var": np.where(np.isnan(col(step, "max_var")),
-                            col(pick, "maxVar"), col(step, "max_var")),
+        "max_var": np.where(
+            np.isnan(col(step, "max_var")), col(pick, "maxVar"), col(step, "max_var")
+        ),
         "bar": col(step, "bar"),
         "ntrain": col(step, "ntrain"),
         "ci_step": col(step, "ci"),
@@ -89,8 +90,13 @@ def parse_log(path: Path) -> dict[str, np.ndarray]:
 def _shade_active(ax, t: dict[str, np.ndarray]) -> None:
     active = np.where(np.nan_to_num(t["ci_active"]) > 0)[0]
     if active.size:
-        ax.axvspan(t["outer"][active[0]], t["outer"][-1], color="0.85",
-                   zorder=0, label="CI active")
+        ax.axvspan(
+            t["outer"][active[0]],
+            t["outer"][-1],
+            color="0.85",
+            zorder=0,
+            label="CI active",
+        )
 
 
 def plot(t: dict[str, np.ndarray], title: str, out: Path) -> None:
@@ -119,8 +125,13 @@ def plot(t: dict[str, np.ndarray], title: str, out: Path) -> None:
     ax.semilogy(o, np.abs(t["ci_gp_F"]), "s--", alpha=0.7, label="ci_gp_F")
     for i, ex in enumerate(t["exits"]):
         if ex in ("drift", "itercap"):
-            ax.annotate(ex, (o[i], np.abs(t["max_oracle_F"][i])), fontsize=6,
-                        color="#FF655D", rotation=45)
+            ax.annotate(
+                ex,
+                (o[i], np.abs(t["max_oracle_F"][i])),
+                fontsize=6,
+                color="#FF655D",
+                rotation=45,
+            )
     ax.set_ylabel("force (eV/A)")
     ax.set_title("(b) max true force & CI force (drift/itercap marked)")
     ax.legend(loc="best", fontsize=8)
@@ -147,17 +158,27 @@ def plot(t: dict[str, np.ndarray], title: str, out: Path) -> None:
 
 
 @click.command()
-@click.argument("logs", nargs=-1, required=True,
-                type=click.Path(exists=True, dir_okay=False, path_type=Path))
-@click.option("--out", type=click.Path(dir_okay=False, path_type=Path),
-              default=None, help="Output PNG (default: <log>.failure.png per log).")
+@click.argument(
+    "logs",
+    nargs=-1,
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Output PNG (default: <log>.failure.png per log).",
+)
 def main(logs: tuple[Path, ...], out: Path | None) -> None:
     """Plot band-failure diagnostics for each gprn LOG."""
     for log in logs:
         t = parse_log(log)
         dest = out if (out and len(logs) == 1) else log.with_suffix(".failure.png")
         plot(t, log.stem, dest)
-        flips = int(np.count_nonzero(np.diff(t["ci_marker"][~np.isnan(t["ci_marker"])])))
+        flips = int(
+            np.count_nonzero(np.diff(t["ci_marker"][~np.isnan(t["ci_marker"])]))
+        )
         click.echo(
             f"{log.name}: {len(t['outer'])} outers, marker changes={flips}, "
             f"max|F|={np.nanmax(np.abs(t['max_oracle_F'])):.3g}, "

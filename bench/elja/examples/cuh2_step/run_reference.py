@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import minimize
 
-from cuh2_potential import CuH2Potential, _read_con, CELL
+from cuh2_potential import CuH2Potential, _read_con
 
 
 def relax_h(pot: CuH2Potential, pos: np.ndarray) -> tuple[np.ndarray, float]:
@@ -44,8 +44,13 @@ def relax_h(pot: CuH2Potential, pos: np.ndarray) -> tuple[np.ndarray, float]:
         U, F = pot.energy_forces(pos)
         return U, -F[-1]  # gradient = -force on H
 
-    res = minimize(lambda h: f(h)[0], h0, jac=lambda h: f(h)[1],
-                   method="L-BFGS-B", options={"gtol": 1e-5, "maxiter": 500})
+    res = minimize(
+        lambda h: f(h)[0],
+        h0,
+        jac=lambda h: f(h)[1],
+        method="L-BFGS-B",
+        options={"gtol": 1e-5, "maxiter": 500},
+    )
     pos[-1] = res.x
     return pos, float(res.fun)
 
@@ -60,8 +65,11 @@ def write_con_from(template: Path, out: Path, pos: np.ndarray) -> None:
         is_coord = False
         if len(toks) >= 5:
             try:
-                float(toks[0]); float(toks[1]); float(toks[2])
-                int(toks[3]); int(toks[4])
+                float(toks[0])
+                float(toks[1])
+                float(toks[2])
+                int(toks[3])
+                int(toks[4])
                 is_coord = True
             except ValueError:
                 is_coord = False
@@ -78,8 +86,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--lib", default=None, help="libfortcuh2.so path")
     ap.add_argument("--nimages", type=int, default=9)
-    ap.add_argument("--gprn", default=None,
-                    help="path to the gprn binary; if set, run the NEB")
+    ap.add_argument(
+        "--gprn", default=None, help="path to the gprn binary; if set, run the NEB"
+    )
     ap.add_argument("--converged-force", type=float, default=0.01)
     args = ap.parse_args()
     here = Path(__file__).resolve().parent
@@ -112,16 +121,27 @@ def main() -> int:
     print(f"  initial (relaxed): {e_i:.6f} eV  H={pos_i_r[-1]}")
     print(f"  final   (relaxed): {e_f:.6f} eV  H={pos_f_r[-1]}")
     print(f"  saddle-guess (unrelaxed): {e_s:.6f} eV")
-    print(f"  barrier estimate (guess-initial): {e_s - e_i:.4f} eV"
-          f"   reaction energy: {e_f - e_i:.4f} eV")
+    print(
+        f"  barrier estimate (guess-initial): {e_s - e_i:.4f} eV"
+        f"   reaction energy: {e_f - e_i:.4f} eV"
+    )
 
     neb_cmd = [
         args.gprn or "gprn",
-        "--reactant", str(inp / "initial_relaxed.con"),
-        "--product", str(inp / "final_relaxed.con"),
-        "--nebmode", "standard", "--climbing-image", "true",
-        "--potential", "cuh2", "--nimages", str(args.nimages),
-        "--converged-force", str(args.converged_force),
+        "--reactant",
+        str(inp / "initial_relaxed.con"),
+        "--product",
+        str(inp / "final_relaxed.con"),
+        "--nebmode",
+        "standard",
+        "--climbing-image",
+        "true",
+        "--potential",
+        "cuh2",
+        "--nimages",
+        str(args.nimages),
+        "--converged-force",
+        str(args.converged_force),
     ]
     print("\nSOTA reference (repo non-GP CI-NEB):")
     print("  " + " ".join(neb_cmd))

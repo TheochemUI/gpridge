@@ -83,7 +83,8 @@ struct IterationsLimits {
 
 /// Weighting of weakly-informative MAP prior terms vs the barrier anneal.
 /// Annealed (default): prior weight = min(barrier_strength, 0.5).
-/// Full: prior weight identically 1.0; barrier terms still use annealed strength.
+/// Full: prior weight identically 1.0; barrier terms still use annealed
+/// strength.
 enum class MapPriorWeightMode : uint8_t { Annealed = 0, Full = 1 };
 
 /**
@@ -96,7 +97,8 @@ struct GPRSetup {
     double tol_X;
     uint8_t optimization_alg;
     // Two-sided log-Gaussian length-scale prior centred on the per-pairtype
-    // chemistry scale (Decompose-time hierarchical prior). Was env GPR_LS_PRIOR.
+    // chemistry scale (Decompose-time hierarchical prior). Was env
+    // GPR_LS_PRIOR.
     bool ls_prior;
     // Marchildon-Zingg principled diagonal nugget on the (dual) kernel before
     // factorization, bounding cond(K_tilde + eta I) <= kappa_max. Was env
@@ -109,8 +111,8 @@ struct GPRSetup {
     // Applied to ScgOptimizationSettings when setParameters(GPRSetup) runs.
     MapPriorWeightMode map_prior_weight_mode;
     // When true, MAP optimizers use PriorSqrtt/PriorT|Gaussian params from
-    // setPriorParameters* instead of the hard-coded weakly-informative defaults.
-    // Default false so existing fits stay bit-identical.
+    // setPriorParameters* instead of the hard-coded weakly-informative
+    // defaults. Default false so existing fits stay bit-identical.
     bool map_use_configured_priors;
 
     GPRSetup()
@@ -206,7 +208,8 @@ struct ScgOptimizationSettings {
     double map_magn_prior_s2;
     double map_magn_prior_nu;
     /// When true, MAP objective uses configured PriorT (nu>0) or PriorGaussian
-    /// on lengthscales instead of the Student-t default (setPriorParametersGaussian).
+    /// on lengthscales instead of the Student-t default
+    /// (setPriorParametersGaussian).
     bool map_use_configured_lengthscale_prior;
     double map_lengthscale_prior_mu;
     double map_lengthscale_prior_s2;

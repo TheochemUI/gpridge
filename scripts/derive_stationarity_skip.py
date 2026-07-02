@@ -22,9 +22,9 @@ def main() -> None:
     sy = simplify((secant_step.T * secant_grad)[0])
     yy = simplify((secant_grad.T * secant_grad)[0])
     bb2_inverse_scale = simplify(sy / yy)
-    bb2_shift_sq = simplify(
-        (bb2_inverse_scale * grad).T * (bb2_inverse_scale * grad)
-    )[0]
+    bb2_shift_sq = simplify((bb2_inverse_scale * grad).T * (bb2_inverse_scale * grad))[
+        0
+    ]
 
     expected_diagonal = simplify(g1**2 / d1**2 + g2**2 / d2**2)
     expected_bb2 = simplify((sy / yy) ** 2 * (g1**2 + g2**2))

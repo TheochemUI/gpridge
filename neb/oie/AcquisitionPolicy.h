@@ -27,10 +27,9 @@
 #ifndef GPR_NEB_OIE_ACQUISITIONPOLICY_H_
 #define GPR_NEB_OIE_ACQUISITIONPOLICY_H_
 
+#include <Eigen/Dense>
 #include <cstdint>
 #include <vector>
-
-#include <Eigen/Dense>
 
 namespace gpr {
 namespace neb {

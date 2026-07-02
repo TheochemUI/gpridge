@@ -197,9 +197,7 @@ def test_generated_baker_systems_attach_baseline_call_and_wall_parity(tmp_path):
     history = _load_benchmark_history()
     baseline = tmp_path / "baker_bench.csv"
     baseline.write_text(
-        "System,Calls_MMF,Time_MMF\n"
-        "01_hcn,177,5.66434\n"
-        "02_hcch,300,8.22853\n"
+        "System,Calls_MMF,Time_MMF\n01_hcn,177,5.66434\n02_hcch,300,8.22853\n"
     )
     cfg = {
         "systems": {},
@@ -366,9 +364,7 @@ def test_make_hermes_inputs_copies_softest_mode_displacement(tmp_path):
     (source / "displacement.con").write_text("displacement from eon\n")
     out = tmp_path / "out"
 
-    assert helper.copy_displacement_inputs(
-        tmp_path / "eon", "singlet", "000", out
-    )
+    assert helper.copy_displacement_inputs(tmp_path / "eon", "singlet", "000", out)
 
     assert (out / "pos.con").read_text() == "pos from eon\n"
     assert (out / "direction.dat").read_text() == "1 0 0\n"
@@ -848,10 +844,7 @@ resources:
 
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
-    assert (
-        f"benchmark: {results}/d016/map_scg/np1/trial1/benchmark.tsv"
-        in output
-    )
+    assert f"benchmark: {results}/d016/map_scg/np1/trial1/benchmark.tsv" in output
 
 
 def test_baker05_np_parity_reproducer_fans_out_ranks(tmp_path):
@@ -885,8 +878,7 @@ def test_baker05_np_parity_reproducer_fans_out_ranks(tmp_path):
         assert (
             "results/repro_baker05_np_parity/"
             "baker_gp_oci_oie_05_cyclopropyl/"
-            f"map_scg_hssvd_nonorm/np{ranks}/trial1/run.json"
-            in output
+            f"map_scg_hssvd_nonorm/np{ranks}/trial1/run.json" in output
         )
         assert f"--ranks {ranks}" in output
     assert "--bin-name gprn" in output
@@ -923,7 +915,9 @@ def test_paper_reproducer_front_door_fans_out_full_campaign(tmp_path):
     assert "run_one_trial          548" in output
     assert "../repro/results/paper_hssvd_full_oie_np16" in output
     assert "baker_gp_oie_01_hcn/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
-    assert "baker_gp_oci_oie_25_hcnh2/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
+    assert (
+        "baker_gp_oci_oie_25_hcnh2/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
+    )
     assert "hermes_singlet_000/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
     assert "hermes_doublet_234/map_scg_hssvd_nonorm/np16/trial1/run.json" in output
 
@@ -956,8 +950,14 @@ def test_paper_reproducer_scaling_front_door_fans_out_representatives(tmp_path):
     assert proc.returncode == 0, output
     assert "run_one_trial           40" in output
     for ranks in (1, 2, 4, 8, 16):
-        assert f"baker_gp_oie_01_hcn/map_scg_hssvd_nonorm/np{ranks}/trial1/run.json" in output
-        assert f"hermes_doublet_001/map_scg_hssvd_nonorm/np{ranks}/trial1/run.json" in output
+        assert (
+            f"baker_gp_oie_01_hcn/map_scg_hssvd_nonorm/np{ranks}/trial1/run.json"
+            in output
+        )
+        assert (
+            f"hermes_doublet_001/map_scg_hssvd_nonorm/np{ranks}/trial1/run.json"
+            in output
+        )
 
 
 def test_paper_reproducer_baker05_smoke_front_door_fans_out_two_cells(tmp_path):
@@ -988,8 +988,13 @@ def test_paper_reproducer_baker05_smoke_front_door_fans_out_two_cells(tmp_path):
     assert proc.returncode == 0, output
     assert "run_one_trial            2" in output
     assert "../repro/results/baker05_np1_smoke" in output
-    assert "baker_gp_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
-    assert "baker_gp_oci_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
+    assert (
+        "baker_gp_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json" in output
+    )
+    assert (
+        "baker_gp_oci_oie_05_cyclopropyl/map_scg_hssvd_nonorm/np1/trial1/run.json"
+        in output
+    )
     assert f"--repo {ROOT}" in output
 
 
@@ -1063,11 +1068,7 @@ def test_baker05_np_parity_prep_uses_nebmmf_label(tmp_path):
 
     output = proc.stdout + proc.stderr
     assert proc.returncode == 0, output
-    assert (
-        f"{root}/"
-        "05_cyclopropyl/initial/ipath_000.con"
-        in output
-    )
+    assert f"{root}/05_cyclopropyl/initial/ipath_000.con" in output
     assert "gp_oci_oie_05_cyclopropyl/initial/ipath_000.con" not in output
 
 
@@ -1104,10 +1105,13 @@ def test_run_one_trial_tracks_newer_binary_as_input(tmp_path):
     run_log.write_text("old log\n")
     run_json.write_text('{"rc": 0}\n')
 
-    output_mtime = max(
-        time.time(),
-        (ROOT / "bench/elja/workflow/scripts/run_one.sh").stat().st_mtime,
-    ) + 60
+    output_mtime = (
+        max(
+            time.time(),
+            (ROOT / "bench/elja/workflow/scripts/run_one.sh").stat().st_mtime,
+        )
+        + 60
+    )
     binary_mtime = output_mtime + 60
     os.utime(run_log, (output_mtime, output_mtime))
     os.utime(run_json, (output_mtime, output_mtime))

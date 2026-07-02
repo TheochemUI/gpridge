@@ -7,10 +7,7 @@ Each test corresponds to a numbered equation in the document.
 import numpy as np
 import pytest
 import sympy as sp
-from sympy import (
-    Matrix, Symbol, Rational, exp, log, pi, sqrt, gamma,
-    symbols, simplify, Function, oo
-)
+from sympy import Matrix, Symbol, Rational, exp, log, pi, sqrt, symbols, simplify, oo
 
 
 class TestLogMarginalLikelihood:
@@ -28,9 +25,11 @@ class TestLogMarginalLikelihood:
         n = 2
 
         # Direct form
-        nlml_direct = (Rational(n, 2) * log(2 * pi)
-                       + Rational(1, 2) * log(C.det())
-                       + Rational(1, 2) * (y.T * C.inv() * y)[0, 0])
+        nlml_direct = (
+            Rational(n, 2) * log(2 * pi)
+            + Rational(1, 2) * log(C.det())
+            + Rational(1, 2) * (y.T * C.inv() * y)[0, 0]
+        )
 
         # Cholesky form: L = cholesky(C)
         # For verification, use the identity:
@@ -52,9 +51,11 @@ class TestLogMarginalLikelihood:
         C = K + s2 * sp.eye(2)
         y = Matrix([1.0, -0.5])
 
-        nlml = (log(2 * pi)
-                + Rational(1, 2) * log(C.det())
-                + Rational(1, 2) * (y.T * C.inv() * y)[0, 0])
+        nlml = (
+            log(2 * pi)
+            + Rational(1, 2) * log(C.det())
+            + Rational(1, 2) * (y.T * C.inv() * y)[0, 0]
+        )
 
         val = float(nlml.evalf())
         assert np.isfinite(val)
@@ -65,6 +66,7 @@ class TestLogMarginalLikelihood:
         b = np.linalg.solve(L_np, y_np)
         nlml_np = np.log(2 * np.pi) + np.sum(np.log(np.diag(L_np))) + 0.5 * b @ b
         assert val == pytest.approx(nlml_np, rel=1e-10)
+
 
 class TestNLMLGradient:
     """Verify Eq. (3): NLML gradient w.r.t. hyperparameters."""
@@ -85,8 +87,9 @@ class TestNLMLGradient:
         grad = Rational(1, 2) * (1 / C - alpha**2) * dk_dtheta
 
         # Alternative: 0.5 * (1/(k+s) - y^2/(k+s)^2) * dkdt
-        expected = Rational(1, 2) * (1 / (k + s) - y_val**2 / (k + s)**2) * dk_dtheta
+        expected = Rational(1, 2) * (1 / (k + s) - y_val**2 / (k + s) ** 2) * dk_dtheta
         assert simplify(grad - expected) == 0
+
 
 class TestInverseDistanceKernel:
     """Verify Eqs. (4-5): inverse-distance kernel properties."""
@@ -94,7 +97,7 @@ class TestInverseDistanceKernel:
     @staticmethod
     def _sexpat_dist_sq(r1, r2, l):
         """Squared SexpatCF distance for a single atom pair."""
-        return 2 / l**2 * (1 / r1 - 1 / r2)**2
+        return 2 / l**2 * (1 / r1 - 1 / r2) ** 2
 
     def test_symmetry(self):
         """d(C, C') = d(C', C)."""
@@ -114,7 +117,7 @@ class TestInverseDistanceKernel:
         r1, r2, l = symbols("r1 r2 l", positive=True)
         d_sq = self._sexpat_dist_sq(r1, r2, l)
         # d_sq = 2/l^2 * (1/r1 - 1/r2)^2 which is a square, always >= 0
-        assert simplify(d_sq - 2 / l**2 * (1/r1 - 1/r2)**2) == 0
+        assert simplify(d_sq - 2 / l**2 * (1 / r1 - 1 / r2) ** 2) == 0
         # The expression is manifestly non-negative (square of real)
 
     def test_kernel_at_zero_distance(self):
@@ -131,8 +134,9 @@ class TestInverseDistanceKernel:
 
         dKdl = sp.diff(K, l)
         # Should be: K * d_sq / l  (chain rule through exp and 1/l^2)
-        expected = K * 2 / l**3 * (1/r1 - 1/r2)**2
+        expected = K * 2 / l**3 * (1 / r1 - 1 / r2) ** 2
         assert simplify(dKdl - expected) == 0
+
 
 class TestTProcessLikelihood:
     """Verify Eq. (7): T-process log marginal likelihood."""
@@ -173,6 +177,7 @@ class TestTProcessLikelihood:
         pf_limit = prefactor.subs([(a, 0), (b, 0)])
         assert simplify(pf_limit - yt_alpha / (n - 2)) == 0
 
+
 class TestTProcessGradient:
     """Verify Eq. (8): T-process NLML gradient structure."""
 
@@ -188,15 +193,26 @@ class TestTProcessGradient:
         dk = Symbol("dk", positive=True)  # dK/dtheta (scalar)
 
         # TP gradient
-        tp_grad = (-(a + Rational(1, 2)) / (b + S / 2) * alpha**2 * dk
-                   + Rational(1, 2) / C * dk)
+        tp_grad = (
+            -(a + Rational(1, 2)) / (b + S / 2) * alpha**2 * dk
+            + Rational(1, 2) / C * dk
+        )
 
         # This should be well-defined for all positive values
-        test_val = float(tp_grad.subs([
-            (k, 1), (s, Rational(1, 10)), (y_val, 1),
-            (a, Rational(1, 100)), (b, Rational(1, 100)), (dk, 1)
-        ]).evalf())
+        test_val = float(
+            tp_grad.subs(
+                [
+                    (k, 1),
+                    (s, Rational(1, 10)),
+                    (y_val, 1),
+                    (a, Rational(1, 100)),
+                    (b, Rational(1, 100)),
+                    (dk, 1),
+                ]
+            ).evalf()
+        )
         assert np.isfinite(test_val)
+
 
 class TestSqrttPrior:
     """Verify the Sqrtt prior log-probability formula."""
@@ -205,10 +221,12 @@ class TestSqrttPrior:
         """Check the Sqrtt prior matches the Student-t log-PDF."""
         x, mu, s2, nu = symbols("x mu s2 nu", positive=True)
 
-        lp = (sp.loggamma((nu + 1) / 2)
-              - sp.loggamma(nu / 2)
-              - Rational(1, 2) * log(nu * pi * s2)
-              - (nu + 1) / 2 * log(1 + (x - mu)**2 / (nu * s2)))
+        lp = (
+            sp.loggamma((nu + 1) / 2)
+            - sp.loggamma(nu / 2)
+            - Rational(1, 2) * log(nu * pi * s2)
+            - (nu + 1) / 2 * log(1 + (x - mu) ** 2 / (nu * s2))
+        )
 
         # Evaluate at known values and check against scipy reference
         val = float(lp.subs([(x, 1), (mu, 0), (s2, 1), (nu, 20)]).evalf())
@@ -224,15 +242,16 @@ class TestSqrttPrior:
 
         # The term (1 + z^2/nu)^{-(nu+1)/2} -> exp(-z^2/2) as nu -> inf
         z = (x - mu) / sqrt(s2)
-        tp_kernel = (1 + z**2 / nu)**(-(nu + 1) / 2)
+        tp_kernel = (1 + z**2 / nu) ** (-(nu + 1) / 2)
 
         # For large nu, this should approximate exp(-z^2/2)
         # Check numerically
         z_val = Rational(1, 2)
         for large_nu in [100, 1000, 10000]:
             tp_val = float(tp_kernel.subs([(z, z_val), (nu, large_nu)]).evalf())
-            gauss_val = float(exp(-z_val**2 / 2).evalf())
+            gauss_val = float(exp(-(z_val**2) / 2).evalf())
             assert tp_val == pytest.approx(gauss_val, rel=1.0 / large_nu)
+
 
 class TestEMDMetric:
     """Verify EMD metric properties symbolically."""
@@ -272,9 +291,11 @@ class TestFactorizedLikelihood:
         y = Matrix([1.0, -0.3])
 
         # Direct form
-        nlml_direct = (log(2 * pi)
-                       + Rational(1, 2) * log(C.det())
-                       + Rational(1, 2) * (y.T * C.inv() * y)[0, 0])
+        nlml_direct = (
+            log(2 * pi)
+            + Rational(1, 2) * log(C.det())
+            + Rational(1, 2) * (y.T * C.inv() * y)[0, 0]
+        )
 
         # Eigendecomp form
         P, D = C.diagonalize()
@@ -283,7 +304,7 @@ class TestFactorizedLikelihood:
         nlml_eigen = log(2 * pi)
         for i in range(2):
             nlml_eigen += Rational(1, 2) * log(D[i, i])
-            nlml_eigen += Rational(1, 2) * UTy[i]**2 / D[i, i]
+            nlml_eigen += Rational(1, 2) * UTy[i] ** 2 / D[i, i]
 
         diff = float(simplify(nlml_direct - nlml_eigen).evalf())
         assert abs(diff) < 1e-10
@@ -321,7 +342,7 @@ class TestDerivativeCovariance:
         """dK/dx2 for SE kernel on 1D inverse-distance."""
         x1, x2, l, s2 = symbols("x1 x2 l sigma2", positive=True)
 
-        d_sq = 2 / l**2 * (1/x1 - 1/x2)**2
+        d_sq = 2 / l**2 * (1 / x1 - 1 / x2) ** 2
         K = s2 * exp(-Rational(1, 2) * d_sq)
 
         dK_dx2 = sp.diff(K, x2)
@@ -340,15 +361,25 @@ class TestDerivativeCovariance:
         """
         x1, x2, l, s2 = symbols("x1 x2 l sigma2", positive=True)
 
-        d_sq = 2 / l**2 * (1/x1 - 1/x2)**2
+        d_sq = 2 / l**2 * (1 / x1 - 1 / x2) ** 2
         K = s2 * exp(-Rational(1, 2) * d_sq)
 
         dK_dx1 = sp.diff(K, x1)
         dK_dx2 = sp.diff(K, x2)
 
         # dK/dx1 at (a,b) should equal dK/dx2 at (b,a)
-        subs_ab = [(x1, Rational(2)), (x2, Rational(3)), (l, Rational(1)), (s2, Rational(1))]
-        subs_ba = [(x1, Rational(3)), (x2, Rational(2)), (l, Rational(1)), (s2, Rational(1))]
+        subs_ab = [
+            (x1, Rational(2)),
+            (x2, Rational(3)),
+            (l, Rational(1)),
+            (s2, Rational(1)),
+        ]
+        subs_ba = [
+            (x1, Rational(3)),
+            (x2, Rational(2)),
+            (l, Rational(1)),
+            (s2, Rational(1)),
+        ]
 
         val_dx1_ab = float(dK_dx1.subs(subs_ab).evalf())
         val_dx2_ba = float(dK_dx2.subs(subs_ba).evalf())
@@ -358,7 +389,7 @@ class TestDerivativeCovariance:
         """d2K/dx1dx2 at x1=x2 gives gradient-gradient block diagonal."""
         x1, x2, l, s2 = symbols("x1 x2 l sigma2", positive=True)
 
-        d_sq = 2 / l**2 * (1/x1 - 1/x2)**2
+        d_sq = 2 / l**2 * (1 / x1 - 1 / x2) ** 2
         K = s2 * exp(-Rational(1, 2) * d_sq)
 
         d2K = sp.diff(sp.diff(K, x1), x2)
@@ -428,7 +459,7 @@ class TestGPConvergenceOnQuadratic:
         n = len(x_train)
 
         def k(xi, xj):
-            return s2 * np.exp(-0.5 * (xi - xj)**2 / l**2)
+            return s2 * np.exp(-0.5 * (xi - xj) ** 2 / l**2)
 
         def dk_dxj(xi, xj):
             return k(xi, xj) * (xi - xj) / l**2
@@ -437,7 +468,7 @@ class TestGPConvergenceOnQuadratic:
             return -dk_dxj(xi, xj)
 
         def d2k(xi, xj):
-            return k(xi, xj) * (1.0 / l**2 - (xi - xj)**2 / l**4)
+            return k(xi, xj) * (1.0 / l**2 - (xi - xj) ** 2 / l**4)
 
         K = np.zeros((2 * n, 2 * n))
         for i in range(n):
@@ -454,7 +485,7 @@ class TestGPConvergenceOnQuadratic:
         n = len(x_train)
 
         def k(xi, xj):
-            return s2 * np.exp(-0.5 * (xi - xj)**2 / l**2)
+            return s2 * np.exp(-0.5 * (xi - xj) ** 2 / l**2)
 
         def dk_dxj(xi, xj):
             return k(xi, xj) * (xi - xj) / l**2
@@ -476,10 +507,12 @@ class TestGPConvergenceOnQuadratic:
         true_G = lambda x: 2 * x - 3
 
         x_train = np.array([0.0, 2.0])
-        y = np.concatenate([
-            [true_E(xi) for xi in x_train],
-            [true_G(xi) for xi in x_train],
-        ])
+        y = np.concatenate(
+            [
+                [true_E(xi) for xi in x_train],
+                [true_G(xi) for xi in x_train],
+            ]
+        )
 
         # Broad kernel to cover the quadratic well
         K = self._build_kernel_matrix(x_train, l=3.0, s2=50.0)
@@ -489,8 +522,9 @@ class TestGPConvergenceOnQuadratic:
         # Test interpolation (within training range)
         for xt in [0.25, 0.5, 1.0, 1.5, 1.75]:
             mu = self._predict(xt, x_train, alpha, l=3.0, s2=50.0)
-            assert mu == pytest.approx(true_E(xt), abs=0.1), \
+            assert mu == pytest.approx(true_E(xt), abs=0.1), (
                 f"GP({xt})={mu:.4f} != true {true_E(xt):.4f}"
+            )
 
     def test_convergence_rate(self):
         """Error decreases monotonically with more training points."""
@@ -499,10 +533,12 @@ class TestGPConvergenceOnQuadratic:
         errors = []
         for n in [2, 3, 5, 8]:
             x_train = np.linspace(-2, 2, n)
-            y = np.concatenate([
-                [true_E(xi) for xi in x_train],
-                [2 * xi for xi in x_train],
-            ])
+            y = np.concatenate(
+                [
+                    [true_E(xi) for xi in x_train],
+                    [2 * xi for xi in x_train],
+                ]
+            )
             K = self._build_kernel_matrix(x_train, l=2.0)
             C = K + 1e-10 * np.eye(len(y))
             alpha = np.linalg.solve(C, y)
@@ -526,7 +562,7 @@ class TestGPConvergenceOnQuadratic:
         C_inv = np.linalg.inv(C)
 
         def k(xi, xj, l=1.0, s2=10.0):
-            return s2 * np.exp(-0.5 * (xi - xj)**2 / l**2)
+            return s2 * np.exp(-0.5 * (xi - xj) ** 2 / l**2)
 
         def dk_dxj(xi, xj, l=1.0, s2=10.0):
             return k(xi, xj) * (xi - xj) / l**2
@@ -559,7 +595,7 @@ class TestGPBehaviorAtSaddlePoints:
         n = len(x_train)
 
         def k(xi, xj):
-            d2 = np.sum((xi - xj)**2) / l**2
+            d2 = np.sum((xi - xj) ** 2) / l**2
             return s2 * np.exp(-0.5 * d2)
 
         def dk_dxj(xi, xj, dim):
@@ -573,8 +609,9 @@ class TestGPBehaviorAtSaddlePoints:
             """d2k / d(xi[dim_i]) d(xj[dim_j])"""
             kv = k(xi, xj)
             delta = 1.0 if dim_i == dim_j else 0.0
-            return kv * (delta / l**2 - (xi[dim_i] - xj[dim_i]) *
-                         (xi[dim_j] - xj[dim_j]) / l**4)
+            return kv * (
+                delta / l**2 - (xi[dim_i] - xj[dim_i]) * (xi[dim_j] - xj[dim_j]) / l**4
+            )
 
         # Block structure: [E(n), Gx(n), Gy(n)] = 3n x 3n
         m = 3 * n
@@ -585,15 +622,16 @@ class TestGPBehaviorAtSaddlePoints:
                 K[i, j] = k(x_train[i], x_train[j])
                 # E-Gx, E-Gy
                 K[i, n + j] = dk_dxj(x_train[i], x_train[j], 0)
-                K[i, 2*n + j] = dk_dxj(x_train[i], x_train[j], 1)
+                K[i, 2 * n + j] = dk_dxj(x_train[i], x_train[j], 1)
                 # Gx-E, Gy-E
                 K[n + i, j] = dk_dxi(x_train[i], x_train[j], 0)
-                K[2*n + i, j] = dk_dxi(x_train[i], x_train[j], 1)
+                K[2 * n + i, j] = dk_dxi(x_train[i], x_train[j], 1)
                 # Gx-Gx, Gx-Gy, Gy-Gx, Gy-Gy
                 for di in range(2):
                     for dj in range(2):
-                        K[(1+di)*n + i, (1+dj)*n + j] = \
-                            d2k(x_train[i], x_train[j], di, dj)
+                        K[(1 + di) * n + i, (1 + dj) * n + j] = d2k(
+                            x_train[i], x_train[j], di, dj
+                        )
         return K
 
     def test_saddle_point_gradient_vanishes(self):
@@ -602,18 +640,19 @@ class TestGPBehaviorAtSaddlePoints:
         Use E(x,y) = x^2 - y^2 (pure saddle at origin).
         Train on 4 points around the origin.
         """
-        true_E = lambda p: p[0]**2 - p[1]**2
-        true_G = lambda p: np.array([2*p[0], -2*p[1]])
+        true_E = lambda p: p[0] ** 2 - p[1] ** 2
+        true_G = lambda p: np.array([2 * p[0], -2 * p[1]])
 
-        pts = np.array([[1.0, 0.0], [-1.0, 0.0],
-                         [0.0, 1.0], [0.0, -1.0]])
+        pts = np.array([[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0]])
         n = len(pts)
 
-        y = np.concatenate([
-            [true_E(p) for p in pts],
-            [true_G(p)[0] for p in pts],
-            [true_G(p)[1] for p in pts],
-        ])
+        y = np.concatenate(
+            [
+                [true_E(p) for p in pts],
+                [true_G(p)[0] for p in pts],
+                [true_G(p)[1] for p in pts],
+            ]
+        )
 
         K = self._build_2d_kernel_matrix(pts, l=2.0, s2=20.0)
         C = K + 1e-10 * np.eye(len(y))
@@ -623,7 +662,7 @@ class TestGPBehaviorAtSaddlePoints:
         saddle = np.array([0.0, 0.0])
 
         def k(xi, xj, l=2.0, s2=20.0):
-            return s2 * np.exp(-0.5 * np.sum((xi-xj)**2) / l**2)
+            return s2 * np.exp(-0.5 * np.sum((xi - xj) ** 2) / l**2)
 
         def dk_dxj(xi, xj, dim, l=2.0, s2=20.0):
             return k(xi, xj, l, s2) * (xi[dim] - xj[dim]) / l**2
@@ -642,9 +681,10 @@ class TestGPBehaviorAtSaddlePoints:
             for di, k_star in [(0, k_star_gx), (1, k_star_gy)]:
                 for dj in range(2):
                     delta = 1.0 if di == dj else 0.0
-                    d2kv = kv * (delta / 4.0 -
-                                 (saddle[di] - pts[j][di]) *
-                                 (saddle[dj] - pts[j][dj]) / 16.0)
+                    d2kv = kv * (
+                        delta / 4.0
+                        - (saddle[di] - pts[j][di]) * (saddle[dj] - pts[j][dj]) / 16.0
+                    )
                     k_star[(1 + dj) * n + j] = d2kv
 
         pred_gx = k_star_gx @ alpha
@@ -660,19 +700,21 @@ class TestGPBehaviorAtSaddlePoints:
         For E(x,y) = x^2 - y^2, the y-direction is unstable.
         E(0,0) = 0 > E(0, +/-eps) = -eps^2.
         """
-        true_E = lambda p: p[0]**2 - p[1]**2
-        true_G = lambda p: np.array([2*p[0], -2*p[1]])
+        true_E = lambda p: p[0] ** 2 - p[1] ** 2
+        true_G = lambda p: np.array([2 * p[0], -2 * p[1]])
 
-        pts = np.array([[1.0, 0.0], [-1.0, 0.0],
-                         [0.0, 1.0], [0.0, -1.0],
-                         [0.5, 0.5], [-0.5, -0.5]])
+        pts = np.array(
+            [[1.0, 0.0], [-1.0, 0.0], [0.0, 1.0], [0.0, -1.0], [0.5, 0.5], [-0.5, -0.5]]
+        )
         n = len(pts)
 
-        y = np.concatenate([
-            [true_E(p) for p in pts],
-            [true_G(p)[0] for p in pts],
-            [true_G(p)[1] for p in pts],
-        ])
+        y = np.concatenate(
+            [
+                [true_E(p) for p in pts],
+                [true_G(p)[0] for p in pts],
+                [true_G(p)[1] for p in pts],
+            ]
+        )
 
         K = self._build_2d_kernel_matrix(pts, l=2.0, s2=20.0)
         C = K + 1e-10 * np.eye(len(y))
@@ -680,7 +722,8 @@ class TestGPBehaviorAtSaddlePoints:
 
         def predict_E(x_test):
             def kf(xi, xj):
-                return 20.0 * np.exp(-0.5 * np.sum((xi-xj)**2) / 4.0)
+                return 20.0 * np.exp(-0.5 * np.sum((xi - xj) ** 2) / 4.0)
+
             def dk(xi, xj, dim):
                 return kf(xi, xj) * (xi[dim] - xj[dim]) / 4.0
 
@@ -688,15 +731,16 @@ class TestGPBehaviorAtSaddlePoints:
             for j in range(n):
                 k_star[j] = kf(x_test, pts[j])
                 k_star[n + j] = dk(x_test, pts[j], 0)
-                k_star[2*n + j] = dk(x_test, pts[j], 1)
+                k_star[2 * n + j] = dk(x_test, pts[j], 1)
             return k_star @ alpha
 
         E_saddle = predict_E(np.array([0.0, 0.0]))
         E_along_unstable = predict_E(np.array([0.0, 0.3]))
 
         # Energy at saddle should be higher than along unstable direction
-        assert E_saddle > E_along_unstable - 0.01, \
+        assert E_saddle > E_along_unstable - 0.01, (
             f"E(saddle)={E_saddle:.4f} not > E(0, 0.3)={E_along_unstable:.4f}"
+        )
 
     def test_curvature_sign_at_saddle(self):
         """GP correctly predicts mixed curvature at saddle point.
@@ -705,18 +749,19 @@ class TestGPBehaviorAtSaddlePoints:
         The GP Hessian (from second derivatives of the posterior mean)
         should have the same sign structure.
         """
-        true_E = lambda p: p[0]**2 - p[1]**2
-        true_G = lambda p: np.array([2*p[0], -2*p[1]])
+        true_E = lambda p: p[0] ** 2 - p[1] ** 2
+        true_G = lambda p: np.array([2 * p[0], -2 * p[1]])
 
-        pts = np.array([[0.5, 0.0], [-0.5, 0.0],
-                         [0.0, 0.5], [0.0, -0.5]])
+        pts = np.array([[0.5, 0.0], [-0.5, 0.0], [0.0, 0.5], [0.0, -0.5]])
         n = len(pts)
 
-        y = np.concatenate([
-            [true_E(p) for p in pts],
-            [true_G(p)[0] for p in pts],
-            [true_G(p)[1] for p in pts],
-        ])
+        y = np.concatenate(
+            [
+                [true_E(p) for p in pts],
+                [true_G(p)[0] for p in pts],
+                [true_G(p)[1] for p in pts],
+            ]
+        )
 
         K = self._build_2d_kernel_matrix(pts, l=1.5, s2=20.0)
         C = K + 1e-10 * np.eye(len(y))
@@ -724,7 +769,8 @@ class TestGPBehaviorAtSaddlePoints:
 
         def predict_E(x_test):
             def kf(xi, xj):
-                return 20.0 * np.exp(-0.5 * np.sum((xi-xj)**2) / 1.5**2)
+                return 20.0 * np.exp(-0.5 * np.sum((xi - xj) ** 2) / 1.5**2)
+
             def dk(xi, xj, dim):
                 return kf(xi, xj) * (xi[dim] - xj[dim]) / 1.5**2
 
@@ -732,7 +778,7 @@ class TestGPBehaviorAtSaddlePoints:
             for j in range(n):
                 k_star[j] = kf(x_test, pts[j])
                 k_star[n + j] = dk(x_test, pts[j], 0)
-                k_star[2*n + j] = dk(x_test, pts[j], 1)
+                k_star[2 * n + j] = dk(x_test, pts[j], 1)
             return k_star @ alpha
 
         # Numerical Hessian at origin via finite differences
@@ -740,10 +786,12 @@ class TestGPBehaviorAtSaddlePoints:
         origin = np.array([0.0, 0.0])
         E0 = predict_E(origin)
 
-        d2E_dx2 = (predict_E(origin + [h, 0]) - 2*E0 +
-                    predict_E(origin - [h, 0])) / h**2
-        d2E_dy2 = (predict_E(origin + [0, h]) - 2*E0 +
-                    predict_E(origin - [0, h])) / h**2
+        d2E_dx2 = (
+            predict_E(origin + [h, 0]) - 2 * E0 + predict_E(origin - [h, 0])
+        ) / h**2
+        d2E_dy2 = (
+            predict_E(origin + [0, h]) - 2 * E0 + predict_E(origin - [0, h])
+        ) / h**2
 
         # xx curvature should be positive (stable direction)
         assert d2E_dx2 > 0, f"d2E/dx2 = {d2E_dx2:.4f}, expected > 0"
@@ -805,17 +853,17 @@ class TestTPConvergence:
 
         def build_C(x, l=1.0, s2=10.0, noise=1e-6):
             n = len(x)
-            K = np.zeros((2*n, 2*n))
+            K = np.zeros((2 * n, 2 * n))
             for i in range(n):
                 for j in range(n):
-                    kv = s2 * np.exp(-0.5*(x[i]-x[j])**2/l**2)
-                    dkv = kv * (x[i]-x[j])/l**2
-                    d2kv = kv * (1/l**2 - (x[i]-x[j])**2/l**4)
-                    K[i,j] = kv
-                    K[i,n+j] = dkv
-                    K[n+i,j] = -dkv
-                    K[n+i,n+j] = d2kv
-            return K + noise * np.eye(2*n)
+                    kv = s2 * np.exp(-0.5 * (x[i] - x[j]) ** 2 / l**2)
+                    dkv = kv * (x[i] - x[j]) / l**2
+                    d2kv = kv * (1 / l**2 - (x[i] - x[j]) ** 2 / l**4)
+                    K[i, j] = kv
+                    K[i, n + j] = dkv
+                    K[n + i, j] = -dkv
+                    K[n + i, n + j] = d2kv
+            return K + noise * np.eye(2 * n)
 
         # GP prefactor on clean data
         C_clean = build_C(x_clean)
@@ -831,15 +879,15 @@ class TestTPConvergence:
 
         # TP prefactor on dirty data (regularized by prior)
         a, b = 2.0, 1.0
-        tp_pf_dirty = (2*b + S_dirty) / (2*a + 2*n_dirty - 2)
+        tp_pf_dirty = (2 * b + S_dirty) / (2 * a + 2 * n_dirty - 2)
 
         # The outlier inflates the GP prefactor massively
-        assert gp_pf_dirty > gp_pf_clean * 5, \
-            "Outlier should inflate GP prefactor"
+        assert gp_pf_dirty > gp_pf_clean * 5, "Outlier should inflate GP prefactor"
 
         # TP prior dampens the inflation
-        assert tp_pf_dirty < gp_pf_dirty, \
+        assert tp_pf_dirty < gp_pf_dirty, (
             f"TP pf {tp_pf_dirty} should be < GP pf {gp_pf_dirty}"
+        )
 
 
 class TestNoiseCorrection:
@@ -938,8 +986,7 @@ class TestHouseholderReflectionStructure:
                     # HA * w = H * (lam_j * w) = lam_j * H*w
                     # H*w = w - 2*(w.v)*v = w (since w perp v) = w
                     # So HA * w = lam_j * w (unchanged)
-                    np.testing.assert_allclose(
-                        HA @ w, eigenvalues[j] * w, atol=1e-12)
+                    np.testing.assert_allclose(HA @ w, eigenvalues[j] * w, atol=1e-12)
 
     def test_reflected_hessian_has_all_positive_eigenvalues_at_saddle(self):
         """At an index-1 saddle, the reflected Hessian H_v1 * H is PD.
@@ -967,20 +1014,21 @@ class TestHouseholderReflectionStructure:
 
             # Reflected Hessian
             H_reflected = H_refl @ H_mat
-            evals_reflected = np.linalg.eigvalsh(
-                (H_reflected + H_reflected.T) / 2)
+            evals_reflected = np.linalg.eigvalsh((H_reflected + H_reflected.T) / 2)
 
             # All eigenvalues of H_reflected should be positive
             # (the negative one was inverted)
-            assert np.all(evals_reflected > -1e-10), \
+            assert np.all(evals_reflected > -1e-10), (
                 f"Reflected Hessian has negative eigenvalue: {evals_reflected}"
+            )
 
     def test_ci_and_dimer_find_same_saddle_on_quadratic(self):
         """On a 2D quadratic E = x^2 - y^2, both CI and dimer
         dynamics converge to the origin (the saddle point).
         """
+
         def grad_E(xy):
-            return np.array([2*xy[0], -2*xy[1]])
+            return np.array([2 * xy[0], -2 * xy[1]])
 
         # CI dynamics: F_CI = -G + 2*(G.tau)*tau
         # For E = x^2 - y^2, the saddle is at (0,0) with Hessian
@@ -1019,7 +1067,7 @@ class TestRFFConvergenceToExactGP:
 
     @staticmethod
     def _se_kernel(x, y, l=1.0, s2=1.0):
-        return s2 * np.exp(-0.5 * (x - y)**2 / l**2)
+        return s2 * np.exp(-0.5 * (x - y) ** 2 / l**2)
 
     @staticmethod
     def _rff_features(x, W, b, l=1.0):
@@ -1055,8 +1103,7 @@ class TestRFFConvergenceToExactGP:
 
         # Error should decrease monotonically with D
         for i in range(len(errors) - 1):
-            assert errors[i + 1] < errors[i], \
-                f"Error not decreasing: {errors}"
+            assert errors[i + 1] < errors[i], f"Error not decreasing: {errors}"
 
         # Final error should be small
         assert errors[-1] < 0.05, f"RFF error too large: {errors[-1]}"
@@ -1070,31 +1117,35 @@ class TestRFFConvergenceToExactGP:
         y_train = x_train**2
         n = len(x_train)
 
-        K_exact = np.array([[self._se_kernel(xi, xj, l, s2)
-                             for xj in x_train] for xi in x_train])
+        K_exact = np.array(
+            [[self._se_kernel(xi, xj, l, s2) for xj in x_train] for xi in x_train]
+        )
         K_exact += noise * np.eye(n)
         alpha_exact = np.linalg.solve(K_exact, y_train)
 
         x_test = 0.5
-        k_star_exact = np.array([self._se_kernel(x_test, xj, l, s2)
-                                  for xj in x_train])
+        k_star_exact = np.array([self._se_kernel(x_test, xj, l, s2) for xj in x_train])
         mu_exact = k_star_exact @ alpha_exact
 
         errors = []
         for D in [50, 200, 1000, 5000]:
             W = rng.standard_normal(D)
             b = rng.uniform(0, 2 * np.pi, D)
-            K_rff = np.array([[self._rff_kernel(xi, xj, W, b, l, s2)
-                               for xj in x_train] for xi in x_train])
+            K_rff = np.array(
+                [
+                    [self._rff_kernel(xi, xj, W, b, l, s2) for xj in x_train]
+                    for xi in x_train
+                ]
+            )
             K_rff += noise * np.eye(n)
             alpha_rff = np.linalg.solve(K_rff, y_train)
-            k_star_rff = np.array([self._rff_kernel(x_test, xj, W, b, l, s2)
-                                    for xj in x_train])
+            k_star_rff = np.array(
+                [self._rff_kernel(x_test, xj, W, b, l, s2) for xj in x_train]
+            )
             mu_rff = k_star_rff @ alpha_rff
             errors.append(abs(mu_rff - mu_exact))
 
-        assert errors[-1] < errors[0], \
-            f"RFF posterior not converging: {errors}"
+        assert errors[-1] < errors[0], f"RFF posterior not converging: {errors}"
 
     def test_rff_saddle_point_stability(self):
         """The saddle point of the RFF GP surface stays near the exact GP saddle."""
@@ -1102,17 +1153,17 @@ class TestRFFConvergenceToExactGP:
         l, s2, noise = 1.0, 5.0, 1e-8
 
         x_train = np.array([-1.0, -0.5, 0.5, 1.0])
-        y_train = -x_train**2
+        y_train = -(x_train**2)
         n = len(x_train)
 
-        K_exact = np.array([[self._se_kernel(xi, xj, l, s2)
-                             for xj in x_train] for xi in x_train])
+        K_exact = np.array(
+            [[self._se_kernel(xi, xj, l, s2) for xj in x_train] for xi in x_train]
+        )
         K_exact += noise * np.eye(n)
         alpha_exact = np.linalg.solve(K_exact, y_train)
 
         def predict_exact(xt):
-            k_star = np.array([self._se_kernel(xt, xj, l, s2)
-                               for xj in x_train])
+            k_star = np.array([self._se_kernel(xt, xj, l, s2) for xj in x_train])
             return k_star @ alpha_exact
 
         xs = np.linspace(-0.5, 0.5, 100)
@@ -1121,20 +1172,24 @@ class TestRFFConvergenceToExactGP:
         D = 1000
         W = rng.standard_normal(D)
         b = rng.uniform(0, 2 * np.pi, D)
-        K_rff = np.array([[self._rff_kernel(xi, xj, W, b, l, s2)
-                           for xj in x_train] for xi in x_train])
+        K_rff = np.array(
+            [
+                [self._rff_kernel(xi, xj, W, b, l, s2) for xj in x_train]
+                for xi in x_train
+            ]
+        )
         K_rff += noise * np.eye(n)
         alpha_rff = np.linalg.solve(K_rff, y_train)
 
         def predict_rff(xt):
-            k_star = np.array([self._rff_kernel(xt, xj, W, b, l, s2)
-                               for xj in x_train])
+            k_star = np.array([self._rff_kernel(xt, xj, W, b, l, s2) for xj in x_train])
             return k_star @ alpha_rff
 
         x_max_rff = xs[np.argmax([predict_rff(x) for x in xs])]
 
-        assert abs(x_max_exact - x_max_rff) < 0.1, \
+        assert abs(x_max_exact - x_max_rff) < 0.1, (
             f"Saddle moved: exact={x_max_exact:.3f}, RFF={x_max_rff:.3f}"
+        )
 
 
 class TestGPTPRetrainingConvergence:
@@ -1151,10 +1206,10 @@ class TestGPTPRetrainingConvergence:
     def _build_gp_and_predict(x_train, y_train, x_test, l, s2, noise=1e-8):
         """Build GP and predict at test points."""
         n = len(x_train)
-        K = s2 * np.exp(-0.5 * np.subtract.outer(x_train, x_train)**2 / l**2)
+        K = s2 * np.exp(-0.5 * np.subtract.outer(x_train, x_train) ** 2 / l**2)
         K += noise * np.eye(n)
         alpha = np.linalg.solve(K, y_train)
-        k_star = s2 * np.exp(-0.5 * (x_test[:, None] - x_train[None, :])**2 / l**2)
+        k_star = s2 * np.exp(-0.5 * (x_test[:, None] - x_train[None, :]) ** 2 / l**2)
         return k_star @ alpha
 
     def test_variance_monotone_decrease(self):
@@ -1173,11 +1228,11 @@ class TestGPTPRetrainingConvergence:
 
         for _ in range(10):
             n = len(x_train)
-            K = s2 * np.exp(-0.5 * np.subtract.outer(x_train, x_train)**2 / l**2)
+            K = s2 * np.exp(-0.5 * np.subtract.outer(x_train, x_train) ** 2 / l**2)
             K += noise * np.eye(n)
             K_inv = np.linalg.inv(K)
 
-            k_star = s2 * np.exp(-0.5 * (x_test - x_train)**2 / l**2)
+            k_star = s2 * np.exp(-0.5 * (x_test - x_train) ** 2 / l**2)
             var = s2 - k_star @ K_inv @ k_star
             variances.append(var)
 
@@ -1188,8 +1243,9 @@ class TestGPTPRetrainingConvergence:
 
         # Variance should decrease monotonically
         for i in range(len(variances) - 1):
-            assert variances[i + 1] <= variances[i] + 1e-10, \
-                f"Variance increased: {variances[i]:.6f} -> {variances[i+1]:.6f}"
+            assert variances[i + 1] <= variances[i] + 1e-10, (
+                f"Variance increased: {variances[i]:.6f} -> {variances[i + 1]:.6f}"
+            )
 
     def test_gp_tp_same_posterior_mean_same_hyperparams(self):
         """GP and TP with SAME hyperparameters give SAME posterior mean.
@@ -1220,27 +1276,28 @@ class TestGPTPRetrainingConvergence:
         the predicted saddle. The shift should be bounded.
         """
         # E(x,y) = x^2 - y^2, saddle at origin
-        x_train = np.array([
-            [-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0],
-            [0.5, 0.5], [-0.5, -0.5]
-        ])
-        E_train = x_train[:, 0]**2 - x_train[:, 1]**2
+        x_train = np.array(
+            [[-1.0, 0.0], [1.0, 0.0], [0.0, -1.0], [0.0, 1.0], [0.5, 0.5], [-0.5, -0.5]]
+        )
+        E_train = x_train[:, 0] ** 2 - x_train[:, 1] ** 2
         n = len(x_train)
 
         def build_2d_gp(l):
             K = np.zeros((n, n))
             for i in range(n):
                 for j in range(n):
-                    d2 = np.sum((x_train[i] - x_train[j])**2)
+                    d2 = np.sum((x_train[i] - x_train[j]) ** 2)
                     K[i, j] = 10.0 * np.exp(-0.5 * d2 / l**2)
             K += 1e-8 * np.eye(n)
             return np.linalg.solve(K, E_train)
 
         def predict_2d(alpha, x_test, l):
-            k_star = np.array([
-                10.0 * np.exp(-0.5 * np.sum((x_test - x_train[j])**2) / l**2)
-                for j in range(n)
-            ])
+            k_star = np.array(
+                [
+                    10.0 * np.exp(-0.5 * np.sum((x_test - x_train[j]) ** 2) / l**2)
+                    for j in range(n)
+                ]
+            )
             return k_star @ alpha
 
         # Find predicted saddle for two different lengthscales
@@ -1249,16 +1306,20 @@ class TestGPTPRetrainingConvergence:
             alpha = build_2d_gp(l)
             # Grid search for the saddle (where gradient ~ 0)
             grid = np.linspace(-0.3, 0.3, 30)
-            min_grad = float('inf')
+            min_grad = float("inf")
             best_xy = None
             for xi in grid:
                 for yi in grid:
                     xy = np.array([xi, yi])
                     h = 0.001
-                    dEdx = (predict_2d(alpha, xy + [h, 0], l) -
-                            predict_2d(alpha, xy - [h, 0], l)) / (2*h)
-                    dEdy = (predict_2d(alpha, xy + [0, h], l) -
-                            predict_2d(alpha, xy - [0, h], l)) / (2*h)
+                    dEdx = (
+                        predict_2d(alpha, xy + [h, 0], l)
+                        - predict_2d(alpha, xy - [h, 0], l)
+                    ) / (2 * h)
+                    dEdy = (
+                        predict_2d(alpha, xy + [0, h], l)
+                        - predict_2d(alpha, xy - [0, h], l)
+                    ) / (2 * h)
                     grad_norm = np.sqrt(dEdx**2 + dEdy**2)
                     if grad_norm < min_grad:
                         min_grad = grad_norm
@@ -1269,5 +1330,6 @@ class TestGPTPRetrainingConvergence:
         shift = np.linalg.norm(saddles[0] - saddles[1])
         # But it should stay close to the true saddle (origin)
         for s in saddles:
-            assert np.linalg.norm(s) < 0.15, \
+            assert np.linalg.norm(s) < 0.15, (
                 f"Predicted saddle too far from origin: {s}"
+            )

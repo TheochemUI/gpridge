@@ -33,7 +33,6 @@ if str(WORKFLOW_DIR) not in sys.path:
 from materialize_systems import (  # noqa: E402
     materialize_generated_baker_systems,
     materialize_generated_hermes_systems,
-    suite_slot,
 )
 
 
@@ -270,15 +269,13 @@ def merge_prior_history_rows(
     for prior in prior_rows:
         if history_row_key(prior) in emitted_keys:
             continue
-        if (
-            history_loose_row_key(prior) in current_loose_keys
-            and not row_has_measured_summary(prior)
-        ):
+        if history_loose_row_key(
+            prior
+        ) in current_loose_keys and not row_has_measured_summary(prior):
             continue
-        if (
-            history_plan_row_key(prior) in current_plan_keys
-            and not row_has_measured_summary(prior)
-        ):
+        if history_plan_row_key(
+            prior
+        ) in current_plan_keys and not row_has_measured_summary(prior):
             continue
         if history_row_key(prior) not in emitted_keys:
             merged_rows.append(prior)
@@ -305,9 +302,7 @@ def load_summary(summary_path: Path) -> dict[tuple[str, str, int], dict[str, Any
         accepted_rows = [r for r in rows if (int_or_none(r.get("rc")) or 0) == 0]
         screened_rows = [r for r in rows if int_or_none(r.get("rc")) == 125]
         failed_rows = [
-            r
-            for r in rows
-            if (int_or_none(r.get("rc")) or 0) not in (0, 125)
+            r for r in rows if (int_or_none(r.get("rc")) or 0) not in (0, 125)
         ]
 
         def avg(col: str, src: list[dict[str, Any]]) -> float | None:
@@ -340,7 +335,9 @@ def load_summary(summary_path: Path) -> dict[tuple[str, str, int], dict[str, Any
     return out
 
 
-def history_metadata(cfg: dict[str, Any], cfg_name: str, cfg_spec: dict[str, Any]) -> dict[str, Any]:
+def history_metadata(
+    cfg: dict[str, Any], cfg_name: str, cfg_spec: dict[str, Any]
+) -> dict[str, Any]:
     top = cfg.get("history", {})
     top_meta = top.get(cfg_name, {}) if isinstance(top, dict) else {}
     nested_meta = cfg_spec.get("history", {}) if isinstance(cfg_spec, dict) else {}
@@ -427,7 +424,9 @@ def collect_rows(
                     " ".join(str(x) for x in meta.get("references", []) or []),
                 ]
             )
-            dois = sorted(set(m.group(0).rstrip(".,;") for m in DOI_RE.finditer(doi_text)))
+            dois = sorted(
+                set(m.group(0).rstrip(".,;") for m in DOI_RE.finditer(doi_text))
+            )
             flags = " ".join(str(x) for x in cfg_spec.get("flags", []) or [])
 
             emitted = False
@@ -559,7 +558,9 @@ def load_profile_rows(bench_dir: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(fh))
 
 
-def write_org(path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[str, str]]) -> None:
+def write_org(
+    path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[str, str]]
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lines = [
         "#+TITLE: Elja Benchmark History",
@@ -576,7 +577,12 @@ def write_org(path: Path, rows: list[dict[str, Any]], profile_rows: list[dict[st
     ]
     for row in rows:
         system = str(row.get("system", ""))
-        reason = str(row.get("decision_reason") or row.get("parity_reason") or row.get("notes") or "")
+        reason = str(
+            row.get("decision_reason")
+            or row.get("parity_reason")
+            or row.get("notes")
+            or ""
+        )
         lines.append(
             "| {suite} | {system} | {ranks} | ={config}= | {decision} | "
             "{trials} | {wall} | {petmad} | {gp_opt} | {gp_pred} | {other} | "

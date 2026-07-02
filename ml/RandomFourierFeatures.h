@@ -4,7 +4,8 @@
 
 /**
  * @file RandomFourierFeatures.h
- * @brief Random Fourier Features approximation for the squared exponential kernel.
+ * @brief Random Fourier Features approximation for the squared exponential
+ * kernel.
  *
  * Approximates the SE kernel via random feature expansion:
  *   K(x,y) ~ phi(x)^T phi(y)
@@ -77,9 +78,18 @@ public:
      */
     EigenMatrix approximateKernel(const EigenMatrix& X) const;
 
-    int nFeatures() const { return n_features_; }
-    int inputDim() const { return input_dim_; }
-    double lengthscale() const { return lengthscale_; }
+    int nFeatures() const
+    {
+        return n_features_;
+    }
+    int inputDim() const
+    {
+        return input_dim_;
+    }
+    double lengthscale() const
+    {
+        return lengthscale_;
+    }
 
 private:
     void generateWeights();

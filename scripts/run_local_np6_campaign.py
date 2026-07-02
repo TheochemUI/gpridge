@@ -69,8 +69,9 @@ def load_row(json_path: Path) -> dict:
         return {"json": str(json_path), "rc": "missing-json"}
 
 
-def write_summary(json_paths: list[Path], summary_path: Path,
-                  workers: int | None) -> None:
+def write_summary(
+    json_paths: list[Path], summary_path: Path, workers: int | None
+) -> None:
     with ProcessPoolExecutor(max_workers=workers) as pool:
         rows = list(pool.map(load_row, json_paths))
     with summary_path.open("w", encoding="utf-8") as handle:
@@ -219,35 +220,62 @@ def resolve_campaign_out_dir(campaign: str, explicit: Path | None) -> Path:
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
 @click.argument("campaign", type=click.Choice(["baker", "hermes"]))
-@click.option("--repo", type=click.Path(path_type=Path), default=REPO,
-              show_default=True)
-@click.option("--out-dir", type=click.Path(path_type=Path),
-              default=None, show_default="hex timestamp under /tmp")
-@click.option("--build-dir", default="build-local-readcon-release",
-              show_default=True)
+@click.option(
+    "--repo", type=click.Path(path_type=Path), default=REPO, show_default=True
+)
+@click.option(
+    "--out-dir",
+    type=click.Path(path_type=Path),
+    default=None,
+    show_default="hex timestamp under /tmp",
+)
+@click.option("--build-dir", default="build-local-readcon-release", show_default=True)
 @click.option("--pixi-env", default="scalapack", show_default=True)
 @click.option("--ranks", type=int, default=6, show_default=True)
 @click.option("--timeout-s", type=int, default=90, show_default=True)
-@click.option("--max-internal-wall-s", type=float, default=30.0,
-              show_default=True)
-@click.option("--model", type=click.Path(path_type=Path),
-              default=REPO / "bench_data/petmad/pet-mad-s-v1.5.0.pt",
-              show_default=True)
-@click.option("--baker-root", type=click.Path(path_type=Path),
-              default=Path("/home/rgoswami/Git/Github/TheochemUI/pixi_envs/repro/nebmmf_repro/eonRuns/resources/icFSM/baker"),
-              show_default=True)
-@click.option("--hermes-fixtures", type=click.Path(path_type=Path),
-              default=REPO.parent / "hermes_dimer_fixtures",
-              show_default=True)
-@click.option("--harvest-workers", type=int, default=None,
-              help="Process count for JSON summary harvesting.")
-@click.option("--uncertainty-mode", "uncertainty_mode", default="map", show_default=True)
-@click.option("--labels", default=None,
-              help="Comma-separated Baker labels or Hermes spin/case labels.")
-@click.option("--variants", default=None,
-              help="Comma-separated Baker variants: gp_oie,gp_oci_oie.")
-@click.option("--list-cases", "list_cases", is_flag=True,
-              help="Print cases without running them.")
+@click.option("--max-internal-wall-s", type=float, default=30.0, show_default=True)
+@click.option(
+    "--model",
+    type=click.Path(path_type=Path),
+    default=REPO / "bench_data/petmad/pet-mad-s-v1.5.0.pt",
+    show_default=True,
+)
+@click.option(
+    "--baker-root",
+    type=click.Path(path_type=Path),
+    default=Path(
+        "/home/rgoswami/Git/Github/TheochemUI/pixi_envs/repro/nebmmf_repro/eonRuns/resources/icFSM/baker"
+    ),
+    show_default=True,
+)
+@click.option(
+    "--hermes-fixtures",
+    type=click.Path(path_type=Path),
+    default=REPO.parent / "hermes_dimer_fixtures",
+    show_default=True,
+)
+@click.option(
+    "--harvest-workers",
+    type=int,
+    default=None,
+    help="Process count for JSON summary harvesting.",
+)
+@click.option(
+    "--uncertainty-mode", "uncertainty_mode", default="map", show_default=True
+)
+@click.option(
+    "--labels",
+    default=None,
+    help="Comma-separated Baker labels or Hermes spin/case labels.",
+)
+@click.option(
+    "--variants",
+    default=None,
+    help="Comma-separated Baker variants: gp_oie,gp_oci_oie.",
+)
+@click.option(
+    "--list-cases", "list_cases", is_flag=True, help="Print cases without running them."
+)
 def main(**kwargs: object) -> None:
     args = SimpleNamespace(**kwargs)
     args.out_dir = resolve_campaign_out_dir(args.campaign, args.out_dir)
@@ -257,9 +285,12 @@ def main(**kwargs: object) -> None:
     unknown_variants = (selected_variants or set()) - set(BAKER_VARIANTS)
     if unknown_variants:
         raise click.ClickException(
-            "unknown Baker variants: " + ",".join(sorted(unknown_variants)))
+            "unknown Baker variants: " + ",".join(sorted(unknown_variants))
+        )
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    commands = baker_commands(args) if args.campaign == "baker" else hermes_commands(args)
+    commands = (
+        baker_commands(args) if args.campaign == "baker" else hermes_commands(args)
+    )
     if args.list_cases:
         for system, _, _ in commands:
             click.echo(system)

@@ -21,6 +21,7 @@ Run via the symbolic pixi feature:
 
     pixi run -e symbolic derive-laplace
 """
+
 import numpy as np
 import pytest
 import sympy as sp
@@ -112,8 +113,10 @@ def test_polarisation_identity_recovers_off_diagonal():
     # For every off-diagonal pair (i, j), verify the polarisation formula.
     for i in range(n):
         for j in range(i + 1, n):
-            e_i = sp.zeros(n, 1); e_i[i, 0] = 1
-            e_j = sp.zeros(n, 1); e_j[j, 0] = 1
+            e_i = sp.zeros(n, 1)
+            e_i[i, 0] = 1
+            e_j = sp.zeros(n, 1)
+            e_j[j, 0] = 1
             e_sum = e_i + e_j
             dir_ii = (e_i.T * H * e_i)[0, 0]
             dir_jj = (e_j.T * H * e_j)[0, 0]
@@ -136,7 +139,8 @@ def test_ccd_grid_moments_p2():
 
     pts = [np.zeros(p)]
     for i in range(p):
-        e = np.zeros(p); e[i] = f0
+        e = np.zeros(p)
+        e[i] = f0
         pts.append(e.copy())
         pts.append(-e.copy())
     for sx in (-1, 1):
@@ -172,9 +176,11 @@ def test_rho_k_is_one_on_quadratic_phi():
     theta = sp.Matrix([[t1], [t2]])
     phi = sp.Rational(1, 2) * (theta.T * H * theta)[0, 0]  # centered at 0
 
-    for pt in [(sp.Rational(1, 2), sp.Rational(3, 10)),
-               (-1, 2),
-               (sp.Rational(3, 2), -sp.Rational(3, 2))]:
+    for pt in [
+        (sp.Rational(1, 2), sp.Rational(3, 10)),
+        (-1, 2),
+        (sp.Rational(3, 2), -sp.Rational(3, 2)),
+    ]:
         phi_k = phi.subs({t1: pt[0], t2: pt[1]})
         theta_k = sp.Matrix([[pt[0]], [pt[1]]])
         quad = sp.Rational(1, 2) * (theta_k.T * H * theta_k)[0, 0]
@@ -208,9 +214,7 @@ def _build_sexpat_problem_1pair():
     The inverse-distance feature is d(R) = 1 / |r_a - r_b|. With positions
     pinned to numeric values (to keep sympy tractable) and hyperparameters
     symbolic in log-space, derive the full 2x2 K_y symbolically."""
-    log_ms, log_ls, sn, y1, y2 = sp.symbols(
-        "log_ms log_ls sn y1 y2", real=True
-    )
+    log_ms, log_ls, sn, y1, y2 = sp.symbols("log_ms log_ls sn y1 y2", real=True)
     magnSigma2 = sp.exp(log_ms)
     ls = sp.exp(log_ls)
 
@@ -224,12 +228,15 @@ def _build_sexpat_problem_1pair():
     # Kernel matrix on two configs: diagonal is magnSigma2 (self-similarity),
     # off-diagonal is magnSigma2 * exp(-delta2 / (2 ls^2)).
     k_off = magnSigma2 * sp.exp(-delta2 / (2 * ls**2))
-    K = sp.Matrix([[magnSigma2, k_off],
-                   [k_off,      magnSigma2]])
+    K = sp.Matrix([[magnSigma2, k_off], [k_off, magnSigma2]])
     K_y = K + sn**2 * sp.eye(2)
     y = sp.Matrix([[y1], [y2]])
-    return K_y, y, [log_ms, log_ls], {"delta2": delta2, "ls": ls,
-                                       "magnSigma2": magnSigma2}
+    return (
+        K_y,
+        y,
+        [log_ms, log_ls],
+        {"delta2": delta2, "ls": ls, "magnSigma2": magnSigma2},
+    )
 
 
 def test_sexpat_K_derivatives_in_log_hyperparameter_space():
@@ -260,8 +267,7 @@ def test_sexpat_K_derivatives_in_log_hyperparameter_space():
     #   = K_offdiag * (-delta2 / 2) * (-2 / ls^2)
     #   = K_offdiag * delta2 / ls^2
     k_off = K_y[0, 1]
-    expected_l = sp.Matrix([[0,  k_off * delta2 / ls**2],
-                            [k_off * delta2 / ls**2, 0]])
+    expected_l = sp.Matrix([[0, k_off * delta2 / ls**2], [k_off * delta2 / ls**2, 0]])
     assert sp.simplify(K_l - expected_l) == sp.zeros(2, 2)
 
 
@@ -325,6 +331,7 @@ def test_bernoulli_probit_laplace_marginal_2pt():
     if either identity drifts, the C++ impl is wrong.
     """
     from sympy import log, pi, erf, sqrt, symbols, simplify
+
     f1, f2, y1, y2 = symbols("f1 f2 y1 y2", real=True)
 
     def Phi(z):
@@ -352,13 +359,15 @@ def test_inla_reduces_to_bma_in_dense_limit():
     noise = 0.1
 
     def kernel(ls, x1, x2):
-        return np.exp(-(x1 - x2) ** 2 / ls**2)
+        return np.exp(-((x1 - x2) ** 2) / ls**2)
 
     def predict(ls):
-        K = np.array([[kernel(ls, xs[0], xs[0]),
-                        kernel(ls, xs[0], xs[1])],
-                       [kernel(ls, xs[1], xs[0]),
-                        kernel(ls, xs[1], xs[1])]])
+        K = np.array(
+            [
+                [kernel(ls, xs[0], xs[0]), kernel(ls, xs[0], xs[1])],
+                [kernel(ls, xs[1], xs[0]), kernel(ls, xs[1], xs[1])],
+            ]
+        )
         K_y = K + noise * np.eye(2)
         ks = np.array([kernel(ls, xstar, xs[0]), kernel(ls, xstar, xs[1])])
         alpha = np.linalg.solve(K_y, y)
@@ -369,7 +378,9 @@ def test_inla_reduces_to_bma_in_dense_limit():
 
     grid = np.linspace(0.3, 2.0, 40)
     mus, vs, nls = zip(*(predict(ls) for ls in grid))
-    mus = np.array(mus); vs = np.array(vs); nls = np.array(nls)
+    mus = np.array(mus)
+    vs = np.array(vs)
+    nls = np.array(nls)
     max_nl = nls.max()
     w_bma = np.exp(-(nls - max_nl))
     w_bma /= w_bma.sum()
@@ -443,8 +454,7 @@ def test_laplace_hessian_pd_under_prior_dominated_regime():
     sn_sym, y1_sym, y2_sym = sp.symbols("sn y1 y2", real=True)
     # Pick a numerically benign theta_0 (small magnSigma2, modest ls,
     # small noise) with non-trivial residuals.
-    subs = {log_ms_sym: -2.0, log_ls_sym: 0.1, sn_sym: 0.01,
-            y1_sym: 1.0, y2_sym: 0.7}
+    subs = {log_ms_sym: -2.0, log_ls_sym: 0.1, sn_sym: 0.01, y1_sym: 1.0, y2_sym: 0.7}
     H_lik_num = np.array(H_lik.subs(subs).evalf(), dtype=float)
     p_eff = H_lik_num.shape[0]
 
@@ -454,15 +464,15 @@ def test_laplace_hessian_pd_under_prior_dominated_regime():
     eigs_lik = np.linalg.eigvalsh(H_lik_num)
     tau_critical = max(0.0, -eigs_lik.min())
     # With any tau strictly above tau_critical, Hessian is PD:
-    for tau_val in [tau_critical + 1e-6, tau_critical + 1.0,
-                    tau_critical + 100.0]:
+    for tau_val in [tau_critical + 1e-6, tau_critical + 1.0, tau_critical + 100.0]:
         H_num = H_lik_num + tau_val * np.eye(p_eff)
         eigs = np.linalg.eigvalsh(H_num)
         assert eigs.min() > 0, (
             f"Hessian indefinite at tau={tau_val}; "
             f"min eig = {eigs.min()}, expected > 0 by construction "
             f"(prior precision exceeds likelihood Hessian's most "
-            f"negative eigenvalue {-tau_critical}).")
+            f"negative eigenvalue {-tau_critical})."
+        )
 
 
 # ----------------------------------------------------------------------
@@ -486,8 +496,11 @@ def test_likelihood_hessian_sign_flip_across_overfit_threshold():
     base_subs = {log_ms_sym: 0.0, sn_sym: 0.05, y1_sym: 1.0, y2_sym: 0.7}
     sweep = np.linspace(-3.0, 3.0, 13)
     h_values = np.array(
-        [float(H_log_ls_log_ls.subs({**base_subs, log_ls_sym: ll}).evalf())
-         for ll in sweep])
+        [
+            float(H_log_ls_log_ls.subs({**base_subs, log_ls_sym: ll}).evalf())
+            for ll in sweep
+        ]
+    )
 
     # The Hessian must change sign at least once across this sweep. If
     # H_log_ls_log_ls had a fixed sign, the NLML would be either
@@ -502,4 +515,5 @@ def test_likelihood_hessian_sign_flip_across_overfit_threshold():
         f"as log_ls crosses the over-fit / smooth-mode boundary; "
         f"got values {h_values} (all-positive or all-negative). The "
         f"sign flip is the actual diagnostic of the multimodality "
-        f"that breaks the Laplace approximation in cuh2 cold-start.")
+        f"that breaks the Laplace approximation in cuh2 cold-start."
+    )

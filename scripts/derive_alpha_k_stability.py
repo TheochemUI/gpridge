@@ -22,6 +22,7 @@ tests/gpr/ml/gp/StableBasisNDTest.cpp.
 This script sweeps cond(K) and reports the relative error of the naive vs the
 compensated alpha-K dot against a long-double (~80-bit) reference.
 """
+
 import math
 import numpy as np
 
@@ -88,8 +89,10 @@ def main():
     d, n = 2, 12
     X0 = rng.standard_normal((n, d))
     sigma2 = 1e-10
-    print(f"{'cond(K+s2)':>11} {'max|alpha|':>11} {'naive aK relErr':>16} "
-          f"{'comp aK relErr':>15}")
+    print(
+        f"{'cond(K+s2)':>11} {'max|alpha|':>11} {'naive aK relErr':>16} "
+        f"{'comp aK relErr':>15}"
+    )
     worst_naive = 0.0
     for gap in [1e-1, 1e-2, 1e-3, 1e-4, 1e-5, 1e-6, 1e-7]:
         X = X0.copy()
@@ -111,8 +114,7 @@ def main():
         rn = abs(naive - ref) / (abs(ref) + 1e-300)
         rc = abs(comp - ref) / (abs(ref) + 1e-300)
         worst_naive = max(worst_naive, rn)
-        print(f"{cond:>11.2e} {np.abs(alpha).max():>11.2e} "
-              f"{rn:>16.2e} {rc:>15.2e}")
+        print(f"{cond:>11.2e} {np.abs(alpha).max():>11.2e} {rn:>16.2e} {rc:>15.2e}")
     # The naive form should degrade as cond climbs; compensated stays accurate
     # until cond ~ 1e16. Assert the naive form measurably loses accuracy (the
     # instability the paper characterizes) while compensated recovers it.

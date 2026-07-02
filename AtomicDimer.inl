@@ -24,9 +24,8 @@ inline double AtomicDimer::calculateCurvature(
 
     if (use_hssvd_analytic && gpr_model != nullptr &&
         gpr_model->hasReusableHssvdPosterior() && orient.rows() == 1 &&
-        approx_obs.R.rows() >= 1 &&
-        approx_obs.R.cols() == orient.cols() && orient.allFinite() &&
-        approx_obs.R.row(0).allFinite()) {
+        approx_obs.R.rows() >= 1 && approx_obs.R.cols() == orient.cols() &&
+        orient.allFinite() && approx_obs.R.row(0).allFinite()) {
         Eigen::VectorXd direction = orient.row(0).transpose();
         Eigen::VectorXd hessian_vector;
         // Exact GP-mean directional curvature d^T H_mu(x) d from the

@@ -10,6 +10,7 @@ that GPRCalculator(uncertainty_mode='laplace-slice', ...) doesn't
 choke when ASE drives it through a vanilla EMT inner loop. They are
 NOT convergence tests -- the bench harness handles those.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -19,6 +20,7 @@ import pytest
 def _has_gpr_optim_core() -> bool:
     try:
         from gpr_optim import _core  # noqa: F401
+
         return True
     except ImportError:
         return False
@@ -27,6 +29,7 @@ def _has_gpr_optim_core() -> bool:
 def _has_ase() -> bool:
     try:
         import ase  # noqa: F401
+
         return True
     except ImportError:
         return False
@@ -41,23 +44,32 @@ pytestmark = pytest.mark.skipif(
 def test_uncertainty_mode_enum_exposed():
     """The bound UncertaintyMode enum carries every CLI label."""
     from gpr_optim import UncertaintyMode
+
     assert {m.name for m in UncertaintyMode} >= {
-        "MAP", "BMA", "LAPLACE", "LAPLACE_SLICE", "EB", "SVGD",
+        "MAP",
+        "BMA",
+        "LAPLACE",
+        "LAPLACE_SLICE",
+        "EB",
+        "SVGD",
     }
 
 
 def test_hyperparameter_mode_enum_exposed():
     from gpr_optim import HyperparameterOptimizationMode
+
     assert {m.name for m in HyperparameterOptimizationMode} >= {"SCG", "INLA"}
 
 
 def test_hyperparameter_objective_enum_exposed():
     from gpr_optim import HyperparameterObjectiveMode
+
     assert {m.name for m in HyperparameterObjectiveMode} >= {"NLML", "LOO"}
 
 
 def test_acquisition_type_enum_exposes_default_oie_modes():
     from gpr_optim import AcquisitionType
+
     assert {m.name for m in AcquisitionType} >= {
         "MaxForce",
         "MaxVariance",
@@ -77,13 +89,15 @@ def _build_minimal_atoms_config():
     """
     import numpy as np
     from gpr_optim import AtomsConfiguration, initialize_atoms_config
+
     cfg = AtomsConfiguration()
     cfg.positions = np.array([[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]])
     cfg.is_frozen = np.array([[0, 0]], dtype=np.uint8)
     cfg.id = np.array([[0, 1]], dtype=np.uint32)
     cfg.atomic_nrs = np.array([[29, 29]], dtype=np.int32)
-    initialize_atoms_config(cfg, np.array([0, 0], dtype=np.uint32),
-                            cfg.positions.copy(), 5.0, 1)
+    initialize_atoms_config(
+        cfg, np.array([0, 0], dtype=np.uint32), cfg.positions.copy(), 5.0, 1
+    )
     return cfg
 
 
@@ -209,9 +223,7 @@ def test_surrogate_hssvd_projects_to_gpneb_config():
     from gpr_optim.surrogate import Surrogate
 
     cfg = GPNEBConfig()
-    Surrogate.map().hssvd().with_hyperparameter_mode("scg")._apply_to_neb_config(
-        cfg
-    )
+    Surrogate.map().hssvd().with_hyperparameter_mode("scg")._apply_to_neb_config(cfg)
 
     assert cfg.uncertainty_mode == UncertaintyMode.MAP
     assert cfg.use_hssvd_solver is True
@@ -263,6 +275,7 @@ def test_calculator_accepts_layered_chain_kwargs():
 
     class _NoopInner:
         """Stand-in inner calculator that doesn't need ASE results."""
+
         pass
 
     calc = GPRCalculator(

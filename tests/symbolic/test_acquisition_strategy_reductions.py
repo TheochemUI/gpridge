@@ -8,9 +8,7 @@ def test_diagonal_imspe_gain_is_variance_monotone():
 
     assert (
         sp.factor(
-            sp.together(
-                gradient - (v * (v + 2 * sigma_n_sq)) / (v + sigma_n_sq) ** 2
-            )
+            sp.together(gradient - (v * (v + 2 * sigma_n_sq)) / (v + sigma_n_sq) ** 2)
         )
         == 0
     )
@@ -21,7 +19,7 @@ def test_diagonal_imspe_gain_is_variance_monotone():
 def test_neutral_mean_expected_improvement_is_variance_monotone():
     sigma = sp.symbols("sigma", positive=True)
     z = sp.Integer(0)
-    phi_at_zero = sp.exp(-z**2 / 2) / sp.sqrt(2 * sp.pi)
+    phi_at_zero = sp.exp(-(z**2) / 2) / sp.sqrt(2 * sp.pi)
     neutral_ei = sigma * phi_at_zero
 
     assert sp.simplify(neutral_ei - sigma / sp.sqrt(2 * sp.pi)) == 0

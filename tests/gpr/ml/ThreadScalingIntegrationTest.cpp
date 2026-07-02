@@ -149,9 +149,11 @@ TEST_F(ThreadScalingIntegrationTest, SexpatCFGradientDeterministicWithCuH2)
         for (gpr::Index_t r = 0; r < DKff_1t[i].rows(); ++r) {
             for (gpr::Index_t c = 0; c < DKff_1t[i].cols(); ++c) {
                 EXPECT_NEAR(DKff_1t[i](r, c), DKff_4t[i](r, c), tol)
-                    << "DKff[" << i << "](" << r << "," << c << ") differs (1t vs 4t)";
+                    << "DKff[" << i << "](" << r << "," << c
+                    << ") differs (1t vs 4t)";
                 EXPECT_NEAR(DKff_1t[i](r, c), DKff_8t[i](r, c), tol)
-                    << "DKff[" << i << "](" << r << "," << c << ") differs (1t vs 8t)";
+                    << "DKff[" << i << "](" << r << "," << c
+                    << ") differs (1t vs 8t)";
             }
         }
     }

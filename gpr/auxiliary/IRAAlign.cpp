@@ -94,7 +94,8 @@ EndpointAlignResult alignProductToReactant(
         // Type consistency: the assignment must map like onto like.
         for (int i = 0; i < nat; ++i) {
             const int p = res.permutation[static_cast<size_t>(i)];
-            if (p < 0 || p >= nat || typ2[static_cast<size_t>(p)] != typ1[static_cast<size_t>(i)]) {
+            if (p < 0 || p >= nat ||
+                typ2[static_cast<size_t>(p)] != typ1[static_cast<size_t>(i)]) {
                 res.error = -3;
                 break;
             }
@@ -132,8 +133,7 @@ EndpointAlignResult alignProductToReactant(
 
         if (perm_identity && dev < 1e-9) {
             res.identity = true;
-        }
-        else {
+        } else {
             // Apply the match exactly as documented by libira_match:
             //   coords2_new(:, i) = R * coords2(:, perm(i)) + tr
             res.aligned.resize(3 * nat);
@@ -291,16 +291,14 @@ EndpointAlignResult alignProductToReactantMinDist(
             (aligned_id - product_positions).cwiseAbs().maxCoeff();
         if (dev < 1e-9) {
             res.identity = true;
-        }
-        else {
+        } else {
             res.aligned = aligned_id;
         }
         double hd = 0.0;
         for (int i = 0; i < nat; ++i)
             hd = std::max(hd, (react.col(i) - prod_id.col(i)).norm());
         res.hausdorff = hd;
-    }
-    else {
+    } else {
         // Genuine re-pairing (scrambled input ordering): permute the product
         // then refine the rigid rotation once for the chosen pairing. The
         // assignment is not reopened, so there is no rotation/permutation

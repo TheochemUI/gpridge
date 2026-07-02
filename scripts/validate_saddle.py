@@ -63,6 +63,7 @@ The h5: scheme reads a single image from an HDF5 chain dump:
     /<group>/<index>/positions and /<group>/<index>/atomic_numbers, matching
     main_neb's H5Dumper convention. Pure-ase paths take precedence.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -73,24 +74,21 @@ from pathlib import Path
 import numpy as np
 from ase import Atoms
 from ase.io import read
-from ase.units import _hbar, _e, _amu, _c, Bohr
+from ase.units import _e, _amu, _c
 
 # Conversion: sqrt(eV / (A^2 * amu)) -> cm^-1.
 # omega [1/s] = sqrt(k [eV/A^2] * eV->J / amu->kg) / A->m
 # nu [cm^-1] = omega / (2 pi c [cm/s])
-EV_PER_ANG2_AMU_TO_INV_CM = (
-    np.sqrt(_e * 1e20 / _amu) / (2.0 * np.pi * _c * 100.0)
-)
+EV_PER_ANG2_AMU_TO_INV_CM = np.sqrt(_e * 1e20 / _amu) / (2.0 * np.pi * _c * 100.0)
 
 
 def load_geometry(spec: str, reference: str | None = None) -> Atoms:
     if spec.startswith("h5:"):
         import h5py  # imported lazily so non-h5 paths don't need it
+
         parts = spec.split(":")
         if len(parts) < 3:
-            raise SystemExit(
-                "h5 spec format: h5:<path>:<image_idx>[:<group>]"
-            )
+            raise SystemExit("h5 spec format: h5:<path>:<image_idx>[:<group>]")
         path = parts[1]
         idx = int(parts[2])
         group = parts[3] if len(parts) > 3 else None
@@ -121,6 +119,7 @@ def load_geometry(spec: str, reference: str | None = None) -> Atoms:
 
 def attach_metatomic(atoms: Atoms, model_path: str) -> Atoms:
     from metatomic.torch.ase_calculator import MetatomicCalculator
+
     atoms.calc = MetatomicCalculator(model=model_path, device="cpu")
     return atoms
 
@@ -164,10 +163,11 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
             basis[k, 3 * i + k] = sqrt_m[i]
     # Rotations: r x e_k, mass-weighted.
     for k in range(3):
-        e = np.zeros(3); e[k] = 1.0
+        e = np.zeros(3)
+        e[k] = 1.0
         cross = np.cross(R, e)
         for i in range(n):
-            basis[3 + k, 3 * i: 3 * i + 3] = sqrt_m[i] * cross[i]
+            basis[3 + k, 3 * i : 3 * i + 3] = sqrt_m[i] * cross[i]
 
     # Orthonormalize; drop near-zero (linear molecules have only 5 rigid modes).
     Q, S, _ = np.linalg.svd(basis.T, full_matrices=False)
@@ -179,21 +179,38 @@ def projector_rigid(atoms: Atoms) -> np.ndarray:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--geometry", required=True,
-                   help="ASE-readable file, or h5:<path>:<image_idx>[:<group>]")
-    p.add_argument("--reference", default=None,
-                   help="reference geometry for h5: species + cell"
-                        " (typically reactant_minimized.con)")
+    p.add_argument(
+        "--geometry",
+        required=True,
+        help="ASE-readable file, or h5:<path>:<image_idx>[:<group>]",
+    )
+    p.add_argument(
+        "--reference",
+        default=None,
+        help="reference geometry for h5: species + cell"
+        " (typically reactant_minimized.con)",
+    )
     p.add_argument("--model", required=True, help="metatomic .pt model path")
-    p.add_argument("--displacement", type=float, default=0.01,
-                   help="FD step in Angstrom (default 0.01)")
-    p.add_argument("--freq-tol", type=float, default=50.0,
-                   help="treat |omega| <= tol as zero, cm^-1 (default 50)")
-    p.add_argument("--json", default=None,
-                   help="write JSON report to this path")
-    p.add_argument("--irc-step", type=float, default=0.0,
-                   help="if > 0, displace +/- along imaginary mode and "
-                        "minimize to trace the MEP basins (Angstrom)")
+    p.add_argument(
+        "--displacement",
+        type=float,
+        default=0.01,
+        help="FD step in Angstrom (default 0.01)",
+    )
+    p.add_argument(
+        "--freq-tol",
+        type=float,
+        default=50.0,
+        help="treat |omega| <= tol as zero, cm^-1 (default 50)",
+    )
+    p.add_argument("--json", default=None, help="write JSON report to this path")
+    p.add_argument(
+        "--irc-step",
+        type=float,
+        default=0.0,
+        help="if > 0, displace +/- along imaginary mode and "
+        "minimize to trace the MEP basins (Angstrom)",
+    )
     args = p.parse_args()
 
     atoms = load_geometry(args.geometry, args.reference)
@@ -210,7 +227,7 @@ def main() -> int:
     # Frequencies in cm^-1 (imaginary -> negative sign on the cm^-1 value).
     freqs = np.sign(eigvals) * np.sqrt(np.abs(eigvals)) * EV_PER_ANG2_AMU_TO_INV_CM
     real = np.abs(freqs) > args.freq_tol
-    imag = (freqs < -args.freq_tol)
+    imag = freqs < -args.freq_tol
     n_imag = int(imag.sum())
 
     report = {
@@ -220,19 +237,17 @@ def main() -> int:
         "energy_eV": saddle_energy,
         "max_force_eV_per_A": max_force,
         "n_dof": int(real.sum()),
-        "n_zero_modes_filtered_out":
-            int(3 * len(atoms) - real.sum()),
+        "n_zero_modes_filtered_out": int(3 * len(atoms) - real.sum()),
         "n_imaginary": n_imag,
         "is_first_order_saddle": n_imag == 1,
         "frequencies_cm_inv": [float(x) for x in freqs],
-        "smallest_5":
-            [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
-        "imaginary_frequencies_cm_inv":
-            [float(x) for x in freqs[imag]],
+        "smallest_5": [float(x) for x in sorted(freqs, key=lambda v: abs(v))[:5]],
+        "imaginary_frequencies_cm_inv": [float(x) for x in freqs[imag]],
     }
 
     if args.irc_step > 0.0 and n_imag == 1:
         from ase.optimize import LBFGS
+
         ts_pos = atoms.get_positions().copy()
         ts_mode = eigvecs[:, imag][:, 0].reshape(-1, 3)
         ts_mode = ts_mode / np.linalg.norm(ts_mode)

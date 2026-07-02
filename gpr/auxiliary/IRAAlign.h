@@ -19,17 +19,17 @@
 namespace aux {
 
 struct EndpointAlignResult {
-    bool available = false;  //!< built with WITH_IRA and libira linked
-    bool applied = false;    //!< libira_match succeeded (error == 0)
-    bool identity = false;   //!< identity assignment found: the caller
-                             //!< MUST keep the original product
-                             //!< coordinates (bit-equal pass-through)
-    double hausdorff = 0.0;  //!< Hausdorff distance after alignment
-    int error = 0;           //!< 0 on success; libira cerr or local code
+    bool available = false;        //!< built with WITH_IRA and libira linked
+    bool applied = false;          //!< libira_match succeeded (error == 0)
+    bool identity = false;         //!< identity assignment found: the caller
+                                   //!< MUST keep the original product
+                                   //!< coordinates (bit-equal pass-through)
+    double hausdorff = 0.0;        //!< Hausdorff distance after alignment
+    int error = 0;                 //!< 0 on success; libira cerr or local code
     std::vector<int> permutation;  //!< 0-based map: reactant slot i takes
                                    //!< product atom permutation[i]
-    Eigen::VectorXd aligned;  //!< product mapped onto the reactant frame
-                              //!< (flat 3N, xyzxyz); empty when identity
+    Eigen::VectorXd aligned;       //!< product mapped onto the reactant frame
+                                   //!< (flat 3N, xyzxyz); empty when identity
     std::array<double, 9> rotation{1.0, 0.0, 0.0, 0.0, 1.0,
                                    0.0, 0.0, 0.0, 1.0};  //!< row-major R
     std::array<double, 3> translation{0.0, 0.0, 0.0};

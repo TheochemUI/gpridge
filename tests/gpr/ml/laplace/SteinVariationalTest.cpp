@@ -24,7 +24,6 @@
 #include <gtest/gtest.h>
 
 #include <Eigen/Dense>
-
 #include <cmath>
 
 #include "../../../../gpr/ml/laplace/SteinVariational.h"
@@ -32,8 +31,7 @@
 namespace gpr {
 namespace tests {
 
-class SteinVariationalTest : public ::testing::Test {
-};
+class SteinVariationalTest : public ::testing::Test { };
 
 TEST_F(SteinVariationalTest, DefaultConstructed_NotFittedNoParticles)
 {
@@ -109,7 +107,8 @@ TEST_F(SteinVariationalTest, Fit_ConvergesOnStandardNormalTarget)
 
     // Particle mean magnitude small after convergence.
     double mean = 0.0;
-    for (const auto& p : sv.particles()) mean += p(0);
+    for (const auto& p: sv.particles())
+        mean += p(0);
     mean /= static_cast<double>(sv.numParticles());
     EXPECT_LT(std::abs(mean), 0.5)
         << "SVGD particle mean drifted from target mode: " << mean;

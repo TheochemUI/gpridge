@@ -25,6 +25,7 @@ Literature anchors used below (not invented):
 
 Run: uv run /tmp/diagnose_baker16_trajectory.py
 """
+
 from __future__ import annotations
 
 import sympy as sp
@@ -111,16 +112,26 @@ def main() -> None:
     print()
     print("ROOT CAUSE CLASSES (geometry / force / hyper):")
     print("  G1 CI index wanders (hi=2..8) -- path not locked to geodesic TS image")
-    print("  F1 max_gp_F oscillates 1.8->13 -- GP forces untrustworthy; trust not binding")
+    print(
+        "  F1 max_gp_F oscillates 1.8->13 -- GP forces untrustworthy; trust not binding"
+    )
     print("  F2 ci_gp_F >> max_gp_F at drift (28 vs 13) -- CI not the force bottleneck")
-    print("  H1 kappa 592->0.5 in 5 outers -- hyper/cond thrashing; 13 refits / 11 outers")
-    print("  H2 43 dimer calls vs 34 neb -- OCI bursts are the slow path (not GP solve)")
+    print(
+        "  H1 kappa 592->0.5 in 5 outers -- hyper/cond thrashing; 13 refits / 11 outers"
+    )
+    print(
+        "  H2 43 dimer calls vs 34 neb -- OCI bursts are the slow path (not GP solve)"
+    )
     print("  SOTA gap: need <2 min AND <~40 neb oracles; kill failed bursts + lock CI")
     print()
     print("FIX DIRECTIONS (no magic numbers):")
-    print("  1. Variance-restricted inner steps (Koistinen/Raggi): halt when max_var grows")
+    print(
+        "  1. Variance-restricted inner steps (Koistinen/Raggi): halt when max_var grows"
+    )
     print("  2. Lock CI to local max nearest geodesic-init progress once ci_active")
-    print("  3. Trapped-CI fresh local GP (84e2c737) must fire on ci_gp_F>>tol with flat omega")
+    print(
+        "  3. Trapped-CI fresh local GP (84e2c737) must fire on ci_gp_F>>tol with flat omega"
+    )
     print("  4. Default ls_prior=true + principled_nugget (Karvonen + Marchildon)")
     print("  5. Cap OCI burst budget / early abort on recovery-rejected (save 43->~10)")
     print("  6. Log theta, forces, image coords each outer for regression tests")

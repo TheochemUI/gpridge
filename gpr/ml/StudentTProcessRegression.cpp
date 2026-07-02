@@ -24,8 +24,8 @@ void StudentTProcessRegression::setHyperpriorParameters(double a, double b)
 }
 
 double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
-                                                  const Eigen::VectorXd& x_ind,
-                                                  const Eigen::VectorXd& y)
+                                                 const Eigen::VectorXd& x_ind,
+                                                 const Eigen::VectorXd& y)
 {
     Index_t n = static_cast<Index_t>(x.rows());
     double energy = 0.0;
@@ -43,8 +43,8 @@ double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
     double log_det = linalg::log_det_cholesky(L);
     double S = b.dot(b);  // = y^T C^{-1} y
 
-    double edata = log_det +
-                   0.5 * (2.0 * hp_a_ + n) * std::log(1.0 + S / (2.0 * hp_b_));
+    double edata =
+        log_det + 0.5 * (2.0 * hp_a_ + n) * std::log(1.0 + S / (2.0 * hp_b_));
 
     // Cache the TP prefactor for variance scaling
     double n_adj = (n > 2) ? static_cast<double>(n - 2) : 0.0;
@@ -58,9 +58,10 @@ double StudentTProcessRegression::evaluateEnergy(const EigenMatrix& x,
     return energy;
 }
 
-void StudentTProcessRegression::evaluateGradient(
-    const EigenMatrix& x, const Eigen::VectorXd& x_ind,
-    const Eigen::VectorXd& y, Eigen::VectorXd& gradient)
+void StudentTProcessRegression::evaluateGradient(const EigenMatrix& x,
+                                                 const Eigen::VectorXd& x_ind,
+                                                 const Eigen::VectorXd& y,
+                                                 Eigen::VectorXd& gradient)
 {
     // The TP gradient has the same structure as GP but with a different
     // scaling on the data term:
@@ -110,7 +111,8 @@ void StudentTProcessRegression::evaluateGradient(
 
         if (!DKffa.empty()) {
             DKffc.resize(DKffa.size());
-            for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size()); ++elt) {
+            for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size());
+                 ++elt) {
                 DKffc[elt].resize(x.rows(), x.rows());
                 assignBlockToMatrix(x_ind, x_ind, 0, 0, DKffa[elt], DKffc[elt]);
             }
@@ -123,33 +125,43 @@ void StudentTProcessRegression::evaluateGradient(
             std::vector<FieldMatrixd> Kdf, Kdf2, D;
 
             for (Index_t ni = 0; ni < uDdim.size(); ++ni) {
-                Kdf.clear(); Kdf2.clear(); D.clear();
+                Kdf.clear();
+                Kdf2.clear();
+                D.clear();
                 dims1(0, 0) = uDdim[ni];
                 extractCoordinatesByIndex(x, x_ind, uDdim[ni], x_loc_1);
                 sexpat_cov_func->calculateGradOfCovMatrixWithDerivatives(
                     x_loc_1, x_loc_0, dims1, Kdf);
                 sexpat_cov_func->calculateGradOfCovMatrixWithDerivatives2(
                     x_loc_1, x_loc_1, dims1, dims1, D);
-                for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size()); ++elt) {
-                    assignBlockToMatrix(x_ind, x_ind, uDdim[ni], 0, Kdf[elt], DKffc[elt]);
-                    assignBlockToMatrix(x_ind, x_ind, 0, uDdim[ni], Kdf[elt], DKffc[elt], true);
-                    assignBlockToMatrix(x_ind, x_ind, uDdim[ni], uDdim[ni], D[elt], DKffc[elt]);
+                for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size());
+                     ++elt) {
+                    assignBlockToMatrix(x_ind, x_ind, uDdim[ni], 0, Kdf[elt],
+                                        DKffc[elt]);
+                    assignBlockToMatrix(x_ind, x_ind, 0, uDdim[ni], Kdf[elt],
+                                        DKffc[elt], true);
+                    assignBlockToMatrix(x_ind, x_ind, uDdim[ni], uDdim[ni],
+                                        D[elt], DKffc[elt]);
                 }
                 for (Index_t mi = ni + 1; mi < uDdim.size(); ++mi) {
                     dims2(0, 0) = uDdim[mi];
                     extractCoordinatesByIndex(x, x_ind, uDdim[mi], x_loc_2);
                     sexpat_cov_func->calculateGradOfCovMatrixWithDerivatives2(
                         x_loc_1, x_loc_2, dims1, dims2, Kdf2);
-                    for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size()); ++elt) {
-                        assignBlockToMatrix(x_ind, x_ind, uDdim[ni], uDdim[mi], Kdf2[elt], DKffc[elt]);
-                        assignBlockToMatrix(x_ind, x_ind, uDdim[mi], uDdim[ni], Kdf2[elt], DKffc[elt], true);
+                    for (Index_t elt = 0;
+                         elt < static_cast<Index_t>(DKffa.size()); ++elt) {
+                        assignBlockToMatrix(x_ind, x_ind, uDdim[ni], uDdim[mi],
+                                            Kdf2[elt], DKffc[elt]);
+                        assignBlockToMatrix(x_ind, x_ind, uDdim[mi], uDdim[ni],
+                                            Kdf2[elt], DKffc[elt], true);
                     }
                 }
             }
 
             // Apply correction: gradient += correction_factor * Bdl
             Eigen::VectorXd DKb;
-            for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size()); ++elt) {
+            for (Index_t elt = 0; elt < static_cast<Index_t>(DKffa.size());
+                 ++elt) {
                 DKb.noalias() = DKffc[elt] * alpha;
                 double Bdl = alpha.dot(DKb);
                 gradient(elt) += correction_factor * Bdl;

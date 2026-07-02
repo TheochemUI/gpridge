@@ -22,6 +22,7 @@ d016 geometry and measures:
 VIABLE iff k ~ 3-5 gives small reconstruction error; DEAD if it needs k ~ D_cart
 (=42 -> after rigid-body removal, ~36).
 """
+
 import numpy as np
 
 np.set_printoptions(precision=4, suppress=False, linewidth=120)
@@ -65,11 +66,11 @@ def descriptor_with_jacobian(x):
             delta = x[j] - x[i]
             r = np.linalg.norm(delta)
             inv_r = 1.0 / r
-            inv_r3 = inv_r ** 3
+            inv_r3 = inv_r**3
             phi[f] = inv_r
             g = delta * inv_r3  # = -d(1/r)/dx_j
-            J[f, 3 * j:3 * j + 3] = -g
-            J[f, 3 * i:3 * i + 3] = g
+            J[f, 3 * j : 3 * j + 3] = -g
+            J[f, 3 * i : 3 * i + 3] = g
             f += 1
     return phi, J
 
@@ -79,7 +80,9 @@ def numerical_rank(s, rtol=1e-10):
 
 
 def main():
-    con = "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_pos.con"
+    con = (
+        "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/d016_pos.con"
+    )
     x0 = parse_con(con)
     N = x0.shape[0]
     D = 3 * N
@@ -119,22 +122,25 @@ def main():
         spectra.append(s)
         if ci < 3:
             # energy captured by top-k singular directions (Frobenius)
-            cum = np.cumsum(s ** 2) / np.sum(s ** 2)
+            cum = np.cumsum(s**2) / np.sum(s**2)
             kshow = [2, 3, 5, 8, 16, min(36, len(s))]
             frac = {k: f"{cum[k - 1]:.4f}" for k in kshow if k <= len(s)}
-            print(f"  config {ci}: rank(J)={rk}/{D}  "
-                  f"s[0]={s[0]:.3e} s[-1]={s[-1]:.3e}  "
-                  f"cum-energy by k {frac}")
-    print(f"  rank(J_i) over {len(ranks)} configs: "
-          f"min={min(ranks)} max={max(ranks)} (expect ~{D - 6})")
+            print(
+                f"  config {ci}: rank(J)={rk}/{D}  "
+                f"s[0]={s[0]:.3e} s[-1]={s[-1]:.3e}  "
+                f"cum-energy by k {frac}"
+            )
+    print(
+        f"  rank(J_i) over {len(ranks)} configs: "
+        f"min={min(ranks)} max={max(ranks)} (expect ~{D - 6})"
+    )
 
     # How many directions to reach 99% / 99.9% of force-direction energy:
     s = spectra[0]
-    cum = np.cumsum(s ** 2) / np.sum(s ** 2)
+    cum = np.cumsum(s**2) / np.sum(s**2)
     k99 = int(np.searchsorted(cum, 0.99) + 1)
     k999 = int(np.searchsorted(cum, 0.999) + 1)
-    print(f"  config 0: k for 99% force-direction energy = {k99}, "
-          f"99.9% = {k999}")
+    print(f"  config 0: k for 99% force-direction energy = {k99}, 99.9% = {k999}")
 
     # ----- Check 2: gradient-enhanced kernel force-block reconstruction ---
     # Build the analytic gradient-enhanced SE kernel on the descriptor space

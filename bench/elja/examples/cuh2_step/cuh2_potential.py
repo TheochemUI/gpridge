@@ -34,15 +34,21 @@ def find_libfortcuh2(explicit: str | None = None) -> Path:
     cands = [c for c in cands if ".claude" not in c.parts]
     if not cands:
         raise FileNotFoundError(
-            "libfortcuh2.so not found; build a meson dir or pass --lib")
+            "libfortcuh2.so not found; build a meson dir or pass --lib"
+        )
     return cands[0]
 
 
 class CuH2Potential:
     """EAM CuH2 force evaluator. natms = (n_cu, n_h); positions Cu-first."""
 
-    def __init__(self, n_cu: int, n_h: int, lib: str | None = None,
-                 box: tuple[float, float, float] = CELL) -> None:
+    def __init__(
+        self,
+        n_cu: int,
+        n_h: int,
+        lib: str | None = None,
+        box: tuple[float, float, float] = CELL,
+    ) -> None:
         self.n_cu = int(n_cu)
         self.n_h = int(n_h)
         self.box = np.asarray(box, dtype=np.float64)
@@ -50,8 +56,8 @@ class CuH2Potential:
         self._f = self._lib.c_force_eam
         self._f.restype = None
         self._f.argtypes = [
-            ct.POINTER(ct.c_int),   # natms(2)
-            ct.c_int,               # ndim (by value)
+            ct.POINTER(ct.c_int),  # natms(2)
+            ct.c_int,  # ndim (by value)
             ct.POINTER(ct.c_double),  # box(3)
             ct.POINTER(ct.c_double),  # R(ndim)
             ct.POINTER(ct.c_double),  # F(ndim)
@@ -63,13 +69,15 @@ class CuH2Potential:
         R = np.ascontiguousarray(positions, dtype=np.float64).reshape(-1)
         ndim = R.size
         assert ndim == 3 * (self.n_cu + self.n_h), (
-            f"ndim {ndim} != 3*({self.n_cu}+{self.n_h})")
+            f"ndim {ndim} != 3*({self.n_cu}+{self.n_h})"
+        )
         natms = (ct.c_int * 2)(self.n_cu, self.n_h)
         box = (ct.c_double * 3)(*self.box.tolist())
         F = (ct.c_double * ndim)()
         U = (ct.c_double * 1)()
-        self._f(natms, ct.c_int(ndim), box,
-                R.ctypes.data_as(ct.POINTER(ct.c_double)), F, U)
+        self._f(
+            natms, ct.c_int(ndim), box, R.ctypes.data_as(ct.POINTER(ct.c_double)), F, U
+        )
         return float(U[0]), np.frombuffer(F, dtype=np.float64).reshape(-1, 3).copy()
 
 
@@ -85,7 +93,8 @@ def _read_con(path: Path) -> tuple[np.ndarray, int, int, np.ndarray]:
         if len(toks) >= 5:
             try:
                 xyz = [float(toks[0]), float(toks[1]), float(toks[2])]
-                int(toks[3]); int(toks[4])  # fixed flag + atom id
+                int(toks[3])
+                int(toks[4])  # fixed flag + atom id
             except ValueError:
                 continue
             coords.append(xyz)
@@ -111,8 +120,10 @@ def main() -> int:
         U, F = pot.energy_forces(pos)
         fmax = float(np.abs(F).max())
         finite = np.isfinite(U) and np.isfinite(F).all()
-        print(f"  {name:13s}: n_cu={n_cu} n_h={n_h}  U={U:.6f} eV  "
-              f"|F|max={fmax:.4f}  finite={finite}")
+        print(
+            f"  {name:13s}: n_cu={n_cu} n_h={n_h}  U={U:.6f} eV  "
+            f"|F|max={fmax:.4f}  finite={finite}"
+        )
         ok = ok and finite
     print("OK" if ok else "FAILED (non-finite or missing inputs)")
     return 0 if ok else 1

@@ -72,17 +72,18 @@ ok_all &= holds(
 print("\n=== query energy against training directional derivative ===")
 direct_kstar = (a * sp.diff(K, v) + b * sp.diff(K, m)).subs(m, 0)
 augmented_kstar = scale * (a * sp.diff(ku, v) + 2 * n * b * ku)
-ok_all &= holds("augmented query feature gives exact kstar", direct_kstar - augmented_kstar)
+ok_all &= holds(
+    "augmented query feature gives exact kstar", direct_kstar - augmented_kstar
+)
 
 direct_du = sp.diff(direct_kstar, u)
 augmented_du = sp.diff(augmented_kstar, u)
 ok_all &= holds("span-coordinate query gradient is exact", direct_du - augmented_du)
 
 direct_dn = sp.diff(direct_kstar, n)
-augmented_dn = (
-    (-2 * n * scale) * (a * sp.diff(ku, v)) +
-    (sqrt2 * scale * (1 - 2 * n**2)) * (sqrt2 * b * ku)
-)
+augmented_dn = (-2 * n * scale) * (a * sp.diff(ku, v)) + (
+    sqrt2 * scale * (1 - 2 * n**2)
+) * (sqrt2 * b * ku)
 ok_all &= holds("normal-coordinate query gradient is exact", direct_dn - augmented_dn)
 
 print("\n=== training derivative kernel block ===")
@@ -103,7 +104,9 @@ ok_all &= holds(
 print("\n=== variance prior self-covariance ===")
 augmented_self = scale**2 * (1 + 2 * n**2)
 full_self = sp.Integer(1)
-print(f"augmented feature self norm equals full prior: {sp.simplify(augmented_self - full_self) == 0}")
+print(
+    f"augmented feature self norm equals full prior: {sp.simplify(augmented_self - full_self) == 0}"
+)
 print(
     "variance rule: use k(x*,x*) = magnSigma2 and the exact augmented kstar; "
     "do not use the augmented feature row norm as the prior self-covariance."

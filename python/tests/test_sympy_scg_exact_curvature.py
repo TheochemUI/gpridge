@@ -147,8 +147,6 @@ def test_scg_weakly_informative_prior_derivatives():
     student_norm = sp.Rational(1, 2) * (nu + 1)
     half_student = student_norm * sp.log(1 + ell_sq / (nu * s2)) - w
     half_student_grad = 2 * student_norm * ell_sq / (nu * s2 + ell_sq) - 1
-    half_student_curv = (
-        4 * nu * student_norm * s2 * ell_sq / (nu * s2 + ell_sq) ** 2
-    )
+    half_student_curv = 4 * nu * student_norm * s2 * ell_sq / (nu * s2 + ell_sq) ** 2
     assert sp.simplify(sp.diff(half_student, w) - half_student_grad) == 0
     assert sp.simplify(sp.diff(half_student, w, 2) - half_student_curv) == 0

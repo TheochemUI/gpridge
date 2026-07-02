@@ -33,13 +33,13 @@ Run: pytest python/tests/test_sympy_laplace_paths.py
 from __future__ import annotations
 
 import numpy as np
-import pytest
 import sympy as sp
 
 
 # ----------------------------------------------------------------------
 # V1  Kernel factorisation: K(magn, ls, noise) = magn * K_base(ls) + noise * I
 # ----------------------------------------------------------------------
+
 
 def test_V1_symbolic_factorisation_and_alpha():
     """
@@ -56,7 +56,7 @@ def test_V1_symbolic_factorisation_and_alpha():
     # scalar s(ls) = exp(-r^2 / (2 ls^2)).
     ls = sp.symbols("ls", positive=True)
     r = sp.symbols("r", positive=True)
-    s = sp.exp(-r**2 / (2 * ls**2))
+    s = sp.exp(-(r**2) / (2 * ls**2))
     K_base = sp.Matrix([[1, s], [s, 1]])
     I = sp.eye(2)
     K = magn * K_base + noise * I
@@ -83,8 +83,9 @@ def test_V1_symbolic_factorisation_and_alpha():
     y = sp.Matrix([y1, y2])
     U = sp.Matrix.hstack(u1, u2)
     D = sp.diag(d1, d2)
-    alpha_closed = U * sp.diag(1 / (magn * d1 + noise),
-                               1 / (magn * d2 + noise)) * (U.T * y)
+    alpha_closed = (
+        U * sp.diag(1 / (magn * d1 + noise), 1 / (magn * d2 + noise)) * (U.T * y)
+    )
     alpha_direct = K.inv() * y
     assert sp.simplify((alpha_closed - alpha_direct)).norm() == 0
 
@@ -122,6 +123,7 @@ def test_V1_numerical_factorisation(rng=np.random.default_rng(42)):
 # V2  First-order Neumann warm-start around theta*
 # ----------------------------------------------------------------------
 
+
 def test_V2_symbolic_neumann_series():
     """
     Let K_k = K_star + DeltaK_k. Then
@@ -136,7 +138,7 @@ def test_V2_symbolic_neumann_series():
     # 2x2 symbolic check for the first two terms of the Neumann expansion.
     a, b, c, d = sp.symbols("a b c d")
     e, f, g, h = sp.symbols("e f g h")
-    Kstar = sp.Matrix([[a, b], [b, c]])   # SPD by assumption
+    Kstar = sp.Matrix([[a, b], [b, c]])  # SPD by assumption
     Delta = sp.Matrix([[e, f], [f, g]])
     y1, y2 = sp.symbols("y1 y2")
     y = sp.Matrix([y1, y2])
@@ -162,7 +164,9 @@ def test_V2_symbolic_neumann_series():
     K_eps = Kstar + eps * D_sub
     alpha_exact_expr = K_eps.inv() * y
     series_1 = alpha_star - eps * Kstar_inv * D_sub * alpha_star
-    series_2 = series_1 + eps**2 * (Kstar_inv * D_sub) * (Kstar_inv * D_sub) * alpha_star
+    series_2 = (
+        series_1 + eps**2 * (Kstar_inv * D_sub) * (Kstar_inv * D_sub) * alpha_star
+    )
 
     diff_1 = sp.simplify(alpha_exact_expr - series_1)
     for i in (0, 1):
@@ -203,7 +207,7 @@ def test_V2_numerical_neumann_warmstart(rng=np.random.default_rng(7)):
     err1 = np.linalg.norm(alpha_1 - alpha_exact)
     err2 = np.linalg.norm(alpha_2 - alpha_exact)
     # Geometric convergence at rate rho.
-    assert err1 <= rho * err0 * 1.5   # safety factor 1.5 for round-off
+    assert err1 <= rho * err0 * 1.5  # safety factor 1.5 for round-off
     assert err2 <= rho * err1 * 1.5
 
 
@@ -211,9 +215,11 @@ def test_V2_numerical_neumann_warmstart(rng=np.random.default_rng(7)):
 # V3  Flop accounting
 # ----------------------------------------------------------------------
 
+
 def _flops_cholesky(N):
     # LLT: N^3 / 3 mult-add pairs.
     return N**3 / 3.0
+
 
 def _flops_selfadjoint_eigh(N):
     # Golub-Van Loan 3rd ed, Table 8.3.1: full symmetric eigendecomp is
@@ -221,9 +227,11 @@ def _flops_selfadjoint_eigh(N):
     # flops in typical LAPACK DSYEVD implementations.
     return 10.0 * N**3 / 3.0
 
+
 def _flops_trsv(N):
     # Forward + back substitution: 2 N^2.
     return 2.0 * N**2
+
 
 def _flops_gemv(N):
     return 2.0 * N**2

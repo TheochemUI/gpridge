@@ -14,9 +14,7 @@ SYNTHETIC_DEFAULTS = {
 CUH2_DEFAULT = pathlib.Path("bench_data/scalapack_scaling/raw/cuh2.log")
 PETMAD_DEFAULT = pathlib.Path("bench_data/scalapack_scaling/raw/petmad.log")
 
-SYNTHETIC_ROW = re.compile(
-    r"^\s*(\d+)\s+([0-9.]+)\s+([0-9.]+)(?:\s+([0-9.]+))?\s*$"
-)
+SYNTHETIC_ROW = re.compile(r"^\s*(\d+)\s+([0-9.]+)\s+([0-9.]+)(?:\s+([0-9.]+))?\s*$")
 NP_ROW = re.compile(r"^np=(\d+)\s*$")
 WALL_ROW = re.compile(r"^WALL\s+([0-9.]+)s?\s*$")
 
@@ -61,7 +59,9 @@ def read_lines(path: pathlib.Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines()
 
 
-def parse_synthetic(label: str, path: pathlib.Path) -> list[dict[str, str | int | float]]:
+def parse_synthetic(
+    label: str, path: pathlib.Path
+) -> list[dict[str, str | int | float]]:
     rows = []
     for line in read_lines(path):
         match = SYNTHETIC_ROW.match(line)
@@ -178,7 +178,9 @@ def main() -> int:
     petmad_ranks = [int(raw) for raw in args.petmad_ranks.split(",") if raw]
     rows.extend(parse_petmad(pathlib.Path(args.petmad_log), petmad_ranks))
 
-    rows.sort(key=lambda row: (str(row["benchmark"]), str(row["metric"]), int(row["ranks"])))
+    rows.sort(
+        key=lambda row: (str(row["benchmark"]), str(row["metric"]), int(row["ranks"]))
+    )
 
     with output_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(

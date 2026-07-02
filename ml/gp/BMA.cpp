@@ -6,16 +6,15 @@
 // GaussianProcessRegression.cpp; same translation-unit-private helpers,
 // same public method definitions, no behaviour change.
 
-#include "../GaussianProcessRegression.h"
-
-#include "../../auxiliary/AdditionalFunctionality.h"
-#include "../BayesianModelAveraging.h"
-#include "../laplace/ScopedKernelState.h"
-#include "Helpers.h"
-
 #include <Eigen/Core>
 #include <cmath>
 #include <tuple>
+
+#include "../../auxiliary/AdditionalFunctionality.h"
+#include "../BayesianModelAveraging.h"
+#include "../GaussianProcessRegression.h"
+#include "../laplace/ScopedKernelState.h"
+#include "Helpers.h"
 
 namespace gpr {
 
@@ -58,9 +57,8 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // n_grid = 25 grid points = 25 Cholesky decompositions per BMA
     // call. The grid is evaluated fresh on every invocation.
     const auto& ls_ref = sexpat_cov_func->getLengthScaleRef();
-    const double ls_star = (ls_ref.size() > 0 && ls_ref(0, 0) > 0.0)
-                               ? ls_ref(0, 0)
-                               : 1.0;
+    const double ls_star =
+        (ls_ref.size() > 0 && ls_ref(0, 0) > 0.0) ? ls_ref(0, 0) : 1.0;
     const double sn2_star = (sigma2 > 0.0) ? sigma2 : 1e-6;
     const double log_ls_centre = std::log10(ls_star);
     const double log_sn_centre = std::log10(sn2_star);
@@ -72,8 +70,7 @@ bool GaussianProcessRegression::runBMAGrid(Observation& image1,
     // hyperparameters then assemble the noiseless training kernel,
     // the cross-covariance to the query points, and the test diagonal.
     // BMA::predict adds the noise diagonal itself.
-    auto builder = [this, &R_mod, &R_mod_ind](
-        double ls, double noise_var)
+    auto builder = [this, &R_mod, &R_mod_ind](double ls, double noise_var)
         -> std::tuple<EigenMatrix, EigenMatrix, Eigen::VectorXd> {
         sexpat_cov_func->setLengthScale(ls);
         sigma2 = noise_var;

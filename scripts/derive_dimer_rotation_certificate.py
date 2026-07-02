@@ -35,9 +35,7 @@ def require_zero(name: str, expr: sp.Expr) -> None:
 
 
 def main() -> None:
-    f_rot, curvature_abs, u = sp.symbols(
-        "F_rot curvature_abs u", positive=True
-    )
+    f_rot, curvature_abs, u = sp.symbols("F_rot curvature_abs u", positive=True)
 
     ratio = f_rot / (2 * curvature_abs)
     omega = sp.atan(ratio) / 2

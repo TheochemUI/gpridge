@@ -9,10 +9,8 @@
 TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 {
     std::array<char*, 5> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
         const_cast<char*>("p.con"),
     };
 
@@ -24,12 +22,9 @@ TEST(GprnCliTest, DefaultDoesNotPruneObservations)
 TEST(GprnCliTest, PruningRemainsExplicitlyOptIn)
 {
     std::array<char*, 7> argv = {
-        const_cast<char*>("gprn"),
-        const_cast<char*>("--reactant"),
-        const_cast<char*>("r.con"),
-        const_cast<char*>("--product"),
-        const_cast<char*>("p.con"),
-        const_cast<char*>("--use-prune"),
+        const_cast<char*>("gprn"),  const_cast<char*>("--reactant"),
+        const_cast<char*>("r.con"), const_cast<char*>("--product"),
+        const_cast<char*>("p.con"), const_cast<char*>("--use-prune"),
         const_cast<char*>("true"),
     };
 

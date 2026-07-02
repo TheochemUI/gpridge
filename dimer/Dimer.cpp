@@ -200,8 +200,8 @@ void Dimer::rotate(const gpr::Coord& R, const gpr::Coord& orient,
                candidate.E.cols() >= 1 && candidate.E.allFinite();
     };
     (void)rotateWithImage1Evaluator(R, orient, G01, T_anglerot, estim_Curv,
-                                    image1_evaluator, rotinfo, orient_new,
-                                    Curv, image1);
+                                    image1_evaluator, rotinfo, orient_new, Curv,
+                                    image1);
 }
 
 Dimer::RotationStepResult Dimer::rotateWithImage1Evaluator(
@@ -483,11 +483,9 @@ void Dimer::calculatePotential(const uint8_t potential,
     }
 }
 
-void Dimer::calculateOrientedRotationalForce(const gpr::Coord& orient,
-                                             const Eigen::VectorXd& r,
-                                             const gpr::Coord& F_rot,
-                                             [[maybe_unused]] const gpr::Coord& G01,
-                                             gpr::Coord& F_rot_oriented)
+void Dimer::calculateOrientedRotationalForce(
+    const gpr::Coord& orient, const Eigen::VectorXd& r, const gpr::Coord& F_rot,
+    [[maybe_unused]] const gpr::Coord& G01, gpr::Coord& F_rot_oriented)
 {
     Eigen::VectorXd orient_rot(r.rows());
     double tmp = 0.;

@@ -28,6 +28,7 @@ Usage:
         --schema ../../../TheochemUI/gpr_optim/schema/gprd_params.capnp \
         --out-dir results/dimer/_inputs/singlet/016
 """
+
 from __future__ import annotations
 
 import argparse
@@ -54,6 +55,7 @@ def _seed_from_label(spin: str, idx: str) -> int:
 def _ase_or_die():
     try:
         import ase.io  # noqa: F401
+
         return ase
     except ImportError:
         sys.exit(
@@ -83,8 +85,9 @@ def _spin_dir(spin: str) -> str:
     return f"{spin}s"
 
 
-def copy_displacement_inputs(root: Path | None, spin: str, idx: str,
-                             out_dir: Path) -> bool:
+def copy_displacement_inputs(
+    root: Path | None, spin: str, idx: str, out_dir: Path
+) -> bool:
     if root is None:
         return False
     source = root / _spin_dir(spin) / idx
@@ -102,8 +105,9 @@ def count_direction_atoms(path: Path) -> int:
         return sum(1 for line in fh if line.strip())
 
 
-def write_direction(out_path: Path, n_atoms: int, seed: int,
-                    magnitude: float = 0.01) -> None:
+def write_direction(
+    out_path: Path, n_atoms: int, seed: int, magnitude: float = 0.01
+) -> None:
     """Deterministic unit-norm Gaussian, scaled to magnitude."""
     rng = np.random.default_rng(seed)
     v = rng.standard_normal((n_atoms, 3))
@@ -115,8 +119,9 @@ def write_direction(out_path: Path, n_atoms: int, seed: int,
             fh.write(f"{row[0]:.10e} {row[1]:.10e} {row[2]:.10e}\n")
 
 
-def write_params_bin(params_toml: Path | None, schema: Path | None,
-                     template: Path | None, out_path: Path) -> None:
+def write_params_bin(
+    params_toml: Path | None, schema: Path | None, template: Path | None, out_path: Path
+) -> None:
     if params_toml is not None:
         if schema is None:
             sys.exit("--schema is required with --params-toml")
@@ -153,13 +158,20 @@ def main() -> int:
     ap.add_argument("--params-template", type=Path)
     ap.add_argument("--displacement-root", type=Path)
     ap.add_argument("--out-dir", type=Path, required=True)
-    ap.add_argument("--magnitude", type=float, default=0.01,
-                    help="initial dimer displacement magnitude (Angstrom)")
+    ap.add_argument(
+        "--magnitude",
+        type=float,
+        default=0.01,
+        help="initial dimer displacement magnitude (Angstrom)",
+    )
     args = ap.parse_args()
 
     seed = _seed_from_label(args.spin, args.id)
     used_displacement = copy_displacement_inputs(
-        args.displacement_root, args.spin, args.id, args.out_dir,
+        args.displacement_root,
+        args.spin,
+        args.id,
+        args.out_dir,
     )
     if used_displacement:
         n_atoms = count_direction_atoms(args.out_dir / "direction.dat")
@@ -171,13 +183,21 @@ def main() -> int:
                 f"direction.dat, displacement.con: {source}"
             )
         n_atoms = write_pos_con(
-            args.hermes_zip, args.spin, args.id, args.out_dir / "pos.con",
+            args.hermes_zip,
+            args.spin,
+            args.id,
+            args.out_dir / "pos.con",
         )
         write_direction(
-            args.out_dir / "direction.dat", n_atoms, seed, args.magnitude,
+            args.out_dir / "direction.dat",
+            n_atoms,
+            seed,
+            args.magnitude,
         )
     write_params_bin(
-        args.params_toml, args.schema, args.params_template,
+        args.params_toml,
+        args.schema,
+        args.params_template,
         args.out_dir / "params.bin",
     )
     print(

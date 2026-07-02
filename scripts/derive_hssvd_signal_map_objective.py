@@ -51,9 +51,7 @@ def main() -> None:
     logdet_det = C.det()
     logdet_product = sigma2 * (lam1 + sigma2) * (lam2 + sigma2)
     assert sp.factor(logdet_det - logdet_product) == 0
-    logdet_hssvd = (
-        sp.log(lam1 + sigma2) + sp.log(lam2 + sigma2) + sp.log(sigma2)
-    )
+    logdet_hssvd = sp.log(lam1 + sigma2) + sp.log(lam2 + sigma2) + sp.log(sigma2)
 
     dK = sp.Matrix([[d11, d12, 0], [d12, d22, 0], [0, 0, 0]])
     y = sp.Matrix([y1, y2, y3])

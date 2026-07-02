@@ -24,18 +24,18 @@
 #define GPR_NEB_GPNEB_H_
 
 #include <Eigen/Dense>
+#include <cstdint>
 #include <deque>
 #include <functional>
-#include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
 
 #include "AcquisitionStrategy.h"
 #include "NEBPath.h"
-#include "Session.h"                // gpr::neb::ActiveLearningSession
+#include "Session.h"    // gpr::neb::ActiveLearningSession
+#include "gpr/Enums.h"  // gpr::HyperparameterOptimizationMode
 #include "gpr/auxiliary/InternalCoordinates.h"
-#include "gpr/Enums.h"              // gpr::HyperparameterOptimizationMode
 #include "gpr/optimization/SketchedHessianH0.h"
 #include "structures/Structures.h"  // gpr::UncertaintyMode
 
@@ -251,31 +251,31 @@ struct GPNEBConfig {
         gpr::HyperparameterObjectiveMode::NLML;
     int gp_warm_start_max_iter = 3;  // SCG warm-refit NLML cap;
                                      // 0 disables the capped step.
-    int max_inner_iter_gp = 10000;  // GP-OIE inner relaxation steps:
-                                    // safety maximum for global L-BFGS band
-                                    // relaxation. The loop stops on the
-                                    // adaptive GP-force tolerance in ordinary
-                                    // runs; the large cap keeps the optimizer
-                                    // semantics as run-to-convergence rather
-                                    // than as a fixed short burst.
-    double lbfgs_max_move = 0.1;   // GP-OIE band L-BFGS max per-atom
-                                   // displacement. Matches the eOn
-                                   // nebmmf reference config used to
-                                   // generate the Baker24 neb_loose
-                                   // results: [Optimizer] max_move = 0.1.
-                                   // eOn's general optimizer default is
-                                   // 0.2, but the NEB chain L-BFGS is
-                                   // run with a 2x tighter cap because
-                                   // single-step Cartesian jumps past
-                                   // ~0.1 flip sub-saddle tangents on
-                                   // small molecules and trigger
-                                   // angle-reset cascades.
-                                   // Values >0.2 trigger a one-shot
-                                   // construction-time warning at
-                                   // GlobalLBFGSOptimizer because the
-                                   // L-BFGS quadratic-model trust
-                                   // region rarely holds past that.
-    int lbfgs_memory = 20;         // GP-OIE band L-BFGS memory.
+    int max_inner_iter_gp = 10000;   // GP-OIE inner relaxation steps:
+                                     // safety maximum for global L-BFGS band
+                                     // relaxation. The loop stops on the
+                                     // adaptive GP-force tolerance in ordinary
+                                     // runs; the large cap keeps the optimizer
+                                     // semantics as run-to-convergence rather
+                                     // than as a fixed short burst.
+    double lbfgs_max_move = 0.1;     // GP-OIE band L-BFGS max per-atom
+                                     // displacement. Matches the eOn
+                                     // nebmmf reference config used to
+                                     // generate the Baker24 neb_loose
+                                     // results: [Optimizer] max_move = 0.1.
+                                     // eOn's general optimizer default is
+                                     // 0.2, but the NEB chain L-BFGS is
+                                     // run with a 2x tighter cap because
+                                     // single-step Cartesian jumps past
+                                     // ~0.1 flip sub-saddle tangents on
+                                     // small molecules and trigger
+                                     // angle-reset cascades.
+                                     // Values >0.2 trigger a one-shot
+                                     // construction-time warning at
+                                     // GlobalLBFGSOptimizer because the
+                                     // L-BFGS quadratic-model trust
+                                     // region rarely holds past that.
+    int lbfgs_memory = 20;           // GP-OIE band L-BFGS memory.
     double lbfgs_inverse_curvature = 0.01;  // Initial inverse Hessian scale.
     double lbfgs_finite_difference = 1e-6;  // Auto-scale curvature probe.
     bool lbfgs_auto_scale = true;
@@ -360,7 +360,8 @@ struct GPNEBConfig {
     // variance sigma_f^2 (getMagnSigma2). The inner band relaxation breaks when
     // the max chain energy variance exceeds inner_unc_relative * sigma_f^2.
     // The posterior variance saturates at sigma_f^2 in full extrapolation, so
-    // this bounds the inner relaxation to the GP's reliable region intrinsically
+    // this bounds the inner relaxation to the GP's reliable region
+    // intrinsically
     // -- it self-calibrates to the signal scale instead of a hand-tuned eV^2
     // constant (max_inner_chain_uncertainty), and it is what makes a wider
     // trust floor safe: the relaxation may step further per outer but stops
@@ -488,10 +489,9 @@ struct GPNEBConfig {
     /// so the dimer's translated position feeds back into the next
     /// NEB inner relaxation rather than being dropped at the end of
     /// the run.
-    using OuterIterHook =
-        std::function<void(NEBPath& path, int ci_image_idx, int outer_iter,
-                           ActiveLearningSession& session, bool& converged,
-                           bool trap_detected)>;
+    using OuterIterHook = std::function<void(
+        NEBPath& path, int ci_image_idx, int outer_iter,
+        ActiveLearningSession& session, bool& converged, bool trap_detected)>;
     OuterIterHook outer_iter_hook;
 
     /// Optional pre-oracle request for hooks that require a true climbing-image
@@ -567,8 +567,9 @@ makeGeodesicInternalCoordinatesForPath(const NEBPath& path,
                                             double current_force,
                                             double restart_factor);
 
-[[nodiscard]] bool shouldUseOieBestClimbRestart(
-    bool ci_active, bool have_best_climb_positions, double best_climb_force);
+[[nodiscard]] bool shouldUseOieBestClimbRestart(bool ci_active,
+                                                bool have_best_climb_positions,
+                                                double best_climb_force);
 
 [[nodiscard]] double oieRestartReferenceForce(bool ci_active,
                                               bool have_best_climb_positions,
@@ -624,8 +625,8 @@ void refreshOieClimbingImageMarker(
     double confidence_width, double variance_ceiling);
 
 [[nodiscard]] OieClimbingImageMarkerRefreshState
-refreshOieClimbingImageMarkerAndResetHistory(
-    bool ci_active, NEBPath& path, GlobalLBFGSOptimizer& optimizer);
+refreshOieClimbingImageMarkerAndResetHistory(bool ci_active, NEBPath& path,
+                                             GlobalLBFGSOptimizer& optimizer);
 
 [[nodiscard]] int selectOieClimbingImageIndex(bool ci_active,
                                               const NEBPath& path);
@@ -667,9 +668,11 @@ refreshOieClimbingImageMarkerAndResetHistory(
     double pre_oracle_relaxed_force, double post_oracle_force,
     bool has_true_force_eval);
 
-[[nodiscard]] bool oieCiPosteriorForceCertificate(
-    bool ci_active, double current_ci_force, double ci_variance,
-    double conv_tol, double variance_threshold);
+[[nodiscard]] bool oieCiPosteriorForceCertificate(bool ci_active,
+                                                  double current_ci_force,
+                                                  double ci_variance,
+                                                  double conv_tol,
+                                                  double variance_threshold);
 
 [[nodiscard]] double imspeRelativeGain(double selected_score,
                                        double chain_trace);
@@ -682,8 +685,8 @@ refreshOieClimbingImageMarkerAndResetHistory(
 
 [[nodiscard]] bool shouldRunOciMmfHookOnCurrentTrueCi(
     bool ci_active, int hook_ci_idx, int oracle_idx,
-    bool oracle_updates_current_path, int n_images,
-    bool hook_ci_evaluated, int max_force_idx);
+    bool oracle_updates_current_path, int n_images, bool hook_ci_evaluated,
+    int max_force_idx);
 
 [[nodiscard]] double observationEnergyVariance(
     const gpr::Observation& variance);
@@ -691,9 +694,9 @@ refreshOieClimbingImageMarkerAndResetHistory(
 [[nodiscard]] double observationGradientVarianceTrace(
     const gpr::Observation& variance);
 
-[[nodiscard]] bool shouldFlagGpMinTrap(
-    double max_gp_force, double oracle_force, double conv_tol,
-    double inner_conv_tol, const char* inner_exit = nullptr);
+[[nodiscard]] bool shouldFlagGpMinTrap(double max_gp_force, double oracle_force,
+                                       double conv_tol, double inner_conv_tol,
+                                       const char* inner_exit = nullptr);
 
 [[nodiscard]] bool shouldInvalidateOieClimbRestartSnapshot(
     bool ci_active, bool oracle_updates_current_path, int oracle_idx,
@@ -722,8 +725,7 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
                                          bool ci_active);
 
 [[nodiscard]] double oieGpRelaxationForce(const GPNEBConfig& config,
-                                          bool ci_active,
-                                          double chain_force,
+                                          bool ci_active, double chain_force,
                                           double ci_force,
                                           bool ci_saddle_energy_certified);
 
@@ -748,8 +750,7 @@ bool applyOieBbForceCorrection(NEBPath& path, int image_idx,
 class GlobalLBFGSObjective;
 
 [[nodiscard]] bool acceptTrustCertifiedProposal(
-    GlobalLBFGSObjective& objective,
-    const Eigen::VectorXd& accepted_positions,
+    GlobalLBFGSObjective& objective, const Eigen::VectorXd& accepted_positions,
     const std::function<bool()>& trust_at_current, int max_bisections = 12,
     Eigen::VectorXd* rejected_positions = nullptr,
     const std::function<bool(Eigen::VectorXd&)>& project_to_trust = {});
@@ -793,8 +794,7 @@ struct ProposalAcquisitionTarget {
     int current_chain_priority_idx = -1,
     bool* selected_by_rejected_proposal = nullptr);
 
-[[nodiscard]] ProposalAcquisitionTarget
-selectRejectedProposalAcquisitionTarget(
+[[nodiscard]] ProposalAcquisitionTarget selectRejectedProposalAcquisitionTarget(
     const Eigen::VectorXd& proposal_positions, Eigen::Index image_dof,
     const std::vector<double>& scores, const std::vector<char>& eligible,
     const gpr::Observation& training_obs, int current_idx);
@@ -819,16 +819,14 @@ struct OieClimbingImageActivationState {
     int ci_idx = -1;
 };
 
-[[nodiscard]] OieCurrentObservationState
-restoreOieCurrentObservationsAndMarker(
+[[nodiscard]] OieCurrentObservationState restoreOieCurrentObservationsAndMarker(
     const gpr::Observation& obs, NEBPath& path, bool ci_active,
     const std::vector<double>& posterior_energy_variance,
     double confidence_width, double variance_ceiling,
     std::vector<char>& image_observed_current,
     std::vector<char>& image_evaluated);
 
-[[nodiscard]] OieClimbingImageActivationState
-updateOieClimbingImageActivation(
+[[nodiscard]] OieClimbingImageActivationState updateOieClimbingImageActivation(
     const GPNEBConfig& config, NEBPath& path, bool ci_active, int outer,
     double current_true_force, double f0, double ci_candidate_variance,
     const std::vector<double>& posterior_energy_variance,
@@ -897,8 +895,7 @@ public:
     [[nodiscard]] virtual Eigen::VectorXd difference(
         const Eigen::VectorXd& a, const Eigen::VectorXd& b) const;
     [[nodiscard]] virtual Eigen::VectorXd stepPositions(
-        const Eigen::VectorXd& positions,
-        const Eigen::VectorXd& step) const;
+        const Eigen::VectorXd& positions, const Eigen::VectorXd& step) const;
     [[nodiscard]] virtual double maxMotion(const Eigen::VectorXd& step) const;
     [[nodiscard]] virtual Eigen::VectorXd limitMotion(
         const Eigen::VectorXd& step, double max_move) const;
@@ -906,8 +903,7 @@ public:
 
 class NEBBandObjective final : public GlobalLBFGSObjective {
 public:
-    explicit NEBBandObjective(NEBPath& path,
-                              std::function<bool()> refresh = {},
+    explicit NEBBandObjective(NEBPath& path, std::function<bool()> refresh = {},
                               NEBBandObjectiveGeodesicOptions geodesic = {});
 
     [[nodiscard]] Eigen::VectorXd positions() const override;
@@ -951,7 +947,10 @@ public:
         const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& hvp,
         int n_dof);
 
-    [[nodiscard]] int iteration() const { return iteration_; }
+    [[nodiscard]] int iteration() const
+    {
+        return iteration_;
+    }
     [[nodiscard]] int historySize() const
     {
         return static_cast<int>(s_history_.size());
@@ -1008,14 +1007,15 @@ private:
 /**
  * @brief Per-outer-iteration diagnostic snapshot of the GP-OIE band.
  *
- * One record is appended per outer iteration when GPNEBConfig::record_band_trace
- * is set. It captures the quantities needed to diagnose a variance-driven band
- * collapse: the predicted band energies, the per-image posterior ENERGY
- * variance that drives max-variance acquisition, and the live GP
- * hyperparameters (signal magnitude, per-pairtype length scales, likelihood
- * noise). A correct GP must report HIGH posterior variance at an unsampled
- * saddle ridge; a low variance there is the over-confident-extrapolation
- * signature that lets the band slide past the saddle without sampling it.
+ * One record is appended per outer iteration when
+ * GPNEBConfig::record_band_trace is set. It captures the quantities needed to
+ * diagnose a variance-driven band collapse: the predicted band energies, the
+ * per-image posterior ENERGY variance that drives max-variance acquisition, and
+ * the live GP hyperparameters (signal magnitude, per-pairtype length scales,
+ * likelihood noise). A correct GP must report HIGH posterior variance at an
+ * unsampled saddle ridge; a low variance there is the
+ * over-confident-extrapolation signature that lets the band slide past the
+ * saddle without sampling it.
  *
  * Geometries are stored per (outer, image) only when the driver also requested
  * con-v2 trace frames, keyed by the same outer index.
@@ -1032,9 +1032,9 @@ struct OieBandTraceRecord {
     // NEB force norm per image (same indexing), GP-true where evaluated.
     std::vector<double> neb_force_norm;
     // Live GP hyperparameters at this outer iteration.
-    double magn_sigma2 = 0.0;            // signal variance (sexpat magnSigma2)
-    double sigma2_noise = 0.0;           // likelihood noise sigma2
-    std::vector<double> length_scales;   // per-pairtype length scales
+    double magn_sigma2 = 0.0;           // signal variance (sexpat magnSigma2)
+    double sigma2_noise = 0.0;          // likelihood noise sigma2
+    std::vector<double> length_scales;  // per-pairtype length scales
     // Flat per-image geometries [n_images][3*N_atoms], stored only when the
     // driver requested con-v2 trace frames (kept empty otherwise to bound the
     // result size). Indexed by full image id.

@@ -121,7 +121,11 @@ def parity_violation(
     max_outer_iters: int | None,
     max_internal_wall_s: float | None,
 ) -> str | None:
-    if max_evals is not None and metrics.evals is not None and metrics.evals > max_evals:
+    if (
+        max_evals is not None
+        and metrics.evals is not None
+        and metrics.evals > max_evals
+    ):
         return f"evals={metrics.evals} exceeds max_evals={max_evals}"
     if (
         max_accurate_calls is not None
@@ -226,14 +230,18 @@ def run_profile_command(
     return rc if rc is not None else 1, None, metrics
 
 
-def annotate(out_file: pathlib.Path, annot_file: pathlib.Path, summary_file: pathlib.Path) -> None:
+def annotate(
+    out_file: pathlib.Path, annot_file: pathlib.Path, summary_file: pathlib.Path
+) -> None:
     if not out_file.exists():
         return
     cg_annotate = shutil.which("cg_annotate")
     if cg_annotate is None:
         return
     with annot_file.open("w") as stream:
-        subprocess.run([cg_annotate, "--auto=yes", str(out_file)], stdout=stream, check=False)
+        subprocess.run(
+            [cg_annotate, "--auto=yes", str(out_file)], stdout=stream, check=False
+        )
     proc = subprocess.run(
         [cg_annotate, str(out_file)],
         text=True,
@@ -278,8 +286,7 @@ def main() -> int:
     petmad_dir = root / "bench_data" / "petmad"
     label = args.label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     out_dir = pathlib.Path(
-        args.out_dir
-        or root / ".pixi/profilers/reports/cachegrind-d016-maplbfgs-hssvd"
+        args.out_dir or root / ".pixi/profilers/reports/cachegrind-d016-maplbfgs-hssvd"
     )
     work_dir = out_dir / f"work_{label}"
     out_dir.mkdir(parents=True, exist_ok=True)

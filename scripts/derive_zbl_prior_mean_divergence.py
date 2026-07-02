@@ -53,16 +53,14 @@ def main() -> None:
     # (3) pairwise prior mean diverges when one bond collapses (others fixed).
     r2, r3 = sp.symbols("r2 r3", positive=True)
     m = phi + (c / r2) * sp.exp(-r2 / a) + (c / r3) * sp.exp(-r3 / a)
-    require("prior_mean_diverges_on_bond_collapse",
-            sp.limit(m, r, 0, "+") == sp.oo)
+    require("prior_mean_diverges_on_bond_collapse", sp.limit(m, r, 0, "+") == sp.oo)
 
     # (4) posterior mean inherits the divergence. mu = m(x*) + correction, where
     # the correction k_*^T alpha is bounded by |k_*|<=magnSigma2 and fixed alpha;
     # model it as a bounded symbol B independent of r.
     B = sp.symbols("B", real=True)
     mu = m + B
-    require("posterior_mean_inherits_divergence",
-            sp.limit(mu, r, 0, "+") == sp.oo)
+    require("posterior_mean_inherits_divergence", sp.limit(mu, r, 0, "+") == sp.oo)
     # the correction stays finite (it does not cancel the divergence):
     require("correction_is_bounded", sp.limit(B, r, 0, "+") == B)
 
@@ -72,15 +70,21 @@ def main() -> None:
     s, thr = sp.symbols("s thr", positive=True)
     scaled_excess = (s * m) - (s * thr)
     unscaled_excess = m - thr
-    require("scale_covariant_boundary",
-            sp.simplify(scaled_excess - s * unscaled_excess) == 0)
+    require(
+        "scale_covariant_boundary",
+        sp.simplify(scaled_excess - s * unscaled_excess) == 0,
+    )
 
     # (6) ZBL screening length depends only on atomic numbers (parameter-free).
     Zi, Zj, a0 = sp.symbols("Z_i Z_j a0", positive=True)
-    a_zbl = sp.Rational(8854, 10000) * a0 / (Zi**sp.Rational(23, 100)
-                                             + Zj**sp.Rational(23, 100))
-    require("screening_length_is_atomic_number_only",
-            a_zbl.free_symbols == {Zi, Zj, a0})
+    a_zbl = (
+        sp.Rational(8854, 10000)
+        * a0
+        / (Zi ** sp.Rational(23, 100) + Zj ** sp.Rational(23, 100))
+    )
+    require(
+        "screening_length_is_atomic_number_only", a_zbl.free_symbols == {Zi, Zj, a0}
+    )
 
     print("ALL_CHECKS_PASS")
 

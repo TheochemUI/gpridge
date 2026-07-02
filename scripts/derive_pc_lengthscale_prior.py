@@ -27,6 +27,7 @@ Claims proved here (so the C++ in SexpatCF.cpp matches the math exactly):
       the collapsed (near-singular) kernel. The base model rho->inf is the
       least-penalised (the PC base model; objective gradient -> +1 there).
 """
+
 import sympy as sp
 
 
@@ -67,8 +68,8 @@ def main() -> None:
     # --- P5: collapse penalty (rho -> 0) and base model (rho -> inf) ---------
     # The SCG objective is the NEGATIVE log-posterior; the prior contributes
     # -log pi_theta to the objective and -d/dtheta(log pi_theta) to its gradient.
-    obj_contrib = -expected_logpi                 # = -log(lambda) + theta + lambda*exp(-theta)
-    obj_grad = sp.simplify(-grad)                 # = 1 - lambda*exp(-theta) = 1 - lambda/rho
+    obj_contrib = -expected_logpi  # = -log(lambda) + theta + lambda*exp(-theta)
+    obj_grad = sp.simplify(-grad)  # = 1 - lambda*exp(-theta) = 1 - lambda/rho
     # Penalty: the objective VALUE blows up at collapse -> optimiser avoids it.
     lim_pen = sp.limit(obj_contrib.subs(theta, sp.log(rho)), rho, 0, "+")
     assert lim_pen == sp.oo, f"no collapse penalty in objective: {lim_pen}"

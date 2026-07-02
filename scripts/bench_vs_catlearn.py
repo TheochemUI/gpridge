@@ -10,7 +10,9 @@ gpr_optim: C++ (Highway SIMD, OpenMP, Eigen), Cholesky
 Run: pixi run -e python python scripts/bench_vs_catlearn.py
 Compare against: builddir/benchmarks/bench_sexpatcf --benchmark_format=console
 """
+
 import sys
+
 sys.path.insert(0, "/home/rgoswami/Git/Github/Python/CatLearn")
 
 import time
@@ -21,8 +23,9 @@ from catlearn.regression.gp.fingerprint.invdistances import InvDistances
 from ase import Atoms
 from ase.calculators.emt import EMT
 
-fp = InvDistances(use_derivatives=True, reduce_dimensions=False,
-                  periodic_softmax=False, mic=False)
+fp = InvDistances(
+    use_derivatives=True, reduce_dimensions=False, periodic_softmax=False, mic=False
+)
 
 
 def make_data(n):
@@ -60,8 +63,10 @@ if __name__ == "__main__":
             times.append(time.perf_counter() - t0)
 
         K_size = (1 + 6) * n
-        print(f"n={n:3d}  K={K_size:4d}x{K_size:<4d}  "
-              f"catlearn: {np.mean(times)*1000:.2f} +/- {np.std(times)*1000:.2f} ms")
+        print(
+            f"n={n:3d}  K={K_size:4d}x{K_size:<4d}  "
+            f"catlearn: {np.mean(times) * 1000:.2f} +/- {np.std(times) * 1000:.2f} ms"
+        )
 
     print()
     print("Compare against gpr_optim C++ (same kernel, Cholesky + SIMD):")

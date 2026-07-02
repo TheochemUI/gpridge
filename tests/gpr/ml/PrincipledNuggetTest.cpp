@@ -56,8 +56,8 @@ TEST(PrincipledNugget, KappaMaxDefaultDerivedFromEps)
     const double kappa = gpr::detail::principledKappaMaxDefault();
     EXPECT_GT(kappa, 1.0e7);
     EXPECT_LT(kappa, 1.0e9);
-    EXPECT_NEAR(kappa,
-                1.0 / std::sqrt(std::numeric_limits<double>::epsilon()), 1.0);
+    EXPECT_NEAR(kappa, 1.0 / std::sqrt(std::numeric_limits<double>::epsilon()),
+                1.0);
 }
 
 TEST(PrincipledNugget, EtaScalesLinearlyWithNxAndDPlusOne)
@@ -105,7 +105,8 @@ TEST(PrincipledNugget, BarelyChangesWellConditionedMean)
 {
     const int n = 8;
     Eigen::VectorXd xs(n);
-    for (int i = 0; i < n; ++i) xs(i) = 2.0 * i;  // well separated
+    for (int i = 0; i < n; ++i)
+        xs(i) = 2.0 * i;  // well separated
     EigenMatrix K(n, n);
     for (int i = 0; i < n; ++i)
         for (int j = 0; j < n; ++j) {

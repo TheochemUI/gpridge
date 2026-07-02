@@ -14,7 +14,6 @@
 #define GPR_LBFGS_H
 
 #include <Eigen/Core>
-
 #include <deque>
 #include <functional>
 
@@ -32,8 +31,9 @@ namespace optim {
  * for the two-loop recursion (doi:10.1093/imanum/8.1.141). Degenerate,
  * non-finite, or non-positive curvature pairs return the caller's fallback.
  */
-[[nodiscard]] double barzilaiBorweinInverseScale(
-    const Eigen::VectorXd& s, const Eigen::VectorXd& y, double fallback);
+[[nodiscard]] double barzilaiBorweinInverseScale(const Eigen::VectorXd& s,
+                                                 const Eigen::VectorXd& y,
+                                                 double fallback);
 
 /**
  * @brief Nocedal two-loop recursion (the LBFGS kernel).
@@ -56,8 +56,8 @@ namespace optim {
 [[nodiscard]] Eigen::VectorXd twoLoopRecursion(
     const std::deque<Eigen::VectorXd>& s_hist,
     const std::deque<Eigen::VectorXd>& y_hist,
-    const std::deque<double>& rho_hist,
-    const Eigen::VectorXd& force, double H0);
+    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
+    double H0);
 
 /**
  * @brief Two-loop recursion with a caller-supplied H0 application.
@@ -76,8 +76,7 @@ namespace optim {
 [[nodiscard]] Eigen::VectorXd twoLoopRecursion(
     const std::deque<Eigen::VectorXd>& s_hist,
     const std::deque<Eigen::VectorXd>& y_hist,
-    const std::deque<double>& rho_hist,
-    const Eigen::VectorXd& force,
+    const std::deque<double>& rho_hist, const Eigen::VectorXd& force,
     const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& apply_H0);
 
 /**

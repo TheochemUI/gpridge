@@ -66,8 +66,8 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
                sigma2_value == other.sigma2_value &&
                likelihood_sigma2 == other.likelihood_sigma2 &&
                jitter_sigma2_value == other.jitter_sigma2_value &&
-               atom_n_pt == other.atom_n_pt &&
-               R_rows == other.R_rows && R_cols == other.R_cols &&
+               atom_n_pt == other.atom_n_pt && R_rows == other.R_rows &&
+               R_cols == other.R_cols &&
                R_indices_size == other.R_indices_size &&
                y_train_size == other.y_train_size &&
                matrixExactlyEqual(theta_star, other.theta_star) &&
@@ -75,8 +75,7 @@ struct GaussianProcessRegression::LaplacePosteriorStamp {
                matrixExactlyEqual(lik_parameters, other.lik_parameters) &&
                matrixExactlyEqual(sexpat_gaussian_prior,
                                   other.sexpat_gaussian_prior) &&
-               matrixExactlyEqual(sexpat_sqrtt_prior,
-                                  other.sexpat_sqrtt_prior);
+               matrixExactlyEqual(sexpat_sqrtt_prior, other.sexpat_sqrtt_prior);
     }
 };
 
@@ -128,8 +127,7 @@ struct GaussianProcessRegression::LaplacePosteriorSignature {
                                   other.sexpat_gaussian_prior) &&
                matrixExactlyEqual(sexpat_sqrtt_prior,
                                   other.sexpat_sqrtt_prior) &&
-               matrixExactlyEqual(R_matrix_snapshot,
-                                  other.R_matrix_snapshot) &&
+               matrixExactlyEqual(R_matrix_snapshot, other.R_matrix_snapshot) &&
                matrixExactlyEqual(R_indices_snapshot,
                                   other.R_indices_snapshot) &&
                matrixExactlyEqual(y_train, other.y_train) &&

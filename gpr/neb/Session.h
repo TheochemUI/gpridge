@@ -49,8 +49,7 @@ namespace neb {
 namespace detail {
 inline void appendObservationRow(gpr::Observation& obs,
                                  const Eigen::VectorXd& positions,
-                                 double energy,
-                                 const Eigen::VectorXd& gradient)
+                                 double energy, const Eigen::VectorXd& gradient)
 {
     const Eigen::Index D = positions.size();
     const Eigen::Index n0 = obs.R.rows();
@@ -86,8 +85,7 @@ inline bool positionsCoincide(const Eigen::VectorXd& a,
 
 /// True when ~obs~ already holds a row whose position coincides with
 /// ~pos~ (see ~positionsCoincide~).
-inline bool hasPosition(const gpr::Observation& obs,
-                        const Eigen::VectorXd& pos)
+inline bool hasPosition(const gpr::Observation& obs, const Eigen::VectorXd& pos)
 {
     for (Eigen::Index r = 0; r < obs.R.rows(); ++r) {
         const Eigen::VectorXd row = obs.R.row(r).transpose();
@@ -209,8 +207,7 @@ struct ActiveLearningSession {
             return direct_observation_count_ >= n_min;
         }
 
-        void appendObservation(const Eigen::VectorXd& positions,
-                               double energy,
+        void appendObservation(const Eigen::VectorXd& positions, double energy,
                                const Eigen::VectorXd& gradient,
                                int global_row_index)
         {
@@ -258,8 +255,7 @@ struct ActiveLearningSession {
         void invalidateMaterialization()
         {
             ++observation_revision_;
-            materialized_revision_ =
-                std::numeric_limits<std::uint64_t>::max();
+            materialized_revision_ = std::numeric_limits<std::uint64_t>::max();
             materialized_theta_.resize(0);
         }
 
@@ -385,8 +381,7 @@ struct ActiveLearningSession {
                            const Eigen::VectorXd& gradient)
     {
         if (detail::hasPosition(training_obs, positions)) return;
-        detail::appendObservationRow(training_obs, positions, energy,
-                                     gradient);
+        detail::appendObservationRow(training_obs, positions, energy, gradient);
     }
 
     /// Dual-update overload: append to the global ~training_obs~ AND
@@ -460,8 +455,7 @@ struct ActiveLearningSession {
             const Eigen::VectorXd pos = training_obs.R.row(src).transpose();
             bool dup = false;
             for (int k: kept) {
-                const Eigen::VectorXd kpos =
-                    training_obs.R.row(k).transpose();
+                const Eigen::VectorXd kpos = training_obs.R.row(k).transpose();
                 if (detail::positionsCoincide(pos, kpos)) {
                     dup = true;
                     break;
@@ -514,8 +508,7 @@ struct ActiveLearningSession {
         // keeps the local and global predictions consistent at the
         // neighbourhood boundary.
         const Eigen::VectorXd theta_global = gp.packInlaHyperparameters();
-        local_gp->setHyperparameters(local_obs, atoms_config, true, true,
-                                     true);
+        local_gp->setHyperparameters(local_obs, atoms_config, true, true, true);
         if (theta_global.size() > 0) local_gp->setParameters(theta_global);
         local_gp->updateModelWithFullData(local_obs);
         model.recordMaterialized(theta_global);
@@ -603,18 +596,21 @@ struct ActiveLearningSession {
             return *observations_;
         }
 
-        [[nodiscard]] int owner() const { return owner_; }
+        [[nodiscard]] int owner() const
+        {
+            return owner_;
+        }
 
         class ScopedParameterRestore {
         public:
             explicit ScopedParameterRestore(ModelLease& lease)
-                : lease_(&lease),
-                  theta_(lease.gp().packInlaHyperparameters())
-            { }
+                : lease_(&lease), theta_(lease.gp().packInlaHyperparameters())
+            {
+            }
 
             ScopedParameterRestore(const ScopedParameterRestore&) = delete;
-            ScopedParameterRestore& operator=(
-                const ScopedParameterRestore&) = delete;
+            ScopedParameterRestore& operator=(const ScopedParameterRestore&) =
+                delete;
             ScopedParameterRestore(ScopedParameterRestore&&) = delete;
             ScopedParameterRestore& operator=(ScopedParameterRestore&&) =
                 delete;
@@ -764,7 +760,10 @@ private:
         return active_model_owner_ == owner;
     }
 
-    void markActiveModel(int owner) noexcept { active_model_owner_ = owner; }
+    void markActiveModel(int owner) noexcept
+    {
+        active_model_owner_ = owner;
+    }
 };
 
 }  // namespace neb

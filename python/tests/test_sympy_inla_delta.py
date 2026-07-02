@@ -66,6 +66,7 @@ Pinned identities:
        method variance recovers the exact analytical Var(mu) =
        a^2 sigma_theta^2 + sigma_eps^2.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -125,24 +126,26 @@ def test_D2_delta_method_is_leading_Taylor_term():
     mu_prime, mu_double = sp.symbols("m1 m2", real=True)
 
     # Taylor expansion of mu around 0 to second order
-    mu = mu_prime * theta + sp.Rational(1, 2) * mu_double * theta ** 2
+    mu = mu_prime * theta + sp.Rational(1, 2) * mu_double * theta**2
 
     # E_theta[mu^2] - (E_theta[mu])^2 with theta ~ N(0, sigma^2)
     # E[theta^2] = sigma^2, E[theta^3] = 0, E[theta^4] = 3 sigma^4
     e_theta2 = sigma2
     e_theta3 = 0
-    e_theta4 = 3 * sigma2 ** 2
+    e_theta4 = 3 * sigma2**2
 
     e_mu = mu_prime * 0 + sp.Rational(1, 2) * mu_double * e_theta2
-    e_mu2 = (mu_prime ** 2 * e_theta2
-             + mu_prime * mu_double * e_theta3
-             + sp.Rational(1, 4) * mu_double ** 2 * e_theta4)
-    var_mu = e_mu2 - e_mu ** 2
+    e_mu2 = (
+        mu_prime**2 * e_theta2
+        + mu_prime * mu_double * e_theta3
+        + sp.Rational(1, 4) * mu_double**2 * e_theta4
+    )
+    var_mu = e_mu2 - e_mu**2
 
     # Series expansion in sigma2: first order should be mu_prime^2 sigma2
     series = sp.series(var_mu, sigma2, 0, 2).removeO()
     leading = series.coeff(sigma2, 1)
-    assert sp.simplify(leading - mu_prime ** 2) == 0
+    assert sp.simplify(leading - mu_prime**2) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +172,7 @@ def test_D3_gp_predict_mean_partial_derivative():
     ls, x_star, y = sp.symbols("ls x_star y", positive=True)
     log_ls = sp.symbols("log_ls", real=True)
 
-    k = sp.exp(-x_star ** 2 / (2 * ls ** 2))
+    k = sp.exp(-(x_star**2) / (2 * ls**2))
     K = 1  # kernel at distance 0 with magn=1
     alpha = y / K
 
@@ -192,8 +195,7 @@ def test_D3_gp_predict_mean_partial_derivative():
     # By chain rule: dmu/d(log ls) = ls * dmu/d(ls)
     dmu_d_log_ls_via_chain = ls * dmu_d_ls_direct
     diff_chain = sp.simplify(
-        dmu_d_log_ls_via_chain.subs(ls, sp.exp(log_ls))
-        - dmu_d_log_ls_direct
+        dmu_d_log_ls_via_chain.subs(ls, sp.exp(log_ls)) - dmu_d_log_ls_direct
     )
     assert diff_chain == 0
 
@@ -215,14 +217,12 @@ def test_D4_law_of_total_variance_toy_problem():
     Direct marginal variance: mu = a*theta + epsilon, Var(mu) =
     a^2 sigma_theta^2 + sigma_eps^2. They match.
     """
-    a, sigma_theta, sigma_eps = sp.symbols(
-        "a sigma_theta sigma_eps", positive=True
-    )
-    within = sigma_eps ** 2
-    between = a ** 2 * sigma_theta ** 2
+    a, sigma_theta, sigma_eps = sp.symbols("a sigma_theta sigma_eps", positive=True)
+    within = sigma_eps**2
+    between = a**2 * sigma_theta**2
     lotv = within + between
 
-    direct = a ** 2 * sigma_theta ** 2 + sigma_eps ** 2
+    direct = a**2 * sigma_theta**2 + sigma_eps**2
     assert sp.simplify(lotv - direct) == 0
 
 
@@ -239,12 +239,12 @@ def test_D5_delta_method_recovers_toy_marginal_variance():
     a_val = 2.0
     sigma_theta = 0.5
     sigma_eps = 0.3
-    H = 1.0 / sigma_theta ** 2  # 1-D precision (Hessian of -log p)
+    H = 1.0 / sigma_theta**2  # 1-D precision (Hessian of -log p)
     grad = a_val
     delta_between = grad * (1.0 / H) * grad
-    within = sigma_eps ** 2
+    within = sigma_eps**2
     delta_var = within + delta_between
-    exact_var = a_val ** 2 * sigma_theta ** 2 + sigma_eps ** 2
+    exact_var = a_val**2 * sigma_theta**2 + sigma_eps**2
     assert abs(delta_var - exact_var) < 1e-12
 
 
@@ -265,10 +265,8 @@ def test_D6_quadratic_form_delta_method_2d():
     between = float(grad @ H_inv @ grad)
 
     # Direct 2x2 inverse formula
-    det_H = h11_v * h22_v - h12_v ** 2
-    H_inv_direct = (1.0 / det_H) * np.array(
-        [[h22_v, -h12_v], [-h12_v, h11_v]]
-    )
+    det_H = h11_v * h22_v - h12_v**2
+    H_inv_direct = (1.0 / det_H) * np.array([[h22_v, -h12_v], [-h12_v, h11_v]])
     between_direct = float(grad @ H_inv_direct @ grad)
     assert abs(between - between_direct) < 1e-12
 

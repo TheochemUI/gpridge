@@ -9,9 +9,7 @@ import sympy as sp
 
 
 def derive_scalar_bb_root_step() -> dict[str, sp.Expr]:
-    x_prev, x_cur, x_star, k = sp.symbols(
-        "x_prev x_cur x_star k", positive=True
-    )
+    x_prev, x_cur, x_star, k = sp.symbols("x_prev x_cur x_star k", positive=True)
     force_prev = -k * (x_prev - x_star)
     force_cur = -k * (x_cur - x_star)
     s = x_cur - x_prev

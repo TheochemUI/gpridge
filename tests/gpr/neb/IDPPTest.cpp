@@ -121,13 +121,9 @@ TEST(IDPPTest, CollectiveInterpolationPreservesRigidTranslation)
 TEST(IDPPTest, GeodesicSidppProjectsOutFixedAtoms)
 {
     Eigen::VectorXd initial(9);
-    initial << 0.0, 0.0, 0.0,
-        2.0, 0.0, 0.0,
-        1.0, 1.0, 0.0;
+    initial << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 1.0, 0.0;
     Eigen::VectorXd final_state(9);
-    final_state << 0.0, 0.0, 0.0,
-        2.0, 0.0, 0.0,
-        1.0, 1.0, 1.0;
+    final_state << 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 1.0, 1.0;
     const std::vector<char> moving_atoms = {0, 0, 1};
 
     std::vector<Eigen::VectorXd> images = gpr::neb::geodesicSidppInterpolation(
@@ -146,37 +142,37 @@ double minOffDiagonalDistance(const Eigen::VectorXd& x, int n_atoms)
     const Eigen::MatrixXd d = gpr::neb::pairwiseDistances(x, n_atoms);
     double m = std::numeric_limits<double>::infinity();
     for (int i = 0; i < n_atoms; ++i)
-        for (int j = i + 1; j < n_atoms; ++j) m = std::min(m, d(i, j));
+        for (int j = i + 1; j < n_atoms; ++j)
+            m = std::min(m, d(i, j));
     return m;
 }
 }  // namespace
 
 TEST(IDPPTest, GeodesicSidppSeedIsClashFreeWhereCartesianCollapses)
 {
-    // Cold-start fix: a sequential-IDPP + geodesic seed band is clash-free, while a
-    // linear Cartesian interpolation can collapse a pair (an atom passing through a
-    // spectator). Proof: scripts/derive_geodesic_idpp_clash_free.py. Here atom 1
-    // approaches atom 0 (forming bond, r01 4->1) and sweeps past spectator atom 2.
+    // Cold-start fix: a sequential-IDPP + geodesic seed band is clash-free,
+    // while a linear Cartesian interpolation can collapse a pair (an atom
+    // passing through a spectator). Proof:
+    // scripts/derive_geodesic_idpp_clash_free.py. Here atom 1 approaches atom 0
+    // (forming bond, r01 4->1) and sweeps past spectator atom 2.
     Eigen::VectorXd initial(9);
-    initial << 0.0, 5.0, 0.0,
-        4.0, 0.0, 0.0,
-        2.0, 0.1, 0.0;
+    initial << 0.0, 5.0, 0.0, 4.0, 0.0, 0.0, 2.0, 0.1, 0.0;
     Eigen::VectorXd final_state(9);
-    final_state << 0.0, 5.0, 0.0,
-        0.0, 0.0, 0.0,
-        2.0, -0.1, 0.0;
+    final_state << 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 2.0, -0.1, 0.0;
 
-    // Linear Cartesian midpoint collapses the 1-2 pair (atom 1 sweeps through it).
+    // Linear Cartesian midpoint collapses the 1-2 pair (atom 1 sweeps through
+    // it).
     const Eigen::VectorXd cartesian_mid = 0.5 * (initial + final_state);
     EXPECT_LT(minOffDiagonalDistance(cartesian_mid, 3), 0.2);
 
     // The endpoints themselves are clash-free; record their floor.
-    const double endpoint_floor = std::min(minOffDiagonalDistance(initial, 3),
-                                           minOffDiagonalDistance(final_state, 3));
+    const double endpoint_floor =
+        std::min(minOffDiagonalDistance(initial, 3),
+                 minOffDiagonalDistance(final_state, 3));
     EXPECT_GT(endpoint_floor, 0.9);
 
-    // Geodesic SIDPP keeps every interior image clash-free (no pair collapses far
-    // below the endpoint floor), unlike the Cartesian midpoint above.
+    // Geodesic SIDPP keeps every interior image clash-free (no pair collapses
+    // far below the endpoint floor), unlike the Cartesian midpoint above.
     const std::vector<Eigen::VectorXd> images =
         gpr::neb::geodesicSidppInterpolation(initial, final_state,
                                              /*n_images=*/5, /*n_atoms=*/3);
@@ -194,17 +190,21 @@ std::vector<Eigen::VectorXd> fullBand(const Eigen::VectorXd& a,
 {
     std::vector<Eigen::VectorXd> band;
     band.push_back(a);
-    for (const auto& m: mid) band.push_back(m);
+    for (const auto& m: mid)
+        band.push_back(m);
     band.push_back(b);
     return band;
 }
 
-double maxAdjacentDistJump(const std::vector<Eigen::VectorXd>& band, int n_atoms)
+double maxAdjacentDistJump(const std::vector<Eigen::VectorXd>& band,
+                           int n_atoms)
 {
     double m = 0.0;
     for (std::size_t i = 1; i < band.size(); ++i) {
-        const Eigen::MatrixXd da = gpr::neb::pairwiseDistances(band[i - 1], n_atoms);
-        const Eigen::MatrixXd db = gpr::neb::pairwiseDistances(band[i], n_atoms);
+        const Eigen::MatrixXd da =
+            gpr::neb::pairwiseDistances(band[i - 1], n_atoms);
+        const Eigen::MatrixXd db =
+            gpr::neb::pairwiseDistances(band[i], n_atoms);
         m = std::max(m, (db - da).norm());
     }
     return m;
@@ -217,7 +217,8 @@ std::vector<Eigen::VectorXd> decimateByArcLength(
 {
     const int M = static_cast<int>(band.size());
     std::vector<double> s(M, 0.0);
-    for (int i = 1; i < M; ++i) s[i] = s[i - 1] + (band[i] - band[i - 1]).norm();
+    for (int i = 1; i < M; ++i)
+        s[i] = s[i - 1] + (band[i] - band[i - 1]).norm();
     const double total = s[M - 1];
     std::vector<Eigen::VectorXd> out;
     out.push_back(band.front());
@@ -228,7 +229,10 @@ std::vector<Eigen::VectorXd> decimateByArcLength(
         double bd = std::numeric_limits<double>::infinity();
         for (int i = last + 1; i < M - 1; ++i) {
             const double d = std::abs(s[i] - target);
-            if (d < bd) { bd = d; best = i; }
+            if (d < bd) {
+                bd = d;
+                best = i;
+            }
         }
         out.push_back(band[best]);
         last = best;
@@ -241,28 +245,26 @@ std::vector<Eigen::VectorXd> decimateByArcLength(
 TEST(IDPPTest, DirectGeodesicSidppIsSmootherThanOversampleDecimate)
 {
     // Finding (negative result): oversampling a fine geodesic SIDPP band and
-    // decimating to the requested count by arc length is NOT smoother than direct
-    // generation -- a subset of a fine geodesic is rougher at the coarse spacing
-    // because its kept images were never relaxed at that spacing, whereas direct
-    // generation relaxes at the target resolution. Metric: max adjacent
-    // pairwise-distance jump along the band (lower = smoother seed).
+    // decimating to the requested count by arc length is NOT smoother than
+    // direct generation -- a subset of a fine geodesic is rougher at the coarse
+    // spacing because its kept images were never relaxed at that spacing,
+    // whereas direct generation relaxes at the target resolution. Metric: max
+    // adjacent pairwise-distance jump along the band (lower = smoother seed).
     Eigen::VectorXd initial(9);
-    initial << 0.0, 5.0, 0.0,
-        4.0, 0.0, 0.0,
-        2.0, 0.1, 0.0;
+    initial << 0.0, 5.0, 0.0, 4.0, 0.0, 0.0, 2.0, 0.1, 0.0;
     Eigen::VectorXd final_state(9);
-    final_state << 0.0, 5.0, 0.0,
-        0.0, 0.0, 0.0,
-        2.0, -0.1, 0.0;
+    final_state << 0.0, 5.0, 0.0, 0.0, 0.0, 0.0, 2.0, -0.1, 0.0;
 
     const int N = 5;
     const std::vector<Eigen::VectorXd> direct = fullBand(
-        initial, gpr::neb::geodesicSidppInterpolation(initial, final_state, N, 3),
+        initial,
+        gpr::neb::geodesicSidppInterpolation(initial, final_state, N, 3),
         final_state);
 
     const int M = 21;
     const std::vector<Eigen::VectorXd> fine = fullBand(
-        initial, gpr::neb::geodesicSidppInterpolation(initial, final_state, M, 3),
+        initial,
+        gpr::neb::geodesicSidppInterpolation(initial, final_state, M, 3),
         final_state);
     const std::vector<Eigen::VectorXd> decimated = decimateByArcLength(fine, N);
 
@@ -272,15 +274,16 @@ TEST(IDPPTest, DirectGeodesicSidppIsSmootherThanOversampleDecimate)
     const double jump_direct = maxAdjacentDistJump(direct, 3);
     const double jump_decimated = maxAdjacentDistJump(decimated, 3);
     std::cout << "[oversample-decimate] direct max-jump=" << jump_direct
-              << "  oversample(" << M << ")->decimate max-jump=" << jump_decimated
+              << "  oversample(" << M
+              << ")->decimate max-jump=" << jump_decimated
               << "  ratio=" << jump_decimated / jump_direct << "\n";
 
     for (const auto& image: decimated)
         EXPECT_GT(minOffDiagonalDistance(image, 3), 0.8) << "decimated clash";
     // Finding: direct generation is at least as smooth as oversample+decimate
-    // (measured ratio ~1.13, decimate is rougher), so the oversample-decimate idea
-    // does not improve the seed; direct geodesic SIDPP already relaxes at the
-    // target resolution.
+    // (measured ratio ~1.13, decimate is rougher), so the oversample-decimate
+    // idea does not improve the seed; direct geodesic SIDPP already relaxes at
+    // the target resolution.
     EXPECT_LE(jump_direct, jump_decimated);
 }
 

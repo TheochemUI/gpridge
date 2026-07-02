@@ -50,8 +50,7 @@ def main() -> None:
     # d(t) - dR = t (dP - dR); d(t) - dP = (1-t)(dR - dP): a convex combination,
     # so d(t) is between dR and dP for t in [0,1] (clash-free since both > 0).
     require("dist_interp_convex_low", sp.simplify((d - dR) - t * (dP - dR)) == 0)
-    require("dist_interp_convex_high",
-            sp.simplify((d - dP) - (1 - t) * (dR - dP)) == 0)
+    require("dist_interp_convex_high", sp.simplify((d - dP) - (1 - t) * (dR - dP)) == 0)
 
     # (2) inverse-distance-linear interpolation: u(t) between 1/r_R and 1/r_P, so
     # r(t) = 1/u(t) stays in [min(r_R,r_P), max(r_R,r_P)].
@@ -64,28 +63,42 @@ def main() -> None:
     # r_id(t) >= 1/max(1/rR,1/rP) = min(rR,rP). Check at the worst interior point
     # for a concrete near-collapse pair (rR=2, rP=3): r_id stays >= 2.
     rid_num = r_id.subs({rR: 2, rP: 3})
-    require("invdist_interp_bounded_below",
-            sp.simplify(sp.Min(*[rid_num.subs(t, tv) for tv in
-                                 (sp.Rational(k, 10) for k in range(11))]) - 2) == 0)
+    require(
+        "invdist_interp_bounded_below",
+        sp.simplify(
+            sp.Min(
+                *[rid_num.subs(t, tv) for tv in (sp.Rational(k, 10) for k in range(11))]
+            )
+            - 2
+        )
+        == 0,
+    )
 
     # (3) Cartesian-linear interpolation can collapse a bond. Two atoms swap along x:
     # A: -1 -> +1, B: +1 -> -1. Endpoint separation 2; Cartesian midpoint = 0.
     xA = (1 - t) * (-1) + t * (1)
     xB = (1 - t) * (1) + t * (-1)
     r_cart = sp.Abs(xA - xB)
-    require("cart_endpoints_separated",
-            sp.simplify(r_cart.subs(t, 0) - 2) == 0 and
-            sp.simplify(r_cart.subs(t, 1) - 2) == 0)
-    require("cart_midpoint_collapses", sp.simplify(r_cart.subs(t, sp.Rational(1, 2))) == 0)
+    require(
+        "cart_endpoints_separated",
+        sp.simplify(r_cart.subs(t, 0) - 2) == 0
+        and sp.simplify(r_cart.subs(t, 1) - 2) == 0,
+    )
+    require(
+        "cart_midpoint_collapses", sp.simplify(r_cart.subs(t, sp.Rational(1, 2))) == 0
+    )
 
     # (4) the inverse-distance metric makes a collapse infinitely long.
     r = sp.Symbol("r", positive=True)
     u_of_r = 1 / r
-    arc_to_eps = sp.Abs(u_of_r.subs(r, sp.Symbol("eps", positive=True))
-                        - u_of_r.subs(r, 1))
+    arc_to_eps = sp.Abs(
+        u_of_r.subs(r, sp.Symbol("eps", positive=True)) - u_of_r.subs(r, 1)
+    )
     eps = sp.Symbol("eps", positive=True)
-    require("invdist_arc_diverges_on_collapse",
-            sp.limit(sp.Abs(1 / eps - 1 / 1), eps, 0, "+") == sp.oo)
+    require(
+        "invdist_arc_diverges_on_collapse",
+        sp.limit(sp.Abs(1 / eps - 1 / 1), eps, 0, "+") == sp.oo,
+    )
 
     print("ALL_CHECKS_PASS")
 

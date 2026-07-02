@@ -28,8 +28,8 @@
 #include <vector>
 
 #include "../../../gpr/linalg/Backend.h"
-#include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #include "../../../gpr/linalg/DistributedState.h"
+#include "../../../gpr/linalg/ScalapackPDPotrfInverse.h"
 #ifdef GPR_LINALG_SLATE
 #include "../../../gpr/linalg/SlateKernels.h"
 #endif
@@ -87,12 +87,12 @@ constexpr double kRelTol = 1e-10;
 
 // Tile-aligned fixture for the np=4 ScalapackPDPotrfInverse path.
 //
-// The default DistributedState::block_size_ is 64 (see DistributedState::initialize
-// fall-through when the caller does not configure an override. At np=4 the
-// DistributedState::recommended_nprow
-// rule (block_size > 16 branch) returns sqrt(nprocs) = 2, giving a 2x2 BLACS
-// grid. block-cyclic divisibility on a 2x2 grid with mb=64 wants
-// N % (block_size * sqrt(nprocs)) == 0, so 64 * 2 = 128 must divide N.
+// The default DistributedState::block_size_ is 64 (see
+// DistributedState::initialize fall-through when the caller does not configure
+// an override. At np=4 the DistributedState::recommended_nprow rule (block_size
+// > 16 branch) returns sqrt(nprocs) = 2, giving a 2x2 BLACS grid. block-cyclic
+// divisibility on a 2x2 grid with mb=64 wants N % (block_size * sqrt(nprocs))
+// == 0, so 64 * 2 = 128 must divide N.
 //
 // Picking N = 256 satisfies 256 % 128 == 0 and gives every rank a 128x128
 // local slab spanning 2 tiles per dim per rank. This is genuine non-trivial

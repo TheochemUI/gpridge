@@ -11,10 +11,8 @@ namespace {
 Eigen::MatrixXd rotatedDiagonalMatrix()
 {
     Eigen::MatrixXd Q(4, 4);
-    Q << 0.5, 0.5, 0.5, 0.5,
-        -0.5, 0.5, -0.5, 0.5,
-        0.5, -0.5, -0.5, 0.5,
-        -0.5, -0.5, 0.5, 0.5;
+    Q << 0.5, 0.5, 0.5, 0.5, -0.5, 0.5, -0.5, 0.5, 0.5, -0.5, -0.5, 0.5, -0.5,
+        -0.5, 0.5, 0.5;
     const Eigen::Vector4d lambda(-3.0, -0.25, 1.5, 4.0);
     return Q * lambda.asDiagonal() * Q.transpose();
 }
@@ -32,8 +30,8 @@ TEST(RayleighRitzTest, JacobiDavidsonCorrectionSolvesKktSystem)
 
     double alpha = 0.0;
     Eigen::VectorXd t;
-    ASSERT_TRUE(gpr::linalg::jacobiDavidsonCorrection(A, theta, r, u, t,
-                                                      &alpha));
+    ASSERT_TRUE(
+        gpr::linalg::jacobiDavidsonCorrection(A, theta, r, u, t, &alpha));
 
     const Eigen::VectorXd stationarity =
         (A - theta * Eigen::MatrixXd::Identity(4, 4)) * t + alpha * u + r;
@@ -70,8 +68,8 @@ TEST(RayleighRitzTest, MatrixFreeSolveMatchesDenseLowestEigenpair)
     ASSERT_TRUE(result.converged);
     ASSERT_EQ(result.eigenvector.size(), A.rows());
     EXPECT_NEAR(result.eigenvalue, es.eigenvalues()(0), 1.0e-10);
-    EXPECT_NEAR(std::abs(result.eigenvector.dot(es.eigenvectors().col(0))),
-                1.0, 1.0e-10);
+    EXPECT_NEAR(std::abs(result.eigenvector.dot(es.eigenvectors().col(0))), 1.0,
+                1.0e-10);
     EXPECT_EQ(result.matvecs, matvecs);
 }
 
@@ -103,6 +101,5 @@ TEST(RayleighRitzTest, GapCertificateAcceptsAngleBound)
     EXPECT_EQ(result.basis_size, 1);
     EXPECT_NEAR(std::abs(result.eigenvector(0)), 1.0, 2.0e-6);
     EXPECT_LE(result.residual_norm,
-              opts.eigenvector_angle_tolerance *
-                  opts.separation_lower_bound);
+              opts.eigenvector_angle_tolerance * opts.separation_lower_bound);
 }

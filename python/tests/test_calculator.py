@@ -32,9 +32,7 @@ class TestGPRCalculator:
         assert calc.total_inner_calls == 0
         assert calc.total_gpr_calls == 0
 
-    def test_import_without_ase_initializes_plain_object_state(
-        self, monkeypatch
-    ):
+    def test_import_without_ase_initializes_plain_object_state(self, monkeypatch):
         real_import = builtins.__import__
 
         def import_without_ase(name, *args, **kwargs):
@@ -45,9 +43,7 @@ class TestGPRCalculator:
         monkeypatch.setattr(builtins, "__import__", import_without_ase)
 
         module_path = (
-            Path(__file__).resolve().parents[1]
-            / "gpr_optim"
-            / "_calculator.py"
+            Path(__file__).resolve().parents[1] / "gpr_optim" / "_calculator.py"
         )
         spec = importlib.util.spec_from_file_location(
             "_gpr_optim_calculator_no_ase_test", module_path
@@ -90,8 +86,7 @@ class TestGPRCalculator:
 
         assert calc.total_gpr_calls == 1
         assert calc.results["energy"] == 1.25
-        np.testing.assert_allclose(calc.results["forces"],
-                                   [[0.1, 0.2, 0.3]])
+        np.testing.assert_allclose(calc.results["forces"], [[0.1, 0.2, 0.3]])
 
     def test_store_observation_trims_to_max_training_points(self):
         from gpr_optim import GPRCalculator
@@ -104,8 +99,7 @@ class TestGPRCalculator:
 
         assert calc._positions_history == [pytest.approx([1.0, 1.0, 1.0])]
         assert calc._energies_history == [2.0]
-        np.testing.assert_allclose(calc._forces_history,
-                                   [[-4.0, -5.0, -6.0]])
+        np.testing.assert_allclose(calc._forces_history, [[-4.0, -5.0, -6.0]])
 
     def test_calculator_rejects_unknown_hyperparameter_mode(self):
         from gpr_optim import GPRCalculator
@@ -156,7 +150,8 @@ class TestGPRCalculator:
         calc._gpr_model = _DispatchModel()
 
         energy, forces, variance = calc._predict_gpr(
-            np.array([[0.0, 0.0, 0.0]]), atoms=None,
+            np.array([[0.0, 0.0, 0.0]]),
+            atoms=None,
         )
 
         assert energy == 3.5

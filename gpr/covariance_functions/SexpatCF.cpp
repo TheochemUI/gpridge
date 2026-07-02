@@ -247,11 +247,10 @@ double SexpatCF::calculateLogPrior()
     // log-space parameters (theta = log rho) the PC range prior transforms
     // (Jacobian drho/dtheta = rho) to
     //   log pi_theta = log(lambda) - log(rho) - lambda/rho.
-    // As rho -> 0 the -lambda/rho term -> -inf, conditioning the optimiser never
-    // to collapse a length scale into a near-singular kernel. magnSigma2
+    // As rho -> 0 the -lambda/rho term -> -inf, conditioning the optimiser
+    // never to collapse a length scale into a near-singular kernel. magnSigma2
     // (index 0) is unpenalised.
-    if (use_pc_lengthscale_prior_ &&
-        pc_lambda_.size() == lengthScale.size()) {
+    if (use_pc_lengthscale_prior_ && pc_lambda_.size() == lengthScale.size()) {
         double lp = 0.0;
         for (Eigen::Index n = 0; n < lengthScale.size(); ++n) {
             const double rho = *(lengthScale.data() + n);
@@ -300,8 +299,7 @@ FieldMatrixd SexpatCF::calculateLogPriorGradient()
     // away from collapse.
     lpg.resize(1, 1 + num_length_scales);
     lpg.setZero();
-    if (use_pc_lengthscale_prior_ &&
-        pc_lambda_.size() == num_length_scales) {
+    if (use_pc_lengthscale_prior_ && pc_lambda_.size() == num_length_scales) {
         for (Eigen::Index n = 0; n < num_length_scales; ++n) {
             const double rho = *(lengthScale.data() + n);
             const double lam = pc_lambda_(n);
@@ -1009,12 +1007,11 @@ bool directional_kernel_prefactors(
     const SexpatCF& cov_func, const FieldMatrixd& shared_kernel,
     const std::vector<FieldMatrixd>& shared_distance_neg_per_pt,
     const Eigen::VectorXd& theta, const Eigen::VectorXd& direction,
-    bool& scalar_length, Eigen::Index& n_pt, FieldMatrixd& k1,
-    FieldMatrixd& k2)
+    bool& scalar_length, Eigen::Index& n_pt, FieldMatrixd& k1, FieldMatrixd& k2)
 {
-    if (!validate_shared_directional_geometry(
-            cov_func, shared_kernel, shared_distance_neg_per_pt, theta,
-            scalar_length, n_pt)) {
+    if (!validate_shared_directional_geometry(cov_func, shared_kernel,
+                                              shared_distance_neg_per_pt, theta,
+                                              scalar_length, n_pt)) {
         return false;
     }
 
@@ -1130,8 +1127,8 @@ bool SexpatCF::calculateDirectionalCovarianceMatrixWithDerivativesFromGeometry(
              (k1.array() * d1.array() + d1_first.array()))
                 .matrix();
     second = (-0.5 * active_kernel.array() *
-              (k2.array() * d1.array() +
-               2.0 * k1.array() * d1_first.array() + d1_second.array()))
+              (k2.array() * d1.array() + 2.0 * k1.array() * d1_first.array() +
+               d1_second.array()))
                  .matrix();
     return true;
 }
@@ -1182,8 +1179,7 @@ bool SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives2FromGeometry(
         (-0.5 * d12.array() + 0.25 * d1.array() * d2.array()).matrix();
     const FieldMatrixd base_first =
         (-0.5 * d12_first.array() +
-         0.25 * (d1_first.array() * d2.array() +
-                 d1.array() * d2_first.array()))
+         0.25 * (d1_first.array() * d2.array() + d1.array() * d2_first.array()))
             .matrix();
     const FieldMatrixd base_second =
         (-0.5 * d12_second.array() +
@@ -1229,7 +1225,8 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
         const auto idx = static_cast<std::size_t>(pt);
         if (shared_distance_neg_per_pt[idx].rows() != rows ||
             shared_distance_neg_per_pt[idx].cols() != cols ||
-            geometry.d1[idx].rows() != rows || geometry.d1[idx].cols() != cols) {
+            geometry.d1[idx].rows() != rows ||
+            geometry.d1[idx].cols() != cols) {
             return fail();
         }
     }
@@ -1258,8 +1255,7 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivativesFromGeometry(
     //   deriv_ij_p_unit derivatives.D1[0]_actual = sum_pt inv_l_pt^2 *
     //   geometry.d1[pt]
     //                            = d1_accum_neg  (positive sum despite name).
-    DKff[0] =
-        (-0.5 * shared_kernel.array() * d1_accum_neg.array()).matrix();
+    DKff[0] = (-0.5 * shared_kernel.array() * d1_accum_neg.array()).matrix();
 
     // For each pairtype, dKdf/dlog(length_pt) follows the direct formula
     //   DK_pt = K * (-D1_pt_actual + 0.5 * D1[0]_actual * dist_pt_actual)
@@ -1313,8 +1309,10 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
         const auto idx = static_cast<std::size_t>(pt);
         if (shared_distance_neg_per_pt[idx].rows() != rows ||
             shared_distance_neg_per_pt[idx].cols() != cols ||
-            geometry.d1[idx].rows() != rows || geometry.d1[idx].cols() != cols ||
-            geometry.d2[idx].rows() != rows || geometry.d2[idx].cols() != cols ||
+            geometry.d1[idx].rows() != rows ||
+            geometry.d1[idx].cols() != cols ||
+            geometry.d2[idx].rows() != rows ||
+            geometry.d2[idx].cols() != cols ||
             geometry.d12[idx].rows() != rows ||
             geometry.d12[idx].cols() != cols) {
             return fail();
@@ -1343,10 +1341,9 @@ bool SexpatCF::calculateGradOfCovMatrixWithDerivatives2FromGeometry(
     // accumulators are POSITIVE: D[n]_actual = +d{1,2,12}_neg (the names
     // are historical, the values are positive sums).
     //   => DK[0] = K * (-0.5 * d12_neg + 0.25 * d1_neg * d2_neg)
-    DKff[0] =
-        (shared_kernel.array() *
-         (-0.5 * d12_neg.array() + 0.25 * d1_neg.array() * d2_neg.array()))
-            .matrix();
+    DKff[0] = (shared_kernel.array() * (-0.5 * d12_neg.array() +
+                                        0.25 * d1_neg.array() * d2_neg.array()))
+                  .matrix();
 
     // For each pairtype, dK/dlog(length_pt). Following calculateGradOfCov-
     // MatrixWithDerivatives2: DK_pt = magn * exp * (-D12_pt_actual
@@ -1729,9 +1726,9 @@ void SexpatCF::calculateDirectionalCovarianceMatrixWithDerivatives(
     const uint8_t calc_options =
         OptionsForGradCalculation::D1 | OptionsForGradCalculation::D1_pt;
 
-    grad_calculator.calculateDerivativesSameDim(
-        x1, x2, conf_info, lengthScale, dims, calc_options, derivatives,
-        derivatives_pt);
+    grad_calculator.calculateDerivativesSameDim(x1, x2, conf_info, lengthScale,
+                                                dims, calc_options, derivatives,
+                                                derivatives_pt);
 
     std::vector<FieldMatrixd> dist_pt;
     dist_calculator_.dist_at_vec(x1, x2, conf_info, lengthScale, dist_pt);
@@ -2033,7 +2030,8 @@ namespace {
 struct CompSum {
     double sum = 0.0;
     double corr = 0.0;
-    inline void add(double x) {
+    inline void add(double x)
+    {
 #ifdef GPR_PLAIN_PREDICT_SUM
         // A/B: plain double accumulation. Viable once the bounded nugget keeps
         // max|alpha| ~1e4 (~4-digit cancellation, ~12 digits retained).
@@ -2045,7 +2043,10 @@ struct CompSum {
         sum = t;
 #endif
     }
-    inline double value() const { return sum + corr; }
+    inline double value() const
+    {
+        return sum + corr;
+    }
 };
 }  // namespace
 
@@ -2056,7 +2057,7 @@ void SexpatCF::predictMeanAlphaK(
     Eigen::Ref<Eigen::VectorXd> mu_E_out,
     Eigen::Ref<
         Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
-            mu_G_out)
+        mu_G_out)
 {
     PreparedAlphaK prepared;
     if (!prepareAlphaK(x_train, alpha_E, alpha_G_flat, prepared)) return;
@@ -2209,8 +2210,8 @@ bool SexpatCF::prepareAlphaK(
 void SexpatCF::predictMeanAlphaKPrepared(
     const PreparedAlphaK& prepared, const Coord& x_test,
     Eigen::Ref<Eigen::VectorXd> mu_E_out,
-    Eigen::Ref<Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic,
-                             Eigen::RowMajor>>
+    Eigen::Ref<
+        Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor>>
         mu_G_out) const
 {
     // Per-pair alpha-K predict (Schmitz/Chmiela JPCL 2022 eq.6).
@@ -2220,8 +2221,7 @@ void SexpatCF::predictMeanAlphaKPrepared(
     //                  (dv_p/dx_m^b) * A_p_m
     if (!prepared.valid || prepared.num_train <= 0 || prepared.dof <= 0 ||
         x_test.cols() != prepared.dof ||
-        static_cast<Eigen::Index>(prepared.alpha_E.size()) <
-            prepared.num_train)
+        static_cast<Eigen::Index>(prepared.alpha_E.size()) < prepared.num_train)
         return;
 
     const Eigen::Index num_train = prepared.num_train;
@@ -2302,13 +2302,14 @@ void SexpatCF::predictMeanAlphaKPrepared(
                 const AlphaKPairInfo& pinfo =
                     prepared.pairs[static_cast<size_t>(p)];
                 const double uv =
-                    prepared.inv_r_train[static_cast<size_t>(p * num_train +
-                                                             i)] -
-                                  inv_r_test[static_cast<size_t>(p)];
+                    prepared
+                        .inv_r_train[static_cast<size_t>(p * num_train + i)] -
+                    inv_r_test[static_cast<size_t>(p)];
                 dist_sq += 2.0 * pinfo.inv_l2 * uv * uv;
-                scalar_acc.add(-(2.0 * pinfo.inv_l2 * uv *
-                                 prepared.c_p_train[static_cast<size_t>(
-                                     p * num_train + i)]));
+                scalar_acc.add(
+                    -(2.0 * pinfo.inv_l2 * uv *
+                      prepared
+                          .c_p_train[static_cast<size_t>(p * num_train + i)]));
             }
             const double scalar_i = scalar_acc.value();
             const double k_i_m = magnSigma2 * std::exp(-0.5 * dist_sq);
@@ -2317,13 +2318,14 @@ void SexpatCF::predictMeanAlphaKPrepared(
             // A_p[m] += k_i_m * [scalar_i * uv + c_p_train[p][i]]
             for (Eigen::Index p = 0; p < n_pairs; ++p) {
                 const double uv =
-                    prepared.inv_r_train[static_cast<size_t>(p * num_train +
-                                                             i)] -
-                                  inv_r_test[static_cast<size_t>(p)];
+                    prepared
+                        .inv_r_train[static_cast<size_t>(p * num_train + i)] -
+                    inv_r_test[static_cast<size_t>(p)];
                 A_p[static_cast<size_t>(p)].add(
-                    k_i_m * (scalar_i * uv +
-                             prepared.c_p_train[static_cast<size_t>(
-                                 p * num_train + i)]));
+                    k_i_m *
+                    (scalar_i * uv +
+                     prepared
+                         .c_p_train[static_cast<size_t>(p * num_train + i)]));
             }
         }
         mu_E_out(m) += mu_E_acc.value();

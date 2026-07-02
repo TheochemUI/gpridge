@@ -132,8 +132,7 @@ public:
      */
     bool isMinModeAngleCertified() const noexcept
     {
-        return final_converged_ &&
-               std::isfinite(final_rotation_omega_) &&
+        return final_converged_ && std::isfinite(final_rotation_omega_) &&
                stop_citeria_dimer.angle_rotation > 0.0 &&
                final_rotation_omega_ <= stop_citeria_dimer.angle_rotation &&
                std::isfinite(latest_mode_curvature_) &&
@@ -613,8 +612,7 @@ private:
      */
     gpr::Observation all_obs;
     std::uint64_t all_obs_revision_ = 0;
-    std::uint64_t optimized_all_obs_revision_ =
-        kUnoptimizedObservationRevision;
+    std::uint64_t optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
 
     /**
      * Final results
@@ -979,8 +977,7 @@ public:
     }
     void setConvergenceForceNorm(int norm_type) noexcept
     {
-        convergence_force_norm =
-            static_cast<ConvergenceNormType>(norm_type);
+        convergence_force_norm = static_cast<ConvergenceNormType>(norm_type);
     }
 
     void setProfilePhaseTiming(bool enabled) noexcept

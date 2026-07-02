@@ -29,7 +29,8 @@ namespace neb {
 /// These mirror the composition of predicates in the GP-OIE / AIE outer loop
 /// (not the unit-tested detail:: helpers in isolation).
 struct OuterIterCompositionCertificates {
-    /// Every intermediate image carries current oracle-grade data (N_uneval==0).
+    /// Every intermediate image carries current oracle-grade data
+    /// (N_uneval==0).
     bool n_uneval_zero = false;
     /// Whole-band max oracle/NEB force below effective model-noise tolerance.
     bool mep_force_ok = false;
@@ -84,8 +85,7 @@ inline constexpr int kCompositionTraceFormatVersion = 1;
     const std::vector<OuterIterCompositionTraceRecord>& records);
 
 [[nodiscard]] bool parseCompositionTrace(
-    const std::string& text,
-    std::vector<OuterIterCompositionTraceRecord>& out,
+    const std::string& text, std::vector<OuterIterCompositionTraceRecord>& out,
     std::string* error = nullptr);
 
 [[nodiscard]] bool writeCompositionTraceFile(
@@ -93,8 +93,7 @@ inline constexpr int kCompositionTraceFormatVersion = 1;
     const std::vector<OuterIterCompositionTraceRecord>& records);
 
 [[nodiscard]] bool readCompositionTraceFile(
-    const std::string& path,
-    std::vector<OuterIterCompositionTraceRecord>& out,
+    const std::string& path, std::vector<OuterIterCompositionTraceRecord>& out,
     std::string* error = nullptr);
 
 /// True when canonical serializations are identical (golden check).

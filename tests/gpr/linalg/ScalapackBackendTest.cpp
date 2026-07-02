@@ -29,9 +29,9 @@ gpr::EigenMatrix make_spd_3x3()
 gpr::EigenMatrix gather_cached_L(bool broadcast_result = false)
 {
     auto& st = gpr::linalg::DistributedState::instance();
-    gpr::EigenMatrix L = st.gather(st.cached_L(), st.cached_L_desc(),
-                                   st.cached_n(), st.cached_n(),
-                                   broadcast_result);
+    gpr::EigenMatrix L =
+        st.gather(st.cached_L(), st.cached_L_desc(), st.cached_n(),
+                  st.cached_n(), broadcast_result);
     if (L.size() != 0) {
         for (int j = 1; j < L.cols(); ++j)
             for (int i = 0; i < j; ++i)
@@ -163,8 +163,8 @@ TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
         }
     }
     const gpr::EigenMatrix C =
-        X * X.transpose() + static_cast<double>(n) *
-                                gpr::EigenMatrix::Identity(n, n);
+        X * X.transpose() +
+        static_cast<double>(n) * gpr::EigenMatrix::Identity(n, n);
 
     int desc_ref[9];
     int desc_slate[9];
@@ -175,8 +175,8 @@ TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
     int one = 1;
     pdpotrf_("L", &n, ref.data(), &one, &one, desc_ref, &info);
     ASSERT_EQ(info, 0);
-    ASSERT_TRUE(gpr::linalg::slate_kernels::potrf_lower(slate.data(),
-                                                        desc_slate, n));
+    ASSERT_TRUE(
+        gpr::linalg::slate_kernels::potrf_lower(slate.data(), desc_slate, n));
 
     gpr::EigenMatrix ref_factor = st.gather(ref.data(), desc_ref, n, n, true);
     gpr::EigenMatrix slate_factor =
@@ -191,8 +191,8 @@ TEST(ScalapackBackendTest, SlatePotrfPotriMatchesDirectScalapack)
 
     pdpotri_("L", &n, ref.data(), &one, &one, desc_ref, &info);
     ASSERT_EQ(info, 0);
-    ASSERT_TRUE(gpr::linalg::slate_kernels::potri_lower(slate.data(),
-                                                        desc_slate, n));
+    ASSERT_TRUE(
+        gpr::linalg::slate_kernels::potri_lower(slate.data(), desc_slate, n));
 
     gpr::EigenMatrix ref_inverse = st.gather(ref.data(), desc_ref, n, n, true);
     gpr::EigenMatrix slate_inverse =
@@ -452,8 +452,8 @@ TEST(ScalapackBackendTest, CachedInverseSymmetricTraceMatchesSolveTrace)
     std::vector<double> b_buf = st.scatter(B, 3, 3, desc_b);
 
     const double solve_trace =
-        gpr::linalg::trace_cholesky_solve_scalapack_distributed(
-            L, b_buf.data(), desc_b, 3, 3);
+        gpr::linalg::trace_cholesky_solve_scalapack_distributed(L, b_buf.data(),
+                                                                desc_b, 3, 3);
 
     gpr::linalg::cache_cholesky_inverse(L);
     const double cached_inverse_trace =
@@ -468,25 +468,19 @@ TEST(ScalapackBackendTest, CachedInverseObservationTileTraceMatchesDense)
 {
     auto& st = gpr::linalg::DistributedState::instance();
     st.initialize();
-    if (st.nprocs() != 1)
-        GTEST_SKIP() << "np=1 local-buffer contraction";
+    if (st.nprocs() != 1) GTEST_SKIP() << "np=1 local-buffer contraction";
 
     gpr::EigenMatrix C(6, 6);
-    C << 7.0, 0.4, 0.3, 0.2, 0.1, 0.05,
-        0.4, 6.5, 0.6, 0.25, 0.15, 0.1,
-        0.3, 0.6, 7.2, 0.35, 0.2, 0.12,
-        0.2, 0.25, 0.35, 6.8, 0.45, 0.18,
-        0.1, 0.15, 0.2, 0.45, 7.4, 0.3,
-        0.05, 0.1, 0.12, 0.18, 0.3, 6.9;
+    C << 7.0, 0.4, 0.3, 0.2, 0.1, 0.05, 0.4, 6.5, 0.6, 0.25, 0.15, 0.1, 0.3,
+        0.6, 7.2, 0.35, 0.2, 0.12, 0.2, 0.25, 0.35, 6.8, 0.45, 0.18, 0.1, 0.15,
+        0.2, 0.45, 7.4, 0.3, 0.05, 0.1, 0.12, 0.18, 0.3, 6.9;
 
     gpr::EigenMatrix L;
     ASSERT_TRUE(gpr::linalg::cholesky(C, L));
     gpr::linalg::cache_cholesky_inverse(L);
 
     gpr::EigenMatrix block(3, 3);
-    block << 0.2, -0.1, 0.4,
-        1.3, 0.5, -0.7,
-        -0.2, 0.9, 0.8;
+    block << 0.2, -0.1, 0.4, 1.3, 0.5, -0.7, -0.2, 0.9, 0.8;
 
     const gpr::EigenMatrix Cinv = C.inverse();
     const int tile_size = 2;
@@ -601,7 +595,8 @@ TEST(ScalapackBackendTest, DistributedThinSvdMatchesSerial)
     // Singular values match (descending order, both libraries).
     for (int i = 0; i < k; ++i)
         EXPECT_NEAR(S(i), ref.singularValues()(i), 1e-10);
-    // Reconstruction U S V^T == A (sign-robust: tests the product, not factors).
+    // Reconstruction U S V^T == A (sign-robust: tests the product, not
+    // factors).
     const gpr::EigenMatrix rec = U * S.asDiagonal() * V.transpose();
     EXPECT_LT((rec - A).norm() / A.norm(), 1e-10);
     // Left factor orthonormal (cond(Psi)=1, the HS-SVD invariant).
@@ -610,17 +605,16 @@ TEST(ScalapackBackendTest, DistributedThinSvdMatchesSerial)
 }
 
 // Mode-distributed thin SVD (#89 strong-scaling entry): each rank passes ONLY
-// the contiguous column block it owns (col_block_range) -- the full m x n design
-// is never formed on one rank -- and the Cpdgemr2d redistribution + pdgesvd must
-// reproduce the serial Eigen SVD identically. At np=1 one rank owns all columns
-// (degenerate-but-valid); at np=4 the four ranks own disjoint contiguous mode
-// blocks.
+// the contiguous column block it owns (col_block_range) -- the full m x n
+// design is never formed on one rank -- and the Cpdgemr2d redistribution +
+// pdgesvd must reproduce the serial Eigen SVD identically. At np=1 one rank
+// owns all columns (degenerate-but-valid); at np=4 the four ranks own disjoint
+// contiguous mode blocks.
 TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
 {
     const int m = 12, n = 30;  // short-fat design (nobs x N modes)
     auto column = [](int i, int j) {
-        return std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) +
-               0.01 * (i - j);
+        return std::sin(0.3 * i + 1) * std::cos(0.2 * j + 0.5) + 0.01 * (i - j);
     };
 
     auto& st = gpr::linalg::DistributedState::instance();
@@ -642,7 +636,8 @@ TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
     // Reference: full design assembled serially, Eigen SVD.
     gpr::EigenMatrix A(m, n);
     for (int i = 0; i < m; ++i)
-        for (int j = 0; j < n; ++j) A(i, j) = column(i, j);
+        for (int j = 0; j < n; ++j)
+            A(i, j) = column(i, j);
     Eigen::BDCSVD<gpr::EigenMatrix> ref(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
     const int k = std::min(m, n);
@@ -656,9 +651,9 @@ TEST(ScalapackBackendTest, DistributedThinSvdColblockMatchesSerial)
 }
 
 // TSQR thin SVD (#90): each rank passes only its contiguous mode-column block;
-// the local-QR + R-reduction + small-SVD pipeline (pure MPI + Eigen, no ScaLAPACK)
-// must reproduce the serial Eigen SVD. At np=4 the four ranks hold disjoint
-// mode-row blocks of A^T; at np=1 one rank holds all of it.
+// the local-QR + R-reduction + small-SVD pipeline (pure MPI + Eigen, no
+// ScaLAPACK) must reproduce the serial Eigen SVD. At np=4 the four ranks hold
+// disjoint mode-row blocks of A^T; at np=1 one rank holds all of it.
 TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
 {
     const int m = 12, n = 30;  // nobs x N modes (A^T is N x nobs, tall-skinny)
@@ -671,16 +666,17 @@ TEST(ScalapackBackendTest, DistributedThinSvdTsqrMatchesSerial)
     st.col_block_range(n, start, count);
     gpr::EigenMatrix A_local(m, count);
     for (int i = 0; i < m; ++i)
-        for (int j = 0; j < count; ++j) A_local(i, j) = column(i, start + j);
+        for (int j = 0; j < count; ++j)
+            A_local(i, j) = column(i, start + j);
 
     gpr::EigenMatrix U, V;
     Eigen::VectorXd S;
-    ASSERT_TRUE(
-        gpr::linalg::distributed_thin_svd_tsqr(A_local, m, n, U, S, V));
+    ASSERT_TRUE(gpr::linalg::distributed_thin_svd_tsqr(A_local, m, n, U, S, V));
 
     gpr::EigenMatrix A(m, n);
     for (int i = 0; i < m; ++i)
-        for (int j = 0; j < n; ++j) A(i, j) = column(i, j);
+        for (int j = 0; j < n; ++j)
+            A(i, j) = column(i, j);
     Eigen::BDCSVD<gpr::EigenMatrix> ref(
         A, Eigen::ComputeThinU | Eigen::ComputeThinV);
     const int k = std::min(m, n);
@@ -715,7 +711,8 @@ TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
             for (int c = 0; c < C; ++c)
                 jac[i](k, c) = std::cos(0.5 * i + 1.3 * k - 0.7 * c) + 0.05 * k;
     Eigen::VectorXd eps(d);
-    for (int j = 0; j < d; ++j) eps(j) = 0.8 + 0.1 * j;
+    for (int j = 0; j < d; ++j)
+        eps(j) = 0.8 + 0.1 * j;
 
     gpr::StableBasisND serial, dist;
     serial.factorizeGPCartesian(X, eps, /*alpha=*/1.0, /*overall_scale=*/1.0,
@@ -730,14 +727,16 @@ TEST(ScalapackBackendTest, FactorizeGPCartesianDistributedMatchesSerial)
     // Targets in [E ; G] order (component_major G); arbitrary smooth values.
     const int nobs = M + M * C;
     Eigen::VectorXd y(nobs);
-    for (int i = 0; i < nobs; ++i) y(i) = std::sin(0.3 * i) + 0.2 * i;
+    for (int i = 0; i < nobs; ++i)
+        y(i) = std::sin(0.3 * i) + 0.2 * i;
     const double sigma2 = 1e-6;
     const Eigen::VectorXd p_s = serial.posteriorMeanReducedCoeffs(y, sigma2);
     const Eigen::VectorXd p_d = dist.posteriorMeanReducedCoeffs(y, sigma2);
 
     gpr::EigenMatrix Xstar(4, d);
     for (int i = 0; i < 4; ++i)
-        for (int j = 0; j < d; ++j) Xstar(i, j) = 0.45 + 0.1 * i - 0.03 * j;
+        for (int j = 0; j < d; ++j)
+            Xstar(i, j) = 0.45 + 0.1 * i - 0.03 * j;
     const Eigen::VectorXd mu_s = serial.predictEnergy(Xstar, p_s);
     const Eigen::VectorXd mu_d = dist.predictEnergy(Xstar, p_d);
     EXPECT_LT((mu_s - mu_d).norm(), 1e-9);
@@ -758,9 +757,8 @@ TEST(ScalapackBackendTest,
     gpr::EigenMatrix Z(n, r);
     for (Eigen::Index i = 0; i < n; ++i) {
         for (Eigen::Index j = 0; j < r; ++j) {
-            Z(i, j) =
-                std::sin(0.17 * static_cast<double>((i + 1) * (j + 2))) +
-                0.3 * std::cos(0.11 * static_cast<double>(i + 3 * j + 1));
+            Z(i, j) = std::sin(0.17 * static_cast<double>((i + 1) * (j + 2))) +
+                      0.3 * std::cos(0.11 * static_cast<double>(i + 3 * j + 1));
         }
     }
     const Eigen::HouseholderQR<gpr::EigenMatrix> qr(Z);
@@ -783,8 +781,7 @@ TEST(ScalapackBackendTest,
     gpr::EigenMatrix rhs(n, 5);
     for (Eigen::Index i = 0; i < rhs.rows(); ++i) {
         for (Eigen::Index j = 0; j < rhs.cols(); ++j) {
-            rhs(i, j) =
-                std::cos(0.13 * static_cast<double>((i + 2) * (j + 1)));
+            rhs(i, j) = std::cos(0.13 * static_cast<double>((i + 2) * (j + 1)));
         }
     }
 

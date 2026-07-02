@@ -54,39 +54,49 @@ def test_profile_metrics_accept_current_d016_parity_tail() -> None:
 
 def test_profile_metrics_reject_overrun_tail() -> None:
     profile = _load_profile()
-    overrun_tail = ACCEPTED_TAIL.replace(
-        "total number of image evaluations: 23",
-        "total number of image evaluations: 26",
-    ).replace(
-        "Accurate potential: 2.7167s across 26 calls",
-        "Accurate potential: 2.7167s across 27 calls",
-    ).replace(
-        "Outer relaxation iteration: 12",
-        "Outer relaxation iteration: 13",
+    overrun_tail = (
+        ACCEPTED_TAIL.replace(
+            "total number of image evaluations: 23",
+            "total number of image evaluations: 26",
+        )
+        .replace(
+            "Accurate potential: 2.7167s across 26 calls",
+            "Accurate potential: 2.7167s across 27 calls",
+        )
+        .replace(
+            "Outer relaxation iteration: 12",
+            "Outer relaxation iteration: 13",
+        )
     )
 
     metrics = profile.parse_profile_metrics(overrun_tail)
 
-    assert profile.parity_violation(
-        metrics,
-        max_evals=23,
-        max_accurate_calls=26,
-        max_outer_iters=12,
-        max_internal_wall_s=None,
-    ) == "evals=26 exceeds max_evals=23"
+    assert (
+        profile.parity_violation(
+            metrics,
+            max_evals=23,
+            max_accurate_calls=26,
+            max_outer_iters=12,
+            max_internal_wall_s=None,
+        )
+        == "evals=26 exceeds max_evals=23"
+    )
 
 
 def test_profile_metrics_reject_internal_wall_regression() -> None:
     profile = _load_profile()
     metrics = profile.parse_profile_metrics(ACCEPTED_TAIL)
 
-    assert profile.parity_violation(
-        metrics,
-        max_evals=23,
-        max_accurate_calls=26,
-        max_outer_iters=12,
-        max_internal_wall_s=4.0,
-    ) == "internal_wall_s=4.93079 exceeds max_internal_wall_s=4.0"
+    assert (
+        profile.parity_violation(
+            metrics,
+            max_evals=23,
+            max_accurate_calls=26,
+            max_outer_iters=12,
+            max_internal_wall_s=4.0,
+        )
+        == "internal_wall_s=4.93079 exceeds max_internal_wall_s=4.0"
+    )
 
 
 def test_profile_parser_defaults_to_d016_parity_gate() -> None:

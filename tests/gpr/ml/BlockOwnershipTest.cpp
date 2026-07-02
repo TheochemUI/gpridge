@@ -18,9 +18,10 @@ namespace {
 TEST(BlockOwnership, ExactlyOneOwnerWhenReducing)
 {
     const std::vector<int> nprocs_values = {1, 2, 4, 6};
-    constexpr long kMaxBlocks = 48;  // > lcm of 1,2,4,6 so every residue appears
+    constexpr long kMaxBlocks =
+        48;  // > lcm of 1,2,4,6 so every residue appears
 
-    for (int np : nprocs_values) {
+    for (int np: nprocs_values) {
         for (long b = 0; b < kMaxBlocks; ++b) {
             int owners = 0;
             int owner_rank = -1;
@@ -47,11 +48,10 @@ TEST(BlockOwnership, AllRanksOwnWhenSerial)
     const std::vector<int> nprocs_values = {1, 2, 4, 6};
     constexpr long kMaxBlocks = 48;
 
-    for (int np : nprocs_values) {
+    for (int np: nprocs_values) {
         for (long b = 0; b < kMaxBlocks; ++b) {
             for (int r = 0; r < np; ++r) {
-                EXPECT_TRUE(
-                    gpr::ownsBlock(b, r, np, /*serial_per_rank=*/true))
+                EXPECT_TRUE(gpr::ownsBlock(b, r, np, /*serial_per_rank=*/true))
                     << "block=" << b << " rank=" << r << " np=" << np
                     << " must own in serial_per_rank mode";
             }
@@ -61,7 +61,7 @@ TEST(BlockOwnership, AllRanksOwnWhenSerial)
 
 TEST(BlockOwnership, DoReduceAdapterMatchesSerialNegation)
 {
-    for (int np : {1, 2, 4, 6}) {
+    for (int np: {1, 2, 4, 6}) {
         for (long b = 0; b < 24; ++b) {
             for (int r = 0; r < np; ++r) {
                 EXPECT_EQ(gpr::ownsBlockIfReduce(b, r, np, /*do_reduce=*/true),

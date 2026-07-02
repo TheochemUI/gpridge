@@ -33,9 +33,7 @@ import sympy as sp
 def _setup():
     """Return the symbolic gradient, a genuine unit tangent, and the identity."""
     th, ph = sp.symbols("theta phi", real=True)
-    tau = sp.Matrix(
-        [sp.sin(th) * sp.cos(ph), sp.sin(th) * sp.sin(ph), sp.cos(th)]
-    )
+    tau = sp.Matrix([sp.sin(th) * sp.cos(ph), sp.sin(th) * sp.sin(ph), sp.cos(th)])
     g = sp.Matrix(sp.symbols("g0 g1 g2", real=True))
     return g, tau, sp.eye(3)
 

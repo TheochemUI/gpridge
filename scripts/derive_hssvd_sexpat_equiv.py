@@ -47,8 +47,8 @@ print("=== (2) Cartesian-force blocks = Jacobian-contracted descriptor blocks ==
 # exercises the full chain rule with non-constant Jacobian q=1/r).
 x, xp = sp.symbols("x x_prime", real=True)
 e1, e2 = sp.symbols("eps1 eps2", positive=True)
-q1, q2 = 1 / (x + 2), 1 / (x + 5)         # q_k(x)
-q1p, q2p = 1 / (xp + 2), 1 / (xp + 5)      # q_k(x')
+q1, q2 = 1 / (x + 2), 1 / (x + 5)  # q_k(x)
+q1p, q2p = 1 / (xp + 2), 1 / (xp + 5)  # q_k(x')
 
 # Separable SE over the descriptors (= SexpatCF energy kernel, magn folded out).
 K = sp.exp(-(e1**2) * (q1 - q1p) ** 2 - e2**2 * (q2 - q2p) ** 2)
@@ -74,9 +74,7 @@ print(f"  energy-force  d/dx K == sum_k J_k dK/dq_k                 ->  {ok2a}")
 # force-force: d^2/dx dx' K = sum_{k,m} J_k J'_m d^2K/dq_k dq'_m
 Qs, Qps = [Q1, Q2], [Q1p, Q2p]
 hess = [[sp.diff(Ksym, Qs[a], Qps[b]) for b in range(2)] for a in range(2)]
-chain_d2 = sum(
-    J[a] * Jp[b] * hess[a][b] for a in range(2) for b in range(2)
-).subs(sub)
+chain_d2 = sum(J[a] * Jp[b] * hess[a][b] for a in range(2) for b in range(2)).subs(sub)
 ok2b = sp.simplify(d2K_dxdxp - chain_d2) == 0
 print(f"  force-force   d2/dx dx' K == sum_km J_k J'_m d2K/dq dq'   ->  {ok2b}")
 

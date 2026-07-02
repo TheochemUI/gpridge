@@ -70,16 +70,25 @@ def test_single_pair_rank1():
     # and rank = 1. Use sympy rank (works on symbolic matrices).
     # Numerical substitution at a generic test point.
     subs = {
-        flat_x[0]: 0.0, flat_x[1]: 0.0, flat_x[2]: 0.0,
-        flat_x[3]: 1.7, flat_x[4]: 0.3, flat_x[5]: -0.5,
-        flat_y[0]: 0.1, flat_y[1]: -0.1, flat_y[2]: 0.05,
-        flat_y[3]: 1.5, flat_y[4]: 0.4, flat_y[5]: -0.4,
+        flat_x[0]: 0.0,
+        flat_x[1]: 0.0,
+        flat_x[2]: 0.0,
+        flat_x[3]: 1.7,
+        flat_x[4]: 0.3,
+        flat_x[5]: -0.5,
+        flat_y[0]: 0.1,
+        flat_y[1]: -0.1,
+        flat_y[2]: 0.05,
+        flat_y[3]: 1.5,
+        flat_y[4]: 0.4,
+        flat_y[5]: -0.4,
     }
     # Symbolic rank check (true rank, no numerical FP noise).
     D12_num = D12.subs(subs)
     r_sym = D12_num.rank()
     # Numerical SVD with tolerance for confirmation.
     import numpy as np
+
     D12_np = np.array(D12_num.evalf().tolist(), dtype=float)
     sv = np.linalg.svd(D12_np, compute_uv=False)
     r_num = int(np.sum(sv > sv[0] * 1e-12))
@@ -102,8 +111,11 @@ def test_single_pair_rank1():
 
     diff = sp.simplify(D12 - D12_factored)
     if not diff.is_zero_matrix:
-        norm = sum(abs(diff[i, j].subs(subs).evalf())
-                   for i in range(diff.rows) for j in range(diff.cols))
+        norm = sum(
+            abs(diff[i, j].subs(subs).evalf())
+            for i in range(diff.rows)
+            for j in range(diff.cols)
+        )
         assert float(norm) < 1e-10, f"Factorization residual norm {norm}"
     print("  -> CONFIRMED: D12 = -2 (du/dx) (du/dy)^T identically")
 
@@ -116,8 +128,7 @@ def test_pairtype_sum_low_rank():
 
     pairs = [(0, 1), (0, 2), (1, 2)]  # 3 pairs in this pairtype
     dist_sq = sum(
-        (1 / sp.Abs(x[i] - x[j]) - 1 / sp.Abs(y[i] - y[j])) ** 2
-        for (i, j) in pairs
+        (1 / sp.Abs(x[i] - x[j]) - 1 / sp.Abs(y[i] - y[j])) ** 2 for (i, j) in pairs
     )
 
     D = len(x)
@@ -126,8 +137,14 @@ def test_pairtype_sum_low_rank():
     )
 
     subs = {
-        x[0]: 0.0, x[1]: 1.7, x[2]: 3.3, x[3]: 5.1,
-        y[0]: 0.1, y[1]: 1.6, y[2]: 3.4, y[3]: 5.0,
+        x[0]: 0.0,
+        x[1]: 1.7,
+        x[2]: 3.3,
+        x[3]: 5.1,
+        y[0]: 0.1,
+        y[1]: 1.6,
+        y[2]: 3.4,
+        y[3]: 5.0,
     }
     D12_num = D12.subs(subs).evalf()
     r = D12_num.rank()
@@ -156,13 +173,19 @@ def test_alpha_k_fold_identity():
 
     d2 = (u - v) ** 2
     D12 = sp.Matrix(
-        [[sp.diff(d2, flat_x[a], flat_y[b]) for b in range(len(flat_y))]
-         for a in range(len(flat_x))]
+        [
+            [sp.diff(d2, flat_x[a], flat_y[b]) for b in range(len(flat_y))]
+            for a in range(len(flat_x))
+        ]
     )
 
     # Q[b] = sum_a alpha[a] * D12[a, b]
-    Q = sp.Matrix([sum(alpha[a] * D12[a, b] for a in range(len(flat_x)))
-                   for b in range(len(flat_y))])
+    Q = sp.Matrix(
+        [
+            sum(alpha[a] * D12[a, b] for a in range(len(flat_x)))
+            for b in range(len(flat_y))
+        ]
+    )
 
     a_vec = sp.Matrix([sp.diff(u, flat_x[k]) for k in range(len(flat_x))])
     b_vec = sp.Matrix([sp.diff(v, flat_y[k]) for k in range(len(flat_y))])

@@ -105,7 +105,7 @@ TEST(RgpotWrapperTest, OwnedRgpotWrapperKeepsPotentialAlive)
     wrapped.force(N, R, atomicNrs, F, &U, nullptr, box);
 
     EXPECT_TRUE(std::isfinite(U));
-    for (double component : F) {
+    for (double component: F) {
         EXPECT_TRUE(std::isfinite(component));
     }
 }
