@@ -2303,10 +2303,13 @@ TEST(GPNEBTest, OieGpInnerToleranceMatchesOracleTolInCiOnlyClimbPhase)
     EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
                          cfg, 5.0, /*ci_active=*/true),
                      cfg.conv_tol);
+    // Without climbing_image_converged_only the adaptive surrogate formula
+    // applies even when a climbing image is active (same path as non-CI):
+    // ratio=clamp(5/0.05,1,10)=10 -> divisor=2 -> max(floor, 5/2)=2.5.
     cfg.climbing_image_converged_only = false;
-    EXPECT_DOUBLE_EQ(gpr::neb::detail::oieGpInnerTolerance(
-                         cfg, 5.0, /*ci_active=*/true),
-                     cfg.conv_tol / cfg.gp_tol_divisor);
+    EXPECT_NEAR(gpr::neb::detail::oieGpInnerTolerance(
+                    cfg, 5.0, /*ci_active=*/true),
+                2.5, 1e-12);
 }
 
 TEST(GPNEBTest, OieGpRelaxationForceUsesClimbingForceWhenConfigured)
