@@ -100,6 +100,13 @@ struct GPRSetup {
     // Condition-number cap for the principled nugget. 0 (or <=1) means use
     // detail::principledKappaMaxDefault(). Was env GPR_KAPPA_MAX.
     double kappa_max;
+    // MAP hyperparameter prior weight mode (annealed default; full = weight 1).
+    // Applied to ScgOptimizationSettings when setParameters(GPRSetup) runs.
+    MapPriorWeightMode map_prior_weight_mode;
+    // When true, MAP optimizers use PriorSqrtt/PriorT|Gaussian params from
+    // setPriorParameters* instead of the hard-coded weakly-informative defaults.
+    // Default false so existing fits stay bit-identical.
+    bool map_use_configured_priors;
 
     GPRSetup()
     {
@@ -116,6 +123,8 @@ struct GPRSetup {
         ls_prior = false;
         principled_nugget = false;
         kappa_max = 0.;
+        map_prior_weight_mode = MapPriorWeightMode::Annealed;
+        map_use_configured_priors = false;
     }
 };
 
@@ -123,14 +132,19 @@ struct GPRSetup {
  * @brief Selects how SCG computes the directional curvature term.
  *
  * EXACT uses the closed-form analytic curvature derived from the squared
- * exponential covariance + Cholesky factor. FINITE_DIFFERENCE keeps the
- * historical sigma-perturbation probe.
+ * exponential covariance + Cholesky factor. FINITE_DIFFERENCE uses a
+ * sigma-perturbation probe.
  */
 enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
 
+/// Weighting of weakly-informative MAP prior terms vs the barrier anneal.
+/// Annealed (default): prior weight = min(barrier_strength, 0.5).
+/// Full: prior weight identically 1.0; barrier terms still use annealed strength.
+enum class MapPriorWeightMode : uint8_t { Annealed = 0, Full = 1 };
+
 /// Selector for the uncertainty-quantification path consumed by
-/// AcquisitionStrategy / AtomicDimer / GPNEB. MAP is the historical
-/// default (point-estimate variance from calculateVariance); LAPLACE
+/// AcquisitionStrategy / AtomicDimer / GPNEB. MAP is the default
+/// point-estimate variance from calculateVariance; LAPLACE
 /// routes through a Rue et al. 2009 CCD mixture over the hyperparameter
 /// posterior; LAPLACE_SLICE replaces the CCD quadrature with Neal 2003
 /// doubling slice sampling on the same NLML target (asymptotically
@@ -183,6 +197,20 @@ struct ScgOptimizationSettings {
     bool use_tail_lower_barrier;
     double tail_lower_barrier;
     ScgCurvatureMode curvature_mode;
+    /// Annealed (default) or full prior weight; see MapPriorWeightMode.
+    MapPriorWeightMode map_prior_weight_mode;
+    /// When true, MAP objective uses configured PriorSqrtt params on magnSigma2
+    /// instead of the half-Cauchy default (from setPriorParametersSqrtt).
+    bool map_use_configured_magn_prior;
+    double map_magn_prior_mu;
+    double map_magn_prior_s2;
+    double map_magn_prior_nu;
+    /// When true, MAP objective uses configured PriorT (nu>0) or PriorGaussian
+    /// on lengthscales instead of the Student-t default (setPriorParametersGaussian).
+    bool map_use_configured_lengthscale_prior;
+    double map_lengthscale_prior_mu;
+    double map_lengthscale_prior_s2;
+    double map_lengthscale_prior_nu;
 
     ScgOptimizationSettings()
     {
@@ -197,6 +225,15 @@ struct ScgOptimizationSettings {
         use_tail_lower_barrier = false;
         tail_lower_barrier = -std::numeric_limits<double>::infinity();
         curvature_mode = ScgCurvatureMode::EXACT;
+        map_prior_weight_mode = MapPriorWeightMode::Annealed;
+        map_use_configured_magn_prior = false;
+        map_magn_prior_mu = 0.;
+        map_magn_prior_s2 = 0.;
+        map_magn_prior_nu = 0.;
+        map_use_configured_lengthscale_prior = false;
+        map_lengthscale_prior_mu = 0.;
+        map_lengthscale_prior_s2 = 0.;
+        map_lengthscale_prior_nu = 0.;
     }
 };
 
