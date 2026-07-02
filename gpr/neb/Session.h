@@ -31,6 +31,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <exception>
 #include <functional>
@@ -324,6 +325,15 @@ struct ActiveLearningSession {
     /// True once ~initialise()~ has populated ~gp~ + ~atoms_config~
     /// from ~gp_setup~. Idempotent across calls.
     bool initialised = false;
+
+    /// Set a live RMS floor for the Gaussian likelihood noise. The
+    /// session squares valid positive values into sigma^2 during
+    /// ~refitGP~; null, non-finite, and non-positive values disable
+    /// the floor.
+    void setLikelihoodNoiseFloorRms(const double* noise_rms) noexcept
+    {
+        likelihood_noise_floor_rms_ = noise_rms;
+    }
 
     /// Idempotent: build ~gp~ + ~atoms_config~ from ~gp_setup~. After
     /// this the GP is ready for ~setHyperparameters~ + ~optimize~ but
@@ -705,6 +715,8 @@ struct ActiveLearningSession {
         gp.setHyperparameters(training_obs, atoms_config, reinit_seeds,
                               reinit_seeds, reinit_seeds);
         gp.optimize(training_obs);
+        gp.applyLikelihoodNoiseVarianceFloor(likelihoodNoiseFloorSigma2(),
+                                             training_obs);
         markActiveModel(-1);
     }
 
@@ -731,6 +743,20 @@ struct ActiveLearningSession {
     }
 
 private:
+    const double* likelihood_noise_floor_rms_ = nullptr;
+
+    [[nodiscard]] double likelihoodNoiseFloorSigma2() const noexcept
+    {
+        if (likelihood_noise_floor_rms_ == nullptr) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        const double rms = *likelihood_noise_floor_rms_;
+        if (!std::isfinite(rms) || !(rms > 0.0)) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        return rms * rms;
+    }
+
     int active_model_owner_ = -1;
 
     [[nodiscard]] bool activeModelIs(int owner) const noexcept
