@@ -289,6 +289,16 @@ bool mmfForceCertifiedForConvergence(double dimer_force, double band_force,
     return std::isfinite(achieved_force) && achieved_force < force_tolerance;
 }
 
+bool mmfBurstConvergedAfterAcceptance(bool force_certified,
+                                      bool helped_angle_certified,
+                                      double final_mode_curvature)
+{
+    if (helped_angle_certified) return true;
+    const bool negative_mode_curvature =
+        std::isfinite(final_mode_curvature) && final_mode_curvature < 0.0;
+    return force_certified && negative_mode_curvature;
+}
+
 bool shouldTriggerMmf(const OCINEBConfig& cfg, double convForce,
                       bool ci_active, long climbingImage, long numImages,
                       bool ci_posterior_confident, double current_threshold,
@@ -1364,13 +1374,8 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
         result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    const bool negative_mode_curvature =
-        std::isfinite(result.final_mode_curvature) &&
-        result.final_mode_curvature < 0.0;
-    if (helped_angle_certified ||
-        (force_certified && negative_mode_curvature)) {
-        result.convergedAfterMMF = true;
-    }
+    result.convergedAfterMMF = detail::mmfBurstConvergedAfterAcceptance(
+        force_certified, helped_angle_certified, result.final_mode_curvature);
     result.shouldResetOptimizer =
         !path.image(ci_image_idx).positions.isApprox(savedPositions);
 
