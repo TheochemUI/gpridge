@@ -204,8 +204,9 @@ TEST(OuterIterCompositionTraceGolden, MullerBrownStandard)
 
     gpr::neb::GPNEBConfig config;
     config.mode = gpr::neb::NEBMode::Standard;
+    // Fixed outer budget for a stable golden length (see OIE fixture note).
     config.max_outer_iter = 8;
-    config.conv_tol = 1.0;
+    config.conv_tol = -1.0;
     config.spring_constant = 0.5;
     config.inner_step_size = 0.001;
     config.climbing_image = false;
@@ -214,7 +215,8 @@ TEST(OuterIterCompositionTraceGolden, MullerBrownStandard)
     config.record_composition_trace = true;
 
     auto result = gpr::neb::gpNEB(mbOracle(), min1, min2, 5, config);
-    ASSERT_GT(result.outer_iterations, 0);
+    ASSERT_EQ(result.outer_iterations, 8);
+    ASSERT_EQ(result.composition_trace.size(), 8u);
     assertMatchesGolden("muller_brown_standard.trace",
                         result.composition_trace);
 }
@@ -230,8 +232,11 @@ TEST(OuterIterCompositionTraceGolden, MullerBrownOie)
 
     gpr::neb::GPNEBConfig config;
     config.mode = gpr::neb::NEBMode::OIE;
+    // Fixed outer budget: negative conv_tol never accepts, so the trace
+    // length is deterministic (max_outer_iter records) even when the
+    // initial band force is already small on Muller-Brown.
     config.max_outer_iter = 6;
-    config.conv_tol = 1.0;
+    config.conv_tol = -1.0;
     config.spring_constant = 0.5;
     config.inner_step_size = 0.001;
     config.evals_per_iter = 1;
@@ -242,7 +247,8 @@ TEST(OuterIterCompositionTraceGolden, MullerBrownOie)
     config.record_composition_trace = true;
 
     auto result = gpr::neb::gpNEB(mbOracle(), min1, min2, 5, config);
-    ASSERT_GT(result.outer_iterations, 0);
+    ASSERT_EQ(result.outer_iterations, 6);
+    ASSERT_EQ(result.composition_trace.size(), 6u);
     assertMatchesGolden("muller_brown_oie.trace", result.composition_trace);
 }
 
