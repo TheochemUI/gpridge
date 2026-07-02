@@ -1,9 +1,9 @@
-# FireWorks LaunchPad — Baker GP-OCI-OIE on rg.terra (localhost Mongo).
-# Docs: https://materialsproject.github.io/fireworks/
+# FireWorks LaunchPad — shared Terra Mongo (amsel-fw-mongo / amsel_fw).
+# Append-only; never invent a second LaunchPad. Docs: materialsproject.github.io/fireworks
 host: 127.0.0.1
 port: 27017
-name: gpr_optim_baker_fw
+name: amsel_fw
 username: null
 password: null
-logdir: /home/rgoswami/fw_data/logs
+logdir: /home/rgoswami/Git/tmp/fw-mongo/logs
 strm_lvl: INFO
