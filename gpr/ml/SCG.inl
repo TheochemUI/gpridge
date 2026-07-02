@@ -117,8 +117,7 @@ void SCG::optimize(const gpr::EigenMatrix& x, const Eigen::VectorXd& x_ind,
     map_cfg.barrier_strength = barrier_strength;
     map_cfg.use_magn_ceiling = use_magn_ceiling;
     map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
-    map_cfg.use_tail_lower_barrier = settings.use_tail_lower_barrier;
-    map_cfg.tail_lower_barrier = settings.tail_lower_barrier;
+    mapConfigFromSettings(settings, map_cfg);
     if (settings.common.report_level >= 1)
         log_man << "Effective barrier strength " << barrier_strength << "\n";
     if (settings.common.report_level >= 1 && use_magn_ceiling)

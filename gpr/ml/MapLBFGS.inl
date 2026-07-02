@@ -177,8 +177,7 @@ void MapLBFGS::optimize(const gpr::EigenMatrix& x,
     map_cfg.barrier_strength = barrier_strength;
     map_cfg.use_magn_ceiling = use_magn_ceiling;
     map_cfg.max_log_magnSigma2 = max_log_magnSigma2;
-    map_cfg.use_tail_lower_barrier = settings.use_tail_lower_barrier;
-    map_cfg.tail_lower_barrier = settings.tail_lower_barrier;
+    mapConfigFromSettings(settings, map_cfg);
 
     auto apply_map_penalty = [&](const Eigen::VectorXd& w_current,
                                  double& energy,
