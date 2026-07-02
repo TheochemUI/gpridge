@@ -74,6 +74,7 @@ def gamma(n):
 def phi(n, t):
     return gamma(n) * sp.exp(-delta2 * t**2) * sp.hermite(n, alpha * beta * t)
 
+
 rho = alpha / sp.sqrt(sp.pi) * sp.exp(-(alpha**2) * z**2)
 K = sp.exp(-(eps**2) * (x - z) ** 2)
 
@@ -135,6 +136,7 @@ for a in [(0, 0), (1, 0), (1, 1), (2, 1)]:
 
 def Phi2(a, t1, t2):
     return phi(a[0], t1) * phi(a[1], t2)
+
 
 # Multi-D gradient eigenfunction: by the product rule
 #   d/dx_j Phi_alpha(x) = phi_{alpha_j}'(x_j) * prod_{k!=j} phi_{alpha_k}(x_k).

@@ -2607,8 +2607,8 @@ public:
     using OptionNames = BasicOptionNames<Char>;
 
     struct OptionToken {
-        unsigned argIdx;  // index of the argument containing the token in
-                          // command line
+        unsigned argIdx;      // index of the argument containing the token in
+                              // command line
         unsigned idx;         // index of the option
         StringType usedName;  // specific option name used
         std::optional<StringViewType>
@@ -2619,8 +2619,8 @@ public:
     };
 
     struct ArgumentToken {
-        unsigned argIdx;  // index of the argument containing the token in
-                          // command line
+        unsigned argIdx;       // index of the argument containing the token in
+                               // command line
         StringViewType value;  // text of the argument
 
         auto operator==(const ArgumentToken &rhs) const -> bool = default;
