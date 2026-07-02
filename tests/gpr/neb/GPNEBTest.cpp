@@ -15,6 +15,7 @@
 #include "../../../gpr/neb/GPNEB.h"
 #include "../../../gpr/neb/OCINEBController.h"
 #include "../../../gpr/auxiliary/InternalCoordinates.h"
+#include "../../../gpr/ml/GaussianProcessRegression.h"
 #include "../../../gpr/ParameterDefaults.h"
 #include "../../../gpr/ml/TrustRadius.h"
 #include "../../../gpr/potentials/AnalyticalPotentials.h"
@@ -2531,6 +2532,55 @@ TEST(GPNEBTest, CiPosteriorForceCertificateUsesCurrentForce)
         /*ci_active=*/true, /*current_ci_force=*/0.04,
         /*ci_variance=*/0.001, /*conv_tol=*/0.05,
         /*variance_threshold=*/0.003));
+}
+
+TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
+{
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     0.05);
+    EXPECT_FALSE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(
+        config));
+
+    double oracle_noise_rms = 0.12;
+    config.oracle_noise_rms = &oracle_noise_rms;
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     0.12);
+    EXPECT_TRUE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(
+        config));
+
+    oracle_noise_rms = 0.02;
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     0.05);
+    EXPECT_FALSE(gpr::neb::detail::modelNoiseRaisesConvergenceTolerance(
+        config));
+
+    oracle_noise_rms = std::numeric_limits<double>::infinity();
+    EXPECT_DOUBLE_EQ(gpr::neb::detail::effectiveModelNoiseTolerance(config),
+                     0.05);
+}
+
+TEST(GPNEBTest, OracleNoiseFloorsLikelihoodSigma2)
+{
+    gpr::GaussianProcessRegression gp;
+    gp.initialize(makeTwoAtomGPParams(), makeTwoAtomGPConfig());
+    gp.getLikGaussian().setSigma2(1.0e-8);
+
+    gpr::neb::GPNEBConfig config;
+    double oracle_noise_rms = 0.02;
+    config.oracle_noise_rms = &oracle_noise_rms;
+
+    EXPECT_TRUE(gpr::neb::detail::applyOracleNoiseFloorToGP(config, gp));
+    EXPECT_DOUBLE_EQ(gp.getLikGaussian().getSigma2(), 4.0e-4);
+
+    gp.getLikGaussian().setSigma2(1.0e-3);
+    EXPECT_FALSE(gpr::neb::detail::applyOracleNoiseFloorToGP(config, gp));
+    EXPECT_DOUBLE_EQ(gp.getLikGaussian().getSigma2(), 1.0e-3);
+
+    oracle_noise_rms = 0.0;
+    EXPECT_FALSE(gpr::neb::detail::applyOracleNoiseFloorToGP(config, gp));
 }
 
 TEST(GPNEBTest, TerminalSweepKeepsWholeBandGateWithoutCiCertificate)
