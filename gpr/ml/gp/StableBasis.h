@@ -534,6 +534,10 @@ private:
     void designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
                               const Eigen::MatrixXd& residuals,
                               Eigen::MatrixXd& A_E) const;
+    // RKHS-range predictive variance from an already-built energy design A_E
+    // (shared by posteriorVarianceEnergy / posteriorVarianceEnergyAffine).
+    Eigen::VectorXd rangeVarianceFromDesign(const Eigen::MatrixXd& A_E,
+                                            double sigma2) const;
     // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
     // randomized range finder (HMT). sketch is the initial range dimension;
     // n_power subspace iterations sharpen the spectrum capture.

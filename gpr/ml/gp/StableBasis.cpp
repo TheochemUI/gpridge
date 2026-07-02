@@ -2639,39 +2639,49 @@ Eigen::MatrixXd StableBasisND::posteriorMeanGradient(
     return G;
 }
 
-Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
-    const Eigen::MatrixXd& Xstar, double sigma2) const
+Eigen::VectorXd StableBasisND::rangeVarianceFromDesign(
+    const Eigen::MatrixXd& A_E, double sigma2) const
 {
-    // var(x*) = k(x*,x*) - k*(x*)^T (K+sigma2 I)^{-1} k*(x*), with
-    //   k(x*,x*) = A_E(x*) A_E(x*)^T (row-wise self inner product),
-    //   k*(x*)   = A_E(x*) A_train^T  (one row per test point),
-    //   (K+sigma2 I)^{-1} applied column-wise via the eigen-form.
-    Eigen::MatrixXd A_E;
-    std::vector<Eigen::MatrixXd> A_g;
-    designAt(Xstar, A_E, A_g);
-    const Eigen::Index m = Xstar.rows();
+    // var(x*) = k(x*,x*) - range projection of k*(x*) onto the training
+    // eigenbasis, with
+    //   k(x*,x*) = A_E.row(i).squaredNorm()  (prior self-covariance of the
+    //               same design used for Kstar = A_E A_train^T; for the affine
+    //               / no-output-norm map this is NON-stationary and grows at
+    //               extrapolation, so a constant overall_scale_ would understate
+    //               it),
+    //   k*(x*)   = A_E A_train^T  (one row per test point).
+    // RKHS-range predictive variance: subtract only
+    //   sum_r p_r^2 / (S_r^2 + sigma2), NOT the full k*^T (K+sigma2 I)^{-1} k*.
+    // The full inverse adds (1/sigma2)||k* - Psi Psi^T k*||^2 -- the squared
+    // norm of k*'s component orthogonal to the training range, divided by the
+    // numerical nugget sigma2 (~1e-6). At an extrapolation geometry that
+    // orthogonal component is nonzero and the term EXPLODES, driving the
+    // posterior variance negative (clamped to 0) exactly where the GP is
+    // extrapolating -- false confidence the acquisition can never correct.
+    // The data lives in range(Psi) and carries zero information about the
+    // orthogonal directions, so those stay at prior variance: the range
+    // projection is the calibrated reduction.
+    const Eigen::Index m = A_E.rows();
     const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();  // m x nobs
     const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
     Eigen::VectorXd var(m);
     for (Eigen::Index i = 0; i < m; ++i) {
         const Eigen::VectorXd ks = Kstar.row(i).transpose();  // nobs
         const Eigen::VectorXd p = Psi_.transpose() * ks;      // rank
-        // RKHS-range predictive variance: subtract only the range projection
-        // sum_r p_r^2 / (S_r^2 + sigma2), NOT the full k*^T (K+sigma2 I)^{-1} k*.
-        // The full inverse adds (1/sigma2)||k* - Psi Psi^T k*||^2 -- the squared
-        // norm of k*'s component orthogonal to the training range, divided by
-        // the numerical nugget sigma2 (~1e-6). At an extrapolation geometry that
-        // orthogonal component is nonzero and the term EXPLODES, driving the
-        // posterior variance negative (clamped to 0) exactly where the GP is
-        // extrapolating -- false confidence the acquisition can never correct.
-        // The data lives in range(Psi) and carries zero information about the
-        // orthogonal directions, so those stay at prior variance: the range
-        // projection is the calibrated reduction.
         const double projected = (p.array().square() * d).sum();
         const double kself = A_E.row(i).squaredNorm();
         var(i) = kself - projected;
     }
     return var;
+}
+
+Eigen::VectorXd StableBasisND::posteriorVarianceEnergy(
+    const Eigen::MatrixXd& Xstar, double sigma2) const
+{
+    Eigen::MatrixXd A_E;
+    std::vector<Eigen::MatrixXd> A_g;
+    designAt(Xstar, A_E, A_g);
+    return rangeVarianceFromDesign(A_E, sigma2);
 }
 
 Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
@@ -2680,28 +2690,7 @@ Eigen::VectorXd StableBasisND::posteriorVarianceEnergyAffine(
 {
     Eigen::MatrixXd A_E;
     designAtAffineEnergy(Ustar, residuals, A_E);
-    const Eigen::Index m = Ustar.rows();
-    const Eigen::MatrixXd Kstar = A_E * A_train_.transpose();
-    const Eigen::ArrayXd d = (Sr_.array().square() + sigma2).inverse();
-    Eigen::VectorXd var(m);
-    for (Eigen::Index i = 0; i < m; ++i) {
-        const Eigen::VectorXd ks = Kstar.row(i).transpose();
-        const Eigen::VectorXd p = Psi_.transpose() * ks;
-        // RKHS-range predictive variance (see posteriorVarianceEnergy): subtract
-        // only the range projection, not the full k*^T (K+sigma2 I)^{-1} k*. The
-        // full inverse's (1/sigma2)||k*_perp||^2 term explodes at extrapolation
-        // (sigma2 ~ 1e-6) and collapses the posterior variance to 0 -- false
-        // confidence. Prior self-covariance k(x*,x*) is the self inner-product of
-        // the SAME affine feature map used for Kstar = A_E A_train^T (the affine /
-        // no-output-norm design has a NON-stationary k(x,x): the self-norm grows
-        // at extrapolation, so a constant overall_scale_ would understate it);
-        // subtracting the range projection from that honest self-norm keeps the
-        // variance calibrated and rising away from the data.
-        const double projected = (p.array().square() * d).sum();
-        const double kself = A_E.row(i).squaredNorm();
-        var(i) = kself - projected;
-    }
-    return var;
+    return rangeVarianceFromDesign(A_E, sigma2);
 }
 
 double StableBasisND::conditionNumber() const
