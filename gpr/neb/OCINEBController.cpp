@@ -1284,10 +1284,11 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
                 // Recovery must not set min_mode_angle_certified from
                 // curvature + force alone (no rotation omega): that
                 // pseudo-angle let Baker 17 accept a high false ridge while
-                // Helped angle-primary exit fired. Force certification below
-                // is the recovery acceptance path; true omega cert remains
-                // Helped-only (isMinModeAngleCertified).
+                // Helped angle-primary exit fired. Force + negative curvature
+                // (final_mode_curvature) is the recovery acceptance path;
+                // true omega cert remains Helped-only (isMinModeAngleCertified).
                 result.min_mode_angle_certified = false;
+                result.final_mode_curvature = best.curvature;
                 if (isRank0()) {
                     std::cout
                         << "[ocineb] burst @ outer hook: "
@@ -1351,14 +1352,23 @@ MMFRunResult OCINEBController::run(NEBPath& path, int ci_image_idx,
     }
 
     // ---- Final convergence + reset-optimizer decision ----
-    // Helped uses a certified min-mode angle or a force gate. Recovery phases
-    // only provide force evidence; the GPNEB saddle-energy certificate remains
-    // the non-maximum gate.
+    // Second-order evidence is required: a low force holds at ANY stationary
+    // point (shoulders, minima), so force alone must not accept the burst.
+    // Accept only when (a) min-mode angle is certified (implies negative
+    // curvature + rotation alignment), or (b) force is below tolerance AND
+    // the burst's min-mode curvature at the accepted point is negative.
+    // Recovery phases already filter to curvature < 0 and publish that value
+    // on final_mode_curvature; the GPNEB saddle-energy certificate remains
+    // the non-maximum gate on the energy axis.
     const bool force_certified = detail::mmfForceCertifiedForConvergence(
         result.newForce, threshold_post_force, cfg_.force_tolerance);
     const bool helped_angle_certified =
         result.status == MMFStatus::Helped && result.min_mode_angle_certified;
-    if (helped_angle_certified || force_certified) {
+    const bool negative_mode_curvature =
+        std::isfinite(result.final_mode_curvature) &&
+        result.final_mode_curvature < 0.0;
+    if (helped_angle_certified ||
+        (force_certified && negative_mode_curvature)) {
         result.convergedAfterMMF = true;
     }
     result.shouldResetOptimizer =
