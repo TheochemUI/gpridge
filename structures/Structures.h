@@ -81,6 +81,11 @@ struct IterationsLimits {
     }
 };
 
+/// Weighting of weakly-informative MAP prior terms vs the barrier anneal.
+/// Annealed (default): prior weight = min(barrier_strength, 0.5).
+/// Full: prior weight identically 1.0; barrier terms still use annealed strength.
+enum class MapPriorWeightMode : uint8_t { Annealed = 0, Full = 1 };
+
 /**
  * @brief Structure of GPR properties.
  */
@@ -136,11 +141,6 @@ struct GPRSetup {
  * sigma-perturbation probe.
  */
 enum class ScgCurvatureMode { EXACT = 0, FINITE_DIFFERENCE = 1 };
-
-/// Weighting of weakly-informative MAP prior terms vs the barrier anneal.
-/// Annealed (default): prior weight = min(barrier_strength, 0.5).
-/// Full: prior weight identically 1.0; barrier terms still use annealed strength.
-enum class MapPriorWeightMode : uint8_t { Annealed = 0, Full = 1 };
 
 /// Selector for the uncertainty-quantification path consumed by
 /// AcquisitionStrategy / AtomicDimer / GPNEB. MAP is the default
