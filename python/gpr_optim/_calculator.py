@@ -198,7 +198,6 @@ class GPRCalculator(_CALC_BASE):
         from gpr_optim._adapters import atoms_config_from_ase
 
         n_obs = len(self._positions_history)
-        n_coords = len(self._positions_history[0])
 
         obs = Observation()
         obs.R = np.array(self._positions_history, dtype=np.float64)
@@ -209,7 +208,6 @@ class GPRCalculator(_CALC_BASE):
 
         from gpr_optim._core import initialize_atoms_config
 
-        n_atoms = len(atoms)
         atom_types = atoms.get_atomic_numbers().tolist()
         unique_types = sorted(set(atom_types))
         type_map = {t: i for i, t in enumerate(unique_types)}
