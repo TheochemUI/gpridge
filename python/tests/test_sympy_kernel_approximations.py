@@ -561,10 +561,10 @@ def test_bma_mean_equals_laplace_mean_at_quadratic_limit():
     ]
     for sub in sample_grids:
         b = float(mu_bma.subs(sub).evalf())
-        l = float(mu_lap.subs(sub).evalf())
-        assert abs(b - l) < 1e-12, (
+        lap = float(mu_lap.subs(sub).evalf())
+        assert abs(b - lap) < 1e-12, (
             f"Numerical BMA-vs-LAPLACE quadratic-limit mean diff "
-            f"{abs(b - l)} at {sub}; expected zero."
+            f"{abs(b - lap)} at {sub}; expected zero."
         )
 
 
@@ -666,7 +666,6 @@ def test_bma_grid_integration_converges_to_posterior():
 # (driven by SVGD posterior variance) being miscalibrated.
 # ----------------------------------------------------------------------
 def test_svgd_multi_particle_converges_to_posterior_moments():
-    rng = np.random.default_rng(seed=2026)
     K = 9  # CCD-pattern size for p=2 hyperparameters: 1 + 2p + 2^p = 9
     mu_target = 0.5
     sigma_target = 0.3

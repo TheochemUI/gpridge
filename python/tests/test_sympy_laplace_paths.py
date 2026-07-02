@@ -58,8 +58,8 @@ def test_V1_symbolic_factorisation_and_alpha():
     r = sp.symbols("r", positive=True)
     s = sp.exp(-(r**2) / (2 * ls**2))
     K_base = sp.Matrix([[1, s], [s, 1]])
-    I = sp.eye(2)
-    K = magn * K_base + noise * I
+    eye = sp.eye(2)
+    K = magn * K_base + noise * eye
 
     # V1a: symbolic eigendecomposition of K_base.
     # For this 2x2 Toeplitz, eigenvalues of K_base are (1+s, 1-s) with
@@ -82,7 +82,6 @@ def test_V1_symbolic_factorisation_and_alpha():
     y1, y2 = sp.symbols("y1 y2")
     y = sp.Matrix([y1, y2])
     U = sp.Matrix.hstack(u1, u2)
-    D = sp.diag(d1, d2)
     alpha_closed = (
         U * sp.diag(1 / (magn * d1 + noise), 1 / (magn * d2 + noise)) * (U.T * y)
     )
@@ -151,10 +150,10 @@ def test_V2_symbolic_neumann_series():
 
     # Second-order correction term: + (Kstar^{-1} Delta)^2 alpha_star.
     correction2 = (Kstar_inv * Delta) * (Kstar_inv * Delta) * alpha_star
-    alpha_k_2 = alpha_k_1 + correction2
+    _alpha_k_2 = alpha_k_1 + correction2
 
     # Exact:
-    alpha_k_exact = (Kstar + Delta).inv() * y
+    _alpha_k_exact = (Kstar + Delta).inv() * y
 
     # Residual at order 1 is  O(Kstar^{-1} Delta)^2; at order 2 is O(3). Check
     # the series ordering by Taylor expansion: substitute Delta = eps * D and
