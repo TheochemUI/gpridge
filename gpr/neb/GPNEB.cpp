@@ -82,32 +82,6 @@ bool modelNoiseRaisesConvergenceTolerance(const GPNEBConfig& config)
            tol > config.conv_tol;
 }
 
-bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
-                                          const NEBPath& path, bool ci_active,
-                                          double convergence_force)
-{
-    if (!std::isfinite(convergence_force)) return false;
-    if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
-        convergence_force < config.conv_tol) {
-        return true;
-    }
-
-    const double model_noise_tol = effectiveModelNoiseTolerance(config);
-    if (!(std::isfinite(model_noise_tol) &&
-          convergence_force < model_noise_tol)) {
-        return false;
-    }
-
-    if (config.climbing_image_converged_only && ci_active &&
-        modelNoiseRaisesConvergenceTolerance(config)) {
-        const int ci_idx = path.highestEnergyImageIndex();
-        return hasTruePesSaddleEnergyCertificate(path, ci_idx) &&
-               ciAdjacentPerpendicularForceConverged(path, ci_idx,
-                                                     model_noise_tol);
-    }
-    return true;
-}
-
 GPNEBConvergenceStatus convergenceStatusForCurrentTolerance(
     const GPNEBConfig& config)
 {
@@ -825,6 +799,32 @@ bool ciAdjacentPerpendicularForceConverged(const NEBPath& path, int ci_idx,
             f_perp -= f_perp.dot(tau) * tau;
         }
         if (!(f_perp.lpNorm<Eigen::Infinity>() < conv_tol)) return false;
+    }
+    return true;
+}
+
+bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
+                                          const NEBPath& path, bool ci_active,
+                                          double convergence_force)
+{
+    if (!std::isfinite(convergence_force)) return false;
+    if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
+        convergence_force < config.conv_tol) {
+        return true;
+    }
+
+    const double model_noise_tol = effectiveModelNoiseTolerance(config);
+    if (!(std::isfinite(model_noise_tol) &&
+          convergence_force < model_noise_tol)) {
+        return false;
+    }
+
+    if (config.climbing_image_converged_only && ci_active &&
+        modelNoiseRaisesConvergenceTolerance(config)) {
+        const int ci_idx = path.highestEnergyImageIndex();
+        return hasTruePesSaddleEnergyCertificate(path, ci_idx) &&
+               ciAdjacentPerpendicularForceConverged(path, ci_idx,
+                                                     model_noise_tol);
     }
     return true;
 }
