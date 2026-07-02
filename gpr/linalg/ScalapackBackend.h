@@ -122,7 +122,7 @@ inline void ordered_sum_bcast(double* data, int count)
  * root long-double sum + Bcast round-trip.
  *
  * Applies to the one-owner-per-block covariance assemblies
- * (GPR_OWN_BLOCK gating writes each block and its transpose partner
+ * (ownsBlock gating writes each block and its transpose partner
  * from exactly one rank via assignBlockToMatrix assignment, never
  * accumulation). Overlapping partial sums (per-rank training-slice
  * means, trace terms, scalar log-marginal contributions) MUST keep
