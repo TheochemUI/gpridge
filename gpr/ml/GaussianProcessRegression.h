@@ -413,6 +413,17 @@ public:
     void optimize(const Observation& observation);
 
     /**
+     * @brief Raise the Gaussian likelihood noise variance to a floor.
+     *
+     * @param floor_sigma2 Minimum likelihood variance, in sigma^2 units.
+     * @param full_observation Full training observation used to rebuild cached
+     *                         model state when the floor changes the model.
+     * @return true when the likelihood variance was raised.
+     */
+    bool applyLikelihoodNoiseVarianceFloor(double floor_sigma2,
+                                           const Observation& full_observation);
+
+    /**
      * @brief Alternative optimization via eigendecomposition + noise grid
      * search.
      *

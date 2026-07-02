@@ -2400,6 +2400,52 @@ TEST_F(GaussianProcessRegressionTest,
 }
 
 TEST_F(GaussianProcessRegressionTest,
+       LikelihoodNoiseVarianceFloorSyncsMirrorAndRebuildsOnlyWhenRaised)
+{
+    gpr::Observation observation;
+    observation.R = x1.topRows(2);
+    observation.E.resize(2, 1);
+    observation.G.resize(2, x1.cols());
+    observation.E << 0.0, 370.498489473903e-006;
+    observation.G.setZero();
+
+    gpr::GPRSetup gpr_parameters;
+    gpr_parameters.jitter_sigma2 = 0.0;
+    gpr_parameters.sigma2 = 1.0e-8;
+    this->setParameters(gpr_parameters);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef().resize(1, 2);
+    this->getSexpAtCovarianceFunction().setMagnSigma2(
+        8.17015647431529e-006);
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 0) =
+        1.01550784341955e+000;
+    this->getSexpAtCovarianceFunction().getLengthScaleRef()(0, 1) =
+        31.8205633854612e-003;
+    this->getSexpAtCovarianceFunction().setConfInfo(conf_info);
+    this->getConstantCovarianceFunction().setConstSigma2(1.0);
+    this->getLikGaussian().setSigma2(1.0e-8);
+
+    this->resetFullDataRebuildCountersForTesting();
+    const double floor_sigma2 = 4.0e-6;
+
+    EXPECT_TRUE(
+        this->applyLikelihoodNoiseVarianceFloor(floor_sigma2, observation));
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), floor_sigma2);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), floor_sigma2);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 1U);
+
+    this->resetFullDataRebuildCountersForTesting();
+    this->getLikGaussian().setSigma2(9.0e-6);
+    gpr_parameters.sigma2 = 9.0e-6;
+    this->setParameters(gpr_parameters);
+
+    EXPECT_FALSE(
+        this->applyLikelihoodNoiseVarianceFloor(floor_sigma2, observation));
+    EXPECT_DOUBLE_EQ(this->getLikGaussian().getSigma2(), 9.0e-6);
+    EXPECT_DOUBLE_EQ(this->getSigma2(), 9.0e-6);
+    EXPECT_EQ(this->fullDataRebuildsForTesting(), 0U);
+}
+
+TEST_F(GaussianProcessRegressionTest,
        chooseFarthestPointDeterministicBreaksTiesByLowestIndex)
 {
     const std::vector<std::pair<int, double>> candidate_distances = {

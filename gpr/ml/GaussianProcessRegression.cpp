@@ -90,6 +90,33 @@ GaussianProcessRegression::GaussianProcessRegression()
 
 GaussianProcessRegression::~GaussianProcessRegression() = default;
 
+bool GaussianProcessRegression::applyLikelihoodNoiseVarianceFloor(
+    double floor_sigma2, const Observation& full_observation)
+{
+    if (!std::isfinite(floor_sigma2) || !(floor_sigma2 > 0.0) ||
+        lik_gaussian == nullptr) {
+        return false;
+    }
+
+    const double current_sigma2 = lik_gaussian->getSigma2();
+    if (std::isfinite(current_sigma2) && current_sigma2 >= floor_sigma2) {
+        if (sigma2 != current_sigma2) {
+            sigma2 = current_sigma2;
+            ++laplace_model_revision_;
+            laplace_posterior_.reset();
+        }
+        return false;
+    }
+
+    lik_gaussian->setSigma2(floor_sigma2);
+    sigma2 = floor_sigma2;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+    invalidateObjectiveStationarityHessian();
+    updateModelWithFullData(full_observation);
+    return true;
+}
+
 void GaussianProcessRegression::recordEnergyProfileSplit(
     const double covariance_seconds, const double factor_seconds,
     const double posterior_seconds) noexcept
