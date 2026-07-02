@@ -33,6 +33,7 @@
 
 #include "AcquisitionStrategy.h"
 #include "NEBPath.h"
+#include "OuterIterCompositionTrace.h"
 #include "Session.h"                // gpr::neb::ActiveLearningSession
 #include "gpr/auxiliary/InternalCoordinates.h"
 #include "gpr/Enums.h"              // gpr::HyperparameterOptimizationMode
@@ -195,6 +196,11 @@ struct GPNEBConfig {
     // the driver can emit con-v2 trace frames. Off by default to bound the
     // result size; enabled together with the con-v2 trace request.
     bool record_band_trace_geometry = false;
+    // Record a composition-level per-outer snapshot (oracle target, theta,
+    // barrier estimate, which convergence certificates fired, CI index, max
+    // oracle force) into GPNEBResult::composition_trace. Off by default; the
+    // golden-trace regression harness enables it. Deterministic content only.
+    bool record_composition_trace = false;
     // Route the OCI/MMF dimer burst to the GLOBAL band GP (inherits the full
     // distributed band dataset) instead of the CI image's per-image GP. The
     // per-image Eigen-Cholesky surrogate is ~5x slower than the global
@@ -1224,6 +1230,9 @@ struct GPNEBResult {
     // set; empty otherwise. Used by the driver's h5 / con-v2 trace writers and
     // by the variance-collapse diagnosis.
     std::vector<OieBandTraceRecord> band_trace;
+    // Composition-level outer-iter snapshots for golden-trace regression.
+    // Populated only when GPNEBConfig::record_composition_trace is set.
+    std::vector<OuterIterCompositionTraceRecord> composition_trace;
     // Algorithmic cost: endpoints + initial design + outer-iter
     // acquisitions. Excludes validation pass.
     int oracle_calls_to_convergence() const
