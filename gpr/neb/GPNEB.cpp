@@ -5342,6 +5342,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         static_cast<int>(missing_conv_stencil.size());
                     result.oracle_calls_outer +=
                         static_cast<int>(missing_conv_stencil.size());
+                    int stencil_appended = 0;
                     for (std::size_t k = 0; k < missing_conv_stencil.size();
                          ++k) {
                         const int image_idx = missing_conv_stencil[k];
@@ -5355,7 +5356,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             session->appendObservation(
                                 image_idx, path.image(image_idx).positions,
                                 e_oracle, g_oracle);
+                            ++stencil_appended;
                         }
+                    }
+                    // Session.h: training_obs mutated between retrains leaves
+                    // the shared distributed Cholesky factor stale; the next
+                    // GP use (variance probe / relaxation) aborts.
+                    if (session && stencil_appended > 0) {
+                        session->refreshCovarianceCache();
                     }
                     path.computeNEBForces();
                     if (conv_ci_idx > 0 &&
@@ -5605,6 +5613,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             static_cast<int>(missing_stencil.size());
                         result.oracle_calls_outer +=
                             static_cast<int>(missing_stencil.size());
+                        int hook_stencil_appended = 0;
                         for (std::size_t k = 0; k < missing_stencil.size();
                              ++k) {
                             const int image_idx = missing_stencil[k];
@@ -5619,7 +5628,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                                     image_idx,
                                     path.image(image_idx).positions, e_oracle,
                                     g_oracle);
+                                ++hook_stencil_appended;
                             }
+                        }
+                        // Same hazard as the CI-only stencil fill: append
+                        // without refreshCovarianceCache leaves the shared
+                        // Cholesky factor size-mismatched for the next GP use.
+                        if (session && hook_stencil_appended > 0) {
+                            session->refreshCovarianceCache();
                         }
                         path.computeNEBForces();
                     }
