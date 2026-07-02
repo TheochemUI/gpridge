@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifndef GPR_LINALG_SLATEKERNELS_H_
+#define GPR_LINALG_SLATEKERNELS_H_
+
+#ifdef GPR_LINALG_SLATE
+
+#include <cstddef>
+#include <vector>
+
+namespace gpr {
+namespace linalg {
+namespace slate_kernels {
+
+constexpr int nested_blas_thread_team_size = 1;
+
+void configure_nested_blas_threading();
+bool potrf_lower(double* local_a, const int* desc, int n);
+bool potri_lower(double* local_a, const int* desc, int n);
+bool trsm_left_lower(const double* local_l, const int* desc_l, int n,
+                     double* local_b, const int* desc_b, int nrhs,
+                     bool transpose);
+bool heev_lower(double* local_a, const int* desc_a, int n, double* local_z,
+                const int* desc_z, std::vector<double>& eigenvalues);
+bool rank_block_cholesky_append_lower(double* local_a, const int* desc, int n,
+                                      int cached_n);
+void resetTriangularSolveCallsForTesting();
+std::size_t triangularSolveCallsForTesting();
+
+}  // namespace slate_kernels
+}  // namespace linalg
+}  // namespace gpr
+
+#endif  // GPR_LINALG_SLATE
+
+#endif  // GPR_LINALG_SLATEKERNELS_H_

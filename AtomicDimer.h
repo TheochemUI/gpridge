@@ -1,0 +1,1160 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+/*
+ * GPR.h
+ *
+ *  Created on: 23 Oct 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef GPR_GPR_H_
+#define GPR_GPR_H_
+
+#include <Eigen/Dense>
+#include <chrono>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "../data_types/Field.h"
+#include "../managers/io/LogManager.h"
+#include "../structures/Structures.h"
+#include "auxiliary/ProblemSetUp.h"
+#include "covariance_functions/ConstantCF.h"
+#include "covariance_functions/SexpatCF.h"
+#include "gpr/Enums.h"
+#include "ml/GaussianProcessRegression.h"
+#include "potentials/PotentialWrapper.h"
+
+namespace gpr {
+namespace tests {
+class AtomicDimerTest;
+}
+}  // namespace gpr
+
+namespace atmd {
+
+/**
+ * @brief Atomic dimer
+ */
+class AtomicDimer {
+public:
+    /**
+     * @brief Default constructor.
+     */
+    AtomicDimer();
+    virtual ~AtomicDimer();
+
+    friend class gpr::tests::AtomicDimerTest;
+
+    /* *********************************** */
+    /* *** Initializers and executers **** */
+    /* *********************************** */
+    /**
+     * @brief Initilalize with initial data.
+     *
+     * @param parameters Structure of parameters from the input file
+     * @param initial_data Initial observation (energy, gradients, positions)
+     * @param middle_point Initial observation at the middle point (energy,
+     * gradients, positions)
+     * @param initial_orientation Initial orientation of the dimer
+     * @param init_atom_config Structure with initial configuration of atoms
+     */
+    void initialize(const gpr::InputParameters& parameters,
+                    const gpr::Observation& initial_data,
+                    const gpr::Observation& middle_point,
+                    const gpr::Coord& initial_orientation,
+                    const gpr::AtomsConfiguration& init_atom_config);
+
+    /**
+     * @brief Set configuration of the atoms.
+     *
+     * @param _atoms_config A reference configuration
+     */
+    inline void setAtomsConfiguration(
+        const gpr::AtomsConfiguration& _atoms_config);
+
+    /**
+     * @brief This function uses the atomic GP-dimer method to converge to a
+     * saddle point, starting from somewhere inside the convergence area.
+     *
+     * The relaxation of the dimer on the approximated energy surface
+     * is done according to a dimer method, where a rotation step rotates
+     * the dimer (a pair of images) towards its minimum energy orientation
+     * to find the lowest curvature mode of the potential energy and
+     * translation step moves the dimer towards the saddle point by
+     * inverting the force component in the direction of the dimer.
+     * After each relaxation phase, the energy and gradient are acquired at
+     * the middle point of the dimer, and the GP hyperparameters are
+     * reoptimized.
+     *
+     * @param general_potential Reference to a class of general potential or to
+     * the object of \e Matter class (in a case of coupling with EON)
+     */
+    void execute(pot::PotentialWrapper& general_potential);
+
+    /* *********************************** */
+    /* ************* Getters ************* */
+    /* *********************************** */
+
+    /**
+     * @brief Min-mode rotational angle omega (radians) at the converged
+     * midpoint, or NaN if no converged phase recorded it. A small omega means
+     * the dimer axis is aligned with the true lowest-curvature eigenvector, so
+     * the caller can certify a flat saddle on angle + negative curvature rather
+     * than force alone.
+     */
+    double getFinalRotationAngle() const noexcept
+    {
+        return final_rotation_omega_;
+    }
+
+    /**
+     * @brief Curvature of the converged min-mode (negative at a saddle).
+     */
+    double getLatestModeCurvature() const noexcept
+    {
+        return latest_mode_curvature_;
+    }
+
+    /**
+     * @brief True iff the converged min-mode is angle-certified: a converged
+     * phase recorded a finite rotation omega within the dimer's own true-PES
+     * rotation tolerance (stop_citeria_dimer.angle_rotation) AND the converged
+     * curvature is negative (a real saddle direction). Uses the tolerance the
+     * dimer already rotated to -- no new constant.
+     */
+    bool isMinModeAngleCertified() const noexcept
+    {
+        return final_converged_ &&
+               std::isfinite(final_rotation_omega_) &&
+               stop_citeria_dimer.angle_rotation > 0.0 &&
+               final_rotation_omega_ <= stop_citeria_dimer.angle_rotation &&
+               std::isfinite(latest_mode_curvature_) &&
+               latest_mode_curvature_ < 0.0;
+    }
+
+    /**
+     * @brief Return final force at the middle point.
+     */
+    [[nodiscard]] inline Eigen::VectorXd getFinalForceAtMidPoint() const;
+
+    /**
+     * @brief Return final force in the configured convergence norm.
+     */
+    [[nodiscard]] inline double getFinalForceNormForConvergence() const;
+
+    /**
+     * @brief Return final coordinates of the middle point.
+     */
+    [[nodiscard]] inline Eigen::VectorXd getFinalCoordOfMidPoint() const;
+
+    /**
+     * @brief Return the total number of force calls
+     */
+    [[nodiscard]] inline gpr::Index_t getTotalForceCalls() const;
+
+    /**
+     * @brief Return the total number of force calls
+     */
+    [[nodiscard]] inline gpr::Index_t getTotalGPRForceCalls() const;
+
+    /**
+     * @brief Return the total number of cycles
+     *
+     * This is essentially the number of relaxation phases
+     */
+    [[nodiscard]] inline gpr::Index_t getIterations() const;
+
+    /**
+     * @brief Return final energy.
+     */
+    [[nodiscard]] inline double getFinalEnergy() const;
+
+    /**
+     * @brief Return final curvature.
+     */
+    [[nodiscard]] inline double getFinalCurvature() const;
+
+    /**
+     * @brief Return true when the final force convergence criterion is met.
+     */
+    [[nodiscard]] inline bool getConverged() const;
+
+    /**
+     * @brief Return final orientation of the dimer.
+     */
+    [[nodiscard]] inline const gpr::Coord& getFinalOrientation() const;
+
+    /**
+     * @brief One entry of the dimer trajectory history -- the
+     *        midpoint configuration and dimer curvature estimate at
+     *        the end of one relaxation phase.
+     *
+     * The OCI-NEB recovery mechanism (Goswami et al.) scans this
+     * history for negative-curvature candidate configurations when a
+     * burst terminates without converging to the saddle (alignment
+     * failure or step-budget exhaustion).
+     */
+    struct DimerPhaseRecord {
+        gpr::Coord position;     ///< midpoint coordinates (1 x D)
+        gpr::Coord gradient;     ///< true gradient at the midpoint (1 x D)
+        double energy = 0.0;     ///< true energy, relative to E_zero_level
+        double curvature = 0.0;  ///< dimer curvature estimate this phase
+    };
+
+    /**
+     * @brief Return the per-phase dimer trajectory history.
+     */
+    [[nodiscard]] const std::vector<DimerPhaseRecord>& getPhaseHistory()
+        const noexcept
+    {
+        return phase_history_;
+    }
+
+    /**
+     * @brief Return gpr::Coordinates of all observed points.
+     */
+    inline gpr::Coord& getMidPointCoordForAllObservationPointsRef();
+
+    /**
+     * @brief Return energies for all observed points.
+     */
+    inline gpr::FieldMatrixd& getEnergyForAllObservationPointsRef();
+
+    /**
+     * @brief Return gradients for all observed points.
+     */
+    inline gpr::Coord& getGradientForAllObservationPointsRef();
+
+    /**
+     * @brief Get GPR model.
+     */
+    inline gpr::GaussianProcessRegression* getGPRModel();
+
+    /**
+     * @brief Attach an externally-owned GPR model. Must be called BEFORE
+     * ~initialize~. The dimer will use this GP for all predict, refit,
+     * Cholesky and variance calls, and will NOT call its
+     * ~initialize(parameters, atoms_config)~ entry (the external owner
+     * has already done that). The dimer takes no ownership: the GP is
+     * not deleted in the destructor. Use case: ~OCINEBController~ shares
+     * the long-lived ~ActiveLearningSession::gp~ across NEB outer iters
+     * and MMF bursts so the singleton ~DistributedState~ distributed
+     * factor stays coherent across phases.
+     *
+     * Idempotent: passing nullptr restores the legacy self-owned path
+     * (which ~initialize~ will then lazily allocate).
+     */
+    void attachExternalGP(gpr::GaussianProcessRegression* external_gp) noexcept;
+
+    /**
+     * @brief Number of accurate (general-potential) observations the
+     * dimer accumulated during ~execute~. Equals
+     * ~all_obs.E.rows() - N_obs_init~. The caller can pair this with
+     * ~getMidPointCoordForAllObservationPointsRef~ /
+     * ~getEnergyForAllObservationPointsRef~ /
+     * ~getGradientForAllObservationPointsRef~ to harvest the new rows
+     * back into a shared ~session.training_obs~ buffer. Energies are
+     * relative to ~getEnergyZeroLevel()~ as documented above.
+     */
+    [[nodiscard]] inline gpr::Index_t getNumNewObservations() const
+    {
+        const gpr::Index_t n_total =
+            static_cast<gpr::Index_t>(all_obs.E.rows());
+        return (n_total > N_obs_init) ? (n_total - N_obs_init) : 0;
+    }
+
+    /**
+     * @brief Index of the first row in ~all_obs~ that the dimer
+     * appended during ~execute~. Pair with
+     * ~getNumNewObservations~ for harvest bookkeeping.
+     */
+    [[nodiscard]] inline gpr::Index_t getInitialObservationCount() const
+    {
+        return N_obs_init;
+    }
+
+    /**
+     * @brief Internal E_zero_level used by the dimer's
+     * cutOffEnergy bookkeeping. The energies returned by
+     * ~getEnergyForAllObservationPointsRef~ and ~getFinalEnergy~
+     * are *relative to* this value, not absolute PES energies.
+     * Add E_zero_level back to recover the absolute energy.
+     *
+     * Required by the OCINEB controller when harvesting the
+     * dimer's all_obs into a shared training_obs that the NEB
+     * expects to hold absolute PES energies.
+     */
+    [[nodiscard]] inline gpr::FieldMatrixd getEnergyZeroLevel() const
+    {
+        return E_zero_level;
+    }
+
+    /**
+     * @brief Call for a potential defined in a \e Matter object.
+     *
+     * @param cell_dimensions Dimensions of the cell in EON 9 element format
+     * @param mid_point The point on which to obtain the potential
+     * @param T The potential object pointer
+     */
+    void callGeneralPotentialFromEON(
+        const gpr::vector3_reg (&cell_dimensions)[3],
+        gpr::Observation& mid_point, pot::PotentialWrapper& potential);
+
+    /**
+     * @brief Final convergence test for force.
+     *
+     * @detail Function find maximum absolute component of the force acting on
+     * the middle point of the dimer and returns \e true if the value is less
+     * than \e T_dimer.
+     *
+     * @param middle_point The current mid-point of the configuration
+     * @param stop_criteria The final convergence threshold
+     * @returns \e true if final convergence is reached
+     */
+    bool isFinalConvergenceReached(const gpr::Observation& middle_point,
+                                   const double stop_criteria);
+
+    /**
+     * @brief Rotational convergence test
+     *
+     * @param orient The orientation coordinates
+     * @param stop_criteria The final convergence threshold
+     * @returns \e true if rotational convergence is reached
+     */
+    bool isRotationalConvergenceReached(const gpr::Coord& orient,
+                                        gpr::Observation& middle_point);
+
+    /**
+     * @brief GP-stencil rotational convergence test.
+     *
+     * Evaluates the same finite-dimer angle equation used by the rotation
+     * optimizer on an approximate midpoint/image-1 stencil.
+     */
+    bool isApproximateRotationalConvergenceReached(
+        const gpr::Coord& orient, const gpr::Observation& approx_obs,
+        const double stop_criteria);
+
+    /**
+     * @brief Rotate the dimer.
+     */
+    bool rotateDimer(const double stop_criteria, gpr::Coord& orient,
+                     gpr::LBFGSInfo& rot_info, gpr::Observation& middle_point,
+                     gpr::Observation& approx_obs);
+
+    /**
+     * @brief Translate the dimer.
+     */
+    void translateDimer(const gpr::Observation& middle_point,
+                        const gpr::Coord& orient,
+                        const gpr::Observation& approx_obs,
+                        const double curvature, gpr::LBFGSInfo& trans_info,
+                        gpr::Coord& R_new);
+
+    // NOTE: public for eOn subproject access; make private when API stabilizes
+    /**
+     * @brief Update active frozen atoms.
+     * @return True if new atoms are activated
+     */
+    bool updateActiveFrozenAtoms(const gpr::Coord& R_new,
+                                 gpr::LBFGSInfo& rot_info,
+                                 gpr::LBFGSInfo& trans_info);
+
+    // NOTE: public for eOn subproject access; make private when API stabilizes
+    /**
+     * Configuration of atoms
+     */
+    gpr::AtomsConfiguration atoms_config;
+
+private:
+    /**
+     * @brief Clears all internal data.
+     */
+    void clear();
+
+    bool isAtomsConfigurationCorrect();
+
+    /**
+     * @brief Evaluate accurate energy and force at middle point of the dimer.
+     */
+    void evaluateAccurateEnergyAndForceAtMidPoint(
+        gpr::Observation& middle_point,
+        pot::PotentialWrapper& general_potential);
+
+    /**
+     * @brief Evaluate accurate energy and force at image 1 of the dimer.
+     *
+     * @param apply_emd_dedup When true (the default, used for the
+     * per-phase midpoint oracle), the freshly oracled row is appended
+     * to ~all_obs~ only if it is EMD-distinct from every existing
+     * observation; a near-duplicate is rejected and counts toward the
+     * degenerate-probe handback. When false, the row is always
+     * appended -- used for the structural image-1 companion probe,
+     * which sits exactly ~dimer_sep~ from the midpoint by construction
+     * and so is a legitimate finite-difference sample rather than a
+     * re-probe of the same region.
+     *
+     * @return True if the freshly oracled row was appended to
+     * ~all_obs~; false if it was rejected as an EMD near-duplicate of
+     * an existing observation (see ~emd_dedup_threshold_~). A rejected
+     * probe contributes no conditioning information to the GP, so the
+     * caller treats a run of rejections as a "GP has nothing new to
+     * learn here" handback signal.
+     */
+    bool evaluateAccurateEnergyAndForce(
+        gpr::Observation& obs, pot::PotentialWrapper& general_potential,
+        bool apply_emd_dedup = true);
+
+    enum class DimerOracleProbeRole { Midpoint, StructuralImage1 };
+
+    /// Variance-gated acquisition helper: checks whether the GPR
+    /// posterior energy variance at obs.R is below variance_accept_tau_
+    /// and the predictive force variance is below the dimer force
+    /// convergence scale. On acceptance, installs the GPR mean
+    /// prediction into obs (skipping the accurate potential evaluation).
+    /// Returns true on skip, false otherwise. The caller is responsible
+    /// for invoking the accurate potential when this returns false.
+    bool maybeSkipAccurateViaVariance(
+        gpr::Observation& obs,
+        DimerOracleProbeRole role = DimerOracleProbeRole::Midpoint);
+
+    gpr::Coord lowestModeFromGradientJacobian(
+        const gpr::FieldMatrixd& gradient_jacobian, const gpr::Coord& R) const;
+    std::pair<gpr::Coord, double> estimateLowestModeAndCurvatureFromGP(
+        const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
+    gpr::Coord estimateLowestModeFromGP(
+        const gpr::Coord& R, const gpr::Coord* seed_orient = nullptr);
+
+    void optimizeGPRModel();
+    void refreshGPRModelFixedTheta();
+    bool refreshGPRModelFixedThetaIfObjectiveStationary();
+    void calculateApproximatePotential(gpr::Observation& obs);
+    void calculateApproximateVariance(gpr::Observation& obs);
+    void logPhaseTimingSummary(double elapsed_seconds);
+
+    void updateLocation(const gpr::Coord orient, const gpr::Coord& middle_point,
+                        gpr::Coord& new_point);
+
+    /**
+     * @brief Limit translation of the atom.
+     *
+     * This function limits the move if any atom-wise step length is larger than
+     * 99% of 0.5*(1-'ratio_at_limit') times the minimum inter-atomic distance.
+     */
+    bool limitTranslation(const gpr::Coord& R, gpr::LBFGSInfo& trans_info,
+                          gpr::Coord& R_new);
+
+    struct InterAtomicTrustDistance {
+        double distance = std::numeric_limits<double>::infinity();
+        double threshold = 0.0;
+    };
+
+    [[nodiscard]] InterAtomicTrustDistance evaluateInterAtomicTrustDistance(
+        const gpr::Coord& R_new, const gpr::Coord& R_all) const;
+    [[nodiscard]] bool projectInterAtomicTrustBoundary(
+        const gpr::Coord& R_current, const gpr::Coord& R_trial,
+        const gpr::Coord& R_all, gpr::Coord& R_projected) const;
+
+    /**
+     * @brief Return \e true if the inter atomic distance is too big.
+     *
+     * @param R_new New position of the middle point
+     * @param R_all Old position of the middle point
+     * @param num_es1 Number of estimations (not used)
+     */
+    bool isInterAtomicDistanceTooBig(const gpr::Coord& R_new,
+                                     const gpr::Coord& R_all,
+                                     gpr::Index_t& num_es1);
+
+    /**
+     * @brief Return total number of evaluations passed.
+     */
+    gpr::Index_t getNumEvaluations();
+
+    /**
+     * @brief Check if the iteration limit reached and print warning.
+     * @param iter_counter Current iteration counter
+     * @param iter_limit Iteration limit
+     * @param message Message to be printed
+     */
+    void checkIfMaxIterReachedAndPrintWarning(const gpr::Index_t iter_counter,
+                                              const gpr::Index_t iter_limit,
+                                              const std::string& message);
+
+    /**
+     * @brief Check if the rotational convergence reached.
+     *
+     * @param orient Orientation of the dimer at the current step
+     * @param orient_old Reference orientation of the dimer
+     * @param stop_criteria Stop criteria
+     * @return True if the convergence reached, false otherwise
+     */
+    bool checkRotationalConvergence(const gpr::Coord& orient,
+                                    const gpr::Coord& orient_old,
+                                    const double stop_criteria);
+    [[nodiscard]] bool isRotationCurvatureInformative(
+        double curvature) const noexcept;
+    [[nodiscard]] double exactEmdDuplicateThreshold(
+        const gpr::Coord& query) const noexcept;
+    /**
+     * @brief Define the start path for the relaxation phase
+     */
+    void defineStartPath(const gpr::Coord& R_latest_conv,
+                         const gpr::Coord& orient_latest_conv,
+                         const gpr::Coord& orient_init_gpr,
+                         const gpr::Index_t outer_iter_idx,
+                         gpr::Coord& R_previous, gpr::Coord& orient_previous,
+                         gpr::Observation& middle_point, gpr::Coord& orient);
+
+    /**
+     * @brief Perfom initial rotations of a dimer.
+     *
+     * This function corresponds to step 5 from section 3.2: "Minimum mode
+     * saddle point searches using Gaussian process regression with
+     * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
+     * Asgeirsson, Aki Vehtari, Hannes J ́onsson
+     */
+    void performInitialRotations(gpr::Observation& middle_point,
+                                 gpr::Coord& orient,
+                                 pot::PotentialWrapper& potential);
+
+    /**
+     * @brief Perfom GPR iterations.
+     *
+     * This function corresponds to step 6 from section 3.2: "Minimum mode
+     * saddle point searches using Gaussian process regression with
+     * inverse-distance covariance function", Olli-Pekka Koistinen, Vilhjalmur
+     * Asgeirsson, Aki Vehtari, Hannes J ́onsson
+     */
+    std::pair<double, gpr::Coord> performGPRIterations(
+        gpr::Observation& middle_point, gpr::Coord& orient,
+        pot::PotentialWrapper& potential);
+
+    // Returns curvature
+    double performRotationAndTranslationWithGPR(
+        const double stop_dimer_gp, gpr::Observation& middle_point,
+        gpr::Coord& orient, gpr::Coord& R_latest_conv, gpr::Coord& R_previous,
+        gpr::Coord& orient_latest_conv, gpr::Coord& orient_previous,
+        gpr::Coord& R_new, gpr::Index_t& num_esmax, gpr::Index_t& num_es1,
+        const size_t& outer_iter_idx);
+
+    // Returns curvature
+    double performRotationAndTranslationPure(gpr::Observation& middle_point,
+                                             gpr::Observation& approx_obs,
+                                             gpr::Coord& orient,
+                                             gpr::Coord& R_new,
+                                             gpr::LBFGSInfo& rot_info,
+                                             gpr::LBFGSInfo& trans_info);
+
+    inline double calculateCurvature(
+        const gpr::Coord& orient, const gpr::Observation& approx_obs,
+        bool use_hssvd_analytic = false,
+        double cached_hssvd_curvature =
+            std::numeric_limits<double>::quiet_NaN());
+
+    inline void assignFinalResults(
+        const gpr::Observation& middle_point,
+        const std::pair<double, gpr::Coord>& eigen_data);
+
+    void writeLatticeData(gpr::Observation& middle_point);
+
+#ifdef WITH_HDF5
+    void writeHDF5(const gpr::Observation& middle_point,
+                   const std::string& addl_group, const size_t& idx);
+#endif
+
+    void markObservedDataChanged() noexcept
+    {
+        ++all_obs_revision_;
+        optimized_all_obs_revision_ = kUnoptimizedObservationRevision;
+    }
+    void markGPRModelOptimizedForObservedData() noexcept
+    {
+        optimized_all_obs_revision_ = all_obs_revision_;
+    }
+    [[nodiscard]] bool hasOptimizedCurrentObservedData() const noexcept
+    {
+        return optimized_all_obs_revision_ == all_obs_revision_;
+    }
+
+private:
+    static constexpr std::uint64_t kUnoptimizedObservationRevision =
+        std::numeric_limits<std::uint64_t>::max();
+
+    /**
+     * Dimensions of the computational box.
+     */
+    gpr::vector3_reg cell_dimensions[3];
+
+    /**
+     * Unit vector along the initial direction
+     */
+    gpr::Coord orient_init;
+
+    /**
+     * Initila coordinates, energy and gradient at the middle point
+     */
+    gpr::Observation middle_point_init;
+
+    /**
+     * Coordinates, energy and gradient at the image 1
+     */
+    gpr::Observation image1;
+
+    /**
+     * Coordinates, energies and gradients of all observation points (N_obs x D)
+     */
+    gpr::Observation all_obs;
+    std::uint64_t all_obs_revision_ = 0;
+    std::uint64_t optimized_all_obs_revision_ =
+        kUnoptimizedObservationRevision;
+
+    /**
+     * Final results
+     */
+    gpr::Observation middle_point_final;
+    double curvature_final;
+    gpr::Coord orient_final;
+    bool final_converged_ = false;
+    double latest_mode_curvature_ = 0.0;
+    // Rotational angle omega (radians) of the min-mode at the converged
+    // midpoint, recorded alongside final_converged_. A small omega certifies
+    // that the dimer axis is aligned with the true lowest-curvature eigenvector
+    // (the saddle's reaction coordinate), so a flat saddle whose force sits in
+    // the (conv_tol, 2 conv_tol) band can be accepted on the angle + negative
+    // curvature instead of force alone. NaN until a converged phase records it.
+    double final_rotation_omega_ = std::numeric_limits<double>::quiet_NaN();
+
+    /**
+     * @brief Number of initial observations for counting new evaluations.
+     */
+    gpr::Index_t N_obs_init = 0;
+
+    /**
+     * Zero level of biased potential
+     */
+    gpr::FieldMatrixd E_zero_level;
+
+    /**
+     * GPR model used by the dimer for predict / refit / Cholesky / variance.
+     *
+     * The dimer either owns its own GP (legacy path: ~owned_gpr_model_~
+     * holds the heap allocation, ~gpr_model~ aliases the same pointer)
+     * or borrows an externally-owned GP via ~attachExternalGP~
+     * (~owned_gpr_model_~ is empty, ~gpr_model~ points at the caller's
+     * instance). Either way ~gpr_model~ is the single access point used
+     * throughout this translation unit. The destructor releases only
+     * the owned variant.
+     */
+    std::unique_ptr<gpr::GaussianProcessRegression> owned_gpr_model_;
+    gpr::GaussianProcessRegression* gpr_model = nullptr;
+    bool uses_external_gp_ = false;
+
+    gpr::StopCriteriaForDimer stop_citeria_dimer;
+    gpr::StopCriteriaForDimer stop_citeria_gpr;
+    ConvergenceNormType convergence_force_norm = ConvergenceNormType::L2_NORM;
+    double divisor_stop_criteria_gpr;
+
+    /**
+     * Dimer separation (distance from the middle point of the dimer to the two
+     * images)
+     */
+    double dimer_sep;
+
+    /**
+     * Maximum number of initial rotations (0 if initial rotations skipped)
+     */
+    gpr::IterationsLimits max_iter_init_rot;
+
+    gpr::IterationsLimits max_iter_new_pairs;
+
+    gpr::IterationsLimits max_iter_relax_rot;
+
+    bool assume_many_iterations;
+    bool evaluate_image1_each_phase_;
+
+    /**
+     * Limit for the ratio (< 1) of inter-atomic distances between image and its
+     * "nearest" observed data point (the relaxation phase is stopped if
+     * 'ratio_at_limit' is reached for any image)
+     */
+    double ratio_at_limit;
+
+    /**
+     * Activation distance for moving+frozen atom pairs (inf if all active)
+     */
+    double actdist_fro;
+
+    /**
+     * Number of outer iterations where the hyperparameter optimization starts
+     * from values initialized from the current data range.
+     */
+    gpr::Index_t num_bigiter_initparam;
+
+    /**
+     * Number of outer iterations started from the initial location before
+     * switching to the latest converged dimer.
+     */
+    gpr::Index_t num_bigiter_initloc;
+
+    /**
+     * Type of the rotation method
+     */
+    uint8_t method_rot;
+
+    /**
+     * Type of the translation method
+     */
+    uint8_t method_trans;
+
+    /**
+     * Early stopping criteria
+     */
+    struct early_stopping_t {
+        /**
+         * @brief The distance metric (e.g., EMD, RMSD) for quantifying the
+         * change between two atomic configurations.
+         */
+        DistanceMetricType _dist_metric;
+
+        /**
+         * @brief A fixed distance threshold. This value is used directly when
+         * the adaptive threshold mechanism is disabled.
+         */
+        double _threshold;
+
+        /**
+         * @brief A master switch to enable the size-dependent adaptive
+         * threshold. If true, the threshold is calculated dynamically using
+         * `_adaptive_A` and `_adaptive_floor`. If false, the fixed `_threshold`
+         * is used.
+         */
+        bool _use_adaptive_threshold;
+
+        /**
+         * @brief The permissiveness constant for the adaptive threshold.
+         *
+         * This value controls the overall scale of the threshold, especially
+         * for small-to-medium systems, following the relation `thresh ≈ A /
+         * sqrt(N)`. A larger 'A' results in a looser (more permissive)
+         * threshold. A good starting value for exploratory searches is ~1.3,
+         * which yields a threshold of ~0.4 Å for a 10-atom system.
+         */
+        double _adaptive_A;
+
+        /**
+         * @brief The floor value, or minimum threshold, for the adaptive
+         * mechanism.
+         *
+         * This is the most critical parameter for tailoring the check to the
+         * specific scientific goal. It prevents the threshold from becoming
+         * overly restrictive ("crippling") for very large systems.
+         *
+         */
+        double _adaptive_floor;
+
+        double _adaptive_t_min;
+        double _adaptive_delta_explore;
+        int _adaptive_half_life;
+
+    } early_params;
+
+    /**
+     * Parameters of the translation method.
+     */
+    gpr::TransitionParameters transition_param;
+
+    /**
+     * Legacy pruning fields; the observation-pruning policy was removed
+     * from AtomicDimer. These members are kept for input-file compatibility
+     * and are not used by any current code path.
+     */
+    gpr::Index_t start_prune_at;
+    gpr::Index_t nprune_vals;
+
+    /**
+     * Object for logging
+     */
+    gpr::io::LogManager log_man;
+
+    /**
+     * Just a counter to be returned to EON
+     */
+    gpr::Index_t totalIterations;
+
+    gpr::Index_t num_of_gen_potential_calls;
+    // GPR surrogate call count is read from
+    // gpr_model->getNumberOfPotentialCalls()
+
+    bool profile_phase_timing_ = false;
+    bool use_hssvd_analytic_curvature_ = false;
+    double accurate_potential_seconds_ = 0.0;
+    double gp_optimize_seconds_ = 0.0;
+    double gp_predict_seconds_ = 0.0;
+    double gp_predict_mean_seconds_ = 0.0;
+    double gp_predict_variance_seconds_ = 0.0;
+    double gp_fixed_theta_refresh_seconds_ = 0.0;
+    gpr::Index_t accurate_potential_calls_ = 0;
+    gpr::Index_t gp_optimize_calls_ = 0;
+    gpr::Index_t gp_predict_calls_ = 0;
+    gpr::Index_t gp_predict_mean_calls_ = 0;
+    gpr::Index_t gp_predict_variance_calls_ = 0;
+
+    // Active-frozen-set instrumentation (the CuH2-step failure-mode
+    // demonstrator): how many times activateFrozenAtoms grew the active
+    // frozen set (each growth forces a full GPR refresh + optimiser-history
+    // reset -> the stale-history / bloat stressor) and the latest active
+    // frozen-atom count. Logged in the phase-timing summary; zero-cost when
+    // profile_phase_timing_ is off.
+    gpr::Index_t active_set_change_count_ = 0;
+    gpr::Index_t active_frozen_count_ = 0;
+
+    // Variance-gated acquisition: when GPR posterior variance at the
+    // query point drops below `config_.accept_tau`, skip the accurate
+    // potential evaluation and trust the GP prediction. A zero or
+    // negative `accept_tau` disables the gate entirely (preserves the
+    // MAP default behaviour). The LAPLACE path provides a calibrated
+    // posterior variance that accounts for hyperparameter uncertainty;
+    // MAP provides the point-estimate variance.
+public:
+    struct VarianceGateConfig {
+        /// Absolute threshold (in eV^2) below which the posterior
+        /// variance at a query triggers a GP-only prediction
+        /// (skipping the accurate potential call). <= 0 leaves the
+        /// absolute gate disabled and defers to `accept_tau_relative`.
+        double accept_tau = 0.0;
+
+        /// Relative threshold expressed as a fraction of the GP signal
+        /// variance (magnSigma2). At gate time the effective absolute
+        /// threshold is `accept_tau_relative * magnSigma2(now)`. This
+        /// makes the gate system-adaptive: the same relative knob
+        /// works on cuh2 (small magnSigma2) and PETMAD (larger
+        /// magnSigma2) without per-fixture tuning. Active only when
+        /// `accept_tau <= 0` AND `accept_tau_relative > 0`. A sensible
+        /// default for calibrated-variance modes (SVGD/LAPLACE/EB) is
+        /// 1e-4 -- posterior standard deviation < 1% of signal
+        /// standard deviation triggers the GP-only branch.
+        double accept_tau_relative = 0.0;
+
+        /// IMSPE soft-skip threshold. When > 0, after the variance
+        /// gate would have fired the oracle (var >= accept_tau), the
+        /// dimer additionally computes an IMSPE score
+        ///   S(x*)  =  sum_h K_post(x*, h)^2
+        ///                  / (K_post(x*, x*) + sigma_n^2)
+        /// over the EMD-filtered recent-query ring buffer. The oracle
+        /// is suppressed (GP-mean used in place) when S(x*) <
+        /// imspe_soft_threshold: oracling at x* would not collapse
+        /// summed posterior variance over the dimer's recent novel
+        /// exploration neighborhood. The EMD dedup primary gate still
+        /// catches genuinely redundant candidates. Default 0 leaves
+        /// the soft gate disabled and the behaviour bit-identical to
+        /// the absolute / relative variance gates alone.
+        double imspe_soft_threshold = 0.0;
+
+        /// Maximum size of the EMD-filtered query ring buffer used by
+        /// the IMSPE soft-skip predicate. Smaller -> faster scoring
+        /// but less stable estimates; larger -> better coverage of
+        /// the dimer's exploration neighborhood but quadratic K_post
+        /// cost. Default 16 balances both on PETMAD-scale problems
+        /// where the dimer rarely probes more than a few dozen
+        /// distinct geometries inside one burst.
+        int imspe_history_size = 16;
+
+        /// Use the GP mean for midpoint candidates inside the EMD
+        /// admission reject band instead of paying an accurate oracle
+        /// call whose row cannot enter all_obs. The final convergence
+        /// certificate still calls the accurate potential when the GP
+        /// midpoint satisfies the force threshold.
+        bool pre_oracle_emd_near_skip = false;
+    };
+
+    void setVarianceGateConfig(const VarianceGateConfig& cfg) noexcept
+    {
+        variance_gate_ = cfg;
+    }
+    [[nodiscard]] const VarianceGateConfig& getVarianceGateConfig()
+        const noexcept
+    {
+        return variance_gate_;
+    }
+
+    /// Convenience setter for the absolute accept_tau alone; other
+    /// fields of the default-constructed VarianceGateConfig are
+    /// preserved.
+    void setVarianceAcceptTau(double tau) noexcept
+    {
+        variance_gate_.accept_tau = tau;
+    }
+    [[nodiscard]] double getVarianceAcceptTau() const noexcept
+    {
+        return variance_gate_.accept_tau;
+    }
+
+    /// Convenience setter for the relative accept_tau alone. The
+    /// effective absolute threshold is recomputed on every gate call
+    /// from the current magnSigma2, so this setter need not be
+    /// re-invoked when SCG re-fits the hyperparameters between outer
+    /// iterations.
+    void setVarianceAcceptTauRelative(double tau_relative) noexcept
+    {
+        variance_gate_.accept_tau_relative = tau_relative;
+    }
+    [[nodiscard]] double getVarianceAcceptTauRelative() const noexcept
+    {
+        return variance_gate_.accept_tau_relative;
+    }
+    [[nodiscard]] gpr::Index_t getVarianceSkippedAccurateCalls() const noexcept
+    {
+        return variance_skipped_accurate_calls_;
+    }
+    [[nodiscard]] gpr::Index_t getImspeSoftSkippedCalls() const noexcept
+    {
+        return imspe_soft_skipped_calls_;
+    }
+    [[nodiscard]] gpr::Index_t getImspeFixedThetaRefreshCalls() const noexcept
+    {
+        return fixed_theta_refresh_calls_;
+    }
+    [[nodiscard]] gpr::Index_t getFixedThetaRefreshCalls() const noexcept
+    {
+        return fixed_theta_refresh_calls_;
+    }
+    [[nodiscard]] gpr::Index_t getImspeAdmittedNearDuplicateObservations()
+        const noexcept
+    {
+        return imspe_admitted_near_duplicate_observations_;
+    }
+    /// Number of freshly oracled rows the dimer rejected as EMD
+    /// near-duplicates of an existing observation during ~execute~.
+    /// A degenerate probe carries no conditioning information; a run
+    /// of them is what the early-handback criterion watches.
+    [[nodiscard]] gpr::Index_t getDedupRejectedObservations() const noexcept
+    {
+        return dedup_rejected_observations_;
+    }
+    /// Alignment-governed termination tolerance alpha_tol. When > 0,
+    /// each outer dimer phase computes alpha = |d.tau| between the
+    /// current dimer axis and the axis that initialized the burst.
+    /// The burst terminates when alpha drops below this tolerance.
+    /// <= 0 disables the check.
+    void setAlignmentAbortTol(double tol) noexcept
+    {
+        alignment_abort_tol_ = tol;
+    }
+    [[nodiscard]] double getAlignmentAbortTol() const noexcept
+    {
+        return alignment_abort_tol_;
+    }
+    /// When set, the band-tangent alignment-abort leash is suspended once the
+    /// dimer is CLOSE to its force criterion (current |F|max < 2x the dimer
+    /// convergence force). The controller enables this only for bursts where
+    /// the band tangent is an unreliable saddle-mode seed -- the GP is
+    /// over-confident-but-inaccurate at the CI, or the CI has reached the
+    /// adaptive acceptance threshold. Far from the saddle the leash still
+    /// holds, so a burst cannot wander onto a wrong saddle while the force is
+    /// large; near the saddle the dimer is free to rotate onto the true local
+    /// mode (which legitimately diverges from the coarse chain tangent).
+    void setLeashRelaxWhenClose(bool enabled) noexcept
+    {
+        leash_relax_when_close_ = enabled;
+    }
+    [[nodiscard]] bool getLeashRelaxWhenClose() const noexcept
+    {
+        return leash_relax_when_close_;
+    }
+    void setEvaluateImage1EachPhase(bool enabled) noexcept
+    {
+        evaluate_image1_each_phase_ = enabled;
+    }
+    [[nodiscard]] bool getEvaluateImage1EachPhase() const noexcept
+    {
+        return evaluate_image1_each_phase_;
+    }
+    void setConvergenceForceNorm(int norm_type) noexcept
+    {
+        convergence_force_norm =
+            static_cast<ConvergenceNormType>(norm_type);
+    }
+
+    void setProfilePhaseTiming(bool enabled) noexcept
+    {
+        profile_phase_timing_ = enabled;
+    }
+    [[nodiscard]] bool getProfilePhaseTiming() const noexcept
+    {
+        return profile_phase_timing_;
+    }
+    void setProfileDimerTimes(bool enabled) noexcept
+    {
+        setProfilePhaseTiming(enabled);
+    }
+    [[nodiscard]] bool getProfileDimerTimes() const noexcept
+    {
+        return getProfilePhaseTiming();
+    }
+    void setUseHssvdAnalyticCurvature(bool enabled) noexcept
+    {
+        use_hssvd_analytic_curvature_ = enabled;
+    }
+    [[nodiscard]] bool getUseHssvdAnalyticCurvature() const noexcept
+    {
+        return use_hssvd_analytic_curvature_;
+    }
+    // Active-frozen-set instrumentation accessors (CuH2-step demonstrator).
+    [[nodiscard]] gpr::Index_t activeSetChangeCount() const noexcept
+    {
+        return active_set_change_count_;
+    }
+    [[nodiscard]] gpr::Index_t activeFrozenCount() const noexcept
+    {
+        return active_frozen_count_;
+    }
+    void setHdf5TracePath(const std::string& path)
+    {
+        hdf5_trace_path_ = path;
+    }
+    [[nodiscard]] const std::string& getHdf5TracePath() const noexcept
+    {
+        return hdf5_trace_path_;
+    }
+
+private:
+    std::string hdf5_trace_path_ = "gpr_optim_out.h5";
+    VarianceGateConfig variance_gate_{};
+    std::vector<DimerPhaseRecord> phase_history_;
+    double alignment_abort_tol_ = 0.0;
+    bool leash_relax_when_close_ = false;
+    gpr::Index_t variance_skipped_accurate_calls_ = 0;
+    gpr::Index_t imspe_soft_skipped_calls_ = 0;
+    gpr::Index_t fixed_theta_refresh_calls_ = 0;
+    gpr::Index_t imspe_admitted_near_duplicate_observations_ = 0;
+    // EMD-filtered ring buffer of recent dimer GP-query points. The
+    // IMSPE soft-skip predicate scores a candidate against this set:
+    // a low score means oracling the candidate would not collapse
+    // summed posterior variance over the dimer's recent novel
+    // exploration neighborhood, so the dimer can fall back to the GP
+    // mean without losing information.
+    Eigen::MatrixXd imspe_query_history_;
+    int imspe_query_history_count_ = 0;
+    int imspe_query_history_head_ = 0;
+    // Returns true if R_query should be soft-skipped. The candidate is
+    // judged against the same local IMSPE stencil used by observation
+    // admission, keeping oracle scheduling and training-set admission
+    // coupled to the same information criterion.
+    [[nodiscard]] bool maybeSoftSkipViaImspe(const gpr::Coord& R_query);
+    void recordImspeQueryHistory(const gpr::Coord& R_query);
+    [[nodiscard]] bool computeImspeAdmissionScore(const gpr::Coord& R_query,
+                                                  double& score,
+                                                  double& relative_gain,
+                                                  bool allow_hssvd_local);
+    [[nodiscard]] bool shouldSkipOracleByImspeAdmission(
+        const gpr::Coord& R_query);
+    [[nodiscard]] bool shouldSkipMidpointOracleByEmdNear(
+        const gpr::Observation& obs);
+    [[nodiscard]] double forceNormForConvergence(
+        const Eigen::Ref<const Eigen::RowVectorXd>& gradient) const;
+    [[nodiscard]] double forceNormForConvergence(
+        const gpr::Observation& obs) const;
+    [[nodiscard]] double bestObservedForceNorm() const;
+    // Reusable scratch observation for the variance probe inside
+    // maybeSkipAccurateViaVariance. Keeping it as a member avoids
+    // per-call heap allocations for the probe's R / E / G buffers on
+    // the hot dimer path.
+    gpr::Observation variance_probe_scratch_;
+
+    // EMD near-duplicate rejection at the all_obs entry point.
+    //
+    // A burst-phase oracle evaluation whose EMD distance
+    // (aux::Distance::dist_emd, the same metric the early-stop trust
+    // region uses) to its nearest existing observation is below
+    // emd_dedup_threshold_ is NOT appended to all_obs: a near-coincident
+    // row adds no conditioning information and drives the GP covariance
+    // toward rank deficiency, which is what makes per-burst SCG
+    // hyperparameter optimisation diverge.
+    //
+    // The threshold is the dimer finite-difference stencil diameter. A
+    // midpoint query inside the stencil is a re-sampling of the local dimer
+    // region rather than a distinct training location; the structural
+    // image-1 companion bypasses this midpoint filter by construction.
+    double emd_dedup_threshold_ = 0.0;
+    /// Effective admission threshold: the larger of the geometric
+    /// stencil bound above and the information-resolution limit
+    /// d_min = l_min * sqrt(sigma2 / magnSigma2) / 2 derived from the
+    /// live hyperparameters (observations spaced closer than d_min
+    /// carry no saddle-curvature information at the prevailing noise
+    /// level, so admitting them only degrades conditioning).
+    [[nodiscard]] double effectiveEmdDedupThreshold() const;
+    [[nodiscard]] double initialRotationStopCriterion() const;
+    gpr::Index_t dedup_rejected_observations_ = 0;
+    // Consecutive EMD-degenerate (deduped) burst probes. Reset to zero
+    // whenever a probe contributes a distinct row. When it reaches
+    // kMaxConsecutiveDegenerateProbes the burst is re-probing one region
+    // without gathering new data ("GP uncertain / nothing to learn
+    // here"); performGPRIterations then aborts the burst early and hands
+    // control back to the NEB, alongside the alignment / positive-
+    // curvature handback criteria.
+    static constexpr gpr::Index_t kMaxConsecutiveDegenerateProbes = 3;
+    gpr::Index_t consecutive_degenerate_probes_ = 0;
+
+    // Consecutive burst phases whose GP-surrogate rotation ended without
+    // a finite negative-curvature mode. The dimer rotation force is a finite
+    // difference of the
+    // GP gradient across the dimer separation; it vanishes on a flat or
+    // over-smoothed surrogate, so the rotation "converges"
+    // (omega < T_anglerot) onto whatever axis it started with without
+    // ever rotating. A non-negative GP curvature is the signature of
+    // that dead surrogate. Each such phase spends one true image-1
+    // evaluation (the AtomicGPDimer interleave) to inject a real
+    // curvature sample; the new off-axis gradient observation also
+    // steers SCG away from the degenerate hyperparameters that produced
+    // the flat surrogate. When the count reaches
+    // kMaxUninformativeRotations the true samples have still failed to
+    // expose a mode -- the dimer cannot resolve a saddle direction here;
+    // the burst is handed back to the NEB alongside the degenerate-probe
+    // and alignment criteria.
+    static constexpr gpr::Index_t kMaxUninformativeRotations = 3;
+    gpr::Index_t consecutive_uninformative_rotations_ = 0;
+
+    // Append `obs` to all_obs when it is EMD-distinct, or when the local
+    // IMSPE stencil says an EMD-near row still reduces posterior
+    // uncertainty by more than the observation-noise floor.
+    bool appendObservationIfInformative(const gpr::Observation& obs);
+    bool coalesceObservationIntoNearestEmdRepresentative(
+        const gpr::Observation& obs);
+    // Append an accurate midpoint witness only when its true force is
+    // terminal. A nonterminal EMD-near witness updates the nearest
+    // dictionary representative in place, so the GP sees the certificate
+    // residual without adding a rank-poor row.
+    void appendConvergenceCertificateObservation(const gpr::Observation& obs);
+
+    [[nodiscard]] bool shouldAbortDegenerateProbeBurst() const noexcept
+    {
+        return alignment_abort_tol_ > 0.0 &&
+               consecutive_degenerate_probes_ >=
+                   kMaxConsecutiveDegenerateProbes;
+    }
+    [[nodiscard]] bool shouldProbeImage1ForDegenerateMidpoint() const noexcept
+    {
+        return !evaluate_image1_each_phase_ &&
+               consecutive_degenerate_probes_ >=
+                   kMaxConsecutiveDegenerateProbes;
+    }
+
+    // Auxiliary counter
+    gpr::Index_t file_counter = 0;
+    gpr::EnergySurfaceOutputInfo debug_output_info;
+    gpr::Index_t debug_level;
+};
+
+} /* namespace atmd */
+
+#include "AtomicDimer.inl"  // inline getters/setters only
+
+#endif /* GPR_GPR_H_ */

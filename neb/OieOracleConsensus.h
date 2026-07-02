@@ -1,0 +1,243 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+
+#ifndef GPR_NEB_OIEORACLECONSENSUS_H_
+#define GPR_NEB_OIEORACLECONSENSUS_H_
+
+#include <Eigen/Dense>
+#include <array>
+#include <cstdint>
+#include <stdexcept>
+#include <vector>
+
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#endif
+
+namespace gpr {
+namespace neb {
+namespace detail {
+
+struct OieOracleConsensus {
+    int image_index = -1;
+    bool from_rejected = false;
+    Eigen::VectorXd positions;
+
+    [[nodiscard]] bool has_oracle() const noexcept { return image_index >= 0; }
+};
+
+struct OwnedImageState {
+    std::vector<char> valid;
+    std::vector<double> energy;
+    std::vector<double> variance;
+    Eigen::MatrixXd gradient;
+};
+
+inline int ownerRankForImage(int image_index, int nprocs)
+{
+    if (nprocs <= 1 || image_index < 0) return 0;
+    return image_index % nprocs;
+}
+
+inline OwnedImageState allreduceOwnedImageState(
+    const OwnedImageState& local_state)
+{
+    const Eigen::Index n_images =
+        static_cast<Eigen::Index>(local_state.valid.size());
+    if (static_cast<Eigen::Index>(local_state.energy.size()) != n_images ||
+        static_cast<Eigen::Index>(local_state.variance.size()) != n_images ||
+        local_state.gradient.rows() != n_images) {
+        throw std::invalid_argument(
+            "owned image state has inconsistent image dimensions");
+    }
+
+    OwnedImageState consensus = local_state;
+
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return consensus;
+
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (nprocs <= 1) return consensus;
+
+    const int n = static_cast<int>(n_images);
+    std::vector<int> valid_local(static_cast<std::size_t>(n), 0);
+    std::vector<int> valid_global(static_cast<std::size_t>(n), 0);
+    for (int i = 0; i < n; ++i) {
+        valid_local[static_cast<std::size_t>(i)] =
+            local_state.valid[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
+    }
+    MPI_Allreduce(valid_local.data(), valid_global.data(), n, MPI_INT,
+                  MPI_MAX, MPI_COMM_WORLD);
+    consensus.valid.resize(static_cast<std::size_t>(n));
+    for (int i = 0; i < n; ++i) {
+        consensus.valid[static_cast<std::size_t>(i)] =
+            valid_global[static_cast<std::size_t>(i)] != 0 ? 1 : 0;
+    }
+
+    consensus.energy.assign(static_cast<std::size_t>(n), 0.0);
+    consensus.variance.assign(static_cast<std::size_t>(n), 0.0);
+    if (n > 0) {
+        MPI_Allreduce(local_state.energy.data(), consensus.energy.data(), n,
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+        MPI_Allreduce(local_state.variance.data(), consensus.variance.data(), n,
+                      MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+    }
+
+    const Eigen::Index n_grad = local_state.gradient.size();
+    consensus.gradient.resize(local_state.gradient.rows(),
+                              local_state.gradient.cols());
+    if (n_grad > 0) {
+        MPI_Allreduce(local_state.gradient.data(), consensus.gradient.data(),
+                      static_cast<int>(n_grad), MPI_DOUBLE, MPI_SUM,
+                      MPI_COMM_WORLD);
+    }
+#endif
+
+    return consensus;
+}
+
+inline Eigen::VectorXd broadcastRootVector(const Eigen::VectorXd& local_vector,
+                                           int root_rank = 0)
+{
+    (void)root_rank;
+    Eigen::VectorXd consensus = local_vector;
+
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return consensus;
+
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (nprocs <= 1) return consensus;
+    if (root_rank < 0 || root_rank >= nprocs) root_rank = 0;
+
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    int dim = rank == root_rank ? static_cast<int>(local_vector.size()) : 0;
+    MPI_Bcast(&dim, 1, MPI_INT, root_rank, MPI_COMM_WORLD);
+
+    consensus.resize(dim);
+    if (rank == root_rank && dim > 0) consensus = local_vector;
+    if (dim > 0) {
+        MPI_Bcast(consensus.data(), dim, MPI_DOUBLE, root_rank,
+                  MPI_COMM_WORLD);
+    }
+#endif
+
+    return consensus;
+}
+
+inline OieOracleConsensus broadcastOieOracleConsensus(
+    int local_image_index, bool local_from_rejected,
+    const Eigen::VectorXd& local_positions, int root_rank = 0)
+{
+    (void)root_rank;
+    OieOracleConsensus consensus{
+        local_image_index,
+        local_image_index >= 0 && local_from_rejected,
+        local_image_index >= 0 ? local_positions : Eigen::VectorXd{},
+    };
+
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return consensus;
+
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (nprocs <= 1) return consensus;
+    if (root_rank < 0 || root_rank >= nprocs) root_rank = 0;
+
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+
+    int meta[3] = {-1, 0, 0};
+    if (rank == root_rank) {
+        meta[0] = local_image_index;
+        meta[1] = local_image_index >= 0 && local_from_rejected ? 1 : 0;
+        meta[2] = local_image_index >= 0
+                      ? static_cast<int>(local_positions.size())
+                      : 0;
+    }
+    MPI_Bcast(meta, 3, MPI_INT, root_rank, MPI_COMM_WORLD);
+
+    consensus.image_index = meta[0];
+    consensus.from_rejected = meta[0] >= 0 && meta[1] != 0;
+    const int dim = meta[0] >= 0 ? meta[2] : 0;
+    consensus.positions.resize(dim);
+    if (rank == root_rank && dim > 0) {
+        consensus.positions = local_positions;
+    }
+    if (dim > 0) {
+        MPI_Bcast(consensus.positions.data(), dim, MPI_DOUBLE, root_rank,
+                  MPI_COMM_WORLD);
+    }
+#endif
+
+    return consensus;
+}
+
+inline void broadcastEndpointAssignmentState(
+    Eigen::VectorXd& positions, std::vector<int>& atomic_numbers,
+    std::vector<uint64_t>& atom_ids, std::vector<char>& moving_atoms,
+    int root_rank = 0)
+{
+    (void)positions;
+    (void)atomic_numbers;
+    (void)atom_ids;
+    (void)moving_atoms;
+    (void)root_rank;
+
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (!mpi_up) return;
+
+    int nprocs = 1;
+    MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+    if (nprocs <= 1) return;
+    if (root_rank < 0 || root_rank >= nprocs) root_rank = 0;
+
+    int rank = 0;
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+
+    std::array<int, 4> sizes = {0, 0, 0, 0};
+    if (rank == root_rank) {
+        sizes = {static_cast<int>(positions.size()),
+                 static_cast<int>(atomic_numbers.size()),
+                 static_cast<int>(atom_ids.size()),
+                 static_cast<int>(moving_atoms.size())};
+    }
+    MPI_Bcast(sizes.data(), static_cast<int>(sizes.size()), MPI_INT,
+              root_rank, MPI_COMM_WORLD);
+
+    positions.resize(sizes[0]);
+    atomic_numbers.resize(static_cast<std::size_t>(sizes[1]));
+    atom_ids.resize(static_cast<std::size_t>(sizes[2]));
+    moving_atoms.resize(static_cast<std::size_t>(sizes[3]));
+
+    if (sizes[0] > 0)
+        MPI_Bcast(positions.data(), sizes[0], MPI_DOUBLE, root_rank,
+                  MPI_COMM_WORLD);
+    if (sizes[1] > 0)
+        MPI_Bcast(atomic_numbers.data(), sizes[1], MPI_INT, root_rank,
+                  MPI_COMM_WORLD);
+    if (sizes[2] > 0)
+        MPI_Bcast(atom_ids.data(), sizes[2], MPI_UINT64_T, root_rank,
+                  MPI_COMM_WORLD);
+    if (sizes[3] > 0)
+        MPI_Bcast(moving_atoms.data(), sizes[3], MPI_CHAR, root_rank,
+                  MPI_COMM_WORLD);
+#endif
+}
+
+}  // namespace detail
+}  // namespace neb
+}  // namespace gpr
+
+#endif  // GPR_NEB_OIEORACLECONSENSUS_H_

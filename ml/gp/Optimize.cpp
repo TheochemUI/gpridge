@@ -1,0 +1,1543 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+// Hyperparameter optimisation entrypoints (SCG warm-start, monitor /
+// adapt history, full-data refit, ARD-disabled factorized path) plus
+// the configuration update hook. All methods stay on
+// GaussianProcessRegression; their definitions move into this TU so the
+// monolithic .cpp can keep shrinking.
+
+#include <Eigen/Core>
+#include <Eigen/Eigenvalues>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <limits>
+#include <typeinfo>
+#include <unordered_set>
+#include <utility>
+
+#include "../../auxiliary/AdditionalFunctionality.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../../linalg/DistributedState.h"
+#endif
+#include "../FactorizedLikelihood.h"
+#include "../GaussianProcessRegression.h"
+#include "../NoiseGridSearch.h"
+#include "LaplacePosteriorTypes.h"
+
+namespace gpr {
+namespace {
+
+struct TrainingGeometryObjective {
+    GaussianProcessRegression& gp;
+    const TrainingKernelGeometry& geometry;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   EnergyAndGradient& energy_and_gradient)
+    {
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, energy_and_gradient);
+            return;
+        }
+        gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                 energy_and_gradient);
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y)
+    {
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            double energy = 0.0;
+            Eigen::VectorXd gradient;
+            EnergyAndGradient energy_and_gradient(energy, gradient);
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, energy_and_gradient);
+            return energy_and_gradient.energy;
+        }
+        return gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+    }
+
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            return false;
+        }
+        return gp.evaluateGradientAfterEnergyFromGeometry(
+            w, geometry, x, x_ind, y, gradient);
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        return gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                               curvature);
+    }
+};
+
+#ifdef GPR_LINALG_SCALAPACK
+struct CanonicalDistributedMapObjective {
+    GaussianProcessRegression& gp;
+    const TrainingKernelGeometry& geometry;
+
+    void evaluateEnergyAndGradient(const Eigen::VectorXd& w,
+                                   const EigenMatrix& x,
+                                   const Eigen::VectorXd& x_ind,
+                                   const Eigen::VectorXd& y,
+                                   EnergyAndGradient& energy_and_gradient)
+    {
+        auto& st = linalg::DistributedState::instance();
+        st.initialize();
+
+        double energy = std::numeric_limits<double>::quiet_NaN();
+        Eigen::VectorXd gradient(w.size());
+        EnergyAndGradient local(energy, gradient);
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, local);
+        } else {
+            gp.evaluateEnergyAndGradientFromGeometry(w, geometry, x, x_ind, y,
+                                                     local);
+        }
+        energy = local.energy;
+        if (local.gradient.size() == w.size()) {
+            gradient = local.gradient;
+        } else {
+            gradient.setZero();
+        }
+
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
+                  MPI_DOUBLE, 0, st.world_comm());
+        energy_and_gradient.energy = energy;
+        energy_and_gradient.gradient = gradient;
+    }
+
+    double evaluateEnergy(const Eigen::VectorXd& w, const EigenMatrix& x,
+                          const Eigen::VectorXd& x_ind,
+                          const Eigen::VectorXd& y)
+    {
+        auto& st = linalg::DistributedState::instance();
+        st.initialize();
+
+        double energy = 0.0;
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            Eigen::VectorXd gradient;
+            EnergyAndGradient local(energy, gradient);
+            gp.evaluateLeaveOneOutEnergyAndGradientFromGeometry(
+                w, geometry, x, x_ind, y, local);
+            energy = local.energy;
+        } else {
+            energy = gp.evaluateEnergyFromGeometry(w, geometry, x, x_ind, y);
+        }
+        MPI_Bcast(&energy, 1, MPI_DOUBLE, 0, st.world_comm());
+        return energy;
+    }
+
+    bool evaluateGradientAfterEnergy(const Eigen::VectorXd& w,
+                                     const EigenMatrix& x,
+                                     const Eigen::VectorXd& x_ind,
+                                     const Eigen::VectorXd& y,
+                                     Eigen::VectorXd& gradient)
+    {
+        if (gp.getHyperparameterObjectiveMode() ==
+            HyperparameterObjectiveMode::LOO) {
+            return false;
+        }
+
+        auto& st = linalg::DistributedState::instance();
+        st.initialize();
+        bool ok = gp.evaluateGradientAfterEnergyFromGeometry(
+            w, geometry, x, x_ind, y, gradient);
+        int ok_int = ok ? 1 : 0;
+        if (!ok || gradient.size() != w.size()) {
+            gradient = Eigen::VectorXd::Zero(w.size());
+        }
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
+        MPI_Bcast(gradient.data(), static_cast<int>(gradient.size()),
+                  MPI_DOUBLE, 0, st.world_comm());
+        return ok_int != 0 && gradient.allFinite();
+    }
+
+    bool evaluateDirectionalCurvature(const Eigen::VectorXd& x_ind,
+                                      const EigenMatrix& x,
+                                      const Eigen::VectorXd& y,
+                                      const Eigen::VectorXd& direction,
+                                      double& curvature)
+    {
+        auto& st = linalg::DistributedState::instance();
+        st.initialize();
+        bool ok = gp.evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                  curvature, &geometry);
+        int ok_int = ok ? 1 : 0;
+        if (!ok) {
+            curvature = std::numeric_limits<double>::quiet_NaN();
+        }
+        MPI_Bcast(&ok_int, 1, MPI_INT, 0, st.world_comm());
+        MPI_Bcast(&curvature, 1, MPI_DOUBLE, 0, st.world_comm());
+        return ok_int != 0 && std::isfinite(curvature);
+    }
+};
+#endif
+
+}  // namespace
+
+bool GaussianProcessRegression::canUseTrainingGeometryObjective() const noexcept
+{
+    return typeid(*this) == typeid(GaussianProcessRegression);
+}
+
+void GaussianProcessRegression::optimize(const Observation& observation)
+{
+    has_been_optimized_ = true;
+
+    if (hyperparameter_optimization_mode_ ==
+        HyperparameterOptimizationMode::INLA) {
+        optimizeLaplaceINLA(observation);
+        return;
+    }
+
+    const int max_retries = 3;  // To prevent potential infinite loops
+    int retry_count = 0;
+    const Eigen::VectorXd fallback_parameters =
+        sexpat_cov_func->combineParameters();
+
+    // Bounded INLA-style trust update via SCG cap. Accepted warm-start
+    // parameters seed SCG with a small NLML budget, so each outer dimer
+    // iteration does only a few NLML evaluations. If SCG returns
+    // failedOptimizer, the retry uses the full budget and raises
+    // warm_start_recently_failed_ so the capped path stays disabled for one
+    // call.
+    const int saved_max_iter = scg_opt_settings.common.max_iter;
+    bool warm_start_capped = false;
+    if (prev_optimization_succeeded_ && !warm_start_recently_failed_ &&
+        warm_start_max_iter_ > 0 && warm_start_max_iter_ < saved_max_iter) {
+        scg_opt_settings.common.max_iter = warm_start_max_iter_;
+        warm_start_capped = true;
+        if (report_level >= 1) {
+            log_man << "Warm-start trust update active: SCG capped at "
+                    << warm_start_max_iter_ << " iters.\n";
+        }
+    }
+
+    while (retry_count <= max_retries) {
+        // 1. Select a subset of data for efficient optimization based on the
+        // current history size.
+        Observation optimization_observation =
+            selectOptimizationSubset(observation);
+
+        // 2. Run the numerical optimization on the subset.
+        // Pre-cache inverse distances: positions are fixed during optimization,
+        // only lengthscales change.  This avoids redundant coordinate
+        // extractions and norm computations on every iteration.
+        sexpat_cov_func->cacheDistances(optimization_observation.R,
+                                        optimization_observation.R);
+        Eigen::VectorXd optimized_parameters =
+            performHyperparameterOptimization(optimization_observation);
+        sexpat_cov_func->clearDistanceCache();
+
+        // Warm-start retry: if the cap was active and SCG failed,
+        // drop the cap once and rerun with the full max_iter budget
+        // before falling through to the FPS-history retry below.
+        if (failedOptimizer && warm_start_capped) {
+            warm_start_capped = false;
+            warm_start_recently_failed_ = true;
+            scg_opt_settings.common.max_iter = saved_max_iter;
+            failedOptimizer = false;
+            if (report_level >= 1) {
+                log_man << "Warm-start trust step failed; retrying SCG with "
+                           "full max_iter = "
+                        << saved_max_iter << ".\n";
+            }
+            continue;  // do not increment retry_count
+        }
+
+        // If the numerical optimization itself fails, retrying with more data
+        // is unlikely to help. We break the loop and proceed with the failed
+        // state.
+        if (failedOptimizer) {
+            if (report_level >= 1) {
+                log_man << "Numerical optimization failed. Aborting "
+                           "optimization attempts.\n";
+            }
+            setParameters(fallback_parameters);
+            break;
+        }
+
+        // 3. Set the new parameters so they can be monitored.
+        setParameters(optimized_parameters);
+
+        // 4. Monitor for instability. If it returns true, we need to retry.
+        if (use_hod) {
+            bool should_retry =
+                monitorAndAdaptHyperparameters(optimized_parameters);
+
+            if (should_retry) {
+                retry_count++;
+                if (report_level >= 1) {
+                    log_man << "Instability detected. Re-running optimization "
+                               "with an increased dataset. Attempt "
+                            << retry_count << "/" << max_retries << ".\n";
+                }
+            } else {
+                // Stability is acceptable, optimization is complete.
+                if (report_level >= 1) {
+                    log_man << "Hyperparameters appear stable. Finalizing "
+                               "optimization.\n";
+                }
+                break;  // Exit the while loop
+            }
+        } else {
+            // no oscillation check, just exit
+            break;  // Exit the while loop
+        }
+    }
+
+    if (retry_count > max_retries) {
+        if (report_level >= 1) {
+            log_man << "Warning: Reached max retries for optimization due to "
+                       "persistent instability.\n";
+        }
+    }
+
+    // 5. Update the model's internal state using the full dataset and the last
+    // successful set of hyperparameters.
+    updateModelWithFullData(observation);
+
+    if (!is_decomposed_succesfully) {
+        if (report_level >= 1) {
+            log_man << "Reverting to the last feasible hyperparameters after "
+                       "full-dataset factorization failed.\n";
+        }
+        setParameters(fallback_parameters);
+        updateModelWithFullData(observation);
+    }
+
+    // RFF layered predict: rebuild the random-feature model on the
+    // freshly-fit kernel hyperparameters. Per-fit cost O(N D D_rff +
+    // D_rff^3); per-call mean predict cost then drops from O(N (D+1))
+    // to O(D_rff D), constant in N. Skipped when D_rff <= 0
+    // (default; bit-identical to main). The LaplacePosteriorStamp
+    // policy invalidates the slice/PSIS cache on the same boundary
+    // so RFF stays in sync with the variance arm.
+    // Skip the layered build when updateModelWithFullData already replaced
+    // the exact solve with RFF (rff_replaces_exact_): the model is built
+    // and the eigensolve was skipped, so rebuilding here would be pure
+    // redundant work. The layered path remains for the below-cutoff case
+    // where the exact decompose ran and RFF only accelerates the mean.
+    if (rff_features_requested_ > 0 && is_decomposed_succesfully &&
+        observation.E.size() > 0 && !rff_replaces_exact_ &&
+        !zblPriorMeanActive()) {
+        // Overdetermined-BLR guard: the RFF design matrix has
+        // n_obs * (1 + D) rows and D_rff columns. The Bayesian linear
+        // regression needs the system to be at least 2x overdetermined
+        // for the BLR posterior mean to be well-conditioned (otherwise
+        // the predict mean is dominated by the prior and produces NaN
+        // gradients downstream of the dimer). Skip the build until
+        // the observation count crosses that threshold; the dispatch
+        // then falls back to the cheap-mean MAP predict for the
+        // early outer iters (when N is small enough that MAP is
+        // already cheap anyway).
+        const Eigen::Index n_obs = observation.R.rows();
+        const Eigen::Index D = observation.R.cols();
+        const Eigen::Index n_design = n_obs * (1 + D);
+        if (n_design < 2 * static_cast<Eigen::Index>(rff_features_requested_)) {
+            if (report_level >= 1) {
+                log_man << "RFF layered predict: skipping build (n_design="
+                        << n_design
+                        << " < 2 * D_rff=" << 2 * rff_features_requested_
+                        << "); MAP cross-cov path retained for this iter.\n";
+            }
+            rff_features_ = 0;
+        } else {
+            try {
+                buildRFFModel(observation, rff_features_requested_);
+                if (report_level >= 1) {
+                    log_man << "RFF layered predict: built D_rff="
+                            << rff_features_requested_ << " features on "
+                            << n_obs << " observations (n_design=" << n_design
+                            << ", backend="
+                            << rff_model_.normalEquationBackendName() << ").\n";
+                }
+            } catch (const std::exception& ex) {
+                // RFF build failure is non-fatal: the dispatch falls
+                // back to MAP cross-cov + matvec. Log and continue.
+                rff_features_ = 0;
+                if (report_level >= 1) {
+                    log_man << "RFF build failed: " << ex.what()
+                            << "; falling back to exact GP predict.\n";
+                }
+            }
+        }
+    }
+
+    // Restore the SCG max_iter override (if any) and update the
+    // warm-start eligibility flags for the next call.
+    scg_opt_settings.common.max_iter = saved_max_iter;
+    if (!failedOptimizer && is_decomposed_succesfully) {
+        prev_optimization_succeeded_ = true;
+        // One successful re-run with the full budget clears the recent-
+        // failure flag so the next call gets the warm-start cap again.
+        warm_start_recently_failed_ = false;
+    } else {
+        prev_optimization_succeeded_ = false;
+    }
+}
+
+/**
+ * @brief Selects a subset of observations for hyperparameter optimization using
+ * Farthest Point Sampling (FPS), after filtering out high-force configurations.
+ *
+ * This function first filters the full dataset to exclude any points where the
+ * maximum force component exceeds a defined threshold. It then uses a combined
+ * strategy on the remaining valid points:
+ * 1. Selects the most recent valid points.
+ * 2. Selects the rest using Farthest Point Sampling (FPS) for diversity.
+ *
+ * @param full_observation The complete set of observations.
+ * @return An Observation object containing the selected subset.
+ */
+Observation GaussianProcessRegression::selectOptimizationSubset(
+    const Observation& full_observation) const
+{
+    Observation optimization_observation;
+    const int num_optimization_points = fps_options.history;
+    const int num_latest_points = fps_options.latest_points;
+    const int num_total_points = full_observation.R.rows();
+    const bool energy_is_row_vector =
+        full_observation.E.rows() == 1 &&
+        full_observation.E.cols() == num_total_points;
+    auto resize_subset = [&](const int num_rows) {
+        optimization_observation.R.resize(num_rows, full_observation.R.cols());
+        optimization_observation.R.setZero();
+        if (energy_is_row_vector) {
+            optimization_observation.E.resize(1, num_rows);
+        } else {
+            optimization_observation.E.resize(num_rows,
+                                              full_observation.E.cols());
+        }
+        optimization_observation.E.setZero();
+        optimization_observation.G.resize(num_rows, full_observation.G.cols());
+        optimization_observation.G.setZero();
+    };
+    auto copy_subset_row = [&](const int dest_row_idx, const int src_row_idx) {
+        optimization_observation.R.row(dest_row_idx) =
+            full_observation.R.row(src_row_idx);
+        if (energy_is_row_vector) {
+            optimization_observation.E(0, dest_row_idx) =
+                full_observation.E(0, src_row_idx);
+        } else {
+            optimization_observation.E.row(dest_row_idx) =
+                full_observation.E.row(src_row_idx);
+        }
+        optimization_observation.G.row(dest_row_idx) =
+            full_observation.G.row(src_row_idx);
+    };
+    // TODO(rg): Make this a configurable parameter
+    const double force_threshold = std::numeric_limits<double>::infinity();
+    std::vector<int> valid_indices;
+    valid_indices.reserve(num_total_points);
+
+    for (int i = 0; i < num_total_points; ++i) {
+        double max_force = 0.0;
+        for (int j = 0; j < full_observation.G.cols(); ++j) {
+            max_force = std::max(max_force, std::abs(full_observation.G(i, j)));
+        }
+        if (max_force < force_threshold) {
+            valid_indices.push_back(i);
+        }
+    }
+
+    const int num_valid_points = valid_indices.size();
+
+    if (num_valid_points <= num_optimization_points) {
+        // Take all valid points
+        resize_subset(num_valid_points);
+
+        for (int i = 0; i < num_valid_points; ++i) {
+            int idx = valid_indices[i];
+            copy_subset_row(i, idx);
+        }
+        return optimization_observation;
+    }
+
+    // --- Combined Latest + Farthest Point Sampling (FPS) on VALID points ---
+    aux::Distance distance_calculator;
+    std::vector<int> selected_indices;
+    std::unordered_set<int> selected_indices_set;
+
+    // 1. Start with the 'num_latest_points' most recent *valid* points.
+    int actual_latest_points = std::min(num_latest_points, num_valid_points);
+    int num_fps_points_to_select =
+        std::max(0, num_optimization_points - actual_latest_points);
+
+    for (int i = 0; i < actual_latest_points; ++i) {
+        int current_idx = valid_indices[num_valid_points - 1 - i];
+        selected_indices.push_back(current_idx);
+        selected_indices_set.insert(current_idx);
+    }
+
+    if (num_fps_points_to_select > 0) {
+        // --- FPS Implementation for the remaining points ---
+        std::unordered_map<int, double> min_dists_map;
+        const Eigen::Index n_cols = full_observation.R.cols();
+
+        // Pre-allocate reusable buffers outside loops
+        FieldMatrixd candidate_coord(1, n_cols);
+        FieldMatrixd ref_coord(1, n_cols);
+        FieldMatrixd dist_matrix;
+
+        // Helper lambda to compute distance between two single-row coords
+        auto compute_dist = [&](const FieldMatrixd& c1,
+                                const FieldMatrixd& c2) -> double {
+            switch (fps_options.metric) {
+                case DistanceMetricType::MAX_1D_LOG:
+                    distance_calculator.dist_max1Dlog(
+                        c1, c2, this->atoms_config, dist_matrix);
+                    break;
+                case DistanceMetricType::EMD:
+                    distance_calculator.dist_emd(c1, c2, this->atoms_config,
+                                                 dist_matrix);
+                    break;
+                case DistanceMetricType::RMSD:
+                    distance_calculator.dist_rmsd(c1, c2, this->atoms_config,
+                                                  dist_matrix);
+                    break;
+                default:
+                    throw("Invalid distance metric for FPS.");
+            }
+            return dist_matrix(0, 0);
+        };
+
+        // Initialize min_dists for all valid, unselected points
+        for (int candidate_idx: valid_indices) {
+            if (selected_indices_set.count(candidate_idx) == 0) {
+                double current_min_dist = std::numeric_limits<double>::max();
+                candidate_coord.row(0) = full_observation.R.row(candidate_idx);
+
+                for (int latest_idx: selected_indices) {
+                    ref_coord.row(0) = full_observation.R.row(latest_idx);
+                    current_min_dist =
+                        std::min(current_min_dist,
+                                 compute_dist(candidate_coord, ref_coord));
+                }
+                min_dists_map[candidate_idx] = current_min_dist;
+            }
+        }
+
+        // 2. Iteratively select the remaining FPS points.
+        for (int i = 0; i < num_fps_points_to_select; ++i) {
+            std::vector<std::pair<int, double>> candidate_distances;
+            candidate_distances.reserve(min_dists_map.size());
+            for (auto const& [idx, dist]: min_dists_map) {
+                candidate_distances.emplace_back(idx, dist);
+            }
+            const int farthest_point_idx =
+                chooseFarthestPointDeterministic(candidate_distances);
+
+            if (farthest_point_idx != -1) {
+                selected_indices.push_back(farthest_point_idx);
+                selected_indices_set.insert(farthest_point_idx);
+                min_dists_map.erase(farthest_point_idx);
+
+                ref_coord.row(0) = full_observation.R.row(farthest_point_idx);
+
+                for (auto& [candidate_idx, current_min_dist]: min_dists_map) {
+                    candidate_coord.row(0) =
+                        full_observation.R.row(candidate_idx);
+                    current_min_dist =
+                        std::min(current_min_dist,
+                                 compute_dist(candidate_coord, ref_coord));
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    // 3. Build the final optimization_observation from the selected indices
+    std::sort(selected_indices.begin(), selected_indices.end());
+    int num_final = selected_indices.size();
+    resize_subset(num_final);
+
+    for (int i = 0; i < num_final; ++i) {
+        int idx = selected_indices[i];
+        copy_subset_row(i, idx);
+    }
+
+    return optimization_observation;
+}
+
+int GaussianProcessRegression::chooseFarthestPointDeterministic(
+    const std::vector<std::pair<int, double>>& candidate_distances,
+    double tolerance)
+{
+    double max_min_dist = -std::numeric_limits<double>::infinity();
+    int farthest_point_idx = -1;
+
+    for (const auto& [idx, dist]: candidate_distances) {
+        if (dist > max_min_dist + tolerance) {
+            max_min_dist = dist;
+            farthest_point_idx = idx;
+            continue;
+        }
+
+        if (std::abs(dist - max_min_dist) <= tolerance &&
+            (farthest_point_idx == -1 || idx < farthest_point_idx)) {
+            farthest_point_idx = idx;
+        }
+    }
+
+    return farthest_point_idx;
+}
+
+GaussianProcessRegression::OptimizationObjectiveFrame
+GaussianProcessRegression::enterOptimizationObjectiveFrame(
+    Eigen::VectorXd& targets, Eigen::Index energy_count,
+    Eigen::VectorXd* theta)
+{
+    OptimizationObjectiveFrame frame;
+    frame.saved_likelihood_sigma2 =
+        lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+    frame.saved_jitter_sigma2 = jitter_sigma2;
+    frame.has_const_covariance = static_cast<bool>(const_cov_fun);
+    frame.saved_const_sigma2 =
+        const_cov_fun ? const_cov_fun->getConstSigma2() : 0.0;
+
+    if (disable_output_normalization_) {
+        const Eigen::Index m = targets.size();
+        if (m > 0) {
+            const double rms =
+                std::sqrt(targets.squaredNorm() / static_cast<double>(m));
+            if (std::isfinite(rms) && rms > 0.0) {
+                frame.target_scale = rms;
+                targets /= frame.target_scale;
+            }
+        }
+    } else {
+        standardizeTargets(targets, energy_count);
+    }
+
+    if (frame.target_scale != 1.0) {
+        const double log_scale = std::log(frame.target_scale);
+        if (theta != nullptr && theta->size() > 0) {
+            (*theta)(0) -= 2.0 * log_scale;
+        }
+
+        const double inv_c2 =
+            1.0 / (frame.target_scale * frame.target_scale);
+        if (lik_gaussian) {
+            lik_gaussian->setSigma2(frame.saved_likelihood_sigma2 * inv_c2);
+        }
+        jitter_sigma2 = frame.saved_jitter_sigma2 * inv_c2;
+        if (const_cov_fun) {
+            const_cov_fun->setConstSigma2(frame.saved_const_sigma2 * inv_c2);
+        }
+    }
+
+    return frame;
+}
+
+void GaussianProcessRegression::leaveOptimizationObjectiveFrame(
+    const OptimizationObjectiveFrame& frame, Eigen::VectorXd* theta) noexcept
+{
+    if (frame.target_scale == 1.0) return;
+
+    if (lik_gaussian) {
+        lik_gaussian->setSigma2(frame.saved_likelihood_sigma2);
+    }
+    jitter_sigma2 = frame.saved_jitter_sigma2;
+    if (frame.has_const_covariance && const_cov_fun) {
+        const_cov_fun->setConstSigma2(frame.saved_const_sigma2);
+    }
+
+    if (theta != nullptr && theta->size() > 0) {
+        (*theta)(0) += 2.0 * std::log(frame.target_scale);
+    }
+}
+
+/**
+ * @brief Performs the numerical optimization of hyperparameters.
+ *
+ * This function assembles the necessary matrices from the observation subset,
+ * invokes the chosen optimization algorithm, and returns the optimized
+ * parameters.
+ *
+ * @param opt_observation The subset of data to use for optimization.
+ * @return An Eigen::VectorXd containing the optimized hyperparameters.
+ */
+Eigen::VectorXd GaussianProcessRegression::performHyperparameterOptimization(
+    const Observation& opt_observation)
+{
+    aux::AuxiliaryFunctionality aux_func;
+    Eigen::MatrixXd opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_energy_and_gradient;
+
+    aux_func.assembleMatrixOfRepetitiveCoordinates(opt_observation.R,
+                                                   opt_R_matrix, opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(opt_observation,
+                                                 opt_energy_and_gradient);
+    subtractPriorMeanFromTargets(opt_observation.R, opt_observation.E.size(),
+                                 opt_energy_and_gradient);
+    Eigen::VectorXd parameters_cf = sexpat_cov_func->combineParameters();
+    const OptimizationObjectiveFrame objective_frame =
+        enterOptimizationObjectiveFrame(opt_energy_and_gradient,
+                                        opt_observation.E.size(),
+                                        &parameters_cf);
+    const double max_log_magnsigma2 = std::log(2.0);
+
+    if (parameters_cf.size() > 0) {
+        parameters_cf(0) =
+            std::min(parameters_cf(0), max_log_magnsigma2 - 1e-3);
+    }
+
+    double log_lengthscale_lower =
+        -std::numeric_limits<double>::infinity();
+    if (opt_observation.R.rows() > 0 && opt_observation.R.cols() > 0) {
+        aux::Distance distance;
+        FieldMatrixd dist;
+        FieldMatrixd unit_lengthscale(1, 1);
+        unit_lengthscale.setConstant(1.0);
+        distance.dist_at(opt_observation.R, opt_observation.R, atoms_config,
+                         unit_lengthscale, dist);
+        if (dist.size() > 0 && dist.allFinite()) {
+            const double min_lengthscale = lengthscaleProjectionFloor(
+                dist.maxCoeff(), lengthscale_floor_);
+            if (std::isfinite(min_lengthscale) && min_lengthscale > 0.0) {
+                log_lengthscale_lower = std::log(min_lengthscale);
+            }
+        }
+    }
+    const auto project_lengthscales_to_domain = [&](Eigen::VectorXd& theta) {
+        if (!std::isfinite(log_lengthscale_lower) || theta.size() <= 1) return;
+        const double interior_lower = std::nextafter(
+            log_lengthscale_lower, std::numeric_limits<double>::infinity());
+        for (Eigen::Index i = 1; i < theta.size(); ++i) {
+            if (!(theta(i) > log_lengthscale_lower)) theta(i) = interior_lower;
+        }
+    };
+    project_lengthscales_to_domain(parameters_cf);
+    Eigen::VectorXd old_parameters_cf = parameters_cf;
+
+    // The feasible log-lengthscale domain matches the INLA mode box.
+    // Projection keeps SCG/L-BFGS away from collapsed kernels without adding a
+    // reciprocal barrier term to the objective; the half-Student-t prior still
+    // supplies smooth regularisation inside the domain.
+    scg_opt_settings.use_tail_lower_barrier = false;
+    scg_opt_settings.tail_lower_barrier =
+        -std::numeric_limits<double>::infinity();
+
+    std::visit(
+        [&](auto& opt) {
+            using OptType = std::decay_t<decltype(opt)>;
+            if constexpr (std::is_same_v<OptType, funcmin::SCG>) {
+                opt.setAlgorithmSettings(scg_opt_settings);
+            } else if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
+                opt.setAlgorithmSettings(scg_opt_settings);
+            }
+#ifdef USE_CERES
+            else if constexpr (std::is_same_v<OptType, funcmin::Ceres>) {
+                opt.setAlgorithmSettings(ceres_opt_settings);
+            }
+#endif
+        },
+        popt);
+
+    if (this->report_level >= 2) {
+        log_man << "Starting optimization with " << opt_R_matrix.rows()
+                << " data points.\n";
+        if (scg_opt_settings.use_tail_lower_barrier) {
+            log_man << "Lengthscale lower barrier at exp("
+                    << scg_opt_settings.tail_lower_barrier
+                    << ") = " << std::exp(scg_opt_settings.tail_lower_barrier)
+                    << "\n";
+        }
+    }
+
+    double initial_strength = 1e-4;
+    double growth_factor = 1e-3;
+    double current_barrier_strength =
+        initial_strength +
+        growth_factor * gpr::coord::numPoints(opt_observation.R);
+    auto start = std::chrono::steady_clock::now();
+
+    // Per-outer-iter training-kernel geometry handle. Built once here and
+    // owned by a lexical objective holder so the inner-iter K assembly skips
+    // dist_at + per-pair derivative recompute and applies theta to the
+    // per-block unit-lengthscale geometry. The live evaluateEnergyAndGradient
+    // callback handles inputs without a geometry representation, keeping
+    // dispatch at the driver level.
+    TrainingKernelGeometry training_geom;
+    const bool training_geom_ready =
+        canUseTrainingGeometryObjective() && use_training_geometry_handle_ &&
+        prepareTrainingKernelGeometry(opt_R_matrix, opt_R_indices,
+                                      training_geom);
+    const bool using_loo_objective =
+        hyperparameter_objective_mode_ == HyperparameterObjectiveMode::LOO;
+    if (using_loo_objective && !training_geom_ready) {
+        if (report_level >= 1) {
+            log_man << "LOO hyperparameter objective requires the training "
+                       "geometry handle.\n";
+        }
+        failedOptimizer = true;
+        leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
+        return old_parameters_cf;
+    }
+
+    if (training_geom_ready) {
+#ifdef GPR_LINALG_SCALAPACK
+        auto& st = linalg::DistributedState::instance();
+        st.initialize();
+        if (hyperparameter_optimization_mode_ ==
+                HyperparameterOptimizationMode::MAP_LBFGS &&
+            st.nprocs() > 1) {
+            CanonicalDistributedMapObjective distributed_objective{
+                *this, training_geom};
+            std::visit(
+                [&](auto& _popt) {
+                    using OptType = std::decay_t<decltype(_popt)>;
+                    if constexpr (std::is_same_v<OptType,
+                                                  funcmin::MapLBFGS>) {
+                        _popt.optimize(
+                            opt_R_matrix, opt_R_indices,
+                            opt_energy_and_gradient, parameters_cf,
+                            &CanonicalDistributedMapObjective::
+                                evaluateEnergyAndGradient,
+                            distributed_objective, current_barrier_strength);
+                        failedOptimizer = _popt.failedOptim;
+                    }
+                },
+                popt);
+        } else
+#endif
+        {
+            TrainingGeometryObjective geometry_objective{*this, training_geom};
+            std::visit(
+                [&](auto& _popt) {
+                    _popt.optimize(opt_R_matrix, opt_R_indices,
+                                   opt_energy_and_gradient, parameters_cf,
+                                   &TrainingGeometryObjective::
+                                       evaluateEnergyAndGradient,
+                                   geometry_objective,
+                                   current_barrier_strength);
+                    failedOptimizer = _popt.failedOptim;
+                },
+                popt);
+        }
+    } else {
+        std::visit(
+            [&](auto& _popt) {
+                _popt.optimize(
+                    opt_R_matrix, opt_R_indices, opt_energy_and_gradient,
+                    parameters_cf,
+                    &gpr::GaussianProcessRegression::evaluateEnergyAndGradient,
+                    *this, current_barrier_strength);
+                failedOptimizer = _popt.failedOptim;
+            },
+            popt);
+    }
+
+    project_lengthscales_to_domain(parameters_cf);
+
+    const double skip_scg_threshold =
+        objectiveStationaritySkipThreshold(parameters_cf);
+    if (!failedOptimizer && !using_loo_objective && skip_scg_threshold > 0.0) {
+        double bb_energy = 0.0;
+        Eigen::VectorXd bb_gradient =
+            Eigen::VectorXd::Zero(parameters_cf.size());
+        EnergyAndGradient bb_eg(bb_energy, bb_gradient);
+        if (training_geom_ready) {
+            evaluateEnergyAndGradientFromGeometry(
+                parameters_cf, training_geom, opt_R_matrix, opt_R_indices,
+                opt_energy_and_gradient, bb_eg);
+        } else {
+            evaluateEnergyAndGradient(parameters_cf, opt_R_matrix,
+                                      opt_R_indices, opt_energy_and_gradient,
+                                      bb_eg);
+        }
+        if (std::isfinite(bb_energy) && bb_gradient.allFinite()) {
+            cacheObjectiveStationarityBbSecant(parameters_cf, bb_gradient);
+        }
+
+        bool stationarity_cache_ready = false;
+        bool map_lbfgs_optimizer = false;
+        std::visit(
+            [&](auto& _popt) {
+                using OptType = std::decay_t<decltype(_popt)>;
+                if constexpr (std::is_same_v<OptType, funcmin::MapLBFGS>) {
+                    map_lbfgs_optimizer = true;
+                    if (_popt.hasInverseHessianApproximation()) {
+                        stationarity_cache_ready =
+                            cacheObjectiveStationarityInverseHessian(
+                                _popt.inverseHessianApproximation(),
+                                parameters_cf);
+                    }
+                }
+            },
+            popt);
+        const bool use_bb_stationarity =
+            use_hssvd_backend_ && !map_lbfgs_optimizer &&
+            objective_stationarity_bb_valid_;
+        if (!stationarity_cache_ready && !map_lbfgs_optimizer &&
+            !use_bb_stationarity) {
+            stationarity_cache_ready = cacheObjectiveStationarityHessian(
+                opt_R_indices, opt_R_matrix, opt_energy_and_gradient,
+                parameters_cf);
+        }
+        if (!stationarity_cache_ready && !use_bb_stationarity) {
+            invalidateObjectiveStationarityHessian();
+        }
+    } else if (failedOptimizer) {
+        invalidateObjectiveStationarityHessian();
+    }
+
+    if (this->report_level >= 2) {
+        auto elp_time = (std::chrono::steady_clock::now() - start);
+        auto elp_seconds =
+            std::chrono::duration_cast<std::chrono::duration<double>>(elp_time);
+
+        log_man << "Optimization finished in: " << elp_seconds.count()
+                << "s. Success: " << !failedOptimizer << "\n";
+        log_man << "Parameter change norm: "
+                << (old_parameters_cf - parameters_cf).norm() << "\n";
+    }
+
+    leaveOptimizationObjectiveFrame(objective_frame, &parameters_cf);
+    return parameters_cf;
+}
+
+/**
+ * @brief Monitors hyperparameter history for oscillations and adapts the FPS
+ * history size.
+ *
+ * If the ratio of sign flips in the recent history of hyperparameter updates
+ * exceeds a threshold, it indicates instability. In response, the size of the
+ * data subset for future optimizations is increased.
+ *
+ * @param new_parameters The latest vector of optimized hyperparameters.
+ * @return bool Returns 'true' if the history size was increased (signaling a
+ * need to retry), 'false' otherwise.
+ */
+bool GaussianProcessRegression::monitorAndAdaptHyperparameters(
+    const Eigen::VectorXd& new_parameters)
+{
+    // 1. Store the latest hyperparameter vector and maintain history buffer
+    // size.
+    hyperparameter_history_.push_back(new_parameters);
+    while (static_cast<int>(hyperparameter_history_.size()) >
+           monitoring_window_ + 1) {
+        hyperparameter_history_.pop_front();
+    }
+
+    // 2. Check for instability only if we have enough data and history is not
+    // maxed out.
+    if (static_cast<int>(hyperparameter_history_.size()) !=
+            monitoring_window_ + 1 ||
+        fps_options.history >= max_history_) {
+        return false;  // Not enough data or already maxed out, so no retry.
+    }
+
+    const int num_params = new_parameters.size();
+    const int total_possible_flips = num_params * (monitoring_window_ - 1);
+    if (total_possible_flips <= 0) {
+        return false;  // Cannot compute flips, so no retry.
+    }
+
+    int sign_flips = 0;
+    // Iterate through a 3-point sliding window to check for oscillations.
+    for (int i = 0; i < monitoring_window_ - 1; ++i) {
+        const Eigen::VectorXd& h_old = hyperparameter_history_[i];
+        const Eigen::VectorXd& h_mid = hyperparameter_history_[i + 1];
+        const Eigen::VectorXd& h_new = hyperparameter_history_[i + 2];
+
+        Eigen::VectorXd delta1 = h_mid - h_old;
+        Eigen::VectorXd delta2 = h_new - h_mid;
+
+        // Check for sign flips for each hyperparameter component
+        for (int j = 0; j < num_params; ++j) {
+            if (delta1(j) * delta2(j) < -1e-9) {  // Using a small tolerance
+                sign_flips++;
+            }
+        }
+    }
+
+    // 3. If instability is detected, increase the history size and signal for a
+    // retry.
+    double flip_ratio = static_cast<double>(sign_flips) / total_possible_flips;
+    if (flip_ratio > flip_threshold_) {
+        if (report_level >= 1) {
+            log_man << "Hyperparameter instability detected! Flip ratio: "
+                    << flip_ratio << " > " << flip_threshold_ << "\n";
+        }
+
+        int old_history = fps_options.history;
+        fps_options.history =
+            std::min(old_history + history_increment_, max_history_);
+
+        if (report_level >= 1) {
+            log_man << "Increasing FPS history size from " << old_history
+                    << " to " << fps_options.history << "\n";
+        }
+
+        // Clear history after adjustment to start fresh monitoring on the next
+        // attempt.
+        hyperparameter_history_.clear();
+        return true;  // Signal to retry
+    }
+
+    // No instability detected, no retry needed.
+    return false;
+}
+
+/**
+ * @brief Updates the GPR model's internal state using the full dataset.
+ *
+ * After hyperparameters are optimized, this function re-evaluates the
+ * covariance matrix and its Cholesky decomposition using all available data
+ * points.
+ *
+ * @param full_observation The complete set of observations.
+ */
+// MEASURED DEAD END -- do not re-attempt theta-skip as a wall optimization.
+// The motivation for skipping the hyperparameter re-optimization is to hold
+// theta bit-identical across outer iterations so the HS-SVD append path
+// (tryUpdateStableBasisAppend) becomes eligible and replaces the full
+// O(N^3) refresh. On d016 PET-MAD np=1 this does not pay off:
+//   * With SCG (no optimizer Hessian) the predicate ||H^-1 g_new|| triggers an
+//     EXACT NLML-Hessian assembly every phase: GP-optimize 3.5s -> 14.0s (~4x
+//     slower) with --theta-shift-skip-auto, while the skip never fires (the
+//     auto threshold tolerance_sol*(1+||theta||) is never met) and the append
+//     stays gated -> 15 full factorizations, 0 appends.
+//   * Even if the skip fired, the append wins only a ~1.3-1.6x constant factor
+//     on the eigensolve (derivative-augmented kernel spectrum: rank ~40 of 215
+//     at 99.9% energy under the production chop=1e-6, but the Kronecker
+//     projected block does not exploit this -- the per-config
+//     descriptor->cartesian Jacobian blocks the Kronecker form, keeping the
+//     effective block ~N x N; gpgradpy/Marchildon-Zingg + de Roos do not
+//     transfer). The eigensolve is only ~9% of wall, so the ceiling is small
+//     and the predicate overhead dominates it.
+// Net: theta-skip is a wall loss here. Real levers are elsewhere (oracle/force
+// calls, descriptor rsqrt, assembly construction). See the GPOptim survey note.
+double GaussianProcessRegression::objectiveStationaritySkipThreshold(
+    const Eigen::VectorXd& theta_reference) const noexcept
+{
+    double threshold = 0.0;
+    if (laplace_skip_scg_threshold_ > 0.0 &&
+        std::isfinite(laplace_skip_scg_threshold_)) {
+        threshold = laplace_skip_scg_threshold_;
+    }
+    if (objective_stationarity_skip_auto_ && theta_reference.size() > 0 &&
+        theta_reference.allFinite()) {
+        const double auto_threshold =
+            scg_opt_settings.common.tolerance_sol *
+            (1.0 + theta_reference.norm());
+        if (auto_threshold > 0.0 && std::isfinite(auto_threshold)) {
+            threshold =
+                threshold > 0.0 ? std::min(threshold, auto_threshold)
+                                : auto_threshold;
+        }
+    }
+    return threshold;
+}
+
+double GaussianProcessRegression::computeObjectiveStationarityShiftNorm(
+    const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
+    const Eigen::VectorXd& opt_y,
+    const Eigen::VectorXd& theta_reference)
+{
+    if (sexpat_cov_func == nullptr || lik_gaussian == nullptr) {
+        return std::numeric_limits<double>::infinity();
+    }
+    if (theta_reference.size() == 0) {
+        return std::numeric_limits<double>::infinity();
+    }
+
+    // The predicate consumes the Euclidean predicted-shift norm
+    //   ||H^{-1} g_new||_2.
+    // Laplace stores L with H^{-1} = L L^T. Slice/PSIS and MAP/SCG store U
+    // with H = U^T U.
+    const Eigen::MatrixXd* L_posterior = nullptr;
+    const Eigen::MatrixXd* U_hessian = nullptr;
+    const Eigen::MatrixXd* H_inverse = nullptr;
+    if (laplace_posterior_ && laplace_posterior_->valid) {
+        const Eigen::MatrixXd& L_p = laplace_posterior_->laplace.lScale();
+        if (L_p.size() > 0) {
+            L_posterior = &L_p;
+        }
+    }
+    if (L_posterior == nullptr && slice_laplace_state_ &&
+        slice_laplace_state_->valid &&
+        slice_laplace_state_->hessian_chol_U.size() > 0) {
+        U_hessian = &slice_laplace_state_->hessian_chol_U;
+    }
+    if (L_posterior == nullptr && U_hessian == nullptr &&
+        objective_stationarity_hessian_valid_ &&
+        objective_stationarity_hessian_chol_U_.rows() == theta_reference.size()) {
+        U_hessian = &objective_stationarity_hessian_chol_U_;
+    }
+    if (L_posterior == nullptr && U_hessian == nullptr &&
+        objective_stationarity_inverse_hessian_valid_ &&
+        objective_stationarity_inverse_hessian_.rows() ==
+            theta_reference.size()) {
+        H_inverse = &objective_stationarity_inverse_hessian_;
+    }
+    const bool use_bb_scalar =
+        L_posterior == nullptr && U_hessian == nullptr &&
+        H_inverse == nullptr && objective_stationarity_bb_valid_ &&
+        objective_stationarity_bb_dimension_ == theta_reference.size() &&
+        objective_stationarity_bb_inverse_scale_ > 0.0 &&
+        std::isfinite(objective_stationarity_bb_inverse_scale_);
+    if (L_posterior == nullptr && U_hessian == nullptr &&
+        H_inverse == nullptr && !use_bb_scalar) {
+        return std::numeric_limits<double>::infinity();
+    }
+
+    double energy_buf = 0.0;
+    Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
+    EnergyAndGradient eg(energy_buf, grad_buf);
+    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
+                              opt_y, eg);
+    const Eigen::Index hdim =
+        L_posterior != nullptr
+            ? L_posterior->rows()
+            : (U_hessian != nullptr
+                   ? U_hessian->rows()
+                   : (H_inverse != nullptr
+                          ? H_inverse->rows()
+                          : objective_stationarity_bb_dimension_));
+    if (!std::isfinite(energy_buf) || grad_buf.size() != hdim ||
+        !grad_buf.allFinite()) {
+        return std::numeric_limits<double>::infinity();
+    }
+
+    Eigen::VectorXd v;
+    if (L_posterior != nullptr) {
+        v = (*L_posterior) * (L_posterior->transpose() * grad_buf);
+    } else if (U_hessian != nullptr) {
+        const Eigen::VectorXd rhs =
+            U_hessian->transpose()
+                .template triangularView<Eigen::Lower>()
+                .solve(grad_buf);
+        v = U_hessian->template triangularView<Eigen::Upper>().solve(rhs);
+    } else if (H_inverse != nullptr) {
+        v = (*H_inverse) * grad_buf;
+    } else {
+        return objective_stationarity_bb_inverse_scale_ * grad_buf.norm();
+    }
+    return v.norm();
+}
+
+double GaussianProcessRegression::computeLaplaceSkipScgShiftNorm(
+    const EigenMatrix& opt_R_matrix, const Eigen::VectorXd& opt_R_indices,
+    const Eigen::VectorXd& opt_y)
+{
+    const Eigen::VectorXd theta_reference =
+        sexpat_cov_func ? sexpat_cov_func->combineParameters()
+                        : Eigen::VectorXd{};
+    return computeObjectiveStationarityShiftNorm(
+        opt_R_matrix, opt_R_indices, opt_y, theta_reference);
+}
+
+bool GaussianProcessRegression::refreshFullDataPosteriorIfObjectiveStationary(
+    const Observation& full_observation, double* shift_norm_out)
+{
+    if (shift_norm_out != nullptr)
+        *shift_norm_out = std::numeric_limits<double>::infinity();
+    if (!objectiveStationaritySkipMayBeActive() || sexpat_cov_func == nullptr) {
+        return false;
+    }
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_y;
+    aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R,
+                                                   opt_R_matrix,
+                                                   opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(full_observation, opt_y);
+    subtractPriorMeanFromTargets(full_observation.R, full_observation.E.size(),
+                                 opt_y);
+
+    const Eigen::VectorXd raw_theta = sexpat_cov_func->combineParameters();
+    Eigen::VectorXd theta_reference = raw_theta;
+    const OptimizationObjectiveFrame objective_frame =
+        enterOptimizationObjectiveFrame(opt_y, full_observation.E.size(),
+                                        &theta_reference);
+    const double skip_threshold =
+        objectiveStationaritySkipThreshold(theta_reference);
+    if (!(skip_threshold > 0.0) || !std::isfinite(skip_threshold)) {
+        leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+        setParameters(raw_theta);
+        return false;
+    }
+    const double shift_norm = computeObjectiveStationarityShiftNorm(
+        opt_R_matrix, opt_R_indices, opt_y, theta_reference);
+    leaveOptimizationObjectiveFrame(objective_frame, &theta_reference);
+    setParameters(raw_theta);
+    if (shift_norm_out != nullptr) *shift_norm_out = shift_norm;
+    if (!std::isfinite(shift_norm) || !(shift_norm < skip_threshold)) {
+        return false;
+    }
+
+    if (report_level >= 1) {
+        log_man << "Objective fixed-theta refresh: ||H^-1 g_new||="
+                << shift_norm << " < " << skip_threshold << ".\n";
+    }
+    updateModelWithFullData(full_observation);
+    return is_decomposed_succesfully;
+}
+
+void GaussianProcessRegression::setSliceLaplaceHessianCholForTesting(
+    const Eigen::MatrixXd& U)
+{
+    laplace_posterior_.reset();
+    slice_laplace_state_ = std::make_unique<SliceLaplaceState>();
+    slice_laplace_state_->hessian_chol_U = U;
+    slice_laplace_state_->valid = U.rows() > 0 && U.rows() == U.cols();
+}
+
+bool GaussianProcessRegression::cacheObjectiveStationarityHessian(
+    const Eigen::VectorXd& opt_R_indices, const EigenMatrix& opt_R_matrix,
+    const Eigen::VectorXd& opt_y,
+    const Eigen::VectorXd& theta_reference)
+{
+    invalidateObjectiveStationarityHessian();
+    if (theta_reference.size() == 0) return false;
+
+    double energy_buf = 0.0;
+    Eigen::VectorXd grad_buf = Eigen::VectorXd::Zero(theta_reference.size());
+    EnergyAndGradient eg(energy_buf, grad_buf);
+    evaluateEnergyAndGradient(theta_reference, opt_R_matrix, opt_R_indices,
+                              opt_y, eg);
+    if (!std::isfinite(energy_buf) || !grad_buf.allFinite()) return false;
+
+    Eigen::MatrixXd H;
+    if (!assembleExactHessian(opt_R_indices, opt_R_matrix, opt_y,
+                              static_cast<int>(theta_reference.size()), H)) {
+        return false;
+    }
+    if (H.rows() != theta_reference.size() || H.cols() != theta_reference.size()
+        || !H.allFinite()) {
+        return false;
+    }
+
+    H = 0.5 * (H + H.transpose().eval());
+    const double scale = std::max(1.0, H.cwiseAbs().maxCoeff());
+    Eigen::LLT<Eigen::MatrixXd> llt(H);
+    if (llt.info() != Eigen::Success) {
+        const double eps = std::numeric_limits<double>::epsilon();
+        bool factored = false;
+        for (int attempt = 0; attempt < 12; ++attempt) {
+            Eigen::MatrixXd H_jittered = H;
+            const double jitter =
+                scale * std::sqrt(eps) * std::pow(10.0, attempt);
+            H_jittered.diagonal().array() += jitter;
+            llt.compute(H_jittered);
+            if (llt.info() == Eigen::Success) {
+                factored = true;
+                break;
+            }
+        }
+        if (!factored) return false;
+    }
+
+    objective_stationarity_hessian_chol_U_ = llt.matrixU();
+    objective_stationarity_hessian_valid_ =
+        objective_stationarity_hessian_chol_U_.rows() == theta_reference.size();
+    return objective_stationarity_hessian_valid_;
+}
+
+bool GaussianProcessRegression::cacheObjectiveStationarityInverseHessian(
+    const Eigen::MatrixXd& H_inverse, const Eigen::VectorXd& theta_reference)
+{
+    invalidateObjectiveStationarityHessian();
+    if (theta_reference.size() == 0) return false;
+    if (H_inverse.rows() != theta_reference.size() ||
+        H_inverse.cols() != theta_reference.size() || !H_inverse.allFinite()) {
+        return false;
+    }
+
+    Eigen::MatrixXd H_inverse_sym =
+        0.5 * (H_inverse + H_inverse.transpose().eval());
+    Eigen::LLT<Eigen::MatrixXd> llt(H_inverse_sym);
+    if (llt.info() != Eigen::Success) return false;
+
+    objective_stationarity_inverse_hessian_ = std::move(H_inverse_sym);
+    objective_stationarity_inverse_hessian_valid_ =
+        objective_stationarity_inverse_hessian_.rows() ==
+        theta_reference.size();
+    return objective_stationarity_inverse_hessian_valid_;
+}
+
+void GaussianProcessRegression::cacheObjectiveStationarityBbSecant(
+    const Eigen::VectorXd& theta_reference,
+    const Eigen::VectorXd& gradient_at_theta)
+{
+    if (theta_reference.size() == 0 ||
+        gradient_at_theta.size() != theta_reference.size() ||
+        !theta_reference.allFinite() || !gradient_at_theta.allFinite()) {
+        objective_stationarity_bb_valid_ = false;
+        objective_stationarity_bb_dimension_ = 0;
+        objective_stationarity_bb_inverse_scale_ = 0.0;
+        objective_stationarity_bb_theta_.resize(0);
+        objective_stationarity_bb_gradient_.resize(0);
+        return;
+    }
+
+    if (objective_stationarity_bb_theta_.size() == theta_reference.size() &&
+        objective_stationarity_bb_gradient_.size() == theta_reference.size()) {
+        const Eigen::VectorXd s =
+            theta_reference - objective_stationarity_bb_theta_;
+        const Eigen::VectorXd y =
+            gradient_at_theta - objective_stationarity_bb_gradient_;
+        const double denom = s.dot(y);
+        const double scale = s.norm() * y.norm();
+        const double min_positive =
+            std::numeric_limits<double>::epsilon() * scale;
+        if (denom > min_positive && s.squaredNorm() > 0.0) {
+            const double inverse_scale = s.squaredNorm() / denom;
+            objective_stationarity_bb_valid_ =
+                inverse_scale > 0.0 && std::isfinite(inverse_scale);
+            objective_stationarity_bb_dimension_ =
+                objective_stationarity_bb_valid_ ? theta_reference.size() : 0;
+            objective_stationarity_bb_inverse_scale_ =
+                objective_stationarity_bb_valid_ ? inverse_scale : 0.0;
+        } else {
+            objective_stationarity_bb_valid_ = false;
+            objective_stationarity_bb_dimension_ = 0;
+            objective_stationarity_bb_inverse_scale_ = 0.0;
+        }
+    }
+
+    objective_stationarity_bb_theta_ = theta_reference;
+    objective_stationarity_bb_gradient_ = gradient_at_theta;
+}
+
+void GaussianProcessRegression::updateModelWithFullData(
+    const Observation& full_observation)
+{
+    ++full_data_rebuilds_for_testing_;
+    aux::AuxiliaryFunctionality aux_func;
+
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: assemble observations n="
+                << full_observation.R.rows() << " dim="
+                << full_observation.R.cols() << ".\n";
+    }
+
+    // Assemble matrices with the full dataset.
+    aux_func.assembleMatrixOfRepetitiveCoordinates(full_observation.R, R_matrix,
+                                                   R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(full_observation,
+                                                 energy_and_gradient);
+    subtractPriorMeanFromTargets(full_observation.R, full_observation.E.size(),
+                                 energy_and_gradient);
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: assembled design rows=" << R_matrix.rows()
+                << " cols=" << R_matrix.cols()
+                << " targets=" << energy_and_gradient.size() << ".\n";
+    }
+    standardizeTargets(energy_and_gradient, full_observation.E.size());
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: targets standardized scale=" << y_scale_
+                << " mean=" << y_mean_ << ".\n";
+    }
+    ++laplace_model_revision_;
+    // Do not reset laplace_posterior_ here. The stamp on the cached posterior
+    // captures the old laplace_model_revision_; ensureLaplacePosterior()
+    // detects the mismatch and rebuilds on next use. Keeping the old H around
+    // is required for the Laplace-driven skip-SCG predicate, which uses the
+    // old H to estimate the Newton-step magnitude under the new data.
+
+    // RFF scale cutoff. Above n_design >= 2*D_rff the exact dual-kernel
+    // eigensolve (O(rank^3) per outer; the rank-6000 hermes_123
+    // bottleneck, gpr_optim-13rv) is replaced by the RFF Bayesian linear
+    // regression (O(N D D_rff + D_rff^3), self-contained on the raw
+    // targets via its own BLR precision). The RFF model then supplies
+    // BOTH the predict mean and variance, so the eigensolve is skipped
+    // entirely. Below the cutoff (small-rank systems) this branch is
+    // never taken and the exact path below runs bit-identically -- the
+    // artifact-free guarantee. The 2x-overdetermined guard keeps the BLR
+    // posterior well-conditioned (matches the layered-RFF gate). RFF
+    // build failure falls through to the exact decompose.
+    rff_replaces_exact_ = false;
+    if (rff_features_requested_ > 0 && full_observation.E.size() > 0 &&
+        !zblPriorMeanActive()) {
+        const Eigen::Index n_design =
+            full_observation.R.rows() * (1 + full_observation.R.cols());
+        if (n_design >= 2 * static_cast<Eigen::Index>(rff_features_requested_)) {
+            try {
+                buildRFFModel(full_observation, rff_features_requested_);
+                rff_replaces_exact_ = true;
+                is_decomposed_succesfully = true;
+                if (this->report_level >= 2) {
+                    log_man << "Full-data rebuild: RFF replaces exact solve "
+                               "(n_design="
+                            << n_design << " >= 2*D_rff="
+                            << 2 * rff_features_requested_ << ", D_rff="
+                            << rff_features_requested_
+                            << "); dual-kernel eigensolve skipped.\n";
+                }
+                return;
+            } catch (const std::exception& ex) {
+                rff_replaces_exact_ = false;
+                rff_features_ = 0;
+                if (this->report_level >= 1) {
+                    log_man << "RFF replace build failed: " << ex.what()
+                            << "; falling back to exact decompose.\n";
+                }
+            }
+        }
+    }
+
+    // Re-decompose the covariance matrix with new hyperparameters and full data
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: covariance decompose start hssvd="
+                << (use_hssvd_backend_ ? 1 : 0) << ".\n";
+    }
+    bool posterior_refreshed = false;
+    if (use_hssvd_backend_) {
+        posterior_refreshed = refreshFullDataPosteriorHssvd();
+        is_decomposed_succesfully = posterior_refreshed;
+    }
+    if (!posterior_refreshed) {
+        is_decomposed_succesfully =
+            decomposeCovarianceMatrix(R_matrix, R_indices);
+    }
+    if (this->report_level >= 2) {
+        log_man << "Full-data rebuild: covariance decompose status="
+                << (is_decomposed_succesfully ? 1 : 0)
+                << " hssvd_valid=" << (hssvd_basis_valid_ ? 1 : 0)
+                << " hssvd_rank=" << hssvd_basis_.rank() << ".\n";
+    }
+
+    if (!is_decomposed_succesfully) {
+        if (report_level >= 1) {
+            log_man << "Warning! Matrix L is not positive definite after "
+                       "re-evaluation with full dataset.\n";
+        }
+    } else if (!posterior_refreshed) {
+        if (this->report_level >= 2) {
+            log_man << "Full-data rebuild: posterior refresh start.\n";
+        }
+        refreshPosteriorWeights(energy_and_gradient);
+        if (this->report_level >= 2) {
+            log_man << "Full-data rebuild: posterior refresh done.\n";
+        }
+    }
+
+    if (this->report_level >= 2) {
+        log_man << "Final model updated with " << full_observation.R.rows()
+                << " data points.\n";
+        log_man << "magnSigma2: " << sexpat_cov_func->getMagnSigma2() << "\n";
+        log_man << "lengthScales:\n"
+                << Eigen::Map<Eigen::VectorXd>(
+                       sexpat_cov_func->getLengthScaleRef().data(),
+                       sexpat_cov_func->getLengthScaleRef().size())
+                << "\n";
+    }
+    if (std::getenv("GPR_TRACE_LS") != nullptr) {
+        const auto& ls = sexpat_cov_func->getLengthScaleRef();
+        std::fprintf(stderr, "[GPR_TRACE_LS] N=%lld magnSigma2=%.6g ls=[",
+                     static_cast<long long>(full_observation.R.rows()),
+                     sexpat_cov_func->getMagnSigma2());
+        for (Eigen::Index k = 0; k < ls.size(); ++k)
+            std::fprintf(stderr, "%s%.6g", k ? " " : "", *(ls.data() + k));
+        std::fprintf(stderr, "] sigma2n=%.6g\n",
+                     lik_gaussian ? lik_gaussian->getSigma2() : -1.0);
+    }
+}
+
+void GaussianProcessRegression::updateConfiguration(
+    const AtomsConfiguration& conf_info)
+{
+    this->atoms_config = conf_info;
+    configureZBLPriorMean(conf_info);
+
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->setConfInfo(conf_info);
+    }
+
+    is_training_cov_matrix_evaluated = false;
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+    invalidateObjectiveStationarityHessian();
+}
+
+void GaussianProcessRegression::optimizeFactorized(
+    const Observation& observation)
+{
+    // For ARD (multiple lengthscales per pairtype), the factorized path
+    // does not apply. Fall back to the SCG-based optimizer.
+    if (sexpat_cov_func->getLengthScaleRef().cols() > 1) {
+        optimize(observation);
+        return;
+    }
+
+    aux::AuxiliaryFunctionality aux_func;
+    EigenMatrix opt_R_matrix;
+    Eigen::VectorXd opt_R_indices;
+    Eigen::VectorXd opt_energy_and_gradient;
+
+    // Assemble training coordinates and targets
+    aux_func.assembleMatrixOfRepetitiveCoordinates(observation.R, opt_R_matrix,
+                                                   opt_R_indices);
+    aux_func.assembleVectorFromEnergyAndGradient(observation,
+                                                 opt_energy_and_gradient);
+    subtractPriorMeanFromTargets(observation.R, observation.E.size(),
+                                 opt_energy_and_gradient);
+    standardizeTargets(opt_energy_and_gradient, observation.E.size());
+
+    // Build the noiseless covariance matrix K_XX
+    EigenMatrix K_XX;
+    evaluateTrainingCovarianceMatrix(opt_R_matrix, opt_R_indices, K_XX);
+
+    // Eigendecompose K_XX
+    Eigen::SelfAdjointEigenSolver<EigenMatrix> solver(K_XX);
+    Eigen::VectorXd eigenvalues = solver.eigenvalues();
+    EigenMatrix eigenvectors = solver.eigenvectors();
+
+    // Use FactorizedLikelihood + NoiseGridSearch to find optimal noise
+    FactorizedLikelihood fl;
+    fl.setEigendecomposition(eigenvalues, eigenvectors,
+                             opt_energy_and_gradient);
+
+    NoiseGridSearch searcher;
+    NoiseSearchResult result = searcher.searchGP(fl);
+
+    // Set the optimized parameters back
+    sexpat_cov_func->setMagnSigma2(result.best_prefactor);
+    lik_gaussian->setSigma2(result.best_noise);
+
+    if (this->report_level >= 2) {
+        log_man << "Factorized optimization: noise=" << result.best_noise
+                << " prefactor=" << result.best_prefactor
+                << " NLML=" << result.best_likelihood
+                << " evals=" << result.total_evaluations << "\n";
+    }
+
+    // Rebuild the model with optimal parameters using the full dataset
+    updateModelWithFullData(observation);
+}
+
+}  // namespace gpr

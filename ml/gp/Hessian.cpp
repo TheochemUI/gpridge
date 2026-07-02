@@ -1,0 +1,605 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+// Exact NLML Hessian and directional-curvature evaluations. Three
+// methods: evaluateDirectionalCurvature, assembleExactHessian (distributed
+// full p x p Hessian via the symbolic kernel derivatives), and
+// assembleExactHessianLocalDense (rank-local local-oracle helper).
+
+#include "../../auxiliary/AdditionalFunctionality.h"
+#include "../../linalg/MpiContext.h"
+#include "../../linalg/ProbeExecutor.h"
+#include "../GaussianProcessRegression.h"
+#include "Helpers.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include "../../linalg/Backend.h"
+#include "../../linalg/DistributedState.h"
+#endif
+
+#include <Eigen/Core>
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace gpr {
+
+using detail::localTraceProduct;
+using detail::priorParametersVector;
+using detail::symmetrizeObservedInformation;
+
+bool GaussianProcessRegression::evaluateDirectionalCurvature(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, const Eigen::VectorXd& direction,
+    double& curvature, const TrainingKernelGeometry* training_geom)
+{
+    curvature = std::numeric_limits<double>::quiet_NaN();
+
+    if (!is_decomposed_succesfully || direction.size() == 0) return false;
+    if (sexpat_cov_func == nullptr) return false;
+    // The analytic oracle is valid for single-pair-type systems:
+    // the closed-form derivation
+    // (Williams-Rasmussen 5.9: -(1/2) tr(ADAD) + (1/2) tr(AE)
+    //  + alpha^T DAD alpha - (1/2) alpha^T E alpha) is well-defined for
+    // any n_ls >= 0; assembleDirectionalCovarianceDerivatives + the
+    // SexpatCF kernels handle n_ls=1 correctly.
+
+    // alpha = back_solve(L, b) = K_perm^{-1} (P y) lives in the same permuted
+    // frame as L. The directional derivatives below are assembled in the
+    // original (un-permuted) atom order, so we permute them to match L before
+    // doing the trace algebra. All traces here are basis-invariant under the
+    // symmetric similarity P (·) P^T, so the final scalar curvature is
+    // unaffected by which frame we operate in - what matters is that alpha,
+    // first, second, and L all agree.
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    EigenMatrix first, second;
+    bool derivatives_ready = false;
+    // Prefer the precomputed-geometry derivative assembly even when the caller
+    // did not pass a geometry: build one locally. The geometry and live-rebuild
+    // paths round the shared kernel differently, and the Q-form curvature
+    // amplifies that by 1/sigma^2; routing both through the geometry assembly
+    // makes the curvature path-invariant (geometry-passed vs not) to rounding.
+    TrainingKernelGeometry local_geom;
+    if (training_geom == nullptr &&
+        prepareTrainingKernelGeometry(x, x_ind, local_geom)) {
+        training_geom = &local_geom;
+    }
+    if (training_geom != nullptr) {
+        derivatives_ready = assembleDirectionalCovarianceDerivativesFromGeometry(
+            *training_geom, x, x_ind, uDdim, direction, first, second,
+            /*serial_per_rank=*/false);
+    }
+    if (!derivatives_ready) {
+        assembleDirectionalCovarianceDerivatives(
+            x, x_ind, uDdim, direction, first, second,
+            /*serial_per_rank=*/false);
+    }
+
+    if (first.size() == 0 || second.size() == 0) return false;
+
+    const bool use_hssvd_curvature =
+        use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+        hssvdObjectiveStampMatches() &&
+        hssvd_objective_alpha_.size() == y.size() &&
+        hssvd_objective_trace_basis_.rows() == y.size() &&
+        hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
+        hssvd_objective_trace_basis_.cols() ==
+            hssvd_objective_trace_weighted_basis_.cols();
+
+    if (use_hssvd_curvature) {
+        const EigenMatrix& Q = hssvd_objective_trace_basis_;
+        const EigenMatrix& Qshrink = hssvd_objective_trace_weighted_basis_;
+        const Eigen::VectorXd& alpha = hssvd_objective_alpha_;
+        const double inv_noise = hssvd_objective_trace_inv_noise_;
+
+        const double prior_curvature =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+        EigenMatrix solve_first;
+        Eigen::VectorXd z;
+        double trace_ae = 0.0;
+        if (hssvd_objective_trace_direct_inverse_) {
+            solve_first = Qshrink * (Q.transpose() * first);
+            const Eigen::VectorXd v_direct = first * alpha;
+            z = Qshrink * (Q.transpose() * v_direct);
+            trace_ae = (Q.array() * (second * Qshrink).array()).sum();
+        } else if (inv_noise > 0.0) {
+            solve_first =
+                inv_noise *
+                (first - Qshrink * (Q.transpose() * first));
+            const double projected_trace =
+                (Q.array() * (second * Qshrink).array()).sum();
+            trace_ae =
+                inv_noise * (second.trace() - projected_trace);
+        } else {
+            return false;
+        }
+        const double trace_adad =
+            linalg::trace_product(solve_first, solve_first.transpose());
+        const Eigen::VectorXd v = first * alpha;
+        if (!hssvd_objective_trace_direct_inverse_) {
+            z = inv_noise * (v - Qshrink * (Q.transpose() * v));
+        }
+        const double quad = v.dot(z);
+        const double alpha_e_alpha = alpha.dot(second * alpha);
+
+        curvature =
+            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            prior_curvature;
+        return std::isfinite(curvature);
+    }
+
+    if (hasTrainingPermutation()) {
+        first = gpr::permuteSymmetricMatrix(first, training_permutation_);
+        second = gpr::permuteSymmetricMatrix(second, training_permutation_);
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    const bool use_solve_based_trace =
+        linalg::DistributedState::instance().nprocs() > 1;
+#else
+    const bool use_solve_based_trace = false;
+#endif
+
+    const double prior_curvature =
+        -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+
+    if (b.rows() != y.rows() || L.rows() == 0) {
+        // A stable-basis or scoped-sample fit can consume the shared
+        // factor cache and leave the dense mirror empty while the
+        // decomposed flag still reads true; the mean solve aborts by
+        // contract on a consumed factor, so re-create it from the
+        // current training state first.
+        if (L.rows() == 0 && x.rows() > 0) {
+            (void)decomposeCovarianceMatrix(x, x_ind);
+            if (!is_decomposed_succesfully) return false;
+        }
+        calculateMeanPrediction(y);
+    }
+
+    Eigen::VectorXd alpha = linalg::back_solve(L, b);
+    EigenMatrix solve_first =
+        linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+    const double trace_adad =
+        linalg::trace_product(solve_first, solve_first.transpose());
+    const Eigen::VectorXd v = first * alpha;
+    const Eigen::VectorXd z =
+        linalg::back_solve(L, linalg::forward_solve(L, v));
+
+    double trace_ae = 0.0;
+    if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+        trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+#endif
+    } else {
+        EigenMatrix invC = linalg::cholesky_inverse(L);
+        trace_ae = linalg::trace_product(invC, second);
+    }
+
+    const double quad = v.dot(z);
+    const double alpha_e_alpha = alpha.dot(second * alpha);
+
+    curvature = 0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+                prior_curvature;
+    return std::isfinite(curvature);
+}
+
+bool GaussianProcessRegression::assembleExactHessian(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
+{
+    // Polarisation identity, symbolically validated in
+    // python/tests/test_sympy_laplace.py::test_polarisation_identity_recovers_off_diagonal.
+    // Uses p(p+1)/2 directional probes at theta*: p for the diagonal,
+    // p(p-1)/2 for the off-diagonal recovered via
+    //   H_ij = ( (e_i+e_j)^T H (e_i+e_j) - H_ii - H_jj ) / 2.
+    //
+    // alpha = K^{-1} y and (in the Eigen backend) invC = K^{-1} are
+    // loop-invariants of the Cholesky polarisation path: they depend on
+    // the training-set factor, not on the probe direction. Structured
+    // HS-SVD objectives instead reuse evaluateDirectionalCurvature so the
+    // same Hessian probes are contracted through the orthonormal Psi basis.
+    const int p = n_hyperparameters;
+    H = Eigen::MatrixXd::Constant(p, p,
+                                  std::numeric_limits<double>::quiet_NaN());
+    if (p <= 0) return false;
+    if (sexpat_cov_func == nullptr) return false;
+    if (!is_decomposed_succesfully) return false;
+    auto hssvd_curvature_ready = [&]() {
+        return use_hssvd_backend_ && use_hssvd_objective_contractions_ &&
+               hssvdObjectiveStampMatches() &&
+               // The Cholesky-trace SCG objective state caches a factor and an
+               // alpha tied to the last line-search theta; rebuild a clean
+               // self-contained Q-form objective for the exact-Hessian probes
+               // at theta* rather than reuse it.
+               !hssvd_objective_trace_via_cholesky_ &&
+               hssvd_objective_alpha_.size() == y.size() &&
+               hssvd_objective_trace_basis_.rows() == y.size() &&
+               hssvd_objective_trace_weighted_basis_.rows() == y.size() &&
+               hssvd_objective_trace_basis_.cols() ==
+                   hssvd_objective_trace_weighted_basis_.cols();
+    };
+    bool use_hssvd_curvature = hssvd_curvature_ready();
+    if (!use_hssvd_curvature && use_hssvd_backend_ &&
+        use_hssvd_objective_contractions_) {
+        const double total_sigma2 =
+            (lik_gaussian ? lik_gaussian->getSigma2() : 0.0) +
+            jitter_sigma2;
+        auto install_noisy_hssvd_objective =
+            [&](const StableBasisND& basis, const Eigen::VectorXd& y_factor,
+                const bool unpermute_from_factor_layout) {
+                if (basis.rank() <= 0 || basis.numObs() != y.size() ||
+                    y_factor.size() != y.size() || !(total_sigma2 > 0.0)) {
+                    return false;
+                }
+                const StableBasisPosteriorWeights weights =
+                    basis.noisyPosteriorWeights(y_factor, total_sigma2);
+                const EigenMatrix& Q = basis.leftSingularVectors();
+                const Eigen::ArrayXd s2 =
+                    basis.singularValues().array().square();
+                const Eigen::VectorXd shrink =
+                    (s2 / (s2 + total_sigma2)).matrix();
+                const EigenMatrix Qshrink = Q * shrink.asDiagonal();
+                hssvd_objective_trace_basis_ =
+                    unpermute_from_factor_layout
+                        ? gpr::unpermuteMatrixRows(Q, training_permutation_)
+                        : Q;
+                hssvd_objective_trace_weighted_basis_ =
+                    unpermute_from_factor_layout
+                        ? gpr::unpermuteMatrixRows(Qshrink,
+                                                   training_permutation_)
+                        : Qshrink;
+                hssvd_objective_alpha_ =
+                    unpermute_from_factor_layout
+                        ? gpr::unpermuteVector(weights.alpha,
+                                               training_permutation_)
+                        : weights.alpha;
+                hssvd_objective_trace_inv_noise_ = 1.0 / total_sigma2;
+                hssvd_objective_trace_direct_inverse_ = false;
+                // This install builds the orthonormal Q-form trace state with
+                // no cached Cholesky factor, so the curvature must use the
+                // Q-form, not the Cholesky path. Clear any stale via-cholesky
+                // flag left by a prior geometry objective evaluation.
+                hssvd_objective_trace_via_cholesky_ = false;
+                hssvd_objective_basis_valid_ =
+                    hssvd_objective_alpha_.size() == y.size() &&
+                    hssvd_objective_alpha_.allFinite();
+                stampHssvdObjective();
+                return hssvd_curvature_ready();
+            };
+
+        // Rebuild a self-contained Q-form objective at theta* from the noisy
+        // kernel C (full spectrum mu_i = eig(C)). This leaves no Cholesky-trace
+        // flag or cached factor, so the Laplace mean path that follows is not
+        // perturbed, and the curvature is consistent at theta*.
+        if (!use_hssvd_curvature && total_sigma2 > 0.0) {
+            TrainingKernelGeometry geom;
+            if (prepareTrainingKernelGeometry(x, x_ind, geom)) {
+                prepareTrainingPermutation(x_ind);
+                EigenMatrix noisy_cov;
+                if (evaluateTrainingCovarianceMatrixFromGeometry(
+                        geom, x, x_ind, noisy_cov,
+                        /*serial_per_rank=*/false)) {
+                    const bool permuted_factor_layout =
+                        hasTrainingPermutation() &&
+                        static_cast<Eigen::Index>(
+                            training_permutation_.perm.size()) == y.size();
+                    if (permuted_factor_layout) {
+                        noisy_cov = gpr::permuteSymmetricMatrix(
+                            noisy_cov, training_permutation_);
+                    }
+                    if (jitter_sigma2 > 0.0) {
+                        noisy_cov.diagonal().array() += jitter_sigma2;
+                    }
+                    if (use_correction_) {
+                        const double K_sum = noisy_cov.diagonal().sum();
+                        const Eigen::Index n_ind = noisy_cov.rows();
+                        const double denom =
+                            1.0 / correction_eps_ -
+                            static_cast<double>(n_ind * n_ind);
+                        if (std::abs(denom) > 1e-30) {
+                            const double corr = K_sum * K_sum / denom;
+                            noisy_cov.diagonal().array() += corr;
+                        }
+                    }
+
+                    noisy_cov = 0.5 * (noisy_cov + noisy_cov.transpose());
+
+                    // Factorize the noisy kernel directly (full spectrum
+                    // mu_i = eig(C)); the signal-kernel subtract-then-
+                    // eigendecompose path loses precision on an
+                    // ill-conditioned C and can flip the Hessian sign.
+                    StableBasisND objective_basis;
+                    objective_basis.factorizeNoisyKernel(noisy_cov,
+                                                         total_sigma2);
+                    const Eigen::VectorXd y_factor =
+                        permuted_factor_layout ? permuteTrainingVector(y) : y;
+                    use_hssvd_curvature = install_noisy_hssvd_objective(
+                        objective_basis, y_factor, permuted_factor_layout);
+                }
+            }
+        }
+        if (!use_hssvd_curvature && hssvd_basis_valid_ &&
+            hssvd_basis_.rank() > 0 && hssvd_basis_.numObs() == y.size() &&
+            total_sigma2 > 0.0) {
+            use_hssvd_curvature =
+                install_noisy_hssvd_objective(hssvd_basis_, y,
+                                              /*unpermute_from_factor_layout=*/
+                                              false);
+        }
+        if (!use_hssvd_curvature) return false;
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    const int mpi_nprocs = linalg::DistributedState::instance().nprocs();
+    const bool use_solve_based_trace = mpi_nprocs > 1;
+#else
+    constexpr bool use_solve_based_trace = false;
+#endif
+
+    Eigen::VectorXd alpha;
+    EigenMatrix invC;
+    if (!use_hssvd_curvature) {
+        if (b.rows() != y.rows() || L.rows() == 0) {
+        // A stable-basis or scoped-sample fit can consume the shared
+        // factor cache and leave the dense mirror empty while the
+        // decomposed flag still reads true; the mean solve aborts by
+        // contract on a consumed factor, so re-create it from the
+        // current training state first.
+        if (L.rows() == 0 && x.rows() > 0) {
+            (void)decomposeCovarianceMatrix(x, x_ind);
+            if (!is_decomposed_succesfully) return false;
+        }
+        calculateMeanPrediction(y);
+    }
+        alpha = linalg::back_solve(L, b);
+        if (!use_solve_based_trace) {
+            invC = linalg::cholesky_inverse(L);
+        }
+    }
+    Eigen::VectorXd uDdim;
+    if (!use_hssvd_curvature) extractUniqueIndices(x_ind, uDdim);
+
+    auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        if (use_hssvd_curvature) {
+            double curvature = std::numeric_limits<double>::quiet_NaN();
+            return evaluateDirectionalCurvature(x_ind, x, y, direction,
+                                                curvature)
+                       ? curvature
+                       : std::numeric_limits<double>::quiet_NaN();
+        }
+
+        EigenMatrix first, second;
+        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                 first, second,
+                                                 /*serial_per_rank=*/false);
+        if (first.size() == 0 || second.size() == 0) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+        if (hasTrainingPermutation()) {
+            first = gpr::permuteSymmetricMatrix(first, training_permutation_);
+            second = gpr::permuteSymmetricMatrix(second, training_permutation_);
+        }
+
+        const double prior_curvature =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+
+        const EigenMatrix solve_first =
+            linalg::back_solve_mat(L, linalg::forward_solve_mat(L, first));
+        const double trace_adad =
+            linalg::trace_product(solve_first, solve_first.transpose());
+        const Eigen::VectorXd v = first * alpha;
+        const Eigen::VectorXd z =
+            linalg::back_solve(L, linalg::forward_solve(L, v));
+
+        double trace_ae = 0.0;
+        if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+            trace_ae = linalg::trace_cholesky_solve_scalapack(L, second);
+#endif
+        } else {
+            trace_ae = linalg::trace_product(invC, second);
+        }
+
+        const double quad = v.dot(z);
+        const double alpha_e_alpha = alpha.dot(second * alpha);
+
+        const double curvature =
+            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            prior_curvature;
+        return std::isfinite(curvature)
+                   ? curvature
+                   : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    // Layout of the flat probe vector (length n_probes = p(p+1)/2):
+    //   [0 .. p)               -> H(i, i) diagonal probes (one per i)
+    //   [p .. p + p(p-1)/2)    -> H(i, j) off-diagonal sum probes
+    //                             ordered (0,1), (0,2), .., (0,p-1),
+    //                                     (1,2), .., (p-2, p-1).
+    const int n_diag = p;
+    const int n_off = p * (p - 1) / 2;
+    const int n_probes = n_diag + n_off;
+
+    auto direction_for_probe = [p, n_diag](int probe_idx) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+        if (probe_idx < n_diag) {
+            direction(probe_idx) = 1.0;
+            return direction;
+        }
+
+        int off_idx = probe_idx - n_diag;
+        for (int i = 0; i < p; ++i) {
+            const int row_count = p - i - 1;
+            if (off_idx < row_count) {
+                const int j = i + 1 + off_idx;
+                direction(i) = 1.0;
+                direction(j) = 1.0;
+                return direction;
+            }
+            off_idx -= row_count;
+        }
+
+        return direction;
+    };
+
+    const std::function<double(int)> probe_by_index = [&](int probe_idx) {
+        return probe(direction_for_probe(probe_idx));
+    };
+
+    linalg::MpiContext probe_ctx = linalg::MpiContext::local();
+    linalg::KernelInverse::Kind probe_kind =
+        linalg::KernelInverse::Kind::RankLocal;
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        probe_ctx = linalg::MpiContext::world();
+        if (use_solve_based_trace) {
+            probe_kind = linalg::KernelInverse::Kind::Distributed;
+        }
+    }
+#endif
+
+    const linalg::ProbeExecutor probe_exec;
+    const Eigen::VectorXd probe_values =
+        probe_exec.run(n_probes, probe_by_index, probe_kind, probe_ctx);
+    if (probe_values.size() != n_probes || !probe_values.allFinite()) {
+        return false;
+    }
+
+    // Assemble the symmetric H from the flat probe vector.
+    for (int i = 0; i < p; ++i) {
+        H(i, i) = probe_values(i);
+    }
+    int off_idx = 0;
+    for (int i = 0; i < p; ++i) {
+        for (int j = i + 1; j < p; ++j, ++off_idx) {
+            const double h_sum = probe_values(n_diag + off_idx);
+            const double h_ij = 0.5 * (h_sum - H(i, i) - H(j, j));
+            H(i, j) = h_ij;
+            H(j, i) = h_ij;
+        }
+    }
+
+    // The exact-Hessian assembly builds a self-contained objective basis for
+    // its directional probes. Drop it on exit so it is not a cross-call cache:
+    // each Laplace/SVGD fit (which re-runs assembleExactHessian) pays the same
+    // objective build, keeping the per-call SVGD wall flat instead of cheap
+    // after a one-time install. The Laplace predict path has its own posterior
+    // cache (ensureLaplacePosterior) and is unaffected; the MAP path assembles
+    // the Hessian once per fit, so no reuse is lost.
+    hssvd_objective_basis_valid_ = false;
+    hssvd_objective_trace_via_cholesky_ = false;
+
+    return true;
+}
+
+bool GaussianProcessRegression::assembleExactHessianLocalDense(
+    const Eigen::VectorXd& x_ind, const EigenMatrix& x,
+    const Eigen::VectorXd& y, int n_hyperparameters, Eigen::MatrixXd& H)
+{
+    const int p = n_hyperparameters;
+    H = Eigen::MatrixXd::Constant(p, p,
+                                  std::numeric_limits<double>::quiet_NaN());
+    if (p <= 0 || sexpat_cov_func == nullptr || y.rows() != x.rows()) {
+        return false;
+    }
+
+    EigenMatrix C_local;
+    evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
+                                     /*serial_per_rank=*/true);
+    if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+
+    Eigen::LLT<EigenMatrix> llt(C_local);
+    if (llt.info() != Eigen::Success) return false;
+
+    const Eigen::VectorXd alpha = llt.solve(y);
+    const EigenMatrix invC =
+        llt.solve(EigenMatrix::Identity(C_local.rows(), C_local.cols()));
+
+    Eigen::VectorXd uDdim;
+    extractUniqueIndices(x_ind, uDdim);
+
+    auto probe = [&](const Eigen::VectorXd& direction) -> double {
+        EigenMatrix first, second;
+        assembleDirectionalCovarianceDerivatives(x, x_ind, uDdim, direction,
+                                                 first, second,
+                                                 /*serial_per_rank=*/true);
+        if (first.size() == 0 || second.size() == 0) {
+            return std::numeric_limits<double>::quiet_NaN();
+        }
+
+        const double prior_curvature =
+            -sexpat_cov_func->calculateDirectionalLogPriorCurvature(direction);
+        const EigenMatrix solve_first = llt.solve(first);
+        const double trace_adad =
+            localTraceProduct(solve_first, solve_first.transpose());
+        const double trace_ae = localTraceProduct(invC, second);
+        const Eigen::VectorXd v = first * alpha;
+        const Eigen::VectorXd z = llt.solve(v);
+        const double quad = v.dot(z);
+        const double alpha_e_alpha = alpha.dot(second * alpha);
+        const double curvature =
+            0.5 * (-trace_adad + trace_ae + 2.0 * quad - alpha_e_alpha) +
+            prior_curvature;
+        return std::isfinite(curvature)
+                   ? curvature
+                   : std::numeric_limits<double>::quiet_NaN();
+    };
+
+    const int n_diag = p;
+    const int n_off = p * (p - 1) / 2;
+    const int n_probes = n_diag + n_off;
+
+    auto direction_for_probe = [p, n_diag](int probe_idx) {
+        Eigen::VectorXd direction = Eigen::VectorXd::Zero(p);
+        if (probe_idx < n_diag) {
+            direction(probe_idx) = 1.0;
+            return direction;
+        }
+
+        int off_idx = probe_idx - n_diag;
+        for (int i = 0; i < p; ++i) {
+            const int row_count = p - i - 1;
+            if (off_idx < row_count) {
+                const int j = i + 1 + off_idx;
+                direction(i) = 1.0;
+                direction(j) = 1.0;
+                return direction;
+            }
+            off_idx -= row_count;
+        }
+        return direction;
+    };
+
+    const std::function<double(int)> probe_by_index = [&](int probe_idx) {
+        return probe(direction_for_probe(probe_idx));
+    };
+
+    const linalg::ProbeExecutor probe_exec;
+    const Eigen::VectorXd probe_values =
+        probe_exec.run(n_probes, probe_by_index,
+                       linalg::KernelInverse::Kind::RankLocal,
+                       linalg::MpiContext::local());
+    if (probe_values.size() != n_probes || !probe_values.allFinite()) {
+        return false;
+    }
+
+    for (int i = 0; i < p; ++i)
+        H(i, i) = probe_values(i);
+    int off_idx = 0;
+    for (int i = 0; i < p; ++i) {
+        for (int j = i + 1; j < p; ++j, ++off_idx) {
+            const double h_sum = probe_values(n_diag + off_idx);
+            const double h_ij = 0.5 * (h_sum - H(i, i) - H(j, j));
+            H(i, j) = h_ij;
+            H(j, i) = h_ij;
+        }
+    }
+
+    return true;
+}
+
+}  // namespace gpr

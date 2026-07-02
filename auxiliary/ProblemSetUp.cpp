@@ -1,0 +1,689 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+/*
+ * ProblemSetUpimer.cpp
+ *
+ *  Created on: 24 Sep 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#include "ProblemSetUp.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <numeric>
+#include <set>
+#include <vector>
+
+#include "../potentials/PotentialWrapper.h"
+
+#ifdef GPR_HAVE_MPI
+#include <mpi.h>
+#ifdef GPR_LINALG_SCALAPACK
+#include "../linalg/DistributedState.h"
+#endif
+#endif
+
+namespace aux {
+
+ProblemSetUp::ProblemSetUp() { }
+
+ProblemSetUp::~ProblemSetUp() { }
+
+void ProblemSetUp::cutOffEnergy(const gpr::FieldMatrixd& E_reference,
+                                gpr::FieldMatrixd& E_R)
+{
+    if (E_R.size() == 0) return;
+    // E_reference is the per-observation zero level; when E_R holds
+    // multiple observation rows (e.g. an init_observations buffer
+    // carried over from a sibling phase) but E_reference is a single
+    // row, broadcast the scalar zero level across every row instead
+    // of letting Eigen assert on the row mismatch. Same-shape inputs
+    // take the elementwise path verbatim.
+    if (E_reference.rows() == E_R.rows() &&
+        E_reference.cols() == E_R.cols()) {
+        E_R = E_R - E_reference;
+        return;
+    }
+    if (E_reference.size() == 1) {
+        const double e0 = E_reference(0, 0);
+        E_R.array() -= e0;
+        return;
+    }
+    // Single-column reference broadcast across rows.
+    if (E_reference.cols() == E_R.cols() && E_reference.rows() == 1) {
+        E_R.rowwise() -= E_reference.row(0);
+        return;
+    }
+    // Single-row reference broadcast across columns.
+    if (E_reference.rows() == E_R.rows() && E_reference.cols() == 1) {
+        E_R.colwise() -= E_reference.col(0);
+        return;
+    }
+    // Same-shape fallback (will still assert if dimensions do not
+    // match; this preserves the original failure mode for unrelated
+    // mis-sizings that are not the legitimate scalar-broadcast case).
+    E_R = E_R - E_reference;
+}
+
+bool ProblemSetUp::activateFrozenAtoms(const gpr::Coord& R,
+                                       const double activation_distance,
+                                       gpr::AtomsConfiguration& atoms_config)
+{
+    gpr::AtomsPositionAndType* inactive_atoms =
+        &atoms_config.atoms_froz_inactive;
+    gpr::AtomsPositionAndType* active_atoms = &atoms_config.atoms_froz_active;
+    gpr::AtomsPositionAndType* moving_atoms = &atoms_config.atoms_mov;
+    std::vector<int> activated_atoms(inactive_atoms->positions.cols() / 3,
+                                     EMPTY);
+    std::vector<gpr::Index_t> activated_atomtypes;  // auxiliary vector
+    bool new_active_atoms =
+        false;  // Indicator of occurrence of new active frozen atoms
+
+    //!> We let it go on if all atoms are moving; but if all the atoms are not
+    //! moving and there are no inactive atoms, we throw an error
+    if (moving_atoms->positions.size() != atoms_config.positions.size()) {
+        gpr::assertMsg(
+            inactive_atoms->type.size() != 0,
+            "Error! The vector 'atomtype_froz_inactive' is empty when it "
+            "shouldn't "
+            "be!\n");
+    }
+
+    // First, check that there are no clones of moving atoms among inactive
+    // frozen atoms. If such a clone exists - remove it from the set of inactive
+    // frozen atoms. We are checking atoms by calculating the distance between
+    // them.
+    removeDuplicatedAtoms(*moving_atoms, *active_atoms, *inactive_atoms);
+
+    // Fixed-N nearest-frozen-neighbour active set (config: nn_frozen > 0). The
+    // active frozen set is the nn_frozen frozen atoms closest to any
+    // moving-atom image, rebuilt every step. The kernel dimension is then
+    // constant as the moving atom migrates (no descriptor-dimension change
+    // forcing a refresh), and membership turns over one atom at a time rather
+    // than whole shells, so the refit count stays well below the radius rule's
+    // boundary thrashing. Never a replacement for actdist_fro: the radius path
+    // below runs whenever nn_frozen is zero.
+    const gpr::Index_t nn_frozen = atoms_config.nn_frozen;
+    if (nn_frozen > 0) {
+        const gpr::Index_t n_act_old = static_cast<gpr::Index_t>(
+            gpr::coord::numPoints(active_atoms->positions));
+        const gpr::Index_t n_inact = static_cast<gpr::Index_t>(
+            gpr::coord::numPoints(inactive_atoms->positions));
+        const gpr::Index_t pool = n_act_old + n_inact;
+        if (pool == 0) return false;
+
+        // Snapshot the pooled frozen atoms (active first, then inactive)
+        // before any resize zeroes the buffers.
+        const gpr::Coord oa_pos = active_atoms->positions;
+        const gpr::FieldMatrixIdx oa_type = active_atoms->type;
+        const gpr::Coord oi_pos = inactive_atoms->positions;
+        const gpr::FieldMatrixIdx oi_type = inactive_atoms->type;
+        auto pool_pos = [&](gpr::Index_t k) {
+            return k < n_act_old ? gpr::coord::at(oa_pos, k)
+                                 : gpr::coord::at(oi_pos, k - n_act_old);
+        };
+        auto pool_type = [&](gpr::Index_t k) {
+            return k < n_act_old ? *(oa_type.data() + k)
+                                 : *(oi_type.data() + (k - n_act_old));
+        };
+
+        std::vector<double> mindist(pool);
+        for (gpr::Index_t k = 0; k < pool; ++k) {
+            const Eigen::Vector3d p = pool_pos(k);
+            double dmin = std::numeric_limits<double>::infinity();
+            for (Eigen::Index i = 0; i < R.rows(); ++i)
+                for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m)
+                    dmin = std::min(dmin, (p - gpr::coord::at(R, i, m)).norm());
+            mindist[k] = dmin;
+        }
+        std::vector<gpr::Index_t> order(pool);
+        std::iota(order.begin(), order.end(), 0);
+        std::stable_sort(order.begin(), order.end(),
+                         [&](gpr::Index_t a, gpr::Index_t b) {
+                             return mindist[a] < mindist[b];
+                         });
+        const gpr::Index_t n_new_act = std::min(nn_frozen, pool);
+
+        // The active set is unchanged iff exactly the previously-active atoms
+        // (pool indices [0, n_act_old)) are reselected; any chosen index >=
+        // n_act_old means a previously-inactive atom entered.
+        bool changed = (n_new_act != n_act_old);
+        for (gpr::Index_t r = 0; r < n_new_act && !changed; ++r)
+            if (order[r] >= n_act_old) changed = true;
+
+        active_atoms->resize(n_new_act);
+        inactive_atoms->resize(pool - n_new_act);
+        for (gpr::Index_t r = 0; r < pool; ++r) {
+            const gpr::Index_t src = order[r];
+            if (r < n_new_act) {
+                gpr::coord::set(active_atoms->positions, 0, r, pool_pos(src));
+                *(active_atoms->type.data() + r) = pool_type(src);
+            } else {
+                const gpr::Index_t d = r - n_new_act;
+                gpr::coord::set(inactive_atoms->positions, 0, d, pool_pos(src));
+                *(inactive_atoms->type.data() + d) = pool_type(src);
+            }
+        }
+
+        if (changed) {
+            // Register moving x active-frozen pairtypes for any new types.
+            std::set<gpr::Index_t> umov(
+                moving_atoms->type.data(),
+                moving_atoms->type.data() + moving_atoms->type.size());
+            std::set<gpr::Index_t> uact(
+                active_atoms->type.data(),
+                active_atoms->type.data() + active_atoms->type.size());
+            for (const auto& ai: umov) {
+                for (const auto& aj: uact) {
+                    if (atoms_config.pairtype(ai, aj) == EMPTY) {
+                        ++atoms_config.n_pt;
+                        atoms_config.pairtype(ai, aj) =
+                            atoms_config.n_pt + EMPTY;
+                        atoms_config.pairtype(aj, ai) =
+                            atoms_config.n_pt + EMPTY;
+                    }
+                }
+            }
+        }
+        return changed;
+    }
+
+    // Do it only if inactive atoms exist
+    if (inactive_atoms->positions.size() != 0) {
+        if (activation_distance > 0.) {
+            // Activate inactive frozen atoms (for every omage) within the
+            // radius of 'activation_distance' from some moving atom
+            gpr::Index_t num_inactive_atoms =
+                gpr::coord::numPoints(inactive_atoms->positions);
+            std::vector<int> activated_atoms(num_inactive_atoms, EMPTY);
+            for (Eigen::Index i = 0; i < R.rows(); ++i) {
+                for (gpr::Index_t n = 0; n < num_inactive_atoms; ++n) {
+                    Eigen::Vector3d atom_fro_inactive =
+                        gpr::coord::at(inactive_atoms->positions, n);
+                    for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m) {
+                        if ((atom_fro_inactive - gpr::coord::at(R, i, m))
+                                .norm() < activation_distance)
+                            activated_atoms[n] = n;
+                    }
+                }
+            }
+
+            // Check how many atoms were activated
+            long num_activated_atoms = activated_atoms.size() -
+                                       std::count(activated_atoms.begin(),
+                                                  activated_atoms.end(), EMPTY);
+            // std::cout <<num_activated_atoms << " were activated\n" ;
+
+            if (num_activated_atoms != 0) {
+                // Existing active atoms must be carried across the grow:
+                // AtomsPositionAndType::resize() setZero()s its buffers (it
+                // does not preserve), so without saving + restoring them the
+                // previously-active frozen atoms are wiped to position 0 /
+                // type 0. That makes pairtype(type 0, moving type) == EMPTY
+                // and indexes the per-pairtype distance vector at -1 (segfault)
+                // -- only triggered when the active set grows incrementally
+                // (small actdist_fro + a migrating moving atom), which the
+                // all-at-once activation in the molecular benches never hits.
+                const gpr::Index_t existing_active =
+                    static_cast<gpr::Index_t>(active_atoms->type.size());
+                gpr::Coord existing_positions = active_atoms->positions;
+                gpr::FieldMatrixIdx existing_type = active_atoms->type;
+
+                gpr::Index_t tot_activated_atoms =
+                    existing_active + (gpr::Index_t)num_activated_atoms;
+                std::cout << "\n Now we have " << tot_activated_atoms
+                          << " total active atoms\n";
+                active_atoms->resize(tot_activated_atoms);
+                activated_atomtypes.resize(num_activated_atoms);
+
+                // Restore the previously-active frozen atoms (resize zeroed
+                // them); the newly-activated atoms are appended after.
+                for (gpr::Index_t k = 0; k < existing_active; ++k) {
+                    gpr::coord::set(active_atoms->positions, 0, k,
+                                    gpr::coord::at(existing_positions, k));
+                    *(active_atoms->type.data() + k) =
+                        *(existing_type.data() + k);
+                }
+
+                gpr::Index_t counter = existing_active;
+                gpr::Index_t new_idx = 0;
+                // Append newly-activated inactive atoms after the existing ones
+                for (gpr::Index_t n = 0; n < activated_atoms.size(); ++n) {
+                    if (activated_atoms[n] != EMPTY) {
+                        gpr::coord::set(
+                            active_atoms->positions, 0, counter,
+                            gpr::coord::at(inactive_atoms->positions, n));
+                        *(active_atoms->type.data() + counter) =
+                            *(inactive_atoms->type.data() + n);
+                        activated_atomtypes[new_idx] =
+                            *(active_atoms->type.data() + counter);
+                        ++counter;
+                        ++new_idx;
+                    }
+                }
+
+                // Now remove reassigned inactive atoms
+                for (int n = (int)activated_atoms.size() - 1; n >= 0; --n) {
+                    if (activated_atoms[n] != EMPTY) {
+                        gpr::coord::deleteColumnAt(inactive_atoms->positions,
+                                                   activated_atoms[n]);
+                        gpr::field::deleteColumn(inactive_atoms->type,
+                                                 activated_atoms[n]);
+                    }
+                }
+
+                new_active_atoms = true;
+            }
+        } else {
+            // Activate all inactive frozen atoms
+            new_active_atoms = true;
+            atoms_config.atoms_froz_active = atoms_config.atoms_froz_inactive;
+            inactive_atoms->clear();
+        }
+
+        // Activate new pairtypes if necessary
+        if (new_active_atoms) {
+            // Get unique indices from `atoms_config.atomtype_mov`.
+            std::set<gpr::Index_t> unique_atomtype_mov(
+                moving_atoms->type.data(),
+                moving_atoms->type.data() + moving_atoms->type.size());
+            std::set<gpr::Index_t> unique_atomtype_activated(
+                activated_atomtypes.begin(), activated_atomtypes.end());
+
+            // NOTE: Same logic as setPairtypeForMovingAtoms() but for
+            // activated-frozen × moving pairs rather than moving × moving.
+            for (auto& at_i: unique_atomtype_mov) {
+                for (auto& at_j: unique_atomtype_activated) {
+                    if (atoms_config.pairtype(at_i, at_j) == EMPTY) {
+                        ++atoms_config.n_pt;
+                        atoms_config.pairtype(at_i, at_j) =
+                            atoms_config.n_pt + EMPTY;
+                        atoms_config.pairtype(at_j, at_i) =
+                            atoms_config.n_pt + EMPTY;
+                    }
+                }
+            }
+        }
+    }
+
+    // Eviction (Stage 2 fix): the active frozen set is non-monotonic. Active
+    // frozen atoms that have left the activation radius are returned to the
+    // inactive set, so the set tracks a moving window around the migrating
+    // moving atom(s) instead of growing without bound (the bloat failure mode
+    // the CuH2-step demonstrator surfaced). The eviction predicate is the same
+    // within-actdist test used for activation, applied every step; no
+    // hysteresis margin (uniform rule). When every active atom is still within
+    // range -- the all-at-once activation the molecular benches produce --
+    // nothing is evicted and the partition is unchanged (bit-identical).
+    //
+    // Opt-in (config: evict_frozen): the default keeps the monotonic
+    // activation contract (so the molecular benches and the activateFrozenAtoms
+    // unit test stay bit-identical); eviction is a non-monotonic active-set
+    // variant the caller enables explicitly, mirroring the opt-in
+    // nearest-neighbour construction rather than replacing actdist_fro.
+    if (atoms_config.evict_frozen && activation_distance > 0. &&
+        active_atoms->positions.size() != 0) {
+        const gpr::Index_t n_active = static_cast<gpr::Index_t>(
+            gpr::coord::numPoints(active_atoms->positions));
+        std::vector<gpr::Index_t> keep, evict;
+        keep.reserve(n_active);
+        for (gpr::Index_t a = 0; a < n_active; ++a) {
+            const Eigen::Vector3d pa =
+                gpr::coord::at(active_atoms->positions, a);
+            bool within = false;
+            for (Eigen::Index i = 0; i < R.rows() && !within; ++i) {
+                for (Eigen::Index m = 0, end = R.cols() / 3; m < end; ++m) {
+                    if ((pa - gpr::coord::at(R, i, m)).norm() <
+                        activation_distance) {
+                        within = true;
+                        break;
+                    }
+                }
+            }
+            if (within)
+                keep.push_back(a);
+            else
+                evict.push_back(a);
+        }
+        if (!evict.empty()) {
+            const gpr::Coord old_active_pos = active_atoms->positions;
+            const gpr::FieldMatrixIdx old_active_type = active_atoms->type;
+            const gpr::Index_t n_inactive_old = static_cast<gpr::Index_t>(
+                gpr::coord::numPoints(inactive_atoms->positions));
+            const gpr::Coord old_inactive_pos = inactive_atoms->positions;
+            const gpr::FieldMatrixIdx old_inactive_type = inactive_atoms->type;
+
+            // Rebuild the active set from the survivors (order preserved).
+            active_atoms->resize(static_cast<gpr::Index_t>(keep.size()));
+            for (std::size_t k = 0; k < keep.size(); ++k) {
+                gpr::coord::set(active_atoms->positions, 0,
+                                static_cast<gpr::Index_t>(k),
+                                gpr::coord::at(old_active_pos, keep[k]));
+                *(active_atoms->type.data() + k) =
+                    *(old_active_type.data() + keep[k]);
+            }
+
+            // Restore the existing inactive atoms (resize zeros), then append
+            // the evicted atoms after them.
+            inactive_atoms->resize(n_inactive_old +
+                                   static_cast<gpr::Index_t>(evict.size()));
+            for (gpr::Index_t k = 0; k < n_inactive_old; ++k) {
+                gpr::coord::set(inactive_atoms->positions, 0, k,
+                                gpr::coord::at(old_inactive_pos, k));
+                *(inactive_atoms->type.data() + k) =
+                    *(old_inactive_type.data() + k);
+            }
+            for (std::size_t e = 0; e < evict.size(); ++e) {
+                const gpr::Index_t dst =
+                    n_inactive_old + static_cast<gpr::Index_t>(e);
+                gpr::coord::set(inactive_atoms->positions, 0, dst,
+                                gpr::coord::at(old_active_pos, evict[e]));
+                *(inactive_atoms->type.data() + dst) =
+                    *(old_active_type.data() + evict[e]);
+            }
+            std::cout << "\n Evicted " << evict.size() << " frozen atoms; "
+                      << keep.size() << " remain active\n";
+            new_active_atoms = true;  // active set changed -> refresh the GP
+        }
+    }
+    return new_active_atoms;
+}
+
+void ProblemSetUp::updateConf(const gpr::Coord& unfreezed_atoms,
+                              const gpr::AtomsConfiguration& atoms_config,
+                              gpr::Coord& coord_atom_new)
+{
+    const Eigen::Index num_atoms = atoms_config.is_frozen.size();
+    const Eigen::Index num_images = unfreezed_atoms.rows();
+
+    coord_atom_new.resize(num_images, atoms_config.positions.cols());
+    for (Eigen::Index row = 0; row < num_images; ++row) {
+        const Eigen::Index source_row =
+            atoms_config.positions.rows() == num_images ? row : 0;
+        coord_atom_new.row(row) = atoms_config.positions.row(source_row);
+
+        gpr::Index_t counter = 0;
+        for (Eigen::Index n = 0; n < num_atoms; ++n) {
+            if (*(atoms_config.is_frozen.data() + n) == MOVING_ATOM) {
+                gpr::coord::set(
+                    coord_atom_new, static_cast<gpr::Index_t>(row),
+                    static_cast<gpr::Index_t>(n),
+                    gpr::coord::at(unfreezed_atoms,
+                                   static_cast<gpr::Index_t>(row), counter));
+                ++counter;
+            }
+        }
+    }
+}
+
+void ProblemSetUp::setPairtypeForMovingAtoms(
+    const gpr::FieldMatrixIdx& atomtype_mov, gpr::Index_t& n_pt,
+    gpr::FieldMatrixi& pairtype)
+{
+    Eigen::Index N_mov = atomtype_mov.size();
+    for (Eigen::Index i = 0; i < N_mov - 1; ++i) {
+        gpr::Index_t at_i = atomtype_mov(0, i);
+        for (Eigen::Index j = i + 1; j < N_mov; ++j) {
+            gpr::Index_t at_j = atomtype_mov(0, j);
+            if (pairtype(at_i, at_j) == EMPTY) {
+                ++n_pt;
+                pairtype(at_i, at_j) = n_pt + EMPTY;
+                pairtype(at_j, at_i) = n_pt + EMPTY;
+            }
+        }
+    }
+}
+
+void ProblemSetUp::removeDuplicatedAtoms(
+    const gpr::AtomsPositionAndType& moving_atoms,
+    gpr::AtomsPositionAndType& active_atoms,
+    gpr::AtomsPositionAndType& inactive_atoms)
+{
+    std::vector<gpr::Index_t> clones_act;
+    std::vector<gpr::Index_t> clones_inact;
+    Eigen::Index num_active_atoms = active_atoms.type.size();
+    Eigen::Index num_inactive_atoms = inactive_atoms.type.size();
+    Eigen::Index num_moving_atoms = moving_atoms.type.size();
+
+    if (num_moving_atoms == 0) return;
+
+    for (Eigen::Index m = 0; m < num_moving_atoms; ++m) {
+        Eigen::Vector3d mov_at_pos = gpr::coord::at(moving_atoms.positions, m);
+        for (Eigen::Index n = 0; n < num_active_atoms; ++n) {
+            Eigen::Vector3d act_at_pos =
+                gpr::coord::at(active_atoms.positions, n);
+            if ((mov_at_pos - act_at_pos).norm() <= DBL_EPSILON) {
+                clones_act.push_back(n);
+            }
+        }
+        for (Eigen::Index n = 0; n < num_inactive_atoms; ++n) {
+            Eigen::Vector3d inact_at_pos =
+                gpr::coord::at(inactive_atoms.positions, n);
+            if ((mov_at_pos - inact_at_pos).norm() <= DBL_EPSILON) {
+                clones_inact.push_back(n);
+            }
+        }
+    }
+
+    // Sort and Unique to ensure safe backward deletion
+    std::sort(clones_act.begin(), clones_act.end());
+    auto last_act = std::unique(clones_act.begin(), clones_act.end());
+    clones_act.erase(last_act, clones_act.end());
+
+    std::sort(clones_inact.begin(), clones_inact.end());
+    auto last_inact = std::unique(clones_inact.begin(), clones_inact.end());
+    clones_inact.erase(last_inact, clones_inact.end());
+
+    eraseClones(clones_act, active_atoms);
+    eraseClones(clones_inact, inactive_atoms);
+}
+
+void ProblemSetUp::eraseClones(const std::vector<gpr::Index_t>& clones,
+                               gpr::AtomsPositionAndType& atoms)
+{
+    if (!clones.empty()) {
+        gpr::io::LogManager log_man;
+        log_man << "Warning! Some (in)active frozen atoms were discovered as "
+                   "duplicates of the moving atoms and will be removed from "
+                   "the data sets..\n";
+        for (int n = (int)clones.size() - 1; n >= 0; --n) {
+            gpr::coord::deleteColumnAt(atoms.positions, clones[n]);
+            gpr::field::deleteColumn(atoms.type, clones[n]);
+        }
+    }
+}
+
+void ProblemSetUp::calculateGeneralPotential(
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::vector3_reg (&cell_dimensions)[3],
+    gpr::Observation& middle_point, pot::PotentialWrapper& general_potential,
+    gpr::Index_t& num_of_calls)
+{
+    Eigen::Index num_im = middle_point.R.rows();
+    Eigen::Index dim = middle_point.R.cols();
+    gpr::Coord coord_atom_new;
+    gpr::Coord G_local;
+    double E_local = 0.;
+    Eigen::Index num_atoms = atoms_config.is_frozen.size();
+    double box[9];
+
+    box[0] = cell_dimensions[0](0);
+    box[1] = cell_dimensions[0](1);
+    box[2] = cell_dimensions[0](2);
+
+    box[3] = cell_dimensions[1](0);
+    box[4] = cell_dimensions[1](1);
+    box[5] = cell_dimensions[1](2);
+
+    box[6] = cell_dimensions[2](0);
+    box[7] = cell_dimensions[2](1);
+    box[8] = cell_dimensions[2](2);
+
+    middle_point.E.resize(num_im, 1);
+    middle_point.E.setZero();
+    middle_point.G.resize(num_im, dim);
+    middle_point.G.setZero();
+
+    updateConf(middle_point.R, atoms_config, coord_atom_new);
+
+    G_local.resize(coord_atom_new.rows(), coord_atom_new.cols());
+
+    int rank = 0, nprocs = 1;
+#ifdef GPR_HAVE_MPI
+    int mpi_up = 0;
+    MPI_Initialized(&mpi_up);
+    if (mpi_up) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &nprocs);
+        // Trigger DistributedState::initialize() so the dup'd gpr_comm_ is
+        // valid before any subsequent collective in this function uses it.
+        gpr::linalg::DistributedState::instance().initialize();
+    }
+#endif
+
+    // For fewer images than ranks, rank 0 evaluates the compact batch and
+    // broadcasts a packed [E, G...] payload. Image-wise partitioning only
+    // amortizes collectives when each rank owns work.
+    const bool partition_images =
+        nprocs > 1 && static_cast<int>(num_im) >= nprocs;
+
+    if (!partition_images) {
+        const Eigen::Index payload_cols = dim + 1;
+        std::vector<double> payload;
+#ifdef GPR_HAVE_MPI
+        if (mpi_up && nprocs > 1)
+            payload.assign(static_cast<std::size_t>(num_im * payload_cols),
+                           0.0);
+#endif
+        gpr::Index_t completed_calls = 0;
+        if (rank == 0) {
+            for (Eigen::Index n = 0; n < num_im; ++n) {
+                general_potential.force(
+                    num_atoms, coord_atom_new.row(n).data(),
+                    atoms_config.atomicNrs.data(), G_local.row(n).data(),
+                    &E_local, nullptr /*variance*/, box);
+
+                middle_point.E(n, 0) = E_local;
+
+                gpr::Index_t counter = 0;
+                for (Eigen::Index m = 0; m < num_atoms; ++m) {
+                    if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
+                        gpr::coord::set(middle_point.G, n, counter,
+                                        gpr::coord::at(G_local, n, m));
+                        counter++;
+                        if (!((counter) % (dim / 3))) counter = 0;
+                    }
+                }
+                middle_point.G.row(n) *= -1.;
+
+                if (!payload.empty()) {
+                    const Eigen::Index base = n * payload_cols;
+                    payload[static_cast<std::size_t>(base)] = E_local;
+                    std::copy(middle_point.G.row(n).data(),
+                              middle_point.G.row(n).data() + dim,
+                              payload.data() + base + 1);
+                }
+                ++completed_calls;
+            }
+        }
+#ifdef GPR_HAVE_MPI
+        if (mpi_up && nprocs > 1) {
+            MPI_Bcast(payload.data(), static_cast<int>(payload.size()),
+                      MPI_DOUBLE, 0,
+                      gpr::linalg::DistributedState::instance().world_comm());
+            if (rank != 0) {
+                for (Eigen::Index n = 0; n < num_im; ++n) {
+                    const Eigen::Index base = n * payload_cols;
+                    middle_point.E(n, 0) =
+                        payload[static_cast<std::size_t>(base)];
+                    std::copy(payload.data() + base + 1,
+                              payload.data() + base + 1 + dim,
+                              middle_point.G.row(n).data());
+                }
+            }
+            completed_calls = static_cast<gpr::Index_t>(num_im);
+        }
+#endif
+        num_of_calls += completed_calls;
+        return;
+    }
+
+    // num_im >= nprocs: image-wise partition is worth the collective overhead.
+    gpr::Index_t local_new_calls = 0;
+    for (Eigen::Index n = 0; n < num_im; ++n) {
+        if (n % nprocs != rank) continue;
+
+        general_potential.force(num_atoms, coord_atom_new.row(n).data(),
+                                atoms_config.atomicNrs.data(),
+                                G_local.row(n).data(), &E_local,
+                                nullptr /*variance*/, box);
+
+        middle_point.E(n, 0) = E_local;
+
+        gpr::Index_t counter = 0;
+        for (Eigen::Index m = 0; m < num_atoms; ++m) {
+            if (*(atoms_config.is_frozen.data() + m) == MOVING_ATOM) {
+                gpr::coord::set(middle_point.G, n, counter,
+                                gpr::coord::at(G_local, n, m));
+                counter++;
+                if (!((counter) % (dim / 3))) counter = 0;
+            }
+        }
+        middle_point.G.row(n) *= -1.;
+
+        ++local_new_calls;
+    }
+
+#ifdef GPR_HAVE_MPI
+    if (mpi_up && nprocs > 1) {
+        // Collect partitioned rows. Owners hold the computed values; non-
+        // owners zero-fill so Allreduce SUM concatenates cleanly.
+        gpr::FieldMatrixd E_all = middle_point.E;
+        gpr::Coord G_all = middle_point.G;
+
+        for (Eigen::Index n = 0; n < num_im; ++n) {
+            if (n % nprocs != rank) {
+                E_all(n, 0) = 0.0;
+                G_all.row(n).setZero();
+            }
+        }
+
+        MPI_Allreduce(E_all.data(), middle_point.E.data(),
+                      static_cast<int>(num_im), MPI_DOUBLE, MPI_SUM,
+                      gpr::linalg::DistributedState::instance().world_comm());
+        MPI_Allreduce(G_all.data(), middle_point.G.data(),
+                      static_cast<int>(num_im * dim), MPI_DOUBLE, MPI_SUM,
+                      gpr::linalg::DistributedState::instance().world_comm());
+
+        gpr::Index_t total_new_calls = 0;
+        MPI_Allreduce(&local_new_calls, &total_new_calls, 1, MPI_UINT32_T,
+                      MPI_SUM,
+                      gpr::linalg::DistributedState::instance().world_comm());
+        num_of_calls += total_new_calls;
+    } else {
+        num_of_calls += local_new_calls;
+    }
+#else
+    num_of_calls += local_new_calls;
+#endif
+}
+
+void ProblemSetUp::initializeEnergyAndGradient(
+    const gpr::FieldMatrixd& E_reference,
+    const gpr::AtomsConfiguration& atoms_config,
+    const gpr::vector3_reg (&system_size)[3], gpr::Observation& middle_point,
+    pot::PotentialWrapper& general_potential, gpr::Index_t& num_of_calls)
+{
+    middle_point.E.resize(E_reference.rows(), E_reference.cols());
+    calculateGeneralPotential(atoms_config, system_size, middle_point,
+                              general_potential, num_of_calls);
+}
+
+} /* namespace aux */

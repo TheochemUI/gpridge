@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+/*
+ * LBFGS.h
+ *
+ *  Created on: 31 Mar 2021
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#ifndef GPR_LBFGS_H
+#define GPR_LBFGS_H
+
+#include <Eigen/Core>
+
+#include <deque>
+#include <functional>
+
+#include "../../backend/Macros.h"
+#include "../../structures/Structures.h"
+
+namespace gpr {
+namespace optim {
+
+/**
+ * @brief Scalar BB2 inverse-curvature seed for L-BFGS H0.
+ *
+ * Uses the Barzilai-Borwein two-point spectral scale
+ * gamma_k = (s_k^T y_k)/(y_k^T y_k) as the scalar inverse-Hessian seed
+ * for the two-loop recursion (doi:10.1093/imanum/8.1.141). Degenerate,
+ * non-finite, or non-positive curvature pairs return the caller's fallback.
+ */
+[[nodiscard]] double barzilaiBorweinInverseScale(
+    const Eigen::VectorXd& s, const Eigen::VectorXd& y, double fallback);
+
+/**
+ * @brief Nocedal two-loop recursion (the LBFGS kernel).
+ *
+ * Computes z = H^{-1} (-force) where H is the inverse-Hessian
+ * approximation reconstructed from m curvature pairs (s_k, y_k) and
+ * their reciprocal dot products rho_k = 1 / (y_k . s_k). The caller
+ * applies the step as x <- x - z (force-convention: z points
+ * downhill when force is the negative gradient).
+ *
+ * H0 is the initial-iter inverse-Hessian diagonal scaling. The scalar
+ * BB2 seed is gamma = s_{m-1}^T y_{m-1} / y_{m-1}^T y_{m-1}; on empty
+ * history (m == 0) the caller supplies the fallback scale.
+ *
+ * No internal mutation of the history; the caller owns appending,
+ * trimming, and resetting. Both gpr::optim::LBFGS::execute (dimer
+ * translation + rotation) and gpr::neb::detail::GlobalLBFGSOptimizer
+ * call into this kernel so the recursion is defined once.
+ */
+[[nodiscard]] Eigen::VectorXd twoLoopRecursion(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist,
+    const Eigen::VectorXd& force, double H0);
+
+/**
+ * @brief Two-loop recursion with a caller-supplied H0 application.
+ *
+ * Identical to the scalar overload except H0 is consumed via
+ * `apply_H0(q) -> H0 q`. Used by callers that supply a Nystrom-sketched
+ * (or otherwise structured) initial inverse Hessian: the scalar form
+ * is just `apply_H0 = [&](v){ return H0_scalar * v; }`.
+ *
+ * The kernel does not touch the H0 functor's internals -- it is the
+ * caller's responsibility to keep the sketch consistent with the
+ * history vectors it pairs with (typically: rebuild the sketch once
+ * per outer iter at the same band position the latest (s, y) was
+ * collected from).
+ */
+[[nodiscard]] Eigen::VectorXd twoLoopRecursion(
+    const std::deque<Eigen::VectorXd>& s_hist,
+    const std::deque<Eigen::VectorXd>& y_hist,
+    const std::deque<double>& rho_hist,
+    const Eigen::VectorXd& force,
+    const std::function<Eigen::VectorXd(const Eigen::VectorXd&)>& apply_H0);
+
+/**
+ * @brief Limited-memory BFGS algorithm.
+ */
+class LBFGS {
+public:
+    LBFGS();
+    ~LBFGS();
+
+    /**
+     * @brief Executes LBFGS algorithm to find rotational direction.
+     * @param F Force.
+     * @param info Structure with the information from the previous external
+     *             iterations.
+     * @param z Final result on search direction.
+     */
+    void execute(const FieldMatrixd& F, const LBFGSInfo& info,
+                 Eigen::VectorXd& z);
+
+private:
+    double default_scaling;
+};
+
+} /* namespace optim */
+} /* namespace gpr */
+
+#endif /* GPR_LBFGS_H */

@@ -1,0 +1,989 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2022 Theochem @ Háskóli Íslands
+// See LICENSE for details.
+
+/*
+ * GaussianProcessRegression.cpp
+ *
+ *  Created on: 3 Nov 2020
+ *      Author: Maxim Masterov
+ *     Company: SURFSara
+ */
+
+#include "GaussianProcessRegression.h"
+
+#include <cstdio>
+
+#ifdef GPR_PREDICT_VIA_PCG
+#include "../linalg/IterativeSolver.h"
+#endif
+
+#include "BayesianModelAveraging.h"
+#include "FactorizedLikelihood.h"
+#include "LaplaceINLA.h"
+#include "NoiseGridSearch.h"
+#include "gp/Helpers.h"
+#include "gp/LaplacePosteriorTypes.h"
+#include "gpr/Enums.h"
+#include "gpr/auxiliary/AdditionalFunctionality.h"
+#include "gpr/linalg/Backend.h"
+#include "gpr/linalg/CutlassGemm.h"
+#include "gpr/linalg/KernelInverse.h"
+#include "gpr/linalg/MpiContext.h"
+#include "gpr/linalg/ProbeExecutor.h"
+#include "gpr/prior/CovalentBondPrior.h"
+#include "laplace/ScopedKernelState.h"
+#include "laplace/SliceSampler.h"
+#include "laplace/SteinVariational.h"
+#ifdef GPR_LINALG_SCALAPACK
+#include <mpi.h>
+
+#include "gpr/linalg/DistributedState.h"
+#endif
+
+#define EIGEN_NO_DEBUG
+#include <Eigen/Core>
+#include <algorithm>
+#include <array>
+#include <cfloat>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <functional>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <type_traits>
+#include <unordered_set>
+
+#include "../../backend/DistributionFunctions.h"
+#include "../../managers/io/ErrorManager.h"
+#include "../auxiliary/InverseDistanceDescriptor.h"
+
+namespace gpr {
+
+using namespace detail;
+
+// Definitions of LaplacePosteriorStamp, LaplacePosteriorSignature,
+// LaplacePosteriorState, and SliceLaplaceState live in
+// gp/LaplacePosteriorTypes.h (included above).
+
+GaussianProcessRegression::GaussianProcessRegression()
+{
+    sigma2 = 1e-7;
+    jitter_sigma2 = 1e-6;
+    optimization_alg = INLA_opt;
+
+    lik_gaussian = std::make_unique<LikGaussian>();
+    const_cov_fun = std::make_unique<ConstantCF>();
+    sexpat_cov_func = std::make_unique<SexpatCF>();
+
+    is_training_cov_matrix_evaluated = false;
+    is_decomposed_succesfully = false;
+    num_of_potential_calls = 0;
+    failedOptimizer = false;
+    fps_options.history = 5;
+    fps_options.latest_points = 2;
+    fps_options.metric = DistanceMetricType::EMD;
+}
+
+GaussianProcessRegression::~GaussianProcessRegression() = default;
+
+void GaussianProcessRegression::recordEnergyProfileSplit(
+    const double covariance_seconds, const double factor_seconds,
+    const double posterior_seconds) noexcept
+{
+    ++profile_split_totals_.energy_calls;
+    profile_split_totals_.energy_covariance_seconds += covariance_seconds;
+    profile_split_totals_.energy_factor_seconds += factor_seconds;
+    profile_split_totals_.energy_posterior_seconds += posterior_seconds;
+}
+
+void GaussianProcessRegression::recordGradientProfileSplit(
+    const double alpha_seconds, const double inverse_seconds,
+    const double const_seconds, const double sexpat_seconds) noexcept
+{
+    ++profile_split_totals_.gradient_calls;
+    profile_split_totals_.gradient_alpha_seconds += alpha_seconds;
+    profile_split_totals_.gradient_inverse_seconds += inverse_seconds;
+    profile_split_totals_.gradient_const_seconds += const_seconds;
+    profile_split_totals_.gradient_sexpat_seconds += sexpat_seconds;
+}
+
+void GaussianProcessRegression::logProfileSplitSummary()
+{
+    if (profile_split_totals_.energy_calls == 0 &&
+        profile_split_totals_.gradient_calls == 0) {
+        return;
+    }
+
+#ifdef GPR_LINALG_SCALAPACK
+    if (!linalg::DistributedState::instance().is_root()) return;
+#endif
+
+    log_man << "GP profile split summary:\n";
+    log_man << " Energy objective: covariance="
+            << profile_split_totals_.energy_covariance_seconds << "s factor="
+            << profile_split_totals_.energy_factor_seconds << "s posterior="
+            << profile_split_totals_.energy_posterior_seconds
+            << "s energy_calls=" << profile_split_totals_.energy_calls
+            << "\n";
+    log_man << " Gradient objective: alpha_solve="
+            << profile_split_totals_.gradient_alpha_seconds
+            << "s inverse_cache="
+            << profile_split_totals_.gradient_inverse_seconds
+            << "s const_cf=" << profile_split_totals_.gradient_const_seconds
+            << "s sexpat_cf="
+            << profile_split_totals_.gradient_sexpat_seconds
+            << "s gradient_calls=" << profile_split_totals_.gradient_calls
+            << "\n";
+}
+
+void GaussianProcessRegression::prepareTrainingPermutation(
+    const Eigen::VectorXd& x_ind)
+{
+#ifdef GPR_LINALG_SCALAPACK
+    const int tile_size = static_cast<int>(x_ind.maxCoeff()) + 1;
+    linalg::DistributedState::instance().initialize(tile_size);
+    prepareTrainingPermutationLocal(x_ind);
+#else
+    prepareTrainingPermutationLocal(x_ind);
+#endif
+}
+
+void GaussianProcessRegression::prepareTrainingPermutationLocal(
+    const Eigen::VectorXd& x_ind)
+{
+    if (x_ind.size() == 0) {
+        training_permutation_ = {};
+        has_training_permutation_ = false;
+        return;
+    }
+    training_permutation_ = buildObservationTiledPermutation(x_ind);
+    has_training_permutation_ =
+        static_cast<Eigen::Index>(training_permutation_.perm.size()) ==
+        x_ind.size();
+}
+
+bool GaussianProcessRegression::hasTrainingPermutation() const
+{
+    return has_training_permutation_;
+}
+
+Eigen::Index GaussianProcessRegression::covarianceParameterCount() const
+{
+    if (sexpat_cov_func == nullptr) return 0;
+    return 1 + sexpat_cov_func->getLengthScaleRef().size();
+}
+
+bool GaussianProcessRegression::hasTrailingLikelihoodNoiseParameter(
+    const Eigen::VectorXd& w) const
+{
+    const Eigen::Index n_cov = covarianceParameterCount();
+    return n_cov > 0 && w.size() > n_cov;
+}
+
+bool GaussianProcessRegression::currentThetaIncludesLikelihoodNoise()
+    const noexcept
+{
+    return theta_includes_likelihood_noise_;
+}
+
+double GaussianProcessRegression::likelihoodNoiseVariance() const noexcept
+{
+    const double lik_noise =
+        lik_gaussian != nullptr ? lik_gaussian->getSigma2() : 0.0;
+    return (lik_noise > 0.0) ? lik_noise : sigma2;
+}
+
+Eigen::VectorXd GaussianProcessRegression::packInlaHyperparameters() const
+{
+    if (sexpat_cov_func == nullptr) return {};
+    Eigen::VectorXd theta = sexpat_cov_func->combineParameters();
+    if (!theta_includes_likelihood_noise_) return theta;
+
+    const double noise = likelihoodNoiseVariance();
+    if (!(noise > 0.0)) return {};
+
+    Eigen::VectorXd packed(theta.size() + 1);
+    packed.head(theta.size()) = theta;
+    packed(packed.size() - 1) = std::log(noise);
+    return packed;
+}
+
+void GaussianProcessRegression::appendLikelihoodNoiseGradient(
+    const Eigen::VectorXd& alpha, const EigenMatrix& invC,
+    const EigenMatrix& L_factor, const bool use_solve_based_trace,
+    FieldMatrixd& gdata, FieldMatrixd& gprior) const
+{
+#ifndef GPR_LINALG_SCALAPACK
+    (void)L_factor;
+#endif
+    if (!theta_includes_likelihood_noise_ || alpha.size() == 0) return;
+
+    const double noise = likelihoodNoiseVariance();
+    if (!(noise > 0.0)) return;
+
+    double trace_inv = std::numeric_limits<double>::quiet_NaN();
+    if (hssvd_trace_basis_ != nullptr && hssvd_trace_weighted_basis_ != nullptr &&
+        (hssvd_trace_inv_noise_ > 0.0 || hssvd_trace_direct_inverse_) &&
+        hssvd_trace_basis_->rows() == alpha.size() &&
+        hssvd_trace_weighted_basis_->rows() == alpha.size() &&
+        hssvd_trace_basis_->cols() == hssvd_trace_weighted_basis_->cols()) {
+        const double shrink_sum =
+            (hssvd_trace_basis_->array() *
+             hssvd_trace_weighted_basis_->array())
+                .sum();
+        trace_inv = hssvd_trace_direct_inverse_
+                        ? shrink_sum
+                        : hssvd_trace_inv_noise_ *
+                              (static_cast<double>(alpha.size()) - shrink_sum);
+    } else if (use_solve_based_trace) {
+#ifdef GPR_LINALG_SCALAPACK
+        const Eigen::Index n = alpha.size();
+        const EigenMatrix identity = EigenMatrix::Identity(n, n);
+        trace_inv = linalg::trace_cholesky_solve_scalapack(L_factor, identity);
+#else
+        trace_inv = invC.trace();
+#endif
+    } else {
+        if (invC.rows() == invC.cols() && invC.rows() == alpha.size()) {
+            trace_inv = invC.trace();
+        }
+    }
+    if (!std::isfinite(trace_inv)) return;
+
+    appendScalarColumn(gdata, 0.5 * noise * (trace_inv - alpha.squaredNorm()));
+    appendScalarColumn(gprior, 0.0);
+}
+
+EigenMatrix GaussianProcessRegression::permuteTrainingRows(
+    const EigenMatrix& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteMatrixRows(input, training_permutation_);
+}
+
+Eigen::VectorXd GaussianProcessRegression::permuteTrainingVector(
+    const Eigen::VectorXd& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteVector(input, training_permutation_);
+}
+
+Eigen::VectorXd GaussianProcessRegression::unpermuteTrainingVector(
+    const Eigen::VectorXd& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::unpermuteVector(input, training_permutation_);
+}
+
+EigenMatrix GaussianProcessRegression::rowsInTrainingFactorLayout(
+    const EigenMatrix& input) const
+{
+    return permuteTrainingRows(input);
+}
+
+void GaussianProcessRegression::configureZBLPriorMean(
+    const AtomsConfiguration& conf_info)
+{
+    if (!use_zbl_prior_mean_) {
+        zbl_prior_mean_.reset();
+        return;
+    }
+
+    auto prior = std::make_unique<priors::ZBLPriorMean>(conf_info);
+    if (prior->active()) {
+        zbl_prior_mean_ = std::move(prior);
+    } else {
+        zbl_prior_mean_.reset();
+    }
+}
+
+void GaussianProcessRegression::subtractPriorMeanFromTargets(
+    const Coord& positions, Eigen::Index energy_count,
+    Eigen::VectorXd& targets) const
+{
+    if (!zblPriorMeanActive()) return;
+    zbl_prior_mean_->subtractFromTargets(positions, energy_count, targets);
+}
+
+void GaussianProcessRegression::addPriorMeanToObservation(
+    Observation& observation) const
+{
+    if (!zblPriorMeanActive()) return;
+    zbl_prior_mean_->addToObservation(observation);
+}
+
+void GaussianProcessRegression::residualEnergyStatistics(
+    const Observation& observation, double& mean, double& variance) const
+{
+    mean = 0.0;
+    variance = 0.0;
+    const Eigen::Index n = observation.E.size();
+    if (n <= 0) return;
+
+    double sum = 0.0;
+    double sumsq = 0.0;
+    const bool subtract_prior =
+        zblPriorMeanActive() && observation.R.rows() == n;
+    for (Eigen::Index i = 0; i < n; ++i) {
+        double energy = observation.E(i);
+        if (subtract_prior)
+            energy -= zbl_prior_mean_->energy(observation.R.row(i));
+        sum += energy;
+        sumsq += energy * energy;
+    }
+    mean = sum / static_cast<double>(n);
+    if (n > 1) {
+        const double centered_sumsq =
+            sumsq - (sum * sum) / static_cast<double>(n);
+        variance = centered_sumsq > 0.0
+                       ? centered_sumsq / static_cast<double>(n - 1)
+                       : 0.0;
+    }
+}
+
+EigenMatrix GaussianProcessRegression::symmetricMatrixInTrainingFactorLayout(
+    const EigenMatrix& input) const
+{
+    if (!hasTrainingPermutation()) return input;
+    return gpr::permuteSymmetricMatrix(input, training_permutation_);
+}
+
+void GaussianProcessRegression::initialize(const InputParameters& parameters,
+                                           const AtomsConfiguration& conf_info)
+{
+    this->atoms_config = conf_info;
+    configureZBLPriorMean(conf_info);
+    fps_options.history = parameters.fps_history.value;
+    fps_options.metric = parameters.fps_metric.value;
+    PriorBase prior_parameters;
+
+    sigma2 = parameters.gp_sigma2.value;
+    jitter_sigma2 = parameters.jitter_sigma2.value;
+    report_level = parameters.report_level.value;
+    use_alpha_k_predict_mean_ = parameters.use_alpha_k_predict_mean.value;
+    use_alpha_k_laplace_mean_ = parameters.use_alpha_k_laplace_mean.value;
+    laplace_skip_scg_threshold_ = parameters.laplace_skip_scg_threshold.value;
+    use_training_geometry_handle_ =
+        parameters.use_training_geometry_handle.value;
+    profile_predict_mean_ = parameters.profile_predict_mean.value;
+    profile_energy_split_ = parameters.profile_energy_split.value;
+    profile_gradient_split_ = parameters.profile_gradient_split.value;
+    log_training_geometry_ = parameters.log_training_geometry.value;
+    log_rank_block_cholesky_ = parameters.log_rank_block_cholesky.value;
+    scalapack_block_size_ = parameters.scalapack_block_size.value;
+    scalapack_nprow_ = parameters.scalapack_nprow.value;
+    cutlass_plugin_path_ = parameters.cutlass_plugin_path.value;
+#ifdef GPR_LINALG_SCALAPACK
+    linalg::DistributedState::instance().configure(scalapack_block_size_,
+                                                 scalapack_nprow_);
+#endif
+    linalg::cutlass::setPluginPath(cutlass_plugin_path_);
+
+    if (parameters.optimization_alg.value == "INLA_opt") {
+        hyperparameter_optimization_mode_ =
+            HyperparameterOptimizationMode::INLA;
+        optimization_alg = INLA_opt;
+        popt.emplace<funcmin::SCG>();
+    } else if (parameters.optimization_alg.value == "MAP_LBFGS_opt") {
+        hyperparameter_optimization_mode_ =
+            HyperparameterOptimizationMode::MAP_LBFGS;
+        optimization_alg = SCG_opt;
+        popt.emplace<funcmin::MapLBFGS>();
+    } else if (parameters.optimization_alg.value == "SCG_opt") {
+        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
+        optimization_alg = SCG_opt;
+        popt.emplace<funcmin::SCG>();
+#ifdef USE_CERES
+    } else if (parameters.optimization_alg.value == "Ceres_opt") {
+        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
+        optimization_alg = SCG_opt;
+        popt.emplace<funcmin::Ceres>();
+#endif
+    } else {
+        hyperparameter_optimization_mode_ = HyperparameterOptimizationMode::SCG;
+        optimization_alg = SCG_opt;
+        popt.emplace<funcmin::SCG>();
+    }
+
+    // Initialize Gaussian likelihood
+    prior_parameters.setMu(parameters.prior_mu.value);
+    prior_parameters.setNu(parameters.prior_nu.value);
+    prior_parameters.setS2(parameters.prior_s2.value);
+    lik_gaussian->setSigma2(parameters.sigma2.value);
+
+    // Initialize constant covariance function
+    //    Field<double> lengthScale; <----- ? is it calculated or is in initial
+    //    data?
+
+    sexpat_cov_func->setMagnSigma2(parameters.magnSigma2.value);
+    sexpat_cov_func->setConfInfo(conf_info);
+    sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+    sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+
+    // Initialize constant covariance function
+    const_cov_fun->setConstSigma2(parameters.constSigma2.value);
+
+    const bool check_derivative = parameters.check_derivative.value == "true";
+    scg_opt_settings.common.check_derivative = check_derivative;
+    scg_opt_settings.common.report_level = parameters.report_level.value;
+    scg_opt_settings.common.max_iter = parameters.max_iter.value;
+    scg_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    scg_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
+    scg_opt_settings.lambda_limit = parameters.lambda_limit.value;
+    scg_opt_settings.lambda = parameters.lambda.value;
+    scg_opt_settings.curvature_mode =
+        parseScgCurvatureMode(parameters.curvature_mode.value);
+
+    ceres_opt_settings.common.check_derivative = check_derivative;
+    ceres_opt_settings.common.report_level = parameters.report_level.value;
+    ceres_opt_settings.common.max_iter = parameters.max_iter.value;
+    ceres_opt_settings.common.tolerance_func = parameters.tolerance_func.value;
+    ceres_opt_settings.common.tolerance_sol = parameters.tolerance_sol.value;
+
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
+// calculation for R_all2 should be moved out
+void GaussianProcessRegression::setHyperparameters(
+    const Observation& all_obs, const AtomsConfiguration& conf_info,
+    const bool update_sexpat_cf_param, const bool update_const_cf_param,
+    const bool update_sqrt_prior_param)
+{
+    if (update_sexpat_cf_param || update_const_cf_param ||
+        update_sqrt_prior_param) {
+        invalidateObjectiveStationarityHessian();
+    }
+    configureZBLPriorMean(conf_info);
+
+    PriorBase prior_parameters;
+
+    const bool has_energy = all_obs.E.size() > 0;
+    const bool has_positions = all_obs.R.rows() > 0 && all_obs.R.cols() > 0;
+    const bool needs_output_statistics =
+        !disable_output_normalization_ || update_sqrt_prior_param;
+    const bool needs_prior_scale_update = sexpat_cov_func != nullptr;
+
+#ifndef NDEBUG
+    gpr::assertMsg(const_cov_fun != nullptr,
+                   "Object of constant covariance function is not allocated!");
+    gpr::assertMsg(sexpat_cov_func != nullptr,
+                   "Object of sexpAt covariance function is not allocated!");
+#endif
+
+    // OUTPUT standardization (transform-at-the-GP-boundary): the GP trains on
+    // standardized targets E~=(E-mean_E)/sigma_E and the Cartesian gradient
+    // G~=G/sigma_E (= grad_R of the standardized energy; derived in
+    // scripts/derive_gp_normalization.py). y_mean_/y_scale_ un-normalize
+    // predictions. The signal scale is the unbiased target variance when a
+    // Bayesian hyperparameter bracketing path needs it.
+    double mean_y = 0.0;
+    double target_variance = 0.0;
+    double sigma_E = 0.0;
+    if (needs_output_statistics && has_energy) {
+        residualEnergyStatistics(all_obs, mean_y, target_variance);
+    }
+    if (needs_output_statistics && has_energy && all_obs.E.size() > 1) {
+        if (std::isfinite(target_variance) && target_variance > 0.0)
+            sigma_E = std::sqrt(target_variance);
+    }
+    const bool have_scale = std::isfinite(sigma_E) && sigma_E > 0.0;
+    // Config-gated: the HS-SVD stable basis solves at cond=1 regardless of
+    // target scale, so output standardization is optional there. Leaving raw
+    // targets (y_scale_=1, y_mean_=0) exposes whether the prediction
+    // cancellation actually harms the forces on the HS-SVD path.
+    if (disable_output_normalization_) {
+        y_mean_ = 0.0;
+        y_scale_ = 1.0;
+    } else {
+        y_mean_ = mean_y;
+        y_scale_ = have_scale ? sigma_E : 1.0;
+    }
+
+    if (update_const_cf_param) {
+        // Energy is mean-centred by the y_mean_ transform, so the GP models a
+        // zero-mean residual; the constant-offset kernel contributes nothing.
+        const_cov_fun->setConstSigma2(0.0);
+    }
+
+    if (update_sexpat_cf_param) {
+        if (update_const_cf_param) {
+            // Standardized output -> unit signal variance.
+            sexpat_cov_func->setMagnSigma2(1.0);
+        }
+        sexpat_cov_func->getLengthScaleRef().resize(1, conf_info.n_pt);
+
+        // INPUT standardization in the kernel's OWN inverse-distance feature
+        // space (BoTorch/GPyTorch standard: scale inputs so the SE
+        // length-scale prior is correct). Per pairtype l_k = std of descriptor
+        // dimension k over the training set. This is the dimensionally correct
+        // length scale (a Cartesian scale like sigma_E/sigma_G is the wrong
+        // units for a descriptor-space kernel). The descriptor spread depends
+        // on the sampled geometries, NOT the NEB image count, so l_k is
+        // image-count-free and carries no Cartesian range divisor.
+        Eigen::VectorXd ls_k(conf_info.n_pt);
+        bool have_descriptor_scale = false;
+        // Data-derived width of the two-sided length-scale prior (use_ls_prior_):
+        // the mean squared coefficient of variation of the descriptors, i.e. the
+        // data's own relative log-scale spread. No magic number.
+        double ls_prior_s2_log = 0.0;
+        if (has_positions && all_obs.R.rows() > 0) {
+            const std::vector<int> fpt =
+                InverseDistanceDescriptor::featurePairtypes(conf_info);
+            const int d_feat = static_cast<int>(fpt.size());
+            Eigen::VectorXd sum = Eigen::VectorXd::Zero(conf_info.n_pt);
+            Eigen::VectorXd sumsq = Eigen::VectorXd::Zero(conf_info.n_pt);
+            Eigen::VectorXi cnt = Eigen::VectorXi::Zero(conf_info.n_pt);
+            Eigen::VectorXd phi;
+            std::vector<Eigen::VectorXd> phi_rows;
+            phi_rows.reserve(static_cast<size_t>(all_obs.R.rows()));
+            for (Eigen::Index r = 0; r < all_obs.R.rows(); ++r) {
+                Coord xr = all_obs.R.row(r);
+                InverseDistanceDescriptor::compute(xr, conf_info, phi);
+                phi_rows.push_back(phi);
+                for (int f = 0; f < d_feat && f < phi.size(); ++f) {
+                    const int k = fpt[f];
+                    if (k < 0 || k >= static_cast<int>(conf_info.n_pt))
+                        continue;
+                    sum(k) += phi(f);
+                    sumsq(k) += phi(f) * phi(f);
+                    cnt(k) += 1;
+                }
+            }
+            have_descriptor_scale = true;
+            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                double s = 0.0;
+                if (cnt(k) > 1) {
+                    const double mk = sum(k) / cnt(k);
+                    const double vk = sumsq(k) / cnt(k) - mk * mk;
+                    s = vk > 0.0 ? std::sqrt(vk) : 0.0;
+                }
+                ls_k(k) = s;
+                if (!(std::isfinite(s) && s > 0.0)) have_descriptor_scale = false;
+            }
+            // Prior width = var(log pairwise descriptor distance): the actual
+            // spread of length scales present in the band, NOT the per-pairtype
+            // descriptor-value CV^2. CV^2 collapses for a rigid simple system
+            // (01 HCN) -> pins l -> flat posterior variance -> the acquisition
+            // admits near-duplicates to the wall cap. Pairwise distances stay
+            // informative even when each descriptor value barely varies. Data-
+            // derived, no magic number.
+            double dlog_sum = 0.0, dlog_sq = 0.0;
+            long npair = 0;
+            for (size_t a = 0; a < phi_rows.size(); ++a)
+                for (size_t b = a + 1; b < phi_rows.size(); ++b) {
+                    const double d = (phi_rows[a] - phi_rows[b]).norm();
+                    if (d > 0.0 && std::isfinite(d)) {
+                        const double ld = std::log(d);
+                        dlog_sum += ld;
+                        dlog_sq += ld * ld;
+                        ++npair;
+                    }
+                }
+            if (npair > 1) {
+                const double m = dlog_sum / static_cast<double>(npair);
+                const double v =
+                    dlog_sq / static_cast<double>(npair) - m * m;
+                if (std::isfinite(v) && v > 0.0) ls_prior_s2_log = v;
+            }
+        }
+
+        if (have_descriptor_scale) {
+            for (Index_t k = 0; k < conf_info.n_pt; ++k)
+                sexpat_cov_func->getLengthScaleRef()(0, k) = ls_k(k);
+            seed_length_scale_ = ls_k.mean();
+        } else {
+            // Cold start / degenerate descriptor: Cordero 2008
+            // covalent-radius length per pairtype -- physical, no magic.
+            const priors::CovalentBondPrior bond_prior(conf_info);
+            const Eigen::VectorXd ls = bond_prior.lengthScalePerPairtype();
+            double acc = 0.0;
+            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                sexpat_cov_func->getLengthScaleRef()(0, k) = ls(k);
+                acc += ls(k);
+            }
+            if (conf_info.n_pt > 0) seed_length_scale_ = acc / conf_info.n_pt;
+        }
+
+        // Penalized-Complexity length-scale prior (Fuglstad et al. 2019),
+        // calibrated by a single universal confidence level (NOT a per-system
+        // knob). Per-pairtype rate lambda_k = -rho0_k * ln(alpha) so that
+        // P(rho_k < rho0_k) = alpha, with rho0_k = the per-case, per-pairtype
+        // descriptor std (the data's own length scale, system-derived) and
+        // alpha = 0.01 a fixed 1% tail: "99% prior confidence the length scale
+        // is not below the data's descriptor spread" (below that the SCG
+        // overfits into a near-singular kernel -> the silylene np6 divergence).
+        // The mode-at-data-scale calibration (lambda=2*rho0) was tried and is
+        // too weak -- it let 05's length scales drift and the band overshot the
+        // true ring-opening TS (C-C 1.79) to a broken structure (0.617 vs
+        // 0.173); alpha=0.01 (lambda=4.6*rho0) preserves 05 and fixes 18.
+        // magnSigma2 unpenalised. OPT-IN (GPR_PC=1), OFF by default: the prior
+        // perturbs the SCG trajectory globally, which FIXES the ill-conditioned
+        // np6 cases (silylene 18: np6 stalls -> 23 outers, 0.688) but REGRESSES
+        // well-conditioned ones (vinyl-alcohol 14: 10 outers/2.912 off -> stalls
+        // on). No single tail probability is safe for all (weak regresses 05,
+        // strong regresses 14), so it cannot be the default; it is exposed as an
+        // opt-in conditioning aid pending a per-system-safe formulation.
+        constexpr double kPcTailAlpha = 0.01;  // universal 1% confidence level
+        // use_ls_prior_: TWO-SIDED log-Gaussian length-scale prior centred on the
+        // chemistry scale rho0_k (per-pairtype descriptor std) with width
+        // ls_prior_s2_log = the data's own relative log-spread (mean squared
+        // coefficient of variation). Unlike the one-sided PC prior it penalises
+        // BOTH collapse (l<<rho0 -> posterior variance pins at prior, system 20)
+        // and over-smoothing (l>>rho0 -> mislocated saddle/drift, system 10),
+        // with NO magic tail probability. Reuses the hierarchical-Gaussian prior
+        // (log(theta) ~ N(mu_log, s2_log I)); mu_log[0]=log(magnSigma2) keeps the
+        // standardized signal variance lightly centred at its current value.
+        // OPT-IN (use_ls_prior_): fixes length-scale collapse (20) + over-smoothing
+        // (10) and improves oracle counts on most Baker systems, BUT the current
+        // CV^2 width over-constrains the simplest system (01 HCN: tiny descriptor
+        // CV^2 -> prior pins l too hard -> flat variance -> the acquisition admits
+        // near-duplicate observations and runs to the wall cap). Not default until
+        // the width is made robust (e.g. var(log descriptor distances)) and the
+        // FULL set (incl. 01) is re-validated.
+        const bool use_ls_prior =
+            use_ls_prior_ && conf_info.n_pt > 0 &&
+            have_descriptor_scale && ls_prior_s2_log > 0.0 &&
+            std::isfinite(ls_prior_s2_log);
+        if (use_ls_prior) {
+            Eigen::VectorXd mu_log(conf_info.n_pt + 1);
+            // Anchor the magnSigma2 (signal-variance) prior MEAN to the data's
+            // energy spread -- a STABLE scale -- not the drifting current
+            // magnSigma2. Re-centering the prior on getMagnSigma2() each refit
+            // imposes no constraint on the amplitude: SCG ratchets magnSigma2 up
+            // on a rough PES and the posterior variance (proportional to
+            // magnSigma2) blows up unboundedly (system 20: max posterior var ->
+            // 1e5, the band steps into extrapolation and never relaxes so the CI
+            // never activates). var(observed energies) is the textbook GP signal-
+            // variance scale and is data-derived (no magic number); the prior now
+            // pulls the amplitude back toward the data scale instead of chasing
+            // it. Falls back to the current magnSigma2 only if the energy spread
+            // is unavailable/degenerate.
+            double e_mean = 0.0, e_sq = 0.0;
+            long e_n = 0;
+            for (Eigen::Index r = 0; r < all_obs.E.rows(); ++r)
+                for (Eigen::Index c = 0; c < all_obs.E.cols(); ++c) {
+                    const double ev = all_obs.E(r, c);
+                    if (std::isfinite(ev)) {
+                        e_mean += ev;
+                        e_sq += ev * ev;
+                        ++e_n;
+                    }
+                }
+            double signal_var = 0.0;
+            if (e_n > 1) {
+                e_mean /= static_cast<double>(e_n);
+                signal_var = e_sq / static_cast<double>(e_n) - e_mean * e_mean;
+            }
+            const double ms2 = sexpat_cov_func->getMagnSigma2();
+            mu_log(0) =
+                (std::isfinite(signal_var) && signal_var > 0.0)
+                    ? std::log(signal_var)
+                    : ((std::isfinite(ms2) && ms2 > 0.0) ? std::log(ms2) : 0.0);
+            // Anchor the length-scale prior MEAN to the STABLE per-pairtype
+            // descriptor std ls_k(k) (the data's own natural length scale,
+            // computed above as the seed), NOT the drifting current length
+            // scale. Re-centering mu_log on getLengthScaleRef() each refit
+            // imposed no constraint: SCG ratchets l upward on the sparse early
+            // band, the surface over-smooths, the posterior variance collapses
+            // to ~1e-4 (confidently wrong) and the band wanders to a spurious
+            // high saddle (hard Baker cells 04/09/16/20). ls_k is the length-
+            // scale analogue of the var(energies) magnSigma2 anchor above:
+            // data-derived, no magic number, measured from the actual band
+            // (including strained/partial saddle bonds).
+            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                const double lk = ls_k(k);
+                mu_log(k + 1) =
+                    (std::isfinite(lk) && lk > 0.0) ? std::log(lk) : 0.0;
+            }
+            sexpat_cov_func->clearPcLengthScalePrior();
+            sexpat_cov_func->setHierarchicalPrior(mu_log, ls_prior_s2_log);
+        } else if (std::getenv("GPR_PC") != nullptr && conf_info.n_pt > 0) {
+            sexpat_cov_func->clearHierarchicalPrior();
+            Eigen::VectorXd lambda(conf_info.n_pt);
+            const auto& lsref = sexpat_cov_func->getLengthScaleRef();
+            bool any = false;
+            for (Index_t k = 0; k < conf_info.n_pt; ++k) {
+                const double rho0 = *(lsref.data() + k);  // per-pairtype data scale
+                lambda(k) = (std::isfinite(rho0) && rho0 > 0.0)
+                                ? -rho0 * std::log(kPcTailAlpha)
+                                : 0.0;
+                any = any || lambda(k) > 0.0;
+            }
+            if (any)
+                sexpat_cov_func->setPcLengthScalePrior(lambda);
+            else
+                sexpat_cov_func->clearPcLengthScalePrior();
+        } else {
+            sexpat_cov_func->clearHierarchicalPrior();
+            sexpat_cov_func->clearPcLengthScalePrior();
+        }
+    }
+
+    if (update_sqrt_prior_param &&
+        std::isfinite(target_variance) && target_variance > 0.0) {
+        prior_parameters = sexpat_cov_func->getPriorParametersSqrtt();
+        prior_parameters.setS2(target_variance);
+        sexpat_cov_func->setPriorParametersSqrtt(prior_parameters);
+    }
+
+    if (needs_prior_scale_update &&
+        std::isfinite(seed_length_scale_) && seed_length_scale_ > 0.0) {
+        prior_parameters = sexpat_cov_func->getPriorParametersGaussian();
+        prior_parameters.setS2(seed_length_scale_ * seed_length_scale_);
+        sexpat_cov_func->setPriorParametersGaussian(prior_parameters);
+    }
+
+    ++laplace_model_revision_;
+    laplace_posterior_.reset();
+}
+
+GaussianProcessRegression::LaplacePosteriorStamp
+GaussianProcessRegression::currentLaplacePosteriorStamp() const
+{
+    LaplacePosteriorStamp stamp;
+    stamp.model_revision = laplace_model_revision_;
+    stamp.theta_includes_likelihood_noise = theta_includes_likelihood_noise_;
+    stamp.sigma2_value = sigma2;
+    stamp.likelihood_sigma2 = lik_gaussian ? lik_gaussian->getSigma2() : 0.0;
+    stamp.jitter_sigma2_value = jitter_sigma2;
+    stamp.theta_star = packInlaHyperparameters();
+    stamp.const_parameters =
+        const_cov_fun ? const_cov_fun->combineParameters() : Eigen::VectorXd{};
+    stamp.lik_parameters =
+        lik_gaussian ? lik_gaussian->combineParameters() : Eigen::VectorXd{};
+    if (sexpat_cov_func) {
+        stamp.sexpat_gaussian_prior = priorParametersVector(
+            sexpat_cov_func->getPriorParametersGaussian());
+        stamp.sexpat_sqrtt_prior =
+            priorParametersVector(sexpat_cov_func->getPriorParametersSqrtt());
+    }
+    stamp.R_rows = R_matrix.rows();
+    stamp.R_cols = R_matrix.cols();
+    stamp.R_indices_size = R_indices.size();
+    stamp.y_train_size = energy_and_gradient.size();
+    stamp.atom_n_pt = atoms_config.n_pt;
+
+#ifdef GPR_LINALG_SCALAPACK
+    int mpi_init = 0;
+    MPI_Initialized(&mpi_init);
+    if (mpi_init) {
+        MPI_Comm_rank(MPI_COMM_WORLD, &stamp.mpi_rank);
+        MPI_Comm_size(MPI_COMM_WORLD, &stamp.mpi_size);
+    }
+#endif
+
+    return stamp;
+}
+
+GaussianProcessRegression::LaplacePosteriorSignature
+GaussianProcessRegression::currentLaplacePosteriorSignature(
+    const LaplacePosteriorStamp& stamp) const
+{
+    ++laplace_posterior_signature_builds_for_testing_;
+    LaplacePosteriorSignature signature;
+    signature.stamp = stamp;
+    signature.mpi_rank = stamp.mpi_rank;
+    signature.mpi_size = stamp.mpi_size;
+    signature.theta_includes_likelihood_noise =
+        stamp.theta_includes_likelihood_noise;
+    signature.sigma2_value = stamp.sigma2_value;
+    signature.likelihood_sigma2 = stamp.likelihood_sigma2;
+    signature.jitter_sigma2_value = stamp.jitter_sigma2_value;
+    signature.theta_star = stamp.theta_star;
+    signature.const_parameters = stamp.const_parameters;
+    signature.lik_parameters = stamp.lik_parameters;
+    signature.sexpat_gaussian_prior = stamp.sexpat_gaussian_prior;
+    signature.sexpat_sqrtt_prior = stamp.sexpat_sqrtt_prior;
+    signature.R_matrix_snapshot = R_matrix;
+    signature.R_indices_snapshot = R_indices;
+    signature.y_train = energy_and_gradient;
+    signature.atom_positions = atoms_config.positions;
+    signature.atom_is_frozen = atoms_config.is_frozen;
+    signature.atom_id = atoms_config.id;
+    signature.atom_atomic_nrs = atoms_config.atomicNrs;
+    signature.atom_type = atoms_config.type;
+    signature.atom_pairtype = atoms_config.pairtype;
+    signature.atom_n_pt = atoms_config.n_pt;
+    signature.atoms_froz_active_positions =
+        atoms_config.atoms_froz_active.positions;
+    signature.atoms_froz_active_type = atoms_config.atoms_froz_active.type;
+    signature.atoms_froz_inactive_positions =
+        atoms_config.atoms_froz_inactive.positions;
+    signature.atoms_froz_inactive_type = atoms_config.atoms_froz_inactive.type;
+    signature.atoms_mov_positions = atoms_config.atoms_mov.positions;
+    signature.atoms_mov_type = atoms_config.atoms_mov.type;
+
+    return signature;
+}
+
+GaussianProcessRegression::LaplacePosteriorSignature
+GaussianProcessRegression::currentLaplacePosteriorSignature() const
+{
+    return currentLaplacePosteriorSignature(currentLaplacePosteriorStamp());
+}
+
+void GaussianProcessRegression::calculateVarianceDispatched(Observation& image1)
+{
+    // RFF-replace path: above the design cutoff the exact dual-kernel
+    // eigensolve was skipped (rff_replaces_exact_), so the RFF Bayesian
+    // linear-regression posterior is the only model -- take the variance
+    // from it. Gated on rff_replaces_exact_ so below-cutoff systems fall
+    // through to the exact dispatch unchanged.
+    if (rff_replaces_exact_ && rff_model_.isBuilt()) {
+        calculateVarianceRFF(image1);
+        return;
+    }
+    // When the HS-SVD stable basis supplies the mean, take the variance from
+    // the SAME factorization so it stays consistent and well-conditioned.
+    // Routing the mean through the stable basis while the variance came from
+    // the Laplace/Cholesky path left the variance over-confident at
+    // extrapolation (var ~ 0 where the band wandered far from data), letting the
+    // band escape. Needs the serial cross-covariance; otherwise fall through.
+    if (canUseHssvdVariance()) {
+        calculateVarianceHssvd(image1);
+        return;
+    }
+    switch (uncertainty_mode_) {
+        case UncertaintyMode::SVGD:
+            calculateVarianceSVGD(image1);
+            break;
+        case UncertaintyMode::LAPLACE:
+        case UncertaintyMode::EB:
+            // Empirical Bayes uses MAP for the mean (fast, no Taylor
+            // correction risk on small data) but the LAPLACE mixture
+            // for the variance, which is the calibrated Bayesian
+            // estimate including hyperparameter uncertainty. This is the
+            // standard EB approach (Carlin & Louis 2008; INLA's
+            // approx hyperpar.dist mode), and is the right default for
+            // small-data regimes where the TCOV correction on the mean
+            // is unreliable but the K-grid mixture variance is still
+            // informative.
+            calculateVarianceLaplace(image1);
+            break;
+        case UncertaintyMode::LAPLACE_SLICE:
+            if (use_delta_method_) {
+                calculateVarianceLaplaceDelta(image1);
+            } else {
+                calculateVarianceLaplaceSlice(image1);
+            }
+            break;
+        case UncertaintyMode::BMA:
+            calculateVarianceBMA(image1);
+            break;
+        case UncertaintyMode::MAP:
+        default:
+            calculateVariance(image1);
+            break;
+    }
+    // Un-normalize posterior variance from standardized to physical units:
+    // var(E) = y_scale_^2 var(E~), var(grad) = y_scale_^2 var(grad~).
+    if (y_scale_ != 1.0) {
+        const double s2 = y_scale_ * y_scale_;
+        if (image1.E.size() > 0) image1.E.array() *= s2;
+        if (image1.G.size() > 0) image1.G.array() *= s2;
+    }
+}
+
+void GaussianProcessRegression::calculateEnergyVarianceDispatched(
+    Observation& image1)
+{
+    if (use_hssvd_backend_ && hssvd_basis_valid_ &&
+        (hssvd_dual_kernel_ || hssvd_basis_.hasCrossCovariance()) &&
+        hssvd_basis_.rank() > 0) {
+        calculateEnergyVarianceHssvd(image1);
+        return;
+    }
+    calculateVarianceDispatched(image1);
+}
+
+void GaussianProcessRegression::setHierarchicalPrior(
+    const Eigen::VectorXd& mu_log, double s2_log)
+{
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->setHierarchicalPrior(mu_log, s2_log);
+    }
+}
+
+void GaussianProcessRegression::clearHierarchicalPrior()
+{
+    if (sexpat_cov_func != nullptr) {
+        sexpat_cov_func->clearHierarchicalPrior();
+    }
+}
+
+void GaussianProcessRegression::setParameters(const Eigen::VectorXd& w)
+{
+    if (w.rows() == 0) return;
+
+#ifndef NDEBUG
+    gpr::assertMsg(sexpat_cov_func != nullptr,
+                   "Object of Gausian likelihood is not allocated!");
+    gpr::assertMsg(const_cov_fun != nullptr,
+                   "Object of Gausian likelihood is not allocated!");
+    gpr::assertMsg(lik_gaussian != nullptr,
+                   "Object of Gausian likelihood is not allocated!");
+#endif
+
+    sexpat_cov_func->setParameters(w);
+    const_cov_fun->setParameters(w);
+    lik_gaussian->setParameters(w);
+    theta_includes_likelihood_noise_ = hasTrailingLikelihoodNoiseParameter(w);
+    if (theta_includes_likelihood_noise_) {
+        const double noise = std::exp(w(w.rows() - 1));
+        sigma2 = noise;
+        lik_gaussian->setSigma2(noise);
+    }
+}
+
+double GaussianProcessRegression::evaluateEnergyLocalOnly(
+    const Eigen::VectorXd& w, const EigenMatrix& x,
+    const Eigen::VectorXd& x_ind, const Eigen::VectorXd& y)
+{
+    setParameters(w);
+
+    const Eigen::Index n = x.rows();
+    if (n <= 0 || y.rows() != n) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    EigenMatrix C_local;
+    evaluateTrainingCovarianceMatrix(x, x_ind, C_local,
+                                     /*serial_per_rank=*/true);
+    if (jitter_sigma2 > 0.0) C_local.diagonal().array() += jitter_sigma2;
+
+    Eigen::LLT<EigenMatrix> llt(C_local);
+    if (llt.info() != Eigen::Success) {
+        local_llt_cache_valid_ = false;
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+
+    const auto& matrix_llt = llt.matrixLLT();
+    const auto lower = matrix_llt.template triangularView<Eigen::Lower>();
+    const Eigen::VectorXd b_local = lower.solve(y);
+    const double y_dot_alpha = b_local.squaredNorm();
+    const double log_det = 2.0 * matrix_llt.diagonal().array().log().sum();
+
+    // Stash the L factor so a subsequent same-theta alpha_fn call
+    // (slice sampler's accept path) can skip its own Cholesky. Cleared
+    // on any LLT failure above.
+    local_llt_cached_theta_ = w;
+    local_llt_cached_L_ = matrix_llt.template triangularView<Eigen::Lower>();
+    local_llt_cache_valid_ = true;
+
+    const double e_data = 0.5 * (static_cast<double>(n) * std::log(2.0 * M_PI) +
+                                 log_det + y_dot_alpha);
+    double e_prior = 0.0;
+    if (const_cov_fun) e_prior -= const_cov_fun->calculateLogPrior();
+    if (sexpat_cov_func) e_prior -= sexpat_cov_func->calculateLogPrior();
+    if (lik_gaussian) e_prior -= lik_gaussian->evaluateLogPrior();
+
+    const double energy = e_data + e_prior;
+    return std::isfinite(energy) ? energy
+                                 : std::numeric_limits<double>::quiet_NaN();
+}
+
+} /* namespace gpr */

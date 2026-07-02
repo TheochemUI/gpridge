@@ -1,0 +1,572 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Theochem @ Haskoli Islands
+// See LICENSE for details.
+//
+// Hilbert-Schmidt SVD (HS-SVD) stable basis for the squared-exponential /
+// Gaussian kernel -- the conditioning fix that makes the working interpolation
+// matrix O(1)-conditioned INDEPENDENT of the nugget (the nugget only floors
+// cond at 1/eps ~ 1e4; the stable basis removes the ill-conditioning at the
+// representation level).
+//
+// Algorithm (validated numerically in scripts/hssvd_prototype.py: cond(K)
+// 1.8e18 -> cond(Psi) 1.000, interpolant identical to 5e-9):
+//   K(X,X) = Phi Lambda Phi^T = A A^T,  A = Phi diag(sqrt(lambda))  (M x N)
+//   thin SVD  A = U S V^T
+//   stable basis  Psi(x) = A(x) V S^{-1}     (= U at the nodes, orthonormal)
+//   drop the Mercer tail  S_i <= sv_rtol * S_0  (else 1/S reinjects cond)
+// The eigenfunctions phi_n / eigenvalues lambda_n are the Fasshauer-McCourt
+// Gaussian Mercer pair (symbolically verified in scripts/derive_hssvd_gradient
+// .py), evaluated via a stably-scaled Hermite recurrence (numpy hermval
+// overflows for the large n the flat regime needs).
+//
+// References:
+//   Fasshauer & McCourt, "Stable Evaluation of Gaussian RBF Interpolants",
+//     SIAM J. Sci. Comput. 34(2):A737-A762, 2012.  doi:10.1137/110824784
+//   Fornberg, Larsson & Flyer, "Stable Computations with Gaussian RBF",
+//     SIAM J. Sci. Comput. 33(2):869-892, 2011.    doi:10.1137/09076756X
+//   Fasshauer & McCourt, "Kernel-based Approximation Methods using MATLAB",
+//     World Scientific, 2015.  doi:10.1142/9335
+
+#ifndef GPR_ML_GP_STABLE_BASIS_H_
+#define GPR_ML_GP_STABLE_BASIS_H_
+
+#include <Eigen/Core>
+#include <vector>
+
+namespace gpr {
+
+struct StableBasisPosteriorWeights {
+    Eigen::VectorXd alpha;
+    Eigen::VectorXd reduced;
+};
+
+// 1D HS-SVD stable basis for K(x,z) = exp(-eps^2 (x-z)^2). The d-dimensional
+// separable SE kernel composes these per descriptor dimension via the
+// tensor-product eigenfunctions (build-out); this 1D core is the validated
+// kernel of the algorithm.
+class StableBasis1D {
+public:
+    // Factorize on training nodes x (length M). eps = shape parameter
+    // (eps^2 = inv_l2 / 2 for the SexpatCF per-pairtype length scale); alpha =
+    // global scale of the Gaussian weight (a tuning knob, O(1)); n_extra =
+    // eigenfunctions beyond M (N = M + n_extra); sv_rtol drops the Mercer tail.
+    void factorize(const Eigen::VectorXd& x, double eps, double alpha,
+                   int n_extra = 20, double sv_rtol = 1e-13);
+
+    // Solve Psi_X b = y in least-squares sense (Psi_X is M x rank, consistent
+    // to Mercer-truncation accuracy). Returns the stable-basis coefficients b.
+    Eigen::VectorXd solve(const Eigen::VectorXd& y) const;
+
+    // Evaluate the stable basis at new points: Psi(x*) = A(x*) V S^{-1}.
+    Eigen::MatrixXd evalBasis(const Eigen::VectorXd& xstar) const;
+
+    // Predict s(x*) = Psi(x*) b.
+    Eigen::VectorXd predict(const Eigen::VectorXd& xstar,
+                            const Eigen::VectorXd& b) const;
+
+    double conditionNumber() const;  // cond(Psi_X); ~1 when stable
+    int rank() const
+    {
+        return rank_;
+    }
+
+    // Eigenfunctions phi_n(x) and their shape-parameter (hyperparameter)
+    // derivative d phi_n/d eps, evaluated together via the normalized recurrence
+    // carried in parallel. Closed forms verified in
+    // scripts/derive_hssvd_eps_gradient.py. Needed for the tensor dA path:
+    // dA = dPhi diag(sqrt_lam) + Phi diag(d sqrt_lam/d eps).
+    void eigenfunctionsWithEpsDerivative(const Eigen::VectorXd& x,
+                                         Eigen::MatrixXd& Phi,
+                                         Eigen::MatrixXd& dPhi_deps) const;
+    // d sqrt(lambda_n)/d eps, length N.
+    Eigen::VectorXd sqrtLambdaEpsDerivative() const;
+    const Eigen::VectorXd& sqrtLambda() const { return sqrt_lam_; }
+
+private:
+    // Hermite-Gaussian eigenfunctions phi_n(x), n=0..N-1, at the points x.
+    // Stably-scaled three-term recurrence (avoids 2^n n! overflow).
+    Eigen::MatrixXd eigenfunctions(const Eigen::VectorXd& x) const;
+
+    double eps_ = 0.0;
+    double alpha_ = 1.0;
+    double beta_ = 1.0;
+    double delta2_ = 0.0;
+    int N_ = 0;
+    int M_ = 0;
+    int rank_ = 0;
+    Eigen::VectorXd sqrt_lam_;  // sqrt(lambda_n), length N
+    Eigen::MatrixXd W_;         // V S^{-1}, N x rank
+    Eigen::MatrixXd Psi_X_;     // A(X) W, M x rank (= U[:, kept])
+};
+
+// d-dimensional, GRADIENT-ENHANCED HS-SVD stable basis for the separable SE
+// kernel K(x,z) = prod_k exp(-eps_k^2 (x_k - z_k)^2) over d descriptor
+// dimensions (per-dimension shape eps_k = the per-pairtype length scale of
+// SexpatCF). The Mercer pair is the tensor product of the 1D pairs; gradient
+// observations contribute design rows d/dx_j Phi_alpha(x) sqrt(lambda_alpha)
+// stacked with the energy rows Phi_alpha(x) sqrt(lambda_alpha), so the SAME
+// thin-SVD stable basis conditions the whole [[K_EE,K_Eg],[K_gE,K_gg]] system.
+// Validated in scripts/hssvd_gradient_prototype.py (cond 6.4e13 -> 1.0,
+// off-node energy 1.5e-6 / gradient 4.4e-6) and symbolically in
+// scripts/derive_hssvd_gradient.py (A_full A_full^T == K_full to 2.2e-16).
+class StableBasisND {
+public:
+    // Factorize on training points X (M x d). eps = per-dimension shape (length
+    // d); alpha = Gaussian-weight global scale (O(1)); max_degree = graded
+    // total-degree truncation of the tensor multi-index set (|alpha| <=
+    // max_degree); gradient_enhanced stacks the d gradient rows per point;
+    // sv_rtol drops the Mercer tail. Observation order: M energy rows, then for
+    // each point its d gradient-component rows (matches a [E ; G] target).
+    void factorize(const Eigen::MatrixXd& X, const Eigen::VectorXd& eps,
+                   double alpha, int max_degree, bool gradient_enhanced,
+                   double sv_rtol = 1e-13);
+
+    // Factorize for the PRODUCTION gradient-enhanced GP, whose gradient
+    // observations are CARTESIAN forces, not descriptor-space gradients. The
+    // separable SE kernel K = overall_scale * prod_k exp(-eps_k^2 (q_k-q'_k)^2)
+    // over the inverse-distance descriptors q matches SexpatCF exactly
+    // (eps_k = 1/l_pairtype(k), overall_scale = magnSigma2; proven in
+    // scripts/derive_hssvd_sexpat_equiv.py). The energy design row is
+    // Phi(q_i) diag(sqrt(lambda)); a Cartesian-force row (config i, component
+    // c) is the descriptor-gradient feature contracted with the descriptor
+    // Jacobian column:
+    //   sum_k (d/dq_k Phi(q_i)) sqrt(lambda) * J_i(k, c),   J_i = dq/dx.
+    // X = descriptor matrix (M x d); jacobians[i] = (d x C_i).
+    //
+    // Gradient-row order:
+    //   component_major=false (default): M energy rows, then per config its
+    //     C_i gradient rows -- [E ; (G_0 of cfg0..), (G_1 of cfg0..), ...].
+    //   component_major=true: M energy rows, then per component across all
+    //     configs -- [E ; G_{*,0} ; G_{*,1} ; ...], matching the production GP
+    //     target (assembleVectorFromEnergyAndGradient ships G column-major) and
+    //     the a_unpermuted layout. Requires every jacobians[i] to share the
+    //     same column count C.
+    // sketch_size > 0 selects the randomized range finder (Halko-Martinsson-
+    // Tropp, SIAM Review 2011, Alg 4.4 + 5.1) instead of the dense BDCSVD: it
+    // sketches the N-mode design to an nobs x sketch_size range basis (one pass
+    // + n_power_iter subspace iterations), giving the same top-rank Psi/Sr/W to
+    // the truncation tolerance WITHOUT forming the Gram A A^T (conditioning
+    // preserved). Cheaper when the numerical rank << min(nobs, N); the sketched
+    // GEMMs (A*Omega, Q^T A) are the distribution surface for the ScaLAPACK
+    // path. sketch_size auto-expands (doubling, capped at nobs) if the
+    // recovered rank saturates the sketch. sketch_size <= 0 keeps the
+    // deterministic SVD. mode_prune_rtol > 0 applies the Mercer /
+    // Karhunen-Loeve truncation up front: graded multi-indices whose
+    // sqrt(lambda) falls below mode_prune_rtol * max_k sqrt(lambda_k) are
+    // dropped before the eigenfunction-tensor build, since their design columns
+    // (scaled by sqrt(lambda)) sit below the SVD tail and cannot yield a
+    // retained singular vector. This cuts the build (the dominant decompose
+    // cost) and the SVD from N modes to the numerically significant few (e.g.
+    // 79/2925 on 01_hcn) without changing the retained rank / singular values.
+    // 0 disables.
+    void factorizeGPCartesian(const Eigen::MatrixXd& X,
+                              const Eigen::VectorXd& eps, double alpha,
+                              double overall_scale, int max_degree,
+                              const std::vector<Eigen::MatrixXd>& jacobians,
+                              bool component_major = false,
+                              double sv_rtol = 1e-13, int sketch_size = 0,
+                              int n_power_iter = 2,
+                              double mode_prune_rtol = 0.0,
+                              double sv_abs_tol = 0.0);
+
+    // Factorize a high-dimensional descriptor kernel whose training descriptors
+    // lie in a low-dimensional affine span. U is the coordinate matrix in that
+    // span (M x r). jac_tangent[i] is B^T dq_i/dx and jac_normal[i] is
+    // (I-BB^T)dq_i/dx in the original descriptor coordinates. The design uses
+    // the r-dimensional Mercer tensor basis for the affine span plus explicit
+    // first normal-derivative columns, preserving the full descriptor-space
+    // Gaussian energy/force covariance without enumerating a d-dimensional
+    // tensor product.
+    void factorizeGPCartesianAffine(
+        const Eigen::MatrixXd& U, const Eigen::VectorXd& eps, double alpha,
+        double overall_scale, int max_degree,
+        const std::vector<Eigen::MatrixXd>& jac_tangent,
+        const std::vector<Eigen::MatrixXd>& jac_normal,
+        bool component_major = false, double sv_rtol = 1e-13,
+        int sketch_size = 0, int n_power_iter = 2, double mode_prune_rtol = 0.0,
+        double sv_abs_tol = 0.0);
+
+    // Dual-kernel HS-SVD factorization. sv_chop_tol > 0 enables an
+    // Aurentz-Trefethen standardChop plateau cutoff (doi:10.1145/2998442) on
+    // the singular spectrum as an experimental rank policy; sv_rtol/sv_abs_tol
+    // remain the exact-path truncation controls.
+    void factorizeKernel(const Eigen::MatrixXd& kernel, double sv_rtol = 1e-13,
+                         double sv_abs_tol = 0.0, double sv_chop_tol = 0.0);
+    // Exact dual-kernel factorization via LAPACK DSYEVR's relatively robust
+    // representation eigensolver (doi:10.1016/j.laa.2003.12.028). Returns
+    // false when the runtime LAPACK symbol is unavailable or the driver fails;
+    // callers keep the deterministic Eigen path as the portable fallback.
+    bool factorizeKernelLapackRrr(const Eigen::MatrixXd& kernel,
+                                  double sv_rtol = 1e-13,
+                                  double sv_abs_tol = 0.0,
+                                  double sv_chop_tol = 0.0,
+                                  bool allow_value_range = false);
+    // Objective factorization from the ALREADY-noisy kernel C = K + sigma2 I.
+    // Eigendecomposes C directly and retains the full noisy spectrum
+    // mu_i = eig(C)_i (>= sigma2 for a PSD signal kernel). The signal singular
+    // values Sr_(i) = sqrt(max(0, mu_i - sigma2)) and Psi columns are stored
+    // for the shrink/predict paths, but logDetNoisy / noisyPosteriorWeights /
+    // solveNoisy use mu_i directly so the marginal-likelihood logdet and
+    // quadratic form never form the cancelling difference mu_i - sigma2. This
+    // is the precision-preserving path the hyperparameter objective needs to
+    // match the Cholesky reference on ill-conditioned (near-duplicate) C.
+    // No mode is dropped: the full orthonormal eigenbasis of C is retained, so
+    // the quadratic form and logdet are exact eigen-contractions.
+    void factorizeNoisyKernel(const Eigen::MatrixXd& noisy_kernel,
+                              double sigma2);
+    // LAPACK RRR variant of factorizeNoisyKernel; returns false when the
+    // runtime symbol is unavailable so callers keep the Eigen fallback.
+    bool factorizeNoisyKernelLapackRrr(const Eigen::MatrixXd& noisy_kernel,
+                                       double sigma2);
+#ifdef GPR_LINALG_SCALAPACK
+    // Canonical distributed exact dual-kernel factorization. The kernel is
+    // symmetric positive semidefinite, so a single deterministic eigensystem
+    // of K defines the kernel eigenbasis and singular values lambda_i. The
+    // HS-SVD signal singulars are sqrt(lambda_i); Psi remains orthonormal,
+    // preserving cond(Psi)=1 without rank-local basis choices.
+    bool factorizeKernelDistributed(const Eigen::MatrixXd& kernel,
+                                    double sv_rtol = 1e-13,
+                                    double sv_abs_tol = 0.0,
+                                    double sv_chop_tol = 0.0);
+#endif
+    // Randomized Rayleigh-Ritz dual-kernel factorization for PSD K
+    // (Halko-Martinsson-Tropp randomized range finding, doi:10.1137/090771806):
+    // draw an observation-space range Q, diagonalize T=Q^T K Q, and lift the
+    // kept Ritz vectors as Psi=QZ. When the range contains the retained
+    // eigenspace, K Psi = Psi diag(S^2) and Psi^T Psi = I, so the HS-SVD noisy
+    // solve keeps the same cond(Psi)=1 invariant as the exact dual path.
+    void factorizeKernelRandomized(const Eigen::MatrixXd& kernel,
+                                   int sketch_size, int n_power_iter = 2,
+                                   double sv_rtol = 1e-13,
+                                   double sv_abs_tol = 0.0,
+                                   double sv_chop_tol = 0.0);
+    // Rank-block update of a dual-kernel HS-SVD factorization. The appended
+    // kernel is K_+ = [[K_old, cross_old_new], [cross_old_new^T, new_kernel]],
+    // where K_old is represented by old_basis. The update diagonalizes only the
+    // small projected block while preserving an orthonormal observation basis.
+    bool factorizeKernelAppend(const StableBasisND& old_basis,
+                               const Eigen::MatrixXd& cross_old_new,
+                               const Eigen::MatrixXd& new_kernel,
+                               double sv_rtol = 1e-13, double sv_abs_tol = 0.0,
+                               double sv_chop_tol = 0.0);
+
+#ifdef GPR_LINALG_SCALAPACK
+    // Mode-distributed factorizeGPCartesian (#89 strong scaling). Each rank
+    // builds ONLY the contiguous block of Mercer mode-columns it owns
+    // (DistributedState::col_block_range), so the (~60%) eigenfunction-tensor +
+    // Cartesian-force-contraction design build never assembles the full
+    // nobs x N design on one rank. The local column block feeds
+    // distributed_thin_svd_colblock; the gathered U/S/V set Psi_/Sr_/W_/rank_
+    // exactly as the serial path. A_train_ stays empty (the production
+    // reduced-coefficient predict uses A_E*W_*p, never A_train_); the explicit
+    // alpha-K form and reconstructKernel are unavailable on this path. Bitwise
+    // arguments match factorizeGPCartesian. Returns false if the distributed
+    // SVD fails (caller falls back to the serial path).
+    bool factorizeGPCartesianDistributed(
+        const Eigen::MatrixXd& X, const Eigen::VectorXd& eps, double alpha,
+        double overall_scale, int max_degree,
+        const std::vector<Eigen::MatrixXd>& jacobians,
+        bool component_major = false, double sv_rtol = 1e-13,
+        double mode_prune_rtol = 0.0);
+#endif
+
+    // Least-squares solve Psi b = y (column-pivoted Householder QR; the
+    // orthonormality shortcut loses the threshold mode in float64 -- see
+    // StableBasis1D::solve). y length = M (energy-only) or M*(1+d) (enhanced).
+    Eigen::VectorXd solve(const Eigen::VectorXd& y) const;
+
+    // Predict energy s(x*) and gradient grad s(x*) at new points Xstar (m x d)
+    // for the NOISELESS interpolant (b from solve()).
+    Eigen::VectorXd predictEnergy(const Eigen::MatrixXd& Xstar,
+                                  const Eigen::VectorXd& b) const;
+    Eigen::MatrixXd predictGradient(const Eigen::MatrixXd& Xstar,
+                                    const Eigen::VectorXd& b) const;
+
+    // --- Noisy GP API (the integration surface that replaces Cholesky) ---
+    // The stable basis gives an exact eigendecomposition of the training kernel
+    //   K_obs = A A^T = Psi diag(S^2) Psi^T   (Psi = U[:,kept], orthonormal),
+    // so the regularized GP linear algebra is explicit and stable, WITHOUT ever
+    // forming or Cholesky-factoring the ill-conditioned K:
+    //   (K + sigma2 I)^{-1} y = Psi diag(1/(S^2+sigma2)) Psi^T y
+    //                           + (1/sigma2)(y - Psi Psi^T y),
+    //   log det(K + sigma2 I) = sum_i log(S_i^2+sigma2) + (n-rank) log(sigma2).
+    // sigma2 is the Gaussian likelihood variance + jitter (the nugget).
+
+    // Posterior weights alpha = (K + sigma2 I)^{-1} y (length nobs).
+    Eigen::VectorXd solveNoisy(const Eigen::VectorXd& y, double sigma2) const;
+    // Diagonal quadratic forms for many right-hand sides:
+    //   q_j = y_j^T (Psi diag(S^2) Psi^T + sigma2 I)^-1 y_j.
+    // With z = Psi^T Y and orthonormal Psi, the HS-SVD decomposition gives
+    //   q_j = sum_i z_ij^2/(S_i^2+sigma2)
+    //       + (||y_j||^2 - ||z_j||^2)/sigma2,
+    // avoiding one dense solve per query while preserving cond(Psi)=1.
+    Eigen::VectorXd noisySelfQuadratic(const Eigen::MatrixXd& rhs,
+                                       double sigma2) const;
+    // Range-only diagonal quadratic forms:
+    //   q_j = z_j^T diag(1/(S^2+sigma2)) z_j, z_j = Psi^T y_j.
+    // Cross-covariance columns k(X,x*) are range vectors of the kernel
+    // operator represented by Psi diag(S^2) Psi^T; this contraction is the
+    // Schur-complement term for posterior covariance. It avoids treating
+    // floating-point range residual as an independent noise-space target.
+    Eigen::VectorXd noisyRangeSelfQuadratic(const Eigen::MatrixXd& rhs,
+                                            double sigma2) const;
+    // Diagonal of (K + sigma2 I)^-1 in the HS-SVD observation basis:
+    //   inv_diag_i = sigma2^-1 * (1 - sum_j Psi_ij^2 S_j^2/(S_j^2+sigma2)).
+    // This is the exact inverse diagonal for the retained eigenspace plus
+    // orthogonal noise solve, and is the primitive needed for Gaussian LOO
+    // predictive scoring without a dense inverse.
+    Eigen::VectorXd noisyInverseDiagonal(double sigma2) const;
+    // Exact Gaussian leave-one-out negative log predictive density for the
+    // joint observation model. With alpha=(K+sigma2 I)^-1 y and
+    // q_i=((K+sigma2 I)^-1)_ii,
+    //   -log p(y_i|y_-i)=0.5*(log(2*pi)-log(q_i)+alpha_i^2/q_i).
+    double leaveOneOutNegativeLogPredictiveDensity(const Eigen::VectorXd& y,
+                                                   double sigma2) const;
+    // Diagonal of A dK A, A=(K+sigma2 I)^-1, using the HS-SVD inverse
+    // representation. This is the trace-local term needed for analytic
+    // directional derivatives of the Gaussian LOO score.
+    Eigen::VectorXd noisyInverseSandwichDiagonal(
+        const Eigen::MatrixXd& dK, double sigma2) const;
+    double leaveOneOutNegativeLogPredictiveDensityDirectionalDerivative(
+        const Eigen::VectorXd& y, double sigma2,
+        const Eigen::MatrixXd& dK) const;
+
+    // Full dense noisy inverse (K+sigma2 I)^-1 from the HS-SVD representation.
+    Eigen::MatrixXd noisyInverse(double sigma2) const;
+    // PER-GEOMETRY-BLOCK Gaussian leave-one-out: each `group` holds the row
+    // indices of one geometry's joint observations (its energy AND all its
+    // gradient rows). Leaving out a whole geometry (not a single row) is the
+    // correct derivative-GP LOO -- a per-row LOO leaves out one gradient
+    // component while keeping the same geometry's energy + other components,
+    // which trivially predict the held-out row, so the per-row score is blind
+    // to a collapsing length scale (the energy fit is fine, the force/curvature
+    // is not). The block score penalizes the collapse that blows up 1/ls^4 in
+    // the dimer Hessian.  NLPD_B = 0.5[|B|log2pi - logdet(Cinv_BB)
+    //   + alpha_B^T (Cinv_BB)^-1 alpha_B], alpha=(K+sigma2 I)^-1 y.
+    double leaveOneOutNegativeLogPredictiveDensityGrouped(
+        const Eigen::VectorXd& y, double sigma2,
+        const std::vector<std::vector<Eigen::Index>>& groups) const;
+    double leaveOneOutNegativeLogPredictiveDensityGroupedDirectionalDerivative(
+        const Eigen::VectorXd& y, double sigma2, const Eigen::MatrixXd& dK,
+        const std::vector<std::vector<Eigen::Index>>& groups) const;
+
+    // CANCELLATION-FREE posterior mean. The standard mu(x*) = k*(x*)^T alpha
+    // sums ~nobs terms scaled by alpha = (K+sigma2 I)^{-1} y, whose entries
+    // reach ~1e5-1e7 for the ill-conditioned gradient-enhanced kernel -> ~6
+    // digit cancellation, the source of the 1-ULP force fragility. Collapsing
+    //   A_train^T (K+sigma2 I)^{-1} y = V diag(S/(S^2+sigma2)) (Psi^T y)
+    // analytically (A_train = U S V^T, Psi=U) removes alpha entirely: the
+    // reduced rank-r coefficient
+    //   p_i = S_i^2/(S_i^2+sigma2) * (Psi^T y)_i        (O(1), no cancellation)
+    // feeds the EXISTING predictEnergy(x*, p) = A_E(x*) W p = A_E(x*) A_train^T
+    // (K+sigma2 I)^{-1} y and predictGradient(x*, p) (descriptor-space
+    // gradient). Verified vs the direct alpha-form to ~1e-10 (scripts/derive
+    // math). This is what lets the HS-SVD path run with NO output normalization
+    // (cond=1 solve + cancellation-free predict). y in natural [E ; G] order;
+    // length numObs().
+    Eigen::VectorXd posteriorMeanReducedCoeffs(const Eigen::VectorXd& y,
+                                               double sigma2) const;
+    StableBasisPosteriorWeights noisyPosteriorWeights(const Eigen::VectorXd& y,
+                                                      double sigma2) const;
+    // log det(K + sigma2 I) for the marginal likelihood.
+    double logDetNoisy(double sigma2) const;
+    // Posterior mean energy / gradient at Xstar from alpha = solveNoisy(...).
+    Eigen::VectorXd posteriorMeanEnergy(const Eigen::MatrixXd& Xstar,
+                                        const Eigen::VectorXd& alpha) const;
+    Eigen::MatrixXd posteriorMeanGradient(const Eigen::MatrixXd& Xstar,
+                                          const Eigen::VectorXd& alpha) const;
+    // Posterior predictive variance of the ENERGY at Xstar (length m):
+    //   var(x*) = k(x*,x*) - k*(x*)^T (K + sigma2 I)^{-1} k*(x*).
+    Eigen::VectorXd posteriorVarianceEnergy(const Eigen::MatrixXd& Xstar,
+                                            double sigma2) const;
+    Eigen::VectorXd predictEnergyAffine(const Eigen::MatrixXd& Ustar,
+                                        const Eigen::MatrixXd& residuals,
+                                        const Eigen::VectorXd& b) const;
+    Eigen::MatrixXd predictGradientAffine(const Eigen::MatrixXd& Ustar,
+                                          const Eigen::MatrixXd& residuals,
+                                          const Eigen::MatrixXd& basis,
+                                          const Eigen::VectorXd& b) const;
+    Eigen::MatrixXd predictGradientHessianVectorAffine(
+        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
+        const Eigen::MatrixXd& basis, const Eigen::MatrixXd& tangent_directions,
+        const Eigen::MatrixXd& residual_directions,
+        const Eigen::VectorXd& b) const;
+    Eigen::VectorXd posteriorVarianceEnergyAffine(
+        const Eigen::MatrixXd& Ustar, const Eigen::MatrixXd& residuals,
+        double sigma2) const;
+
+    // Aurentz-Trefethen standardChop ("Chopping a Chebyshev series",
+    // doi:10.1145/2998442): given a decaying coefficient magnitude
+    // sequence and a target relative tolerance tol in (0,1), return the cutoff
+    // index = number of leading entries to retain, by detecting the plateau /
+    // noise floor rather than a fixed threshold. Returns coeffs.size() when no
+    // plateau is found. Used here to select the Mercer expansion degree
+    // adaptively from the eigenvalue decay (autoMaxDegree).
+    static Eigen::Index standardChop(const Eigen::VectorXd& coeffs, double tol);
+    // Smallest graded total degree whose per-degree Mercer envelope
+    // E_D = prod_k sqrt(lambda_0k) * (max_k sqrt(r_k))^D resolves the kernel
+    // to target_tol, then applies standardChop (doi:10.1145/2998442).
+    static int autoMaxDegree(const Eigen::VectorXd& eps, double alpha, int dim,
+                             double target_tol, int max_degree_cap = 40);
+    // True when the graded total-degree tensor set
+    // C(dim + max_degree, max_degree) exceeds a caller-provided matrix-size
+    // limit. This lets callers reject expansions that cannot be represented
+    // without enumerating the multi-indices.
+    static bool gradedModeCountExceedsLimit(int dim, int max_degree,
+                                            Eigen::Index limit);
+    static int capMaxDegreeByModeCount(int dim, int requested_degree,
+                                       Eigen::Index mode_limit);
+    // Orthonormal basis for the column span of already-centred descriptor rows.
+    // The numerical-rank tolerance follows the SVD backward-error scale.
+    static Eigen::MatrixXd affineSpanBasis(const Eigen::MatrixXd& centered_X);
+    static void projectToAffineSpan(const Eigen::MatrixXd& centered_X,
+                                    const Eigen::MatrixXd& basis,
+                                    Eigen::MatrixXd& coords,
+                                    Eigen::MatrixXd& residuals);
+
+    double conditionNumber() const;  // cond(Psi); ~1 when stable
+    int rank() const
+    {
+        return rank_;
+    }
+    bool usedLapackRrrValueRange() const noexcept
+    {
+        return lapack_rrr_value_range_used_;
+    }
+    bool usedLapackRrrValueRangeForTesting() const noexcept
+    {
+        return usedLapackRrrValueRange();
+    }
+    // True when the training cross-covariance A_train is retained (serial
+    // factorize). The distributed path leaves it empty, so posteriorVariance*
+    // and reconstructKernel are unavailable there; callers must check this.
+    bool hasCrossCovariance() const
+    {
+        return A_train_.size() > 0;
+    }
+    int numBasis() const
+    {
+        return static_cast<int>(midx_.rows());
+    }
+    // Number of observations the basis was factorized for (energy + gradient
+    // rows). The caller must pass solveNoisy a y of exactly this length.
+    Eigen::Index numObs() const
+    {
+        return Psi_.rows();
+    }
+    const Eigen::MatrixXd& leftSingularVectors() const
+    {
+        return Psi_;
+    }
+    const Eigen::VectorXd& singularValues() const
+    {
+        return Sr_;
+    }
+    // Noisy eigenvalues mu_i = eig(K + sigma2 I) when factorized via
+    // factorizeNoisyKernel; empty otherwise. Aligned with Psi_ columns / Sr_.
+    const Eigen::VectorXd& noisyEigenvalues() const
+    {
+        return noisy_eigvals_;
+    }
+    bool hasNoisyEigenvalues() const
+    {
+        return noisy_eigvals_.size() == Sr_.size() && noisy_eigvals_.size() > 0;
+    }
+    // Reorder observation rows after an algebraic update. source_for_target[i]
+    // gives the source row copied into target row i.
+    bool permuteObservationRows(const Eigen::VectorXi& source_for_target);
+
+    // Reconstruct the training kernel K_obs (nobs x nobs) for diagnostics.
+    // truncated=false: the full design Gram A_full A_full^T -- the Mercer
+    // kernel at this max_degree, which must match the assembled SexpatCF block.
+    // truncated=true: the rank-kept Psi diag(S^2) Psi^T -- the kernel
+    // solveNoisy actually inverts. Comparing K_exact vs the production kernel
+    // isolates a kernel-form error; K_trunc vs K_exact isolates SVD-truncation
+    // loss.
+    Eigen::MatrixXd reconstructKernel(bool truncated) const;
+
+    // Energy tensor eigenfunctions Phi (m x N) and their derivative w.r.t. the
+    // j-th descriptor dimension's shape parameter, d Phi/d eps_j (tensor-dA
+    // step 2): the same product as eigenTensor with dim j's 1D table swapped for
+    // its eps-derivative. The building block for dA = dPhi diag(sqrt_lam) +
+    // Phi diag(d sqrt_lam/d eps).
+    void eigenTensorEpsDerivative(const Eigen::MatrixXd& X, int j,
+                                  Eigen::MatrixXd& Phi,
+                                  Eigen::MatrixXd& dPhi_eps) const;
+
+private:
+    // Per-dimension 1D eigenfunction values phi_n(x_k) and derivatives
+    // phi_n'(x_k) at a single coordinate, n=0..max_degree, via the stably
+    // scaled Hermite recurrence (avoids 2^n n! overflow).
+    void eigen1d(double xk, int dim, Eigen::VectorXd& val,
+                 Eigen::VectorXd& deriv) const;
+    void eigen1dSecond(double xk, int dim, Eigen::VectorXd& val,
+                       Eigen::VectorXd& deriv, Eigen::VectorXd& second) const;
+    // phi_n(x_k) and its shape-parameter derivative d phi_n/d eps_k (tensor-dA
+    // step 2). Same verified closed forms as StableBasis1D (see
+    // scripts/derive_hssvd_eps_gradient.py), per descriptor dimension.
+    void eigen1dEpsDerivative(double xk, int dim, Eigen::VectorXd& val,
+                              Eigen::VectorXd& dval_eps) const;
+    // Tensor eigenfunctions Phi (m x N) and, if want_grad, per-dimension
+    // gradients dPhi[j] (m x N) for all points X over the multi-index set.
+    void eigenTensor(const Eigen::MatrixXd& X, bool want_grad,
+                     Eigen::MatrixXd& Phi,
+                     std::vector<Eigen::MatrixXd>& dPhi) const;
+    // Column-restricted eigenTensor: builds only mode columns [c0, c0+count) of
+    // Phi (m x count) and, if want_grad, dPhi[j] (m x count). The per-(point,
+    // dim) 1D Hermite tables are shared; only the tensor product over the
+    // requested multi-indices is computed -- the per-rank work of the
+    // mode-distributed design build.
+    void eigenTensorCols(const Eigen::MatrixXd& X, bool want_grad,
+                         Eigen::Index c0, Eigen::Index count,
+                         Eigen::MatrixXd& Phi,
+                         std::vector<Eigen::MatrixXd>& dPhi) const;
+    // Fill sqrt_lam_ = scl * prod_k sqrt(lam0_k) sqrt(r_k)^midx for the current
+    // midx_, then (if prune_rtol > 0) drop modes with sqrt_lam below
+    // prune_rtol * max sqrt_lam, shrinking midx_ and sqrt_lam_ together (the
+    // Mercer / Karhunen-Loeve truncation).
+    void buildSqrtLamAndPrune(const Eigen::VectorXd& r,
+                              const Eigen::VectorXd& lam0, double scl,
+                              double prune_rtol);
+    // Stacked design rows A(Xstar) for energy + (enhanced) gradient prediction.
+    void designAt(const Eigen::MatrixXd& Xstar, Eigen::MatrixXd& A_E,
+                  std::vector<Eigen::MatrixXd>& A_g) const;
+    void designAtAffineEnergy(const Eigen::MatrixXd& Ustar,
+                              const Eigen::MatrixXd& residuals,
+                              Eigen::MatrixXd& A_E) const;
+    // Set Psi_/Sr_/W_/rank_/A_train_ from the assembled design A via the
+    // randomized range finder (HMT). sketch is the initial range dimension;
+    // n_power subspace iterations sharpen the spectrum capture.
+    void factorizeFromDesignRandomized(const Eigen::MatrixXd& A, int sketch,
+                                       int n_power, double sv_rtol,
+                                       double sv_abs_tol);
+
+    int dim_ = 0;
+    int M_ = 0;
+    int max_degree_ = 0;
+    int rank_ = 0;
+    bool gradient_enhanced_ = false;
+    double alpha_ = 1.0;
+    Eigen::VectorXd eps_;       // per-dim shape, length d
+    Eigen::VectorXd beta_;      // per-dim beta_k
+    Eigen::VectorXd delta2_;    // per-dim delta_k^2
+    Eigen::MatrixXi midx_;      // N x d graded multi-indices
+    Eigen::VectorXd sqrt_lam_;  // sqrt(lambda_alpha), length N
+    Eigen::MatrixXd W_;         // V S^{-1}, N x rank
+    Eigen::MatrixXd Psi_;       // A_full W, nobs x rank (= U[:, kept])
+    Eigen::VectorXd Sr_;  // retained singular values of A_full, length rank
+    // Noisy eigenvalues mu_i = eig(K + sigma2 I), populated only by
+    // factorizeNoisyKernel. When set, logDetNoisy / noisyPosteriorWeights /
+    // solveNoisy contract with mu_i directly (no sigma2 re-addition), avoiding
+    // the cancelling subtraction mu_i - sigma2 in the objective.
+    Eigen::VectorXd noisy_eigvals_;
+    Eigen::MatrixXd A_train_;  // training design A_full, nobs x N (for k*)
+    Eigen::Index affine_full_dim_ = 0;
+    double overall_scale_ = 1.0;
+    bool lapack_rrr_value_range_used_ = false;
+    double condition_number_ = 0.0;
+};
+
+}  // namespace gpr
+
+#endif  // GPR_ML_GP_STABLE_BASIS_H_
