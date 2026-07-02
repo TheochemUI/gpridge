@@ -51,7 +51,8 @@ inline NEBOracle makeLazyPotentialOracle(
     auto state = std::make_shared<detail::LazyPotentialOracleState>(
         std::move(potential_factory));
     return [state, atomic_numbers = std::move(atomic_numbers), box,
-            &oracle_call_counter, oracle_seconds, oracle_variance_mean](
+            &oracle_call_counter, oracle_seconds, oracle_variance_mean,
+            oracle_variance_updates_enabled](
                const Eigen::VectorXd& positions)
                -> std::pair<double, Eigen::VectorXd> {
         const long n_atoms = static_cast<long>(atomic_numbers.size());
