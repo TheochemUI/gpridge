@@ -12,6 +12,7 @@
 // parse_gprd_log.py reads both fixtures uniformly.
 
 #include <Eigen/Dense>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -79,6 +80,23 @@ using Argum::BasicColorizer;
 using Argum::ColorScheme;
 constexpr auto colorScheme = Argum::defaultColorScheme();
 BasicColorizer<char> colorizer(colorScheme);
+
+enum class MetatomicSO3Policy {
+    Raw,
+    Adaptive,
+    Always,
+};
+
+MetatomicSO3Policy parseMetatomicSO3Policy(const char* value)
+{
+    if (std::strcmp(value, "raw") == 0) return MetatomicSO3Policy::Raw;
+    if (std::strcmp(value, "adaptive") == 0)
+        return MetatomicSO3Policy::Adaptive;
+    if (std::strcmp(value, "always") == 0) return MetatomicSO3Policy::Always;
+    std::cerr << "invalid --metatomic-so3-policy: " << value
+              << " (expected raw|adaptive|always)\n";
+    std::exit(1);
+}
 
 #ifdef RGPOT_HAS_METATOMIC
 void configureMetatomicTorchThreads()
@@ -206,6 +224,8 @@ struct CliArgs {
     const char* trace_con_output = nullptr; // --trace-con neb_trace.con
     std::string device = "cpu";             // --device cpu|cuda  (metatomic)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
+    MetatomicSO3Policy metatomic_so3_policy =
+        MetatomicSO3Policy::Adaptive;  // --metatomic-so3-policy
     double metatomic_uncertainty = -1.0;  // --metatomic-uncertainty thr (eV)
 
     // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
@@ -461,6 +481,9 @@ CliArgs parseCli(int argc, char** argv)
             a.device = next("--device");
         else if (std::strcmp(argv[i], "--metatomic-rotations") == 0)
             a.metatomic_rotations = std::atol(next("--metatomic-rotations"));
+        else if (std::strcmp(argv[i], "--metatomic-so3-policy") == 0)
+            a.metatomic_so3_policy =
+                parseMetatomicSO3Policy(next("--metatomic-so3-policy"));
         else if (std::strcmp(argv[i], "--metatomic-uncertainty") == 0)
             a.metatomic_uncertainty = std::atof(next("--metatomic-uncertainty"));
         // --- Mirror of gprd CLI flags (see main.cpp parseCli) ----------
@@ -864,6 +887,8 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     const double n_fixed_theta =
         static_cast<double>(result.imspe_fixed_theta_refreshes);
     const double conv = result.converged ? 1.0 : 0.0;
+    const double conv_status =
+        static_cast<double>(static_cast<int>(result.convergence_status));
     const double max_idx = static_cast<double>(result.max_energy_image);
     dump.dump("/summary/barrier_eV", &barrier, 1);
     dump.dump("/summary/barrier_reverse_eV", &barrier_reverse, 1);
@@ -877,6 +902,7 @@ void writePathH5(const std::string& path, const gpr::neb::GPNEBResult& result)
     dump.dump("/summary/gp_hyperparameter_refits", &n_gp_refits, 1);
     dump.dump("/summary/imspe_fixed_theta_refreshes", &n_fixed_theta, 1);
     dump.dump("/summary/converged", &conv, 1);
+    dump.dump("/summary/convergence_status", &conv_status, 1);
     dump.dump("/summary/max_energy_image", &max_idx, 1);
 
     // Per-outer band history (opt-in via --trace-band-history). One group per
@@ -1297,9 +1323,14 @@ int main(int argc, char** argv)
     const char* model_path = cli.model_path;
     const std::string device = cli.device;
     const long metatomic_rotations = cli.metatomic_rotations;
+    const MetatomicSO3Policy metatomic_so3_policy =
+        cli.metatomic_so3_policy;
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
+    auto metatomic_force_quality = std::make_shared<std::atomic<bool>>(false);
     auto potential_factory = [potential_name, model_path, device,
-                              metatomic_rotations, metatomic_uncertainty] {
+                              metatomic_rotations, metatomic_so3_policy,
+                              metatomic_uncertainty,
+                              metatomic_force_quality] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
@@ -1323,20 +1354,54 @@ int main(int argc, char** argv)
 #ifdef RGPOT_HAS_METATOMIC
         if (potential_name == "metatomic") {
             configureMetatomicTorchThreads();
-            rgpot::MetatomicConfig mcfg;
-            mcfg.model_path = model_path;
-            mcfg.device = device;
-            // Multi-orientation SO(3) averaging: PET-MAD is not exactly
-            // rotationally invariant. Near-flat sections such as linear
-            // molecules and soft bends can expose orientation noise as PES
-            // features. N>0 averages N random orientations per oracle call.
-            mcfg.n_symmetry_rotations = metatomic_rotations;
-            mcfg.random_rotation = metatomic_rotations > 0;
-            // Per-atom model uncertainty flows through ForceOut::variance as
-            // the true-PES noise scale.
-            mcfg.uncertainty_threshold = metatomic_uncertainty;
-            return pot::PotentialWrapper::from_rgpot(
-                std::make_shared<rgpot::MetatomicPot>(mcfg));
+            rgpot::MetatomicConfig raw_cfg;
+            raw_cfg.model_path = model_path;
+            raw_cfg.device = device;
+            raw_cfg.uncertainty_threshold = metatomic_uncertainty;
+
+            rgpot::MetatomicConfig so3_cfg = raw_cfg;
+            so3_cfg.n_symmetry_rotations = metatomic_rotations;
+            so3_cfg.random_rotation = metatomic_rotations > 0;
+
+            const auto make_metatomic =
+                [](const rgpot::MetatomicConfig& cfg) {
+                    return std::make_shared<pot::PotentialWrapper>(
+                        pot::PotentialWrapper::from_rgpot(
+                            std::make_shared<rgpot::MetatomicPot>(cfg)));
+                };
+
+            return pot::PotentialWrapper(
+                [raw_cfg, so3_cfg, make_metatomic, metatomic_rotations,
+                 metatomic_so3_policy, metatomic_force_quality,
+                 raw_potential =
+                     std::shared_ptr<pot::PotentialWrapper>{},
+                 so3_potential =
+                     std::shared_ptr<pot::PotentialWrapper>{}](
+                    long N, const double* R, const int* atomicNrs, double* F,
+                    double* U, double* variance,
+                    const double* box) mutable {
+                    const bool rotations_available = metatomic_rotations > 0;
+                    const bool use_so3 =
+                        rotations_available &&
+                        (metatomic_so3_policy ==
+                             MetatomicSO3Policy::Always ||
+                         (metatomic_so3_policy ==
+                              MetatomicSO3Policy::Adaptive &&
+                          metatomic_force_quality->load(
+                              std::memory_order_relaxed)));
+                    if (use_so3) {
+                        if (!so3_potential) {
+                            so3_potential = make_metatomic(so3_cfg);
+                        }
+                        so3_potential->force(N, R, atomicNrs, F, U, variance,
+                                             box);
+                        return;
+                    }
+                    if (!raw_potential) {
+                        raw_potential = make_metatomic(raw_cfg);
+                    }
+                    raw_potential->force(N, R, atomicNrs, F, U, variance, box);
+                });
         }
 #endif
         std::cerr << "unknown potential: " << potential_name << "\n";
@@ -1345,13 +1410,27 @@ int main(int argc, char** argv)
 
     // Reactant and product share the same atomic-number list (NEB
     // assumption); the oracle bakes that in.
+    double oracle_noise_rms = 0.0;
     auto oracle = gpr::neb::makeLazyPotentialOracle(
         std::move(potential_factory), reactant.atomic_numbers, reactant.box,
-        oracle_calls, &g_oracle_seconds);
+        oracle_calls, &g_oracle_seconds, &oracle_noise_rms);
 
     gpr::neb::GPNEBConfig config;
     config.mode = parseNebMode(cli.nebmode);
     config.conv_tol = cli.converged_force;
+    config.oracle_noise_rms = &oracle_noise_rms;
+    config.oracle_evaluation_context =
+        [metatomic_force_quality, metatomic_so3_policy, metatomic_rotations](
+            const gpr::neb::NEBOracleEvaluationContext& context) {
+            if (metatomic_rotations <= 0 ||
+                metatomic_so3_policy != MetatomicSO3Policy::Adaptive) {
+                metatomic_force_quality->store(false,
+                                               std::memory_order_relaxed);
+                return;
+            }
+            metatomic_force_quality->store(context.force_quality,
+                                           std::memory_order_relaxed);
+        };
     config.max_outer_iter = cli.max_iterations;
     config.spring_constant = cli.spring_constant;
     config.spring_constant_min = cli.spring_constant_min;
@@ -1594,6 +1673,10 @@ int main(int argc, char** argv)
     const int total_oracle = result.oracle_calls + oci.dimer_oracle_calls;
     const bool overall_converged =
         oci.dimer_ran ? oci.dimer_converged : result.converged;
+    const bool neb_model_noise_converged =
+        !oci.dimer_ran && result.converged &&
+        result.convergence_status ==
+            gpr::neb::GPNEBConvergenceStatus::ModelNoiseFloor;
 
     if (writer_rank == 0) {
         std::cout << "Elapsed time: " << elapsed_s << "s\n";
@@ -1635,7 +1718,12 @@ int main(int argc, char** argv)
                   << "  (E_saddle - E_product)\n";
         std::cout << "Max-energy image index: " << result.max_energy_image
                   << "\n";
-        std::cout << "Converged: " << (overall_converged ? "yes" : "no")
+        std::cout << "Converged: "
+                  << (overall_converged
+                          ? (neb_model_noise_converged
+                                 ? "yes (model-noise floor)"
+                                 : "yes")
+                          : "no")
                   << (oci.dimer_ran ? "  (dimer-refined)" : "") << "\n";
     }
 
