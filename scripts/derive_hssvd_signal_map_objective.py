@@ -40,12 +40,12 @@ def main() -> None:
 
     Lambda = sp.diag(lam1, lam2)
     Q = sp.Matrix([[1, 0], [0, 1], [0, 0]])
-    I = sp.eye(3)
-    C = Q * Lambda * Q.T + sigma2 * I
+    eye = sp.eye(3)
+    C = Q * Lambda * Q.T + sigma2 * eye
     Cinv = C.inv()
 
     rho = sp.diag(lam1 / (lam1 + sigma2), lam2 / (lam2 + sigma2))
-    hssvd_inv = sigma2**-1 * (I - Q * rho * Q.T)
+    hssvd_inv = sigma2**-1 * (eye - Q * rho * Q.T)
     assert sp.simplify(Cinv - hssvd_inv) == sp.zeros(3)
 
     logdet_det = C.det()

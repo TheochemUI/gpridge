@@ -43,6 +43,7 @@
 
 import sys
 
+import numpy as np
 import sympy as sp
 
 sys.stdout.reconfigure(line_buffering=True)
@@ -59,10 +60,19 @@ delta2 = alpha**2 / 2 * (beta**2 - 1)  # delta^2
 # eigenvalues: lambda_n = sqrt(alpha^2/(alpha^2+delta^2+eps^2))
 #                          * (eps^2/(alpha^2+delta^2+eps^2))^n
 denom = alpha**2 + delta2 + eps**2
-lam = lambda n: sp.sqrt(alpha**2 / denom) * (eps**2 / denom) ** n
+
+
+def lam(n):
+    return sp.sqrt(alpha**2 / denom) * (eps**2 / denom) ** n
+
+
 # eigenfunctions: phi_n(x) = gamma_n * exp(-delta^2 x^2) * H_n(alpha*beta*x)
-gamma = lambda n: sp.sqrt(beta / (2**n * sp.factorial(n)))
-phi = lambda n, t: gamma(n) * sp.exp(-delta2 * t**2) * sp.hermite(n, alpha * beta * t)
+def gamma(n):
+    return sp.sqrt(beta / (2**n * sp.factorial(n)))
+
+
+def phi(n, t):
+    return gamma(n) * sp.exp(-delta2 * t**2) * sp.hermite(n, alpha * beta * t)
 
 rho = alpha / sp.sqrt(sp.pi) * sp.exp(-(alpha**2) * z**2)
 K = sp.exp(-(eps**2) * (x - z) ** 2)
@@ -112,16 +122,19 @@ print("\n=== 2D tensor-product Mercer relation (via separability) ===")
 #                                   = lam_a Phi_a(x).  (lam_a = prod lam_{a_k})
 # We verify the factorisation by reusing the 1D integral I_n(x) directly.
 x1, x2 = sp.symbols("x1 x2", real=True)
-I = {}  # I_n(t) = int K(t,z) phi_n(z) rho(z) dz, the verified 1D Mercer integral
+integrals = {}  # I_n(t) = int K(t,z) phi_n(z) rho dz, the verified integral
 for n in range(3):
-    I[n] = sp.integrate(K * phi(n, z) * rho, (z, -sp.oo, sp.oo))
+    integrals[n] = sp.integrate(K * phi(n, z) * rho, (z, -sp.oo, sp.oo))
 for a in [(0, 0), (1, 0), (1, 1), (2, 1)]:
-    lhs = I[a[0]].subs(x, x1) * I[a[1]].subs(x, x2)
+    lhs = integrals[a[0]].subs(x, x1) * integrals[a[1]].subs(x, x2)
     rhs = (lam(a[0]) * lam(a[1])) * (phi(a[0], x1) * phi(a[1], x2))
     ok = sp.simplify(lhs - rhs) == 0
     ok_all = ok_all and ok
     print(f"  alpha={a}: tensor eigen-relation holds = {ok}")
-Phi2 = lambda a, t1, t2: phi(a[0], t1) * phi(a[1], t2)
+
+
+def Phi2(a, t1, t2):
+    return phi(a[0], t1) * phi(a[1], t2)
 
 # Multi-D gradient eigenfunction: by the product rule
 #   d/dx_j Phi_alpha(x) = phi_{alpha_j}'(x_j) * prod_{k!=j} phi_{alpha_k}(x_k).
@@ -173,7 +186,6 @@ print(f"\nALL_SYMBOLIC_CHECKS_PASS={ok_all}")
 # derivatives (the Mercer series differentiates term-by-term; geometric lambda
 # decay makes N terms converge). This is "symbolic eigenstructure + numeric
 # series convergence", no finite differences.
-import numpy as np
 
 EPS_V, ALPHA_V, NTERMS = 0.5, 1.0, 50
 beta_v = (1.0 + (2.0 * EPS_V / ALPHA_V) ** 2) ** 0.25

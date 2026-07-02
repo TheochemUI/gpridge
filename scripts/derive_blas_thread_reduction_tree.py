@@ -223,7 +223,7 @@ def main() -> None:
     total_parallel_work = binned_sum_from_groups(groups_by_bin)
     assert sp.simplify(total_serial - total_parallel_work) == 0
     # Contrast: vendor-style chunks cut ACROSS bins and change association.
-    vendor_T2 = threaded_sum(xlist, 2)
+    _vendor_T2 = threaded_sum(xlist, 2)
     # In exact R they still agree; the distinction is the ROUNDED case.
     # Binned rounded: each bin folded alone, then bins combined in fixed order
     # with rounding -- still independent of how we assign *bins* to threads.

@@ -116,9 +116,9 @@ print(
 print("\n=== (B) Randomized range finder regime ===")
 for nobs in (96, 2000, 50000):
     rank, p = 39, 10
-    l = rank + p
+    range_cols = rank + p
     det = nobs**2 * 2925
-    rnd = 3 * nobs * 2925 * l  # ~3 passes (Y, power, B)
+    rnd = 3 * nobs * 2925 * range_cols  # ~3 passes (Y, power, B)
     print(f"  nobs={nobs:6d}: det~{det:.2e}  rand~{rnd:.2e}  speedup x{det / rnd:.2f}")
 print("  -> randomized wins only for nobs >> l. At nobs=96 it does not. NEUTRAL.")
 
@@ -155,7 +155,10 @@ def grad_kernel(X, eps=1.0, magn=1.0):
     e2 = eps * eps
     nobs = n * (1 + dd)
     K = np.zeros((nobs, nobs))
-    gi = lambda i, c: n + c * n + i
+
+    def gi(i, c):
+        return n + c * n + i
+
     for i in range(n):
         for k in range(n):
             v = X[i] - X[k]

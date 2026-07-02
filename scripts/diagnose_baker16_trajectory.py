@@ -72,7 +72,7 @@ def main() -> None:
     print(f"force_blowup_events: {F_up}  (F increases >1.5x)")
 
     # 5) Oracle budget decomposition (SOTA gap)
-    neb, dimer, total = 34, 43, 77
+    dimer, total = 43, 77
     icfsm = 73
     print(f"oracle_total={total} icFSM_bar={icfsm} excess={total - icfsm}")
     print(f"dimer_fraction={dimer / total:.2f}  (failed bursts dominate cost)")

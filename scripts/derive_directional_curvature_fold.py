@@ -90,7 +90,6 @@ def part_a_hadamard_structure() -> None:
     eps = eps0 * sp.exp(b * s)
     K = magn * sp.exp(-(eps**2) * r2)  # kernel entry as a function of s and geometry r2
 
-    K0 = K.subs(s, 0)
     D = sp.diff(K, s)
     E = sp.diff(K, s, 2)
 
@@ -265,7 +264,6 @@ def part_c2_factorization_reuse() -> None:
         at = (Phi.T @ y) / lam
         inv = 1.0 / lam
         trace_adad = np.einsum("ij,ji,i,j->", Dt, Dt, inv, inv)
-        trace_ae = np.sum(np.diag(Et) * inv)
         p = Dt @ at
         c_fold = 0.5 * (
             -trace_adad

@@ -66,8 +66,8 @@ def benchmark_catlearn(X, Y, n_test=5, n_repeat=3):
             train_times.append(time.perf_counter() - t0)
 
             t0 = time.perf_counter()
-            pred = model.predict(X_test)
-            var = model.predict_variance(X_test)
+            model.predict(X_test)
+            model.predict_variance(X_test)
             predict_times.append(time.perf_counter() - t0)
 
         results[label] = {

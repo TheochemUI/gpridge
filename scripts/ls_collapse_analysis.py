@@ -35,18 +35,18 @@ y = np.concatenate([yE, yG])
 noise = 1e-4
 
 
-def K(s2, l):
+def K(s2, lengthscale):
     dx = x[:, None] - x[None, :]
-    kee = s2 * np.exp(-(dx**2) / (2 * l**2))
-    keg = (dx / l**2) * kee  # d/dx' : energy-row, gradient-col
+    kee = s2 * np.exp(-(dx**2) / (2 * lengthscale**2))
+    keg = (dx / lengthscale**2) * kee  # d/dx' : energy-row, gradient-col
     kge = -keg.T
-    kgg = (1.0 / l**2 - dx**2 / l**4) * kee
+    kgg = (1.0 / lengthscale**2 - dx**2 / lengthscale**4) * kee
     M = np.block([[kee, keg], [kge, kgg]]) + noise * np.eye(2 * N)
     return M
 
 
-def nlml(s2, l):
-    M = K(s2, l)
+def nlml(s2, lengthscale):
+    M = K(s2, lengthscale)
     try:
         Lc = np.linalg.cholesky(M)
     except np.linalg.LinAlgError:
@@ -58,7 +58,7 @@ def nlml(s2, l):
 # 1) profile NLML over l at s2 = var(yE) (the energy-anchored magn): does l collapse?
 s2E = np.var(yE)
 ls = np.geomspace(1e-3, 3.0, 40)
-vals = [nlml(s2E, l) for l in ls]
+vals = [nlml(s2E, lengthscale) for lengthscale in ls]
 i = int(np.nanargmin(vals))
 print(
     f"s2=var(yE)={s2E:.4f}: NLML-min at l={ls[i]:.4g} (grid min {ls[0]:.0e}); "
@@ -70,10 +70,10 @@ print(f"  consistency l* = sigma_E/sigma_G = {sigE / sigG:.4g}")
 S = np.geomspace(1e-3, 100, 40)
 best = (np.inf, 0, 0)
 for s2 in S:
-    for l in ls:
-        v = nlml(s2, l)
+    for lengthscale in ls:
+        v = nlml(s2, lengthscale)
         if v < best[0]:
-            best = (v, s2, l)
+            best = (v, s2, lengthscale)
 print(
     f"joint optimum: s2={best[1]:.4g} l={best[2]:.4g}  "
     f"implied force-var s2/l^2={best[1] / best[2] ** 2:.4g} vs var(yG)={np.var(yG):.4g}"
