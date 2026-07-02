@@ -64,6 +64,32 @@ double effectivePosteriorVarianceThreshold(const GPNEBConfig& config,
     return base * signal;
 }
 
+double effectiveModelNoiseTolerance(const GPNEBConfig& config)
+{
+    double tol = config.conv_tol;
+    if (!(std::isfinite(tol) && tol >= 0.0)) return tol;
+    if (config.oracle_noise_rms && std::isfinite(*config.oracle_noise_rms) &&
+        *config.oracle_noise_rms > tol) {
+        tol = *config.oracle_noise_rms;
+    }
+    return tol;
+}
+
+bool modelNoiseRaisesConvergenceTolerance(const GPNEBConfig& config)
+{
+    const double tol = effectiveModelNoiseTolerance(config);
+    return std::isfinite(config.conv_tol) && std::isfinite(tol) &&
+           tol > config.conv_tol;
+}
+
+GPNEBConvergenceStatus convergenceStatusForCurrentTolerance(
+    const GPNEBConfig& config)
+{
+    return modelNoiseRaisesConvergenceTolerance(config)
+               ? GPNEBConvergenceStatus::ModelNoiseFloor
+               : GPNEBConvergenceStatus::ForceTolerance;
+}
+
 // Median EMD pairwise distance over the training set, the anchor for the
 // scale-free trust radius. dist_emd builds the full n x n EMD matrix between
 // the training rows and themselves; the strict-upper-triangle median is the
@@ -1649,6 +1675,224 @@ bool shouldStartTerminalSweep(double relaxed_gp_force, double max_chain_var,
            max_true_force_eval < conv_tol;
 }
 
+namespace {
+
+bool oieSelectionArmRequestsForceQuality(OieOracleSelectionArm arm)
+{
+    switch (arm) {
+        case OieOracleSelectionArm::ActivationPriority:
+        case OieOracleSelectionArm::CurrentChainPriority:
+        case OieOracleSelectionArm::FrozenSweep:
+        case OieOracleSelectionArm::CurrentClimbingImage:
+        case OieOracleSelectionArm::TPE:
+        case OieOracleSelectionArm::PSBAX:
+            return true;
+        case OieOracleSelectionArm::None:
+        case OieOracleSelectionArm::RejectedProposal:
+        case OieOracleSelectionArm::Variance:
+        case OieOracleSelectionArm::FirstUnobserved:
+            return false;
+    }
+    return false;
+}
+
+bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
+{
+    return arm == OieOracleSelectionArm::TPE ||
+           arm == OieOracleSelectionArm::PSBAX;
+}
+
+}  // namespace
+
+bool OieOracleTargetDecision::selectedByRejectedProposal() const
+{
+    return arm == OieOracleSelectionArm::RejectedProposal;
+}
+
+bool OieOracleTargetDecision::selectedByPosteriorAcquisition() const
+{
+    return isPosteriorAcquisitionArm(arm);
+}
+
+OieOracleTargetPlanner::OieOracleTargetPlanner(
+    int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
+    const std::vector<char>& image_evaluated,
+    const std::vector<char>& image_observed_current,
+    const std::vector<char>& image_posterior_certified_current,
+    const std::vector<double>& per_image_var)
+    : n_images_(n_images),
+      frozen_sweep_(frozen_sweep),
+      ci_active_(ci_active),
+      ci_idx_(ci_idx),
+      image_evaluated_(image_evaluated),
+      image_observed_current_(image_observed_current),
+      image_posterior_certified_current_(image_posterior_certified_current),
+      per_image_var_(per_image_var)
+{
+}
+
+bool OieOracleTargetPlanner::isInterior(int idx) const
+{
+    return idx > 0 && idx < n_images_ - 1;
+}
+
+bool OieOracleTargetPlanner::isEvaluated(int idx) const
+{
+    return idx >= 0 && idx < static_cast<int>(image_evaluated_.size()) &&
+           image_evaluated_[idx] != 0;
+}
+
+bool OieOracleTargetPlanner::isObservedCurrent(int idx) const
+{
+    return idx >= 0 &&
+           idx < static_cast<int>(image_observed_current_.size()) &&
+           image_observed_current_[idx] != 0;
+}
+
+bool OieOracleTargetPlanner::isPosteriorCertified(int idx) const
+{
+    return idx >= 0 &&
+           idx < static_cast<int>(
+                     image_posterior_certified_current_.size()) &&
+           image_posterior_certified_current_[idx] != 0 &&
+           !(ci_active_ && idx == ci_idx_);
+}
+
+bool OieOracleTargetPlanner::hasTrueCurrentOracleData(int idx) const
+{
+    return isEvaluated(idx) || isObservedCurrent(idx);
+}
+
+bool OieOracleTargetPlanner::hasCurrentOracleData(int idx) const
+{
+    return hasTrueCurrentOracleData(idx) || isPosteriorCertified(idx);
+}
+
+int OieOracleTargetPlanner::firstUnobservedInterior() const
+{
+    for (int i = 1; i < n_images_ - 1; ++i) {
+        if (!hasCurrentOracleData(i)) return i;
+    }
+    return -1;
+}
+
+int OieOracleTargetPlanner::bestVarianceTarget(int max_var_idx) const
+{
+    if (isInterior(max_var_idx) && !hasCurrentOracleData(max_var_idx)) {
+        return max_var_idx;
+    }
+    double best = -std::numeric_limits<double>::infinity();
+    int best_idx = -1;
+    for (int i = 1; i < n_images_ - 1; ++i) {
+        if (hasCurrentOracleData(i)) continue;
+        const double variance =
+            i < static_cast<int>(per_image_var_.size())
+                ? per_image_var_[i]
+                : -std::numeric_limits<double>::infinity();
+        if (std::isfinite(variance) && variance > best) {
+            best = variance;
+            best_idx = i;
+        }
+    }
+    return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
+}
+
+OieOracleTargetDecision OieOracleTargetPlanner::decision(
+    int image_index, OieOracleSelectionArm arm) const
+{
+    OieOracleTargetDecision out;
+    out.image_index = isInterior(image_index) ? image_index : -1;
+    out.arm = out.image_index >= 0 ? arm : OieOracleSelectionArm::None;
+    out.requires_force_quality =
+        oieSelectionArmRequestsForceQuality(out.arm);
+    return out;
+}
+
+OieOracleTargetDecision OieOracleTargetPlanner::selectPriorityTarget(
+    const ProposalAcquisitionTarget& rejected_proposal_acquisition,
+    bool variance_exceeded, int max_var_idx,
+    int current_chain_priority_idx) const
+{
+    const bool activation_priority =
+        !ci_active_ && isInterior(current_chain_priority_idx) &&
+        !hasTrueCurrentOracleData(current_chain_priority_idx);
+    if (activation_priority) {
+        return decision(current_chain_priority_idx,
+                        OieOracleSelectionArm::ActivationPriority);
+    }
+
+    if (rejected_proposal_acquisition &&
+        isInterior(rejected_proposal_acquisition.image_index)) {
+        return decision(rejected_proposal_acquisition.image_index,
+                        OieOracleSelectionArm::RejectedProposal);
+    }
+
+    if (isInterior(current_chain_priority_idx) &&
+        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
+        return decision(current_chain_priority_idx,
+                        OieOracleSelectionArm::CurrentChainPriority);
+    }
+
+    if (frozen_sweep_) {
+        if (ci_active_ && isInterior(ci_idx_) &&
+            !hasTrueCurrentOracleData(ci_idx_)) {
+            return decision(ci_idx_,
+                            OieOracleSelectionArm::CurrentClimbingImage);
+        }
+        double best = -std::numeric_limits<double>::infinity();
+        int best_idx = -1;
+        for (int i = 1; i < n_images_ - 1; ++i) {
+            if (hasTrueCurrentOracleData(i)) continue;
+            const double variance =
+                i < static_cast<int>(per_image_var_.size())
+                    ? per_image_var_[i]
+                    : -std::numeric_limits<double>::infinity();
+            if (std::isfinite(variance) && variance > best) {
+                best = variance;
+                best_idx = i;
+            }
+        }
+        if (isInterior(best_idx)) {
+            return decision(best_idx, OieOracleSelectionArm::FrozenSweep);
+        }
+        for (int i = 1; i < n_images_ - 1; ++i) {
+            if (!hasTrueCurrentOracleData(i)) {
+                return decision(i, OieOracleSelectionArm::FrozenSweep);
+            }
+        }
+        return decision(-1, OieOracleSelectionArm::None);
+    }
+
+    const bool ci_needs_current_data =
+        ci_active_ && isInterior(ci_idx_) &&
+        !hasTrueCurrentOracleData(ci_idx_);
+    const int variance_target = bestVarianceTarget(max_var_idx);
+    if (variance_exceeded && isInterior(variance_target)) {
+        return decision(variance_target, OieOracleSelectionArm::Variance);
+    }
+    if (ci_needs_current_data) {
+        return decision(ci_idx_, OieOracleSelectionArm::CurrentClimbingImage);
+    }
+    if (isInterior(variance_target)) {
+        return decision(variance_target, OieOracleSelectionArm::Variance);
+    }
+    return decision(firstUnobservedInterior(),
+                    OieOracleSelectionArm::FirstUnobserved);
+}
+
+OieOracleTargetDecision
+OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
+    const OieOracleTargetDecision& fallback, int image_index,
+    OieOracleSelectionArm arm, bool ci_activation_needs_oracle) const
+{
+    if (!isPosteriorAcquisitionArm(arm)) return fallback;
+    if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
+        ci_activation_needs_oracle || !isInterior(image_index)) {
+        return fallback;
+    }
+    return decision(image_index, arm);
+}
+
 int selectOieOracleTarget(
     int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
     const std::vector<char>& image_evaluated,
@@ -1678,122 +1922,18 @@ int selectOieOracleTarget(
     int current_chain_priority_idx,
     bool* selected_by_rejected_proposal)
 {
-    // Koistinen OIE treats a rejected trust step as eval_next_i
-    // (10.1063/1.4986787, 10.1021/acs.jctc.9b00692): the proposal
-    // observation repairs the failed surrogate trial before CI or variance
-    // arms select another chain-position oracle. Which arm selected the
-    // target decides WHERE the oracle is paid. The rejected-proposal
-    // (drift / trust-cert) arm samples the proposal position; every other
-    // arm samples the image's current chain position, the certification
-    // currency. Reporting the arm here keeps the caller from inferring it
-    // by index equality.
-    if (selected_by_rejected_proposal) *selected_by_rejected_proposal = false;
-    const auto isInterior = [n_images](int idx) {
-        return idx > 0 && idx < n_images - 1;
-    };
-    const auto isEvaluated = [&image_evaluated](int idx) {
-        return idx >= 0 &&
-               idx < static_cast<int>(image_evaluated.size()) &&
-               image_evaluated[idx] != 0;
-    };
-    const auto isObservedCurrent = [&image_observed_current](int idx) {
-        return idx >= 0 &&
-               idx < static_cast<int>(image_observed_current.size()) &&
-               image_observed_current[idx] != 0;
-    };
-    const auto isPosteriorCertified = [&](int idx) {
-        return idx >= 0 &&
-               idx < static_cast<int>(
-                         image_posterior_certified_current.size()) &&
-               image_posterior_certified_current[idx] != 0 &&
-               !(ci_active && idx == ci_idx);
-    };
-    const auto hasTrueCurrentOracleData = [&](int idx) {
-        return isEvaluated(idx) || isObservedCurrent(idx);
-    };
-    const auto hasCurrentOracleData = [&](int idx) {
-        return hasTrueCurrentOracleData(idx) || isPosteriorCertified(idx);
-    };
-    const auto firstUnobservedInterior = [&]() {
-        for (int i = 1; i < n_images - 1; ++i) {
-            if (!hasCurrentOracleData(i)) return i;
-        }
-        return -1;
-    };
-    const auto bestVarianceTarget = [&]() {
-        if (isInterior(max_var_idx) && !hasCurrentOracleData(max_var_idx)) {
-            return max_var_idx;
-        }
-        double best = -std::numeric_limits<double>::infinity();
-        int best_idx = -1;
-        for (int i = 1; i < n_images - 1; ++i) {
-            if (hasCurrentOracleData(i)) continue;
-            const double variance =
-                i < static_cast<int>(per_image_var.size())
-                    ? per_image_var[i]
-                    : -std::numeric_limits<double>::infinity();
-            if (std::isfinite(variance) && variance > best) {
-                best = variance;
-                best_idx = i;
-            }
-        }
-        return isInterior(best_idx) ? best_idx : firstUnobservedInterior();
-    };
-
-    const bool activation_priority =
-        !ci_active && isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx);
-    if (activation_priority) return current_chain_priority_idx;
-
-    if (rejected_proposal_acquisition &&
-        isInterior(rejected_proposal_acquisition.image_index)) {
-        if (selected_by_rejected_proposal) {
-            *selected_by_rejected_proposal = true;
-        }
-        return rejected_proposal_acquisition.image_index;
+    const OieOracleTargetPlanner planner(
+        n_images, frozen_sweep, ci_active, ci_idx, image_evaluated,
+        image_observed_current, image_posterior_certified_current,
+        per_image_var);
+    const OieOracleTargetDecision decision = planner.selectPriorityTarget(
+        rejected_proposal_acquisition, variance_exceeded, max_var_idx,
+        current_chain_priority_idx);
+    if (selected_by_rejected_proposal) {
+        *selected_by_rejected_proposal =
+            decision.selectedByRejectedProposal();
     }
-    if (isInterior(current_chain_priority_idx) &&
-        !hasTrueCurrentOracleData(current_chain_priority_idx)) {
-        return current_chain_priority_idx;
-    }
-    if (frozen_sweep) {
-        // The sweep anchors convergence in true-PES data: posterior
-        // certification (a surrogate statement) spares oracle calls in
-        // the exploring arms but cannot substitute for the confirmation
-        // oracle here, so the sweep scans on true current data only.
-        if (ci_active && isInterior(ci_idx) &&
-            !hasTrueCurrentOracleData(ci_idx)) {
-            return ci_idx;
-        }
-        double best = -std::numeric_limits<double>::infinity();
-        int best_idx = -1;
-        for (int i = 1; i < n_images - 1; ++i) {
-            if (hasTrueCurrentOracleData(i)) continue;
-            const double variance =
-                i < static_cast<int>(per_image_var.size())
-                    ? per_image_var[i]
-                    : -std::numeric_limits<double>::infinity();
-            if (std::isfinite(variance) && variance > best) {
-                best = variance;
-                best_idx = i;
-            }
-        }
-        if (isInterior(best_idx)) return best_idx;
-        for (int i = 1; i < n_images - 1; ++i) {
-            if (!hasTrueCurrentOracleData(i)) return i;
-        }
-        return -1;
-    }
-
-    const bool ci_needs_current_data =
-        ci_active && isInterior(ci_idx) && !hasTrueCurrentOracleData(ci_idx);
-    const int variance_target = bestVarianceTarget();
-    if (variance_exceeded && isInterior(variance_target)) {
-        return variance_target;
-    }
-    if (ci_needs_current_data) return ci_idx;
-    if (isInterior(variance_target)) return variance_target;
-    return firstUnobservedInterior();
+    return decision.image_index;
 }
 
 double maxBandMotion(const Eigen::VectorXd& step, Eigen::Index image_dof)
@@ -2288,7 +2428,10 @@ struct EvalResult {
 };
 
 std::vector<EvalResult> parallelEvaluate(
-    const std::vector<Eigen::VectorXd>& points, NEBOracle& oracle)
+    const std::vector<Eigen::VectorXd>& points, NEBOracle& oracle,
+    const std::vector<NEBOracleEvaluationContext>* contexts = nullptr,
+    const std::function<void(const NEBOracleEvaluationContext&)>&
+        context_hook = {})
 {
     const int n_pts = static_cast<int>(points.size());
     std::vector<EvalResult> results(n_pts);
@@ -2309,6 +2452,22 @@ std::vector<EvalResult> parallelEvaluate(
     // 1. Local evaluations
     for (int i = 0; i < n_pts; ++i) {
         if (i % nprocs == rank) {
+            struct ContextResetGuard {
+                const std::function<void(const NEBOracleEvaluationContext&)>&
+                    hook;
+                ~ContextResetGuard()
+                {
+                    if (hook) hook(NEBOracleEvaluationContext{});
+                }
+            };
+            ContextResetGuard reset_guard{context_hook};
+            if (context_hook) {
+                const NEBOracleEvaluationContext context =
+                    contexts && i < static_cast<int>(contexts->size())
+                        ? (*contexts)[static_cast<std::size_t>(i)]
+                        : NEBOracleEvaluationContext{};
+                context_hook(context);
+            }
             auto [e, g] = oracle(points[i]);
             results[i].energy = e;
             results[i].gradient = g;
@@ -4398,14 +4557,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_activation_priority_idx, ci_certificate_deficit,
                     current_chain_certificate_deficit,
                     saddle_handoff_needs_ci_oracle);
-            bool local_oracle_target_from_rejected_arm = false;
-            int local_worst_idx = detail::selectOieOracleTarget(
+            const detail::OieOracleTargetPlanner oracle_target_planner(
                 path.numImages(), frozen_sweep, ci_active, ci_idx,
                 image_evaluated, image_observed_current,
-                image_posterior_certified_current, per_image_var,
-                rejected_proposal_acquisition, variance_exceeded, max_var_idx,
-                current_chain_priority_idx,
-                &local_oracle_target_from_rejected_arm);
+                image_posterior_certified_current, per_image_var);
+            auto local_oracle_decision =
+                oracle_target_planner.selectPriorityTarget(
+                    rejected_proposal_acquisition, variance_exceeded,
+                    max_var_idx, current_chain_priority_idx);
             // TPE acquisition (opt-in). The TPE good/bad density ratio replaces
             // the variance-acquisition tier ONLY; the rejected-trust latch and
             // the CI-activation / frozen-sweep arms preempt it exactly as the
@@ -4415,7 +4574,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // spatial choice and the GP-UCB beta_t schedule supplies the
             // explore/exploit balance (no kappa, no magic thresholds).
             if (config.acquisition == AcquisitionType::TPE && !frozen_sweep &&
-                !local_oracle_target_from_rejected_arm &&
+                !local_oracle_decision.selectedByRejectedProposal() &&
                 !ci_activation_needs_oracle) {
                 const int n_im_tpe = path.numImages();
                 std::vector<double> tpe_energies(n_im_tpe, 0.0);
@@ -4438,10 +4597,11 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 const oie::TpePickResult tpe = oie::selectTpeOracleTarget(
                     tpe_energies, per_image_var, tpe_force,
                     tpe_force_variance, outer + 1);
-                if (tpe.image_index > 0 &&
-                    tpe.image_index < n_im_tpe - 1) {
-                    local_worst_idx = tpe.image_index;
-                }
+                local_oracle_decision =
+                    oracle_target_planner.selectPosteriorAcquisitionTarget(
+                        local_oracle_decision, tpe.image_index,
+                        detail::OieOracleSelectionArm::TPE,
+                        ci_activation_needs_oracle);
             }
             // PS-BAX acquisition (opt-in). Same priority gating as the TPE arm.
             // Draw band-energy samples from the existing chain posterior
@@ -4452,7 +4612,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // per-image variance is flat. Reuses calculateChainPosteriorCovariance
             // -- no new GP infrastructure.
             if (config.acquisition == AcquisitionType::PSBAX && !frozen_sweep &&
-                !local_oracle_target_from_rejected_arm &&
+                !local_oracle_decision.selectedByRejectedProposal() &&
                 !ci_activation_needs_oracle) {
                 const int n_im_ps = path.numImages();
                 if (n_im_ps > 2) {
@@ -4479,10 +4639,19 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     if (ps.image_index >= 0 &&
                         ps.image_index + 1 > 0 &&
                         ps.image_index + 1 < n_im_ps - 1) {
-                        local_worst_idx = ps.image_index + 1;
+                        local_oracle_decision =
+                            oracle_target_planner
+                                .selectPosteriorAcquisitionTarget(
+                                    local_oracle_decision,
+                                    ps.image_index + 1,
+                                    detail::OieOracleSelectionArm::PSBAX,
+                                    ci_activation_needs_oracle);
                     }
                 }
             }
+            const int local_worst_idx = local_oracle_decision.image_index;
+            const bool local_oracle_target_from_rejected_arm =
+                local_oracle_decision.selectedByRejectedProposal();
             const bool local_oracle_performed = local_worst_idx >= 0;
             const bool local_oracle_uses_rejected_proposal =
                 local_oracle_performed &&
@@ -4545,9 +4714,15 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             std::vector<int> oracle_indices;
             std::vector<Eigen::VectorXd> oracle_positions_batch;
             std::vector<char> oracle_rejected_position;
+            std::vector<NEBOracleEvaluationContext> oracle_context_batch;
             auto appendOracleTarget = [&](int image_idx,
                                           const Eigen::VectorXd& positions,
-                                          bool rejected_position) {
+                                          bool rejected_position,
+                                          bool force_quality = false,
+                                          bool posterior_acquisition = false,
+                                          bool current_chain_certificate =
+                                              false,
+                                          bool force_stencil = false) {
                 if (image_idx <= 0 || image_idx >= path.numImages() - 1) {
                     return;
                 }
@@ -4559,16 +4734,39 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 oracle_indices.push_back(image_idx);
                 oracle_positions_batch.push_back(positions);
                 oracle_rejected_position.push_back(rejected_position ? 1 : 0);
+                NEBOracleEvaluationContext context;
+                context.image_index = image_idx;
+                context.rejected_position = rejected_position;
+                context.force_quality = force_quality;
+                context.posterior_acquisition = posterior_acquisition;
+                context.current_chain_certificate = current_chain_certificate;
+                context.force_stencil = force_stencil;
+                oracle_context_batch.push_back(context);
             };
             if (oracle_performed) {
                 appendOracleTarget(worst_idx, oracle_consensus.positions,
-                                   oracle_uses_rejected_proposal);
+                                   oracle_uses_rejected_proposal,
+                                   local_oracle_decision
+                                       .requires_force_quality,
+                                   local_oracle_decision
+                                       .selectedByPosteriorAcquisition(),
+                                   local_oracle_decision.arm ==
+                                           detail::OieOracleSelectionArm::
+                                               CurrentChainPriority ||
+                                       local_oracle_decision.arm ==
+                                           detail::OieOracleSelectionArm::
+                                               CurrentClimbingImage,
+                                   /*force_stencil=*/false);
             }
             if (!ci_active) {
                 for (const int stencil_idx: ci_activation_triplet_targets) {
                     appendOracleTarget(stencil_idx,
                                        path.image(stencil_idx).positions,
-                                       /*rejected_position=*/false);
+                                       /*rejected_position=*/false,
+                                       /*force_quality=*/true,
+                                       /*posterior_acquisition=*/false,
+                                       /*current_chain_certificate=*/true,
+                                       /*force_stencil=*/true);
                 }
             }
             if (detail::shouldExpandOciHandoffStencil(
@@ -4581,12 +4779,18 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 for (const int stencil_idx: stencil_targets) {
                     appendOracleTarget(stencil_idx,
                                        path.image(stencil_idx).positions,
-                                       /*rejected_position=*/false);
+                                       /*rejected_position=*/false,
+                                       /*force_quality=*/true,
+                                       /*posterior_acquisition=*/false,
+                                       /*current_chain_certificate=*/true,
+                                       /*force_stencil=*/true);
                 }
             }
             if (!oracle_positions_batch.empty()) {
                 const auto oracle_results =
-                    parallelEvaluate(oracle_positions_batch, oracle);
+                    parallelEvaluate(oracle_positions_batch, oracle,
+                                     &oracle_context_batch,
+                                     config.oracle_evaluation_context);
                 result.oracle_calls +=
                     static_cast<int>(oracle_positions_batch.size());
                 result.oracle_calls_outer +=
@@ -4977,13 +5181,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     previous_ci_oracle_index.value_or(-1),
                     current_ci_oracle_force, previous_ci_oracle_force_norm,
                     ci_true_saddle_energy_ok);
+            const double model_noise_tol =
+                detail::effectiveModelNoiseTolerance(config);
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
-                ci_force_now < config.conv_tol &&
+                ci_force_now < model_noise_tol &&
                 detail::ciAdjacentPerpendicularForceConverged(
-                    path, conv_ci_idx, config.conv_tol)) {
+                    path, conv_ci_idx, model_noise_tol)) {
                 result.converged = true;
+                result.convergence_status =
+                    detail::convergenceStatusForCurrentTolerance(config);
                 converged_worst_idx = conv_ci_idx;
                 break;
             }
@@ -4992,12 +5200,14 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                 // current geometry. Accept when the band force is below
                 // conv_tol everywhere and (for CI-NEB) the climbing image is
                 // also below conv_tol on the true PES.
-                const bool mep_ok = max_oracle_force < config.conv_tol;
+                const bool mep_ok = max_oracle_force < model_noise_tol;
                 const bool ci_ok =
-                    !ci_active || ci_force_now < config.conv_tol;
+                    !ci_active || ci_force_now < model_noise_tol;
                 if (mep_ok && ci_ok &&
                     (!ci_active || ci_true_saddle_energy_ok)) {
                     result.converged = true;
+                    result.convergence_status =
+                        detail::convergenceStatusForCurrentTolerance(config);
                     converged_worst_idx =
                         (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
                             ? conv_ci_idx
@@ -5151,8 +5361,10 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     detail::hasTruePesSaddleEnergyCertificate(path,
                                                               hook_ci_idx) &&
                     detail::ciAdjacentPerpendicularForceConverged(
-                        path, hook_ci_idx, config.conv_tol)) {
+                        path, hook_ci_idx, model_noise_tol)) {
                     result.converged = true;
+                    result.convergence_status =
+                        detail::convergenceStatusForCurrentTolerance(config);
                     converged_worst_idx = hook_ci_idx;
                     break;
                 }
@@ -5401,8 +5613,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         result.max_force_history.push_back(convergence_force);
 
-        if (convergence_force < config.conv_tol) {
+        const double model_noise_tol =
+            detail::effectiveModelNoiseTolerance(config);
+        if (convergence_force < model_noise_tol) {
             result.converged = true;
+            result.convergence_status =
+                detail::convergenceStatusForCurrentTolerance(config);
             break;
         }
 
@@ -5500,7 +5716,12 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         config.outer_iter_hook(path, hook_ci_idx, outer,
                                                *session, hook_converged,
                                                /*trap_detected=*/false);
-                        if (hook_converged) result.converged = true;
+                        if (hook_converged) {
+                            result.converged = true;
+                            result.convergence_status =
+                                detail::convergenceStatusForCurrentTolerance(
+                                    config);
+                        }
                     }
                 }
                 break;

@@ -71,12 +71,32 @@ enum class NEBMode {
 using VarianceEstimator =
     std::function<double(const Eigen::VectorXd& positions)>;
 
+struct NEBOracleEvaluationContext {
+    int image_index = -1;
+    bool rejected_position = false;
+    bool force_quality = false;
+    bool posterior_acquisition = false;
+    bool current_chain_certificate = false;
+    bool force_stencil = false;
+};
+
+enum class GPNEBConvergenceStatus {
+    NotConverged = 0,
+    ForceTolerance = 1,
+    ModelNoiseFloor = 2,
+};
+
 /**
  * @brief Configuration for GP-NEB.
  */
 struct GPNEBConfig {
     NEBMode mode = NEBMode::GP_OIE;
     double conv_tol = 0.01;  // max force convergence
+    // Live running mean of the oracle-reported RMS PES uncertainty. A positive
+    // finite value raises the effective convergence tolerance to this floor.
+    const double* oracle_noise_rms = nullptr;
+    std::function<void(const NEBOracleEvaluationContext&)>
+        oracle_evaluation_context;
     int max_outer_iter = 50;
     int max_inner_iter = 100;           // GP inner relaxation iterations
                                         // (legacy AIE branch only)
@@ -697,6 +717,12 @@ refreshOieClimbingImageMarkerAndResetHistory(
     bool ci_active, double current_ci_force, double ci_variance,
     double conv_tol, double variance_threshold);
 
+[[nodiscard]] double effectiveModelNoiseTolerance(
+    const GPNEBConfig& config);
+
+[[nodiscard]] bool modelNoiseRaisesConvergenceTolerance(
+    const GPNEBConfig& config);
+
 [[nodiscard]] double imspeRelativeGain(double selected_score,
                                        double chain_trace);
 
@@ -797,6 +823,69 @@ struct ProposalAcquisitionTarget {
     {
         return image_index > 0 && positions.size() > 0;
     }
+};
+
+enum class OieOracleSelectionArm {
+    None = 0,
+    ActivationPriority,
+    RejectedProposal,
+    CurrentChainPriority,
+    FrozenSweep,
+    CurrentClimbingImage,
+    Variance,
+    FirstUnobserved,
+    TPE,
+    PSBAX,
+};
+
+struct OieOracleTargetDecision {
+    int image_index = -1;
+    OieOracleSelectionArm arm = OieOracleSelectionArm::None;
+    bool requires_force_quality = false;
+
+    [[nodiscard]] bool selectedByRejectedProposal() const;
+    [[nodiscard]] bool selectedByPosteriorAcquisition() const;
+};
+
+class OieOracleTargetPlanner {
+   public:
+    OieOracleTargetPlanner(
+        int n_images, bool frozen_sweep, bool ci_active, int ci_idx,
+        const std::vector<char>& image_evaluated,
+        const std::vector<char>& image_observed_current,
+        const std::vector<char>& image_posterior_certified_current,
+        const std::vector<double>& per_image_var);
+
+    [[nodiscard]] OieOracleTargetDecision selectPriorityTarget(
+        const ProposalAcquisitionTarget& rejected_proposal_acquisition,
+        bool variance_exceeded, int max_var_idx,
+        int current_chain_priority_idx = -1) const;
+
+    [[nodiscard]] OieOracleTargetDecision selectPosteriorAcquisitionTarget(
+        const OieOracleTargetDecision& fallback, int image_index,
+        OieOracleSelectionArm arm,
+        bool ci_activation_needs_oracle) const;
+
+   private:
+    [[nodiscard]] bool isInterior(int idx) const;
+    [[nodiscard]] bool isEvaluated(int idx) const;
+    [[nodiscard]] bool isObservedCurrent(int idx) const;
+    [[nodiscard]] bool isPosteriorCertified(int idx) const;
+    [[nodiscard]] bool hasTrueCurrentOracleData(int idx) const;
+    [[nodiscard]] bool hasCurrentOracleData(int idx) const;
+    [[nodiscard]] int firstUnobservedInterior() const;
+    [[nodiscard]] int bestVarianceTarget(int max_var_idx) const;
+    [[nodiscard]] OieOracleTargetDecision decision(
+        int image_index, OieOracleSelectionArm arm) const;
+
+    int n_images_;
+    bool frozen_sweep_;
+    bool ci_active_;
+    int ci_idx_;
+    const std::vector<char>& image_evaluated_;
+    const std::vector<char>& image_observed_current_;
+    const std::vector<char>& image_posterior_certified_current_;
+    const std::vector<double>& per_image_var_;
 };
 
 [[nodiscard]] int selectOieOracleTarget(
@@ -1074,6 +1163,8 @@ struct OieBandTraceRecord {
 struct GPNEBResult {
     std::unique_ptr<NEBPath> path;
     bool converged = false;
+    GPNEBConvergenceStatus convergence_status =
+        GPNEBConvergenceStatus::NotConverged;
     // Aggregate count (kept for back-compat). Equal to
     //   oracle_calls_endpoints
     //   + oracle_calls_initial

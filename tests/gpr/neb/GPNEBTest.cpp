@@ -2562,27 +2562,6 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
                      0.05);
 }
 
-TEST(GPNEBTest, OracleNoiseFloorsLikelihoodSigma2)
-{
-    gpr::GaussianProcessRegression gp;
-    gp.initialize(makeTwoAtomGPParams(), makeTwoAtomGPConfig());
-    gp.getLikGaussian().setSigma2(1.0e-8);
-
-    gpr::neb::GPNEBConfig config;
-    double oracle_noise_rms = 0.02;
-    config.oracle_noise_rms = &oracle_noise_rms;
-
-    EXPECT_TRUE(gpr::neb::detail::applyOracleNoiseFloorToGP(config, gp));
-    EXPECT_DOUBLE_EQ(gp.getLikGaussian().getSigma2(), 4.0e-4);
-
-    gp.getLikGaussian().setSigma2(1.0e-3);
-    EXPECT_FALSE(gpr::neb::detail::applyOracleNoiseFloorToGP(config, gp));
-    EXPECT_DOUBLE_EQ(gp.getLikGaussian().getSigma2(), 1.0e-3);
-
-    oracle_noise_rms = 0.0;
-    EXPECT_FALSE(gpr::neb::detail::applyOracleNoiseFloorToGP(config, gp));
-}
-
 TEST(GPNEBTest, TerminalSweepKeepsWholeBandGateWithoutCiCertificate)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
@@ -2706,6 +2685,36 @@ TEST(GPNEBTest,
                   /*max_var_idx=*/3,
                   /*current_chain_priority_idx=*/2),
               1);
+}
+
+TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
+{
+    std::vector<char> evaluated = {1, 0, 0, 0, 1};
+    std::vector<char> observed_current = {1, 0, 0, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current,
+        posterior_certified_current, variances);
+    const auto cascade = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/true, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1);
+    ASSERT_EQ(cascade.image_index, 3);
+    EXPECT_EQ(cascade.arm,
+              gpr::neb::detail::OieOracleSelectionArm::Variance);
+    EXPECT_FALSE(cascade.requires_force_quality);
+
+    const auto tpe = planner.selectPosteriorAcquisitionTarget(
+        cascade, /*image_index=*/2,
+        gpr::neb::detail::OieOracleSelectionArm::TPE,
+        /*ci_activation_needs_oracle=*/false);
+    EXPECT_EQ(tpe.image_index, 2);
+    EXPECT_EQ(tpe.arm, gpr::neb::detail::OieOracleSelectionArm::TPE);
+    EXPECT_TRUE(tpe.requires_force_quality);
+    EXPECT_FALSE(tpe.selectedByRejectedProposal());
 }
 
 TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
