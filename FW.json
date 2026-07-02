@@ -1,0 +1,56 @@
+{
+    "spec": {
+        "_category": "baker_gpu",
+        "_tasks": [
+            {
+                "label": "25_hcnh2",
+                "pass_id": "pass2",
+                "device": "cuda",
+                "nimages": 18,
+                "np": 1,
+                "wall_seconds": 7200,
+                "_fw_name": "{{baker_firetasks.GprnBakerNebTask}}"
+            }
+        ]
+    },
+    "fw_id": 1,
+    "created_on": "2026-06-28T14:17:58.947798+00:00",
+    "updated_on": "2026-06-28T14:17:59.848388+00:00",
+    "launches": [
+        {
+            "fworker": {
+                "name": "rgam5terra-gpu",
+                "category": "baker_gpu",
+                "query": "{}",
+                "env": {
+                    "GPR_OPTIM_ROOT": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim",
+                    "BAKER_FIXTURES": "/home/rgoswami/Git/Github/TheochemUI/baker_neb_fixtures",
+                    "PETMAD_MODEL": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/bench_data/petmad/pet-mad-s-v1.5.0.pt",
+                    "GPRN_BIN": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim/build-terra-gpu/gprn",
+                    "CUDA_VISIBLE_DEVICES": "0",
+                    "OMP_NUM_THREADS": "4",
+                    "OPENBLAS_NUM_THREADS": "1",
+                    "MKL_NUM_THREADS": "1",
+                    "HDF5_USE_FILE_LOCKING": "FALSE"
+                }
+            },
+            "fw_id": 1,
+            "launch_dir": "/home/rgoswami/Git/Github/TheochemUI/gpr_optim",
+            "host": "rgam5terra",
+            "ip": "127.0.1.1",
+            "trackers": [],
+            "action": null,
+            "state": "RUNNING",
+            "state_history": [
+                {
+                    "state": "RUNNING",
+                    "created_on": "2026-06-28T14:17:59.847883+00:00",
+                    "updated_on": "2026-06-28T14:17:59.847885+00:00"
+                }
+            ],
+            "launch_id": 1
+        }
+    ],
+    "state": "RUNNING",
+    "name": "baker_pass2_25_hcnh2"
+}
