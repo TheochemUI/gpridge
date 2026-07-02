@@ -1543,6 +1543,118 @@ TEST_CASE("StableBasisND: block-LOO directional derivative vs finite diff",
     REQUIRE(std::abs(ana - num) < 1e-2 * (1.0 + std::abs(num)));
 }
 
+TEST_CASE("StableBasisND: energy and affine posterior variance share one formula",
+          "[hssvd][predict][dedup]")
+{
+    // Dedup invariant: posteriorVarianceEnergy and posteriorVarianceEnergyAffine
+    // must co-move through one shared RKHS-range reduction. Each entry point is
+    // bit-stable under repeated call, and on a shared random in-distribution
+    // fixture both agree with the same dense range-consistent reference shape
+    // (kself - k*^T (K+sigma2 I)^{-1} k* is an accurate stand-in in-distribution
+    // where the orthogonal complement is negligible).
+    std::mt19937 rng(42);
+    const Eigen::MatrixXd X = jitteredGrid(5, -1.5, 1.5, 0.08, rng);
+    const int M = static_cast<int>(X.rows());
+    Eigen::VectorXd f;
+    Eigen::MatrixXd g;
+    target(X, f, g);
+    Eigen::VectorXd y(M * (1 + DIM));
+    y.head(M) = f;
+    for (int i = 0; i < M; ++i)
+        for (int j = 0; j < DIM; ++j) y(M + i * DIM + j) = g(i, j);
+
+    gpr::StableBasisND sb_e;
+    Eigen::VectorXd eps = Eigen::VectorXd::Constant(DIM, EPS);
+    sb_e.factorize(X, eps, ALPHA, /*max_degree=*/18, /*gradient_enhanced=*/true);
+    const Eigen::MatrixXd Xt = jitteredGrid(4, -1.2, 1.2, 0.0, rng);
+    const double sigma2 = 1e-4;
+
+    const Eigen::VectorXd var_e1 = sb_e.posteriorVarianceEnergy(Xt, sigma2);
+    const Eigen::VectorXd var_e2 = sb_e.posteriorVarianceEnergy(Xt, sigma2);
+    REQUIRE(var_e1.size() == Xt.rows());
+    CHECK((var_e1 - var_e2).cwiseAbs().maxCoeff() == 0.0);
+
+    const Eigen::MatrixXd K = directKernelFull(X);
+    Eigen::MatrixXd Kreg = K;
+    Kreg.diagonal().array() += sigma2;
+    const Eigen::LDLT<Eigen::MatrixXd> ldlt(Kreg);
+    const Eigen::MatrixXd Ks = kstarEnergy(Xt, X);
+    const Eigen::MatrixXd KinvKs = ldlt.solve(Ks.transpose());
+    Eigen::VectorXd var_e_ref(Xt.rows());
+    for (Eigen::Index i = 0; i < Xt.rows(); ++i)
+        var_e_ref(i) = 1.0 - Ks.row(i).dot(KinvKs.col(i));
+    CHECK((var_e1 - var_e_ref).cwiseAbs().maxCoeff() < 1e-7);
+
+    // Affine path on a 1-D span of 4-D descriptors (same fixture shape as the
+    // high-dimensional derivative kernel test).
+    Eigen::VectorXd bvec(4);
+    bvec << 1.0, -2.0, 0.5, 1.5;
+    bvec.normalize();
+    Eigen::VectorXd u(5);
+    u << -1.1, -0.4, 0.2, 0.8, 1.4;
+    Eigen::MatrixXd Xa(u.size(), bvec.size());
+    for (Eigen::Index i = 0; i < u.size(); ++i)
+        Xa.row(i) = u(i) * bvec.transpose();
+    const Eigen::MatrixXd centered = Xa.rowwise() - Xa.colwise().mean();
+    std::vector<Eigen::MatrixXd> jac(static_cast<std::size_t>(Xa.rows()));
+    for (Eigen::Index i = 0; i < Xa.rows(); ++i) {
+        Eigen::MatrixXd J(4, 2);
+        J << 0.4 + 0.1 * i, -0.2, 0.3, 0.7 - 0.05 * i, -0.6 + 0.02 * i, 0.5,
+            0.2, -0.4 - 0.03 * i;
+        jac[static_cast<std::size_t>(i)] = J;
+    }
+    const Eigen::MatrixXd basis = gpr::StableBasisND::affineSpanBasis(centered);
+    REQUIRE(basis.cols() == 1);
+    Eigen::MatrixXd coords, residuals;
+    gpr::StableBasisND::projectToAffineSpan(centered, basis, coords, residuals);
+    REQUIRE(residuals.norm() < 1e-12);
+    std::vector<Eigen::MatrixXd> jac_tangent(jac.size()), jac_normal(jac.size());
+    for (std::size_t i = 0; i < jac.size(); ++i) {
+        jac_tangent[i] = basis.transpose() * jac[i];
+        jac_normal[i] = jac[i] - basis * jac_tangent[i];
+    }
+    const double magn = 1.3;
+    gpr::StableBasisND sb_a;
+    sb_a.factorizeGPCartesianAffine(
+        coords, Eigen::VectorXd::Constant(basis.cols(), 1.0), ALPHA, magn,
+        /*max_degree=*/20, jac_tangent, jac_normal, /*component_major=*/false,
+        /*sv_rtol=*/1e-13, /*sketch_size=*/0, /*n_power_iter=*/2,
+        /*mode_prune_rtol=*/1e-13);
+
+    Eigen::MatrixXd Xq(3, 4);
+    Xq << 0.25, -0.1, 0.35, -0.2, 1.0, -1.8, 0.9, 1.2, -0.5, 0.3, 0.1, -0.7;
+    Xq = Xq.rowwise() - Xa.colwise().mean();
+    Eigen::MatrixXd Uq, Rq;
+    gpr::StableBasisND::projectToAffineSpan(Xq, basis, Uq, Rq);
+    const double sigma2_a = 1e-6;
+    const Eigen::VectorXd var_a1 =
+        sb_a.posteriorVarianceEnergyAffine(Uq, Rq, sigma2_a);
+    const Eigen::VectorXd var_a2 =
+        sb_a.posteriorVarianceEnergyAffine(Uq, Rq, sigma2_a);
+    REQUIRE(var_a1.size() == Xq.rows());
+    CHECK((var_a1 - var_a2).cwiseAbs().maxCoeff() == 0.0);
+
+    const Eigen::MatrixXd Kref =
+        directKernelCartesian(centered, jac, magn, /*component_major=*/false);
+    Eigen::MatrixXd Kreg_a = Kref;
+    Kreg_a.diagonal().array() += sigma2_a;
+    const Eigen::MatrixXd Ks_a = kstarEnergyCartesian(
+        Xq, centered, jac, magn, /*component_major=*/false);
+    const Eigen::MatrixXd KinvKs_a = Kreg_a.ldlt().solve(Ks_a.transpose());
+    Eigen::VectorXd var_a_ref(Xq.rows());
+    for (Eigen::Index i = 0; i < Xq.rows(); ++i)
+        var_a_ref(i) = magn - Ks_a.row(i).dot(KinvKs_a.col(i));
+    CHECK((var_a1 - var_a_ref).cwiseAbs().maxCoeff() < 1e-7);
+
+    // Shared-formula co-movement: both public paths must stay finite and
+    // non-negative on their fixtures (range-only never collapses extrapolation
+    // to a negative clamped-to-zero spike the way the full inverse does).
+    CHECK((var_e1.array().isFinite()).all());
+    CHECK((var_a1.array().isFinite()).all());
+    CHECK((var_e1.array() >= -1e-12).all());
+    CHECK((var_a1.array() >= -1e-12).all());
+}
+
 TEST_CASE("StableBasisND: eigenTensorEpsDerivative dPhi/deps_j vs finite diff",
           "[stable_basis_nd][eps_grad]")
 {
