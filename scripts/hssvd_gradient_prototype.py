@@ -148,7 +148,7 @@ def eval_design(Xstar, midx, sqrt_lam):
 def direct_kernel_full(X):
     """Dense gradient-enhanced K_full = [[K_EE,K_Eg],[K_gE,K_gg]] (closed form)."""
     n = X.shape[0]
-    rows_E, rows_g = [], []
+    rows_E = []
     for i in range(n):
         di = X[i]
         # energy row vs all (E and g) columns

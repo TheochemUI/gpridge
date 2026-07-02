@@ -89,11 +89,6 @@ def main() -> None:
     )
 
     # (4) the inverse-distance metric makes a collapse infinitely long.
-    r = sp.Symbol("r", positive=True)
-    u_of_r = 1 / r
-    arc_to_eps = sp.Abs(
-        u_of_r.subs(r, sp.Symbol("eps", positive=True)) - u_of_r.subs(r, 1)
-    )
     eps = sp.Symbol("eps", positive=True)
     require(
         "invdist_arc_diverges_on_collapse",

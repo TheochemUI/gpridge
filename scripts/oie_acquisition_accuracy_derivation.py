@@ -71,8 +71,6 @@ def gp_posterior(Xtr, ytr, Xte, ell, sf2, nugget):
 
 def numeric_demo():
     """Over-smoothed GP: variance ~ 0 at a point where the mean is badly biased."""
-    rng = np.random.default_rng(0)
-
     # True function: a smooth ramp with a sharp localized barrier-like bump
     # (the saddle feature). Densely sampled EXCEPT across the bump -- exactly a
     # NEB band that bracketed but never resolved the TS.

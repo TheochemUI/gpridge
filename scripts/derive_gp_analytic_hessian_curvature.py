@@ -94,7 +94,6 @@ def part2_descriptor_hessian() -> None:
     r = (ra - rb).norm()
     q = 1 / r
     coords = [xa, ya, za, xb, yb, zb]
-    grad = sp.Matrix([sp.diff(q, c) for c in coords])
     Hq = sp.Matrix(6, 6, lambda i, j: sp.diff(q, coords[i], coords[j]))
     # random direction d (only the relative vector matters); verify d^T Hq d
     # equals the second directional derivative numerically

@@ -101,7 +101,6 @@ def main() -> None:
     n2 = cross(dx2, dx3)
     numer = sp.simplify(dx2.dot(cross(n1, n2)))
     denom = sp.sqrt(dx2.dot(dx2)) * n1.dot(n2)
-    phi = sp.atan2(numer, denom)
 
     dx1_0 = b - a
     dx2_0 = c - b
@@ -113,8 +112,6 @@ def main() -> None:
     n2_0 = cross(dx2_0, dx3_0)
     dn1 = cross(ddx1, dx2_0) + cross(dx1_0, ddx2)
     dn2 = cross(ddx2, dx3_0) + cross(dx2_0, ddx3)
-    numer_0 = dx2_0.dot(cross(n1_0, n2_0))
-    denom_0 = sp.sqrt(dx2_0.dot(dx2_0)) * n1_0.dot(n2_0)
     dnumer = ddx2.dot(cross(n1_0, n2_0)) + dx2_0.dot(
         cross(dn1, n2_0) + cross(n1_0, dn2)
     )

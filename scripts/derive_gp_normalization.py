@@ -34,9 +34,9 @@ def banner(msg: str) -> None:
 # ---------------------------------------------------------------------------
 banner("1. SE kernel and gradient-enhanced covariance blocks")
 
-x, xp, l, sf2 = sp.symbols("x x_prime l sigma_f2", positive=True, real=True)
+x, xp, lengthscale, sf2 = sp.symbols("x x_prime l sigma_f2", positive=True, real=True)
 # sf2 = signal variance (magnSigma2); l = length scale.
-k_EE = sf2 * sp.exp(-((x - xp) ** 2) / (2 * l**2))
+k_EE = sf2 * sp.exp(-((x - xp) ** 2) / (2 * lengthscale**2))
 
 # Derivative-observation covariances (Solak 2003; Rasmussen-Williams sec 9.4):
 #   cov(E(x), dE/dx'(x')) = d/dx' k_EE
@@ -67,7 +67,7 @@ g = sp.symbols("g", real=True)
 # E~ = (E - mu)/sigma_E  ->  dE~/dx = (1/sigma_E) dE/dx = g/sigma_E
 dEtilde_dx = g / sE
 # x~ = x/l  ->  dx/dx~ = l  ->  dE~/dx~ = (dE~/dx)(dx/dx~) = g*l/sigma_E
-dEtilde_dxtilde = dEtilde_dx * l
+dEtilde_dxtilde = dEtilde_dx * lengthscale
 print(
     "dE~/dx~ =", dEtilde_dxtilde, "  (gradient of standardized E in normalized input)"
 )
@@ -75,7 +75,7 @@ print(
 # We want the gradient TARGET, standardized to unit variance, to equal dE~/dx~.
 # The unit-variance gradient target is g~ = g/sigma_G. Impose g~ = dE~/dx~:
 eq = sp.Eq(g / sG, dEtilde_dxtilde)
-l_solution = sp.solve(eq, l)
+l_solution = sp.solve(eq, lengthscale)
 print("Solve  g/sigma_G = g*l/sigma_E  for l  ->  l =", l_solution)
 assert sp.simplify(l_solution[0] - sE / sG) == 0, "length scale must be sigma_E/sigma_G"
 print("==> length scale  l = sigma_E / sigma_G   (units: eV / (eV/length) = length)")

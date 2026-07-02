@@ -35,9 +35,9 @@
 import sympy as sp
 
 print("=== (1) kernel-form equivalence: SexpatCF == magnSigma2 * separable SE ===")
-l, magn, q, qp = sp.symbols("l magnSigma2 q q_prime", positive=True)
-K_sexpat = magn * sp.exp(-sp.Rational(1, 2) * 2 * (q - qp) ** 2 / l**2)
-eps = 1 / l
+lengthscale, magn, q, qp = sp.symbols("l magnSigma2 q q_prime", positive=True)
+K_sexpat = magn * sp.exp(-sp.Rational(1, 2) * 2 * (q - qp) ** 2 / lengthscale**2)
+eps = 1 / lengthscale
 K_mercer = magn * sp.exp(-(eps**2) * (q - qp) ** 2)
 ok1 = sp.simplify(K_sexpat - K_mercer) == 0
 print(f"  eps_k = 1/l_k: SexpatCF == Mercer  ->  {ok1}")
