@@ -52,14 +52,13 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
         !(recovery_force < acceptance_force_threshold)) {
         return false;
     }
-    // EMD trust ball is preferred but not a hard veto when force improves:
-    // min-mode steps can leave the pre-burst EMD neighbourhood while still
-    // ascending the correct ridge (Baker 16 recovery rejections with
-    // strongly negative curvature but no "accepted" phase). Ranking in
-    // chooseMmfRecoveryPhase still prefers lower force (then more negative
-    // curvature); displacement only vetoes non-improving candidates.
-    (void)recovery_displacement;
-    (void)max_displacement;
+    // Recovery handbacks move the chain geometry, so they obey the same EMD
+    // trust ball used for committing dimer observations.
+    if (std::isfinite(max_displacement) && max_displacement > 0.0 &&
+        (!std::isfinite(recovery_displacement) ||
+         recovery_displacement > max_displacement)) {
+        return false;
+    }
     return true;
 }
 
