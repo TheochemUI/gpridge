@@ -86,10 +86,26 @@ bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
                                           const NEBPath& path, bool ci_active,
                                           double convergence_force)
 {
-    (void)path;
-    (void)ci_active;
-    return std::isfinite(convergence_force) &&
-           convergence_force < effectiveModelNoiseTolerance(config);
+    if (!std::isfinite(convergence_force)) return false;
+    if (std::isfinite(config.conv_tol) && config.conv_tol >= 0.0 &&
+        convergence_force < config.conv_tol) {
+        return true;
+    }
+
+    const double model_noise_tol = effectiveModelNoiseTolerance(config);
+    if (!(std::isfinite(model_noise_tol) &&
+          convergence_force < model_noise_tol)) {
+        return false;
+    }
+
+    if (config.climbing_image_converged_only && ci_active &&
+        modelNoiseRaisesConvergenceTolerance(config)) {
+        const int ci_idx = path.highestEnergyImageIndex();
+        return hasTruePesSaddleEnergyCertificate(path, ci_idx) &&
+               ciAdjacentPerpendicularForceConverged(path, ci_idx,
+                                                     model_noise_tol);
+    }
+    return true;
 }
 
 GPNEBConvergenceStatus convergenceStatusForCurrentTolerance(
