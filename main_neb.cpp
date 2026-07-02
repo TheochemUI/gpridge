@@ -1411,14 +1411,17 @@ int main(int argc, char** argv)
     // Reactant and product share the same atomic-number list (NEB
     // assumption); the oracle bakes that in.
     double oracle_noise_rms = 0.0;
+    bool oracle_noise_updates_enabled = true;
     auto oracle = gpr::neb::makeLazyPotentialOracle(
         std::move(potential_factory), reactant.atomic_numbers, reactant.box,
-        oracle_calls, &g_oracle_seconds, &oracle_noise_rms);
+        oracle_calls, &g_oracle_seconds, &oracle_noise_rms,
+        &oracle_noise_updates_enabled);
 
     gpr::neb::GPNEBConfig config;
     config.mode = parseNebMode(cli.nebmode);
     config.conv_tol = cli.converged_force;
     config.oracle_noise_rms = &oracle_noise_rms;
+    config.oracle_noise_updates_enabled = &oracle_noise_updates_enabled;
     config.oracle_evaluation_context =
         [metatomic_force_quality, metatomic_so3_policy, metatomic_rotations](
             const gpr::neb::NEBOracleEvaluationContext& context) {

@@ -20,6 +20,22 @@ namespace neb {
 
 namespace detail {
 
+struct OracleNoiseUpdatePause {
+    explicit OracleNoiseUpdatePause(bool* enabled_in)
+        : enabled(enabled_in), previous(enabled_in ? *enabled_in : true)
+    {
+        if (enabled) *enabled = false;
+    }
+
+    ~OracleNoiseUpdatePause()
+    {
+        if (enabled) *enabled = previous;
+    }
+
+    bool* enabled = nullptr;
+    bool previous = true;
+};
+
 bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
                              double recovery_displacement,
                              double max_displacement,
@@ -1400,6 +1416,8 @@ OCINEBResult runOCINEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             return;
         }
 
+        detail::OracleNoiseUpdatePause noise_pause(
+            neb_config.oracle_noise_updates_enabled);
         auto burst = controller->run(path, ci_image_idx, oracle, neb_config,
                                      sess, trap_detected);
         total_oracle_calls += burst.oracle_calls;
