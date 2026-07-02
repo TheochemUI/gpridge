@@ -109,7 +109,6 @@ void GaussianProcessRegression::applyCovarianceFunction(
         _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
 #else
-        (void)serial_per_rank;
         const int _mpi_rank = 0, _mpi_np = 1;
 #endif
         // serial_per_rank: every rank computes every block locally and
