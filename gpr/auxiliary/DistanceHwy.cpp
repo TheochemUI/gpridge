@@ -4,12 +4,17 @@
 
 #ifdef USE_HIGHWAY
 
+// clang-format off
+// Highway dynamic-dispatch: foreach_target.h re-includes this TU per
+// SIMD target; the local header MUST come after it or every target
+// namespace sees a stale single-target definition (redefinition errors).
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "gpr/auxiliary/DistanceHwy.cpp"
-#include "DistanceHwy.h"
-
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
+
+#include "DistanceHwy.h"
+// clang-format on
 
 HWY_BEFORE_NAMESPACE();
 namespace gpr {

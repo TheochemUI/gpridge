@@ -25,12 +25,17 @@
 #endif
 #endif
 
+// clang-format off
+// Highway dynamic-dispatch: foreach_target.h re-includes this TU per
+// SIMD target; the local header MUST come after it (redefinitions
+// otherwise).
 #undef HWY_TARGET_INCLUDE
 #define HWY_TARGET_INCLUDE "gpr/auxiliary/GradientHwy.cpp"
-#include "GradientHwy.h"
-
 #include <hwy/foreach_target.h>
 #include <hwy/highway.h>
+
+#include "GradientHwy.h"
+// clang-format on
 
 #include <cmath>
 
