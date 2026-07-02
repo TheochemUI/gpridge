@@ -66,7 +66,9 @@ TEST(RgpotWrapperTest, LJPotConsistencyWithDirect)
     std::array<std::array<double, 3>, 3> cell = {
         {{20., 0., 0.}, {0., 20., 0.}, {0., 0., 20.}}};
 
-    auto [energy_direct, forces_direct] = lj(positions, atmtypes, cell);
+    auto [energy_direct, forces_direct, variance_direct] =
+        lj(positions, atmtypes, cell);
+    (void)variance_direct;
 
     // Call via wrapper
     pot::PotentialWrapper wrapped = pot::PotentialWrapper::from_rgpot(lj);
