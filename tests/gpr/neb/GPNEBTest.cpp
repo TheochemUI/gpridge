@@ -2717,6 +2717,33 @@ TEST(GPNEBTest, OieOraclePlannerMarksTpeOverrideForForceQuality)
     EXPECT_FALSE(tpe.selectedByRejectedProposal());
 }
 
+TEST(GPNEBTest,
+     OiePosteriorAcquisitionDoesNotRepeatCurrentTrueData)
+{
+    std::vector<char> evaluated = {1, 0, 1, 0, 1};
+    std::vector<char> observed_current = {1, 0, 1, 0, 1};
+    std::vector<char> posterior_certified_current = {0, 0, 0, 0, 0};
+    std::vector<double> variances = {0.0, 0.1, 0.2, 10.0, 0.0};
+    const gpr::neb::detail::ProposalAcquisitionTarget rejected;
+
+    const gpr::neb::detail::OieOracleTargetPlanner planner(
+        /*n_images=*/5, /*frozen_sweep=*/false, /*ci_active=*/true,
+        /*ci_idx=*/2, evaluated, observed_current,
+        posterior_certified_current, variances);
+    const auto fallback = planner.selectPriorityTarget(
+        rejected, /*variance_exceeded=*/false, /*max_var_idx=*/3,
+        /*current_chain_priority_idx=*/-1);
+    ASSERT_EQ(fallback.image_index, 3);
+
+    const auto decision = planner.selectPosteriorAcquisitionTarget(
+        fallback, /*image_index=*/2,
+        gpr::neb::detail::OieOracleSelectionArm::TPE,
+        /*ci_activation_needs_oracle=*/false);
+
+    EXPECT_EQ(decision.image_index, 3);
+    EXPECT_FALSE(decision.selectedByPosteriorAcquisition());
+}
+
 TEST(GPNEBTest, OieOracleTargetServesActivationPriorityBeforeRejectedProposal)
 {
     std::vector<char> evaluated = {1, 0, 0, 0, 1};
