@@ -3431,6 +3431,31 @@ TEST(OCINEBControllerTest, RecoveryPhaseSelectorMinimizesAcceptedNebForce)
               3);
 }
 
+TEST(OCINEBControllerTest,
+     RecoveryRejectsOutOfTrustConvergenceScaleHandback)
+{
+    EXPECT_TRUE(
+        gpr::neb::detail::shouldRejectUncertifiedMmfRecoveryHandback(
+            /*recovery_force=*/0.0547062,
+            /*recovery_displacement=*/0.996613,
+            /*max_displacement=*/0.5,
+            /*force_tolerance=*/0.05));
+
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldRejectUncertifiedMmfRecoveryHandback(
+            /*recovery_force=*/4.0,
+            /*recovery_displacement=*/0.996613,
+            /*max_displacement=*/0.5,
+            /*force_tolerance=*/0.05));
+
+    EXPECT_FALSE(
+        gpr::neb::detail::shouldRejectUncertifiedMmfRecoveryHandback(
+            /*recovery_force=*/0.0547062,
+            /*recovery_displacement=*/0.2,
+            /*max_displacement=*/0.5,
+            /*force_tolerance=*/0.05));
+}
+
 TEST(OCINEBControllerTest, SuccessThresholdKeepsPartialMmfEligible)
 {
     EXPECT_DOUBLE_EQ(gpr::neb::detail::successThresholdAfterMmf(
