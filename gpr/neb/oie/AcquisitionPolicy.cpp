@@ -219,12 +219,22 @@ bool confidenceMet(const std::vector<double>& energies,
     double max_std = 0.0;
     for (double v : ivar) max_std = std::max(max_std, std::sqrt(std::max(v, 0.0)));
     const double beta = ucbBeta(outer_iter, static_cast<int>(ivar.size()));
-    if (energies.empty()) return false;
-    const double emax = *std::max_element(energies.begin(), energies.end());
-    const double emin = *std::min_element(energies.begin(), energies.end());
-    const double span = emax - emin;
-    if (!(span > 0.0)) return false;
-    return beta * max_std <= span;
+    const std::vector<double> ienergy = interiorOf(energies);
+    if (ienergy.empty()) return false;
+    // Yardstick: the saddle PROMINENCE (interior max above the higher
+    // endpoint), not the whole-band span. The span includes the reaction
+    // energy, so on an exothermic band the GP resolves the downhill shape
+    // long before the barrier top and confidence fires prematurely --
+    // pinning CI exploitation on a noise-level bump. Prominence is the
+    // margin of the exact hypothesis this gate authorizes exploiting
+    // (a resolved interior saddle): beta_t * max_std <= prominence also
+    // implies prominence > 0, i.e. saddleExists.
+    const double imax =
+        *std::max_element(ienergy.begin(), ienergy.end());
+    const double prominence =
+        imax - std::max(energies.front(), energies.back());
+    if (!(prominence > 0.0)) return false;
+    return beta * max_std <= prominence;
 }
 
 std::vector<double> oieUtility(

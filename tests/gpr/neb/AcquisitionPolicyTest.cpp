@@ -93,6 +93,38 @@ TEST(AcquisitionPolicyTest, ConfidentMonotonicBandCommitsNoClimbingImage)
     EXPECT_LE(r.image_index, static_cast<int>(energy.size()) - 2);
 }
 
+// Case D: EXOTHERMIC band, small barrier over a large reaction energy. The
+// confidence yardstick must be the saddle prominence (0.6 eV), not the band
+// span (3.6 eV): with interior std 0.3 the barrier is NOT resolved
+// (beta_t * 0.3 >> 0.6) even though the span-based gate would fire and pin a
+// climbing image prematurely. Once variance collapses, confidence follows
+// and the CI pick lands on the true interior maximum.
+TEST(AcquisitionPolicyTest, ExothermicBandConfidenceUsesProminenceNotSpan)
+{
+    const std::vector<double> energy = {0.0, 0.4, 0.6, -0.8, -2.2, -3.0};
+    const std::vector<double> noisy_var = {0.0, 0.09, 0.09, 0.09, 0.09, 0.0};
+    const std::vector<double> f_norm = {0.0, 0.3, 0.2, 0.4, 0.2, 0.0};
+    const std::vector<double> f_var = {0.0, 0.02, 0.02, 0.02, 0.02, 0.0};
+
+    EXPECT_TRUE(saddleExists(energy));
+    // Unresolved barrier: beta(40, 4) ~ 5.1, so 5.1 * 0.3 = 1.5 > 0.6
+    // prominence (but < 3.6 span, which the old gate wrongly accepted).
+    EXPECT_FALSE(confidenceMet(energy, noisy_var, /*outer_iter=*/40));
+    const TpePickResult r_noisy = selectTpeOracleTarget(
+        energy, noisy_var, f_norm, f_var, /*outer_iter=*/40);
+    EXPECT_FALSE(r_noisy.confident);
+    EXPECT_FALSE(r_noisy.from_ci_saddle);
+
+    // Resolved barrier: std 0.01, 5.1 * 0.01 well under 0.6 prominence.
+    const std::vector<double> tight_var = {0.0, 1e-4, 1e-4, 1e-4, 1e-4, 0.0};
+    EXPECT_TRUE(confidenceMet(energy, tight_var, /*outer_iter=*/40));
+    const TpePickResult r_tight = selectTpeOracleTarget(
+        energy, tight_var, f_norm, f_var, /*outer_iter=*/40);
+    EXPECT_TRUE(r_tight.confident);
+    EXPECT_TRUE(r_tight.from_ci_saddle);
+    EXPECT_EQ(r_tight.image_index, 2);
+}
+
 // The GP-UCB schedule grows with both outer iteration and band size, and is
 // finite and positive (no hand-set kappa, no NaN at the t=1 boundary).
 TEST(AcquisitionPolicyTest, UcbBetaScheduleGrowsAndStaysFinite)
