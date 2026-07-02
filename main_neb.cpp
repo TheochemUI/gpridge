@@ -227,6 +227,7 @@ struct CliArgs {
     const char* trace_con_output = nullptr;  // --trace-con neb_trace.con
     std::string device = "cpu";              // --device cpu|cuda  (metatomic)
     long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
+    bool metatomic_so3_probe = false;  // --metatomic-so3-probe true|false
     MetatomicSO3Policy metatomic_so3_policy =
         MetatomicSO3Policy::Adaptive;     // --metatomic-so3-policy
     double metatomic_uncertainty = -1.0;  // --metatomic-uncertainty thr (eV)
@@ -483,6 +484,8 @@ CliArgs parseCli(int argc, char** argv)
             a.device = next("--device");
         else if (std::strcmp(argv[i], "--metatomic-rotations") == 0)
             a.metatomic_rotations = std::atol(next("--metatomic-rotations"));
+        else if (std::strcmp(argv[i], "--metatomic-so3-probe") == 0)
+            a.metatomic_so3_probe = bopt(next("--metatomic-so3-probe"));
         else if (std::strcmp(argv[i], "--metatomic-so3-policy") == 0)
             a.metatomic_so3_policy =
                 parseMetatomicSO3Policy(next("--metatomic-so3-policy"));
@@ -1305,9 +1308,11 @@ int main(int argc, char** argv)
     const long metatomic_rotations = cli.metatomic_rotations;
     const MetatomicSO3Policy metatomic_so3_policy = cli.metatomic_so3_policy;
     const double metatomic_uncertainty = cli.metatomic_uncertainty;
+    const bool metatomic_so3_probe = cli.metatomic_so3_probe;
     auto metatomic_force_quality = std::make_shared<std::atomic<bool>>(false);
     auto potential_factory = [potential_name, model_path, device,
                               metatomic_rotations, metatomic_so3_policy,
+                              metatomic_so3_probe,
                               metatomic_uncertainty, metatomic_force_quality] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
@@ -1340,6 +1345,7 @@ int main(int argc, char** argv)
             rgpot::MetatomicConfig so3_cfg = raw_cfg;
             so3_cfg.n_symmetry_rotations = metatomic_rotations;
             so3_cfg.random_rotation = metatomic_rotations > 0;
+            so3_cfg.so3_probe_scatter = metatomic_so3_probe;
 
             const auto make_metatomic = [](const rgpot::MetatomicConfig& cfg) {
                 return std::make_shared<pot::PotentialWrapper>(
