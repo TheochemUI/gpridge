@@ -157,6 +157,10 @@ enum class MmfInformationGate : std::uint8_t {
                                               int ci_stable_outer_count,
                                               bool helped_negative_curvature);
 
+[[nodiscard]] bool mmfForceCertifiedForConvergence(double dimer_force,
+                                                   double band_force,
+                                                   double force_tolerance);
+
 [[nodiscard]] bool shouldTriggerMmf(
     const OCINEBConfig& cfg, double convForce, bool ci_active,
     long climbingImage, long numImages, bool ci_posterior_confident,
