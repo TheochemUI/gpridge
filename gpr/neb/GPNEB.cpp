@@ -2910,6 +2910,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             // config's gp_setup so a freshly-constructed session can
             // still bootstrap.
             if (!session->gp_setup) session->gp_setup = config.gp_setup;
+            session->setLikelihoodNoiseFloorRms(config.oracle_noise_rms);
             session->initialise();
             applyConfigToGP(config, gp);
             session->min_per_image_n_train = config.per_image_min_train;
