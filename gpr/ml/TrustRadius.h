@@ -22,8 +22,8 @@
 #include <vector>
 
 #include "../../backend/Macros.h"
-#include "../../structures/Structures.h"
 #include "../Enums.h"
+#include "../../structures/Structures.h"
 
 namespace gpr {
 
@@ -36,6 +36,43 @@ namespace gpr {
 class TrustRadius {
 public:
     TrustRadius() = default;
+
+    /**
+     * @brief Store training positions for distance queries.
+     *
+     * @param R_train Matrix of training positions (n_samples x dim).
+     *                Each row is one training point.
+     */
+    void setTrainingData(const EigenMatrix& R_train);
+
+    /**
+     * @brief Store atomic metadata for permutation-aware distance metrics.
+     */
+    void setAtomsConfiguration(const AtomsConfiguration& atoms_config);
+
+    /**
+     * @brief Select the atomic distance metric for trust checks.
+     *
+     * Calling this switches distanceToTraining away from Euclidean vector norm.
+     */
+    void setDistanceMetric(DistanceMetricType metric);
+
+    /**
+     * @brief Minimum Euclidean distance from x_new to any training point.
+     *
+     * @param x_new Query point
+     * @return Minimum distance (infinity if no training data)
+     */
+    double distanceToTraining(const Eigen::VectorXd& x_new) const;
+
+    /**
+     * @brief Check whether x_new is within the trust radius of training data.
+     *
+     * @param x_new Query point
+     * @param radius Trust radius threshold
+     * @return True if distanceToTraining(x_new) <= radius
+     */
+    bool isWithinTrust(const Eigen::VectorXd& x_new, double radius) const;
 
     /**
      * @brief Project a trial point along a line segment to the trust boundary.
@@ -86,7 +123,8 @@ public:
      * @return Certified alpha in [0, 1].
      */
     double certifiedLineStep(const Eigen::VectorXd& x_from,
-                             const Eigen::VectorXd& x_to, double radius) const;
+                             const Eigen::VectorXd& x_to,
+                             double radius) const;
 
     /**
      * @brief Indices of the k training points nearest to x_new.
@@ -102,12 +140,10 @@ public:
      * @param k Neighbourhood size
      * @return Ascending-sorted row indices of the k nearest points
      */
-    std::vector<int> kNearestIndices(const Eigen::VectorXd& x_new, int k) const;
+    std::vector<int> kNearestIndices(const Eigen::VectorXd& x_new,
+                                     int k) const;
 
-    int nTraining() const
-    {
-        return static_cast<int>(R_train_.rows());
-    }
+    int nTraining() const { return static_cast<int>(R_train_.rows()); }
 
 private:
     // EMD Lipschitz rate of a displacement: max_T (1/|T|) sum_{i in T}
