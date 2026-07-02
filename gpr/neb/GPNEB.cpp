@@ -5924,6 +5924,9 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // criterion is max-over-band, which costs ~2x more outer
         // iterations than eOn).
         if (result.converged) {
+            // Count the accepting outer (parity with the GP-OIE branch, which
+            // sets outer_iterations before its convergence gate).
+            result.outer_iterations = outer + 1;
             // Still emit one composition snapshot for the accepting outer
             // before leaving the loop (no further band step / re-eval).
             if (config.record_composition_trace) {
