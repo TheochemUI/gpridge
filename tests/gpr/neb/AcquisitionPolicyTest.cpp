@@ -108,7 +108,7 @@ TEST(AcquisitionPolicyTest, ExothermicBandConfidenceUsesProminenceNotSpan)
 
     EXPECT_TRUE(saddleExists(energy));
     // Unresolved barrier: beta(40, 4) ~ 5.1, so 5.1 * 0.3 = 1.5 > 0.6
-    // prominence (but < 3.6 span, which the old gate wrongly accepted).
+    // prominence (but < 3.6 span, which a span-based gate accepts).
     EXPECT_FALSE(confidenceMet(energy, noisy_var, /*outer_iter=*/40));
     const TpePickResult r_noisy = selectTpeOracleTarget(
         energy, noisy_var, f_norm, f_var, /*outer_iter=*/40);

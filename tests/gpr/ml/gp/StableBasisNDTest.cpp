@@ -1551,10 +1551,9 @@ TEST_CASE("StableBasisND: energy and affine posterior variance share one formula
     //   - each entry point is bit-stable under repeated call
     //   - energy path matches the dense full-inverse stand-in in-distribution
     //     (orthogonal complement negligible on this fixture)
-    //   - affine path is bit-stable and finite/non-negative (do NOT compare
-    //     affine to stationary-magn full-inverse: that oracle mismatches
-    //     range-only + non-stationary design self-norm; see pre-existing
-    //     affine HS-SVD variance check which already records that gap)
+    //   - affine path is bit-stable and finite/non-negative; the
+    //     stationary-magn full-inverse oracle mismatches range-only +
+    //     non-stationary design self-norm on this path
     std::mt19937 rng(42);
     const Eigen::MatrixXd X = jitteredGrid(5, -1.5, 1.5, 0.08, rng);
     const int M = static_cast<int>(X.rows());
