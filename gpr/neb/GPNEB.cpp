@@ -82,6 +82,16 @@ bool modelNoiseRaisesConvergenceTolerance(const GPNEBConfig& config)
            tol > config.conv_tol;
 }
 
+bool outerConvergenceCertifiedByTolerance(const GPNEBConfig& config,
+                                          const NEBPath& path, bool ci_active,
+                                          double convergence_force)
+{
+    (void)path;
+    (void)ci_active;
+    return std::isfinite(convergence_force) &&
+           convergence_force < effectiveModelNoiseTolerance(config);
+}
+
 GPNEBConvergenceStatus convergenceStatusForCurrentTolerance(
     const GPNEBConfig& config)
 {
@@ -5635,9 +5645,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         }
         result.max_force_history.push_back(convergence_force);
 
-        const double model_noise_tol =
-            detail::effectiveModelNoiseTolerance(config);
-        if (convergence_force < model_noise_tol) {
+        if (detail::outerConvergenceCertifiedByTolerance(
+                config, path, ci_active, convergence_force)) {
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);

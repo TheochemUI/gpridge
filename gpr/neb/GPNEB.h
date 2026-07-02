@@ -723,6 +723,10 @@ refreshOieClimbingImageMarkerAndResetHistory(
 [[nodiscard]] bool modelNoiseRaisesConvergenceTolerance(
     const GPNEBConfig& config);
 
+[[nodiscard]] bool outerConvergenceCertifiedByTolerance(
+    const GPNEBConfig& config, const NEBPath& path, bool ci_active,
+    double convergence_force);
+
 [[nodiscard]] double imspeRelativeGain(double selected_score,
                                        double chain_trace);
 

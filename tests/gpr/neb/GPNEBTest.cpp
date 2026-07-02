@@ -2562,6 +2562,64 @@ TEST(GPNEBTest, ModelNoiseToleranceUsesOracleRmsFloor)
                      0.05);
 }
 
+TEST(GPNEBTest, ModelNoiseOuterConvergenceRequiresTrueSaddleCertificate)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 2.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 1.0);
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 1.0;
+    path.image(2).energy = 0.0;
+
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.climbing_image_converged_only = true;
+    double noise = 1.0;
+    config.oracle_noise_rms = &noise;
+
+    EXPECT_FALSE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/true, /*convergence_force=*/0.6));
+}
+
+TEST(GPNEBTest, RawOuterConvergenceDoesNotNeedModelNoiseCertificate)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 2.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 1.0);
+
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.climbing_image_converged_only = true;
+    double noise = 1.0;
+    config.oracle_noise_rms = &noise;
+
+    EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/true, /*convergence_force=*/0.03));
+}
+
+TEST(GPNEBTest, ModelNoiseOuterConvergenceAcceptsTrueSaddleCertificate)
+{
+    Eigen::VectorXd init(1), final_state(1);
+    init << 0.0;
+    final_state << 2.0;
+    gpr::neb::NEBPath path(init, final_state, 1, 1.0);
+    path.image(0).energy = 0.0;
+    path.image(1).energy = 1.0;
+    path.image(1).evaluated = true;
+    path.image(2).energy = 0.0;
+
+    gpr::neb::GPNEBConfig config;
+    config.conv_tol = 0.05;
+    config.climbing_image_converged_only = true;
+    double noise = 1.0;
+    config.oracle_noise_rms = &noise;
+
+    EXPECT_TRUE(gpr::neb::detail::outerConvergenceCertifiedByTolerance(
+        config, path, /*ci_active=*/true, /*convergence_force=*/0.6));
+}
+
 TEST(GPNEBTest, TerminalSweepKeepsWholeBandGateWithoutCiCertificate)
 {
     EXPECT_FALSE(gpr::neb::detail::shouldStartTerminalSweep(
