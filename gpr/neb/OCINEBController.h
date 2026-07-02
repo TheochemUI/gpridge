@@ -95,6 +95,10 @@ struct MmfRecoveryCandidate {
                                            double acceptance_force_threshold,
                                            bool keep_force_improving_burst);
 
+[[nodiscard]] bool shouldRejectUncertifiedMmfRecoveryHandback(
+    double recovery_force, double recovery_displacement,
+    double max_displacement, double force_tolerance);
+
 /// max(NEB, raw) handoff baseline for recovery phase selection (15_hocl).
 [[nodiscard]] double mmfRecoveryForceBaseline(double pre_neb_force,
                                               double pre_raw_force);
