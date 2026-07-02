@@ -600,6 +600,12 @@ bool shouldRetainOieHookRestartSnapshot(bool ci_active, bool hook_ran,
     return ci_active && hook_ran && !hook_converged;
 }
 
+bool shouldRestoreRejectedOieHookConvergence(bool hook_converged,
+                                             bool hook_certified)
+{
+    return hook_converged && !hook_certified;
+}
+
 bool shouldRetainOieBestClimbSnapshot(bool ci_active, double candidate_force,
                                       double best_climb_force,
                                       bool true_saddle_energy_certificate)
@@ -5405,10 +5411,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     hook_moved_chain = hook_max_move > trust_threshold;
                 }
-                hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
-                if (hook_moved_chain) {
-                    hook_reparam_anchor_idx = hook_ci_idx;
-                }
+                bool hook_certified = false;
                 // Hook acceptance must not rely on a vacuous adjacent-force
                 // certificate. If interior CI-neighbors lack current true-PES
                 // gradients, fill them now with the same stencil targets the
@@ -5481,6 +5484,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     }
                     if (detail::ciAdjacentPerpendicularForceConverged(
                             path, hook_ci_idx, model_noise_tol)) {
+                        hook_certified = true;
                         result.converged = true;
                         result.convergence_status =
                             detail::convergenceStatusForCurrentTolerance(
@@ -5488,6 +5492,17 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         converged_worst_idx = hook_ci_idx;
                         break;
                     }
+                }
+                if (detail::shouldRestoreRejectedOieHookConvergence(
+                        hook_converged, hook_certified)) {
+                    restorePathPositions(pre_hook_positions);
+                    path.computeNEBForces();
+                    hook_converged = false;
+                    hook_moved_chain = false;
+                }
+                hook_reparam_pending = hook_reparam_pending || hook_moved_chain;
+                if (hook_moved_chain) {
+                    hook_reparam_anchor_idx = hook_ci_idx;
                 }
                 const Eigen::VectorXd hook_ci_force_vector =
                     (hook_ci_idx > 0 && hook_ci_idx < path.numImages() - 1)
