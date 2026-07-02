@@ -95,6 +95,7 @@ struct GPNEBConfig {
     // Live running mean of the oracle-reported RMS PES uncertainty. A positive
     // finite value raises the effective convergence tolerance to this floor.
     const double* oracle_noise_rms = nullptr;
+    bool* oracle_noise_updates_enabled = nullptr;
     std::function<void(const NEBOracleEvaluationContext&)>
         oracle_evaluation_context;
     int max_outer_iter = 50;
