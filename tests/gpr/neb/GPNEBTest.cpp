@@ -3478,6 +3478,30 @@ TEST(OCINEBControllerTest, MmfConvergenceAcceptsFiniteDimerForceBelowTolerance)
         /*band_force=*/0.03, /*force_tolerance=*/0.05));
 }
 
+TEST(OCINEBControllerTest, MmfBurstAcceptanceRequiresSecondOrderEvidence)
+{
+    using gpr::neb::detail::mmfBurstConvergedAfterAcceptance;
+    // Force alone at a stationary point (shoulder/minimum) must not accept.
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
+        /*force_certified=*/true, /*helped_angle_certified=*/false,
+        /*final_mode_curvature=*/0.5));
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
+        true, false, /*final_mode_curvature=*/0.0));
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
+        true, false, std::numeric_limits<double>::quiet_NaN()));
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(
+        true, false, std::numeric_limits<double>::infinity()));
+    // Force + strictly negative finite min-mode curvature accepts.
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(true, false, -1e-6));
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(true, false, -0.5));
+    // Angle-certified Helped accepts without a separate force gate.
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(false, true, -0.1));
+    EXPECT_TRUE(mmfBurstConvergedAfterAcceptance(
+        false, true, std::numeric_limits<double>::quiet_NaN()));
+    // Neither force nor angle: reject.
+    EXPECT_FALSE(mmfBurstConvergedAfterAcceptance(false, false, -1.0));
+}
+
 TEST(OCINEBControllerTest, RecoveryBaselineUsesWorseOfNebAndRawForce)
 {
     // Baker 15: low NEB with high raw must not set an impossibly low baseline.
