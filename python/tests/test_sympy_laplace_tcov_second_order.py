@@ -182,7 +182,6 @@ def test_U3_second_order_d2_mu_non_vanishing():
 
     # Central FD for d^2 mu / d theta_i^2 (diagonal Hessian)
     eps = 1e-4
-    mu_star = mu_at(theta_star)
     d2_diag = np.zeros(3)
     for i in range(3):
         e = np.zeros(3)

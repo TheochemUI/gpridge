@@ -125,9 +125,6 @@ def test_D2_delta_method_is_leading_Taylor_term():
     theta, sigma2 = sp.symbols("theta sigma2", positive=True)
     mu_prime, mu_double = sp.symbols("m1 m2", real=True)
 
-    # Taylor expansion of mu around 0 to second order
-    mu = mu_prime * theta + sp.Rational(1, 2) * mu_double * theta**2
-
     # E_theta[mu^2] - (E_theta[mu])^2 with theta ~ N(0, sigma^2)
     # E[theta^2] = sigma^2, E[theta^3] = 0, E[theta^4] = 3 sigma^4
     e_theta2 = sigma2
