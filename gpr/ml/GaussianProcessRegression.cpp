@@ -104,6 +104,7 @@ bool GaussianProcessRegression::applyLikelihoodNoiseVarianceFloor(
             sigma2 = current_sigma2;
             ++laplace_model_revision_;
             laplace_posterior_.reset();
+            invalidateObjectiveStationarityHessian();
         }
         return false;
     }
