@@ -5247,6 +5247,54 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                     ci_true_saddle_energy_ok);
             const double model_noise_tol =
                 detail::effectiveModelNoiseTolerance(config);
+            // Composition-level outer-iter trace (opt-in golden harness).
+            // Filled once per outer with deterministic decision-state fields;
+            // pushed on every exit path of this outer (converge breaks + fall
+            // through). See OuterIterCompositionTrace.h.
+            bool composition_trace_pushed = false;
+            OuterIterCompositionTraceRecord composition_rec;
+            if (config.record_composition_trace) {
+                composition_rec.outer_idx = outer;
+                composition_rec.oracle_target_image = worst_idx;
+                composition_rec.max_oracle_force = max_oracle_force;
+                composition_rec.n_uneval = n_uneval;
+                composition_rec.ci_active = ci_active;
+                composition_rec.ci_index =
+                    ci_active ? conv_ci_idx : -1;
+                {
+                    const int hi_bar =
+                        detail::selectOieClimbingImageIndex(ci_active, path);
+                    composition_rec.barrier_estimate =
+                        path.image(hi_bar).energy - path.image(0).energy;
+                }
+                composition_rec.theta.clear();
+                composition_rec.theta.push_back(
+                    gp.getSexpAtCovarianceFunction().getMagnSigma2());
+                composition_rec.theta.push_back(gp.getSigma2());
+                {
+                    const auto& ls = gp.getSexpAtCovarianceFunction()
+                                         .getLengthScaleRef();
+                    for (Eigen::Index k = 0; k < ls.size(); ++k)
+                        composition_rec.theta.push_back(*(ls.data() + k));
+                }
+                composition_rec.certificates.n_uneval_zero = (n_uneval == 0);
+                composition_rec.certificates.mep_force_ok =
+                    (max_oracle_force < model_noise_tol);
+                composition_rec.certificates.ci_force_ok =
+                    (!ci_active || ci_force_now < model_noise_tol);
+                composition_rec.certificates.true_saddle_energy =
+                    ci_true_saddle_energy_ok;
+                // ci_adjacent_perp is evaluated only on the CI-only path when
+                // the force is already below tol; default false until then.
+                composition_rec.certificates.ci_adjacent_perp = false;
+            }
+            auto push_composition_trace = [&]() {
+                if (!config.record_composition_trace ||
+                    composition_trace_pushed)
+                    return;
+                composition_trace_pushed = true;
+                result.composition_trace.push_back(composition_rec);
+            };
             if (ci_active && config.climbing_image_converged_only &&
                 ci_true_saddle_energy_ok &&
                 std::isfinite(ci_force_now) &&
@@ -5315,14 +5363,26 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         ci_force_now = path.nebForce(conv_ci_idx).norm();
                     }
                 }
-                if (std::isfinite(ci_force_now) &&
+                const bool adj_perp_ok =
+                    std::isfinite(ci_force_now) &&
                     ci_force_now < model_noise_tol &&
                     detail::ciAdjacentPerpendicularForceConverged(
-                        path, conv_ci_idx, model_noise_tol)) {
+                        path, conv_ci_idx, model_noise_tol);
+                if (config.record_composition_trace) {
+                    composition_rec.certificates.ci_adjacent_perp = adj_perp_ok;
+                    composition_rec.certificates.ci_force_ok =
+                        (ci_force_now < model_noise_tol);
+                }
+                if (adj_perp_ok) {
                     result.converged = true;
                     result.convergence_status =
                         detail::convergenceStatusForCurrentTolerance(config);
                     converged_worst_idx = conv_ci_idx;
+                    if (config.record_composition_trace) {
+                        composition_rec.certificates.certified_ci_only_branch =
+                            true;
+                    }
+                    push_composition_trace();
                     break;
                 }
             }
@@ -5343,6 +5403,13 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                         (conv_ci_idx > 0 && conv_ci_idx < n_imgs - 1)
                             ? conv_ci_idx
                             : worst_idx;
+                    if (config.record_composition_trace) {
+                        composition_rec.certificates.mep_force_ok = mep_ok;
+                        composition_rec.certificates.ci_force_ok = ci_ok;
+                        composition_rec.certificates
+                            .certified_full_band_branch = true;
+                    }
+                    push_composition_trace();
                     break;
                 }
                 // Confirmed un-converged on the true PES: leave the sweep
@@ -5564,6 +5631,16 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                             detail::convergenceStatusForCurrentTolerance(
                                 config);
                         converged_worst_idx = hook_ci_idx;
+                        if (config.record_composition_trace) {
+                            composition_rec.certificates.ci_adjacent_perp =
+                                true;
+                            composition_rec.certificates
+                                .certified_hook_branch = true;
+                            composition_rec.ci_index = hook_ci_idx;
+                            composition_rec.max_oracle_force =
+                                max_oracle_force;
+                        }
+                        push_composition_trace();
                         break;
                     }
                 }
@@ -5669,6 +5746,8 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
                           << " kappa=" << band_optimizer.lastCurvatureScale()
                           << std::endl;
             }
+            // Non-converged outers still contribute one composition snapshot.
+            push_composition_trace();
         }
 
         // Barrier from the convergence-gate's stored oracle data,
@@ -5830,7 +5909,7 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
             result.converged = true;
             result.convergence_status =
                 detail::convergenceStatusForCurrentTolerance(config);
-            break;
+            // Fall through to the composition-trace write below, then break.
         }
 
         // Climbing image activation. eOn (neb_loose) uses
@@ -5844,6 +5923,37 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // ci_converged_only never kicks in and the convergence
         // criterion is max-over-band, which costs ~2x more outer
         // iterations than eOn).
+        if (result.converged) {
+            // Still emit one composition snapshot for the accepting outer
+            // before leaving the loop (no further band step / re-eval).
+            if (config.record_composition_trace) {
+                OuterIterCompositionTraceRecord rec;
+                rec.outer_idx = outer;
+                rec.oracle_target_image = -1;
+                rec.max_oracle_force = max_force;
+                rec.n_uneval = 0;
+                rec.ci_active = ci_active;
+                rec.ci_index =
+                    ci_active ? path.highestEnergyImageIndex() : -1;
+                {
+                    const int hi = path.highestEnergyImageIndex();
+                    rec.barrier_estimate =
+                        path.image(hi).energy - path.image(0).energy;
+                }
+                rec.certificates.force_tolerance = true;
+                rec.certificates.mep_force_ok =
+                    (max_force <
+                     detail::effectiveModelNoiseTolerance(config));
+                rec.certificates.ci_force_ok =
+                    (!ci_active ||
+                     convergence_force <
+                         detail::effectiveModelNoiseTolerance(config));
+                rec.certificates.n_uneval_zero = true;
+                rec.certificates.certified_full_band_branch = true;
+                result.composition_trace.push_back(std::move(rec));
+            }
+            break;
+        }
         if (initial_max_force <= 0.0 && std::isfinite(max_force)) {
             initial_max_force = max_force;
         }
@@ -6013,6 +6123,50 @@ GPNEBResult gpNEB(NEBOracle oracle, const Eigen::VectorXd& initial,
         // Recompute NEB forces with updated energies/gradients
         path.computeNEBForces();
         result.outer_iterations = outer + 1;
+
+        // Composition-level snapshot for Standard / AIE / model-free OIE.
+        // Captures post-step decision state for this outer. (The accepting
+        // outer is recorded on the early-exit path above.)
+        if (config.record_composition_trace) {
+            double post_max_force = 0.0;
+            for (int i = 1; i < path.numImages() - 1; ++i) {
+                const double f = path.nebForce(i).norm();
+                post_max_force = std::max(post_max_force, f);
+            }
+            OuterIterCompositionTraceRecord rec;
+            rec.outer_idx = outer;
+            // Standard/AIE re-eval the full band; OIE uses acquisition (the
+            // primary target is not retained on this legacy branch, so -1
+            // means "band-wide / acquisition-driven").
+            rec.oracle_target_image = -1;
+            rec.max_oracle_force = post_max_force;
+            rec.n_uneval = 0;
+            rec.ci_active = ci_active;
+            rec.ci_index =
+                ci_active ? path.highestEnergyImageIndex() : -1;
+            {
+                const int hi = path.highestEnergyImageIndex();
+                rec.barrier_estimate =
+                    path.image(hi).energy - path.image(0).energy;
+            }
+            const double model_tol =
+                detail::effectiveModelNoiseTolerance(config);
+            rec.certificates.n_uneval_zero = true;
+            rec.certificates.mep_force_ok = (post_max_force < model_tol);
+            rec.certificates.ci_force_ok =
+                (!ci_active ||
+                 (ci_active &&
+                  path.nebForce(path.highestEnergyImageIndex()).norm() <
+                      model_tol));
+            rec.certificates.force_tolerance =
+                detail::outerConvergenceCertifiedByTolerance(
+                    config, path, ci_active,
+                    (config.climbing_image_converged_only && ci_active)
+                        ? path.nebForce(path.highestEnergyImageIndex())
+                              .norm()
+                        : post_max_force);
+            result.composition_trace.push_back(std::move(rec));
+        }
     }
 
     // Find barrier (forward convention: E_saddle - E_reactant, matching
