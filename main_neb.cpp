@@ -205,6 +205,8 @@ struct CliArgs {
     bool trace_band_history = false;        // --trace-band-history
     const char* trace_con_output = nullptr; // --trace-con neb_trace.con
     std::string device = "cpu";             // --device cpu|cuda  (metatomic)
+    long metatomic_rotations = 0;  // --metatomic-rotations N (SO(3) averaging)
+    double metatomic_uncertainty = -1.0;  // --metatomic-uncertainty thr (eV)
 
     // ---- Mirror of gprd CLI (main.cpp lines 234-298, 387-441) ----------
     // The gprn binary forwards each of these onto the GP-OIE GPNEBConfig
@@ -457,6 +459,10 @@ CliArgs parseCli(int argc, char** argv)
             a.trace_con_output = next("--trace-con");
         else if (std::strcmp(argv[i], "--device") == 0)
             a.device = next("--device");
+        else if (std::strcmp(argv[i], "--metatomic-rotations") == 0)
+            a.metatomic_rotations = std::atol(next("--metatomic-rotations"));
+        else if (std::strcmp(argv[i], "--metatomic-uncertainty") == 0)
+            a.metatomic_uncertainty = std::atof(next("--metatomic-uncertainty"));
         // --- Mirror of gprd CLI flags (see main.cpp parseCli) ----------
         else if (std::strcmp(argv[i], "--uncertainty-mode") == 0)
             a.uncertainty_mode = next("--uncertainty-mode");
@@ -1290,7 +1296,10 @@ int main(int argc, char** argv)
     const std::string potential_name = cli.potential;
     const char* model_path = cli.model_path;
     const std::string device = cli.device;
-    auto potential_factory = [potential_name, model_path, device] {
+    const long metatomic_rotations = cli.metatomic_rotations;
+    const double metatomic_uncertainty = cli.metatomic_uncertainty;
+    auto potential_factory = [potential_name, model_path, device,
+                              metatomic_rotations, metatomic_uncertainty] {
         if (potential_name == "lj") {
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::LJPot>());
@@ -1317,6 +1326,15 @@ int main(int argc, char** argv)
             rgpot::MetatomicConfig mcfg;
             mcfg.model_path = model_path;
             mcfg.device = device;
+            // Multi-orientation SO(3) averaging: PET-MAD is not exactly
+            // rotationally invariant. Near-flat sections such as linear
+            // molecules and soft bends can expose orientation noise as PES
+            // features. N>0 averages N random orientations per oracle call.
+            mcfg.n_symmetry_rotations = metatomic_rotations;
+            mcfg.random_rotation = metatomic_rotations > 0;
+            // Per-atom model uncertainty flows through ForceOut::variance as
+            // the true-PES noise scale.
+            mcfg.uncertainty_threshold = metatomic_uncertainty;
             return pot::PotentialWrapper::from_rgpot(
                 std::make_shared<rgpot::MetatomicPot>(mcfg));
         }
