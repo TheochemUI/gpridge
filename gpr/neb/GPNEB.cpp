@@ -1702,6 +1702,12 @@ bool isPosteriorAcquisitionArm(OieOracleSelectionArm arm)
            arm == OieOracleSelectionArm::PSBAX;
 }
 
+bool isPosteriorAcquisitionReplaceableArm(OieOracleSelectionArm arm)
+{
+    return arm == OieOracleSelectionArm::Variance ||
+           arm == OieOracleSelectionArm::FirstUnobserved;
+}
+
 }  // namespace
 
 bool OieOracleTargetDecision::selectedByRejectedProposal() const
@@ -1887,6 +1893,7 @@ OieOracleTargetPlanner::selectPosteriorAcquisitionTarget(
 {
     if (!isPosteriorAcquisitionArm(arm)) return fallback;
     if (frozen_sweep_ || fallback.selectedByRejectedProposal() ||
+        !isPosteriorAcquisitionReplaceableArm(fallback.arm) ||
         ci_activation_needs_oracle || !isInterior(image_index) ||
         hasTrueCurrentOracleData(image_index)) {
         return fallback;
