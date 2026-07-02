@@ -2023,6 +2023,16 @@ TEST(GPNEBTest, OieHookRestartSnapshotRetainsUnfinishedCiHook)
         /*hook_converged=*/true));
 }
 
+TEST(GPNEBTest, RejectedOieHookConvergenceRestoresPreHookPath)
+{
+    EXPECT_TRUE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
+        /*hook_converged=*/true, /*hook_certified=*/false));
+    EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
+        /*hook_converged=*/true, /*hook_certified=*/true));
+    EXPECT_FALSE(gpr::neb::detail::shouldRestoreRejectedOieHookConvergence(
+        /*hook_converged=*/false, /*hook_certified=*/false));
+}
+
 TEST(GPNEBTest, CurrentCiCorrectionRequiresBandForceMaximumAtCi)
 {
     EXPECT_TRUE(gpr::neb::detail::isOieCurrentCiForceAnchor(
