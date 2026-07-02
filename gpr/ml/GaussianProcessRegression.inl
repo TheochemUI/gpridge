@@ -14,6 +14,7 @@
 #define GPR_ML_GAUSSIANPROCESSREGRESSION_INL_
 
 #include "gpr/linalg/Backend.h"
+#include "gpr/ml/BlockOwnership.h"
 #ifdef GPR_LINALG_SCALAPACK
 #include <mpi.h>
 
@@ -107,21 +108,21 @@ void GaussianProcessRegression::applyCovarianceFunction(
         auto& _mpi_st = linalg::DistributedState::instance();
         _mpi_st.initialize();
         int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
-        int _mpi_blk = 0;
+#else
+        (void)serial_per_rank;
+        const int _mpi_rank = 0, _mpi_np = 1;
+#endif
         // serial_per_rank: every rank computes every block locally and
         // skips the Allreduce. Used by the local-only oracle path
         // (evaluateEnergyAndGradientLocal) where each rank holds a
         // different theta_k and a collective would deadlock.
-#define GPR_OWN_BLOCK() \
-    (serial_per_rank ? true : (_mpi_blk++ % _mpi_np == _mpi_rank))
-#else
-        (void)serial_per_rank;
-#define GPR_OWN_BLOCK() true
-#endif
+        // ownsBlock: see gpr/ml/BlockOwnership.h (one owner per block
+        // when reducing; all ranks when serial_per_rank).
+        int _mpi_blk = 0;
 
         extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
 
-        if (GPR_OWN_BLOCK()) {
+        if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np, serial_per_rank)) {
             cov_func.calculateCovarianceMatrix(x_loc_0, x_loc_0, tmp_cov);
             Ktemp.block(0, 0, tmp_cov.rows(), tmp_cov.cols()) = tmp_cov;
         }
@@ -134,7 +135,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
         // work buffers (x_loc_1, x_loc_2, Kdf, Kdf2, D, dims1, dims2) are
         // declared firstprivate so each thread gets its own; the hoisted
         // outer-scope copies stay valid for the non-OpenMP fallback.
-        // Disabled when serial_per_rank=false: the GPR_OWN_BLOCK macro
+        // Disabled when serial_per_rank=false: the block counter
         // side-effects _mpi_blk++, which is not race-free.
 #if defined(GPR_OPENMP_LOCAL_ORACLE) && defined(_OPENMP)
 #pragma omp parallel for schedule(dynamic) if (serial_per_rank) \
@@ -145,7 +146,7 @@ void GaussianProcessRegression::applyCovarianceFunction(
             dims1(0, 0) = uDdim[n];
             extractCoordinatesByIndex(x, ind_Ddim, uDdim[n], x_loc_1);
 
-            if (GPR_OWN_BLOCK()) {
+            if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np, serial_per_rank)) {
                 cov_func.ginput4(x_loc_1, x_loc_0, dims1, Kdf);
                 cov_func.ginput2(x_loc_1, x_loc_1, dims1, D);
 
@@ -158,7 +159,8 @@ void GaussianProcessRegression::applyCovarianceFunction(
             }
 
             for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-                if (GPR_OWN_BLOCK()) {
+                if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np,
+                              serial_per_rank)) {
                     dims2(0, 0) = uDdim[m];
                     extractCoordinatesByIndex(x, ind_Ddim, uDdim[m], x_loc_2);
                     cov_func.ginput3(x_loc_1, x_loc_2, dims1, dims2, Kdf2);
@@ -180,7 +182,6 @@ void GaussianProcessRegression::applyCovarianceFunction(
 #else
         (void)do_reduce;
 #endif
-#undef GPR_OWN_BLOCK
     }
 }
 
@@ -220,11 +221,10 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     auto& _mpi_st = linalg::DistributedState::instance();
     _mpi_st.initialize();
     int _mpi_rank = _mpi_st.myrank(), _mpi_np = _mpi_st.nprocs();
-    int _mpi_blk = 0;
-#define GPR_OWN_BLOCK() (do_reduce ? (_mpi_blk++ % _mpi_np == _mpi_rank) : true)
 #else
-#define GPR_OWN_BLOCK() true
+    const int _mpi_rank = 0, _mpi_np = 1;
 #endif
+    int _mpi_blk = 0;
 
     x1_loc_0.resize((Index_t)(ind_Ddim_copy == 0).count(),
                     (Index_t)x1.cols() + 1);
@@ -238,7 +238,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
 
     // % Non-derivative observation non-derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0 && (ind_Ddim2_copy == 0).count() > 0) {
-        if (GPR_OWN_BLOCK()) {
+        if (ownsBlockIfReduce(_mpi_blk++, _mpi_rank, _mpi_np, do_reduce)) {
             cov_func.calculateCovarianceMatrix(x1_loc_0, x2_loc_0, C_temp);
             assignBlockToMatrix(ind_Ddim, ind_Ddim2, 0, 0, C_temp, Ktemp);
         }
@@ -247,7 +247,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     // % Non-derivative observation, derivative prediction
     if ((ind_Ddim_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim2.size(); ++i) {
-            if (GPR_OWN_BLOCK()) {
+            if (ownsBlockIfReduce(_mpi_blk++, _mpi_rank, _mpi_np, do_reduce)) {
                 dims2(0, 0) = uDdim2[i];
                 x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[i]).count(),
                                 (Index_t)x2.cols() + 1);
@@ -263,7 +263,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
     // % Derivative observation non-derivative prediction
     if ((ind_Ddim2_copy == 0).count() > 0) {
         for (Index_t i = 0; i < uDdim.size(); ++i) {
-            if (GPR_OWN_BLOCK()) {
+            if (ownsBlockIfReduce(_mpi_blk++, _mpi_rank, _mpi_np, do_reduce)) {
                 dims1(0, 0) = uDdim[i];
                 x1_loc_1.resize((Index_t)(ind_Ddim_copy == uDdim[i]).count(),
                                 (Index_t)x1.cols() + 1);
@@ -284,7 +284,7 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
         x1_loc_1.setZero();
         extractCoordinatesByIndex(x1, ind_Ddim, uDdim[i], x1_loc_1);
         for (Index_t j = 0; j < uDdim2.size(); ++j) {
-            if (GPR_OWN_BLOCK()) {
+            if (ownsBlockIfReduce(_mpi_blk++, _mpi_rank, _mpi_np, do_reduce)) {
                 dims2(0, 0) = uDdim2[j];
                 x2_loc_1.resize((Index_t)(ind_Ddim2_copy == uDdim2[j]).count(),
                                 (Index_t)x2.cols() + 1);
@@ -308,7 +308,6 @@ void GaussianProcessRegression::applyCrossCovarianceFunction(
         linalg::disjoint_sum_bcast(Ktemp.data(),
                                    static_cast<int>(Ktemp.size()));
 #endif
-#undef GPR_OWN_BLOCK
 }
 
 template <typename CovFunc>
@@ -1423,14 +1422,13 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
         _mpi_rank = _mpi_st.myrank();
         _mpi_np = _mpi_st.nprocs();
     }
-    int _mpi_blk = 0;
-#define GPR_OWN_BLOCK() (serial_per_rank || (_mpi_blk++ % _mpi_np == _mpi_rank))
 #else
-#define GPR_OWN_BLOCK() true
+    const int _mpi_rank = 0, _mpi_np = 1;
 #endif
+    int _mpi_blk = 0;
 
     extractCoordinatesByIndex(x, ind_Ddim, 0, x_loc_0);
-    if (GPR_OWN_BLOCK()) {
+    if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np, serial_per_rank)) {
         sexpat_cov_func->calculateDirectionalCovarianceMatrix(
             x_loc_0, x_loc_0, direction, block_first, block_second);
         if (block_first.size() != 0) {
@@ -1443,7 +1441,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
         dims1(0, 0) = uDdim[n];
         auto& x_loc_1 = x_loc_by_udim[static_cast<std::size_t>(n)];
 
-        if (GPR_OWN_BLOCK()) {
+        if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np, serial_per_rank)) {
             sexpat_cov_func
                 ->calculateDirectionalCovarianceMatrixWithDerivatives(
                     x_loc_1, x_loc_0, dims1, direction, block_first,
@@ -1472,7 +1470,7 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
         }
 
         for (Index_t m = n + 1; m < uDdim.size(); ++m) {
-            if (GPR_OWN_BLOCK()) {
+            if (ownsBlock(_mpi_blk++, _mpi_rank, _mpi_np, serial_per_rank)) {
                 dims2(0, 0) = uDdim[m];
                 auto& x_loc_2 = x_loc_by_udim[static_cast<std::size_t>(m)];
                 sexpat_cov_func
@@ -1501,7 +1499,6 @@ inline void GaussianProcessRegression::assembleDirectionalCovarianceDerivatives(
                                   static_cast<int>(second.size()));
     }
 #endif
-#undef GPR_OWN_BLOCK
 
     const Eigen::Index n_cov_params = covarianceParameterCount();
     if (direction.size() > n_cov_params) {
@@ -1555,16 +1552,15 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
         mpi_rank = mpi_st.myrank();
         mpi_np = mpi_st.nprocs();
     }
-    int mpi_blk = 0;
-#define GPR_OWN_GEOM_DIRECTIONAL_BLOCK() \
-    (serial_per_rank || (mpi_blk++ % mpi_np == mpi_rank))
 #else
-#define GPR_OWN_GEOM_DIRECTIONAL_BLOCK() true
+    const int mpi_rank = 0, mpi_np = 1;
 #endif
+    int mpi_blk = 0;
 
     FieldMatrixd block_first, block_second;
     for (const auto& block: geom.blocks) {
-        const bool own = GPR_OWN_GEOM_DIRECTIONAL_BLOCK();
+        const bool own =
+            ownsBlock(mpi_blk++, mpi_rank, mpi_np, serial_per_rank);
         if (!own) continue;
 
         bool ok = false;
@@ -1637,7 +1633,6 @@ GaussianProcessRegression::assembleDirectionalCovarianceDerivativesFromGeometry(
                                   static_cast<int>(second.size()));
     }
 #endif
-#undef GPR_OWN_GEOM_DIRECTIONAL_BLOCK
 
     const Eigen::Index n_cov_params = covarianceParameterCount();
     if (direction.size() > n_cov_params) {
