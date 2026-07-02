@@ -22,8 +22,8 @@
 #include <vector>
 
 #include "../../backend/Macros.h"
-#include "../Enums.h"
 #include "../../structures/Structures.h"
+#include "../Enums.h"
 
 namespace gpr {
 
@@ -123,8 +123,7 @@ public:
      * @return Certified alpha in [0, 1].
      */
     double certifiedLineStep(const Eigen::VectorXd& x_from,
-                             const Eigen::VectorXd& x_to,
-                             double radius) const;
+                             const Eigen::VectorXd& x_to, double radius) const;
 
     /**
      * @brief Indices of the k training points nearest to x_new.
@@ -140,10 +139,12 @@ public:
      * @param k Neighbourhood size
      * @return Ascending-sorted row indices of the k nearest points
      */
-    std::vector<int> kNearestIndices(const Eigen::VectorXd& x_new,
-                                     int k) const;
+    std::vector<int> kNearestIndices(const Eigen::VectorXd& x_new, int k) const;
 
-    int nTraining() const { return static_cast<int>(R_train_.rows()); }
+    int nTraining() const
+    {
+        return static_cast<int>(R_train_.rows());
+    }
 
 private:
     // EMD Lipschitz rate of a displacement: max_T (1/|T|) sum_{i in T}
