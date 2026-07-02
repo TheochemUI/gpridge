@@ -47,7 +47,8 @@ bool shouldAcceptMmfRecovery(double pre_force, double recovery_force,
     // Chemical/algorithmic requirement: NEB force at the CI must strictly
     // improve vs the handoff force (saddle search progress).
     if (!(recovery_force < pre_force)) return false;
-    if (!keep_force_improving_burst && acceptance_force_threshold > 0.0 &&
+    (void)keep_force_improving_burst;
+    if (acceptance_force_threshold > 0.0 &&
         std::isfinite(acceptance_force_threshold) &&
         !(recovery_force < acceptance_force_threshold)) {
         return false;
